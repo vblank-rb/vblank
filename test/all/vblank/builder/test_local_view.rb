@@ -50,8 +50,9 @@ class TestLocalView < Minitest::Test
 
   def test_the_block_may_use_the_variables_of_the_game_to_decide_where_to_draw
     interpreter = seen_by(2) do
-      x = var :x, 20
+      x = 20
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         drawing_for_local_player { |me| draw_rect_at x, 10, 3, 3, :red if me == 2 }
       end
     end
@@ -62,7 +63,7 @@ class TestLocalView < Minitest::Test
   def test_a_variable_cannot_be_changed_in_the_block
     error = assert_raises(ArgumentError) do
       game do
-        kept = var :kept, 0
+        kept = 0
         game_loop { drawing_for_local_player { |me| kept = me } }
       end.checked_program(err: nil, console: :gba)
     end
@@ -74,7 +75,7 @@ class TestLocalView < Minitest::Test
   def test_a_variable_cannot_be_added_to_in_an_if_in_the_block
     assert_raises(ArgumentError) do
       game do
-        kept = var :kept, 0
+        kept = 0
         game_loop { drawing_for_local_player { |me| kept += 1 if me == 1 } }
       end.checked_program(err: nil, console: :gba)
     end

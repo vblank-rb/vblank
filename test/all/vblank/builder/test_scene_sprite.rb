@@ -79,7 +79,7 @@ module SceneSpriteGames
       tiles :set, "#" => :brick, "." => :slab
       clear_screen :blue
       shared = sprite :block, at: [0, 0], shown: shown
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       fresh = 0
       scene(:play) do
@@ -98,7 +98,7 @@ module SceneSpriteGames
       end
       game_loop do
         state = REST if step == 3
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         instance_exec(shared, step, &each_pass) if each_pass
         step += 1
       end
@@ -132,10 +132,13 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      var :state, PLAY
+      state = PLAY
       scene(:play) { sprite(:block, at: START).move :right, by: 4 }
       scene(:rest) {}
-      game_loop { call({ PLAY => :play, REST => :rest }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ PLAY => :play, REST => :rest }, number: state)
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -148,7 +151,7 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       scene(:play) do
         sprite(:block, at: START).move :right, by: 4
@@ -156,7 +159,7 @@ class TestSceneSprite < Minitest::Test
       end
       scene(:rest) {}
       game_loop do
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -173,13 +176,13 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       scene(:play) { sprite(:block, at: START).move :right, by: 4 }
       scene(:rest) {}
       game_loop do
         state = REST if step == 3
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -194,7 +197,7 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       scene(:play) do
         sprite(:block, at: START).move :right, by: 4
@@ -202,7 +205,7 @@ class TestSceneSprite < Minitest::Test
       end
       scene(:rest) { state = PLAY if step == 6 }
       game_loop do
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -219,7 +222,7 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       scene(:play) do
         sprite :block, at: START
@@ -230,7 +233,7 @@ class TestSceneSprite < Minitest::Test
         state = PLAY if step == 7
       end
       game_loop do
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -248,13 +251,16 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      var :state, PLAY
+      state = PLAY
       scene(:play) do
         sprite(:block, at: START).move :right, by: 3
         sprite(:other, at: [START[0] + 4, START[1] + 4]).move :down, by: 3
       end
       scene(:rest) {}
-      game_loop { call({ PLAY => :play, REST => :rest }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ PLAY => :play, REST => :rest }, number: state)
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -269,12 +275,13 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      var :state, PLAY
+      state = PLAY
       shared = sprite :other, at: [START[0] + 4, START[1] + 4]
       scene(:play) { sprite(:block, at: START).move :right, by: 3 }
       game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
         shared.move :down, by: 3
-        call({ PLAY => :play }, number: :state)
+        call({ PLAY => :play }, number: state)
       end
     end
 
@@ -320,7 +327,7 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       scene(:play) { state = REST if step == 3 }
       scene(:rest) do
@@ -328,7 +335,7 @@ class TestSceneSprite < Minitest::Test
         sprite(:block, at: START).move :right, by: 4
       end
       game_loop do
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -346,13 +353,13 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNSPR") do
       test.field_and_blocks(self)
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       scene(:play) { sprite :block, at: START }
       scene(:rest) { clear_screen :green if step == 3 }
       game_loop do
         state = REST if step == 3
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -374,7 +381,7 @@ class TestSceneSprite < Minitest::Test
       image(:slab, "#" => :white) { BLOCK }
       tiles :set, "#" => :brick, "." => :slab
       clear_screen :blue
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       fresh = 0
       scene(:play) do
@@ -395,7 +402,7 @@ class TestSceneSprite < Minitest::Test
       end
       game_loop do
         state = REST if step == 3
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -416,7 +423,7 @@ class TestSceneSprite < Minitest::Test
     test = self
     prog = compiled_game("SCNMIX") do
       test.field_blocks_and_floor(self)
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       fresh = 0
       scene(:play) do
@@ -437,7 +444,7 @@ class TestSceneSprite < Minitest::Test
       end
       game_loop do
         state = REST if step == 3
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -461,7 +468,7 @@ class TestSceneSprite < Minitest::Test
     prog = compiled_game("SCNMIX") do
       test.field_blocks_and_floor(self)
       shared = sprite :block, at: [0, 0]
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       fresh = 0
       scene(:play) do
@@ -480,7 +487,7 @@ class TestSceneSprite < Minitest::Test
       end
       game_loop do
         state = REST if step == 3
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         shared.move :right, by: 16 if step == 10
         step += 1
       end

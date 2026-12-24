@@ -42,6 +42,9 @@ class TestTimers < Minitest::Test
   include VBlank::Console::Hardware
   include TimersGames
 
+  # What a timer's block reads and changes: times fired, the frame it last did, and the frame now.
+  Marks = Struct.new(:fires, :last_fire, :frame)
+
   private def interpret(**opts, &block)
     game_player.run(tree(&block), **opts)
   end
@@ -58,12 +61,12 @@ class TestTimers < Minitest::Test
   # the loop body after the frame counter ticks, and handed the numbers it may read and change.
   private def run_for(frames, &body)
     interpret(frames: frames) do
-      marks = { fires: var(:fires, 0), last_fire: var(:last_fire, 0), frame: var(:frame, 0) }
+      marks = Marks.new(0, 0, 0)
       game_loop do
         wait_vblank
-        marks[:frame] += 1
+        marks.frame += 1
         instance_exec(marks, &body)
-        halt if marks[:frame] >= frames
+        halt if marks.frame >= frames
       end
     end
   end
@@ -72,44 +75,44 @@ class TestTimers < Minitest::Test
 
   def test_after_fires_exactly_once
     i = run_for(20) do |marks|
-      after(5) { marks[:fires] += 1 }
+      after(5) { marks.fires += 1 }
     end
-    assert_equal 1, i[:fires], "after(5) should fire exactly once across 20 frames"
+    assert_equal 1, i[:marks_fires], "after(5) should fire exactly once across 20 frames"
   end
 
   def test_after_fires_on_the_nth_frame
     i = run_for(20) do |marks|
       after(5) do
-        marks[:fires] += 1
-        marks[:last_fire] = marks[:frame] # capture which frame it fired on
+        marks.fires += 1
+        marks.last_fire = marks.frame # capture which frame it fired on
       end
     end
-    assert_equal 5, i[:last_fire], "after(5) should fire on the 5th frame"
+    assert_equal 5, i[:marks_last_fire], "after(5) should fire on the 5th frame"
   end
 
   # If it fired inside the loop with the counter re-zeroed each pass, it would
   # never reach n. Reaching n exactly once proves the counter is hoisted to boot.
   def test_after_does_not_fire_before_its_time
     i = run_for(3) do |marks|
-      after(5) { marks[:fires] += 1 }
+      after(5) { marks.fires += 1 }
     end
-    assert_equal 0, i[:fires], "after(5) shouldn't fire within the first 3 frames"
+    assert_equal 0, i[:marks_fires], "after(5) shouldn't fire within the first 3 frames"
   end
 
   # ---- every: on a regular schedule ----
 
   def test_every_fires_on_each_multiple
     i = run_for(12) do |marks|
-      every(3) { marks[:fires] += 1 }
+      every(3) { marks.fires += 1 }
     end
-    assert_equal 4, i[:fires], "every(3) over 12 frames should fire on 3,6,9,12"
+    assert_equal 4, i[:marks_fires], "every(3) over 12 frames should fire on 3,6,9,12"
   end
 
   def test_every_one_fires_each_frame
     i = run_for(7) do |marks|
-      every(1) { marks[:fires] += 1 }
+      every(1) { marks.fires += 1 }
     end
-    assert_equal 7, i[:fires], "every(1) should fire every frame"
+    assert_equal 7, i[:marks_fires], "every(1) should fire every frame"
   end
 
   # ---- seconds: think in time, the framework converts to frames ----
@@ -118,20 +121,20 @@ class TestTimers < Minitest::Test
     # 1 second is 60 frames, so it should fire on the 60th.
     i = run_for(80) do |marks|
       after(1, :seconds) do
-        marks[:fires] += 1
-        marks[:last_fire] = marks[:frame]
+        marks.fires += 1
+        marks.last_fire = marks.frame
       end
     end
-    assert_equal 1, i[:fires]
-    assert_equal 60, i[:last_fire], "after(1, :seconds) should fire on frame 60"
+    assert_equal 1, i[:marks_fires]
+    assert_equal 60, i[:marks_last_fire], "after(1, :seconds) should fire on frame 60"
   end
 
   def test_every_seconds_can_be_fractional
     # Half a second is 30 frames -> fires on 30 and 60.
     i = run_for(60) do |marks|
-      every(0.5, :seconds) { marks[:fires] += 1 }
+      every(0.5, :seconds) { marks.fires += 1 }
     end
-    assert_equal 2, i[:fires], "every(0.5, :seconds) should fire on frames 30 and 60"
+    assert_equal 2, i[:marks_fires], "every(0.5, :seconds) should fire on frames 30 and 60"
   end
 
   def test_timer_rejects_an_unknown_unit
@@ -143,9 +146,9 @@ class TestTimers < Minitest::Test
 
   def test_two_timers_do_not_interfere
     i = interpret do
-      frame = var :frame, 0
-      a = var :a, 0
-      b = var :b, 0
+      frame = 0
+      a = 0
+      b = 0
       game_loop do
         wait_vblank
         frame += 1
@@ -198,21 +201,45 @@ class TestTimers < Minitest::Test
   # A beat is counted while the game is built, so a variable there is refused, and the message
   # names the variable the author wrote rather than printing a Ruby object.
   def test_every_given_a_variable_names_it
-    err = assert_raises(ArgumentError) { tree { speed = var(:speed, 3); every(speed) { nil } } }
+    err = assert_raises(ArgumentError) do
+      tree do
+        speed = 3
+        game_loop do
+          speed += 1 if pressed(:a) # a write, so that speed is a number the game keeps
+          every(speed) { nil }
+        end
+      end
+    end
     assert_match(/every/, err.message)
     assert_match(/`speed`/, err.message)
     refute_match(/#</, err.message, "the message prints no Ruby object")
   end
 
   def test_after_given_a_variable_names_it
-    err = assert_raises(ArgumentError) { tree { delay = var(:delay, 3); after(delay) { nil } } }
+    err = assert_raises(ArgumentError) do
+      tree do
+        delay = 3
+        game_loop do
+          delay += 1 if pressed(:a) # a write, so that delay is a number the game keeps
+          after(delay) { nil }
+        end
+      end
+    end
     assert_match(/after/, err.message)
     assert_match(/`delay`/, err.message)
     refute_match(/#</, err.message, "the message prints no Ruby object")
   end
 
   def test_every_given_a_worked_out_number_says_so
-    err = assert_raises(ArgumentError) { tree { speed = var(:speed, 3); every(speed * 2) { nil } } }
+    err = assert_raises(ArgumentError) do
+      tree do
+        speed = 3
+        game_loop do
+          speed += 1 if pressed(:a) # a write, so that speed is a number the game keeps
+          every(speed * 2) { nil }
+        end
+      end
+    end
     assert_match(/works out/, err.message)
     refute_match(/#</, err.message, "the message prints no Ruby object")
   end

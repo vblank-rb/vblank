@@ -19,9 +19,12 @@ module RepeatGames
     builder.instance_eval do
       screen :bitmap
       clear_screen :black
-      var :c, count
-      repeat(:c) { |i| draw_rect_at i * 4, 40, 2, 2, :green }
-      halt
+      c = count
+      game_loop do
+        c += 1 if pressed(:a) # a write, so that c is a number the game keeps
+        repeat(c) { |i| draw_rect_at i * 4, 40, 2, 2, :green }
+        halt
+      end
     end
     builder.finalize_program
     builder.program
@@ -66,8 +69,8 @@ class TestRepeat < Minitest::Test
   # processor: four deep, each index read in the innermost body.
   def test_loops_inside_loops_each_count_their_own_turns
     run = game_player.run(logic_program do
-      total = var :total, 0
-      turns = var :turns, 0
+      total = 0
+      turns = 0
       game_loop do
         total = 0
         turns = 0
@@ -92,8 +95,8 @@ class TestRepeat < Minitest::Test
   def test_a_loop_reads_and_writes_lists_at_its_index_and_tests_it
     run = game_player.run(logic_program do
       squares = list :squares, capacity: 6, full_of: 0
-      evens = var :evens, 0
-      after = var :after, 0
+      evens = 0
+      after = 0
       game_loop do
         evens = 0
         repeat(6) do |i|
@@ -112,11 +115,12 @@ class TestRepeat < Minitest::Test
   # early leaves what it counted to the statements after it.
   def test_a_count_the_game_keeps_is_read_once_and_nought_makes_no_turn
     run = game_player.run(logic_program do
-      count = var :count, 5
-      turns = var :turns, 0
-      none = var :none, 0
-      found = var :found, 0
+      count = 5
+      turns = 0
+      none = 0
+      found = 0
       game_loop do
+        none += 1 if pressed(:a) # a write, so that none is a number the game keeps
         turns = 0
         repeat(count) do
           turns += 1
@@ -136,10 +140,10 @@ class TestRepeat < Minitest::Test
   # stepped beside the count works out is what multiplying gives.
   def test_the_count_times_a_number_reads_as_the_product_every_turn
     run = game_player.run(logic_program do
-      rising = var :rising, 0
-      falling = var :falling, 0
-      twice = var :twice, 0
-      last = var :last, 0
+      rising = 0
+      falling = 0
+      twice = 0
+      last = 0
       game_loop do
         rising = 0
         falling = 0
@@ -168,7 +172,7 @@ class TestRepeat < Minitest::Test
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(frame_sync: :manual))
     builder.instance_eval do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       repeat(3) do
         n += 1
         wait_vblank

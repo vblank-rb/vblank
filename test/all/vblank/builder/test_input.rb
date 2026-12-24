@@ -22,7 +22,7 @@ module InputGames
     builder = Builder.new
     builder.instance_eval do
       screen :tiled, backdrop: :black
-      presses = var :presses, 0
+      presses = 0
       game_loop { presses += 1 if pressed(:start) }
     end
     builder.finalize_program
@@ -36,8 +36,8 @@ module InputGames
     builder = Builder.new
     builder.instance_eval do
       screen :tiled, backdrop: :black
-      held_frames = var :held_frames, 0
-      presses = var :presses, 0
+      held_frames = 0
+      presses = 0
       game_loop do
         held_frames += 1 if held(:any)
         presses += 1 if pressed(:any)
@@ -66,7 +66,7 @@ module InputGames
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      presses = var :presses, 0
+      presses = 0
       game_loop do
         repeat(6) { clear_screen :blue }
         presses += 1 if pressed(:a)

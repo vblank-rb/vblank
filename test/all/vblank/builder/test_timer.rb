@@ -103,9 +103,12 @@ class TestTimer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      snap = var :snap, 0
-      snap = VBlank::DSL::Timer.new(self, :ghost).ticks
-      halt
+      ghost = VBlank::DSL::Timer.new(self, :ghost)
+      snap = 0
+      game_loop do
+        snap = ghost.ticks
+        halt
+      end
     end
     assert_equal 0, game_player.run(b.program)[:snap]
   end
@@ -129,12 +132,12 @@ class TestTimer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      %i[a b c].each do |name|
-        t = timer name, per_second: 60
-        snap = var :"snap_#{name}", 0
-        snap = t.ticks
+      timers = %i[a b c].map { |name| timer name, per_second: 60 }
+      snaps = [0, 0, 0]
+      game_loop do
+        timers.each_with_index { |t, k| snaps[k] = t.ticks }
+        halt
       end
-      halt
     end
     err = assert_raises(VBlank::IR::Backends::GBA::LoweringError) { GBA.new.lower(b.program) }
     assert_match(/hardware timers/i, err.message)
@@ -250,10 +253,10 @@ class TestTimer < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(frame_sync: :manual))
     b.instance_eval do
       screen :bitmap
-      waiting = var :waiting, 0
-      steps = var :steps, 0
-      walks = var :walks, 0
-      answered = var :answered, 0
+      waiting = 0
+      steps = 0
+      walks = 0
+      answered = 0
       func(:walk) do
         repeat(4) do
           steps += 1
@@ -297,10 +300,10 @@ class TestTimer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      depth = var :depth, 0
-      outer = var :outer, 0
-      inner = var :inner, 0
-      finished = var :finished, 0
+      depth = 0
+      outer = 0
+      inner = 0
+      finished = 0
       beat = timer :beat, per_second: 60
       beat.on_tick do
         depth += 1
@@ -334,9 +337,9 @@ class TestTimer < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(frame_sync: :manual))
     b.instance_eval do
       screen :bitmap
-      depth = var :depth, 0
-      outer = var :outer, 0
-      inner = var :inner, 0
+      depth = 0
+      outer = 0
+      inner = 0
       func(:breather) do
         wait_vblank
       end
@@ -373,11 +376,11 @@ class TestTimer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      hits = var :hits, 0
+      hits = 0
       beat = timer :beat, per_second: 30
       beat.on_tick do
         hits += 1
-        draw_number :hits, 8, 8, :white, digits: 2
+        draw_number hits, 8, 8, :white, digits: 2
       end
       game_loop { wait_vblank }
     end

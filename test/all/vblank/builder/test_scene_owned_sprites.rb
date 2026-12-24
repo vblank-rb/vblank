@@ -19,8 +19,8 @@ class TestSceneOwnedSprites < Minitest::Test
       screen :tiled
       image(:dot, "#" => :yellow) { "########\n" * 8 }
       image(:box, "#" => :red) { "########\n" * 8 }
-      t = var :t, 0
-      where = var :where, 0
+      t = 0
+      where = 0
       scene :title do
         marks = Array.new(3) { |n| sprite :"mark_#{n}", at: [20 + (n * 30), 20], facing: { down: :dot } }
         marks[1].hide if t == 3
@@ -34,7 +34,7 @@ class TestSceneOwnedSprites < Minitest::Test
         t += 1
         where = 1 if t == 5
         where = 0 if t == 10
-        call({ 0 => :title, 1 => :playing }, number: :where)
+        call({ 0 => :title, 1 => :playing }, number: where)
       end
     end
     builder.finalize_program

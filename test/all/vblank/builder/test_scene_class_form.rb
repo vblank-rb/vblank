@@ -20,10 +20,11 @@ class TestSceneClassForm < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      state = var :state, 0
+      state = 0
       title = scene title_class
       play = scene play_class
       game_loop do
+        state += 1 if pressed(:start) # a write, so that state is a number the game keeps
         wait_vblank
         if state == 0
           title.update
@@ -69,10 +70,11 @@ class TestSceneClassForm < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      state = var :state, 1
+      state = 1
       title = scene title_class
       play = scene play_class
       game_loop do
+        state += 1 if pressed(:start) # a write, so that state is a number the game keeps
         wait_vblank
         if state == 0
           title.update

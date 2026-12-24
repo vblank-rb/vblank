@@ -25,8 +25,8 @@ module RepeatStopWhenGames
   private def marching
     program do
       screen :bitmap
-      hit = var :hit, 0
-      steps = var :steps, 0
+      hit = 0
+      steps = 0
       game_loop do
         hit = 0
         steps = 0
@@ -50,7 +50,7 @@ class TestRepeatStopWhen < Minitest::Test
   def test_a_loop_with_nothing_to_stop_for_runs_its_whole_count
     run = game_player.run(program do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop { n = 0; repeat(7) { n += 1 } }
     end, frames: 2)
 
@@ -62,9 +62,13 @@ class TestRepeatStopWhen < Minitest::Test
   def test_a_condition_already_true_runs_the_body_no_times
     run = game_player.run(program do
       screen :bitmap
-      done = var :done, 1
-      n = var :n, 0
-      game_loop { n = 0; repeat(9, stop_when: done == 1) { n += 1 } }
+      done = 1
+      n = 0
+      game_loop do
+        done += 1 if pressed(:a) # a write, so that done is a number the game keeps
+        n = 0
+        repeat(9, stop_when: done == 1) { n += 1 }
+      end
     end, frames: 2)
 
     assert_equal 0, run[:n]

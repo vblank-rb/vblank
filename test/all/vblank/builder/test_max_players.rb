@@ -7,8 +7,10 @@ require "test_helper"
 class TestMaxPlayers < Minitest::Test
   private def game(players: { computer: 1..4, else: 1 })
     VBlank.game "SEATS", consoles: %i[gba], players: players do
-      var :seats, max_players
-      game_loop {}
+      seats = max_players
+      game_loop do
+        seats += 1 if pressed(:a) # a write, so that seats is a number the game keeps
+      end
     end
   end
 
@@ -40,7 +42,7 @@ class TestMaxPlayers < Minitest::Test
 
   # The verb's old name is gone, and a game that still calls it is told the new one.
   def test_a_game_that_asks_for_most_players_is_told_to_write_max_players
-    old = VBlank.game("SEATS", consoles: %i[gba], players: 4) { var :seats, most_players }
+    old = VBlank.game("SEATS", consoles: %i[gba], players: 4) { seats = most_players }
     error = assert_raises(ArgumentError) { old.checked_program(err: nil) }
 
     assert_match(/max_players/, error.message)

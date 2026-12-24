@@ -57,13 +57,16 @@ class TestCallOneOf < Minitest::Test
   def test_the_number_can_be_worked_out_on_the_spot
     program = program_with do
       screen :bitmap
-      n = var :n, 0
-      step = var :step, 1
+      n = 0
+      step = 1
       b = self
       b.func(:first) { n = 11 }
       b.func(:second) { n = 22 }
       b.func(:third) { n = 33 }
-      game_loop { b.call %i[first second third], number: step + 1 }
+      game_loop do
+        step += 1 if pressed(:a) # a write, so that step is a number the game keeps
+        b.call %i[first second third], number: step + 1
+      end
     end
 
     assert_equal 33, game_player.run(program)[:n]
@@ -74,8 +77,8 @@ class TestCallOneOf < Minitest::Test
   def test_each_pooled_instance_picks_its_own_routine
     program = compiled_program do
       screen :bitmap
-      walked = var :walked, 0
-      waited = var :waited, 0
+      walked = 0
+      waited = 0
       scripts = pool :script, step: 0, capacity: 4
       func(:op_walk) { walked += 1 }
       func(:op_wait) { waited += 1 }
@@ -133,8 +136,11 @@ class TestCallOneOf < Minitest::Test
   def test_a_number_that_holds_a_fraction_is_refused
     err = assert_raises(ArgumentError) do
       program_with do
-        speed = var :speed, 1.5
-        call %i[a b], number: speed
+        speed = 1.5
+        game_loop do
+          speed += 0.5 if pressed(:a) # a write, so that speed is a number the game keeps
+          call %i[a b], number: speed
+        end
       end
     end
 
@@ -153,7 +159,7 @@ class TestCallOneOf < Minitest::Test
   def test_a_written_number_picks_while_building
     program = program_with do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       b = self
       b.func(:first) { n = 11 }
       b.func(:second) { n = 22 }
@@ -169,10 +175,13 @@ class TestCallOneOf < Minitest::Test
     err = assert_raises(ArgumentError) do
       program_with do
         screen :bitmap
-        which = var :which, 0
+        which = 0
         b = self
         b.func(:defined) { b.halt }
-        game_loop { b.call %i[defined missing], number: which }
+        game_loop do
+          which += 1 if pressed(:a) # a write, so that which is a number the game keeps
+          b.call %i[defined missing], number: which
+        end
       end
     end
 
@@ -191,12 +200,15 @@ class TestCallOneOf < Minitest::Test
   def test_a_hash_with_keys_below_nought_picks_by_them
     program = program_with do
       screen :bitmap
-      n = var :n, 0
-      picked = var :picked, -2
+      n = 0
+      picked = -2
       b = self
       b.func(:low) { n = 11 }
       b.func(:high) { n = 22 }
-      game_loop { b.call({ -2 => :low, 1 => :high }, number: picked) }
+      game_loop do
+        picked += 1 if pressed(:a) # a write, so that picked is a number the game keeps
+        b.call({ -2 => :low, 1 => :high }, number: picked)
+      end
     end
 
     assert_equal 11, game_player.run(program)[:n]
@@ -205,7 +217,7 @@ class TestCallOneOf < Minitest::Test
   def test_a_written_number_picks_from_a_hash_while_building
     program = program_with do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       b = self
       b.func(:first) { n = 11 }
       b.func(:third) { n = 33 }
@@ -244,10 +256,13 @@ class TestCallOneOf < Minitest::Test
   def test_a_hash_routine_nobody_defined_is_refused
     err = assert_raises(ArgumentError) do
       program_with do
-        which = var :which, 0
+        which = 0
         b = self
         b.func(:defined) { b.halt }
-        game_loop { b.call({ 0 => :defined, 1 => :missing }, number: which) }
+        game_loop do
+          which += 1 if pressed(:a) # a write, so that which is a number the game keeps
+          b.call({ 0 => :defined, 1 => :missing }, number: which)
+        end
       end
     end
 
@@ -266,8 +281,11 @@ class TestCallOneOf < Minitest::Test
   def test_a_hash_whose_keys_are_far_apart_is_refused_naming_its_line
     err = assert_raises(ArgumentError) do
       program_with do
-        which = var :which, 0
-        call({ 0 => :a, 5000 => :b }, number: which)
+        which = 0
+        game_loop do
+          which += 1 if pressed(:a) # a write, so that which is a number the game keeps
+          call({ 0 => :a, 5000 => :b }, number: which)
+        end
       end
     end
 
@@ -279,12 +297,15 @@ class TestCallOneOf < Minitest::Test
   # made a new variable.
   def test_a_hash_picks_by_a_variable_named_in_number
     program = program_with do
-      n = var :n, 0
-      var :picked, 2
+      n = 0
+      picked = 2
       b = self
       b.func(:first) { n = 11 }
       b.func(:third) { n = 33 }
-      game_loop { b.call({ 0 => :first, 2 => :third }, number: :picked) }
+      game_loop do
+        picked += 1 if pressed(:a) # a write, so that picked is a number the game keeps
+        b.call({ 0 => :first, 2 => :third }, number: :picked)
+      end
     end
 
     assert_equal 33, game_player.run(program)[:n]
@@ -293,10 +314,13 @@ class TestCallOneOf < Minitest::Test
   def test_a_hash_number_naming_no_variable_is_refused
     err = assert_raises(ArgumentError) do
       program_with do
-        var :state, 0
+        state = 0
         func(:a) {}
         func(:b) {}
-        game_loop { call({ 0 => :a, 1 => :b }, number: :stat) }
+        game_loop do
+          state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+          call({ 0 => :a, 1 => :b }, number: :stat)
+        end
       end
     end
 
@@ -306,10 +330,13 @@ class TestCallOneOf < Minitest::Test
   def test_a_hash_number_naming_a_variable_with_a_fraction_is_refused
     err = assert_raises(ArgumentError) do
       program_with do
-        var :speed, 0.5
+        speed = 0.5
         func(:a) {}
         func(:b) {}
-        game_loop { call({ 0 => :a, 1 => :b }, number: :speed) }
+        game_loop do
+          speed += 0.5 if pressed(:a) # a write, so that speed is a number the game keeps
+          call({ 0 => :a, 1 => :b }, number: :speed)
+        end
       end
     end
 
@@ -339,14 +366,17 @@ class TestCallOneOf < Minitest::Test
   def run_picking_from_hash(which)
     program = program_with do
       screen :bitmap
-      n = var :n, 0
-      picked = var :picked, which
+      n = 0
+      picked = which
       b = self
       b.func(:first) { n = 11 }
       b.func(:third) { n = 33 }
       routines = { 0 => :first }
       routines[2] = :third
-      game_loop { b.call routines, number: picked }
+      game_loop do
+        picked += 1 if pressed(:a) # a write, so that picked is a number the game keeps
+        b.call routines, number: picked
+      end
     end
     game_player.run(program)
   end
@@ -356,13 +386,16 @@ class TestCallOneOf < Minitest::Test
   def run_picking(which)
     program = program_with do
       screen :bitmap
-      n = var :n, 0
-      picked = var :picked, which
+      n = 0
+      picked = which
       b = self
       b.func(:first) { n = 11 }
       b.func(:second) { n = 22 }
       b.func(:third) { n = 33 }
-      game_loop { b.call %i[first second third], number: picked }
+      game_loop do
+        picked += 1 if pressed(:a) # a write, so that picked is a number the game keeps
+        b.call %i[first second third], number: picked
+      end
     end
     game_player.run(program)
   end
@@ -376,14 +409,19 @@ class TestCallOneOf < Minitest::Test
     program_with do
       screen :bitmap
       clear_screen :black
-      picked = var :picked, 1
-      past_the_end = var :past_the_end, 7
-      below_the_start = var :below_the_start, -1
+      picked = 1
+      past_the_end = 7
+      below_the_start = -1
       b = self
       b.func(:paint_left) { b.fill_rect 10, 10, 40, 40, :red }
       b.func(:paint_middle) { b.fill_rect 100, 10, 40, 40, :green }
       b.func(:paint_right) { b.fill_rect 190, 10, 40, 40, :blue }
       game_loop do
+        if pressed(:a) # a write of each, so that the three are numbers the game keeps
+          picked += 1
+          past_the_end += 1
+          below_the_start += 1
+        end
         b.call %i[paint_left paint_middle paint_right], number: picked
         b.call %i[paint_left paint_middle paint_right], number: past_the_end
         b.call %i[paint_left paint_middle paint_right], number: below_the_start

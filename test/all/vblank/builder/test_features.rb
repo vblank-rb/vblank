@@ -22,17 +22,18 @@ class TestFeatures < Minitest::Test
     def self.game
       VBlank.game("CAVE", consoles: %i[gba gbc snes genesis ps1 dos], features: FEATURES) do
         screen :bitmap
-        mode = var :mode, :title
-        steps = var :steps, 0
+        mode = :title
+        steps = 0
         trail = list :trail, capacity: 8
-        hero_x = var :hero_x, 20 if feature?(:hero)
-        var :lamp, 7 if feature?(:lamp)
+        hero_x = 20 if feature?(:hero)
+        lamp = 7 if feature?(:lamp)
         if feature?(:bat)
-          bat_x = var :bat_x, 0
+          bat_x = 0
           path = table :bat_path, BAT_PATH
           func(:bat_flies) { bat_x += path[steps & 3] }
         end
         game_loop do
+          lamp += 1 if feature?(:lamp) && pressed(:a) # a write, so that lamp is a number the game keeps
           steps += 1
           if mode == :title
             mode = :playing if steps >= TITLE_PASSES
@@ -86,7 +87,7 @@ class TestFeatures < Minitest::Test
   def test_a_game_asking_about_a_feature_it_does_not_declare_is_refused
     game = VBlank.game("ASKS", consoles: %i[gba gbc snes genesis ps1 dos], features: { hero: [] }) do
       screen :bitmap
-      var :x, 1 if feature?(:heroo)
+      x = 1 if feature?(:heroo)
       halt
     end
 
