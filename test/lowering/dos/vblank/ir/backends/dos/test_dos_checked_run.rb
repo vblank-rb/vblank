@@ -231,6 +231,29 @@ class TestDOSCheckedRun < Minitest::Test
     assert_equal 4, played[:count]
   end
 
+  # The third pass and the fourth, which halts, each take two frames. No pass comes after the
+  # third's wait to read how many frames it took, so the run reads them as it ends, and the
+  # interpreter's fourth pass counts two.
+  def test_a_game_that_halts_on_a_pass_of_two_frames_counts_the_frames_of_the_slow_passes
+    program = program_of do
+      screen :bitmap
+      count = var :count, 0
+      work = var :work, 0
+      ticks = var :ticks, 0
+      once_a_frame { ticks += 1 }
+      game_loop do
+        count += 1
+        repeat(30_000) { work += 1 } if count >= 3
+        halt if count == 4
+      end
+    end
+    run = DOS::CheckedRun.new
+    played = run.run(program, frames: 20)
+
+    assert_equal 4, played[:count]
+    assert_operator run.frames_took(4), :>, 1, "the third pass was meant to take more than a frame"
+  end
+
   # A variant whose screen is not made yet is refused, not built for 320 × 200 while it is told
   # another size.
   def test_a_game_with_a_screen_variant_is_refused_naming_the_variant

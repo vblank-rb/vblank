@@ -366,6 +366,8 @@ module VBlank
           # The game halted: its last picture is shown by the retrace that marks it, and the moment is the end
           # of the run. A halt places the sprites as the pass it ends would have, so they are read again.
           def finish_after_halt
+            # No pass comes after the last wait to read its frames at: read them here.
+            (1..passes).last(Runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) unless @frames_took.key?(pass) }
             frames = 0
             until shown_pass == Runtime::Frame::END_SHOWN || frames > LONGEST_PASS_FRAMES
               play_frame
