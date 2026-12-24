@@ -9,9 +9,9 @@ module VBlank
     # work that needs it, so it stops at once, in these words, where the program is not there,
     # does not run, or is the wrong version.
     #
-    # #--
+    #--
     # Must stay loadable alone: zig.rb and node.rb, which a game's Rakefile loads, require it.
-    # #++
+    #++
     OutsideProgram = Data.define(:name, :needed, :commands, :version_switch, :version_start, :oldest_major,
                                  :with_mise, :on_mac, :on_linux, :on_windows)
 
