@@ -19,15 +19,15 @@ class TestSaveDataKeepPart < Minitest::Test
   # score is a save_var and the music setting is left out of the part. A saves, B changes play
   # without saving; it loads what is saved as it boots.
   private def play_game
-    built do
+    built_on_compiler do
       screen :tiled, backdrop: :black
       best = save_var :best, 0
-      music = var :music, 1
+      music = 1
       game = save_data(:game) { keep part: :play }
       saves_keep_everything except: %i[music]
       part :play
-      score = var :score, 0
-      lives = var :lives, 3, width: :byte
+      score = 0
+      lives = var :lives, 3, width: :byte # `var`: for its width
       trail = list :trail, capacity: 4, width: :byte
       balls = pool :ball, x: 0, speed: 0, capacity: 3
       game[0].load
@@ -63,9 +63,9 @@ class TestSaveDataKeepPart < Minitest::Test
   # Play is in a part and a scene both, and the record keeps the part twice, the scene, and one
   # field of a pool the part keeps whole: each thing is kept once. A saves, from the scene.
   private def overlapping_game
-    built do
+    built_on_compiler do
       screen :tiled, backdrop: :black
-      mode = var :mode, :level
+      mode = var :mode, :level # `var`: nothing in the game writes it
       game = save_data(:game) { keep part: :play }
       part :play
       balls = pool :ball, x: 0, capacity: 2
@@ -73,7 +73,7 @@ class TestSaveDataKeepPart < Minitest::Test
       game.keep part: :play
       game.keep part: :level
       scene :level do
-        hp = var :hp, 5
+        hp = var :hp, 5 # `var`: declared inside a scene's body
         if pressed(:a)
           hp = 9
           balls.spawn(x: 4)
@@ -97,13 +97,13 @@ class TestSaveDataKeepPart < Minitest::Test
   # A timer inside the part is kept with it; +timers_before+ more, outside the part and declared
   # first, are the change a later version of the game makes elsewhere.
   private def timed_game(timers_before)
-    built do
+    built_on_compiler do
       screen :tiled, backdrop: :black
-      ticks = var :ticks, 0
+      ticks = 0
       timers_before.times { every(40) { ticks += 1 } }
       game = save_data(:game) { keep part: :play }
       part :play
-      score = var :score, 0
+      score = 0
       every(50) { score += 1 }
       game[0].load
       game_loop do
@@ -156,10 +156,10 @@ class TestSaveDataKeepPart < Minitest::Test
   private def job_game
     VBlank.game("JOBSAVE", consoles: [game_console]) do
       screen :tiled, backdrop: :black
-      seen = var :seen, 0
+      seen = 0
       game = save_data(:game) { keep part: :play }
       part :play
-      count = var :count, 0
+      count = 0
       job = each_pass(:tick) do |me|
         count += 1
         me.stop

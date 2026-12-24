@@ -239,7 +239,7 @@ class TestDrawInOrder < Minitest::Test
       hero = sprite :hero, at: [enemy_at[0] + 8, enemy_at[1] + 6]
       enemy = sprite :enemy, at: enemy_at
       draw_in_order hero, enemy
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         hero.y -= 1 if hero.y > enemy_at[1] && t < 20
@@ -273,7 +273,7 @@ class TestDrawInOrder < Minitest::Test
       walkers = pool :walker, x: 0, y: 0, capacity: 3, image: :walker
       draw_in_order hero, walkers
       walkers.spawn(x: enemy_at[0], y: enemy_at[1])
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         walkers.each(&:remove) if t == 10
@@ -296,7 +296,7 @@ class TestDrawInOrder < Minitest::Test
       end
       walkers = pool :walker, x: 0, y: 0, capacity: 4, image: :"block_#{colors.last}"
       draw_in_order(*things, walkers)
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         things.each_with_index do |thing, i|
@@ -331,7 +331,7 @@ class TestDrawInOrder < Minitest::Test
       hero = sprite :mark, at: [62, 57]
       draw_in_order(crowd, hero)
       8.times { |i| crowd.spawn(x: 54 + i, y: 50 + ((i * 5) % 16)) }
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         crowd.each { |thing| thing.y = 115 - thing.y }
@@ -359,8 +359,8 @@ class TestDrawInOrder < Minitest::Test
       image(:speck, "#" => :red) { block }
       image(:dot, "#" => :blue) { block }
       image(:mark, "#" => :green) { block }
-      state = var :state, 0
-      t = var :t, 0
+      state = 0
+      t = 0
       scene(:playing) do
         specks = pool :specks, x: 0, y: 0, capacity: 5, image: :speck
         dots = pool :dots, x: 0, y: 0, capacity: 4, image: :dot
@@ -406,11 +406,11 @@ class TestDrawInOrder < Minitest::Test
       screen :tiled
       image(:enemy, "#" => :red) { block }
       image(:hero, "#" => :green) { block }
-      lift = var :lift, boost
+      lift = boost
       enemy = sprite :enemy, at: enemy_at
       hero = sprite :hero, at: [enemy_at[0] + 8, enemy_at[1] + 4]
       draw_in_order(enemy, hero, front: front) { |thing| thing == hero ? thing.y + lift : thing.y }
-      game_loop {}
+      game_loop { lift += 1 if pressed(:a) } # a write, so that lift is a number the game keeps
     end
   end
 
@@ -431,11 +431,11 @@ class TestDrawInOrder < Minitest::Test
       screen :tiled
       image(:enemy, "#" => :red) { block }
       image(:hero, "#" => :green) { block }
-      half = var :half, 0.5
+      half = 0.5
       enemy = sprite :enemy, at: enemy_at
       hero = sprite :hero, at: [enemy_at[0] + 8, hero_y]
       draw_in_order(enemy, hero) { |thing| thing.equal?(hero) ? thing.y.to_f + half : thing.y.to_f }
-      game_loop {}
+      game_loop { half += 0.5 if pressed(:a) } # a write, so that half is a number the game keeps
     end
   end
 
@@ -586,7 +586,7 @@ class TestDrawInOrder < Minitest::Test
     program do
       screen :tiled
       heights = table :heights, rows.flatten, width: :byte
-      row = var :row, 0
+      row = 0
       things = colors.each_with_index.map do |color, i|
         image(:"small_#{color}", "#" => color) { small }
         sprite :"small_#{color}", at: [60 + i, 30]
@@ -837,7 +837,7 @@ class TestDrawInOrder < Minitest::Test
       image(:two, "#" => :green) { block }
       red = sprite :one, at: [60, 60]
       green = sprite :two, at: [64, 60]
-      round = var :round, 0
+      round = var :round, 0 # `var`: the refusal is about its handle
       draw_in_order red, green, take_turns: :first, by: round
       game_loop { round += 1 }
     end
@@ -934,7 +934,7 @@ class TestDrawInOrder < Minitest::Test
       screen :tiled
       image(:enemy, "#" => :red) { block }
       image(:hero, "#" => :green) { block }
-      half = var :half, 0.5
+      half = var :half, 0.5 # `var`: a refusal above the loop
       enemy = sprite :enemy, at: [60, 60]
       hero = sprite :hero, at: [68, 54]
       draw_in_order(enemy, hero) { |thing| thing.equal?(hero) ? thing.y.to_f + half : thing.y }
@@ -985,7 +985,7 @@ class TestDrawInOrder < Minitest::Test
       screen :tiled
       image(:enemy, "#" => :red) { block }
       image(:hero, "#" => :green) { block }
-      var :coarse, 0
+      var :coarse, 0 # `var`: the number of a value made by hand below
       coarse = VBlank::DSL::Value.new(self, VBlank::IR::Build.var_ref(:coarse), name: :coarse, fraction_bits: 8)
       enemy = sprite :enemy, at: [60, 60]
       hero = sprite :hero, at: [68, 54]
@@ -1087,8 +1087,11 @@ class TestDrawInOrder < Minitest::Test
         two = sprite :b, at: [4, 4], facing: { down: :a }
         draw_in_order one, two
       end
-      var :state, 0
-      game_loop { call({ 0 => :playing }, number: :state) }
+      state = 0
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :playing }, number: :state)
+      end
     end
 
     assert_match(/scene/, message)
@@ -1129,7 +1132,7 @@ class TestDrawInOrder < Minitest::Test
         draw_in_order hero, guard
       end
       step = 0
-      behind = var :behind, 0
+      behind = 0
       game_loop do
         step += 1
         hero.move_to 4, 12 if step == 10
@@ -1174,7 +1177,7 @@ class TestDrawInOrder < Minitest::Test
       guards.spawn
       draw_in_order hero, guards
       step = 0
-      behind = var :behind, 0
+      behind = 0
       game_loop do
         step += 1
         behind = 1 if step == 10
@@ -1196,7 +1199,7 @@ class TestDrawInOrder < Minitest::Test
     prog = hand_ordered_program do |order|
       order.push(-1)
       order.push 0
-      n = var :n, 0
+      n = var :n, 0 # `var`: the tree is changed by hand, so it is built as written
       game_loop do
         order.pop if n == 3
         n += 1

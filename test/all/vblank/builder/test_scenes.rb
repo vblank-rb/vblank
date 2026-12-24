@@ -22,7 +22,7 @@ module ScenesGames
   private def handing_on_game(builder)
     builder.instance_eval do
       screen :bitmap
-      state = var :state, 0
+      state = var :state, 0 # `var`: `call` above the loop finds no plain number by name
       ran_first = 0
       ran_second = 0
       ran_third = 0
@@ -182,7 +182,7 @@ module ScenesGames
     builder.instance_eval do
       screen :tiled
       image(:block, "#" => :red) { "########\n" * 8 }
-      state = var :state, first
+      state = first
       step = 0
       began = -1
       scene(:title) { state = 1 if step == 2 }
@@ -364,7 +364,7 @@ class TestScenes < Minitest::Test
     error = assert_raises(ArgumentError) do
       builder = Builder.new
       builder.instance_eval do
-        var :mode, :title
+        var :mode, :title # `var`: the refusal is about its handle's names
         scene(:title) {}
         scene(:play) {}
         game_loop { call({ 0 => :title, 1 => :play }, number: :mode) }
@@ -379,7 +379,7 @@ class TestScenes < Minitest::Test
     error = assert_raises(ArgumentError) do
       builder = Builder.new
       builder.instance_eval do
-        var :state, 0
+        var :state, 0 # `var`: a refusal above the loop
         scene(:title) {}
         game_loop { call({ 0 => :title }, number: :stat) }
       end
@@ -394,7 +394,7 @@ class TestScenes < Minitest::Test
   def test_a_plain_case_on_a_symbol_does_not_pick_a_scene
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       Builder.new.instance_eval do
-        var :state, 0
+        var :state, 0 # `var`: a refusal above the loop
         scene(:title) {}
         game_loop do
           case :state
@@ -604,10 +604,11 @@ class TestScenes < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      var :state, 0
+      state = 0
       n = 0
       scene(:play, measure_holding: %i[b]) { n += 1 }
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :play }, number: :state)
       end
     end
@@ -667,12 +668,13 @@ class TestScenes < Minitest::Test
         image(:block, "#" => :red) { "########\n" * 8 }
         sprite :block, at: [0, 0]
         step = 0
-        state = var :state, 0
-        part = var :part, 0
+        state = 0
+        part = 0
         scene(:inner) { screen :bitmap }
         scene(:other) { step += 1 }
         scene(:outer) { call({ 0 => :inner, 1 => :other }, number: part) }
         game_loop do
+          state += 1 if pressed(:a) # a write, so that state is a number the game keeps
           call({ 0 => :outer }, number: state)
           part = step % 2
         end

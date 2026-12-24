@@ -24,8 +24,8 @@ module CameraOverPaintedGames
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap
         clear_screen :green
@@ -57,8 +57,8 @@ module CameraOverPaintedGames
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap
         clear_screen :green
@@ -88,8 +88,8 @@ module CameraOverPaintedGames
     program do
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap if screen_line
         clear_screen :green
@@ -120,8 +120,8 @@ module CameraOverPaintedGames
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 1
-      pass = var :pass, 0
+      mode = 1
+      pass = 0
       scene :title do
         screen :bitmap
         clear_screen :green
@@ -152,8 +152,8 @@ module CameraOverPaintedGames
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         if pass == 0
           clear_screen :green
@@ -184,8 +184,8 @@ module CameraOverPaintedGames
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
       end
       scene :field do
@@ -212,8 +212,8 @@ module CameraOverPaintedGames
     program do
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap
         clear_screen :green
@@ -244,8 +244,8 @@ module CameraOverPaintedGames
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
       screen :tiled
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap
         clear_screen :green
@@ -276,8 +276,8 @@ module CameraOverPaintedGames
     program do
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 1
-      pass = var :pass, 0
+      mode = 1
+      pass = 0
       scene :title, loads_first: true do
         screen :bitmap
       end
@@ -310,8 +310,8 @@ module CameraOverPaintedGames
       tiles :ground, "#" => :stripe
       screen :tiled
       land = background :land, tiles: :ground, map: ["#" * 32] * 20
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap
         clear_screen :green
@@ -344,8 +344,8 @@ module CameraOverPaintedGames
       tiles :ground, "#" => :stripe
       screen :tiled
       sprite :hero, at: [80, 60]
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :field do
         screen :tiled
         background :field, tiles: :ground, map: ["#" * 32] * 20
@@ -382,7 +382,7 @@ module CameraOverPaintedGames
         fill_rect screen_width - 16, screen_height - 10, 16, 10, :white
       end
       paint.call
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         paint.call if tear_free
         camera at_x[pass], at_y[pass]
@@ -398,7 +398,7 @@ module CameraOverPaintedGames
     program do
       screen :bitmap, tear_free: tear_free
       clear_screen :gray
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         fill_rect pass * 6, 30, 4, 4, :red
         camera pass - 4, 0
@@ -478,7 +478,7 @@ class TestCameraOverPainted < Minitest::Test
       screen :bitmap
       clear_screen :blue
       fill_rect 100, 70, 40, 20, :red
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         fade :white, pass * 20
         camera pass * 9, -7
@@ -501,7 +501,7 @@ class TestCameraOverPainted < Minitest::Test
       fill_rect 40, 40, 16, 16, :red
       image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
       sprite :hero, at: [80, 60], over_picture: true
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         camera pass * 5, pass * 3
         pass += 1
@@ -517,7 +517,7 @@ class TestCameraOverPainted < Minitest::Test
   def test_a_shake_of_a_tear_free_screen_puts_the_picture_back
     prog = program do
       screen :bitmap, tear_free: true
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         clear_screen :blue
         fill_rect 100, 70, 40, 20, :red
@@ -536,13 +536,13 @@ class TestCameraOverPainted < Minitest::Test
   def test_a_timers_painting_on_a_tear_free_screen_comes_with_the_camera
     prog = program do
       screen :bitmap, tear_free: true
-      at = var :at, 0
+      at = 0
       beat = timer :beat, per_second: 20
       beat.on_tick do
         fill_rect at * 8, 50, 6, 6, :green
         at += 1
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         clear_screen :blue
         fill_rect 100, 70, 40, 20, :red
@@ -721,8 +721,8 @@ class TestCameraOverPainted < Minitest::Test
     prog = program do
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap
         clear_screen :green
@@ -754,8 +754,8 @@ class TestCameraOverPainted < Minitest::Test
   # from where the camera then is.
   def test_the_camera_put_back_before_a_change_of_screen_and_moved_after_it
     prog = program do
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap, tear_free: true
         clear_screen :green
@@ -789,8 +789,8 @@ class TestCameraOverPainted < Minitest::Test
     prog = program do
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      pass = var :pass, 0
-      mode = var :mode, 0
+      pass = 0
+      mode = 0
       scene :title do
         screen :bitmap
         clear_screen :green
