@@ -884,12 +884,13 @@ module VBlank
               # and by name so scroll_background can re-window that one.
               @bg_nodes << n
               @bg_by_name[n.name] = n
-              # One that follows several lists the game changes looks different whenever one of
-              # them is told what to hold, so it is rebuilt from the map as a recoloured one is.
-              # So is one that keeps the sprites out above its row, which is painted over them as
-              # the view is built (#paint_held_over_sprites), and one with cells in front of the
-              # sprites, painted over them the same way (#paint_cells_in_front).
-              @repaints = true if n.follows_several? || n.hides_sprites || n.cells_in_front?
+              # One that follows several lists the game changes looks different whenever one of them
+              # is told what to hold, so it is rebuilt from the map as a recoloured one is. So is
+              # one held above a row, which the clean picture put back under a moving sprite lacks,
+              # since a stamp would reach past its row (#stamp_background), and one with cells in
+              # front of the sprites, painted over them as the view is built
+              # (#paint_cells_in_front).
+              @repaints = true if n.follows_several? || n.above_row || n.cells_in_front?
             when :scroll_background, :place_bar, :box_background
               # A program that scrolls even once can put its background at a non-zero
               # offset, so the whole scene has to be repainted every frame — the static

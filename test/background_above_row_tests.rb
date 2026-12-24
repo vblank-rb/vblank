@@ -294,6 +294,34 @@ module BackgroundAboveRowTests
     end
   end
 
+  # A field of blue, a checkerboard of red cells over it held above ROWS, and a white square that
+  # moves 5 pixels a pass along the top, over the checkerboard.
+  private def under_moving_sprite
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: built_for))
+    b.instance_eval do
+      screen :tiled
+      image(:field_tile, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      image(:spot_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:mover, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :field_set, "#" => :field_tile
+      tiles :spot_set, "#" => :spot_tile
+      background :field, tiles: :field_set, map: Array.new(32) { "#" * 32 }
+      background :spots, tiles: :spot_set, map: Array.new(32) { |row| (row.even? ? "# " : " #") * 16 }, above_row: ROWS
+      square = self.sprite :mover, at: [0, 0]
+      game_loop { square.move 5, 0 }
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_a_moving_sprite_leaves_a_background_held_above_a_row_in_place
+    [2, 3, 6].each do |frames|
+      screen = game_player.run(under_moving_sprite, frames: frames).screen
+
+      assert_equal RED, screen.pixel(1, 4), "the first cell, which the square has left, at frame #{frames}"
+    end
+  end
+
   def test_a_background_shows_only_above_its_row
     run = game_player.run(sliding, frames: 8)
 
