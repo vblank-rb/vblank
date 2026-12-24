@@ -224,7 +224,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
 
   # Rows flat, and a status bar that covers sprites, whose line has an interrupt of its own that
   # waits for the line's end: a game that plays and stops the recording again and again.
-  private def covering_bar_game
+  private def covering_bar_game(gap: 7)
     tune = Game.tune
     pcm = ([80] * 16 + [-80] * 16) * 40
     VBlank.game("COVERING BAR", consoles: %i[gbc]) do
@@ -246,7 +246,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
         music.play 0 if count == 1
         repeat(25) do
           hum.stop
-          repeat(7) { spin += 1 }
+          repeat(gap) { spin += 1 }
           hum.play(loop: true)
           spin += 1
         end
@@ -265,6 +265,32 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { LateCall.new.run(covering_bar_game, frames: 40) }
 
     assert_match(/made 2\d lines after the last look/, error.message)
+  end
+
+  # The longest the console goes between two vertical blanks' interrupts in +frames+ frames of
+  # +program+, in frames, from the emulator.
+  private def longest_wait_between_blanks(program, frames:)
+    VBlank::Diagnostics::Emulator.load!
+    cartridge = VBlank::IR::Backends::GBC.new.build(program)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "game.gbc")
+      File.binwrite(path, cartridge.bytes)
+      core = RubyGBAEmulator::Core.new(path, dir, nil)
+      core.record_arrivals([VBlank::Console::GBCHardware::VBLANK_VECTOR])
+      cycles = Array.new(frames) do
+        core.run_frame
+        core.take_arrivals.map(&:last)
+      end.flatten
+      core.destroy
+      cycles.each_cons(2).map { |from, to| (to - from).fdiv(2 * 70_224) }.max
+    end
+  end
+
+  # Clearing the sample timer's request writes every pending request back, so one the blank makes
+  # between the read and the write is written over, and the game waits a whole frame more. This
+  # game's plays reach that moment within the frames run.
+  def test_a_play_that_clears_the_timers_request_as_the_blank_begins_loses_no_blank
+    assert_operator longest_wait_between_blanks(covering_bar_game(gap: 12), frames: 90), :<, 1.5
   end
 
   # A recording coming round is logged at its frame's blank, ahead of the notes of every wake after

@@ -271,12 +271,34 @@ module VBlank
               asm.load_high(h::TMA, :a)
               asm.load_high(h::TIMA, :a)
               emit_wait_out_of_drawing(asm, "rt_clip_start_if") if lines
-              asm.load_high(:a, h::IF)
-              asm.and_a(~h::INT_TIMER & 0xFF)
-              asm.load_high(h::IF, :a)
+              emit_clear_timer_request(asm)
               asm.load(:a, TIMER_ON)
               asm.load_high(h::TAC, :a)
               asm.ret
+            end
+
+            # Clears the sample timer's request. Writing IF clears every request the value written
+            # does not hold, so one the vertical blank makes between this read and the write is
+            # lost, and the game waits a whole frame more for the next: where the screen went into
+            # the blank meanwhile, it is asked for again. No blank is taken in between, with
+            # interrupts off or the blank's held off. A and L are spent.
+            def emit_clear_timer_request(asm)
+              h = Console::GBCHardware
+              asm.load_high(:a, h::LY)
+              asm.load(:l, :a)
+              asm.load_high(:a, h::IF)
+              asm.and_a(~h::INT_TIMER & 0xFF)
+              asm.load_high(h::IF, :a)
+              asm.load(:a, :l)
+              asm.cp_a(h::SCREEN_HEIGHT)
+              asm.jump_relative(:nc, "rt_clip_request_cleared")
+              asm.load_high(:a, h::LY)
+              asm.cp_a(h::SCREEN_HEIGHT)
+              asm.jump_relative(:c, "rt_clip_request_cleared")
+              asm.load_high(:a, h::IF)
+              asm.or_a(h::INT_VBLANK)
+              asm.load_high(h::IF, :a)
+              asm.label("rt_clip_request_cleared")
             end
 
             # Waits until the display is not drawing a line, so the read and the write of IF that
