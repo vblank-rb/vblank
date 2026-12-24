@@ -389,10 +389,10 @@ class TestRefusals < Minitest::Test
     refused("xs[0, 1] += ", /`xs\[0, 1\] \+= \[m\]`/, on: :compiled) { m = 0; xs = [1, nil]; game_loop { m += 1; xs[0, 1] += [m] } }
   end
 
+  # A Symbol read straight from a table, at a place proved to be in it, is kept in a variable of
+  # its own, so it runs as Ruby does.
   def test_a_call_of_a_symbol_from_a_table
-    skip_when_shortcut_is_off(:place_checks, "it holds a refusal that rests on a place proven in range")
-    skip_when_shortcut_is_off(:copies_left_out, "it holds a refusal that rests on no copy: a copy of the Symbol is a place the game keeps")
-    refused("call TABLE[m]", /`call` of a Symbol that no place of the game keeps/, on: :compiled) { m = 0; ss = [:a, :b]; scene(:a) { m += 1 }; scene(:b) { m += 2 }; game_loop { m += 1; call ss[m % 2] } }
+    agrees("call TABLE[m]", reads: %i[m], passes: 4) { m = 0; ss = [:a, :b]; scene(:a) { m += 1 }; scene(:b) { m += 2 }; game_loop { m += 1; call ss[m % 2] } }
   end
 
   def test_tests_of_several_kinds
