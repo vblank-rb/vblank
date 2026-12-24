@@ -13,7 +13,9 @@ module VBlank
     # A name is fixed when it is written once in all the code that can write it, that write is in
     # straight-line code (under no test, loop, block or `rescue`), and its right side is fixed by
     # this same rule. A String, a Symbol or a number written out is fixed, and so is a constant.
-    # An interpolation and a ternary are fixed when every part, the test too, is. A read of
+    # An interpolation and a ternary are fixed when every part, the test too, is. A line of setup
+    # that changes a name where it is (`names << "TWO"`, `title.upcase!`) is one more line of
+    # setup: the words are those the name holds where they are drawn. A read of
     # anything else is not: a method's answer, a Struct's field (a row of a constant aside), a
     # copy of one. A parameter is fixed when each argument handed to it is: by the `scene` line
     # for a scene class's own `initialize`, by `super` for a parent's, by `new` for a part's, with
@@ -37,6 +39,17 @@ module VBlank
       # +offset+ is how many arguments come before the first parameter's (a `scene` line's class).
       Handing = Data.define(:call, :place, :offset)
 
+      # A line that changes a name where it is, and the nodes it is written under, outermost first.
+      Change = Data.define(:node, :above)
+
+      # A line of setup the proof took to be one that setup runs, in +file+: a change of a name, or
+      # a call that hands words to an `initialize`. A test around it may still be one the game
+      # changes (ReadingVerbs::SetupWordTests).
+      Taken = Data.define(:node, :file, :change)
+
+      # The verbs of a handle that run their block as the game plays.
+      HANDLE_BLOCKS_PLAYED = %i[on_tick scroll_each_row].freeze
+
       # The nodes whose parts run only sometimes, or more than one time.
       SOMETIMES = [Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode, Prism::AndNode, Prism::OrNode,
                    Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode, Prism::LambdaNode,
@@ -48,6 +61,11 @@ module VBlank
       # The methods that add to or change an Array, a Hash or a String where it is.
       ADDING_CALLS = %i[<< push unshift prepend insert concat replace store merge! update clear setbyte].freeze
 
+      # The methods that take from an Array, a Hash or a String, or put into it in other ways, asked
+      # only of a line that changes a name (#changes_of). A String's `delete` gives a copy, so
+      # these are not writes where a read is proved (.writes_into?).
+      REMOVING_CALLS = %i[pop shift delete delete_at delete_if keep_if fill append].freeze
+
       # The writes of a field or an item that are not calls: `a.b += 1`, `a[0] ||= 1`, `a.b, c = x`.
       OPERATOR_WRITES = [Prism::CallOperatorWriteNode, Prism::CallAndWriteNode, Prism::CallOrWriteNode,
                          Prism::IndexOperatorWriteNode, Prism::IndexAndWriteNode, Prism::IndexOrWriteNode,
@@ -58,6 +76,9 @@ module VBlank
 
       # The operators of Ruby's on numbers and flags the proof works out.
       OPERATORS = %i[! == != < > <= >= + - * / %].freeze
+
+      # The calls that give their receiver's words again, to be changed apart from it (`+"one"`).
+      COPYING_CALLS = %i[+@ dup].freeze
 
       # The most ways the parts of one interpolation may combine before the build gives up.
       MOST_VALUES = 64
@@ -79,6 +100,13 @@ module VBlank
           node.receiver if node.attribute_write? || ADDING_CALLS.include?(node.name) || (node.name.end_with?("!") && node.name != :!)
         when *OPERATOR_WRITES then node.receiver
         end
+      end
+
+      # .written_into, and what +node+ takes from (REMOVING_CALLS).
+      def self.changed_by(node)
+        return node.receiver if node.is_a?(Prism::CallNode) && REMOVING_CALLS.include?(node.name)
+
+        written_into(node)
       end
 
       # The name of the constant, local or instance variable +node+ is picked from: `CUTS` of
@@ -110,12 +138,21 @@ module VBlank
         @field_played = field_played
         @row_read = row_read
         @reading = {}.compare_by_identity # The nodes being proved, so that a name set from itself ends
+        @taken = []
+        @changed = false
       end
+
+      # The lines the last #fixed? took to be lines setup runs (Taken).
+      attr_reader :taken
 
       # Is +node+, read at +place+, proved fixed, and is what Ruby holds there, +held+, one of the
       # values the rule allows?
       def fixed?(node, place, held)
+        @taken = []
+        @changed = false
         values = values_of(node, place) or return false
+        return true if @changed # setup made them where they are: they are what it holds
+
         written = self.class.strings_held(values)
 
         self.class.strings_held(held).all? { |string| written.include?(string) }
@@ -201,6 +238,7 @@ module VBlank
         end
         return nil unless node.block.nil?
         return operator_values(node, place) if OPERATORS.include?(node.name)
+        return values_of(node.receiver, place) if COPYING_CALLS.include?(node.name) && node.arguments.nil?
 
         row_values(node, place) if node.arguments.nil?
       end
@@ -248,7 +286,7 @@ module VBlank
 
       private def constant_values(node, place)
         program = ReadingVerbs.program(place.file)
-        return nil if self.class.writes_into?(program, node.name)
+        return nil unless changed_by_setup_only?(program, node.name, place.file)
 
         sets = values_set(program, node.name)
         return nil unless sets&.all? { |value| ReadingVerbs.locals_read(value).empty? }
@@ -263,7 +301,7 @@ module VBlank
       # The values of the local +name+ that +scope+ declares; +place+ is a line of +scope+.
       private def name_values(name, scope, place)
         writes = local_writes(scope, name)
-        return nil if changed_in_place?(scope, name)
+        return nil unless changed_by_setup_only?(scope, name, place.file)
         return writes.empty? ? parameter_values(name, scope, place) : nil if parameter_names(scope).include?(name)
 
         write = writes.first
@@ -299,9 +337,54 @@ module VBlank
 
       # Is +name+, or a name set to what it holds, added to or changed under +root+?
       private def changed_in_place?(root, name)
+        names_holding(root, name).any? { |each| self.class.writes_into?(root, each) }
+      end
+
+      private def names_holding(root, name)
         names = [name]
         names.each { |each| names.concat(names_copied_from(root, each) - names) }
-        names.any? { |each| self.class.writes_into?(root, each) }
+        names
+      end
+
+      # Is each line under +root+, a node of +file+, that changes +name+, or a name set to what it
+      # holds, one that setup runs? Notes each (Taken).
+      private def changed_by_setup_only?(root, name, file)
+        changes = changes_of(root, names_holding(root, name))
+        return false unless changes.all? { |change| run_by_setup?(change) }
+
+        @changed = true unless changes.empty?
+        @taken.concat(changes.map { |change| Taken.new(node: change.node, file: file, change: true) })
+        true
+      end
+
+      private def changes_of(node, names, above = [], found = [])
+        into = self.class.changed_by(node)
+        found << Change.new(node: node, above: above) if into && names.include?(self.class.picked_from(into))
+        node.compact_child_nodes.each { |child| changes_of(child, names, [*above, node], found) }
+        found
+      end
+
+      # Is +change+ written where setup runs it: in no block of a verb that runs game code, no
+      # lambda, and no method but an `initialize`?
+      private def run_by_setup?(change)
+        lines = [*change.above, change.node]
+        lines.each_cons(2).none? do |outer, inner|
+          case outer
+          when Prism::LambdaNode then !game_block?(outer)
+          when Prism::DefNode then outer.name != :initialize
+          when Prism::CallNode then inner.equal?(outer.block) && plays_block?(outer) && !game_block?(inner)
+          else false
+          end
+        end
+      end
+
+      # Is +node+ the game block itself, which a game may make with `proc` and hand over?
+      private def game_block?(node) = ReadingVerbs.same_node?(node, @game_block)
+
+      private def plays_block?(call)
+        return %i[lambda proc].include?(call.name) || BlockTakers::GAME_CODE.include?(call.name) if ReadingVerbs.own_call?(call)
+
+        HANDLE_BLOCKS_PLAYED.include?(call.name)
       end
 
       # The names a line under +node+ sets to what +name+ holds (`v = w`).
@@ -333,13 +416,13 @@ module VBlank
         roots, writes = place.object_class ? object_field_writes(place.object_class, name) : block_field_writes(name)
         return nil unless writes && writes.size == 1 && writes.first.straight
         return nil unless writes.first.node.is_a?(Prism::InstanceVariableWriteNode)
-        return nil if roots.any? { |root| changed_in_place?(root, name) }
+        return nil unless roots.all? { |file, root| changed_by_setup_only?(root, name, file) }
 
         values_of(writes.first.node.value, writes.first.place)
       end
 
-      # The class and module nodes of the object of +klass+, and each write of +name+ in them, or
-      # nil where the build cannot read all the code that can write it.
+      # The class and module nodes of the object of +klass+, each [file, node], and each write of
+      # +name+ in them, or nil where the build cannot read all the code that can write it.
       private def object_field_writes(klass, name)
         definitions = definitions_of_ancestors(klass) or return nil
         writer = :"#{name.to_s.delete_prefix('@')}="
@@ -347,7 +430,7 @@ module VBlank
         return nil if written_from_outside || calls?(files_of(klass), :instance_variable_set)
 
         writes = definitions.flat_map { |file, site| field_writes_in_class(file, site, name, klass) }
-        [definitions.map { |_file, site| site.call }, writes]
+        [definitions.map { |file, site| [file, site.call] }, writes]
       end
 
       # The writes of +name+ in the game block and in the modules the game's object extends.
@@ -363,7 +446,7 @@ module VBlank
         extended = (@game_self.singleton_class.ancestors - VBlank::Builder.ancestors).reject(&:singleton_class?)
         definitions = extended.flat_map { |mod| definitions_of(mod, [@game_file, *method_files(mod)].uniq) }
         writes += definitions.flat_map { |file, site| field_writes_in_class(file, site, name, nil) }
-        [[block.call, *definitions.map { |_file, site| site.call }], writes]
+        [[[@game_file, block.call], *definitions.map { |file, site| [file, site.call] }], writes]
       end
 
       # The writes of +name+ in the class or module node of +definition+, in its methods.
@@ -470,6 +553,7 @@ module VBlank
         handings = index.zero? ? making_calls_of(klass, chain) : super_calls_of(chain[index - 1], klass)
         return nil if handings.nil? || handings.empty?
 
+        @taken.concat(handings.map { |handing| Taken.new(node: handing.call, file: handing.place.file, change: false) })
         handings.reduce([]) do |all, handing|
           values = one_handing_values(name, chain, index, handing, klass) or return nil
           all | values

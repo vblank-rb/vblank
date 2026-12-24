@@ -167,29 +167,32 @@ module VBlank
       # each [call, test]: outside the blocks a walk reads. A test that leaves early (`return if`,
       # `next unless`) is around each line after it.
       def tested_calls(setup)
+        tested(setup.body) { |node| node.is_a?(Prism::CallNode) && own_call?(node) && KEEP_TESTS_AROUND.include?(node.name) }
+      end
+
+      # #tested_calls of the nodes under +body+ that the block picks.
+      def tested(body, &picked)
         found = []
-        collect_tested(setup.body, [], found)
+        collect_tested(body, [], found, picked)
         found
       end
 
-      def collect_tested(node, tests, found)
-        if node.is_a?(Prism::CallNode) && own_call?(node)
-          tests.each { |test| found << [node, test] } if KEEP_TESTS_AROUND.include?(node.name)
-          return if WALKED.include?(node.name)
-        end
-        return collect_tested_in_order(node.body, tests, found) if node.is_a?(Prism::StatementsNode)
+      def collect_tested(node, tests, found, picked)
+        tests.each { |test| found << [node, test] } if picked.call(node)
+        return if node.is_a?(Prism::CallNode) && own_call?(node) && WALKED.include?(node.name)
+        return collect_tested_in_order(node.body, tests, found, picked) if node.is_a?(Prism::StatementsNode)
 
         picking = testing?(node) ? tests_of(node) : []
         node.compact_child_nodes.each do |child|
-          collect_tested(child, picking.any? { |test| test.equal?(child) } ? tests : [*tests, *picking], found)
+          collect_tested(child, picking.any? { |test| test.equal?(child) } ? tests : [*tests, *picking], found, picked)
         end
       end
 
       # #collect_tested of +statements+, one after the other: each is also under the tests an earlier
       # one leaves on.
-      def collect_tested_in_order(statements, tests, found)
+      def collect_tested_in_order(statements, tests, found, picked)
         statements.each do |statement|
-          collect_tested(statement, tests, found)
+          collect_tested(statement, tests, found, picked)
           tests = [*tests, *leaving_tests(statement)]
         end
       end
@@ -451,6 +454,8 @@ module VBlank
       # The builder of a game on the compiler, as setup calls a verb of ARGUMENTS: each argument the verb goes on
       # reading walked as game code. Mixed into PerFrameVerbs, which hands each such verb its arguments.
       module Setup
+        include SetupWordTests
+
         private
 
         # +given+ and +settings+, the arguments setup handed the verb +name+ from +location+, with each one the verb
@@ -689,7 +694,11 @@ module VBlank
         def fixed_words?(node, site, source, held)
           place = FixedWords::Place.new(file: source.file, scopes: site.scopes, nesting: site.nesting,
                                         object_class: object_class_of(source.receiver))
-          words_proof(source).fixed?(node, place, held)
+          proof = words_proof(source)
+          return false unless proof.fixed?(node, place, held)
+
+          note_setup_words(proof.taken, Source.place(source.file, node))
+          true
         end
 
         def words_proof(source)
@@ -763,14 +772,21 @@ module VBlank
           calls = (0...setup_depth).map { |at| block_call(site, source.file, at) }
           return false unless calls.all? && block_local_words_fixed?(node.depth, node.name, site, source, calls)
 
-          calls.all? do |block_call|
-            block_call.inputs.all? do |input|
-              given = walked_value(input, source)
-              FixedWords.strings_held(given).empty? || fixed_words?(input, block_call.site, source, given)
-            end
+          calls.each_with_index.all? do |block_call, at|
+            block_call.inputs.all? { |input| input_words_fixed?(input, block_call.site, source, calls.drop(at + 1)) }
           end
         rescue Stopped
           false
+        end
+
+        # Is what a block of setup is handed, +input+ at +site+, proved to hold no word that
+        # changes? +calls+ is the BlockCall of each block around +site+: a local of one of those
+        # blocks (`rows.each { |row| row.each ... }`) is in no frame, so it is proved where written.
+        def input_words_fixed?(input, site, source, calls)
+          return made_fixed?(input, site, source, calls) if ReadingVerbs.locals_read(input).any? { |depth, _name| depth < calls.size }
+
+          given = walked_value(input, source)
+          FixedWords.strings_held(given).empty? || fixed_words?(input, site, source, given)
         end
 
         # Is each line that sets the block local +name+, +depth+ scopes out from +site+, a line of
@@ -1050,15 +1066,27 @@ module VBlank
         def refuse_changed_shown_arguments!
           @ruby_compiler_shown_arguments.each do |shown|
             binding = shown.binding
-            changed = shown.locals.any? { |local, held| !same_setup_number?(local, binding.local_variable_get(local), held) } ||
-                      shown.fields.any? { |field, held| !Places.field_start(binding.receiver, field).equal?(held) } ||
-                      !@ruby_compiler_places.changed_part(shown.reached).nil?
-            next unless changed
+            changed = shown.locals.reject { |local, held| same_setup_number?(local, binding.local_variable_get(local), held) } +
+                      shown.fields.reject { |field, held| Places.field_start(binding.receiver, field).equal?(held) }
+            next if changed.empty? && @ruby_compiler_places.changed_part(shown.reached).nil?
 
-            raise Refused.at(shown.place, "`#{shown.name}` given a number that setup changes on a later line",
-                             why: "The line shows the number as it is here, and the game starts from what setup leaves.",
-                             fix: "To fix this, give the number its first value before this line.")
+            raise changed_later_refusal(shown, changed)
           end
+        end
+
+        # The refusal of +shown+, where +changed+ is each name that setup set again, with what it
+        # held. With none, something it names was changed where it is, as `upcase!` changes words.
+        def changed_later_refusal(shown, changed)
+          held = changed.empty? ? [*shown.locals, *shown.fields] : changed
+          if shown.name == :draw_text && held.any? { |_name, each| FixedWords.strings_held(each).any? }
+            return Refused.at(shown.place, "`draw_text` given words that setup changes on a later line",
+                              why: "The line shows the words as they are here, and the game starts from what setup leaves.",
+                              fix: "To fix this, change the words before this line.")
+          end
+
+          Refused.at(shown.place, "`#{shown.name}` given a number that setup changes on a later line",
+                     why: "The line shows the number as it is here, and the game starts from what setup leaves.",
+                     fix: "To fix this, give the number its first value before this line.")
         end
 
         # Refuses a verb of KEEP_TESTS_AROUND written under a test in setup that reads a place the
@@ -1141,6 +1169,19 @@ module VBlank
           end
         end
 
+        # Is the argument +what+ of the call at +site+ words written on the line with numbers in
+        # them (`"HP #{hp}"`)?
+        def walked_as_game_code?(site, what)
+          site.call.arguments.arguments[what].is_a?(Prism::InterpolatedStringNode)
+        end
+
+        def raise_words_in_method!(name, place)
+          raise Refused.at(place, "`#{name}` given words in a method that setup calls, where the words can change as the game plays,",
+                           why: "The words can hold a number that the game changes, and a method shows only words that " \
+                                "cannot change.",
+                           fix: "To fix this, write the words out as one String on the line. Show a number with `draw_number`.")
+        end
+
         # Are the words +node+ gives, written at +site+ of a method that setup calls, proved fixed
         # where +binding+, the method's frame, holds them?
         def method_words_fixed?(node, site, file, binding)
@@ -1169,6 +1210,10 @@ module VBlank
           end
           read.each { |each, node| note_constant_argument(name, each, place, location.path, sites.first, node, binding) } unless what
           return unless what
+
+          # Words written with numbers in them are followed where the line is moved to. Words a name
+          # holds are shown only where they are proved not to change, wherever the line is.
+          raise_words_in_method!(name, place) if words?(name, what) && !walked_as_game_code?(sites.first, what)
 
           fix = "write this line in the game block, above `game_loop`"
           fix = "write `#{name}` as a line of `initialize` itself, with no `g.` in front of it" if in_scene

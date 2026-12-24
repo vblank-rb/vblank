@@ -38,6 +38,7 @@ require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a 
 # Must load before calls: its verbs are among the builder's.
 require_relative "ruby_compiler/block_takers"     # What each verb does with the block it takes
 require_relative "ruby_compiler/unpacking_handles" # What an unpacking routine may ask of the copy and the pack
+require_relative "ruby_compiler/setup_word_tests" # Whether a test the game changes picks setup's words
 require_relative "ruby_compiler/reading_verbs"    # The verbs that go on reading a number setup hands them
 require_relative "ruby_compiler/fixed_words"      # Whether words setup shows can ever change
 require_relative "ruby_compiler/kept_places"      # The places of the plain numbers a save record keeps

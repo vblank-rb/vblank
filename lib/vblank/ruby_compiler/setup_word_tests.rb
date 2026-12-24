@@ -1,0 +1,241 @@
+# frozen_string_literal: true
+
+require "prism"
+
+module VBlank
+  module RubyCompiler
+    module ReadingVerbs
+      # Setup makes its words one time. The proof (FixedWords) takes a line that changes a name,
+      # and a call that hands words to an `initialize`, to be lines setup runs. Once setup has
+      # run, this refuses them where a test of something the game changes picks whether they run,
+      # or where a change puts such a thing into the words. A test of what the build knows (a
+      # setting, a constant, a local setup sets one time) is setup's own.
+      #
+      # Only what is read where the line is written is asked: a line in a frame the compiler does
+      # not hold (a part's `initialize`) has no locals to ask, so there a change under any test is
+      # refused.
+      module SetupWordTests
+        # A line the proof took (FixedWords::Taken), for words drawn at +place+.
+        Proved = Data.define(:line, :place)
+
+        # A setup the compiler holds the locals of: its tree (Source::Found), and the scene frame
+        # that holds them, nil for the game block.
+        Frame = Data.define(:found, :scene)
+
+        # The nodes that only hold other nodes: what they read is what their parts read.
+        HOLDING_NODES = [Prism::ArgumentsNode, Prism::StatementsNode, Prism::BlockNode, Prism::BlockArgumentNode,
+                         Prism::BlockParametersNode, Prism::ParametersNode, Prism::KeywordHashNode, Prism::AssocNode,
+                         Prism::AssocSplatNode, Prism::SplatNode].freeze
+
+        # The calls whose block makes the values that they put in. Another call's block is a test.
+        CALLS_THAT_PUT_BLOCK_VALUES = %i[map! collect! flat_map! fill].freeze
+
+        private
+
+        def note_setup_words(taken, place)
+          (@ruby_compiler_setup_words ||= []).concat(taken.map { |line| Proved.new(line: line, place: place) })
+        end
+
+        def refuse_played_setup_words!
+          verdicts = {}
+          # A proof made here can add the lines it took to this Array. Array#each reads the length
+          # at each step, so it asks those too, and each line is asked one time.
+          places = []
+          @ruby_compiler_setup_words.to_a.each do |proved|
+            line = proved.line
+            asked = [line.file, line.node.location.start_offset, line.change]
+            verdicts[asked] = setup_makes_words?(line) unless verdicts.key?(asked)
+            places << proved.place unless verdicts[asked]
+          end
+          places.uniq!
+          return if places.empty?
+
+          raise Refused.listing(places.map { |place| played_words_refusal(place) })
+        end
+
+        def played_words_refusal(place)
+          Refused.at(place, "`draw_text` given words that setup works out",
+                     why: "Something the game changes picks these words, or is put into them, and setup makes them one time.",
+                     fix: "To fix this, write the words out as one String. Show a number with `draw_number`.")
+        end
+
+        # Does +line+ do in the game what it does in setup?
+        def setup_makes_words?(line)
+          frame = frame_holding(line)
+          return unread_setup_makes_words?(line) unless frame
+
+          reading_locals_of(frame.scene) do
+            tests = tests_around(frame.found.node.body, line.node)
+            next tests.none? { |test| test_reads_game?(frame.found, test) } unless line.change
+
+            tests.all? { |test| read_kind(frame.found, test) == :known && !test_reads_game?(frame.found, test) } &&
+              values_put_in(line.node).all? { |node| read_kind(frame.found, node) == :known } &&
+              put_words_fixed?(frame.found, line.node)
+          end
+        end
+
+        # Does +test+ read something the game changes, or a local or instance variable that was set
+        # from such a thing, or under a test of one? A local that holds a played test is a played
+        # test. +followed+ is what was asked before, so names set from each other end.
+        def test_reads_game?(setup, test, followed = Set.new)
+          return true if read_kind(setup, test) == :game
+
+          values_behind(setup, test).any? do |value|
+            followed.add?(value.location.start_offset) && test_reads_game?(setup, value, followed)
+          end
+        end
+
+        # What the lines of setup above +node+ set the locals and instance variables it reads to,
+        # with the tests around each of those lines.
+        def values_behind(setup, node)
+          site = ReadingVerbs.site_of(setup.file, node)
+          reads = nodes_under(node) do |each|
+            each.is_a?(Prism::LocalVariableReadNode) || each.is_a?(Prism::InstanceVariableReadNode)
+          end
+          reads.flat_map do |read|
+            scope = read.is_a?(Prism::LocalVariableReadNode) ? site.scopes[read.depth] : setup.node
+            writes_above(scope, read.name, node).flat_map { |write| [write.value, *tests_around(scope.body, write)] }
+          end
+        end
+
+        # The nodes under +scope+ above +node+ that set +name+: an assignment, or one of several.
+        def writes_above(scope, name, node)
+          nodes_under(scope) do |each|
+            names_set_by(each).include?(name) && each.value && each.location.start_offset < node.location.start_offset
+          end
+        end
+
+        # +node+ and each node under it that the block picks.
+        def nodes_under(node, found = [], &picked)
+          found << node if picked.call(node)
+          node.compact_child_nodes.each { |child| nodes_under(child, found, &picked) }
+          found
+        end
+
+        def names_set_by(node)
+          return [*node.lefts, *node.rights].filter_map { |each| each.name if each.respond_to?(:name) } if node.is_a?(Prism::MultiWriteNode)
+
+          node.class.name.end_with?("WriteNode") && node.respond_to?(:name) ? [node.name] : []
+        end
+
+        # Are the words that the change +change+ puts in made from nothing the game changes?
+        def put_words_fixed?(setup, change)
+          values_put_in(change).all? do |node|
+            next value_words_fixed?(setup, node) unless node.is_a?(Prism::BlockNode)
+
+            !CALLS_THAT_PUT_BLOCK_VALUES.include?(change.name) || value_words_fixed?(setup, node.body&.body&.last)
+          end
+        end
+
+        # The rule `draw_text` asks of the words on its line (#fixed_words?), asked of the value
+        # +node+. A value that holds no words passes: a position, a count. +in_words+ is a part of
+        # an interpolation, where a number is words too.
+        def value_words_fixed?(setup, node, in_words: false)
+          case node
+          when nil, Prism::StringNode then true
+          when Prism::InterpolatedStringNode then node.parts.all? { |part| value_words_fixed?(setup, part, in_words: true) }
+          when Prism::EmbeddedStatementsNode then value_words_fixed?(setup, node.statements&.body&.last, in_words: true)
+          when Prism::EmbeddedVariableNode then value_words_fixed?(setup, node.variable, in_words: true)
+          else read_words_fixed?(setup, node, in_words)
+          end
+        end
+
+        def read_words_fixed?(setup, node, in_words)
+          site = ReadingVerbs.site_of(setup.file, node)
+          setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup.node) }
+          source = words_source(setup.file, setup.node)
+          if ReadingVerbs.locals_read(node).any? { |depth, _local| depth < setup_depth }
+            return block_words_fixed?(node, site, source, setup_depth) if node.is_a?(Prism::LocalVariableReadNode)
+
+            return node.compact_child_nodes.all? { |child| value_words_fixed?(setup, child, in_words: in_words) }
+          end
+
+          given = walked_value(node, source)
+          fixed_words?(node, site, source, given) || (!in_words && FixedWords.strings_held(given).empty?)
+        end
+
+        # #setup_makes_words? of a line no frame is held for. A line in no method is read with no
+        # number of the game's yet made.
+        def unread_setup_makes_words?(line)
+          return true unless line.change
+
+          program = ReadingVerbs.program(line.file)
+          return true unless in_method?(program, line.node)
+
+          tests_around(program.statements, line.node).empty? && values_put_in(line.node).all? { |node| ReadingVerbs.literal?(node) }
+        end
+
+        def in_method?(program, target)
+          found = []
+          ReadingVerbs.collect(program, [], [], false, found) { |node| ReadingVerbs.same_node?(node, target) }
+          found.any? { |site| site.scopes.any? { |scope| scope.is_a?(Prism::DefNode) } }
+        end
+
+        def frame_holding(line)
+          game = Frame.new(found: Source.tree_of(@ruby_compiler_setup), scene: nil)
+          scenes = @ruby_compiler_made_scene_frames.to_a.map { |scene| Frame.new(found: scene.found, scene: scene) }
+
+          # The smallest first: a scene class may be written inside the game block.
+          [*scenes, game].find { |frame| File.expand_path(frame.found.file) == line.file && covers?(frame.found.node, line.node) }
+        end
+
+        def covers?(outer, inner)
+          outer.location.start_offset <= inner.location.start_offset && inner.location.end_offset <= outer.location.end_offset
+        end
+
+        def tests_around(body, target)
+          return [] unless body
+
+          ReadingVerbs.tested(body) { |node| ReadingVerbs.same_node?(node, target) }.map(&:last)
+        end
+
+        # The values the change +node+ puts where it changes.
+        def values_put_in(node)
+          return [*node.arguments&.arguments, node.block].compact if node.is_a?(Prism::CallNode)
+
+          node.respond_to?(:value) ? [node.value] : []
+        end
+
+        # :game where +node+ of +setup+ (Source::Found) reads something the game changes, :unknown
+        # where the walk cannot say, and :known otherwise. A block's own name is in no frame, so
+        # where +node+ reads one, its parts are asked each on its own.
+        def read_kind(setup, node)
+          site = ReadingVerbs.site_of(setup.file, node)
+          setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup.node) }
+          block_names = ReadingVerbs.locals_read(node).any? { |depth, _local| depth < setup_depth }
+          if block_names || HOLDING_NODES.any? { |kind| node.is_a?(kind) }
+            kinds = node.compact_child_nodes.map { |child| read_kind(setup, child) }
+            return kinds.include?(:game) ? :game : kinds.find { |kind| kind == :unknown } || :known
+          end
+
+          walked_kind(site, setup.file, node)
+        end
+
+        def walked_kind(site, file, node)
+          mark = undo_mark
+          given = walking_whole { setup_walk(site, file, argument_binding).setup_argument(node) }
+          recorded_since?(mark.statements) || !ReadingVerbs.known_value?(given) ? :game : :known
+        rescue Refused::MachineRead
+          :known # this machine's answer, which the game cannot change
+        rescue Refused
+          :unknown
+        rescue NameError
+          # The walk of a list's own question (`NAMES.any?`) names what it has not made here.
+          reads_constants_alone?(node) ? :known : :unknown
+        ensure
+          undo_to(mark)
+        end
+
+        # Does +node+ read nothing but constants and what is written out?
+        def reads_constants_alone?(node)
+          case node
+          when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
+               Prism::SelfNode then false
+          when Prism::CallNode then !node.receiver.nil? && node.compact_child_nodes.all? { |child| reads_constants_alone?(child) }
+          else node.compact_child_nodes.all? { |child| reads_constants_alone?(child) }
+          end
+        end
+      end
+    end
+  end
+end

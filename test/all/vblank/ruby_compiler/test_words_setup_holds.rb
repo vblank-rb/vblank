@@ -24,6 +24,43 @@ class TestWordsSetupHolds < Minitest::Test
       WORDS = %%w[ONE TWO].freeze
       CUT = Row.new("ONE")
       ROWS = { gba: CUT }.freeze
+      MOVED = %%w[ONE TWO]
+      ALWAYS = true
+      Head = Struct.new(:title) do
+        def big = self.title = "BIG"
+      end
+      HEAD = Head.new("ONE")
+
+      def self.more(list) = list << "SIX"
+      def self.loud(words) = words << "!"
+      def self.name_it(row) = row.title = "BIG"
+
+      # A part whose field one of its methods sets.
+      class Grown
+        def grow = @big = true
+        def show(game) = game.draw_text(@big ? "BIG" : "ONE", 8, 8, :white)
+      end
+
+      class Written
+        def initialize(game, clock) = game.draw_text("T #{clock.tick}", 8, 8, :white)
+      end
+
+      # Parts that build the words they draw, and one that changes them under a test.
+      class Built
+        def initialize(game)
+          @words = +"ON"
+          @words << "E"
+          game.draw_text(@words, 8, 8, :white)
+        end
+      end
+
+      class Trimmed
+        def initialize(game, clock)
+          @words = +"ONE"
+          @words.clear if clock.tick > 3
+          game.draw_text(@words, 8, 8, :white)
+        end
+      end
 
       class Player
         def initialize(clock) = @clock = clock
@@ -93,6 +130,12 @@ class TestWordsSetupHolds < Minitest::Test
   SHOW = "8, 8, :white"
   GAMES = %i[BLOCK_GAME SCENE_GAME].freeze
 
+  # Lines that change a list under a test by +change+, and draw each word of it.
+  def self.changed_list(change) = ["names = %w[ONE TWO]", "#{change} if clock.tick > 3", "names.each { |w| draw_text w, 8, 8, :white }"]
+
+  # Lines that put +put+ into a list after +before+, and draw each thing of it by +shown+.
+  def self.listed(*before, put, shown: "r") = [*before, "rows = []", put, "rows.each { |r| draw_text #{shown}, 8, 8, :white }"]
+
   # Lines of setup that make words from a number the game changes, or that are not proved.
   REFUSED = {
     "a local" => ['w = "T #{clock.tick}"', "draw_text w, #{SHOW}"],
@@ -145,7 +188,49 @@ class TestWordsSetupHolds < Minitest::Test
     "a part's field handed words from a changing number" => ['%<module_name>s::Field.new(game, "T #{clock.tick}")'],
     "a local set under another name and changed under a test" => ['w = "abc"', "v = w", "v.upcase! if clock.tick > 3",
                                                                   "draw_text w, #{SHOW}"],
-    "a Struct's field" => ['r = Row.new("ONE")', "draw_text r.title, #{SHOW}"]
+    "a Struct's field" => ['r = Row.new("ONE")', "draw_text r.title, #{SHOW}"],
+    **%w[pop shift clear].to_h { |name| ["a list changed by #{name} under a test", changed_list("names.#{name}")] },
+    **['append("SIX")', 'delete("ONE")', "delete_at(0)", 'fill("SIX")', 'keep_if { |w| w == "ONE" }',
+       'delete_if { |w| w == "ONE" }'].to_h { |call| ["a list changed by #{call} under a test", changed_list("names.#{call}")] },
+    "a constant popped under a test" => ["MOVED.pop if clock.tick > 3", "MOVED.each { |w| draw_text w, #{SHOW} }"],
+    "a list given words from a changing number" => ["names = %w[ONE TWO]", 'names << "T #{clock.tick}"',
+                                                    "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list changed past a way out" => ["names = %w[ONE TWO]", "[1].each do", "  next if clock.tick > 3", "  names.pop", "end",
+                                        "names.each { |w| draw_text w, #{SHOW} }"],
+    "a block's row given words from a changing number" => ['[%w[ONE]].each { |row| row << "T #{clock.tick}"; ' \
+                                                          "row.each { |w| draw_text w, #{SHOW} } }"],
+    "a list changed by a lambda" => ["names = %w[ONE TWO]", "trim = -> { names.pop }", "trim.call if clock.tick > 3",
+                                     "names.each { |w| draw_text w, #{SHOW} }"],
+    "words a part changes under a test" => ["%<module_name>s::Trimmed.new(game, clock)"],
+    "a part made on either side of a test" => ["if clock.tick > 3", '  %<module_name>s::Shower.new(game, "BIG")', "else",
+                                               '  %<module_name>s::Shower.new(game, "ONE")', "end"],
+    "a part picked by a ternary" => ['clock.tick > 3 ? %<module_name>s::Shower.new(game, "BIG") : %<module_name>s::Shower.new(game, "ONE")'],
+    "words put in through a local" => listed('line = "T #{clock.tick}"', "rows << line"),
+    "words put in through a local of a local" => listed('line = "T #{clock.tick}"', "w = line", "rows << w"),
+    "words put in through an instance variable" => listed('@w = "T #{clock.tick}"', "rows << @w"),
+    "a number in a local put into words" => listed("hp = clock.tick", 'rows << "T #{hp}"'),
+    "a number put into words as it is put in" => listed('rows << "T #{clock.tick}"'),
+    "words in an Array put in, walked two deep" => ['line = "T #{clock.tick}"', "rows = []", "rows << [line]",
+                                                    "rows.each { |r| r.each { |w| draw_text w, #{SHOW} } }"],
+    "words made by map! from a changing number" => ['line = "T #{clock.tick}"', "names = %w[ONE]", "names.map! { line }",
+                                                    "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list added to under a test held in an instance variable" => ["@big = clock.tick > 3", "names = %w[ONE]", 'names << "SIX" if @big',
+                                                                    "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list added to under a test a local was set under" => ["big = false", "big = true if clock.tick > 3", "names = %w[ONE]",
+                                                             'names << "SIX" if big', "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list added to under a test set with others" => ["big, _rest = clock.tick > 3, 0", "names = %w[ONE]", 'names << "SIX" if big',
+                                                       "names.each { |w| draw_text w, #{SHOW} }"],
+    "words put in by a block" => listed('line = "T #{clock.tick}"', "1.times { rows << line }"),
+    "words put in by a block from its name" => listed('%w[A].each { |a| rows << "#{a}#{clock.tick}" }'),
+    "words put in by index" => listed('line = "T #{clock.tick}"', "rows[0] = line"),
+    "words put in by push" => listed('line = "T #{clock.tick}"', 'rows.push("ONE", line)'),
+    "words put in by concat" => listed('line = "T #{clock.tick}"', "rows.concat([line])"),
+    "a number's to_s added to words" => ["n = clock.tick.to_s", 'w = +"T"', "w << n", "draw_text w, #{SHOW}"],
+    "words replaced by a number's to_s" => ["n = clock.tick.to_s", 'w = +"T"', "w.replace(n)", "draw_text w, #{SHOW}"],
+    "a list added to under a test held in a local" => ["big = clock.tick > 3", "names = %w[ONE TWO]",
+                                                   'names << "SIX" if big', "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list added to under a test of what a local was set from" => ["n = clock.tick", "big = n > 3", "names = %w[ONE TWO]",
+                                                                'names << "SIX" if big', "names.each { |w| draw_text w, #{SHOW} }"]
   }.freeze
 
   # Lines of setup that show words proved fixed, each with the words they show.
@@ -165,7 +250,41 @@ class TestWordsSetupHolds < Minitest::Test
     "a flag written out" => ["ONE", "big = 2 > 1", 'w = big ? "ONE" : "TWO"', "draw_text w, #{SHOW}"],
     "a ternary on the line" => ["ONE", "big = true", "draw_text(big ? \"ONE\" : \"TWO\", #{SHOW})"],
     "a copy of a fixed local" => ["ONE", 'n = "ONE"', "@w = n", "draw_text @w, #{SHOW}"],
-    "a part's field handed words written out" => ["ONE", '%<module_name>s::Field.new(game, "ONE")']
+    "a part's field handed words written out" => ["ONE", '%<module_name>s::Field.new(game, "ONE")'],
+    "a list asked about and walked" => ["ONE", "names = %w[ONE]", "count = names.size", "names.each { |w| draw_text w, #{SHOW} }"],
+    "a copy added to" => ["ONE", 'w = "ONE"', "v = w.dup", 'v << "!"', "draw_text w, #{SHOW}"],
+    "a constant under another name" => ["ONE", "here = TITLE", "draw_text here, #{SHOW}"],
+    "a part made in a loop" => ["ONE", '2.times { %<module_name>s::Shower.new(game, "ONE") }'],
+    "a part made under a test of a constant" => ["ONE", "if ALWAYS", '  %<module_name>s::Shower.new(game, "ONE")', "end"],
+    "a field its method sets, called each time" => ["BIG", "grown = %<module_name>s::Grown.new", "grown.grow", "grown.show(game)"],
+    "a block over the rows of a block" => ["ONE", "[%w[ONE]].each { |row| row.each { |w| draw_text w, #{SHOW} } }"],
+    "a block over a local of a block" => ["ONE", "1.times { row = %w[ONE]; row.each { |w| draw_text w, #{SHOW} } }",
+                                          "1.times { row = [1]; row << 2 }"],
+    "a list built with <<" => ["ONE", "names = []", 'names << "ONE"', "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list pushed to in a loop" => ["ONE", "names = []", '%w[ONE].each { |w| names.push(w) }', "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list changed by map!" => ["ONE", "names = %w[one]", "names.map!(&:upcase)", "names.each { |w| draw_text w, #{SHOW} }"],
+    "words changed where they are" => ["ONE", 'w = +"one"', "w.upcase!", "draw_text w, #{SHOW}"],
+    "a list changed under a test of a constant" => ["ONE", "names = %w[ONE]", "names << \"SIX\" unless ALWAYS",
+                                                    "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list changed under a test of its index" => ["ONE", "names = %w[ONE]", '2.times { |i| names << "SIX" if i == 5 }',
+                                                   "names.each { |w| draw_text w, #{SHOW} }"],
+    "a list changed under a test of a setting" => ["ONE", "hard = setting(:hard, false)", "names = %w[ONE]", 'names << "SIX" if hard',
+                                                   "names.each { |w| draw_text w, #{SHOW} }"],
+    "words a part builds" => ["ONE", "%<module_name>s::Built.new(game)"],
+    "a part made under a test of a setting" => ["ONE", "hard = setting(:hard, false)", "unless hard",
+                                                '  %<module_name>s::Shower.new(game, "ONE")', "end"],
+    "a part made under a test of the machine's own" => ["ONE", '%<module_name>s::Shower.new(game, "ONE") unless ENV["VBLANK_NOT_SET"]'],
+    "a part made under a test of a constant's list" => ["ONE", '%<module_name>s::Shower.new(game, "ONE") if WORDS.any?'],
+    "fixed words put in through a local" => ["ONE", *listed('line = "ONE"', "rows << line")],
+    "a fixed number in a local put into words" => ["T 3", *listed("n = 3", 'rows << "T #{n}"')],
+    "fixed words in an Array put in" => ["ONE", "rows = []", 'rows << ["ONE"]', "rows.each { |r| r.each { |w| draw_text w, #{SHOW} } }"],
+    "fixed words made by map!" => ["TWO", 'line = "TWO"', "names = %w[ONE]", "names.map! { line }", "names.each { |w| draw_text w, #{SHOW} }"],
+    "words put in by a block from its name" => ["ONE", *listed('%w[ONE].each { |a| rows << "#{a}" }')],
+    "words put in by a block from its index" => ["P0", *listed('1.times { |i| rows << "P#{i}" }')],
+    "words added under a test held in a local" => ["ONE", "hard = setting(:hard, false)", "quiet = !hard", "names = %w[ONE]",
+                                                   'names << "SIX" unless quiet', "names.each { |w| draw_text w, #{SHOW} }"],
+    "words added under a test set with others" => ["ONE", "no, _rest = false, 1", "names = %w[ONE]", 'names << "SIX" if no',
+                                                   "names.each { |w| draw_text w, #{SHOW} }"]
   }.freeze
 
   # A scene class that draws the words it is handed, and classes of each case that hand them up,
@@ -216,10 +335,21 @@ class TestWordsSetupHolds < Minitest::Test
     "a number beside words written to super" => ["ONE", 'class Title < Base; def initialize(clock) = super("ONE"); end', ", clock"],
     "a bare super" => ["ONE", "class Title < Base\ndef initialize(words)\nsuper\nend\nend", ', "ONE"'],
     "an inherited initialize" => ["ONE", "class Title < Base\nend", ', "ONE"'],
-    "a default handed on by super" => ["ONE", 'class Title < Base; def initialize(words = "ONE") = super(words); end', ""]
+    "a default handed on by super" => ["ONE", 'class Title < Base; def initialize(words = "ONE") = super(words); end', ""],
+    "super under a test of a constant" => ["ONE",
+                                           "class Title < Base\ndef initialize\nif NAME\nsuper(\"ONE\")\nelse\n" \
+                                           "super(\"TWO\")\nend\nend\nend", ""]
   }.freeze
 
   UP_REFUSED = {
+    "super on either side of a test" => [
+      "class Title < Base\ndef initialize(clock)\nif clock.tick > 3\nsuper(\"BIG\")\nelse\nsuper(\"ONE\")\nend\nend\nend",
+      ", clock"
+    ],
+    "super past a way out" => [
+      "class Title < Base\ndef initialize(clock)\nreturn super(\"BIG\") if clock.tick > 3\nsuper(\"ONE\")\nend\nend", ", clock"
+    ],
+    "a scene line under a test" => ["class Title < Base\nend", ", \"ONE\"\n        title = scene(Title, \"BIG\") if clock.tick > 3"],
     "words made for super" => ['class Title < Base; def initialize(clock) = super("T #{clock.tick}"); end', ", clock"],
     "words made of two parameters" => ['class Title < Base; def initialize(name, clock) = super("#{name} #{clock.tick}"); end',
                                        ', "HP", clock'],
@@ -297,6 +427,14 @@ class TestWordsSetupHolds < Minitest::Test
     assert_shows("words written above", "ONE", case_game(:BLOCK_GAME, ["draw_text written_above, #{SHOW}"]))
   end
 
+  def test_the_refusal_of_words_changed_on_a_later_line_calls_them_words
+    error = assert_raises(VBlank::BuildError) do
+      built_program(&case_game(:BLOCK_GAME, ['title = +"abc"', "draw_text title, #{SHOW}", "title.upcase!"]))
+    end
+
+    assert_match(/words that setup changes on a later line.*change the words before this line/m, error.message)
+  end
+
   def test_the_refusal_says_to_write_the_words_out_as_one_string
     error = assert_raises(VBlank::BuildError) do
       built_program(&case_game(:BLOCK_GAME, ["draw_text WORDS[0], #{SHOW}"]))
@@ -315,10 +453,41 @@ class TestWordsSetupHolds < Minitest::Test
 
   def test_the_refusal_in_a_method_of_a_scene_class_says_no_game_before_draw_text
     error = assert_raises(VBlank::BuildError) do
-      built_program(&case_game(:SCENE_GAME, ["%<module_name>s::Made.new(game, clock)"]))
+      built_program(&case_game(:SCENE_GAME, ["%<module_name>s::Written.new(game, clock)"]))
     end
 
     assert_match(/as a line of `initialize` itself, with no `g\.` in front of it/, error.message)
+  end
+
+  # A constant's list built up in setup shows the words it holds where they are drawn.
+  def test_a_constant_added_to_in_setup_shows_what_it_holds
+    module_name = next_module_name
+    game = load_case(module_name, <<~RUBY).const_get(:GAME)
+      module #{module_name}
+        NAMES = []
+        NAMES << "ONE"
+        GAME = proc do
+          screen :tiled
+          NAMES.push("TWO")
+          NAMES.each_with_index { |w, i| draw_text w, 8, 8 + (i * 10), :white }
+          game_loop do
+          end
+        end
+      end
+    RUBY
+
+    assert_shows "a constant added to", "ONE", game
+  end
+
+  # Words held by a name are not proved by moving the line, so the refusal says what is wrong.
+  def test_the_refusal_of_words_a_part_holds_says_to_write_them_out
+    GAMES.each do |game|
+      error = assert_raises(VBlank::BuildError) do
+        built_program(&case_game(game, ["%<module_name>s::Made.new(game, clock)"]))
+      end
+
+      assert_match(/The words can hold a number that the game changes.*write the words out as one String/m, error.message)
+    end
   end
 
   private def assert_refused(name, game)
