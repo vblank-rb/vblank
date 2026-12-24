@@ -64,7 +64,7 @@ module VBlank
         return unless running_setup_line?
 
         asked = caller_locations(2, 1)&.first
-        return unless asked && game_files.include?(asked.path)
+        return unless asked && game_block_or_file?(asked.path)
 
         raise Refused.at("#{File.basename(asked.path)}:#{asked.lineno}", "A number the game works out, looked up in a Hash,",
                          why: "The Hash has no such number while the game is built, so it finds nothing.",
@@ -420,26 +420,12 @@ module VBlank
         end
       end
 
-      # Is `:name`, asked for as the setting up runs, the game naming its local +name+?
-      def named_by_setting_up?(name)
-        !@ruby_compiler_handing && running_setup_line? && symbols_written_in_game_files.include?(name)
-      end
+      # Is +name+, asked for now, one a line of the setting up names? A name that starts "__" is
+      # VBlank's own, whatever a local is called.
+      def named_by_setting_up?(name) = !name.start_with?("__") && !@ruby_compiler_handing && running_setup_line?
 
-      def game_files
-        @ruby_compiler_game_files ||= [Source.tree_of(@ruby_compiler_setup).file, *RubyCompiler.compiled_game_files].uniq
-      end
-
-      def symbols_written_in_game_files
-        @ruby_compiler_symbols_written ||= begin
-          waiting = game_files.select { |file| File.file?(file) }.map { |file| Prism.parse_file(file).value }
-          found = Set.new
-          while (node = waiting.pop)
-            found << node.unescaped.to_sym if node.is_a?(Prism::SymbolNode)
-            waiting.concat(node.compact_child_nodes)
-          end
-          found
-        end
-      end
+      # Is +path+ the file of the game block, or a file of game code?
+      def game_block_or_file?(path) = path == Source.tree_of(@ruby_compiler_setup).file || GameFiles.game_file?(path)
 
       # A verb was given +name+ as the setting up runs. A local holding nil is left: a local Ruby
       # has not given a value yet holds nil too.

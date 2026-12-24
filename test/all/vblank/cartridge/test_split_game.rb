@@ -263,6 +263,17 @@ require SplitGameFiles.write("gemmed/game.rb", SplitGameFiles.game("SplitGemmedG
 require SplitGameFiles.write("tested/game.rb", SplitGameFiles.game("SplitTestedGame"))
 require SplitGameFiles.write("tested/test_game.rb", "require_relative 'game'\nclass SplitTestedGameTest\n  @@played = nil\nend\n")
 
+# A part whose verb writes a local of the game block by its name.
+SplitGameFiles.write("dice/dice.rb", "module SplitDice\n  def self.roll(game) = game.roll(:hearts, 9..9)\nend\n")
+SplitGameFiles.write("dice_loaded/dice.rb", "module SplitLoadedDice\n  def self.roll(game) = game.roll(:hearts, 9..9)\nend\n")
+require SplitGameFiles.write("dice/game.rb", SplitGameFiles.game("SplitDiceGame", above: "require_relative 'dice'",
+                                                                                  body: "hearts = 1\nSplitDice.roll(self)",
+                                                                                  pass: "m = hearts"))
+require SplitGameFiles.write("dice_loaded/game.rb",
+                             SplitGameFiles.game("SplitLoadedDiceGame", above: "load File.join(__dir__, 'dice.rb')",
+                                                                        body: "hearts = 1\nSplitLoadedDice.roll(self)",
+                                                                        pass: "m = hearts"))
+
 # A game split into files does what Ruby does, or is refused in words.
 class TestSplitGame < Minitest::Test
   # The files are written and loaded once for the process, and one test starts a Ractor of its own.
@@ -446,6 +457,24 @@ class TestSplitGame < Minitest::Test
     assert_raises(VBlank::BuildError) { SplitRestartGame.game(Object.const_get(scene)).program(console: :gba) }.message
   end
 
+  def test_a_local_a_part_writes_by_its_name_holds_what_was_written
+    played = game_player.run(SplitDiceGame.game.program(console: game_console), frames: 3)
+
+    assert_equal 9, played[:m]
+  end
+
+  def test_a_local_a_loaded_part_writes_by_its_name_holds_what_was_written
+    played = game_player.run(SplitLoadedDiceGame.game.program(console: game_console), frames: 3)
+
+    assert_equal 9, played[:m]
+  end
+
+  def test_a_local_a_part_writes_by_its_name_holds_it_when_another_ractor_builds_the_game
+    [-> { SplitDiceGame.game }, -> { SplitLoadedDiceGame.game }].each do |game|
+      assert_equal 9, played_in_another_ractor(&game)
+    end
+  end
+
   private def refusal_of(game)
     assert_raises(VBlank::BuildError) { game.game.program(console: :gba) }.message
   end
@@ -459,6 +488,16 @@ class TestSplitGame < Minitest::Test
         "built"
       rescue VBlank::BuildError => e
         e.message
+      end)
+    end
+  end
+
+  # What `m` holds once the game the block gives is built and played in a Ractor of its own.
+  private def played_in_another_ractor(&game)
+    build = Ractor.shareable_proc(&game)
+    without_the_experimental_warning do
+      value_raising_its_cause(Ractor.new(build) do |given|
+        VBlank::IR::Backends::Reference.new.run(given.call.program(console: :gba), frames: 3)[:m]
       end)
     end
   end

@@ -111,6 +111,20 @@ class TestNumbersByName < Minitest::Test
     assert_equal 5, player[:seen]
   end
 
+  # A roll asks for a variable by a name that starts "__", which is VBlank's own: a local of the
+  # game block with that name is not that variable.
+  def test_a_local_spelled_like_a_variable_of_vblank_s_keeps_its_number
+    player = play do
+      __rng = 7
+      die = 0
+      roll :die, 3..3
+      seen = 0
+      game_loop { seen = __rng + die }
+    end
+
+    assert_equal 10, player[:seen]
+  end
+
   # A library's own Hash, keyed by a handle while the setting up runs, is no look-up of the game's.
   def test_a_hash_outside_the_games_files_may_be_keyed_by_a_number
     library = VBlank.root.join("lib", "vblank", "version.rb").to_s
