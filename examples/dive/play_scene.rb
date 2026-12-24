@@ -1,34 +1,6 @@
 # frozen_string_literal: true
 
-# The three screens of the dive, each a scene class: what a scene declares goes in its `initialize`, and what it does
-# each frame goes in `update`.
-#
-# The scenes tell the game's loop which one is next through a Flow, which they and the loop share.
 module Dive
-  # Which screen the game is on, and whether the next dive starts from the top.
-  class Flow
-    attr_accessor :state, :fresh
-
-    def initialize
-      @state = TITLE
-      @fresh = true
-    end
-  end
-
-  # The surface seen from below. Its backgrounds are its own, and that is what lets the title turn one layer while the
-  # dive turns none: the console is told which arrangement it is in as each scene takes over.
-  class TitleScene < VBlank::Scene
-    def initialize(flow)
-      @flow = flow
-      @title = Title.new(self)
-    end
-
-    def update
-      @title.update
-      @flow.state = PLAY if pressed(:start)
-    end
-  end
-
   # The dive itself: the sea, the diver, the fish and the gauge, made once here, in this order.
   class PlayScene < VBlank::Scene
     def initialize(flow)
@@ -96,23 +68,6 @@ module Dive
           fade_in duration: BLACKOUT_SECONDS
           @blacking_out = false
         end
-      end
-    end
-  end
-
-  # The screen the dive ends on: its own words, on screen only while this scene is, and
-  # nothing else at all — the dive's four layers belong to the dive.
-  class OverScene < VBlank::Scene
-    def initialize(flow) = @flow = flow
-
-    def update
-      layer :over do
-        draw_text "OUT OF AIR", :center, 64, :white
-        draw_text "PRESS START", :center, 88, :white
-      end
-      if pressed(:start)
-        @flow.fresh = true
-        @flow.state = PLAY
       end
     end
   end

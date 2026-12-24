@@ -11,7 +11,9 @@
 #   examples/dive/diver.rb — the swimmer, and the bubbles that come off them
 #   examples/dive/fish.rb  — one picture, six species, a different set of colours each
 #   examples/dive/gauge.rb — the air, and the panel that shows how much is left
-#   examples/dive/scenes.rb — the three screens, each a scene class that holds its own parts
+#   examples/dive/title_scene.rb, play_scene.rb and over_scene.rb — the three screens,
+#     each a scene class that holds its own parts
+#   examples/dive/flow.rb  — which of those screens is next
 #
 # Run it to build examples/build/dive.gba:
 #   ruby examples/dive.rb
@@ -22,7 +24,10 @@ require_relative "dive/sea"
 require_relative "dive/diver"
 require_relative "dive/fish"
 require_relative "dive/gauge"
-require_relative "dive/scenes"
+require_relative "dive/flow"
+require_relative "dive/title_scene"
+require_relative "dive/play_scene"
+require_relative "dive/over_scene"
 
 module Dive
   # The colours the whole game is drawn in, named in one place so the parts agree about
@@ -115,9 +120,9 @@ module Dive
     # that scroll beside it, and the dive turns nothing, so it gets four. Nothing below
     # says a word about either.
     #
-    # A scene is a class (examples/dive/scenes.rb). It makes its parts once, in `initialize`:
-    # what a part declares belongs to the scene it is made in, and the scene's `update`
-    # only uses it. The scenes share a Flow, which says which screen comes next.
+    # A scene is a class (examples/dive/play_scene.rb is one). It makes its parts once, in
+    # `initialize`: what a part declares belongs to the scene it is made in, and the scene's
+    # `update` only uses it. The scenes share a Flow, which says which screen comes next.
     flow = Flow.new
     title = scene TitleScene, flow
     play = scene PlayScene, flow

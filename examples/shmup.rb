@@ -14,7 +14,9 @@
 #   examples/shmup/boss.rb     — a 96x48 cruiser: one sprite, bigger than the console draws
 #   examples/shmup/hud.rb      — the score / ships display
 #   examples/shmup/blasts.rb   — verbs of the game's own for things blowing up, brought in by `uses`
-#   examples/shmup/scenes.rb   — the two screens, each a scene class that holds its own parts
+#   examples/shmup/play_scene.rb and game_over_scene.rb — the two screens, each a scene class
+#     that holds its own parts
+#   examples/shmup/flow.rb     — which of those screens is on
 #
 # The game is two scenes: PLAYING and a GAME OVER screen. Each is a class, and a scene owns what it
 # draws — the ship, enemies, boss and HUD are made in the playing scene's `initialize`, so they're on screen
@@ -32,7 +34,9 @@ require_relative "shmup/enemies"
 require_relative "shmup/boss"
 require_relative "shmup/hud"
 require_relative "shmup/blasts"
-require_relative "shmup/scenes"
+require_relative "shmup/flow"
+require_relative "shmup/play_scene"
+require_relative "shmup/game_over_scene"
 
 module Shmup
   PLAYING = 0
@@ -60,9 +64,9 @@ module Shmup
     colors :warm_orange,       [:transparent, :orange, :yellow]
     colors :warm_red,          [:transparent, :red, :orange]
     colors :warm_orange_again, [:transparent, :orange, :yellow]
-    # A scene is a class (examples/shmup/scenes.rb). It makes its parts once, in `initialize`:
-    # what a part declares belongs to the scene it is made in, and the scene's `update` only
-    # uses it. The scenes share a Flow, which says which screen is on.
+    # A scene is a class (examples/shmup/play_scene.rb is one). It makes its parts once, in
+    # `initialize`: what a part declares belongs to the scene it is made in, and the scene's
+    # `update` only uses it. The scenes share a Flow, which says which screen is on.
     flow = Flow.new
     play = scene PlayScene, flow, random
     over = scene GameOverScene, flow, play

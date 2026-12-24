@@ -1,18 +1,6 @@
 # frozen_string_literal: true
 
-# The two screens of the shmup, each a scene class: what a scene declares goes in its `initialize`, and what it does
-# each frame goes in `update`. What a part declares while its scene's `initialize` runs belongs to that scene, so the
-# ship, enemies, boss and HUD are on screen while you play and gone on the game-over screen, with nothing to hide by hand.
-#
-# The scenes tell the game's loop which one is next through a Flow, which they and the loop share.
 module Shmup
-  # Which screen the game is on.
-  class Flow
-    attr_accessor :state
-
-    def initialize = @state = PLAYING
-  end
-
   # The field: the ship, the enemies, the boss and the score, made once here, in this order.
   class PlayScene < VBlank::Scene
     def initialize(flow, random)
@@ -63,26 +51,6 @@ module Shmup
           fade_in duration: 0.2
           @leaving = false
         end
-      end
-    end
-  end
-
-  # The game-over screen: its own text, shown only while this scene is active. START
-  # begins a fresh game: `start_over` puts the playing scene's fields, enemies and sprites
-  # back as `initialize` left them, and the playing scene then spawns the opening flock.
-  class GameOverScene < VBlank::Scene
-    def initialize(flow, play)
-      @flow = flow
-      @play = play
-    end
-
-    def update
-      draw_text "GAME OVER",   :center, 68, :red
-      draw_text "PRESS START", :center, 88, :white
-      if pressed(:start)
-        start_over @play # the scene's whole play back as declared
-        @play.spawn_opening_flock
-        @flow.state = PLAYING
       end
     end
   end
