@@ -2703,6 +2703,9 @@ module VBlank
       copies[not_waited] = Build.int(0)
       copies.each_key { |var| ensure_var(var) }
       write_between_frames([], copies) { |var, number| Build.set(var, number.copy) }
+    rescue IR::Modes::Conflict
+      # A routine drawn from screens of different modes, which the lowering refuses as a
+      # BuildError in its own words. Nothing is built from such a program.
     end
 
     # The variables that hold +write+'s place at a wait, each with the number it copies.
