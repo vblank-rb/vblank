@@ -88,13 +88,18 @@ module VBlank
         private
 
         # The programs the film needs, asked for before any side reads its game: the film's own
-        # two, and that of each way a side is shown.
+        # two, and that of each way a side is shown. A side given as a block is left to #open_side,
+        # which asks once the block has answered: it can answer a game already running.
         def refuse_unusable_programs!(search_path)
           Film.find_commands!(search_path)
-          ways = sides.values.map { |side| (side.lowering if side.is_a?(Side)) || lowering }
-          ways.uniq.each do |way|
-            Playthroughs::LoweredGame.program_needed(Playthroughs::CommandLine.shown_way_named(way))&.find!
-          end
+          named = sides.values.reject { |side| (side.is_a?(Side) ? side.game : side).respond_to?(:call) }
+          named.map { |side| (side.lowering if side.is_a?(Side)) || lowering }.uniq
+               .each { |way| refuse_unusable_way_program!(way) }
+        end
+
+        # Ask for the program that showing a game as +way+ needs, if it needs one.
+        def refuse_unusable_way_program!(way)
+          Playthroughs::LoweredGame.program_needed(Playthroughs::CommandLine.shown_way_named(way))&.find!
         end
 
         # The shell's side and the all-in-one build's beside it (FilmShell), sharing one shell built
@@ -117,6 +122,7 @@ module VBlank
           cartridge = side.game.respond_to?(:call) ? side.game.call : side.game
           state = states.is_a?(Hash) ? states[label] : states
           unless running?(cartridge)
+            refuse_unusable_way_program!(side.lowering || lowering) if side.game.respond_to?(:call)
             return FilmCartridge.open(cartridge, tape: tape, state: state, console: side.console || console,
                                                  lowering: side.lowering || lowering, sound: heard,
                                                  starting_after: starting_after, snapshots: snapshots)

@@ -75,6 +75,53 @@ class TestMissingPrograms < Minitest::Test
     end
   end
 
+  # A side of a film given as a block answers what it likes. A screen already running needs no
+  # zig, and a game it answers is asked for zig before it is built.
+  def test_a_film_side_given_as_a_block_needs_zig_only_where_the_block_answers_a_game
+    game = 'VBlank.game("STILL", consoles: %i[gba]) { game_loop { wait_vblank } }'
+    out, status = film_of_side("side(\"ours\", lowering: \"native\") { #{game} }")
+
+    refute status.success?, out
+    assert_names_zig out, "a block answering a game"
+
+    out, status = film_of_side(<<~RUBY)
+      side("ours", lowering: "native") do
+        screen = Object.new
+        def screen.step(_count, keys: 0) = self
+        def screen.screenshot(path) = path
+        def screen.screen_picture
+          VBlank::Diagnostics::Film::Picture.new(pixels: Array.new(38_400, 0), width: 240, height: 160)
+        end
+        screen
+      end
+    RUBY
+
+    assert status.success?, out
+    assert_includes out, "Wrote the film to"
+  end
+
+  # Make the film whose one side is +side+, with ImageMagick and ffmpeg on the search path and no
+  # zig: what it printed, and how it ended.
+  private def film_of_side(side)
+    Dir.mktmpdir("programs") do |dir|
+      tools = write_project(dir)
+      %w[IMAGEMAGICK FFMPEG].each { |name| pass_on(tools, VBlank::Messages::OutsideProgram.const_get(name)) }
+      File.write(File.join(dir, "films", "walk.rb"), "parts 1..2\n#{side}\n")
+      env, *ruby = ruby_with_search_path(tools)
+
+      Open3.capture2e(env, *ruby, BIN, "film", "films/walk.rb", chdir: dir)
+    end
+  end
+
+  # A program in +folder+ that runs this computer's own +program+.
+  private def pass_on(folder, program)
+    found = program.find
+    skip_for_machine "#{program.name} is not installed" unless found.usable?
+    return File.symlink(found.path, File.join(folder, found.command)) unless Gem.win_platform?
+
+    File.write(File.join(folder, "#{found.command}.cmd"), "@echo off\n\"#{found.path.tr('/', '\\')}\" %*\n")
+  end
+
   private def assert_names_zig(out, words)
     assert_includes out, "zig 0.17", words
     assert_includes out, "mise use zig@0.17.0", words
