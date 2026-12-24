@@ -223,7 +223,7 @@
     },
     "level@genesis": {
       "code": 4394,
-      "data": 2404
+      "data": 2804
     },
     "level@snes": {
       "code": 8072,
@@ -247,7 +247,7 @@
     },
     "maze@genesis": {
       "code": 4002,
-      "data": 2108
+      "data": 2508
     },
     "maze@snes": {
       "code": 6666,
@@ -443,7 +443,7 @@
     },
     "tiles@genesis": {
       "code": 3414,
-      "data": 2776
+      "data": 4408
     },
     "tiles@snes": {
       "code": 5190,
@@ -459,7 +459,7 @@
     },
     "tower@genesis": {
       "code": 8518,
-      "data": 3884
+      "data": 6044
     },
     "tower@snes": {
       "code": 12666,

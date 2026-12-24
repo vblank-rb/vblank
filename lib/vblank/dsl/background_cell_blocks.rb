@@ -191,8 +191,9 @@ module VBlank
       end
 
       # A block as one step is the cells and nothing more: not on a background whose changes wait
-      # for the end of the pass (held), nor one whose walls go with its tiles.
-      def block_written_whole? = !@held && !walls_follow_tiles?
+      # for the end of the pass (held), nor one whose walls go with its tiles, nor one whose map has
+      # empty cells round it, which a block must stop short of (#write_tile_number).
+      def block_written_whole? = !@held && !walls_follow_tiles? && !@padded
 
       # What `set_tile` refuses, a block refuses too.
       def refuse_unblocked_background!(verb)

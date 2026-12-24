@@ -91,6 +91,7 @@ module VBlank
       DeclaredBackground = Struct.new(:node, :scroll_x, :scroll_y, :shown_map, :live_map,  # :nodoc:
                                       :angle, :scale, :scene_gates, :bends_rows, :pivot, :pivot_map_point,
                                       :shown_colors, :live_colors, :box, :held, :boxed_in_part, :hidden_whole,
+                                      :written_maps,
                                       keyword_init: true) do
         def scrolls? = !scroll_x.nil?
         def held_to_box? = !box.nil?
@@ -330,6 +331,11 @@ module VBlank
       # cut-scene picture, needs one line less and not a different background. A cell is a wall
       # unless it is blank, and blank is a space, a `.`, a `0` or nothing at all.
       #
+      # A map narrower or shorter than the screen shows once, with empty space past its edge. To
+      # make a map come round with no gap as it scrolls, make it exactly 32 or 64 cells that way. A
+      # map from the data pack keeps the original's size, so a narrow one still repeats on a wider
+      # screen.
+      #
       # ```ruby
       # rooms = background :rooms, tiles: :dungeon,
       #                    map:   { hall: hall,       cave: cave, sky: SKY },
@@ -399,16 +405,20 @@ module VBlank
                      first_color_solid: nil, shares_colors_with: SharedColors::NOT_GIVEN)
         handle = if pack_areas?(tiles, map, colors)
                    # Each area's own slots from the data pack, walked between (PackBackgrounds).
-                   declare_pack_background_areas(name, tiles: tiles, map: map, colors: colors, across: across,
-                                                       cell: cell || 8, set_cells: set_cells, cells_in_front: cells_in_front,
-                                                       first_color_solid: first_color_solid, walls: walls,
-                                                       above_row: above_row, alone: alone, held: held)
+                   with_pack_map_sizes_kept do
+                     declare_pack_background_areas(name, tiles: tiles, map: map, colors: colors, across: across,
+                                                         cell: cell || 8, set_cells: set_cells, cells_in_front: cells_in_front,
+                                                         first_color_solid: first_color_solid, walls: walls,
+                                                         above_row: above_row, alone: alone, held: held)
+                   end
                  elsif tiles.is_a?(DSL::PackSlot)
                    # The original's own tiles, map and colours (PackBackgrounds).
-                   declare_pack_background(name, tiles: tiles, map: map, colors: colors, across: across, cell: cell || 8,
-                                                 set_cells: set_cells, cells_in_front: cells_in_front,
-                                                 first_color_solid: first_color_solid, walls: walls,
-                                                 above_row: above_row, alone: alone, held: held)
+                   with_pack_map_sizes_kept do
+                     declare_pack_background(name, tiles: tiles, map: map, colors: colors, across: across, cell: cell || 8,
+                                                   set_cells: set_cells, cells_in_front: cells_in_front,
+                                                   first_color_solid: first_color_solid, walls: walls,
+                                                   above_row: above_row, alone: alone, held: held)
+                   end
                  else
                    refuse_pack_background_settings!(name, colors, across, cell, set_cells, cells_in_front,
                                                     first_color_solid)
@@ -635,6 +645,13 @@ module VBlank
           sets = nil
         end
         streams = IR::TileMap.streams?(grids)
+        # The maps as the console holds them: the written ones, or with empty cells round them
+        # to cover a wider screen. A turning background wraps at a field of its own, and a
+        # status bar is fixed, so both keep the written ones.
+        held_maps = grids
+        if @screen_mode == :tiled && !bar_top && !streams && !@pack_map_sizes_kept
+          held_maps = maps_covering_screen(grids, set.tile_w, set.tile_h)
+        end
 
         # The line that makes the record every later fact about this background is written
         # into. The node is kept in it so `.rotate!`/`.scale`, which come later on the
@@ -648,6 +665,7 @@ module VBlank
         declared = (@backgrounds[name] ||= DeclaredBackground.new)
         refuse_held_differently!(name, declared, held)
         declared.held = held
+        declared.written_maps = (grids unless held_maps.equal?(grids))
         # Which map the game sets as showing, and which one is really in the cells — and, for
         # a background drawn from several sets of tiles, which set is really in tile memory.
         choice = map_names.size > 1 ? [:"__bg_#{name}_map", IR::Nodes::Background.map_in_cells_var(name)] : []
@@ -661,8 +679,8 @@ module VBlank
         choice += [IR::Nodes::Background.stream_vars(name).first] if streams
         refuse_streaming_turning_background!(name) if streams && @screen_mode == :rotozoom
         declared.node =
-          record(Build.background(name, tiles: tile_names, map: grids.first,
-                                        maps: map_names.size > 1 ? grids : [], choice: choice,
+          record(Build.background(name, tiles: tile_names, map: held_maps.first,
+                                        maps: map_names.size > 1 ? held_maps : [], choice: choice,
                                         tile_w: set.tile_w, tile_h: set.tile_h,
                                         scene: declaring_scene, bar_top: bar_top, above_row: above_row,
                                         alone: alone != false, hides_sprites: alone == :without_sprites,
@@ -722,12 +740,44 @@ module VBlank
                              # ...and each area's keys, so set_tile names a tile of the area showing.
                              area_tiles: area_tiles,
                              held: held,
+                             padded: !declared.written_maps.nil?,
                              # The scenes this line of the game is on screen in, nil among them for
                              # outside every scene (Builder::SharedColors).
                              declared_gates: body_of_unpicked_scene? ? [] : [@current_scene_gate],
                              declared_in: scene_routine_building,
                              tile_pictures: tiles.is_a?(Hash) ? tile_names.uniq : (set.by_key.values + set.by_number.values).uniq)
         @background_handles.last
+      end
+
+      # A background is kept in a field of cells that comes round at its edge (IR::TileMap), and a
+      # map narrower than the field has empty cells to that edge. On a screen wider than the field
+      # the map's first columns would come round again beside it, so the map is given empty cells as
+      # far as the screen goes, which takes the next size of field; rows the same way. A map exactly
+      # a field wide keeps its size: a sky or a starfield that size is drawn to come round.
+      # Hands back +grids+ itself where nothing is added.
+      private def maps_covering_screen(grids, tile_w, tile_h)
+        written = IR::TileMap.size_of(grids.first)
+        covered = written.zip(IR::TileMap.grid(grids.first), console.screen_size, [tile_w, tile_h])
+                         .map do |cells, field, pixels, side|
+          cells < field && pixels > field * side ? pixels.ceildiv(side) : cells
+        end
+        return grids if covered == written
+
+        across, down = covered
+        grids.map do |grid|
+          rows = grid.map { |row| row + Array.new(across - row.length) }
+          rows + Array.new(down - rows.length) { Array.new(across) }
+        end
+      end
+
+      # A map read from the data pack is the original's own and keeps its size: a build that reads
+      # it as the game starts fills it at that size, and the two builds must show alike.
+      private def with_pack_map_sizes_kept
+        kept = @pack_map_sizes_kept
+        @pack_map_sizes_kept = true
+        yield
+      ensure
+        @pack_map_sizes_kept = kept
       end
 
       public
@@ -762,6 +812,11 @@ module VBlank
         refuse_turning_recolored_background!(name)
 
         background.node.affine = true
+        # A turning background wraps at a field of its own, so it keeps the maps as written.
+        if (written = background.written_maps)
+          background.node.map = written.first
+          background.node.maps = written if written.size > 1
+        end
         angle_var = :"__bg_#{name}_angle"
         scale_var = :"__bg_#{name}_scale"
         at_boot(Build.set(angle_var, Build.int(0)))
