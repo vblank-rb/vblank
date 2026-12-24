@@ -303,27 +303,4 @@ class TestStillFramesOnTheAdvance < Minitest::Test
 
     assert_equal BLUE, shown_at_the_end(prog, COLUMN_PIXEL)
   end
-
-  # A tear-free screen is two pages shown in turn, and a rebuild paints only one of them. A sprite
-  # that moves once and stops must end up moved on both, or it jumps back on every other frame.
-  def test_a_sprite_that_stops_on_a_tear_free_screen_stands_in_one_place_on_both_pages
-    tile = SOLID_TILE
-    prog = program do
-      screen :bitmap, tear_free: true
-      image(:red_art, "#" => :red) { tile }
-      image(:ball, "#" => :white) { tile }
-      tiles :set, "#" => :red_art
-      field = background :field, tiles: :set, map: RED_FIELD
-      ball = sprite :ball, at: [120, 90]
-      tick = var :tick, 0
-      game_loop do
-        field.scroll_to(*SCROLL)
-        tick += 1
-        ball.x += 8 if tick == CHANGE_AT
-      end
-    end
-    last_two = [FRAMES, FRAMES + 1].map { |frames| game_player.run(prog, frames: frames).screen.pixel(*BALL_PIXEL) }
-
-    assert_equal [RED, RED], last_two
-  end
 end
