@@ -10,7 +10,7 @@
       "data": 8544
     },
     "animate@genesis": {
-      "code": 4456,
+      "code": 4550,
       "data": 1122
     },
     "animate@snes": {
@@ -126,7 +126,7 @@
       "data": 6848
     },
     "fonts@genesis": {
-      "code": 4014,
+      "code": 4108,
       "data": 826
     },
     "fonts@snes": {
@@ -142,7 +142,7 @@
       "data": 7648
     },
     "grid_cursor@genesis": {
-      "code": 4480,
+      "code": 4574,
       "data": 44
     },
     "grid_cursor@snes": {
@@ -258,7 +258,7 @@
       "data": 7280
     },
     "pixels@genesis": {
-      "code": 4310,
+      "code": 4404,
       "data": 44
     },
     "pixels@snes": {
@@ -366,7 +366,7 @@
       "data": 8096
     },
     "sprite_mover@genesis": {
-      "code": 4864,
+      "code": 4958,
       "data": 134
     },
     "sprite_mover@snes": {
