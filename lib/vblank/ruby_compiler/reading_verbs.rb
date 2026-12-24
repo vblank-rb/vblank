@@ -535,12 +535,10 @@ module VBlank
           frames = @ruby_compiler_scene_frames = []
           traces = written_scene_initializes(scene_class).map do |method|
             found = Source.method_tree(method)
-            trace = TracePoint.new(:call) do |point|
+            KeptTraces.current.watch(method, :call) do |point|
               known.call(point.binding.receiver)
               frames << SceneFrame.new(found: found, binding: point.binding, tiled: nil)
             end
-            trace.enable(target: method)
-            trace
           end
           made = yield
           tiled = Builder::Text::TILE_HARDWARE_MODES.include?(@screen_mode)
@@ -1183,13 +1181,12 @@ module VBlank
 
           @ruby_compiler_method_frame = nil
           trace = nil
-          trace = TracePoint.new(:line, :return, :b_return) do |point|
+          trace = KeptTraces.current.watch_frame(location, @ruby_compiler_setup, :line, :return, :b_return) do |point|
             next unless point.path == location.path
 
             trace.disable
             refuse_played_in_method!(name, location, point.binding)
           end
-          trace.enable(target_thread: Thread.current)
         end
 
         # What Ruby hands a method as a copy: a number, a flag, nil, a Symbol or text. Which place it was read from is

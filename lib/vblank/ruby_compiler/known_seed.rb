@@ -54,7 +54,11 @@ module VBlank
       # which another round makes differently. The unseeded build ends with them known, so a seeded round that leaves
       # exactly those unwritten is the same round, and one that leaves another place unwritten is not (see
       # EvaluatedGame#seeded_round_settles?).
-      Entry = Data.define(:known, :room_classes, :strikes, :unneeded) do
+      #
+      # +watched_locals+ are the locals whose lines the settled build watched, so a seeded round watches
+      # them too (SetupParts#unwatched_locals_asked). One it need not have costs time and changes
+      # nothing.
+      Entry = Data.define(:known, :room_classes, :strikes, :unneeded, :watched_locals) do
         def worth_trying? = strikes < STRIKES_TO_LEAVE_ALONE || strikes >= STRIKES_TO_TRY_AGAIN
       end
 
@@ -99,11 +103,11 @@ module VBlank
 
         strikes = strikes_after(kept, outcome)
         same = kept && kept.known.to_set == block.known && kept.room_classes.to_set == block.room_classes.to_set &&
-               kept.unneeded.to_set == unneeded.to_set
+               kept.unneeded.to_set == unneeded.to_set && kept.watched_locals.to_set == block.watched_locals
         return if same && strikes == kept.strikes
 
         keep(Entry.new(known: block.known.to_a, room_classes: block.room_classes.to_a, strikes: strikes,
-                         unneeded: unneeded.to_a))
+                         unneeded: unneeded.to_a, watched_locals: block.watched_locals.to_a))
       end
 
       # An entry that built the game in one round has no strikes against it any more.

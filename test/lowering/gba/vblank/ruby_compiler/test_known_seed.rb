@@ -91,9 +91,11 @@ class TestKnownSeed < Minitest::Test
 
   private def forget_setup_runs = FileUtils.rm_f(@runs_file)
 
-  private def digest_of_build(forced: true)
+  private def digest_of_build(forced: true) = digest_of(game_counting_runs, forced: forced)
+
+  private def digest_of(game, forced: true)
     VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: forced) do
-      Digest::SHA256.hexdigest(game_counting_runs.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
+      Digest::SHA256.hexdigest(game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
     end
   end
 
@@ -119,6 +121,34 @@ class TestKnownSeed < Minitest::Test
     assert_equal first, second
     assert_equal rounds_without_a_seed + 1, setup_runs, "the seeded round is thrown away and the game is built as without a seed"
     assert_match(/known seed.*rejected/, @said.string)
+  end
+
+  # A game that puts a part back asks whether a line made its object, and only a round that watches
+  # the line can tell (SetupParts#unwatched_locals_asked). The seed says which line, so the seeded
+  # round watches it and is the only one.
+  def test_a_game_with_a_line_to_watch_takes_one_round_with_a_seed
+    game = game_with_a_line_to_watch
+    first = digest_of(game)
+    forget_setup_runs
+    second = digest_of(game)
+
+    assert_equal 1, setup_runs, "setup runs once with a seed"
+    assert_equal first, second
+  end
+
+  private def game_with_a_line_to_watch
+    runs_file = @runs_file
+    VBlank.game("WATCHED", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :bitmap
+      part :play
+      ball = SeedBall.new(0).tap { |one| one.x = 3 }
+      game_loop do
+        ball.x += 1
+        start_over :play if ball.x == 9
+        fill_rect ball.x, 10, 8, 8, :white
+      end
+    end
   end
 
   # A place found in an early round and never written again stays known in an unseeded build too, so the seed records it
@@ -282,7 +312,7 @@ class TestKnownSeed < Minitest::Test
     entry = Marshal.load(File.binread(path))
     known = entry.known.dup
     yield known
-    File.binwrite(path, Marshal.dump(VBlank::RubyCompiler::KnownSeed::Entry.new(known: known, room_classes: entry.room_classes, strikes: strikes,
-                                                                                                  unneeded: unneeded_extra ? (known - entry.known).to_a : entry.unneeded)))
+    File.binwrite(path, Marshal.dump(entry.with(known: known, strikes: strikes,
+                                                unneeded: unneeded_extra ? (known - entry.known).to_a : entry.unneeded)))
   end
 end

@@ -254,8 +254,12 @@ module VBlank
         ensure
           Ractor.current[BUILD_MEMO] = nil
           InitializeWatch.current.end_build
+          KeptTraces.current.end_build
         end
       end
+
+      # Is a build running, in #checking_files_once?
+      def build_open? = !Ractor.current[BUILD_MEMO].nil?
 
       # When +file+ was last changed: asked of the file system once a build (#checking_files_once),
       # and on every call outside one.

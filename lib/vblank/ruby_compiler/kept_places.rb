@@ -146,14 +146,13 @@ module VBlank
 
           site = sites.first
           trace = nil
-          trace = TracePoint.new(:line, :return, :b_return) do |point|
+          trace = KeptTraces.current.watch_frame(location, @ruby_compiler_setup, :line, :return, :b_return) do |point|
             next unless point.path == location.path && caller_frame_event?(point, site.scopes.first)
 
             trace.disable
             (@ruby_compiler_kept_places ||= []).concat(kept.zip(kept_targets(kept, site, location, point.binding)))
           end
           (@ruby_compiler_kept_traces ||= []) << trace
-          trace.enable(target_thread: Thread.current)
         end
 
         # Is +point+ an event of +scope+, the method or block a call is written in: a line inside it, or its end?

@@ -40,10 +40,30 @@ class TestSetupTraceCost < Minitest::Test
   ROUNDS = 3
 
   def test_a_setup_of_many_c_calls_builds_close_to_the_speed_of_plain_ruby
+    assert_setup_close_to_plain_ruby { |count| build_with_setup(count) }
+  end
+
+  # Which part of the game an object belongs to is asked of a line `name = call { ... }`, by
+  # watching every call the line makes. A game that puts a part back asks only about the objects it
+  # changes, and this one only reads what the line gave.
+  def test_a_line_given_a_block_whose_object_is_only_read_builds_close_to_the_speed_of_plain_ruby
+    assert_setup_close_to_plain_ruby { |count| build_with_block_line_only_read(count) }
+  end
+
+  # No part is put back or kept here, so nothing asks which part the changed object is in.
+  def test_a_line_given_a_block_builds_close_to_the_speed_of_plain_ruby_where_no_part_is_put_back
+    assert_setup_close_to_plain_ruby { |count| build_with_block_line_and_no_start_over(count) }
+  end
+
+  private
+
+  # The build the block makes with its work given, against the same build with none and the work in
+  # plain Ruby.
+  def assert_setup_close_to_plain_ruby
     rounds = Array.new(ROUNDS) do
       plain = seconds { SetupTraceWork.unpack(UNPACKED) }
-      empty = seconds { build_with_setup(0) }
-      built = seconds { build_with_setup(UNPACKED) }
+      empty = seconds { yield 0 }
+      built = seconds { yield UNPACKED }
       [built - empty, plain]
     end
     work, plain = rounds.min_by { |round_work, round_plain| round_work - (round_plain * SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST) }
@@ -52,7 +72,27 @@ class TestSetupTraceCost < Minitest::Test
                     "in the best of #{ROUNDS} rounds"
   end
 
-  private
+  def build_with_block_line_only_read(count)
+    VBlank.game("COST", consoles: %i[gba]) do
+      screen :bitmap
+      part :play
+      totals = Array.new(1) { SetupTraceWork.unpack(count) & 7 }
+      x = 0
+      game_loop do
+        x += totals[0]
+        start_over :play if x == 99
+      end
+    end.program
+  end
+
+  def build_with_block_line_and_no_start_over(count)
+    VBlank.game("COST", consoles: %i[gba]) do
+      screen :bitmap
+      part :play
+      totals = Array.new(1) { SetupTraceWork.unpack(count) & 7 }
+      game_loop { totals[0] += 1 }
+    end.program
+  end
 
   def build_with_setup(count)
     VBlank.game("COST", consoles: %i[gba]) do
@@ -128,6 +168,173 @@ class TestSetupTraceWatchCost < Minitest::Test
     set = 0
     trace = TracePoint.new(:call, :c_call) { |point| set += 1 if point.method_id == :enable && point.defined_class == TracePoint }
     trace.enable { yield }
+    set
+  end
+end
+
+# A helper of a game's that runs the game loop, on a line of a method of its own.
+module SetupTraceLoop
+  def self.run(game, &body)
+    game.game_loop(&body)
+  end
+
+  def self.run_in_turn(game, &body)
+    [1].each { game.game_loop(&body) }
+  end
+end
+
+# Hands a save the game's hearts from methods of a part's own, as a game's parts do.
+class SetupTraceSaves
+  attr_accessor :hearts
+
+  def self.declare(files, part) = files.keep(part.hearts)
+
+  def initialize = @hearts = 3
+
+  def keep_in(files)
+    [files].each { |each| each.keep(@hearts) }
+  end
+end
+
+# A trace with no `target:` marks every method of the process, and Ruby never takes the marks off:
+# YJIT compiles those methods badly for the rest of the process. So a build sets none where the
+# source answers instead.
+class TestSetupTracesOfTheWholeProcess < Minitest::Test
+  def test_a_game_with_only_declarations_below_its_loop_sets_none
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      n = 0
+      game_loop { call :count }
+      func(:count) { n += 1 }
+    end
+    assert_empty whole_process_traces(game)
+  end
+
+  def test_a_loop_in_a_branch_with_nothing_after_it_sets_none
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      n = 0
+      if built_for?(:gba)
+        game_loop { n += 1 }
+      else
+        game_loop { n += 2 }
+      end
+    end
+    assert_empty whole_process_traces(game)
+  end
+
+  def test_a_loop_in_a_method_of_the_game_sets_none
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      n = 0
+      SetupTraceLoop.run(self) { n += 1 }
+    end
+    assert_empty whole_process_traces(game)
+  end
+
+  # Ruby may come back to a block and run it again, so the source does not say what runs after the
+  # loop.
+  def test_a_loop_in_a_block_of_the_game_is_still_watched
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      n = 0
+      SetupTraceLoop.run_in_turn(self) { n += 1 }
+    end
+    refute_empty whole_process_traces(game)
+  end
+
+  # The game's own `func` runs lines of the game's below the loop.
+  def test_a_game_with_a_func_of_its_own_is_still_watched
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      def self.func(name, &body) = super
+      n = 0
+      game_loop { call :count }
+      func(:count) { n += 1 }
+    end
+    refute_empty whole_process_traces(game)
+  end
+
+  # The line that hands `keep` a number is read once the call comes back, in the method that made
+  # it.
+  def test_a_number_kept_from_methods_of_the_game_sets_none
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      first = SetupTraceSaves.new
+      second = SetupTraceSaves.new
+      files = save_data(:file)
+      SetupTraceSaves.declare(files, first)
+      second.keep_in(files)
+      game_loop do
+        first.hearts += 1
+        second.hearts += 2
+        files[0].save if pressed(:a)
+      end
+    end
+    assert_empty whole_process_traces(game)
+  end
+
+  def test_a_number_kept_on_a_line_of_the_game_block_sets_none
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      hearts = 3
+      files = save_data(:file)
+      files.keep(hearts)
+      game_loop do
+        hearts += 1
+        files[0].save if pressed(:a)
+      end
+    end
+    assert_empty whole_process_traces(game)
+  end
+
+  # Nothing names the method of a single object, so its frame cannot be found from the stack.
+  def test_a_number_kept_from_a_method_of_one_object_is_still_watched
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      part = SetupTraceSaves.new
+      def part.hand_over(files) = files.keep(@hearts)
+      files = save_data(:file)
+      part.hand_over(files)
+      game_loop do
+        part.hearts += 1
+        files[0].save if pressed(:a)
+      end
+    end
+    refute_empty whole_process_traces(game)
+  end
+
+  # A build runs the game's block more than once, and each trace set throws away all that YJIT has
+  # compiled.
+  def test_a_trace_on_a_line_of_setup_is_set_once_however_often_the_build_runs_it
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      n = 0
+      ready = true
+      if ready
+        n = 3
+      end
+      game_loop { n += 1 }
+    end
+    lines = []
+    trace = TracePoint.new(:call) do |point|
+      lines << point.binding.local_variable_get(:target_line) if point.method_id == :enable && point.defined_class == TracePoint
+    end
+    trace.enable(target_thread: Thread.current) { game.program }
+    assert_equal 1, lines.compact.size, "the traces set on one line: #{lines.compact}"
+  end
+
+  private
+
+  # The places in the library that set a trace with no target as +game+ builds.
+  def whole_process_traces(game)
+    set = []
+    trace = TracePoint.new(:call) do |point|
+      next unless point.method_id == :enable && point.defined_class == TracePoint
+
+      set << caller(2, 1).first if point.binding.local_variable_get(:target).nil?
+    end
+    trace.enable(target_thread: Thread.current) { game.program }
     set
   end
 end

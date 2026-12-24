@@ -51,6 +51,22 @@ class OlderObjectsLevel
   def first = @balls.first
 end
 
+# An object made with the ball it shows.
+class OlderObjectsShown
+  def initialize(ball) = @ball = ball
+
+  def x = @ball.x
+end
+
+# A scene that makes its own balls.
+class OlderObjectsScene < VBlank::Scene
+  attr_reader :balls
+
+  def initialize = @balls = [OlderObjectsBall.new, OlderObjectsBall.new]
+
+  def update = @balls[1].x += 1
+end
+
 # An object that records the file each read of its instance variables came from.
 class OlderObjectsReadsSpy
   def self.reads = Thread.current[:older_objects_reads] ||= []
@@ -101,6 +117,78 @@ class TestSetupPartsOlderObjects < Minitest::Test
         start_over :play if ball.x == 3
       end
     end
+  end
+
+  # The line above the first `part` line did not make the ball either, and `start_over` would not
+  # put it back.
+  def test_a_call_with_a_block_above_the_part_line_that_gives_back_an_older_object_is_refused
+    refused("older ball above part", REFUSED_WORDS, on: :compiled) do
+      TestSetupPartsOlderObjects.older_ball
+      ball = [TestSetupPartsOlderObjects.older_ball].find { true }
+      part :play
+      score = 0
+      game_loop do
+        ball.x += 1
+        score += 1
+        start_over :play if score == 3
+      end
+    end
+  end
+
+  # The scene's ball is the scene's, whatever local the line gives it to. With no `part` line in the
+  # game, the scene is all that starts over.
+  def test_a_call_with_a_block_that_gives_back_an_object_of_a_scene_is_refused
+    refused("ball of a scene", REFUSED_WORDS, on: :compiled) do
+      passes = 0
+      @level = scene(OlderObjectsScene)
+      ball = @level.balls.find { |each| each.equal?(@level.balls.last) }
+      game_loop do
+        @level.update
+        ball.x += 0
+        passes += 1
+        start_over @level if passes == 3
+      end
+    end
+  end
+
+  # A part a save keeps is asked about as a part `start_over` puts back is, with no `start_over` in
+  # the game.
+  def test_a_call_with_a_block_in_a_kept_part_that_gives_back_an_object_of_a_scene_is_refused
+    refused("ball in a kept part", REFUSED_WORDS, on: :compiled) do
+      t = 0
+      @level = scene(OlderObjectsScene)
+      part :play
+      ball = @level.balls.last.tap { |each| each }
+      score = 0
+      files = save_data(:file) { keep part: :play }
+      game_loop do
+        @level.update
+        score += 1
+        t = ball.x
+        files[0].save if pressed(:a)
+      end
+    end
+  end
+
+  # The line made the ball, above the `part` line, so it is in no part and `start_over` leaves it as
+  # it is, whatever object made later holds it too.
+  def test_an_object_a_call_with_a_block_makes_above_the_part_line_is_left_as_it_is
+    shown = values_by_pass do
+      t = 0
+      passes = 0
+      ball = OlderObjectsBall.new.tap { |one| one.x = 5 }
+      hud = OlderObjectsShown.new(ball)
+      part :play
+      score = 0
+      game_loop do
+        ball.x += 1
+        score += 10
+        t = hud.x + score
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+    assert_equal [16, 27, 38, 19, 30, 41], shown
   end
 
   # Another statement on the call's line does not end its watch before the line is over: an older

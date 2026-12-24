@@ -42,7 +42,7 @@ module VBlank
         end
         # Ruby never comes back from the loop, so setup's lines below it are watched from here
         # (BelowLoop). A loop in per-frame code is not setup's, and has no lines below it to watch.
-        @ruby_compiler_below_loop ||= BelowLoop.new(caller_locations(0), Source.tree_of(@ruby_compiler_setup)) unless nested
+        @ruby_compiler_below_loop ||= BelowLoop.new(caller_locations(0), Source.tree_of(@ruby_compiler_setup), self) unless nested
         made
       end
 
@@ -640,7 +640,7 @@ module VBlank
       # +played_onces+ (a Once::Note by its Once::Site), and the making sites whose objects change
       # after they are made, +changing_sites+ (Making::Site), and the names of the classes whose
       # objects live in a room of many slots, +room_classes+ (ObjectRoom).
-      def start_compiling(settings, known, played_onces, changing_sites, room_classes = Set.new.freeze)
+      def start_compiling(settings, known, played_onces, changing_sites, room_classes = Set.new.freeze, watched_locals = Set.new.freeze)
         @ruby_compiler_settings = settings
         @ruby_compiler_places = Places.new(self, known)
         @ruby_compiler_states = {}
@@ -655,6 +655,7 @@ module VBlank
         @ruby_compiler_pass_starts = []
         @ruby_compiler_pass = nil
         @ruby_compiler_part_resets = []
+        @ruby_compiler_watched_locals = watched_locals
         @ruby_compiler_start_overs = []
         @ruby_compiler_part_calls = 0
         @ruby_compiler_unplaced_parts = []
@@ -1077,18 +1078,18 @@ module VBlank
       def running_setup(setup)
         @ruby_compiler_in_setup = true
         @ruby_compiler_setup = setup
-        @ruby_compiler_setup_parts = SetupParts.new(Source.tree_of(setup))
+        @ruby_compiler_setup_parts = SetupParts.new(Source.tree_of(setup), watched_locals: @ruby_compiler_watched_locals)
         watch_locals_worked_out
         @ruby_compiler_shown_arguments = []
         begin
-          TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) do
-            @ruby_compiler_setup_parts.watching_lines(setup, -> { statement_mark }) { recording_initialized(setup_initialized) { yield } }
-          end
+          entry = KeptTraces.current.watch(setup, :b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }
+          @ruby_compiler_setup_parts.watching_lines(setup, -> { statement_mark }) { recording_initialized(setup_initialized) { yield } }
         rescue BelowLoop::Reached => e
           raise BelowLoop.refusal(e)
         rescue NoMethodError => e
           raise Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER, @ruby_compiler_places) || e
         ensure
+          entry&.disable
           stop_setup_watches
         end
         @ruby_compiler_places.store_numbers_setup_left(@ruby_compiler_setup_binding) if @ruby_compiler_setup_binding
@@ -2143,6 +2144,15 @@ module VBlank
       def setup_object_older?(name)
         found = @ruby_compiler_setup_parts.existed_before?(name, @ruby_compiler_setup_binding)
         found.nil? ? @ruby_compiler_places.older_object_in_game_block?(name) : found
+      end
+
+      # The locals of the game block whose lines the next round must watch
+      # (SetupParts#unwatched_locals_asked): those this round was asked about, in a game that puts a
+      # part back or keeps one. Any other game never asks what part an object is in, so none.
+      def part_locals_to_watch
+        return [] if @ruby_compiler_part_resets.empty? || @ruby_compiler_setup_parts.nil?
+
+        @ruby_compiler_setup_parts.unwatched_locals_asked.to_a
       end
 
       # The binding of the game block's one run of setup, or nil before it runs.

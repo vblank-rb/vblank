@@ -36,6 +36,7 @@ their titles. Another 50 or so are about Ruby that was refused and need not have
 | 9 | Things made in play, no heap | Pools, counting | 3,400 | 19 | Standard |
 | 10 | Reading a method once | Procedure cloning | 1,100 | 27 | Weaker: copied by value |
 | 11 | Errors naming the line | None found | 1,100 | in 2 | Our own |
+| 12 | What runs after a line | Control flow successors | 60 | 0 | Weaker: a trace for the rest |
 
 The bugs of 10 include every slow, large or memory-hungry build, since reading code again was a
 common cause. Mending 10 is already in progress, so it is not on the shortlist.
@@ -412,6 +413,17 @@ Nothing read here describes a method for this. Spinel's warnings name the file, 
 name whose type went vague. Ours also print the line as it should be written. **Judgement: our own,
 and worth its lines.** It does repeat the compiler's reading of the source, which one shared list
 of write syntax would trim.
+
+### 12. What Ruby runs after a line of setup
+
+*File: `below_loop.rb`.*
+
+The question is which statements follow `game_loop` once it comes back. In a language with no
+`goto`, that is read from the tree: the rest of each statement list on the way out. A block may be
+run again by whoever holds it, so the source alone does not say, and there we ask a line trace.
+**Judgement: weaker, and enough.** A full answer needs a graph of every call a block is handed to.
+Why traces are avoided is in
+[Watching setup](../plain-ruby-compiler/watching-setup.md).
 
 ## Other tools looked at
 

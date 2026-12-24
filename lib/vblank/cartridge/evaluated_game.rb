@@ -81,7 +81,8 @@ module VBlank
         # What the game keeps outside its build is noted before the seeded round changes it, so a build that
         # starts again puts it back as after any earlier round.
         block.note_outside
-        seeded = block.rebuilt_with(known: kept.known.to_set.freeze, room_classes: kept.room_classes.to_set.freeze)
+        seeded = block.rebuilt_with(known: kept.known.to_set.freeze, room_classes: kept.room_classes.to_set.freeze,
+                                    watched_locals: kept.watched_locals.to_set.freeze)
         @block = seeded
         again = RubyCompiler.build_onces_known(seeded) { run_block(seeded, make) }
         return reject_seed(seeded, "a once or a changing object needed another round") if again

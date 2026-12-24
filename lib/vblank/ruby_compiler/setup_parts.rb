@@ -27,8 +27,9 @@ module VBlank
       # Why a local's part cannot be told, as words for the refusal.
       Unknown = Data.define(:words, :fix)
 
-      # +found+ is the game block's tree (Source::Found).
-      def initialize(found)
+      # +found+ is the game block's tree (Source::Found), and +watched_locals+ the locals whose
+      # lines are watched for whether they make their object (#unwatched_locals_asked).
+      def initialize(found, watched_locals: [])
         @file = found.file
         @block = found.node
         @lines = @block.body.is_a?(Prism::StatementsNode) ? @block.body.body : []
@@ -36,7 +37,9 @@ module VBlank
         # A `part` line naming its part by anything but a Symbol written there (`part PLAY`) opens a part the tree does not tell.
         @named_parts = @lines.none? { |line| part_line?(line) && line.block.nil? && plain_part(line).nil? }
         @owners = {}
-        @call_lines = game_block_call_lines
+        @call_lines, unwatched = game_block_call_lines.partition { |_lineno, name| watched_locals.include?(name) }.map(&:to_h)
+        @unwatched_locals = unwatched.values.to_set
+        @unwatched_locals_asked = Set.new
         @older = {}
         @marked = {}
         @sets = {}
@@ -82,8 +85,9 @@ module VBlank
         found if found && found.size > 1 && found.all? { |each| each.number.is_a?(Integer) }
       end
 
-      # Line watches for the game block +setup+: for each line `name = call { ... }`, one on that line and one on the next line of
-      # the game block, so the build pays for the one statement and for no other line. Setup runs as
+      # Line watches for the game block +setup+: for each line `name = call { ... }` whose local is
+      # one to watch (#unwatched_locals_asked), one on that line and one on the next line of the
+      # game block, so the build pays for the one statement and for no other line. Setup runs as
       # Ruby, so this asks which calls of the line made the object (#watch_constructors) and never
       # who reaches it: an object only a constant or a method's local holds is older too.
       def watching_lines(setup, marker)
@@ -101,7 +105,7 @@ module VBlank
         # begins, with the line's own watch.
         depth = 0
         own_fiber = Fiber.current
-        traces = watches.empty? ? [] : [TracePoint.new(:line, :b_call, :b_return) do |point|
+        traces = watches.empty? ? [] : [KeptTraces.current.watch(setup, :line, :b_call, :b_return) do |point|
           next unless Fiber.current.equal?(own_fiber)
 
           case point.event
@@ -115,7 +119,7 @@ module VBlank
               note_within_line
             end
           end
-        end.tap { |each| each.enable(target: setup) }]
+        end]
         traces.push(*watch_rebinds(setup))
         traces.push(*watch_endless_number_loops(setup))
         traces.push(*watch_bare_value_tests(setup))
@@ -200,11 +204,11 @@ module VBlank
       # sprite's `x` or `y`, and never calls any other method, which could record a statement.
       private def watch_bare_value_tests(setup)
         bare_test_lines.filter_map do |lineno, test|
-          trace = nil
+          watch = nil
           # Looked at on the first event of the line only: a later one (from a block on the line)
           # may see a name the statement has changed since.
-          trace = TracePoint.new(:line) do |point|
-            trace.disable
+          watch = KeptTraces.current.watch(setup, :line, line: lineno) do |point|
+            watch.disable
             value = value_held_by(test, point.binding)
             next unless value.is_a?(DSL::Value)
 
@@ -212,8 +216,6 @@ module VBlank
                            "game loop. #{writing_line_words(value)}Ruby takes it as true, so the first side of the test " \
                            "would always be built. To fix this, move the test into the `game_loop` or a `scene`."
           end
-          trace.enable(target: setup, target_line: lineno)
-          trace
         rescue ArgumentError
           nil
         end
@@ -225,12 +227,12 @@ module VBlank
       private def watch_unhooked_questions(setup)
         own = StaleReads.own_block_reads(@block)
         game = nil # The game block's own binding: the first of its blocks to run
-        entry = TracePoint.new(:b_call) { |point| game ||= point.binding }.tap { |trace| trace.enable(target: setup) }
+        entry = KeptTraces.current.watch(setup, :b_call) { |point| game ||= point.binding }
         lines = StaleReads.unhooked_questions(@block).group_by(&:line).filter_map do |lineno, questions|
-          TracePoint.new(:line) do |point|
+          KeptTraces.current.watch(setup, :line, line: lineno) do |point|
             here = point.binding
             questions.each { |question| refuse_question_of_game_value!(question, here, game, own) }
-          end.tap { |trace| trace.enable(target: setup, target_line: lineno) }
+          end
         rescue ArgumentError
           nil
         end
@@ -343,13 +345,13 @@ module VBlank
 # written, as a loop of per-frame code is (Loops#refuse_bare_number_loop!).
       private def watch_endless_number_loops(setup)
         endless_number_loop_lines.map do |lineno, name|
-          TracePoint.new(:line) do |point|
+          KeptTraces.current.watch(setup, :line, line: lineno) do |point|
             next unless point.binding.local_variable_defined?(name) && point.binding.local_variable_get(name).is_a?(Numeric)
 
             raise Refused.at("#{File.basename(@file)}:#{lineno}", "A loop on a number with no comparison",
                              why: "This loop's test is a number that the game keeps, with no comparison. In Ruby, every number is true, 0 too. So a `while` on it never stops.",
                              fix: "To fix this, compare the number. For a number that is not 0, write `n != 0` or `n > 0`.")
-          end.tap { |trace| trace.enable(target: setup, target_line: lineno) }
+          end
         end
       end
 
@@ -400,13 +402,13 @@ module VBlank
         item_lines = item_write_lines
         return if lines.empty? && item_lines.empty?
 
-        TracePoint.new(:line) do |point|
+        KeptTraces.current.watch(setup, :line) do |point|
           settle_rebinds
           written = lines.fetch(point.lineno, [])
           written.each { |name| note_variable_held(name, point.binding) }
           @locals_written = [point.binding, written, "#{@file}:#{point.lineno}"] unless written.empty?
           item_lines.fetch(point.lineno, []).each { |name| note_items_held(name, point.binding) }
-        end.tap { |trace| trace.enable(target: setup) }
+        end
       end
 
       # Remembers the variable the local +name+ holds before its line runs, if it holds one.
@@ -549,11 +551,28 @@ module VBlank
       #
       # Where the line is still being watched, as when one line holds the call and the statements
       # after it, the answer is read from +binding+ (the game block's) as it stands now.
+      #
+      # Where the line was not watched, the name is noted as well (#unwatched_locals_asked), and the
+      # answer stands only in a game that puts no part back and keeps none.
       def existed_before?(name, binding = nil)
+        @unwatched_locals_asked << name if @unwatched_locals.include?(name)
         return @older[name] if @older.key?(name)
 
         older_than_line?(binding.local_variable_get(name)) if binding && @marked.key?(name)
       end
+
+      # The locals #existed_before? was asked about whose lines `name = call { ... }` were not
+      # watched.
+      #
+      # ### Why no line is watched until it is asked about
+      #
+      # The watch sees every call the line makes, which is dear where the line makes many, and it
+      # slows the whole process from then on (docs/plain-ruby-compiler/watching-setup.md). Which
+      # part an object is in matters only to a game that puts a part back or keeps one, and there
+      # only for an object whose fields the game changes. So a round of the build watches none,
+      # notes what it was asked, and the next round watches those lines
+      # (PerFrameVerbs#part_locals_to_watch).
+      attr_reader :unwatched_locals_asked
 
       # Where in the statements setup had recorded, when it ended (Builder#statement_mark), or nil
       # where it was not watched.
@@ -738,7 +757,8 @@ module VBlank
         names_given_in(@block.body) - declared.to_a
       end
 
-      # The local each line of the game block that is `name = call { ... }` sets, by the line's number.
+      # The local each line of the game block that is `name = call { ... }` sets, by the line's
+      # number.
       def game_block_call_lines
         @lines.each_with_object({}) do |line, found|
           next unless line.is_a?(Prism::LocalVariableWriteNode) && line.value.is_a?(Prism::CallNode) && line.value.block.is_a?(Prism::BlockNode)

@@ -9,6 +9,8 @@ require_relative "ruby_compiler/refusal_rewrite"  # The fix a refusal prints
 require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
 require_relative "ruby_compiler/setup_notice"      # Where a setup that runs for long is, said every ten seconds
+require_relative "ruby_compiler/caller_code"      # The method a line on the stack is part of
+require_relative "ruby_compiler/kept_traces"      # The traces a build sets on the game's code, each set once
 require_relative "ruby_compiler/below_loop"       # The lines of setup below `game_loop`, which Ruby never runs
 require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
@@ -163,7 +165,9 @@ module VBlank
     # as Ruby, with its per-frame code compiled knowing the places in +known+ (Places::Key) are
     # played from the start, the onces in +played_onces+ made as the game plays (Once::Note by
     # Once::Site), and the making sites in +changing_sites+ (Making::Site) whose objects change
-    # after they are made. A Proc of its own kind, so nothing reads it as plain Ruby again.
+    # after they are made. The lines that set +watched_locals+ are watched as setup runs
+    # (SetupParts#unwatched_locals_asked). A Proc of its own kind, so nothing reads it as plain Ruby
+    # again.
     class GameBlock < Proc
       # What a build writes while it runs: the builder the game is built on, and what the game keeps outside its
       # build, as its first build found it (OutsideState).
@@ -203,12 +207,13 @@ module VBlank
 
       def self.kept(token) = (Ractor.current[KEPT] ||= ObjectSpace::WeakKeyMap.new)[token] ||= Kept.new
 
-      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze, outside: nil)
+      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze,
+                    watched_locals = Set.new.freeze, outside: nil)
         token = Object.new.freeze
         block = new do
           extend(PerFrameVerbs)
           GameBlock.kept(token).builder = self
-          start_compiling(settings, known, played_onces, changing_sites, room_classes)
+          start_compiling(settings, known, played_onces, changing_sites, room_classes, watched_locals)
           note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
           note_game_file(File.expand_path(setup.source_location.first))
           note_game_block(setup)
@@ -216,10 +221,10 @@ module VBlank
           kept.note_outside(setup)
           kept.outside.watching_unseen { keeping_array_settings { running_setup(setup) { instance_exec(&setup) } } }
         end
-        block.keep(setup, settings, known, played_onces, changing_sites, room_classes, outside, token)
+        block.keep(setup, settings, known, played_onces, changing_sites, room_classes, outside, token, watched_locals: watched_locals)
       end
 
-      attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes
+      attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes, :watched_locals
 
       # What the game keeps outside its build, as its first build found it (OutsideState).
       def outside = GameBlock.kept(@token).outside
@@ -233,7 +238,8 @@ module VBlank
 
       def note_builder(builder) = GameBlock.kept(@token).builder = builder
 
-      def keep(setup, settings, known, played_onces, changing_sites, room_classes, outside, token = Object.new.freeze)
+      def keep(setup, settings, known, played_onces, changing_sites, room_classes, outside, token = Object.new.freeze,
+               watched_locals: Set.new.freeze)
         @token = token
         GameBlock.kept(token).outside = outside if outside
         @setup = setup
@@ -242,14 +248,19 @@ module VBlank
         @played_onces = played_onces
         @changing_sites = changing_sites
         @room_classes = room_classes
+        @watched_locals = watched_locals
         self
       end
 
       # This game built again from the start, knowing more: +known+ places, +played_onces+,
       # +changing_sites+ and +room_classes+ (names of classes), each this block's where not given.
-      def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
+      # The locals the round just built must have watched (PerFrameVerbs#part_locals_to_watch) are
+      # watched from here on, whatever it is built again for.
+      def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes,
+                       watched_locals: @watched_locals)
         rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
-        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, outside: outside)
+        watched = (watched_locals | (builder&.part_locals_to_watch || [])).freeze
+        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, watched, outside: outside)
       end
     end
 
@@ -398,6 +409,10 @@ module VBlank
         # Which reads that are only compared give nil is asked of a walk that knows all else.
         return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
 
+        # A game that puts a part back asked about a line that was not watched. Only the round that
+        # watches it can place what the line gave.
+        return block.rebuilt_with unless builder.part_locals_to_watch.empty?
+
         builder.compiled_places.refuse_changed_unreached!
         builder.refuse_constant_arguments_now_played!
         builder.refuse_fixed_turn_numbers!
@@ -454,7 +469,7 @@ module VBlank
 
       builder.nil_answers_found?
       written = found_with_rooms(builder, block.known)
-      raise error if Places.nothing_new?(written, block.known)
+      raise error if Places.nothing_new?(written, block.known) && builder.part_locals_to_watch.empty?
 
       block.rebuilt_with(known: block.known | written)
     rescue Once::MadeAsPlayed => e

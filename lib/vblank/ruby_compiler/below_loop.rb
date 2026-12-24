@@ -11,8 +11,22 @@ module VBlank
     # that runs once the loop has come back is refused, before it runs. A line watch (TracePoint) finds them, so a
     # method of the game's that a line below calls, or that runs `game_loop` and goes on, is refused too.
     #
+    # ### When the source answers instead
+    #
+    # A line watch marks every method of the process, and Ruby never takes the marks off: its
+    # compiler of hot methods (YJIT) then compiles them badly for the rest of the process. So the
+    # watch is set only where the source does not say what Ruby runs once the loop came back. It
+    # says so where each line on the way out to the game's block is a plain call of the next, in a
+    # method or in the game's block, under tests alone: Ruby goes on with the statements after that
+    # line, once. A line inside a block or a loop may run again, so there the watch is set
+    # (#watch_needed?).
+    #
     # A line watch sees a line as it starts. Code after `game_loop` on its own line would run unseen, so the loop must
     # be a line of its own, with nothing after it there and nothing kept of what it gives back.
+    #
+    # Method: the successors of a statement in structured control flow, read from its tree; ours
+    # asks a line trace instead where a frame on the way out is a block's, which the source cannot
+    # say runs once.
     class BelowLoop
       # The verbs that may be written below the loop.
       DECLARATIONS = %i[func scene].freeze
@@ -28,14 +42,19 @@ module VBlank
       class Reached < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
       end
 
-      # Starts watching the lines setup runs once its loop came back, the loop run by the builder's `game_loop`, whose
-      # frame is the first of +frames+, and those above it after. +setup+ is the tree of the game's block (Source::Found).
-      # Refuses a loop with more code after it on its line.
-      def initialize(frames, setup)
+      # Starts watching the lines setup runs once its loop came back, the loop run by the builder's
+      # `game_loop`, whose frame is the first of +frames+, and those above it after. +setup+ is the
+      # tree of the game's block (Source::Found), and +game+ the builder, whose `func` and `scene`
+      # the game may have written over. Refuses a loop with more code after it on its line.
+      def initialize(frames, setup, game)
         steps = calls_out(frames)
         trees = steps.map { |step| step.frame.path }.uniq.to_h { |file| [file, Prism.parse_file(file).value] }
         statements = trees.transform_values { |tree| nodes_of(tree, Prism::StatementsNode).flat_map(&:body) }
-        refuse_more_on_loop_line!(steps, statements, trees, setup)
+        # Each step's place in the source, found once, when it is first asked for.
+        places = Hash.new { |found, step| found[step] = place_in_source(step, trees.fetch(step.frame.path), setup) }.compare_by_identity
+        refuse_more_on_loop_line!(steps, statements, places)
+        return unless watch_needed?(frames, steps, places, game)
+
         @allowed = statements.transform_values { |found| declaration_lines(found) }
         @watch = TracePoint.new(:line) { |point| (NOT_THE_GAMES.match?(point.path) || @allowed.fetch(point.path, NONE).include?(point.lineno)) or raise Reached, "#{File.basename(point.path)}:#{point.lineno}" }
         @watch.enable(target_thread: Thread.current)
@@ -44,9 +63,15 @@ module VBlank
       # A line of a game file the loop was reached from (+frame+), and the name of the call it makes on the way there.
       Step = Data.define(:frame, :name)
 
+      # Where in the source the call of a Step is: the +call+, a statement of its own, the +scope+
+      # it is written in (a method or a block), the nodes +around+ it inside the scope, outermost
+      # first, whether it is the +only_one+ of its name on its line, and whether the scope is the
+      # game's block (+in_game_block+).
+      Place = Data.define(:call, :scope, :around, :only_one, :in_game_block)
+
       NONE = Set.new.freeze
 
-      def stop = @watch.disable
+      def stop = @watch&.disable
 
       # The error for the line +reached+ (Reached) found.
       def self.refusal(reached)
@@ -58,6 +83,77 @@ module VBlank
       end
 
       private
+
+      # Can Ruby run a line of the game's below the loop that the source does not show to be a
+      # declaration? False where each of +steps+, out to the game's block, was called by the next
+      # with nothing of Ruby's or VBlank's in between, and only declarations of VBlank's own verbs
+      # follow it. +places+ gives each step's Place.
+      def watch_needed?(frames, steps, places, game)
+        called = frames.drop_while { |frame| frame.path.start_with?(VBlank::LIBRARY_FOLDER) }
+        return true unless steps.first&.name == :game_loop
+
+        steps.each_with_index do |step, at|
+          return true unless step.frame.equal?(called[at])
+
+          place = places[step]
+          return true unless place&.only_one && (place.in_game_block || place.scope.is_a?(Prism::DefNode))
+
+          after = statements_after(place) or return true
+          return true if after.any? && !place.in_game_block
+          return after.any? && !(library_declarations?(game) && after.all? { |each| declaration?(each) && !tape_among?(each) }) if place.in_game_block
+        end
+        true
+      end
+
+      # The nodes Ruby goes through once, from the top down, on its way to a statement in one of
+      # them.
+      RUN_ONCE = [Prism::StatementsNode, Prism::IfNode, Prism::UnlessNode, Prism::ElseNode, Prism::CaseNode, Prism::WhenNode,
+                  Prism::BeginNode].freeze
+
+      # The Place of the call +step+ names, in its file's +tree+: the first statement of that name
+      # on the line, in the game's block (+setup+) where the line is in it. Nil where no such call
+      # is a statement of its own.
+      def place_in_source(step, tree, setup)
+        paths = paths_to(tree) { |node| node.is_a?(Prism::CallNode) && node.name == step.name && node.location.start_line == step.frame.lineno }
+        statements = paths.select { |path| path[-2].is_a?(Prism::StatementsNode) }
+        in_setup_file = step.frame.path == setup.file
+        *above, call = statements.find { |path| in_setup_file && inside?(path.last, setup.node) } || statements.first
+        return unless call
+
+        at = above.rindex { |node| Source::SCOPES.any? { |kind| node.is_a?(kind) } }
+        scope = above.fetch(at)
+        Place.new(call: call, scope: scope, around: above.drop(at + 1), only_one: paths.one?,
+                  in_game_block: in_setup_file && scope.location.start_offset == setup.node.location.start_offset)
+      end
+
+      # The nodes from +node+ down to each node the block picks.
+      def paths_to(node, above = [], &picks)
+        path = [*above, node]
+        node.compact_child_nodes.flat_map { |child| paths_to(child, path, &picks) }.tap { |found| found.unshift(path) if picks.call(node) }
+      end
+
+      # The statements Ruby goes on with in the scope of +place+ once its call comes back, or nil
+      # where the source does not say: a node on the way that may run the call again, or run other
+      # code after it.
+      def statements_after(place)
+        around = place.around
+        return unless around.first.equal?(place.scope.body) && around.last.is_a?(Prism::StatementsNode)
+        return unless around.all? { |node| RUN_ONCE.any? { |kind| node.is_a?(kind) } }
+        return if around.any? { |node| node.is_a?(Prism::BeginNode) && (node.rescue_clause || node.else_clause || node.ensure_clause) }
+
+        [*around, place.call].each_cons(2).flat_map do |outer, inner|
+          outer.is_a?(Prism::StatementsNode) ? outer.body.drop(outer.body.index { |each| each.equal?(inner) } + 1) : []
+        end
+      end
+
+      # Are `func` and `scene` of +game+ VBlank's own, with no method of the game's in front?
+      def library_declarations?(game)
+        DECLARATIONS.all? { |verb| game.method(verb).source_location.first.start_with?(VBlank::LIBRARY_FOLDER) }
+      end
+
+      # Does the declaration +node+ read a tape among its settings? The game can hold a `Tape` of
+      # its own by that name, whose `read` is a method of the game's.
+      def tape_among?(node) = !node.arguments.nil? && nodes_of(node.arguments, Prism::CallNode).any?
 
       # Every node of the +kinds+ in +node+'s tree.
       def nodes_of(node, *kinds, found: [])
@@ -90,10 +186,10 @@ module VBlank
 
       # Refuses the loop where code runs after it on its line, before the line watch can see it: at each of +steps+ in
       # turn, while the method or block of its call is not the game's block +setup+.
-      # +statements+ and +trees+ are each file's.
-      def refuse_more_on_loop_line!(steps, statements, trees, setup)
+      # +statements+ are each file's, and +places+ gives each step's Place.
+      def refuse_more_on_loop_line!(steps, statements, places)
         answer = nil
-        refused = steps.find { |step| !(answer = alone_on_line(step, statements.fetch(step.frame.path), trees.fetch(step.frame.path), setup)).nil? }
+        refused = steps.find { |step| !(answer = alone_on_line(places[step], statements.fetch(step.frame.path))).nil? }
         return if answer
 
         refused = (refused || steps.first).frame
@@ -102,25 +198,23 @@ module VBlank
                          fix: "To fix this, write `game_loop` on a line of its own. Move the other code above `game_loop`.")
       end
 
-      # Is the call +step+ names, on its line, a statement of its own with nothing after it on its lines in the method or
-      # block it is in, and that the game's block (+setup+)? Nil where it is a method or block of the game's, and the line
-      # that ran it is to be asked; false where something runs after the call. The call is the first of that name on the
-      # line, in the game's block where the line is in it.
-      def alone_on_line(step, statements, tree, setup)
-        frame = step.frame
-        calls = statements.select { |each| each.location.start_line == frame.lineno && each.is_a?(Prism::CallNode) && each.name == step.name }
-        call = calls.find { |each| frame.path == setup.file && inside?(each, setup.node) } || calls.first or return false
+      # Is the call of +place+ a statement of its own with nothing after it on its lines in the
+      # method or block it is in, and that the game's block? Nil where it is a method or block of
+      # the game's, and the line that ran it is to be asked; false where something runs after the
+      # call, or there is no such statement. +statements+ are those of its file.
+      def alone_on_line(place, statements)
+        return false unless place
 
+        call = place.call
         ends = call.location.end_line
-        scope = nodes_of(tree, *Source::SCOPES).select { |each| inside?(call, each) }.max_by { |each| each.location.start_offset }
         after = statements.any? do |each|
-          inside?(each, scope) && each.location.start_offset > call.location.start_offset && each.location.start_line <= ends && !inside?(each, call)
+          inside?(each, place.scope) && each.location.start_offset > call.location.start_offset && each.location.start_line <= ends && !inside?(each, call)
         end
         return false if after
 
         # A method or block that runs the loop returns to the line that ran it, and code after the call there runs
         # unseen, whatever lines the method has below the loop. Only the game's block is not run by a line of the game's.
-        true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset
+        true if place.in_game_block
       end
 
       def inside?(node, around) = around.location.start_offset <= node.location.start_offset && node.location.end_offset <= around.location.end_offset
