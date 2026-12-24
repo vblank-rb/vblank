@@ -17,8 +17,8 @@ class TestGBCLongTableCost < Minitest::Test
   private def long_reads
     VBlank.game("LONG READS", consoles: %i[gbc]) do
       long = table :long, Array.new(300) { |i| (i * 7) % 1000 }, width: :half
-      wobble = var :wobble, 0
-      sum = var :sum, 0
+      wobble = 0
+      sum = 0
       game_loop do
         sum = 0
         [0, 150, 256, 299, 260, -5, 400, 70_000].each { |at| sum += long[wobble + at] }

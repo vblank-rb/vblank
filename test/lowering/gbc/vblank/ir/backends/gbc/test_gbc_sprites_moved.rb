@@ -20,7 +20,7 @@ class TestGBCSpritesMoved < Minitest::Test
       image(:ball, "#" => :red, "o" => :yellow) { (["##oo##oo####oooo"] * 16).join("\n") }
       image(:ball_too, "#" => :yellow, "o" => :red) { (["##oo##oo####oooo"] * 16).join("\n") }
       ball = sprite :shaken, frames: %i[ball ball_too], rate: 100, at: [start_x, start_y]
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         ball.move_to start_x + (((tick & 7) - 3) * step_x), start_y + (((tick & 7) - 3) * step_y) if tick < frames
@@ -54,7 +54,7 @@ class TestGBCSpritesMoved < Minitest::Test
       image(:left, "#" => :red, "." => :transparent) { (["####....####...."] * 16).join("\n") }
       image(:right, "#" => :green, "." => :transparent) { (["....####....####"] * 16).join("\n") }
       ball = sprite :ball, frames: %i[left right], rate: 2, at: [50, 50]
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         ball.move_to 50 + (tick & 1), 50
@@ -80,7 +80,7 @@ class TestGBCSpritesMoved < Minitest::Test
         sprite :"ball#{n}", frames: %i[0 1].map { |pose| :"ball#{n}_#{pose}" }, rate: 100,
                             at: [10 + ((n % 4) * 30), 30 + ((n / 4) * 40)]
       end
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         balls.each_with_index do |ball, n|
@@ -99,7 +99,7 @@ class TestGBCSpritesMoved < Minitest::Test
       image(:ball, "#" => :red, "o" => :yellow) { (["##oo##oo####oooo"] * 16).join("\n") }
       image(:ball_too, "#" => :yellow, "o" => :red) { (["##oo##oo####oooo"] * 16).join("\n") }
       balls = Array.new(9) { |n| sprite :"ball_#{n}", frames: %i[ball ball_too], rate: 200, at: [n * 16, (n % 3) * 40] }
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         balls.each_with_index { |ball, n| ball.move_to (n * 16) + (tick & 1), ((n % 3) * 40) + 8 }

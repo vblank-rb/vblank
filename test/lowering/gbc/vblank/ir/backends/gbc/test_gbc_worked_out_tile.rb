@@ -15,7 +15,7 @@ class TestGBCWorkedOutTile < Minitest::Test
   private def game(now:)
     VBlank.game("WORKED OUT #{now}", consoles: %i[gbc]) do
       screen :tiled
-      digit = var :digit, 0
+      digit = 0
       tile_art = KEYS.each_with_index.to_h do |key, n|
         image(:"art_#{key}", "#" => COLOURS[n], "." => :white) { (["#.#.#.#."] * 8).join("\n") }
         [key, :"art_#{key}"]

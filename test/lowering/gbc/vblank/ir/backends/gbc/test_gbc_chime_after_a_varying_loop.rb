@@ -26,8 +26,8 @@ class TestGBCChimeAfterAVaryingLoop < Minitest::Test
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       water.scroll_each_row { |row| row & 7 }
-      count = var(:count, 0)
-      spin = var(:spin, 0)
+      count = 0
+      spin = 0
       seed 1
       game_loop do
         music.play 0 if count == 1

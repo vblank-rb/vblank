@@ -29,7 +29,7 @@ class TestGBCCellsPerBlank < Minitest::Test
       image(:light, "#" => :yellow, "." => :red) { (["#..##..#"] * 8).join("\n") }
       tiles :set, "a" => :dark, "b" => :light
       world = background :world, tiles: :set, map: Array.new(32) { "a" * 32 }
-      phase = var :phase, 0
+      phase = 0
       game_loop do
         count.times { |n| world.set_tile n % 20, n / 20, phase }
         world.set_tile 0, 0, 1 - phase if twice
@@ -69,7 +69,7 @@ class TestGBCCellsPerBlank < Minitest::Test
       image(:light, "#" => :yellow, "." => :red) { (["#..##..#"] * 8).join("\n") }
       tiles :set, "a" => :dark, "b" => :light
       world = background :world, tiles: :set, map: Array.new(10) { "a" * 12 }
-      phase = var :phase, 0
+      phase = 0
       game_loop do
         200.times { |n| world.set_tile n % 16, n / 16, (n + phase) & 1 }
         phase = 1 - phase

@@ -34,7 +34,7 @@ class TestGBCStillSprites < Minitest::Test
         colors :"fade#{step}", [:transparent, *(1..3).map { |c| rgb(31 - (step * 2), 31 - (c * 6), 31 - (step * c)) }]
         :"fade#{step}"
       end
-      faded = var :faded, fades.length - 1
+      faded = var :faded, fades.length - 1 # `var`: nothing writes it, and a plain number would be fixed
       pieces = TestGBCStillSprites::PLACES.each_with_index.map do |(c, r), n|
         own = n.odd? ? turned : shades
         piece = sprite :"piece#{n}", at: [16 + (c * 8), 16 + (r * 8)], facing: own.to_h { |p| [p, p] }
@@ -66,7 +66,7 @@ class TestGBCStillSprites < Minitest::Test
   def self.faded_border(frames_a_shade: 8)
     VBlank.game("FADED BORDER", consoles: %i[gbc]) do
       screen :tiled
-      showing = var :showing, 0
+      showing = 0
       scene :border do
         colors :edge, [:transparent, :white, :white, :white]
         steps = (0...33).map do |step|
@@ -87,6 +87,7 @@ class TestGBCStillSprites < Minitest::Test
         end
         blink = table :blink, [0, 1, 0, 2]
         columns = table :columns, [16, 64]
+        # `var`: declared inside a scene's body, and set once at power-on.
         field = var :field, 0
         passes = var :passes, 0
         fade = var :fade, 0
@@ -113,6 +114,7 @@ class TestGBCStillSprites < Minitest::Test
         passes += 1
       end
       game_loop do
+        showing += 1 if pressed(:a) # a write, so that showing is a number the game keeps
         call({ 0 => :border }, number: :showing)
       end
     end

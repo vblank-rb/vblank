@@ -46,7 +46,7 @@ class TestGBCLentFamilyRule < Minitest::Test
     VBlank.game("FADING BESIDE SHARING", consoles: %i[gbc]) do
       screen :tiled
       image :ship, width: 8, height: 8, data: ship, colors: %i[transparent red green]
-      tick = var :tick, 0
+      tick = 0
       faders = (0...2).map do |n|
         lists = (0...12).map do |step|
           colors :"fade#{n}_#{step}", [:transparent, Color.rgb(step, n, 3), Color.rgb(31 - step, n, 4)]

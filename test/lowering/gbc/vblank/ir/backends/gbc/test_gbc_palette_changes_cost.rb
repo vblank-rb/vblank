@@ -85,7 +85,7 @@ class TestGBCPaletteChangesCost < Minitest::Test
         image(:"ship#{n}", **inks, "." => :transparent) { ".#o+#o+.\n" * 8 }
         sprite :"ship_#{n}", at: [8 + (n * 18), 60], facing: { down: :"ship#{n}" }
       end
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         case kind

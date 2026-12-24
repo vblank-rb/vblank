@@ -36,8 +36,8 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
       water.scroll_each_row { |row| row & 7 }
-      count = var(:count, 0)
-      spin = var(:spin, 0)
+      count = 0
+      spin = 0
       game_loop do
         music.play 0 if count == 1
         repeat(work) { spin += 1 }
@@ -156,8 +156,8 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
       water.scroll_each_row { |row| row & 7 }
-      count = var(:count, 0)
-      spin = var(:spin, 0)
+      count = 0
+      spin = 0
       game_loop do
         music.play 0 if count == 1
         hum.play(loop: true) if count == 1000 # in the cartridge, and never reached
@@ -240,7 +240,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm if recording
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 1
         hum.play(loop: true) if recording && count == 2
@@ -278,7 +278,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       effects = sound_effects :sfx, { chime: ring } if chime
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm if recording
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 1
         hum.play(loop: true) if recording && count == 2
@@ -305,7 +305,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       sound_driver(**driver)
       enable_sound
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 1
         if count % 2 == 0
@@ -408,7 +408,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       effects = sound_effects :sfx, { chime: ring }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm if recording
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 1
         hum.play(loop: true) if recording && count == 2
@@ -511,7 +511,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 1
         hum.play(loop: true) if count == 2
@@ -577,8 +577,8 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       enable_sound
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
-      count = var(:count, 0)
-      spin = var(:spin, 0)
+      count = 0
+      spin = 0
       game_loop do
         music.play 0 if count == 1
         repeat(25) do

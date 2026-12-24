@@ -34,7 +34,7 @@ class TestGBCBarLettersCost < Minitest::Test
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
       bar = status_bar :bar, tiles: :bar_tiles, map: [names.first * 32, names.first * 32], top: screen_height - 16
       text = table :text, Array.new(64) { |n| (n * 7) % keys }
-      shift = var :shift, 0
+      shift = 0
       game_loop do
         letters.times { |col| bar.set_tile col, 0, named ? names[col % keys] : text[(shift + col) & 63] }
         shift += 1
@@ -108,8 +108,8 @@ class TestGBCBarLettersCost < Minitest::Test
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
       bar = status_bar :bar, tiles: :bar_tiles, map: [names.first * 32, names.first * 32], top: screen_height - 16
       text = table :text, pack[:text]
-      place = var :place, 0
-      column = var :column, 0
+      place = var :place, 0 # `var`: a number nothing writes and the build still reads; a write makes each letter dearer
+      column = 0
       game_loop do
         letters.times do |col|
           if column_kept

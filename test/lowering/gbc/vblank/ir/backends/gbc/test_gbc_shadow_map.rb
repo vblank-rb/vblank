@@ -76,8 +76,8 @@ class TestGBCShadowMap < Minitest::Test
       tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
       field = background :field, tiles: :set, map: Array.new(32) { |row| (row.even? ? "#." : ".#") * 16 }
       board = status_bar :bar, tiles: :set, map: Array.new(4) { "#" * 20 }, top: 128
-      passes = var :passes, 0
-      at = var :at, 0
+      passes = 0
+      at = 0
       game_loop do
         passes += 1
         if passes == 3

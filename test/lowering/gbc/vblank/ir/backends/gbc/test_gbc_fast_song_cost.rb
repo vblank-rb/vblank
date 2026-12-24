@@ -33,7 +33,7 @@ class TestGBCFastSongCost < Minitest::Test
       sound_driver interrupts_per_second: RATE if driver
       enable_sound
       tunes = songs :music, music
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         tunes.play 0 if passes == 2
         passes += 1

@@ -38,7 +38,7 @@ class TestGBCHalfDivideCost < Minitest::Test
   private def loop_game(kind)
     VBlank.game("DIVIDES", consoles: %i[gbc]) do
       screen :bitmap
-      acc = var :acc, 0
+      acc = 0
       game_loop do
         ROUNDS.times do |n|
           # A `next` keeps IR::StepsBesideTurn from stepping a column and row for these reads.

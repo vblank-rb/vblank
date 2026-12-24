@@ -15,8 +15,8 @@ class TestComparisonCrossingPressOnTheColor < Minitest::Test
       image(:sea, "." => :blue) { "........\n" * 8 }
       tiles :set, "." => :sea
       background :field, tiles: :set, map: Array.new(32) { "." * 32 }
-      passes = var :passes, 0
-      a_seen = var :a_seen, 0
+      passes = 0
+      a_seen = 0
       game_loop do
         wait_vblank
         a_seen += 1 if held(:a)

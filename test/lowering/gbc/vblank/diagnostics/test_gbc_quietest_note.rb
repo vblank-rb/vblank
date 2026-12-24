@@ -18,7 +18,7 @@ class TestGBCQuietestNote < Minitest::Test
   private def wave_alone(shape, main_volume:)
     rom = VBlank.build("QUIETEST", console: :gbc, out: StringIO.new, err: StringIO.new) do
       enable_sound(main_volume: main_volume)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         wave SMALLEST_WAVE, 440, volume: :quarter if shape && pass == 20

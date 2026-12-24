@@ -11,7 +11,7 @@ class TestGBCKeyboardKeys < Minitest::Test
   private def program
     VBlank.game("KEYS", consoles: %i[gbc]) do
       screen :tiled
-      presses = var :presses, 0
+      presses = 0
       game_loop { presses += 1 if pressed(:any) }
     end.program(console: :gbc)
   end

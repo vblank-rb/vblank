@@ -33,8 +33,8 @@ class TestGBCSoundDriverTimerBentRows < Minitest::Test
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm if recording
       water.scroll_each_row { |row| row & 7 }
-      count = var(:count, 0)
-      spin = var(:spin, 0)
+      count = 0
+      spin = 0
       game_loop do
         music.play 0 if count == 1
         music_volume((count & 1) * 50 + 50) if fade
@@ -137,8 +137,8 @@ class TestGBCSoundDriverTimerBentRows < Minitest::Test
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
-      count = var(:count, 0)
-      spin = var(:spin, 0)
+      count = 0
+      spin = 0
       game_loop do
         music.play 0 if count == 1
         hum.play(loop: true) if count == 3
@@ -206,8 +206,8 @@ class TestGBCSoundDriverTimerBentRows < Minitest::Test
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       water.scroll_each_row { |row| row & 7 }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         music.play 0 if count == 1
         if count & 1 == 1 && count > 4

@@ -32,11 +32,11 @@ class TestGBCSaves < Minitest::Test
 # Saves asked for one after another on one copy in a pass. Each snapshot goes into the half its own
 # save will write, so the one before it is finished first and no half is written twice.
   CRAMMED = VBlank.game("CRAMMED", consoles: %i[gba gbc]) do
-    hearts = var :hearts, 1
-    first = var :first, 0
-    second = var :second, 0
+    hearts = 1
+    first = 0
+    second = 0
     files = save_data(:files, copies: 2) { keep hearts }
-    pass = var :pass, 0
+    pass = 0
     game_loop do
       pass += 1
       if pass == 3

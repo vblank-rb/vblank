@@ -28,7 +28,7 @@ class TestHeardAlikeOnTheColor < Minitest::Test
   private def recording_game
     VBlank.build("HEARD", console: :gbc, out: nil, err: nil) do
       clap = sample :clap, pcm: Array.new(2000) { |i| (i / 20).odd? ? 100 : -100 }, rate: 13_379
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         clap.play if pass == 5

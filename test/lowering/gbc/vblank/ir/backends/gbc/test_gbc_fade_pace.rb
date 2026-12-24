@@ -32,7 +32,7 @@ class TestGBCFadePace < Minitest::Test
       image(:"ship#{n}", **inks, "." => :transparent) { ".#o+#o+.\n" * 8 }
       sprite :"ship_#{n}", at: [8 + (n * 18), 60], facing: { down: :"ship#{n}" }
     end
-    level = var :level, 0
+    level = 0
     game_loop do
       level += 3
       level = 0 if level > 99

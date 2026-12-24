@@ -11,14 +11,19 @@ class TestSavePlacesOnTheColor < Minitest::Test
   # Each build keeps :settings and :file. A saves 42 and 43 into files 0 and 1 and 7 into the settings.
   private def version(copies: 2, order: %i[settings file])
     VBlank.game("PLACES", consoles: %i[gba gbc]) do
-      speed = var :speed, 1
-      hearts = var :hearts, 3
+      speed = 1
+      hearts = 3
       records = order.to_h do |name|
-        [name, name == :settings ? save_data(:settings) { keep speed } : save_data(:file, copies: copies) { keep hearts }]
+        record = if name == :settings
+                   save_data(:settings) { keep speed }
+                 else
+                   save_data(:file, copies: copies) { keep hearts }
+                 end
+        [name, record]
       end
-      shown0 = var :shown0, -1
-      shown1 = var :shown1, -1
-      kept_speed = var :kept_speed, -1
+      shown0 = -1
+      shown1 = -1
+      kept_speed = -1
       game_loop do
         if pressed(:a)
           hearts = 42

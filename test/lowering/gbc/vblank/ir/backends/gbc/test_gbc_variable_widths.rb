@@ -9,6 +9,7 @@ class TestGBCVariableWidths < Minitest::Test
 
   private def code_size(**kept)
     rom = VBlank.build("WIDTHS", console: :gbc, out: StringIO.new, err: StringIO.new) do
+      # `var`: the test is about a kept width.
       flag = var :flag, 0, **kept
       speed = var :speed, 3, **kept
       turns = var :turns, 0, **kept
@@ -33,6 +34,7 @@ class TestGBCVariableWidths < Minitest::Test
   def test_two_bytes_compare_with_no_four_byte_helper
     listed = listing_of do
       func(:sums) do
+        # `var`: the test is about a kept width.
         a = var :a, 1, width: :byte
         b = var :b, 2, width: :byte
         c = var :c, 3, width: :half
@@ -54,8 +56,10 @@ class TestGBCVariableWidths < Minitest::Test
   def test_turning_a_kept_variable_negative_calls_no_four_byte_helper
     listed = listing_of do
       func(:sums) do
+        # `var`: the test is about a kept width.
         a = var :a, 1, width: :half
         a = -a
+        # `var`: the test is about a kept width.
         b = var :b, 1, width: :byte
         b = -b
       end
@@ -72,6 +76,7 @@ class TestGBCVariableWidths < Minitest::Test
   def test_a_product_kept_in_two_bytes_works_in_two_bytes
     listed = listing_of do
       func(:sums) do
+        # `var`: the test is about a kept width.
         a = var :a, 1, width: :half
         b = var :b, 2, width: :half
         a = (a & 0xff) * b
@@ -90,6 +95,7 @@ class TestGBCVariableWidths < Minitest::Test
     listed = listing_of do
       func(:sums) do
         slots = list :slots, capacity: 8, width: :byte
+        # `var`: the test is about a kept width.
         first = var :first, 1, width: :half
         n = var :n, 0
         n = slots[first + 3]
@@ -109,12 +115,15 @@ class TestGBCVariableWidths < Minitest::Test
   # The next variable sits straight after a narrow one, so a four-byte read would take its bytes too.
   def test_the_cartridge_reader_gives_a_narrow_variable_as_the_game_holds_it
     rom = VBlank.build("WIDTHS", console: :gbc, out: StringIO.new, err: StringIO.new) do
+      # `var`: the test is about a kept width.
       x = var :x, -1408, width: :half
       y = var :y, 0, width: :half
       small = var :small, -3, width: :byte
-      big = var :big, -70_000
+      big = -70_000
+      # `var`: the test is about a kept width.
       after = var :after, 0x1234, width: :half
       game_loop do
+        big += 1 if pressed(:a) # a write, so that big is a number the game keeps
         y = -1408
         wait_vblank
       end

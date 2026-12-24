@@ -44,8 +44,8 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, { chime: effect }
-      pass = var :pass, 0
-      busy = var :busy, 0
+      pass = 0
+      busy = 0
       game_loop do
         pass += 1
         sfx.play :chime if pass == PLAYED_ON
@@ -129,7 +129,7 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
       sound_driver interrupts_per_second: 100
       music = songs :music, [drums]
       sfx = sound_effects :sfx, { chime: effect }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0
@@ -166,7 +166,7 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 100 if on_timer
       sfx = sound_effects :sfx, { chime: effect }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :chime if pass == PLAYED_ON

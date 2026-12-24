@@ -79,6 +79,7 @@ class TestGBCSpriteLists < Minitest::Test
             # starts is placed after the busy code, in banks of its own (CallClusters). A number
             # of its own each time, not one that counts up, so the additions stay written out:
             # ones alike, or differing only by a count, are made one loop.
+            # `var`: declared inside a scene's body, and set once at power-on.
             total = var :total, 0
             filler.times { |round| 60.times { |i| total = total + ((((round * 60) + i) * 7919) % 251) } }
             total = 0 if total == 1_000_000_007
@@ -94,6 +95,7 @@ class TestGBCSpriteLists < Minitest::Test
             end
             [sprite(:"ship#{s}_#{n}", at: [16 + (n * 16), 16 + (s * 16)], facing: { ship: :ship }), lists]
           end
+          # `var`: declared inside a scene's body, and set once at power-on.
           step = var :"step#{s}", 0
           ships.each { |ship, lists| ship.draw_with lists, showing: step }
           if step == steps - 1
@@ -208,6 +210,7 @@ class TestGBCSpriteLists < Minitest::Test
           place = sprite(:"ship#{i}", at: [8 + (i * 16), 40], facing: { ship: :ship })
           [place, lists]
         end
+        # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
         showing = var :showing, 0
         tick += 1
@@ -221,18 +224,19 @@ class TestGBCSpriteLists < Minitest::Test
       end
       if bare
         scene :bare do
+          # `var`: declared inside a scene's body, and set once at power-on.
           waited = var :waited, 0
           waited += 1
         end
       end
-      at = var :scene_number, 0
-      passes = var :passes, 0
+      scene_number = 0
+      passes = 0
       game_loop do
         guard.draw_with [:outside], showing: 0 if outside
         passes += 1
-        at = 1 if bare && passes == bare.first
-        at = 0 if bare && passes == bare.last
-        call(bare ? { 0 => :field, 1 => :bare } : { 0 => :field }, number: at)
+        scene_number = 1 if bare && passes == bare.first
+        scene_number = 0 if bare && passes == bare.last
+        call(bare ? { 0 => :field, 1 => :bare } : { 0 => :field }, number: scene_number)
       end
     end
   end
@@ -267,6 +271,7 @@ class TestGBCSpriteLists < Minitest::Test
                                                                            shown: s == 1 || i >= gone),
              [:"own#{s}_#{i}", *unshown]]
           end
+          # `var`: declared inside a scene's body, and set once at power-on.
           off = var :"off#{s}", 0
           sprites.each_with_index do |(place, lists), i|
             place.hide if s == 1 && i < hidden
@@ -278,14 +283,14 @@ class TestGBCSpriteLists < Minitest::Test
           end
         end
       end
-      at = var :scene_number, 0
-      passes = var :passes, 0
+      scene_number = 0
+      passes = 0
       game_loop do
         guard.draw_with [:outside], showing: 0 if outside
         passes += 1
-        at = 1 if passes == 10
-        at = 0 if passes == 20
-        call({ 0 => :field0, 1 => :field1 }, number: at)
+        scene_number = 1 if passes == 10
+        scene_number = 0 if passes == 20
+        call({ 0 => :field0, 1 => :field1 }, number: scene_number)
       end
     end
   end
@@ -360,6 +365,7 @@ class TestGBCSpriteLists < Minitest::Test
           lists += %i[common] if partner && i == up - 1
           [sprite(:"ship#{i}", at: [8 + (i * 16), 40], facing: { ship: :ship }), lists]
         end
+        # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
         showing = var :showing, 0
         tick += 1
@@ -371,14 +377,15 @@ class TestGBCSpriteLists < Minitest::Test
         scene :echo do
           colors :same, [:transparent, TestGBCSpriteLists::WHITE]
           twin = sprite(:twin, at: [40, 60], facing: { ship: :ship })
+          # `var`: declared inside a scene's body, and set once at power-on.
           waited = var :waited, 0
           waited += 1
           twin.draw_with [:same], showing: 0
         end
       end
-      at = var :scene_number, 0
-      passes = var :passes, 0
-      step = var :step, 0
+      scene_number = 0
+      passes = 0
+      step = 0
       game_loop do
         passes += 1
         if guard
@@ -386,9 +393,9 @@ class TestGBCSpriteLists < Minitest::Test
           step = 2 if passes == 14 && !still
           guardian.draw_with %i[g0 g1 g2], showing: step
         end
-        at = 1 if echo && passes == 18
-        at = 0 if echo && passes == 22
-        call(echo ? { 0 => :field, 1 => :echo } : { 0 => :field }, number: at)
+        scene_number = 1 if echo && passes == 18
+        scene_number = 0 if echo && passes == 22
+        call(echo ? { 0 => :field, 1 => :echo } : { 0 => :field }, number: scene_number)
       end
     end
   end
@@ -414,6 +421,7 @@ class TestGBCSpriteLists < Minitest::Test
           lists += %i[common late] if i == 7
           [sprite(:"ship#{i}", at: [8 + (i * 16), 40], facing: { ship: :ship }), lists]
         end
+        # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
         first = var :first, 0
         last = var :last, 37
@@ -427,9 +435,10 @@ class TestGBCSpriteLists < Minitest::Test
           place.draw_with lists, showing: showing
         end
       end
-      at = var :scene_number, 0
+      scene_number = 0
       game_loop do
-        call({ 0 => :field }, number: at)
+        scene_number += 1 if pressed(:a) # a write, so that scene_number is a number the game keeps
+        call({ 0 => :field }, number: scene_number)
       end
     end
   end
@@ -549,7 +558,7 @@ class TestGBCSpriteLists < Minitest::Test
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: 8, image: :ship
       7.times { |n| things.spawn x: 20 + (n * 16), y: 40, kind: n }
       things.spawn x: 20, y: 80, kind: 7
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         things.each do |thing|

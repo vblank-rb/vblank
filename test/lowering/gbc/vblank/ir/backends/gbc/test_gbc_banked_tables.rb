@@ -27,7 +27,7 @@ class TestGBCBankedTables < Minitest::Test
       balls = (0...SPRITES).map { |n| sprite :"ball_sprite#{n}", at: [8 + ((n % 6) * 16), 40 + ((n / 6) * 24)], frames: poses, rate: 2 }
       # A table the game reads, which the build keeps a note of beside the pose tables.
       steps = table :steps, (0...LISTS).map { |s| (s + 1) % LISTS }
-      step = var :step, 0
+      step = 0
       game_loop do
         step = steps[step]
         balls.each { |ball| ball.draw_with((0...LISTS).map { |s| :"fade#{s}" }, showing: step) }
@@ -47,9 +47,9 @@ class TestGBCBankedTables < Minitest::Test
         image :"ball#{p}", width: 8, height: 8, colors: :fade0, places: Array.new(64) { |i| 1 + (((i + p) % 8) / 4) }
         :"ball#{p}"
       end
-      step = var :step, 0
-      pose = var :pose, 0
-      tick = var :tick, 0
+      step = 0
+      pose = 0
+      tick = 0
       balls = (0...SPRITES).map do |n|
         ball = sprite :"ball_sprite#{n}", at: [8 + ((n % 6) * 16), 40 + ((n / 6) * 24)], facing: poses.to_h { |p| [p, p] }
         ball.draw_with((0...LISTS).map { |s| :"fade#{s}" }, showing: step)

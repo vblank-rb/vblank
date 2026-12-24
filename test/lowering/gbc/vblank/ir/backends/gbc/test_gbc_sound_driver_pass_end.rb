@@ -46,9 +46,9 @@ class TestGBCSoundDriverPassEnd < Minitest::Test
       dot = sprite :dot, at: [0, 60]
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
-      busy = var(:busy, 0)
-      mark = var(:mark, 0)
+      count = 0
+      busy = 0
+      mark = 0
       game_loop do
         music.play 0 if count == 1
         changes.each { |pass, to| sound_driver_clock(to) if count == pass }
@@ -219,9 +219,9 @@ class TestGBCSoundDriverPassEnd < Minitest::Test
       hum = sample :hum, pcm: pcm if recording
       water.scroll_each_row { |row| row & 7 }
       covering.covers_sprites = true if bar
-      count = var(:count, 0)
-      busy = var(:busy, 0)
-      height = var(:height, 40)
+      count = 0
+      busy = 0
+      height = 40
       game_loop do
         music.play 0 if count == 1
         hum.play if recording && count == 3

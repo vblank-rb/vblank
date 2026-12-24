@@ -25,8 +25,8 @@ class TestClampEndCostOnColor < Minitest::Test
 
   private def cartridge_bytes(&held)
     rom = VBlank.build("CLAMPS", console: :gbc, out: StringIO.new, err: StringIO.new) do
-      x = var :x, 0
-      m = var :m, 0
+      x = 0
+      m = 0
       game_loop do
         x += 3
         m = held.call(x)

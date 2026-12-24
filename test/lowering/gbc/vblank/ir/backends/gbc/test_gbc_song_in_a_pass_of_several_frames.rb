@@ -35,7 +35,7 @@ class TestGBCSongInAPassOfSeveralFrames < Minitest::Test
       music = songs :music, [song]
       clear_screen :black
       draw_text "HELLO", :center, 20, :white
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == asked_in

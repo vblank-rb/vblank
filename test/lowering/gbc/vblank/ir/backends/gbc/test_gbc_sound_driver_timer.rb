@@ -193,8 +193,8 @@ class TestGBCSoundDriverTimer < Minitest::Test
       music = songs :music, [tune]
       music.play 0
       water.scroll_each_row { |row| row & 7 }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         count = count + 1
         repeat(((count & 63) * (turns / 32)) + turns) { busy = busy + 1 } if turns.positive?

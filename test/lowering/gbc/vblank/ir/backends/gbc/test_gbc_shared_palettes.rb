@@ -53,8 +53,8 @@ class TestGBCSharedPalettes < Minitest::Test
       end
       tiles :ground, drawn
       rows = Array.new(32) { ("##{(0...lists.length).to_a.join}" * 4)[0, 32] }
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       [%i[one first bar_one step0], %i[two second bar_two step1]].each do |name, field_name, bar_name, step|
         scene(name) do
           field = background field_name, tiles: :ground, map: rows

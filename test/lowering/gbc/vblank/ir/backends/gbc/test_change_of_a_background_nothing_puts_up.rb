@@ -22,7 +22,7 @@ class TestChangeOfABackgroundNothingPutsUp < Minitest::Test
       image :sand, width: 8, height: 8, data: Array.new(64, :yellow), colors: :sand_colors
       tiles :ground, "." => :sand
       field = nil
-      mode = var :mode, 0
+      mode = 0
       scene(:title) { screen :bitmap }
       scene :spare do
         screen :tiled if screen_first
@@ -30,6 +30,7 @@ class TestChangeOfABackgroundNothingPutsUp < Minitest::Test
         screen :tiled unless screen_first
       end
       game_loop do
+        mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
         case mode
         when 0 then call :title
         end

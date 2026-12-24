@@ -34,7 +34,7 @@ class TestGBCToldCellsCost < Minitest::Test
         end
       end
       world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 4, set_cells: pack[:changes]
-      place = var :place, 0
+      place = 0
       game_loop do
         writes.times { |n| world.set_cell n % 4, (n / 4) % 2, place }
         place += 1

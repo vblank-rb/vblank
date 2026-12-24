@@ -25,8 +25,8 @@ class TestGBCSharedPalettesInRooms < Minitest::Test
       image :lower_art, width: 8, height: 8, colors: :lower, data: ([:green] * 24) + ([:blue] * 24) + ([:red] * 16)
       tiles :upper_tiles, "#" => :upper_art, "0" => :still0, "1" => :still1, "2" => :still2, "3" => :still3
       tiles :lower_tiles, "#" => :lower_art, "4" => :still4, "5" => :still5, "6" => :still6, "7" => :still7
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:upper_scene) do
         field = background :field, tiles: :upper_tiles, map: Array.new(32) { ("#0123" * 7)[0, 32] }
         status_bar :score, tiles: :upper_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16,

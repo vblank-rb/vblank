@@ -72,7 +72,7 @@ class TestSoundAtCallOnTheTimerOnTheColor < Minitest::Test
       sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame)
       song(:tune) { voice(:lead) { |v| v.note :C5, :whole } }
       song(:other) { voice(:lead) { |v| v.note :G4, :whole } }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 2
           play_song :tune

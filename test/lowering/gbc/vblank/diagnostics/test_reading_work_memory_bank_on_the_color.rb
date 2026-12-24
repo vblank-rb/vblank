@@ -35,7 +35,7 @@ class TestReadingWorkMemoryBankOnTheColor < Minitest::Test
       list :filler, capacity: 1400, width: :byte
       list :low, capacity: 1500, width: :byte
       ITEMS.each { |item| high.push item }
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         6000.times { |i| field.set_tile i % 32, (i / 32) % 32, (passes.odd? ? "." : "#") }

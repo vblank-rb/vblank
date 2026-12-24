@@ -29,7 +29,7 @@ class TestSoundEffectsAtOnceOnTheColor < Minitest::Test
       enable_sound
       sound_driver(**settings)
       fx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.each_key { |name| fx.play name } if pass == 10

@@ -38,8 +38,8 @@ class TestHeldWakeRestampedOnTheColor < Minitest::Test
       effects = sound_effects :sfx, { chime: chime }
       clip = sample :beepy, pcm: pcm, rate: 8192
       music.play 0
-      passes = var :passes, 0
-      tile = var :tile, 0
+      passes = 0
+      tile = 0
       game_loop do
         28.times { |cell| world.set_tile cell % 20, cell / 20, tile }
         tile = 1 - tile

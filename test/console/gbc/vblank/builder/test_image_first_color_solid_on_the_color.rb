@@ -35,7 +35,7 @@ class TestImageFirstColorSolidOnTheColor < Minitest::Test
       image :plain, width: 8, height: 8, places: PLACES, colors: :sea
       tiles :ground, "#" => :water, "." => (mixed ? :plain : :water)
       field = background :field, tiles: :ground, map: Array.new(32) { "#." * 16 }
-      step = var :step, 0
+      step = 0
       game_loop do
         instance_exec(field, step, &each_pass)
         wait_vblank

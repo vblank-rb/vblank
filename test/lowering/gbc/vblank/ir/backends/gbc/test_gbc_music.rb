@@ -253,7 +253,7 @@ class TestGBCMusic < Minitest::Test
     game = VBlank.game("EFFECTS #{count}", consoles: %i[gbc]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         if mask.zero?

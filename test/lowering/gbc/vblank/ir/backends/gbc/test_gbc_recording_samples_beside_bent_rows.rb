@@ -37,7 +37,7 @@ class TestGBCRecordingSamplesBesideBentRows < Minitest::Test
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
       water.scroll_each_row { |row| row & 7 } if bent
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 1
         hum.play(loop: true) if count == 3

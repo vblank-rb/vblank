@@ -23,8 +23,8 @@ class TestGBCFarCalls < Minitest::Test
   # calls them as the game starts, from a loop in a loop, and never again.
   private def game(caves:, turns:, caves_run: :never)
     VBlank.game("FAR CALLS", consoles: %i[gbc]) do
-      x = var :x, 0
-      never = var :never, 0
+      x = 0
+      never = 0
       nums = [0] * 8
       caves.times do |c|
         func(:"cave#{c}") do
@@ -40,6 +40,7 @@ class TestGBCFarCalls < Minitest::Test
         repeat(2) { repeat(2) { caves.times { |c| call :"cave#{c}" } } }
       end
       game_loop do
+        never += 1 if pressed(:a) # a write, so that never is a number the game keeps
         if caves_run == :never
           if never == 1
             caves.times { |c| call :"cave#{c}" }

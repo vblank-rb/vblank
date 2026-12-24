@@ -22,8 +22,8 @@ class TestGBCSoundDriverPublishBesideARecording < Minitest::Test
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         music.play 0 if count == 1
         hum.play(loop: true) if count == 2

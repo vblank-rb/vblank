@@ -35,8 +35,9 @@ class TestSM83Listing < Minitest::Test
     out = StringIO.new
     err = StringIO.new
     VBlank.build("LISTING", console: :gbc, out: out, err: err) do
+      # `var`: the test is about a kept width.
       flag = var :flag, 0, width: :byte
-      score = var :score, 0
+      score = 0
       func(:tick) do
         score = score * 300_000
         score += 1 if flag == 2

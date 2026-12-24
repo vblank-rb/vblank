@@ -35,8 +35,8 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
       enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, { chime: hit }
-      passes = var :passes, 0
-      busy = var :busy, 0
+      passes = 0
+      busy = 0
       game_loop do
         tunes.play 0 if passes == 2
         effects.play :chime if passes == 9
@@ -96,8 +96,8 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
       enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, { chime: hit } if hit
-      passes = var :passes, 0
-      busy = var :busy, 0
+      passes = 0
+      busy = 0
       game_loop do
         tunes.play plays if passes == 2
         repeat(3000) { busy = busy + 1 } if long_pass && passes == 20
@@ -182,7 +182,7 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
       enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, hits
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         tunes.play 0 if passes == 2
         if passes == 9 || passes == 60
@@ -230,8 +230,8 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
       enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, { chime: hit }
-      passes = var :passes, 0
-      busy = var :busy, 0
+      passes = 0
+      busy = 0
       game_loop do
         tunes.play 0, **asked if passes == 2
         effects.play :chime, **chime_asked if passes == 9 || passes == 20
@@ -283,7 +283,7 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
       sound_driver interrupts_per_second: RATE
       enable_sound
       tunes = songs :music, music
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         tunes.play 0 if passes == 2
         hold_music if passes == 30

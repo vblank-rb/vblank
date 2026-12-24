@@ -38,8 +38,8 @@ class TestGBCTurnStepsCost < Minitest::Test
   private def loop_game(turns, reads_grid)
     VBlank.game("STEPS", consoles: %i[gbc]) do
       screen :bitmap
-      acc = var :acc, 0
-      other = var :other, 0
+      acc = 0
+      other = 0
       game_loop do
         other = 3
         turns.times do |n|

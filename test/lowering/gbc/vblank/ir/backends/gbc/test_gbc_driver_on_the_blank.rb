@@ -41,8 +41,8 @@ class TestGBCDriverOnTheBlank < Minitest::Test
       enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, { chime: hit }
-      passes = var :passes, 0
-      busy = var :busy, 0
+      passes = 0
+      busy = 0
       water.scroll_each_row { |row| row & 7 }
       game_loop do
         tunes.play 0 if passes == 2

@@ -33,6 +33,7 @@ class TestGBCPagedSpriteLists < Minitest::Test
           lists = [:"shown#{i < SHOWN ? i : 0}", *(i == stepper ? [:"shown#{SHOWN}"] : []), *own]
           [sprite(:"ship#{i}", at: [8 + ((i % 10) * 14), 20 + ((i / 10) * 20)], facing: { ship: :ship }), lists]
         end
+        # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
         step = var :step, 0
         tick += 1
@@ -42,9 +43,10 @@ class TestGBCPagedSpriteLists < Minitest::Test
           place.draw_with lists, showing: (i == stepper ? step : 0)
         end
       end
-      at = var :scene_number, 0
+      scene_number = 0
       game_loop do
-        call({ 0 => :field }, number: at)
+        scene_number += 1 if pressed(:a) # a write, so that scene_number is a number the game keeps
+        call({ 0 => :field }, number: scene_number)
       end
     end
   end
@@ -72,16 +74,16 @@ class TestGBCPagedSpriteLists < Minitest::Test
           sprites.each { |place, lists| place.draw_with lists, showing: 0 }
         end
       end
-      at = var :scene_number, 0
-      passes = var :passes, 0
+      scene_number = 0
+      passes = 0
       game_loop do
         passes += 1
-        at = 1 if passes == 10
-        at = 0 if passes == 20
+        scene_number = 1 if passes == 10
+        scene_number = 0 if passes == 20
         guard.draw_with [:outside], showing: 0
         guard.hide
-        guard.show if at == 0
-        call({ 0 => :field0, 1 => :field1 }, number: at)
+        guard.show if scene_number == 0
+        call({ 0 => :field0, 1 => :field1 }, number: scene_number)
       end
     end
   end
@@ -106,14 +108,16 @@ class TestGBCPagedSpriteLists < Minitest::Test
           second = { 8 => SHOWN, 0 => 1 }.fetch(i, first)
           [sprite(:"ship#{i}", at: [8 + (i * 16), 40], facing: { ship: :ship }), [:"shown#{first}", :"shown#{second}", *own]]
         end
+        # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
         step = var :step, 0
         tick += 1
         step = 1 if tick == at
         sprites.each { |place, lists| place.draw_with lists, showing: step }
       end
-      scene_number = var :scene_number, 0
+      scene_number = 0
       game_loop do
+        scene_number += 1 if pressed(:a) # a write, so that scene_number is a number the game keeps
         call({ 0 => :field }, number: scene_number)
       end
     end
@@ -206,6 +210,7 @@ class TestGBCPagedSpriteLists < Minitest::Test
           place = sprite(:"ship#{i}", at: [8 + ((i % 10) * 14), 20 + ((i / 10) * 20)], facing: { ship: :ship })
           [place, [*(0...SHARED_LISTS).map { |n| :"shared#{n}" }, *own]]
         end
+        # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
         sprites.each_with_index do |(place, lists), i|
           shows = flat[(tick * count) + i]
@@ -215,9 +220,10 @@ class TestGBCPagedSpriteLists < Minitest::Test
         end
         tick += 1 if tick < table.length - 1
       end
-      at = var :scene_number, 0
+      scene_number = 0
       game_loop do
-        call({ 0 => :field }, number: at)
+        scene_number += 1 if pressed(:a) # a write, so that scene_number is a number the game keeps
+        call({ 0 => :field }, number: scene_number)
       end
     end
   end
@@ -287,6 +293,7 @@ class TestGBCPagedSpriteLists < Minitest::Test
         end
       end
       scene :big do
+        # `var`: declared inside a scene's body, and set once at power-on.
         step = var :step, 0
         11.times do |i|
           lists = (0...steps).map do |n|
@@ -297,8 +304,9 @@ class TestGBCPagedSpriteLists < Minitest::Test
         end
         step += 1
       end
-      at = var :at, 0
+      at = 0
       game_loop do
+        at += 1 if pressed(:a) # a write, so that at is a number the game keeps
         call({ 0 => :play, 1 => :big }, number: at)
       end
     end
@@ -324,13 +332,15 @@ class TestGBCPagedSpriteLists < Minitest::Test
           lists = [:"shown#{i == stepper ? SHOWN - 1 : i % (SHOWN - 1)}", :"shown#{SHOWN}", *own]
           [sprite(:"ship#{i}", at: [8 + ((i % 10) * 14), 20 + ((i / 10) * 20)], facing: { ship: :ship }), lists]
         end
+        # `var`: declared inside a scene's body, and set once at power-on.
         step = var :step, 0
         step = 1 - step
         sprites.each_with_index { |(place, lists), i| place.draw_with lists, showing: (i == stepper ? step : 0) }
       end
-      at = var :scene_number, 0
+      scene_number = 0
       game_loop do
-        call({ 0 => :field }, number: at)
+        scene_number += 1 if pressed(:a) # a write, so that scene_number is a number the game keeps
+        call({ 0 => :field }, number: scene_number)
       end
     end
   end
@@ -354,13 +364,15 @@ class TestGBCPagedSpriteLists < Minitest::Test
           moving = [:"shown#{SHOWN - 1}", :"shown#{SHOWN}"] if i == count - 1
           [sprite(:"ship#{i}", at: [8 + ((i % 10) * 14), 20 + ((i / 10) * 20)], facing: { ship: :ship }), [*moving, *own]]
         end
+        # `var`: declared inside a scene's body, and set once at power-on.
         step = var :step, 0
         step = 1 - step
         sprites.each { |place, lists| place.draw_with lists, showing: step }
       end
-      at = var :scene_number, 0
+      scene_number = 0
       game_loop do
-        call({ 0 => :field }, number: at)
+        scene_number += 1 if pressed(:a) # a write, so that scene_number is a number the game keeps
+        call({ 0 => :field }, number: scene_number)
       end
     end
   end

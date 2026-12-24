@@ -54,7 +54,7 @@ class TestGBCCellPlaceCost < Minitest::Test
       tiles :set, "#" => :red_art, "." => :blue_art
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       scene(:never) { background :wide, tiles: :set, map: Array.new(off_the_shadow) { "#" * off_the_shadow } }
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         if (passes & 3) == 0

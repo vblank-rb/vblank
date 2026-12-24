@@ -73,7 +73,7 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       sfx = sound_effects :sfx, { chime: chime }
-      busy = var(:busy, 0)
+      busy = 0
       game_loop do
         repeat(12) do
           sfx.play :chime, now: true
@@ -245,8 +245,8 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
       sound_driver interrupts_per_second: rate
       song(:tune) { voice(:lead) { |v| 8.times { v.note :C5, :eighth } } }
       sfx = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       cover.covers_sprites = true if bar
       game_loop do
         if count & 1 == 1
@@ -293,7 +293,7 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
       sound_driver interrupts_per_second: rate
       sfx = sound_effects :sfx, { chime: chime }
       hum = sample :hum, pcm: ([80] * 16 + [-80] * 16) * 40
-      count = var(:count, 0)
+      count = 0
       bar.covers_sprites = true
       game_loop do
         hum.play(loop: true) if count == 0
@@ -312,7 +312,7 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       sfx = sound_effects :sfx, { chime: chime, bell: bell }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count & 7 == 5
           sfx.play :chime, sent_after_rows: row if row
@@ -337,7 +337,7 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
       sound_driver interrupts_per_second: rate
       song(:tune) { voice(:lead) { |v| 8.times { v.note :C5, :eighth } } }
       sfx = sound_effects :sfx, { chime: chime, bell: bell, gong: gong }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count & 7 == 5
           rows.each do |row|
@@ -377,7 +377,7 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
         voice(:lead) { |v| 8.times { v.note :C5, :eighth } }
       end
       sfx = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         changes.each { |pass, to| sound_driver_clock(to) if count == pass }
         play_song :tune, now: true if what == :song && count == call

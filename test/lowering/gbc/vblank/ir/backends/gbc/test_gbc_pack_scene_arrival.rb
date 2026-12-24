@@ -198,8 +198,8 @@ class TestGBCPackSceneArrival < Minitest::Test
           tiles :"screen_#{screen}", pictures
         end
       end
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       scene(:blank) {}
       hows.each_with_index do |how, screen|
         scene(:"screen_#{screen}") do

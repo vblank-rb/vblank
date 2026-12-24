@@ -15,8 +15,8 @@ class TestGBCNearCalls < Minitest::Test
   # share a bank with the loop.
   private def many_calls
     VBlank.game("NEAR CALLS", consoles: %i[gbc]) do
-      count = var :count, 0
-      step = var :step, 0
+      count = 0
+      step = 0
       func(:bump) { count += 1 }
       func(:turn) { step = (step + 3) & 63 }
       func(:both) do

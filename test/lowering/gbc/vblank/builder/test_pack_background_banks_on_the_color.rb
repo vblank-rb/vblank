@@ -85,7 +85,7 @@ class TestPackBackgroundBanksOnTheColor < Minitest::Test
           end
         end
       end
-      step = var :step, 0
+      step = 0
       field = lambda do
         world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: shown.across,
                                    set_cells: [blank, drawn]
@@ -105,7 +105,7 @@ class TestPackBackgroundBanksOnTheColor < Minitest::Test
         tiles :hut_tiles, { "a" => :hut_0, "b" => :hut_1 }
         scene(:field) { field.call }
         scene(:hut) { background :hut, tiles: :hut_tiles, map: ["ab"] }
-        var :state, 0
+        var :state, 0 # `var`: read by its name, and nothing writes it
         game_loop do
           wait_vblank
           step += 1

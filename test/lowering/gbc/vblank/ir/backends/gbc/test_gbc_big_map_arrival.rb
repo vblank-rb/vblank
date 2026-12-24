@@ -168,8 +168,8 @@ class TestGBCBigMapArrival < Minitest::Test
         end
         tiles :island_tiles, pictures
       end
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       music.play 0
       scene(:title) {}
       scene(:map) do

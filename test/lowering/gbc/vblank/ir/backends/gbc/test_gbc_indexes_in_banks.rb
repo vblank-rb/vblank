@@ -80,9 +80,9 @@ class TestGBCIndexesInBanks < Minitest::Test
         end
         tiles :"set#{s}", (0...ship_total).to_h { |n| [n.to_s, :"tile#{s}_#{n}"] }
       end
-      showing = var :showing, 0
-      tick = var :tick, 0
-      hits = var :hits, 0
+      showing = 0
+      tick = 0
+      hits = 0
       func(:hit_low) { hits += 1 }
       func(:hit_high) { hits += 3 }
       screens.times do |s|
@@ -184,11 +184,11 @@ class TestGBCIndexesInBanks < Minitest::Test
       image :dot, width: 8, height: 8, colors: :dot_ink, places: dot
       walker = sprite :ring, at: [ring_from, dot_at[1]]
       still = sprite :dot, at: dot_at
-      touches = var :touches, 0
-      step = var :step, 0
-      showing = var :showing, 0
-      tick = var :tick, 0
-      hits = var :hits, 0
+      touches = 0
+      step = 0
+      showing = 0
+      tick = 0
+      hits = 0
       func(:hit_low) { hits += 1 }
       func(:hit_high) { hits += 3 }
       screens.times do |s|
@@ -300,7 +300,7 @@ class TestGBCIndexesInBanks < Minitest::Test
       sound_driver if timer
       enable_sound
       music = songs :music, tunes
-      which = var(:which, 0)
+      which = 0
       game_loop do
         music.play which
         which += 1

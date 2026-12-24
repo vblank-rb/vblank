@@ -8,7 +8,7 @@ class TestClockChangeInABeepOnlyGameOnTheColor < Minitest::Test
     program = VBlank.game("CLOCKBEEP", consoles: %i[gbc]) do
       enable_sound
       sound_driver interrupts_per_second: 125
-      count = var(:count, 0)
+      count = 0
       game_loop do
         sound_driver_clock :timer if count == 3
         beep :blip if count == 5

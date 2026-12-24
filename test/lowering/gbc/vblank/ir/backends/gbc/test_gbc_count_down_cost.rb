@@ -30,7 +30,7 @@ class TestGBCCountDownCost < Minitest::Test
   private def loop_game(turns)
     VBlank.game("COUNTS", consoles: %i[gbc]) do
       screen :bitmap
-      acc = var :acc, 0
+      acc = 0
       game_loop do
         turns.times { acc += 1 }
       end

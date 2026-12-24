@@ -39,7 +39,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
       image(:dot_a, "#" => :white, "." => :red) { (["#.#.#.#."] * 8).join("\n") }
       image(:dot_b, "#" => :white, "." => :blue) { (["##..##.."] * 8).join("\n") }
       walkers = Array.new(SPRITES) { |n| sprite :dot_a, at: [8 + (n * 40), 8 + (n * 20)], facing: { dot_a: :dot_a, dot_b: :dot_b } }
-      step = var :step, 0
+      step = 0
       game_loop do
         step = (step + 1) % 2
         walkers.each_with_index do |walker, n|
@@ -119,6 +119,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
     b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot, "#" => :white) { (["########"] * 8).join("\n") }
+      # `var`: the test is about a kept width.
       showing = var :showing, 0, width: :byte
       scene :one do
         Array.new(30) { |n| sprite :"p#{n}", image: :dot, at: [8 + ((n % 16) * 8), 16 + ((n / 16) * 8)] }
@@ -140,7 +141,8 @@ class TestGBCSpritePlaceStorage < Minitest::Test
       image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
       image(:dot_b, "#" => :red, "." => :blue) { (["##..##.."] * 8).join("\n") }
       hero = sprite :dot_a, at: [40, 40], facing: { dot_a: :dot_a, dot_b: :dot_b }
-      frame = var :frame, 0
+      frame = 0
+      # `var`: the test is about a kept width.
       pose = var :pose, 0, width: :byte
       game_loop do
         frame += 1
@@ -164,7 +166,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
       image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
       image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
       walkers = Array.new(SPRITES) { |n| sprite :dot_a, at: [20 + (n * 30), 40], facing: { dot_a: :dot_a, dot_b: :dot_b } }
-      step = var :step, 0
+      step = 0
       game_loop do
         step = ((step + 1) % modulus) - below
         walkers.each { |walker| walker.face %i[dot_a dot_b], showing: step }
@@ -191,7 +193,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
       image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
       image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
       walker = sprite :dot_a, at: [20, 40], facing: { dot_a: :dot_a, dot_b: :dot_b }
-      step = var :step, 1
+      step = 1
       game_loop do
         step = (step * 3) + 1
         walker.face %i[dot_a dot_b], showing: step
@@ -210,7 +212,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
       image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
       image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
       walker = sprite :dot_a, at: [20, 40], facing: { dot_a: :dot_a, dot_b: :dot_b }
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame = (frame + 1) % 8
         walker.face %i[dot_a dot_b], showing: frame % 2
