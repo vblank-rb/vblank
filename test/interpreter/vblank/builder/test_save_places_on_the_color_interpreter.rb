@@ -58,7 +58,13 @@ class TestSavePlacesOnTheColorInterpreter < Minitest::Test
 
   private def play(store, copies:, pressing: {}, frames: 4)
     Reference.new(save: store).input_each_frame(&presses_from_first_pass(pressing))
-             .run(version(copies: copies).program(console: :gbc), frames: frames)
+             .run(program(copies: copies), frames: frames)
+  end
+
+  # Built once: the test below plays it twice for every byte the move writes.
+  private def program(copies:)
+    @programs ||= {}
+    @programs[copies] ||= version(copies: copies).program(console: :gbc)
   end
 
   private def rows_by_key(store) = store.table.to_h { |row| [row.key, row.at] }
