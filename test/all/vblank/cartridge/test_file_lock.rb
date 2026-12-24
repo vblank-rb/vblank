@@ -6,7 +6,8 @@ require "tmpdir"
 
 # A lock on a file is taken one way and then the other by the folders VBlank keeps between builds.
 # File#flock changes such a lock on macOS and Linux and adds a second one on Windows, so the
-# change is made in one place (Cartridge::FileLock).
+# change is made in one place (Cartridge::FileLock). So this catches a lock changed in place only
+# on Windows: elsewhere it holds what FileLock gives to the same answers.
 class TestFileLock < Minitest::Test
   include RunningChild
 

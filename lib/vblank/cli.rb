@@ -2433,7 +2433,8 @@ module VBlank
     end
 
     # The "native" format: the game as a program for this computer, with a window. Written in the
-    # build folder, named like the cartridge with no extension.
+    # build folder, named like the cartridge, with .exe where the program is for Windows and no
+    # ending elsewhere.
     def build_native(game_file)
       game = load_game(game_file)
       console = console_to_play(game)
@@ -2449,7 +2450,8 @@ module VBlank
         VBlank::IR::Backends::Native.new.build_desktop_shell(game, path, console: console, settings: given_settings, target: target,
                                                                          strip: options[:strip],
                                                                          progress: build_progress)
-        say "Built #{shown_path(path)}, a folder. Run the program in it called #{File.basename(path)}."
+        program = File.basename(path) + VBlank::IR::Backends::Native.program_ending(target)
+        say "Built #{shown_path(path)}, a folder. Run the program in it called #{program}."
         return
       end
       say "Building #{File.basename(path)} for #{target ? options[:target] : 'this computer'} - Please wait."
@@ -2462,17 +2464,27 @@ module VBlank
       raise build_stopped(e)
     end
 
-    # Where the desktop program for +console+ goes where --output does not say. A program whose name
-    # is a folder in the build folder, as a game called SHOTS is beside build/shots, ends in
-    # "-desktop". A shell build writes a folder, so it keeps its name. A program for Windows ends
-    # in .exe, without which Windows does not start it, whether --target names Windows or this
-    # computer is one.
+    # Where the desktop program for +console+ goes where --output does not say. A program for
+    # Windows ends in .exe, without which Windows does not start it. A program ends in "-desktop"
+    # where its name is taken: by a folder in the build folder, as a game called SHOTS is beside
+    # build/shots, or by the file the game has for one of its consoles. A PlayStation or DOS
+    # program ends in .exe too, so each would replace the other. A shell build writes a folder,
+    # so it keeps its name.
     def native_program_path(game, game_file, console, target)
       ending = [("-#{options[:target]}" if target), ("-shell" if options[:shell])].join
       path = program_path(game, game_file, console, ending)
-      path = "#{path}-desktop" if File.directory?(path) && !options[:shell]
-      windows = target ? target == :windows : Gem.win_platform?
-      windows && !options[:shell] ? "#{path}.exe" : path
+      return path if options[:shell]
+
+      program_ending = VBlank::IR::Backends::Native.program_ending(target)
+      taken = File.directory?(path) || console_file_name?(game, File.basename(path) + program_ending)
+      path = "#{path}-desktop" if taken
+      path + program_ending
+    end
+
+    # Whether +name+ is that of the file +game+ has for one of its consoles, built or not, so a
+    # program's name does not turn on what was built before it.
+    def console_file_name?(game, name)
+      game.consoles.any? { |console| game.default_filename(console: console).casecmp?(name) }
     end
 
     # The "ruby" format: the game as one Ruby file that plays in a window with Ruby, fiddle and SDL3

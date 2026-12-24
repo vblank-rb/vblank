@@ -134,6 +134,12 @@ module VBlank
           progress.done
         end
 
+        # What the name of a program for +target+ ends in, nil being this computer: .exe for
+        # Windows, which does not start a program without it, and nothing elsewhere.
+        def self.program_ending(target)
+          (target ? target == :windows : Gem.win_platform?) ? ".exe" : ""
+        end
+
         # +game+ built as a SHELL (Original::Shell) for a computer, into the FOLDER +path+: the game, with
         # none of the original's data in it, named for the folder, and under parts/ the menu and one
         # unpacking for each release of the original the game reads, each a whole desktop program of its
@@ -152,7 +158,7 @@ module VBlank
 
           shell = Original::Shell.build(game, console: console || game.consoles.first, settings: settings, err: err, progress: progress)
           Cartridge::BuildFolder.mkdir_p(File.join(path, ShellData::PARTS_FOLDER))
-          ending = target == :windows || (target.nil? && Gem.win_platform?) ? ".exe" : ""
+          ending = Native.program_ending(target)
           shell.parts.each do |part|
             game_part = part.role == :game
             file = game_part ? File.join(path, File.basename(path)) : File.join(path, ShellData::PARTS_FOLDER, ShellData.part_name(part))
