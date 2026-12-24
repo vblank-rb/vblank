@@ -642,6 +642,45 @@ module PackCellsInFrontOnAPaintedScreenTests
       assert_equal BANKS.fetch(0).fetch(1), screen.pixel(100, 100)
     end
   end
+
+  # ...and with a sprite shown over the painting (`over_picture: true`), which asks for no view to
+  # be built again under it.
+  def test_a_marked_background_on_a_painted_screen_leaves_the_painting_with_a_sprite_over_it
+    Dir.mktmpdir do |folder|
+      program = painted_sprite_game(folder)
+      [1, 3].each do |frames|
+        screen = game_player.run(program, frames: frames).screen
+
+        assert_equal BANKS.fetch(0).fetch(1), screen.pixel(100, 100), "the painting at frame #{frames}"
+        assert_equal VBlank::Graphics::Color.resolve(:green), screen.pixel(70, 70), "the square at frame #{frames}"
+        assert_equal SPRITE_COLOR, screen.pixel(SPRITE_AT[0], SPRITE_AT[1]), "the sprite at frame #{frames}"
+      end
+    end
+  end
+
+  # A painted screen with a square on it, a marked background put up over the painting, and a
+  # sprite over them both.
+  private def painted_sprite_game(folder)
+    from = front_original(folder)
+    b = VBlank::Builder.new
+    b.instance_eval do
+      screen :bitmap
+      clear_screen BANKS.fetch(0).fetch(1)
+      fill_rect 60, 60, 20, 20, :green
+      pack = data_pack from: from, version: "1" do |slots|
+        slots.tiles :video, at: TILES_AT, count: PLACES.length, colors: 16
+        slots.colors :palette, at: COLORS_AT, count: 32
+        slots.numbers :map, at: MAP_AT, count: CELLS.length, width: :half, signed: false
+      end
+      background :machine, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: ACROSS,
+                           cells_in_front: true
+      image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
+      sprite :walker, at: SPRITE_AT, over_picture: true
+      game_loop { wait_vblank }
+    end
+    b.finalize_program
+    b.program
+  end
 end
 
 # Played on each console whose build does not draw a cell in front of the sprites: the game is
