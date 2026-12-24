@@ -2,9 +2,9 @@
 
 require "test_helper"
 
-# A flat build (`variants: { dos: :flat }`) whose code is more than the 64K one real-mode segment holds. The
-# routines that read a table kept in the code (the sines a turn looks up, the colours a fade walks) must address it
-# with 32 bits then, as the rest of the code does.
+# A flat build (the plain DOS build) whose code is more than the 64K one real-mode segment holds.
+# The routines that read a table kept in the code (the sines a turn looks up, the colours a fade
+# walks) must address it with 32 bits then, as the rest of the code does.
 class TestDOSFlatCode < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
@@ -42,7 +42,7 @@ class TestDOSFlatCode < Minitest::Test
   end
 
   def test_the_code_of_the_game_passes_64k
-    exe = DOS.new.build(program_of(variant: :flat, padded: true, fading: true))
+    exe = DOS.new.build(program_of(variant: :none, padded: true, fading: true))
 
     assert_operator exe.built.labels.fetch("rt_sines"), :>, 64 * 1024, "the sines are laid after the game's code"
     assert_operator exe.built.labels.fetch("rt_palette"), :>, 64 * 1024, "the palette is laid after the game's code"
@@ -51,7 +51,7 @@ class TestDOSFlatCode < Minitest::Test
   # Held to the interpreter on every pass by the checked run, and read back: a picture eight pixels across stands eight
   # rows high a quarter turn on.
   def test_a_turn_reads_its_sines_past_64k
-    run = DOS::CheckedRun.new.run(program_of(variant: :flat, padded: true, fading: false), frames: 4)
+    run = DOS::CheckedRun.new.run(program_of(variant: :none, padded: true, fading: false), frames: 4)
 
     on_its_side = (70..100).select { |y| (90..120).any? { |x| run.screen.pixel(x, y) != VBlank::Graphics::Color.resolve(:gray) } }
     assert_equal 8, on_its_side.size
@@ -60,7 +60,7 @@ class TestDOSFlatCode < Minitest::Test
   # The keyboard's and the timer's handlers sit after the game's code, so past 64K here: their gates in the interrupt
   # table hold a 32-bit offset, and a button held is seen (a gate cut to 16 bits would fault on the first key).
   def test_the_keyboard_and_timer_handlers_past_64k_serve_their_interrupts
-    program = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :flat }) do
+    program = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       clear_screen :gray
       sum = var :sum, 0
@@ -80,7 +80,7 @@ class TestDOSFlatCode < Minitest::Test
   end
 
   def test_a_fade_reads_its_colours_past_64k
-    run = DOS::CheckedRun.new.run(program_of(variant: :flat, padded: true, fading: true), frames: 4)
+    run = DOS::CheckedRun.new.run(program_of(variant: :none, padded: true, fading: true), frames: 4)
 
     assert_operator run.screen.pixel(0, 0), :!=, VBlank::Graphics::Color.resolve(:gray), "the gray has begun to go dark"
   end

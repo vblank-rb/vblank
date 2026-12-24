@@ -409,6 +409,7 @@ module VBlank
                 swaps = bg.list_swaps(set)
                 put_tile_pixels(bg.tiles.map { |name| tile_bytes(bg, name, swaps) }, painted)
               end
+              @tile_pixel_bytes += tile_sink.bytesize - start
               [places, mixed_start, mask_delta, block]
             end
 
@@ -435,21 +436,23 @@ module VBlank
               [places, mixed_start / tile_unit, mask_delta]
             end
 
-            # Where the tiles' pixels are put as they are made. A plain build keeps them in the art as they come, a
-            # cell holding where its tile is in bytes. A flat build keeps them in a string of their own that is laid
-            # after the rest of the art, since they may be more than the 64K a place of 16 bits reaches. A cell then holds
-            # where its tile is in units of #tile_unit bytes from the start of that string, which every tile starts on
-            # (a tile is padded to a whole number of them), and the code adds where the string starts (Runtime::Scenery's +tiles_at+).
+            # Where the tiles' pixels are put as they are made. A 16-bit build keeps them in the art
+            # as they come, a cell holding where its tile is in bytes. A flat build keeps them in a
+            # string of their own that is laid after the rest of the art, since they may be more
+            # than the 64K a place of 16 bits reaches. A cell then holds where its tile is in units
+            # of #tile_unit bytes from the start of that string, which every tile starts on (a tile
+            # is padded to a whole number of them), and the code adds where the string starts
+            # (Runtime::Scenery's +tiles_at+).
             def tile_sink = flat? ? @tile_art : @art
 
             def tile_unit = flat? ? Runtime::Scenery::TILE_UNIT : 1
 
             # +bytes+ made a whole number of units with noughts, so the next tile (or mask) starts on one. A tile 3 by 3 is nine
-            # bytes, and a plain build, which counts places in bytes, needs none.
+            # bytes, and a 16-bit build, which counts places in bytes, needs none.
             def padded_to_unit(bytes) = bytes.ljust((bytes.bytesize + tile_unit - 1) / tile_unit * tile_unit, "\0")
 
             # A mask is read from the place of its tile's pixels and a distance on, and a record keeps that distance in
-            # 16 bits: bytes in a plain build, units in a flat one.
+            # 16 bits: bytes in a 16-bit build, units in a flat one.
             def refuse_mask_too_far!(distance)
               return if distance <= 0xFFFF
               bytes = distance * tile_unit

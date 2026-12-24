@@ -20,7 +20,7 @@ class TestDOSFlatExtendedStart < Minitest::Test
 
   private def exe
     entries = Array.new(WORDS) { |n| entry(n) }
-    DOS.new.build(VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :flat }) do
+    DOS.new.build(VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       big = table :big, entries, width: :word
       out = var :out, 0

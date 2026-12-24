@@ -54,7 +54,7 @@ class TestDOSListReadCost < Minitest::Test
   def stops_in_machine_code(checked:)
     rom = built(checked)
     at = rom.built.runtime.fetch(DOS::Runtime::Frame::FAULT)
-    flat = ENV[VBlank::Testing::Lowering::BUILT_AS_SETTING] == "flat"
+    flat = DOS::Screen.of(rom.built.source_program).flat?
     asm = DOS::X86.new(flat: flat)
     asm.bits(32) if flat
     asm.mov(DOS::X86.mem(nil, at, size: 32), VBlank::IR::Backends::CartridgeFaults::STOPPED)

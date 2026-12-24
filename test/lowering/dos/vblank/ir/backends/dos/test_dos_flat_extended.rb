@@ -13,7 +13,7 @@ class TestDOSFlatExtended < Minitest::Test
   WORDS = 500_000
 
   private def program_of(&game)
-    VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :flat }, &game).program(console: :dos)
+    VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :none }, &game).program(console: :dos)
   end
 
   private def entry(number) = ((number * 2_654_435) % 2_000_000_011) - 1_000_000_000
@@ -57,7 +57,8 @@ class TestDOSFlatExtended < Minitest::Test
     assert_equal [VBlank::Graphics::Color.resolve(:red), VBlank::Graphics::Color.resolve(:green)], [run.screen.pixel(20, 30), run.screen.pixel(21, 30)]
   end
 
-  # A screen of tiles reads their pixels through the art too: the same stripes as the plain build draws, from art above 1 MB.
+  # A screen of tiles reads their pixels through the art too: the same stripes as the 16-bit build
+  # draws, from art above 1 MB.
   def test_a_tiled_screen_is_drawn_from_art_above_the_first_megabyte
     entries = Array.new(WORDS) { |n| entry(n) }
     program = program_of do

@@ -4,8 +4,11 @@ module VBlank
   module IR
     module Backends
       class DOS
-        # THE PC'S PROCESSOR, ONE INSTRUCTION AT A TIME: an assembler for the 80386 in real mode, written so
-        # the lowering reads like the assembly a person would write and never spells out an opcode by hand.
+        # THE PC'S PROCESSOR, ONE INSTRUCTION AT A TIME: an assembler for the 80386 and later,
+        # written so the lowering reads like the assembly a person would write and never spells out
+        # an opcode by hand. It writes 16-bit code for real mode and 32-bit code for protected mode
+        # (+flat+); the text here tells the real-mode forms, which the 32-bit build changes by two
+        # prefixes (Runtime::Flat).
         #
         # REAL MODE is the 8086's way of working, kept so old programs still run: registers are 16 bits, an
         # address is a 16-bit offset into a 64K segment named by a segment register, and the processor

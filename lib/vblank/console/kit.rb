@@ -340,6 +340,10 @@ module VBlank
       # The variant +name+ names, or nil for the console as it is (NO_VARIANT, or no name). A name
       # this console has no variant by is refused, naming the ones it has.
       def variant(name)
+        unless name.nil? || name.respond_to?(:to_sym)
+          raise ArgumentError, "The #{title} takes one variant at a time, and got #{name.inspect}. To fix this, name " \
+                               "one variant for #{self.name}, or leave it out."
+        end
         return nil if name.nil? || name.to_sym == NO_VARIANT
 
         variants.fetch(name.to_sym) do
@@ -643,32 +647,37 @@ module VBlank
     # DOS's. Its programs play in DOSBox, through ruby-dos-emulator. A program is an MZ EXE, and a game's
     # saves go in a file beside it (IR::Backends::DOS::Runtime::Saving).
     class DOSKit < CheckedKit
-      # THE VIDEO MODES A GAME CAN ASK FOR besides mode 13h, as variants (`variants: { dos: :mode_x }`): the
-      # same PC and the same game, shown on a screen of another size. The card draws nothing for a game, so
-      # what changes is the picture's size, and with it the memory a picture takes. +build+ names the mode
-      # the program sets and the build lays its picture out for.
+      # WHAT A DOS GAME CAN ASK FOR besides the plain build, as variants
+      # (`variants: { dos: :mode_x }`): the same PC and the same game. Two are screens of another
+      # size. The card draws nothing for a game, so what changes is the picture's size, and with it
+      # the memory a picture takes. The third is the plain screen in a 16-bit program. +build+ names
+      # the video mode the program sets and builds its picture for, and how the program reaches
+      # memory: :flat for 32-bit protected mode, :segmented for 16-bit real mode. The plain build is
+      # mode 13h and :flat (IR::Backends::DOS::Screen).
       MODE_X = Variant.new(name: :mode_x, title: "Mode X, a 320 × 240 screen",
                            changes: { screen_width: 320, screen_height: 240,
                                       cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:mode_x) * DOSHardware::DOTS_A_LINE },
-                           build: { video_mode: :mode_x },
+                           build: { video_mode: :mode_x, memory: :segmented },
                            note: "the VGA card with its four memory planes written one at a time, which " \
-                                 "gives 320 × 240 pixels of 256 colours with square pixels")
+                                 "gives 320 × 240 pixels of 256 colours with square pixels. The program is " \
+                                 "16-bit for now")
       VESA_640X480 = Variant.new(name: :vesa_640x480, title: "a 640 × 480 screen",
                                  changes: { screen_width: 640, screen_height: 480,
                                             cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:vesa_640x480) *
                                                             DOSHardware::DOTS_A_LINE },
-                                 build: { video_mode: :vesa_640x480 },
+                                 build: { video_mode: :vesa_640x480, memory: :segmented },
                                  note: "VESA mode 101h, 640 × 480 pixels of 256 colours, which the card's " \
                                        "memory shows in banks of 64K")
-      # 32-bit protected mode with flat memory, for a game too big for real mode's 64K segments: code, numbers,
-      # pictures and tables past 64K each. The screen is the plain one's; only the program's way of reaching
-      # memory changes (IR::Backends::DOS::Flat), so the card, the keys and the frame are the plain console's.
-      FLAT = Variant.new(name: :flat, title: "32-bit flat memory",
-                         changes: {},
-                         build: { video_mode: :mode_13h, memory: :flat },
-                         note: "the processor in 32-bit protected mode, which reaches every byte of memory with " \
-                               "an address of 32 bits, where real mode reaches 64K at a time")
-      DOS_VARIANTS = Ractor.make_shareable({ mode_x: MODE_X, vesa_640x480: VESA_640X480, flat: FLAT })
+      # 16-bit real mode, DOS's own mode, for a PC with a 386 or for a memory manager or Windows
+      # that has the machine in protected mode already. The screen is the plain one's. The program
+      # reaches memory 64K at a time, so its code is held to 64K, and its pictures and tables
+      # together to another (IR::Backends::DOS).
+      SIXTEEN_BIT = Variant.new(name: :sixteen_bit, title: "a 16-bit program",
+                                changes: {},
+                                build: { video_mode: :mode_13h, memory: :segmented },
+                                note: "the processor in 16-bit real mode, which reaches 64K of memory at a time, " \
+                                      "so code is held to 64K, and pictures and tables to another")
+      DOS_VARIANTS = Ractor.make_shareable({ mode_x: MODE_X, vesa_640x480: VESA_640X480, sixteen_bit: SIXTEEN_BIT })
 
       # The DOS build hands out no record of what it put where.
       def memory_listed? = false

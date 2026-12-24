@@ -3,15 +3,17 @@
 require "test_helper"
 require "stringio"
 
-# What drawing a row of tiles costs on the 32-bit flat build, against the plain one, counted as the segment-register
-# loads in the routine that draws a row (Runtime::Scenery#emit_map_row). DOSBox's cycles are one for each
-# instruction, so they cannot see what a 486 spends on a load: 3 clocks in real mode, 9 in protected mode, where the
-# processor reads the descriptor (Intel, i486 Processor Programmer's Reference Manual, instruction clock counts). A row
-# is the hot path of a scrolled view: it runs for every row of every background.
+# What drawing a row of tiles costs on the 32-bit flat build, against the 16-bit one, counted as the
+# segment-register loads in the routine that draws a row (Runtime::Scenery#emit_map_row). DOSBox's
+# cycles are one for each instruction, so they cannot see what a 486 spends on a load: 3 clocks in
+# real mode, 9 in protected mode, where the processor reads the descriptor (Intel, i486 Processor
+# Programmer's Reference Manual, instruction clock counts). A row is the hot path of a scrolled
+# view: it runs for every row of every background.
 #
-# The flat row reads a tile through a 32-bit address in the art, so it needs no more loads than the plain row, which
-# loads DS once to read the tiles and puts it back. This pins that the tiles being past 64K did not add a load to
-# a row, which a place of 16 bits could not reach but a segment could be moved on to.
+# The flat row reads a tile through a 32-bit address in the art, so it needs no more loads than the
+# 16-bit row, which loads DS once to read the tiles and puts it back. This pins that the tiles being
+# past 64K did not add a load to a row, which a place of 16 bits could not reach but a segment could
+# be moved on to.
 class TestDOSFlatSceneryCost < Minitest::Test
   # Records the loads of a segment register made while the routine that draws a row is written.
   module CountRowSegmentLoads
@@ -36,12 +38,12 @@ class TestDOSFlatSceneryCost < Minitest::Test
 
   VBlank::IR::Backends::DOS::X86.prepend(CountRowSegmentLoads)
 
-  def test_a_row_of_tiles_on_the_flat_build_loads_no_more_segment_registers_than_on_the_plain
-    plain = segment_loads_in_a_row(:none)
-    flat = segment_loads_in_a_row(:flat)
+  def test_a_row_of_tiles_on_the_flat_build_loads_no_more_segment_registers_than_on_the_16_bit
+    sixteen_bit = segment_loads_in_a_row(:sixteen_bit)
+    flat = segment_loads_in_a_row(:none)
 
-    assert_operator plain, :>, 0
-    assert_operator flat, :<=, plain
+    assert_operator sixteen_bit, :>, 0
+    assert_operator flat, :<=, sixteen_bit
   end
 
   private

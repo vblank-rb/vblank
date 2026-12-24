@@ -42,7 +42,7 @@ class TestDOSFlatTicksInCalls < Minitest::Test
   ].freeze
 
   private def singing_and_saving
-    VBlank.game("FLATTICKS", consoles: %i[dos], variants: { dos: :flat }) do
+    VBlank.game("FLATTICKS", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
@@ -57,7 +57,7 @@ class TestDOSFlatTicksInCalls < Minitest::Test
   end
 
   private def saving_game(variant)
-    variants = variant ? { dos: variant } : {}
+    variants = { dos: variant }
     VBlank.game("FLATTICKS", consoles: %i[dos], variants: variants) do
       screen :bitmap
       best = save_var :best, 5
@@ -85,11 +85,12 @@ class TestDOSFlatTicksInCalls < Minitest::Test
     end
   end
 
-  # The plain build's own timer runs in the interrupt and keeps the count whatever DOS does; the flat build's is the one that
-  # must be told. The count is the frames played, a whole number of ticks to each (Runtime::TICKS_A_FRAME).
+  # The 16-bit build's own timer runs in the interrupt and keeps the count whatever DOS does; the
+  # flat build's is the one that must be told. The count is the frames played, a whole number of
+  # ticks to each (Runtime::TICKS_A_FRAME).
   def test_the_timers_ticks_that_come_during_a_save_are_counted
     frames = 60
-    counted = ticks_counted(saving_game(:flat), frames)
+    counted = ticks_counted(saving_game(:none), frames)
 
     assert_in_delta frames * VBlank::IR::Backends::DOS::Runtime::TICKS_A_FRAME, counted, 12,
                     "the ticks that came while DOS waited were lost to the game's clock"
@@ -119,7 +120,7 @@ class TestDOSFlatTicksInCalls < Minitest::Test
   # A key pressed while DOS is busy with a save reaches the game's buttons (held, here) and not the BIOS's buffer, which
   # nothing in the game reads and which fills with keys when the BIOS's own routine is the one that sees them.
   def test_a_key_pressed_during_a_save_reaches_the_game_and_not_the_bios_buffer
-    game = VBlank.game("FLATKEYS", consoles: %i[dos], variants: { dos: :flat }) do
+    game = VBlank.game("FLATKEYS", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       best = save_var :best, 5
       seen = var :seen, 0

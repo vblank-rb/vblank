@@ -7,7 +7,8 @@ module VBlank
     # Abrash's Graphics Programming Black Book (the VGA), Creative's Sound Blaster programming guide
     # and Yamaha's YM3812 sheet (the AdLib's OPL2), so anyone who has read them recognises each.
     #
-    # THE PROCESSOR IS AN 80386 IN REAL MODE, and it is little-endian: a number's low byte is at the
+    # THE PROCESSOR IS A 486, run in 32-bit protected mode (an 80386 in real mode for the 16-bit
+    # variant), and it is little-endian: a number's low byte is at the
     # lower address. An address is a SEGMENT and an OFFSET, each 16 bits, and the byte it names is at
     # segment * 16 + offset. So memory is seen in windows of 64K, and a number a program keeps in one
     # window is reached through the register that holds the window's segment. The 32-bit registers

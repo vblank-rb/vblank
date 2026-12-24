@@ -116,6 +116,11 @@ module VBlank
           # Whether +program+ divides a number that holds a fraction, and so carries the runtime's routine for it.
           def self.divides_fractions?(program) = program.walk.any? { |node| node.kind == :div_fix }
 
+          # The bytes of the art a 32-bit program holds to one segment as a 16-bit one does: all of
+          # it but the tables the game reads and the tiles' pixels, which a 32-bit program keeps
+          # past that segment.
+          def picture_bytes = flat? ? @art.bytesize : @art.bytesize - @read_table_bytes - @tile_pixel_bytes
+
           # Whether +program+ holds any drawing to an area, and so keeps one (Runtime::AREA).
           def self.area_used_by?(program) = program.walk.any? { |node| node.kind == :inside }
 
@@ -150,7 +155,7 @@ module VBlank
             make_music_table
             make_chip_log_table
             make_sound_region
-            DOS.refuse_too_much_art!(@art.bytesize) unless flat? # made as far as 64K; flat holds tables past it
+            DOS.refuse_too_much_art!(@art.bytesize, @memory.screen, picture_bytes: picture_bytes) unless flat? # 32-bit holds tables past 64K
             @scene = keep_local(:scene, start: -1) unless @plan.scenes.empty?
             reserve_lists
             keep_timer_numbers
@@ -369,6 +374,8 @@ module VBlank
           # palette is known. A text is the picture of its pixels in its font and colour, which is how the
           # interpreter draws it (Reference#exec_draw_text), and the same text in the same colour is one picture.
           def make_art
+            @read_table_bytes = 0
+            @tile_pixel_bytes = 0
             make_text_pictures
             make_digit_pictures
             drawn_pictures.each do |name|
@@ -389,7 +396,7 @@ module VBlank
 
             # What is reached by a place of 16 bits (a picture's, a poses' table's) is held to the first 64K; a table is
             # read through a place of 32 bits, so the tables come after all of it and may run as far as memory does.
-            DOS.refuse_too_much_art!(@art.bytesize)
+            DOS.refuse_too_much_art!(@art.bytesize, @memory.screen, picture_bytes: @art.bytesize)
             lay_tile_art
             make_tables
           end
@@ -1192,12 +1199,15 @@ module VBlank
           # Each table a run reads, in the art segment with the pictures: its entries at the width the plan
           # keeps it at (LoweringPlan#table_keeping), the low byte first.
           def make_tables
+            of_sprite_tiles = @program.walk.select { |node| node.kind == :load_sprite_tiles }.map(&:table)
             @plan.tables_read.each do |table|
               next if @art_places.key?(table_key(table.name)) # laid with the sprite tiles' art
 
               bytes, = @plan.table_keeping(table)
               @art_places[table_key(table.name)] = @art.bytesize
-              @art << table.values.flat_map { |entry| Array.new(bytes) { |i| (Int32.wrap(entry) >> (8 * i)) & 0xFF } }.pack("C*")
+              entries = table.values.flat_map { |entry| Array.new(bytes) { |i| (Int32.wrap(entry) >> (8 * i)) & 0xFF } }.pack("C*")
+              @art << entries
+              @read_table_bytes += entries.bytesize unless of_sprite_tiles.include?(table.name)
             end
           end
 

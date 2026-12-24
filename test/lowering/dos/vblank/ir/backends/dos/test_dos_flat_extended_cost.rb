@@ -5,14 +5,16 @@ require "stringio"
 require "dos_segment_loads"
 
 # What a table read costs when the art is above the first megabyte (DOS::Runtime::Flat, "Art above 1 MB"), against a flat
-# build whose art is in the image and the plain build (see TestDOSFlatReadCost for the clock reasoning).
+# build whose art is in the image and the 16-bit build (see TestDOSFlatReadCost for the clock
+# reasoning).
 #
 # The art's selector has the same descriptor in both flat builds, with another base, and GS holds it for the whole run, so
 # a read of a table above 1 MB is the instructions of one below it: [gs + index * 4 + place]. On a 486 that is a read with
 # no segment-register load (9 clocks in protected mode, i486 Programmer's Reference Manual, instruction clock counts) and
 # a 67h prefix on none of its places (a place made wide has none; a prefix costs 1 clock). The first test counts
 # the segment loads the lowering emits for the reads, which DOSBox's cycles cannot see; the second pins DOSBox's cycles
-# for the read, as the plain tests count them (ours, not another console's), at no more than the in-image flat read's.
+# for the read, as the 16-bit tests count them (ours, not another console's), at no more than the
+# in-image flat read's.
 class TestDOSFlatExtendedCost < Minitest::Test
   FRAME_CYCLES = 359_200
   READS_A_PASS = 16 # against one, so the table is read (and kept) in both games
@@ -39,7 +41,7 @@ class TestDOSFlatExtendedCost < Minitest::Test
   def segment_loads(reads) = DOSSegmentLoads.counted_in { build(reads, ENTRIES) }
 
   def build(reads, entries)
-    game(reads, entries).build_rom(console: :dos, variant: :flat, out: StringIO.new, err: StringIO.new, profile: false)
+    game(reads, entries).build_rom(console: :dos, variant: :none, out: StringIO.new, err: StringIO.new, profile: false)
   end
 
   def cycles_a_read(entries:) = (awake_share(true, entries) - awake_share(false, entries)) * FRAME_CYCLES / (READS_A_PASS - 1)
@@ -47,7 +49,7 @@ class TestDOSFlatExtendedCost < Minitest::Test
   def awake_share(reads, entries) = 1 - build(reads, entries).profile(out: StringIO.new, settle: 10, frames: 30).idle_share
 
   def game(reads, entries)
-    VBlank.game("FLATEXT #{reads} #{entries}", consoles: %i[dos], variants: { dos: :flat }) do
+    VBlank.game("FLATEXT #{reads} #{entries}", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       numbers = table :numbers, Array.new(entries) { |n| (n * 7) % 61 }, width: :word
       t = var :t, 0

@@ -53,10 +53,10 @@ require_relative "dos/checked_run"
 module VBlank
   module IR
     module Backends
-      # The game as a DOS program: the same program every other backend runs, lowered to the 386 in
-      # real mode and written as an MZ .EXE, the file DOS loads from a disk and DOSBox runs from a
-      # folder. It is checked in DOSBox (ruby-dos-emulator, a DOSBox core that
-      # `rake compile_dos_core` builds) against the interpreter, which stays the answer key.
+      # The game as a DOS program: the same program every other backend runs, lowered to a 486 in
+      # 32-bit protected mode and written as an MZ .EXE, the file DOS loads from a disk and DOSBox
+      # runs from a folder. It is checked in DOSBox (ruby-dos-emulator, a DOSBox core that `rake
+      # compile_dos_core` builds) against the interpreter, which stays the answer key.
       #
       # THE DESIGN, DECIDED BEFORE ANY CODE WAS WRITTEN. Each row is a decision the operator handed
       # over. Take it unless the code shows it is wrong; when one is wrong, change it, and say why in
@@ -67,6 +67,7 @@ module VBlank
       #   Processor         16-bit REAL MODE, an MZ .EXE, needing a 386. 32-bit registers and
       #                     arithmetic come through the operand-size prefix (0x66), so IR::Int32 maps
       #                     onto native 32-bit operations. No DOS extender: DOS/4GW cannot be shipped.
+      #                     (Changed: see "A 32-bit program" below.)
       #   Memory            Conventional memory (640 KB). Code and data in segments; pictures and big
       #                     lists in far segments of their own. A game too big is refused at build
       #                     time in plain words, as other consoles refuse a full cartridge.
@@ -95,6 +96,13 @@ module VBlank
       #
       # WHERE THE CODE PARTS FROM THE TABLE, AND WHY:
       #
+      # - A 32-BIT PROGRAM. The plain build switches the machine into protected mode by itself and
+      #   runs on a 486 there (Runtime::Flat), since an ordinary game's code passes the 64K one
+      #   real-mode segment holds. It still needs no extender. The numbers stay in one segment of
+      #   64K, and so do the pictures, which are reached by a place of 16 bits; the code, the
+      #   tables and the tiles' pixels do not. 16-bit real mode is the variant :sixteen_bit, for a
+      #   386 or a machine a memory manager or Windows already has in protected mode. Mode X and
+      #   the 640 x 480 screen are 16-bit too.
       # - MODE X IS 60 HZ, NOT 70. The table said "about 70 Hz in 13h and Mode X". Mode 13h draws its 200 lines
       #   with the card's 400-line timing (each line twice, 449 lines of 800 dots). Mode X's 240 lines are
       #   drawn with 480-line timing (525 lines of 800 dots), as the 640 x 480 mode is: more lines a frame
@@ -112,12 +120,14 @@ module VBlank
       # a Ruby assembler (DOS::X86) and a writer for the file (the MZ .EXE), and shares what the other
       # cartridge lowerings decide before writing an instruction (LoweringPlan, BuildCache). It has no use
       # for RoutineCuts or Sections, which fit routines into a cartridge's banks: a DOS program's code is
-      # one segment, refused at build time when it is too big. Never the C lowering through a cross-compiler.
+      # one segment of any length in the 32-bit program, and one of 64K in the 16-bit one, refused
+      # at build time when it is too big. Never the C lowering through a cross-compiler.
       #
-      # WHAT IS DIFFERENT, AND WHY IT MATTERS: a 16-bit real-mode program sees memory through 64 KB
-      # segments, so a number held in a variable is two 16-bit halves to the eye but one 32-bit
-      # register to the arithmetic. A game's variables live in one data segment; a list or picture too
-      # big for what is left goes in a far segment of its own and is reached through ES.
+      # WHAT IS DIFFERENT, AND WHY IT MATTERS: the runtime is written once, in the 16-bit program's
+      # terms of segments and offsets, and the 32-bit program gives each segment a descriptor of the
+      # same base (Runtime::Flat). So a game's variables live in one data segment in both, and a
+      # list or picture too big for what is left goes in a segment of its own and is reached through
+      # ES.
       class DOS
         # WHERE A RUNNING PROGRAM KEEPS WHAT A READER WANTS, which nothing in its bytes shows: every variable by
         # the game's name (its offset in the data segment), every list (none are made yet), where the runtime
@@ -161,7 +171,7 @@ module VBlank
         # What the build found to say about what it decided (Cartridge::LoweredBuild): nothing yet.
         def findings = (@findings ||= [])
 
-        # The most code a program can have: it is one segment, reached by a 16-bit offset.
+        # The most code a 16-bit program can have: it is one segment, reached by a 16-bit offset.
         MOST_CODE_BYTES = Console::DOSHardware::SEGMENT_SIZE
 
         # +program+ as an MZ EXE (Cartridge::DOSEXE), carrying its Places. The code is first, the runtime
@@ -239,10 +249,10 @@ module VBlank
           # A flat build's code can pass one segment: every place in it is a 32-bit offset, the tables the code keeps
           # (the sines, the palette fades) are read through wide places, and what is too much for the machine
           # is refused with the memory (refuse_too_much_memory!).
-          refuse_too_much_code!(asm.here) unless flat
+          refuse_too_much_code!(asm.here, memory.screen) unless flat
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
-          DOS.refuse_too_much_art!(art.bytesize) unless flat
+          DOS.refuse_too_much_art!(art.bytesize, memory.screen, picture_bytes: lowering.picture_bytes) unless flat
           raise "the art changed size between two builds of one game" if extended_art && extended_art.bytes != art.bytesize
 
           layout = DOS.layout_after_code(art_segment: art_segment, art_bytes: art.bytesize, sound_bytes: lowering.sound_region.bytesize,
@@ -306,17 +316,39 @@ module VBlank
         # The save memory of a game that saves, in a segment of its own after those (Runtime::Saving).
         SAVE_PARAGRAPHS = Runtime::Saving::SIZE / 16
 
-        # The most art a program can have: its pictures are one segment too. Asked by the lowering as soon as
-        # the art is made, before any instruction names a place in it, since a place past the segment's end
-        # fits no 16-bit offset, and again here once the art is rounded up to whole paragraphs.
+        # The most art a 16-bit program can have: its pictures and tables are one segment. A 32-bit
+        # program holds its pictures to that much too, which a place of 16 bits reaches, and lays
+        # its tables after them. Asked by the lowering as soon as the art is made, before any
+        # instruction names a place in it, since a place past the segment's end fits no 16-bit
+        # offset, and again here once the art is rounded up to whole paragraphs.
         MOST_ART_BYTES = Console::DOSHardware::SEGMENT_SIZE
 
-        def self.refuse_too_much_art!(bytes)
+        def self.refuse_too_much_art!(bytes, screen, picture_bytes:)
           return if bytes <= MOST_ART_BYTES
 
-          raise Lowering::NotMadeYet.new("This game's pictures and tables are #{bytes} bytes. The DOS build keeps them in one segment of " \
-                                         "#{MOST_ART_BYTES} and does not make more yet. To fix this, use fewer or smaller pictures and tables.",
-                                         part: "pictures and tables past one segment of #{MOST_ART_BYTES / 1024}K")
+          message =
+            if picture_bytes > MOST_ART_BYTES # a 32-bit program holds these to one segment too
+              "This game's pictures are #{picture_bytes} bytes. The DOS build keeps its pictures in one segment " \
+                "of #{MOST_ART_BYTES} and does not make more yet. To fix this, use fewer or smaller pictures."
+            else
+              "This game's pictures and tables are #{bytes} bytes. A 16-bit DOS program keeps them in one segment " \
+                "of #{MOST_ART_BYTES}. #{sixteen_bit_fix(screen, 'which keeps its tables outside this limit')}"
+            end
+          raise Lowering::NotMadeYet.new(message, part: "pictures and tables past one segment of #{MOST_ART_BYTES / 1024}K")
+        end
+
+        # How a game that does not fit a 16-bit program is mended: the plain build is a 32-bit
+        # program, +which+ says what that one gains. A screen variant is a 16-bit program for now,
+        # so the fix is to leave it out.
+        def self.sixteen_bit_fix(screen, which)
+          if screen.mode == :mode_13h
+            return "To fix this, remove dos: sixteen_bit from variants: or from --variant, and the game builds " \
+                   "as a 32-bit program, #{which}."
+          end
+
+          "The #{screen.width} × #{screen.height} screen (variants: { dos: #{screen.mode.inspect} }) is a 16-bit " \
+            "program for now. To fix this, remove dos: from variants: or from --variant, and the game builds " \
+            "for the 320 × 200 screen as a 32-bit program, #{which}."
         end
 
         private
@@ -348,11 +380,11 @@ module VBlank
                                          part: "pictures and tables of more than #{most} MB")
         end
 
-        def refuse_too_much_code!(bytes)
+        def refuse_too_much_code!(bytes, screen)
           return if bytes <= MOST_CODE_BYTES
 
-          raise Lowering::NotMadeYet.new("This game's code is #{bytes} bytes. The DOS build keeps its code in one segment of " \
-                                         "#{MOST_CODE_BYTES} and does not make more yet. To fix this, make the game smaller.",
+          raise Lowering::NotMadeYet.new("This game's code is #{bytes} bytes. A 16-bit DOS program keeps its code in one " \
+                                         "segment of #{MOST_CODE_BYTES}. #{DOS.sixteen_bit_fix(screen, 'which has no such limit')}",
                                          part: "code past one segment of #{MOST_CODE_BYTES / 1024}K")
         end
       end

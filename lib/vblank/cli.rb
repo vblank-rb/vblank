@@ -440,7 +440,9 @@ module VBlank
         --variant NAME           The chip on the cartridge, such as superfx
                                  for a Super Nintendo cartridge with a Super
                                  FX 2; color_screen for a Game Boy Color game
-                                 shown in a border on the Advance; or none.
+                                 shown in a border on the Advance; for DOS,
+                                 sixteen_bit (a 16-bit program) or mode_x (the
+                                 320x240 screen); or none.
                                  Default: what the game names
                                  in variants:. A game for more than one
                                  console needs --console too.

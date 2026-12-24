@@ -3,10 +3,11 @@
 require "test_helper"
 require "many_tiles"
 
-# A screen of tiles whose tiles are more than 64K, on the 32-bit flat build (variants: { dos: :flat }). A tile's
-# pixels are then past the 64K a place of 16 bits reaches, so a cell holds where its tile is in units of
-# Runtime::Scenery::TILE_UNIT bytes from where the tiles start, and the routines that draw, change, paint and turn them
-# read it through 32 bits. Each game is held to the interpreter on every pass (DOS::CheckedRun).
+# A screen of tiles whose tiles are more than 64K, on the 32-bit flat build, the plain DOS build. A
+# tile's pixels are then past the 64K a place of 16 bits reaches, so a cell holds where its tile is
+# in units of Runtime::Scenery::TILE_UNIT bytes from where the tiles start, and the routines that
+# draw, change, paint and turn them read it through 32 bits. Each game is held to the interpreter on
+# every pass (DOS::CheckedRun).
 class TestDOSFlatScenery < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
@@ -15,7 +16,7 @@ class TestDOSFlatScenery < Minitest::Test
   # 1100 tiles of 64 pixels are 70K by themselves, and the see-through ones of the second background come after them.
   TILES = 1100
 
-  private def program_of(&game) = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :flat }, &game).program(console: :dos)
+  private def program_of(&game) = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :none }, &game).program(console: :dos)
   private def checked(frames:, &game) = DOS::CheckedRun.new.run(program_of(&game), frames: frames)
 
   # Public, as the games call back through it.

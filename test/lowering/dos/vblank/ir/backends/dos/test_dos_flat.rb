@@ -3,10 +3,10 @@
 require "test_helper"
 require "tmpdir"
 
-# The flat build (`variants: { dos: :flat }`, DOS::Runtime::Flat): the program is switched into 32-bit protected
-# mode as it starts and runs there, so a table, a picture or the code can be more than the 64K a real-mode
-# segment holds. It is held to the interpreter pass for pass (DOS::CheckedRun), and the card is read as a
-# player's monitor is.
+# The flat build, the plain DOS build (DOS::Runtime::Flat): the program is switched into 32-bit
+# protected mode as it starts and runs there, so a table, a picture or the code can be more than the
+# 64K a real-mode segment holds. It is held to the interpreter pass for pass (DOS::CheckedRun), and
+# the card is read as a player's monitor is.
 class TestDOSFlat < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
@@ -33,7 +33,7 @@ class TestDOSFlat < Minitest::Test
 
   private def color(name) = VBlank::Graphics::Color.resolve(name)
 
-  private def program_of(variant: :flat, &game)
+  private def program_of(variant: VBlank::Console::NO_VARIANT, &game)
     VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: variant }, &game).program(console: :dos)
   end
 

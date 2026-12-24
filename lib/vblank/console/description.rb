@@ -1081,13 +1081,13 @@ module VBlank
                                   # rows' middles (Backends::PS1::PolygonFill).
                                   face_fill_by_row_middles: false)
 
-    # DOS: a PC with a VGA card, an AdLib and a Sound Blaster, running a program in real mode (an MZ
-    # EXE). The plain console is VGA mode 13h: 320 × 200 pixels of 256 colours, each colour six bits
-    # a channel through the card's palette. The card has no sprites and no tiles: the processor
-    # draws everything into memory, so a sprite is pixels the processor copies and the number of
-    # them is the framework's, not the hardware's. A frame is one vertical retrace, about 70 a
-    # second. The keyboard is the pad: the arrows, Ctrl and Alt for A and B, Enter and Right Shift
-    # for Start and Select, Z and X for L and R. What each verb does on it is
+    # DOS: a PC with a VGA card, an AdLib and a Sound Blaster, running a 32-bit program for a 486
+    # (an MZ EXE). The plain console is VGA mode 13h: 320 × 200 pixels of 256 colours, each colour
+    # six bits a channel through the card's palette. The card has no sprites and no tiles: the
+    # processor draws everything into memory, so a sprite is pixels the processor copies and the
+    # number of them is the framework's, not the hardware's. A frame is one vertical retrace, about
+    # 70 a second. The keyboard is the pad: the arrows, Ctrl and Alt for A and B, Enter and Right
+    # Shift for Start and Select, Z and X for L and R. What each verb does on it is
     # Console::Answers::DOS's to say; the design is written atop Backends::DOS.
     DOS = Description.new(name: :dos, title: "DOS", own_build_name: "the DOS build",
                           own_sentence_name: "DOS",

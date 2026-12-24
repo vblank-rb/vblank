@@ -5,8 +5,9 @@ module VBlank
     module Backends
       class DOS
         module Runtime
-          # THE FLAT BUILD (`variants: { dos: :flat }`): the same game and the same runtime, run by the processor in
-          # 32-bit PROTECTED MODE, for a game too big for real mode.
+          # THE FLAT BUILD, the plain DOS build: the same game and the same runtime as the 16-bit
+          # one (`variants: { dos: :sixteen_bit }`), run by the processor in 32-bit PROTECTED MODE,
+          # where a game too big for real mode fits.
           #
           # ### Why leave real mode
           #
@@ -27,14 +28,15 @@ module VBlank
           # the table (LGDT) and the table of interrupts (LIDT). It turns on the A20 line (a gate on the address
           # bus; without it address bit 20 reads as nought, and memory past 1 MB wraps round), sets bit 0 of CR0, and
           # jumps (JMP FAR) to rt_protected, in a 32-bit code segment. From there the program is 32-bit code, with
-          # the same runtime and the same routines as the plain build, written by the same assembler (X86) with its
-          # code set to 32 bits.
+          # the same runtime and the same routines as the 16-bit build, written by the same
+          # assembler (X86) with its code set to 32 bits.
           #
-          # Every segment of the plain build is a descriptor here (SELECTORS), so a segment register is loaded with
-          # a selector where it was loaded with a segment number, and the code that points ES at the picture or GS at
-          # the art is the code it was. Each descriptor has a limit of 4 gigabytes: where an address names a
-          # register by 32 bits (X86::Mem, a "wide" place) it reaches as far as memory goes, and code is one segment of
-          # any length, its jumps 32 bits.
+          # Every segment of the 16-bit build is a descriptor here (SELECTORS), so a segment
+          # register is loaded with a selector where it was loaded with a segment number, and the
+          # code that points ES at the picture or GS at the art is the code it was. Each descriptor
+          # has a limit of 4 gigabytes: where an address names a register by 32 bits (X86::Mem, a
+          # "wide" place) it reaches as far as memory goes, and code is one segment of any length,
+          # its jumps 32 bits.
           #
           # ### Addresses of 16 bits stay what they were
           #
@@ -49,17 +51,20 @@ module VBlank
           # ### Interrupts
           #
           # The timer (IRQ 0), the keyboard (IRQ 1) and the Sound Blaster (IRQ 5) are handled IN PROTECTED MODE, by
-          # the routines the plain build already has, through the interrupt table the program carries (IDT, filled
-          # by the assembler, since every routine's place is known as the program is built). They are not reflected
-          # to real mode: a handler that switched modes twice for each timer tick would cost more than a game's
-          # frame has to spare. The processor starts a protected-mode program with the interrupt controller's
-          # IRQs at vectors 8 to 15, where it also reports faults (vector 13 is a program's mistake, which is also
-          # the Sound Blaster's IRQ 5). So the program moves the controller's IRQs, once, as it starts, to vectors 50h
-          # to 57h (INTERRUPT_BASE) and its handlers sit there (IRQS). The BIOS's own timer routine, which the plain build
-          # calls a few times a second to keep the PC's time of day, is not called while the game plays in protected mode:
-          # the time of day, the floppy motor's timeout and a disk cache's delayed writes wait. They run at the BIOS's rate
-          # during a call to DOS (see "The timer during a call"), so a disk write made by the game is not left waiting;
-          # the BIOS's timer does not run in between, so a disk cache that delays its writes is written out only at the next call.
+          # the routines the 16-bit build already has, through the interrupt table the program
+          # carries (IDT, filled by the assembler, since every routine's place is known as the
+          # program is built). They are not reflected to real mode: a handler that switched modes
+          # twice for each timer tick would cost more than a game's frame has to spare. The
+          # processor starts a protected-mode program with the interrupt controller's IRQs at
+          # vectors 8 to 15, where it also reports faults (vector 13 is a program's mistake, which
+          # is also the Sound Blaster's IRQ 5). So the program moves the controller's IRQs, once, as
+          # it starts, to vectors 50h to 57h (INTERRUPT_BASE) and its handlers sit there (IRQS). The
+          # BIOS's own timer routine, which the 16-bit build calls a few times a second to keep the
+          # PC's time of day, is not called while the game plays in protected mode: the time of day,
+          # the floppy motor's timeout and a disk cache's delayed writes wait. They run at the
+          # BIOS's rate during a call to DOS (see "The timer during a call"), so a disk write made
+          # by the game is not left waiting; the BIOS's timer does not run in between, so a disk
+          # cache that delays its writes is written out only at the next call.
           #
           # A fault (a vector under 20h) is caught and stopped by rt_exception, which writes EEh at 0040:00F4, a
           # byte of the free area a reader can see, and waits.
@@ -69,9 +74,9 @@ module VBlank
           # The image DOS loads has, in order: the start (16-bit), the tables (GDT, IDT), the code (32-bit, the
           # runtime behind the game's), the art, the sounds. DOS gives the program every byte of conventional
           # memory, and the numbers, the picture the game draws, and the picture shown follow the image in it, as
-          # they do in the plain build, so a reader that finds the numbers by the data segment's number
-          # (Diagnostics::DOSMemory) finds them here. Only the stack differs a little: ESP starts at the top of
-          # the numbers' first 64K, as SP did.
+          # they do in the 16-bit build, so a reader that finds the numbers by the data segment's
+          # number (Diagnostics::DOSMemory) finds them here. Only the stack differs a little: ESP
+          # starts at the top of the numbers' first 64K, as SP did.
           #
           # ### One selector for the art, held for the whole run
           #
@@ -83,7 +88,7 @@ module VBlank
           # The other design, one selector for the whole image with DS and SS on it, would turn every place the
           # narrow routines name (a variable, a list, a picture) into an offset from the start of the image, a wide
           # address in each of them. GS on the art gets the saving where it is measured and leaves the narrow
-          # routines as the plain build has them.
+          # routines as the 16-bit build has them.
           #
           # ### Art above 1 MB (the design that was chosen for memory past the first megabyte)
           #
@@ -146,12 +151,14 @@ module VBlank
           # timer's line goes, for the call, to a routine of the program's in real mode (rt_real_timer_ticks). It counts the
           # tick for the game (added to Frame::TIMER_TICKS after the call, and given to a song kept as AdLib writes by
           # rt_chiplog_catch_up, so its time does not stop for a save), and keeps the BIOS's own sum of the chip's counts
-          # (Frame::BIOS_TIME) as the plain build does: at each carry it calls the BIOS's timer routine, so the floppy
-          # motor's timeout, the BIOS's disk timeouts and a disk cache's delayed writes run at the BIOS's rate during the call.
-          # What does not run is the BIOS's timer outside calls: nothing counts the time of day while the game plays. A save is
-          # on the disk, or in the disk cache's hands, when its file is shut; a cache that delays its writes finishes them
-          # during a later call, not at once. The other choice was to give the tick to the
-          # program's own handler in real mode, which is 32-bit code that real mode cannot run.
+          # (Frame::BIOS_TIME) as the 16-bit build does: at each carry it calls the BIOS's timer
+          # routine, so the floppy motor's timeout, the BIOS's disk timeouts and a disk cache's
+          # delayed writes run at the BIOS's rate during the call. What does not run is the BIOS's
+          # timer outside calls: nothing counts the time of day while the game plays. A save is on
+          # the disk, or in the disk cache's hands, when its file is shut; a cache that delays its
+          # writes finishes them during a later call, not at once. The other choice was to give the
+          # tick to the program's own handler in real mode, which is 32-bit code that real mode
+          # cannot run.
           #
           # A key pressed or let go during a call is read from the keyboard's port by rt_real_keyboard, kept, and given to the
           # game's own keyboard routine after the call, so the game's buttons see it and the BIOS's buffer stays empty. DOS's
@@ -164,13 +171,14 @@ module VBlank
           # ### What is not made yet
           #
           # Variables past 64K, and art that is not tile art past the first 64K of the art, are held to the limits of the
-          # plain build. The Sound Blaster's DMA buffer must stay in the first megabyte and not cross a 64K boundary, because
-          # the DMA chip counts 16 bits of address and has 24 in all: that is a place in the numbers' segment, and a hardware
-          # address is its base added to its offset (Samples.emit_buffer_address_flat). Recordings stay in the first megabyte.
+          # 16-bit build. The Sound Blaster's DMA buffer must stay in the first megabyte and not
+          # cross a 64K boundary, because the DMA chip counts 16 bits of address and has 24 in all:
+          # that is a place in the numbers' segment, and a hardware address is its base added to its
+          # offset (Samples.emit_buffer_address_flat). Recordings stay in the first megabyte.
           module Flat
             # The selectors, each descriptor's number times 8 (bits 0 to 2 of a selector say its table and ring,
-            # both nought here). The names are the segments of the plain build, and +video+ and +flat0+ are the card's
-            # memory and the first megabyte whole.
+            # both nought here). The names are the segments of the 16-bit build, and +video+ and
+            # +flat0+ are the card's memory and the first megabyte whole.
             NAMES = %i[code data art sounds back shown shown_scratch save video flat0 code16 real_data].freeze
             SELECTORS = Ractor.make_shareable(NAMES.each_with_index.to_h { |name, number| [name, (number + 1) * 8] })
             # The last two descriptors are only in a build that calls back to real mode (emit_real_call), which is the only
@@ -380,7 +388,7 @@ module VBlank
               end
               emit_art_base_from_cells(asm) if extended_art
               emit_base_from_segment(asm, :shown_scratch, from: :shown, paragraphs_on: SCRATCH_ROWS * memory.screen.width / 16)
-              # The program tells a reader where its numbers are, as the plain build does.
+              # The program tells a reader where its numbers are, as the 16-bit build does.
               asm.mov_segment(:ax, :data)
               asm.xor(:cx, :cx)
               asm.mov(:es, :cx)
@@ -645,8 +653,8 @@ module VBlank
               asm.word(0x3FF) # the interrupt table real mode has: 256 vectors of four bytes at address nought
               asm.dword(0)
               emit_real_irq_routines(asm, memory)
-              # DOS asks what to do about a disk error (INT 24h) through the program's own routine, as the plain build has it:
-              # fail the call, so the save stays in memory.
+              # DOS asks what to do about a disk error (INT 24h) through the program's own routine,
+              # as the 16-bit build has it: fail the call, so the save stays in memory.
               asm.label("rt_real_critical_error")
               asm.mov(:al, Saving::FAIL)
               asm.iret

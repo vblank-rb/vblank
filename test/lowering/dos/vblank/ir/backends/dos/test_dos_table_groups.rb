@@ -60,9 +60,9 @@ class TestDOSTableGroups < Minitest::Test
     assert_operator with_groups - without, :<=, 16, "a load of a group is a few instructions at most: #{with_groups - without} bytes"
   end
 
-  # Groups together past the segment the tables live in wait on a bigger one, and say so as a build that is
-  # not made yet, never as a broken game.
-  def test_groups_together_past_the_art_segment_are_refused_as_not_made_yet
+  # Groups together past the segment the tables live in, in a 16-bit program, wait on a bigger one,
+  # and say so as a build that is not made yet, never as a broken game.
+  def test_groups_together_past_the_art_segment_of_a_16_bit_program_are_refused_as_not_made_yet
     game = VBlank.game("BIGLEVELS", consoles: %i[dos]) do
       screen :bitmap
       first = table :first, Array.new(12_000) { |at| 100_000 + at }, width: :word
@@ -76,7 +76,7 @@ class TestDOSTableGroups < Minitest::Test
         read = second[3]
       end
     end
-    error = assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(game.program(console: :dos, variant: VBlank::Console::NO_VARIANT)) }
+    error = assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(game.program(console: :dos, variant: :sixteen_bit)) }
 
     assert_match(/segment/, error.message)
   end

@@ -5,12 +5,13 @@ module VBlank
     module Answers
       # WHAT EVERY VERB DOES ON DOS (Console::Answers says what an answer is).
       #
-      # DOS is a PC of 1990 or so: a 386 in real mode, a VGA card of 256 colours and 320 × 200
-      # pixels, an AdLib for music and a Sound Blaster for recordings. The VGA card has no tiles and
-      # no sprites: it shows a picture kept in its memory, and the processor writes every pixel of
-      # it. So a sprite is pixels the processor copies, a background is a picture the processor
-      # draws, and the limit of sprites is time, not a table. Its colours are a palette of 256, each
-      # six bits a channel. It has a clock chip, and its keyboard stands for the pad.
+      # DOS is a PC of 1990 or so: a 486 (the program runs in 32-bit protected mode), a VGA card of
+      # 256 colours and 320 × 200 pixels, an AdLib for music and a Sound Blaster for recordings. The
+      # VGA card has no tiles and no sprites: it shows a picture kept in its memory, and the
+      # processor writes every pixel of it. So a sprite is pixels the processor copies, a background
+      # is a picture the processor draws, and the limit of sprites is time, not a table. Its colours
+      # are a palette of 256, each six bits a channel. It has a clock chip, and its keyboard stands
+      # for the pad.
       #
       # A game names which consoles it is for (`VBlank.game "PONG", consoles: %i[gba dos]`), and is
       # laid out from `screen_width` and `screen_height` rather than from 240 and 160, so the same
@@ -30,8 +31,8 @@ module VBlank
           # --- building, the screen and settings ---
           screen: works("`screen :bitmap` and `screen :tiled` work: the processor draws both into a picture in " \
                         "memory that the VGA card shows. The game's screen is the card's whole picture, 320 × 200 " \
-                        "in mode 13h (the variants :mode_x and :vesa_640x480 are 320 × 240 and 640 × 480, and :flat is this screen in " \
-                        "32-bit protected mode, for a game with code, pictures or tables past 64K), so a " \
+                        "in mode 13h (the variant :mode_x is 320 × 240, and is a 16-bit program for now; :vesa_640x480 is " \
+                        "640 × 480, which is not made yet), so a " \
                         "game laid out from `screen_width` and `screen_height` fills it. A painted picture has a " \
                         "colour of fifteen bits in each pixel, kept as one of 256 colours in the card's palette. " \
                         "`tear_free: true` changes nothing: every painted screen is drawn in memory and sent to the card " \
@@ -257,12 +258,19 @@ module VBlank
             A game built for DOS too (`VBlank.game "NAME", consoles: %i[gba dos]`, then `vblank build`,
             which makes a program for each console, or `--console dos` for DOS's alone) is the same game on
             another machine: a 320×200 screen (`screen_width`, `screen_height`; `variants: { dos: :mode_x }`
-            is 320×240 and `variants: { dos: :vesa_640x480 }` is 640×480), pictures the processor draws,
-            colours of fifteen bits and lists of 256. A frame is one vertical retrace of the card: 70 a
-            second in mode 13h, 60 in the taller modes. The build makes an MZ EXE, the file DOS loads and
-            DOSBox runs. `examples/everywhere.rb` is one game file built for the Advance and DOS among
-            others: it lays itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)`
-            to give DOS's program a second ball, to show how. Every verb has one of two answers there:
+            is 320×240 and `variants: { dos: :vesa_640x480 }` is 640×480, not made yet), pictures the
+            processor draws, colours of fifteen bits and lists of 256. A frame is one vertical retrace of
+            the card: 70 a second in mode 13h, 60 in the taller modes. The build makes an MZ EXE, the file
+            DOS loads and DOSBox runs.
+
+            It is a 32-bit program for a 486, and its pictures are held to 64K. `variants: { dos: :sixteen_bit }`
+            makes a 16-bit one, for a 386, or for a machine that a memory manager or Windows already has in
+            protected mode. Its code is held to 64K, and its pictures and tables together to another 64K.
+            `:mode_x` is a 16-bit program too.
+
+            `examples/everywhere.rb` is one game file built for the Advance and DOS among others: it lays
+            itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)` to give DOS's
+            program a second ball, to show how. Every verb has one of two answers there:
 
             - **works** — the same game, played the same way.
             - **refused** — the build stops before anything is made, naming the hardware a PC lacks and

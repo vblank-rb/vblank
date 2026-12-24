@@ -13,7 +13,7 @@ class TestDOSFlatSaves < Minitest::Test
   FRAME_CYCLES = 359_200
 
   private def saving_game(variant, saves: true, sound: false)
-    variants = variant ? { dos: variant } : {}
+    variants = { dos: variant }
     VBlank.game("FLATSAVE", consoles: %i[dos], variants: variants) do
       screen :bitmap
       enable_sound if sound
@@ -45,18 +45,18 @@ class TestDOSFlatSaves < Minitest::Test
 
   def test_a_game_that_saves_every_pass_is_not_slowed_by_its_saves
     frames = 90
-    plain = passes_after(saving_game(nil), frames)
-    flat = passes_after(saving_game(:flat), frames)
+    sixteen_bit = passes_after(saving_game(:sixteen_bit), frames)
+    flat = passes_after(saving_game(:none), frames)
 
-    assert_operator plain, :>, frames / 2
-    assert_in_delta plain, flat, 3, "the timer's ticks that came during a save were counted"
+    assert_operator sixteen_bit, :>, frames / 2
+    assert_in_delta sixteen_bit, flat, 3, "the timer's ticks that came during a save were counted"
   end
 
   # The drawing routines hold the picture's selector in ES from one pixel to the next, and a call
   # back to real mode loads the segment registers again. So a save, made as the game starts and in
   # a pass, must leave ES as it found it.
   def test_a_game_that_saves_draws_its_pixels_after_each_save
-    game = VBlank.game("FLATDRAW", consoles: %i[dos], variants: { dos: :flat }) do
+    game = VBlank.game("FLATDRAW", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       best = save_var :best, 5
       pass = var :pass, 0
@@ -74,7 +74,7 @@ class TestDOSFlatSaves < Minitest::Test
 
   def test_a_recording_goes_on_sounding_through_saves
     run = DOS::CheckedRun.new
-    run.run(saving_game(:flat, sound: true).program(console: :dos), frames: 60)
+    run.run(saving_game(:none, sound: true).program(console: :dos), frames: 60)
 
     assert_operator run.loudest_each_frame[40..59].max, :>, 1000, "the card's line was let through again after each call"
   end
@@ -82,20 +82,21 @@ class TestDOSFlatSaves < Minitest::Test
   # A pass that changes the save pays one call back to real mode, which makes the file's whole write (open, move, write and
   # shut; make, write and shut the first time) in one trip: two switches of the processor's mode, and the masks of the two
   # interrupt controllers set twice, which are port writes. DOSBox's cycles for it were measured at about 280 a pass over a
-  # game that does not save, against about 60 in the plain build, where DOS is called without leaving the mode. DOSBox
-  # answers DOS's calls itself and counts none of DOS's own work or the disk's time, so this is the program's side of a save
-  # only: a real machine adds the disk. The budget is a fifth above the measure, rounded up. A game keeps its save in memory
-  # and writes it at most once a pass, and only when something changed.
+  # game that does not save, against about 60 in the 16-bit build, where DOS is called without
+  # leaving the mode. DOSBox answers DOS's calls itself and counts none of DOS's own work or the
+  # disk's time, so this is the program's side of a save only: a real machine adds the disk. The
+  # budget is a fifth above the measure, rounded up. A game keeps its save in memory and writes it
+  # at most once a pass, and only when something changed.
   def test_a_pass_that_saves_costs_under_its_budget_of_cycles_in_a_call_back_to_real_mode
-    saving = cycles(saving_game(:flat, saves: true))
-    resting = cycles(saving_game(:flat, saves: false))
+    saving = cycles(saving_game(:none, saves: true))
+    resting = cycles(saving_game(:none, saves: false))
 
     assert_operator saving - resting, :<, 350
     assert_operator saving - resting, :>, 100, "a pass that saves was not measured as one"
   end
 
   private def cycles(game)
-    rom = game.build_rom(console: :dos, variant: :flat, out: StringIO.new, err: StringIO.new, profile: false)
+    rom = game.build_rom(console: :dos, variant: :none, out: StringIO.new, err: StringIO.new, profile: false)
     (1 - rom.profile(out: StringIO.new, settle: 10, frames: 30).idle_share) * FRAME_CYCLES
   end
 end
