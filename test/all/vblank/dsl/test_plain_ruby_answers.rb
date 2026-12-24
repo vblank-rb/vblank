@@ -5580,6 +5580,27 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_number_worked_out_from_two_draws_is_set_after_the_later_one
+    agrees("Pt.new(ninth + tenth) of ten draws", reads: %i[seen], passes: 3) do
+      _a = rand(1..1)
+      _b = rand(1..1)
+      _c = rand(1..1)
+      _d = rand(1..1)
+      _e = rand(1..1)
+      _f = rand(1..1)
+      _g = rand(1..1)
+      _h = rand(1..1)
+      ninth = rand(3..3)
+      tenth = rand(4..4)
+      made = AnswerPlain.new(ninth + tenth, 0)
+      seen = 0
+      game_loop do
+        seen = made.x
+        made.x += 1
+      end
+    end
+  end
+
   # The EQUALITY_QUESTIONS cases on a Ruby Array of two Structs, one with a field game code changes:
   # Ruby compares Structs by their fields.
   private def struct_equality_question(name)

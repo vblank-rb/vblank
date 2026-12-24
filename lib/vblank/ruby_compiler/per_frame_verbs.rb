@@ -1078,6 +1078,7 @@ module VBlank
         @ruby_compiler_in_setup = true
         @ruby_compiler_setup = setup
         @ruby_compiler_setup_parts = SetupParts.new(Source.tree_of(setup))
+        watch_locals_worked_out
         @ruby_compiler_shown_arguments = []
         begin
           TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) do

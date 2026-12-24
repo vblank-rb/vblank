@@ -28,7 +28,13 @@ module VBlank
     # it is given to takes a variable too, set where the line is (#keep_number_worked_out).
     module SetupWrites
       # Is +held+ a number, a Symbol, true, false or nil, as Ruby holds it?
-      def self.plain?(held) = held.is_a?(Integer) || held.is_a?(Float) || held.is_a?(Symbol) || [true, false, nil].include?(held)
+      # A class is asked, never +held+: a game's object may have no `is_a?`.
+      def self.plain?(held)
+        case held
+        when Integer, Float, Symbol, true, false, nil then true
+        else false
+        end
+      end
 
       # Is +held+, what a local of the setting up holds, a number of the game's: a plain value, or
       # the variable of a draw (`x = rand(1..6)`), which VBlank named and the game did not? A local
@@ -37,7 +43,7 @@ module VBlank
         return true if plain?(held)
 
         # VBlank's own names start with two underscores.
-        held.is_a?(DSL::Value) && held.handle? && held.name.start_with?("__")
+        DSL::Value === held && held.handle? && held.name.start_with?("__")
       end
 
       # Does +name+ mean a variable the game declared (`var :hearts, 3`), and no local of that name?
@@ -158,7 +164,7 @@ module VBlank
         held = binding.local_variable_get(name)
         return write_plain_local(name, held, place) if SetupWrites.plain?(held)
 
-        return unless held.is_a?(DSL::Value)
+        return unless DSL::Value === held
 
         key = game_block_key(name)
         variable = @ruby_compiler_places.variable_of(key)
@@ -205,18 +211,70 @@ module VBlank
       # A statement of the setting up is looked at as it is recorded.
       private def attach(node)
         super
-        if running_setup_line?
-          watch_locals_worked_out
-          hand_locals_written_by(node)
-        end
+        note_setup_write_mark(node) if writing_at_setup?
+        hand_locals_written_by(node) if running_setup_line?
         node
       end
 
+      # Where the setting up last wrote a variable, and in what order the marks were made.
+      WriteMark = Data.define(:order, :at)
+      private_constant :WriteMark
+
+      private def note_setup_write_mark(node)
+        operand = IR::Unchanging::VARIABLE_WRITERS[node.kind] or return
+        name = node.operand_named(operand).to_s
+        @ruby_compiler_marks_made = @ruby_compiler_marks_made.to_i + 1
+        (@ruby_compiler_write_marks ||= {})[name] = WriteMark.new(order: @ruby_compiler_marks_made, at: statement_mark)
+      end
+
       # A thing is given its start (a sprite's `at:`, a `var`) at power-on, before the lines of the
-      # setting up run. Where that start reads a number a line writes, the line gives it again.
+      # setting up run. Where that start reads a number a line writes, the line gives it again. A
+      # start the walk makes for a plain number, as of a Struct's field, is set just after the line
+      # that draws the number instead, or else noted for #move_loaded_number_starts_last.
       private def at_boot(node)
+        if @ruby_compiler_places&.walking?
+          mark = setup_write_mark_read(node)
+          return record_at(mark) { record(node) } if mark
+
+          (@ruby_compiler_walk_starts ||= {}.compare_by_identity)[node] = true
+        end
         super
         record(node.copy) if running_setup_line? && node.kind == :set && reads_line_written_number?(node)
+      end
+
+      def emit_boot_inits
+        move_loaded_number_starts_last
+        super
+      end
+
+      # Ruby's lines run after save memory is loaded. So a start the walk made from a number the
+      # load gives (a saved number, or the clock, whose saved offset it adds) goes after the load,
+      # and so does each start that reads one of those. A `var` line's own start stays at power-on.
+      private def move_loaded_number_starts_last
+        return if @persisted.empty? || !@ruby_compiler_walk_starts
+
+        saved = @persisted.map(&:name)
+        late = {}.compare_by_identity
+        written = []
+        @boot_inits.each do |node|
+          reads = node.walk.select { |each| each.kind == :var_ref }.map(&:name)
+          loaded = reads.intersect?(saved) || node.walk.any? { |each| each.kind == :clock }
+          next unless (loaded && @ruby_compiler_walk_starts.key?(node)) || reads.intersect?(written)
+
+          late[node] = true
+          written << node.var if node.kind == :set
+        end
+        @boot_inits.reject! { |node| late.key?(node) }.concat(late.keys) if late.any?
+      end
+
+      # Where the setting up last wrote a number of a line that the start +node+ reads, or nil.
+      private def setup_write_mark_read(node)
+        return unless node.kind == :set && @ruby_compiler_write_marks
+
+        names = node.walk.reject { |each| each.equal?(node) }.flat_map { |each| each.attrs.values }.grep(Symbol)
+        # A line's number: a draw, or the number the build gave a local.
+        written = names.select { |name| name.start_with?("__rand_") || @ruby_compiler_handed&.key?(name) }
+        written.filter_map { |name| @ruby_compiler_write_marks[name.to_s] }.max_by(&:order)&.at
       end
 
       # A block's statements are in it only once it has run.
@@ -245,7 +303,7 @@ module VBlank
         host = binding.receiver
         # The setting up's own instance variable, which no method of the host reads.
         held = host.instance_variable_get(name) # rubocop:disable VBlank/ReachAround
-        return unless held.is_a?(DSL::Value) && !own_draw?(held)
+        return unless DSL::Value === held && !own_draw?(held)
         return unless reads_number_that_changes?(held.node) || (@ruby_compiler_places.field_written_last_build?(name) && reads_counter?(held.node))
 
         keeping_numbers_from_writes do
@@ -278,6 +336,10 @@ module VBlank
         (@ruby_compiler_declared ||= Set.new) << name
         @ruby_compiler_declaring = name
       end
+
+      # Is what is recorded now written by a line of the setting up, itself or as its number is
+      # stored (SetupParts#outside_setup_line?)?
+      def writing_at_setup? = @ruby_compiler_in_setup && !@ruby_compiler_places.walking?
 
       def running_setup_line?
         @ruby_compiler_in_setup && !@ruby_compiler_places.walking? && !@ruby_compiler_setup_parts&.outside_setup_line?
@@ -465,7 +527,6 @@ module VBlank
         return unless variable.handle
 
         binding.local_variable_set(name, variable.handle)
-        watch_locals_worked_out
         @ruby_compiler_setup_parts.note_handed(variable.handle, variable)
         (@ruby_compiler_handed ||= {})[variable.handle.name] ||= [name, place]
       end

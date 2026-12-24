@@ -140,6 +140,43 @@ module ClockSetToTests
     assert_equal 8, game_player.clock_at(THURSDAY).run(game.source_program, frames: 3)[:noted]
   end
 
+  # A game that sets the clock on its third pass, and notes the hour above the loop in a local, a
+  # local set twice and a Struct's field, with no `screen` line before them.
+  private def hour_noting_program(set_on_pass:)
+    saturday = SATURDAY
+    b = Builder.new
+    b.instance_eval do
+      now = clock
+      first = now.hour
+      noted = -1
+      noted = now.hour
+      made = Struct.new(:hour).new(now.hour)
+      passes = 0
+      seen = 0
+      game_loop do
+        now.set_to(**saturday) if passes == set_on_pass
+        if pressed(:a)
+          first += 1
+          noted += 1
+          made.hour += 1
+        end
+        seen = first * 10_000 + noted * 100 + made.hour
+        passes += 1
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The time set comes from save memory, which loads before a reading made above the loop.
+  def test_a_reading_above_the_loop_adds_the_time_an_earlier_run_set
+    store = SaveImage.new(kilobytes: 32)
+    game_player(save: store).clock_at(THURSDAY).run(hour_noting_program(set_on_pass: 2), frames: 30)
+    back = game_player(save: store).clock_at(THURSDAY + 3600 + 1).run(hour_noting_program(set_on_pass: -1), frames: 2)
+
+    assert_equal 90_909, back[:seen]
+  end
+
   # On a cartridge with no clock, setting it does nothing: it reads zeros still.
   def test_setting_a_missing_clock_does_nothing
     player = game_player.run(setting_program, frames: 4)
