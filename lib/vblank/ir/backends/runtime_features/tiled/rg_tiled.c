@@ -301,6 +301,19 @@ static void remember_put_up(int32_t background) {
   shown_backgrounds[shown_count++] = background;
 }
 
+/* Whether +background+ is among those put up. */
+static int32_t put_up(int32_t background) {
+  for (int32_t i = 0; i < shown_count; i++)
+    if (shown_backgrounds[i] == background) return 1;
+  return 0;
+}
+
+/* Reference#put_up_early_bar */
+static void put_up_early_bar(void) {
+  int32_t bar = rg_game_picture_sizes[RG_SIZE_EARLY_BAR];
+  if (bar >= 0 && !put_up(bar)) remember_put_up(bar);
+}
+
 /* Whether an entry of the list is among those being put in order: every one, or (+over+ a
  * background) only the ones a named layer puts in front of it. */
 static int32_t in_order_asked(int32_t entry, int32_t over) { return over < 0 || behind(over, entry); }
@@ -394,6 +407,7 @@ void rg_background_put_up(int32_t background) {
     boxes[keeper_of(background)].held = 0; /* its scene puts it up showing everywhere */
   }
   remember_put_up(background);
+  if (!painted_screen() && background_field(background, RG_BG_BAR_TOP) == RG_NOT_A_BAR) put_up_early_bar();
   mark_from_corner(background);
   scenery_kept = 0;
   if (turns[keeper_of(background)].turned || background_field(background, RG_BG_BAR_TOP) != RG_NOT_A_BAR ||
@@ -420,19 +434,10 @@ static int32_t showing(int32_t background) {
   return scene == RG_EVERY_SCENE || scene == current_scene;
 }
 
-/* Whether +background+ is among those put up. */
-static int32_t put_up(int32_t background) {
-  for (int32_t i = 0; i < shown_count; i++)
-    if (shown_backgrounds[i] == background) return 1;
-  return 0;
-}
-
 /* Reference#scenery_up: whether +background+ is showing and is on the screen as the view is
- * built: put up, or the status bar that goes up beside the first one put up. */
+ * built. */
 static int32_t scenery_up(int32_t background) {
-  if (!showing(background)) return 0;
-  if (painted_screen() || put_up(background)) return 1;
-  return shown_count > 0 && background == rg_game_picture_sizes[RG_SIZE_EARLY_BAR];
+  return showing(background) && (painted_screen() || put_up(background));
 }
 
 /* Reference#exec_scroll_background. The interpreter builds the view again every time; this builds

@@ -2066,6 +2066,7 @@ module VBlank
           # order they were declared, which is every program that names no layers.
           over = @bg_shown.select { |bg| behind?(node, bg) }
           @bg_shown << node
+          put_up_early_bar unless painted_screen? || node.bar?
           # Put up, it shows from its top-left corner until the pass ends, wherever the game has
           # scrolled it. The place on the map the console's display starts reading a layer
           # from is set to the map's corner as the layer is switched on, and the game's own
@@ -2102,6 +2103,14 @@ module VBlank
         # again with them on top. On a painted screen they are drawn into the one picture, or over
         # it in a layer of their own.
         def sprites_over_tiles? = !painted_screen? && !@obj_layer.empty?
+
+        # A status bar shown before its own line runs goes up beside the first background put up,
+        # and stays up until the display is wiped, as each cartridge puts it up
+        # (IR::SceneHandover#bar_shown_early). Its place is the one the game last gave it.
+        def put_up_early_bar
+          bar = @handover.bar_shown_early
+          @bg_shown << bar if bar && !@bg_shown.include?(bar)
+        end
 
         # A scene's scenery replaces the scene before's, rather than being drawn over it (see
         # IR::SceneHandover). A painted screen has no layers to switch off, so the picture
@@ -2146,14 +2155,12 @@ module VBlank
 
         # Of the scenery #showing_scenery names, what is on the screen as the view is built. On a
         # screen of tiles a background is a layer the console switches on as its line runs, so one
-        # whose line has not run is not there to see. A status bar whose line is in a routine or the
-        # game loop goes up beside the first background put up (IR::SceneHandover#bar_shown_early).
-        # A painted screen is one picture, built again with all of it.
+        # that has not been put up is not there to see. A painted screen is one picture, built again
+        # with all of it.
         def scenery_up
           return showing_scenery if painted_screen?
 
-          early = @handover.bar_shown_early unless @bg_shown.empty?
-          showing_scenery.select { |bg| bg.equal?(early) || @bg_shown.include?(bg) }
+          showing_scenery.select { |bg| @bg_shown.include?(bg) }
         end
 
         # Put a different tile in one cell. The map a background was declared with is the

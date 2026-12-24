@@ -211,6 +211,38 @@ class TestStatusBar < Minitest::Test
     assert_backends_agree(prog, frames: [1, 8], name: "BARLATE")
   end
 
+  # A bar shown early stays up when a scene with no scenery of its own takes over: each cartridge
+  # puts it up beside the first background and leaves it there, with a sprite on the screen or not.
+  def test_a_bar_shown_early_stays_as_a_scene_with_no_scenery_takes_over
+    [false, true].each do |sprite|
+      prog = early_bar_across_scenes(sprite: sprite)
+      bottom = screen_height - 4
+
+      [3, 6, 8].each { |frames| assert_equal GREEN, picture(prog, frames).pixel(100, bottom), "frame #{frames}" }
+      assert_equal BLACK, picture(prog, 8).pixel(100, 30), "the first scene's field, taken down"
+      assert_backends_agree(prog, frames: [3, 5, 6, 8], name: "BARBARE")
+    end
+  end
+
+  # A scene with a field, and from the fourth pass one with no scenery, over a bar whose routine
+  # the loop does not call until long after.
+  private def early_bar_across_scenes(sprite:)
+    routine_bar_game do
+      image(:ball, "#" => :white) { (["########"] * 8).join("\n") }
+      state = var :state, 0
+      tick = var :tick, 0
+      scene(:one) { background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
+      scene(:two) { state = 1 }
+      self.sprite :ball, at: [8, 8] if sprite
+      game_loop do
+        tick += 1
+        state = 1 if tick == 4
+        call({ 0 => :one, 1 => :two }, number: :state)
+        call :put_up_bar if tick > 20
+      end
+    end
+  end
+
   # ...with the field put up by a routine called before the loop,
   def test_a_bar_shows_with_a_field_put_up_by_a_routine_before_the_loop
     prog = routine_bar_game do

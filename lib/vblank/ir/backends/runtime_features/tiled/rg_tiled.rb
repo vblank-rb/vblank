@@ -379,6 +379,7 @@ def rg_background_put_up(background)
     @rg_boxes[rg_keeper_of(background)] = nil # its scene puts it up showing everywhere
   end
   @rg_shown_backgrounds << background
+  rg_put_up_early_bar unless rg_painted_screen? || rg_bar?(background)
   rg_mark_from_corner(background)
   @rg_scenery_kept = false
   return rg_request_repaint if @rg_turns[rg_keeper_of(background)].turned || rg_bar?(background) ||
@@ -405,9 +406,13 @@ end
 # Reference#scenery_up (rg_tiled.c)
 def rg_scenery_up?(background)
   return false unless rg_showing?(background)
-  return true if rg_painted_screen? || @rg_shown_backgrounds.include?(background)
+  rg_painted_screen? || @rg_shown_backgrounds.include?(background)
+end
 
-  !@rg_shown_backgrounds.empty? && background == @rg_game_picture_sizes[RG_SIZE_EARLY_BAR]
+# Reference#put_up_early_bar
+def rg_put_up_early_bar
+  bar = @rg_game_picture_sizes[RG_SIZE_EARLY_BAR]
+  @rg_shown_backgrounds << bar if bar >= 0 && !@rg_shown_backgrounds.include?(bar)
 end
 
 # Reference#exec_scroll_background
