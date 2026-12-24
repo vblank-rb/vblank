@@ -344,8 +344,8 @@ module VBlank
       # * `x` and `y` - the top left corner, in pixels from the top left of the screen.
       # * `showing:` - the number that picks one picture of a list, counting from 0.
       def blit(name, x, y, showing: nil)
-        x = whole_part(x)
-        y = whole_part(y)
+        x = DSL::Value.whole(x)
+        y = DSL::Value.whole(y)
         return blit_one_of(name, x, y, showing) if name.is_a?(Array)
 
         unless showing.nil?
@@ -408,7 +408,7 @@ module VBlank
       # fill_rect 50, 50, 30, 20, rgb(31, 31, 0)   # yellow
       # ```
       def rgb(r, g, b)
-        Graphics::Color.rgb(r, g, b)
+        Graphics::Color.rgb(*[r, g, b].map { |amount| DSL::Value.whole(amount) })
       end
 
       # Makes a colour from red, green and blue amounts from 0 to 255 each, as most art tools show
@@ -420,7 +420,7 @@ module VBlank
       # fill_rect 50, 50, 30, 20, rgb8(255, 128, 0)   # orange
       # ```
       def rgb8(r, g, b)
-        Graphics::Color.rgb8(r, g, b)
+        Graphics::Color.rgb8(*[r, g, b].map { |amount| DSL::Value.whole(amount) })
       end
 
       # Makes a colour from a name, a hex string or a raw 15-bit value.
@@ -932,6 +932,7 @@ module VBlank
 
         refuse_nil_picture!("blit", names)
         same_size_blit!(names)
+        showing = DSL::Value.whole(showing)
         record(Build.blit_pose(names, DSL::Value.node_for(showing), DSL::Value.node_for(x), DSL::Value.node_for(y)))
         ensure_var(x)
         ensure_var(y)

@@ -39,9 +39,17 @@ module VBlank
       def number_for_verb(node, name, given)
         return given unless mixed?(given) && given.fraction? && !given.words? && !given.symbol?
 
+        # The verb may want a whole number, which is the number itself, or a fraction, which holds
+        # no more than 32767.
+        whole = @builder.hidden_variable(:copy)
+        whole.write_value(given.number)
         held = @builder.hidden_variable(:copy, like: given.fraction)
-        held.write_value(given.number.to_f)
-        given.fraction_test.record_branch { held.write_value(given.fraction) }
+        held.write_value(given.number.clamp(-32_768, 32_767).to_f)
+        given.fraction_test.record_branch do
+          held.write_value(given.fraction)
+          whole.write_value(given.fraction.floor)
+        end
+        held.keep_whole_form(whole)
         given.flag_test.record_branch { @builder.record_flag_stop("#{place(node)}: `#{name}` is given true or false, and it needs a number (TypeError)") }
         if given.nilable?
           message = "#{place(node)}: `#{name}` is given nil, and it needs a number. To fix this, test the value for nil before this line."

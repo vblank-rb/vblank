@@ -49,6 +49,12 @@ module VBlank
         operand.is_a?(Value) ? operand.node : Build.to_value_node(operand)
       end
 
+      # +operand+ as a verb that counts pixels, cells, items or turns takes it: a fraction is the
+      # whole number at or below it, as `floor` gives. Anything else comes back as it is.
+      def self.whole(operand) # :nodoc:
+        operand.is_a?(Value) || operand.is_a?(Float) ? operand.floor : operand
+      end
+
       # The number this operand already has, or nil when the game works it out as it runs.
       # The sibling of #node_for, and the same idea: ask for the answer rather than for the
       # class, because "a number the author wrote" is not one Ruby type. A bare 5, a literal
@@ -610,9 +616,18 @@ module VBlank
       # See IR::Int32.shift_right.
       #++
       def to_i
+        return @whole_form if @whole_form
         return self unless fraction?
 
         Value.new(@builder, Build.shift_right(@node, @scale.bits))
+      end
+
+      # Sets +whole+ as the answer of #to_i and #floor, for a fraction made from a number that is
+      # kept whole or as a fraction (the plain Ruby compiler's): +whole+ holds what a fraction
+      # cannot, a whole number past 32767.
+      def keep_whole_form(whole) # :nodoc:
+        @whole_form = whole
+        self
       end
 
       # The whole number at or below this one, as Ruby's `floor`: 1.75 becomes 1, -1.25 becomes -2.

@@ -85,8 +85,8 @@ module VBlank
       # board.pixel dot_x, dot_y, :red
       # ```
       def pixel(x, y, color)
-        column = whole_part(x)
-        line = whole_part(y)
+        column = Value.whole(x)
+        line = Value.whole(y)
         refuse_written_position_outside!(column, line)
         paint_at(column, line, place_of(color))
         changed
@@ -127,10 +127,10 @@ module VBlank
       # in the list.
       #++
       def fill_rect(x, y, w, h, color)
-        column = whole_part(x)
-        line = whole_part(y)
-        wide = whole_part(w)
-        tall = whole_part(h)
+        column = Value.whole(x)
+        line = Value.whole(y)
+        wide = Value.whole(w)
+        tall = Value.whole(h)
         refuse_written_position_outside!(column, line)
         place = place_of(color)
         left = var(:left, 0)
@@ -156,8 +156,8 @@ module VBlank
       # board.blit :flag, 100, 8
       # ```
       def blit(image, x, y)
-        column = whole_part(x)
-        line = whole_part(y)
+        column = Value.whole(x)
+        line = Value.whole(y)
         refuse_written_position_outside!(column, line)
         table = picture_table(image)
         across = @builder.image_size(image).first
@@ -181,18 +181,18 @@ module VBlank
       #
       # * `font:` - the font to draw it in.
       def draw_letter(code, x, y, color, font: :default)
-        column = whole_part(x)
-        line = whole_part(y)
+        column = Value.whole(x)
+        line = Value.whole(y)
         refuse_written_position_outside!(column, line)
-        code = code.ord if code.is_a?(String)
+        letter = code.is_a?(String) ? code.ord : Value.whole(code)
         tables = @builder.canvas_font_tables(font)
         place = place_of(color)
         rows = tables.rows
         widths = tables.widths
         tall = tables.height
         @builder.repeat(tall) do |row|
-          bits = rows[(code * tall) + row]
-          wide = widths[code]
+          bits = rows[(letter * tall) + row]
+          wide = widths[letter]
           @builder.repeat(tables.widest) do |col|
             lit = ((bits >> (wide - 1 - col)) & 1) == 1
             paint_at(plus(column, col), plus(line, row), place) if col < wide && lit
@@ -202,7 +202,7 @@ module VBlank
         # Kept in a variable rather than handed back as a sum, so a game that draws a letter
         # and has no use for where it ended is not told it worked out a number for nothing.
         @advance ||= var(:advance, 0)
-        @advance = widths[code] + tables.spacing
+        @advance = widths[letter] + tables.spacing
         @advance
       end
 
@@ -214,8 +214,8 @@ module VBlank
       #
       # * `font:` - the font to draw it in.
       def draw_text(text, x, y, color, font: :default)
-        column = whole_part(x)
-        line = whole_part(y)
+        column = Value.whole(x)
+        line = Value.whole(y)
         face = @builder.canvas_font(font)
         along = 0
         text.each_char do |char|
@@ -237,22 +237,20 @@ module VBlank
       # * `digits:` - how many digits wide the field is.
       # * `font:` - the font to draw it in.
       def draw_number(number, x, y, color, digits:, font: :default)
-        column = whole_part(x)
-        line = whole_part(y)
+        column = Value.whole(x)
+        line = Value.whole(y)
+        shown = Value.whole(number)
         cell = @builder.canvas_font(font).cell_w
         digits.times do |from_right|
           power = 10**from_right
-          digit = (value(number) / power) % 10
+          digit = (value(shown) / power) % 10
           at = plus(column, (digits - 1 - from_right) * cell)
-          draw_letter(digit + 48, at, line, color, font: font) if from_right.zero? || value(number) >= power
+          draw_letter(digit + 48, at, line, color, font: font) if from_right.zero? || value(shown) >= power
         end
         nil
       end
 
       private
-
-      # A place or a size as the canvas takes it: a fraction is the pixel it is in.
-      def whole_part(number) = number.is_a?(Value) ? number.to_i : number
 
       def part(what) = Messages::MadeNames.make(:canvas_part, canvas: @name, part: what)
 

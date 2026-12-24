@@ -92,20 +92,8 @@ module VBlank
       # levels.load level
       # ```
       def load(which)
-        refuse_fraction!(which)
-        @builder.record_statement(IR::Build.load_table_group(@name, which: Value.node_for(which)))
+        @builder.record_statement(IR::Build.load_table_group(@name, which: Value.node_for(Value.whole(which))))
         nil
-      end
-
-      private
-
-      # A group's number is a whole number; a number with a fraction is kept multiplied up, and would
-      # name some other group.
-      def refuse_fraction!(which)
-        return unless which.is_a?(Value) && which.fraction?
-
-        raise ArgumentError, "`load` on :#{@name} was given a number with a fraction. A group's number is a whole " \
-                             "number. To fix this, give it a whole number, like `#{@name}.load level.to_i`."
       end
     end
   end

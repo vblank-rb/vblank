@@ -72,6 +72,20 @@ class TestPixelateOnTheAdvance < Minitest::Test
     refute_equal drawn, blocks, "the picture changed at all"
   end
 
+  # A number that holds a fraction keeps it in its low bits, so the size is its whole part.
+  def test_a_size_that_holds_a_fraction_is_its_whole_part
+    seen = ->(run) { (0...32).map { |x| game_player.run(run, frames: 3).screen.pixel(x, 9) } }
+    worked_out = tiled_room do
+      grown = var :grown, 4.5
+      pixelate grown
+    end
+    expected = seen.call(tiled_room { pixelate 4 })
+
+    refute_equal seen.call(tiled_room), expected
+    assert_equal expected, seen.call(worked_out)
+    assert_equal expected, seen.call(tiled_room { pixelate 4.5 })
+  end
+
   # --- a background of tiles ---
 
   def test_a_tile_background_is_drawn_in_blocks_fixed_to_the_screen

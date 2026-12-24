@@ -107,16 +107,22 @@ class TestTableGroups < Minitest::Test
     assert_match(/:levels/, error.message)
   end
 
-  def test_loading_with_a_fraction_is_refused
-    error = assert_raises(ArgumentError) do
-      Builder.new.instance_eval do
-        table :forest, FOREST
-        levels = table_groups :levels, { 0 => %i[forest] }
-        half = var :half, 0.5
-        levels.load half
+  # A fraction loads the group its whole part names, as it indexes a Ruby Array.
+  def test_loading_with_a_fraction_loads_the_group_its_whole_part_names
+    b = Builder.new
+    b.instance_eval do
+      cave = table :cave, CAVE
+      levels = table_groups :levels, { 0 => [], 1 => %i[cave] }
+      level = var :level, 1.5
+      seen = var :seen, 0
+      game_loop do
+        levels.load level
+        seen = cave[3]
+        wait_vblank
       end
     end
+    b.finalize_program
 
-    assert_match(/whole number/, error.message)
+    assert_equal CAVE[3], game_player.run(b.program, frames: 3)[:seen]
   end
 end

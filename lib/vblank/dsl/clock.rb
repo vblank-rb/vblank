@@ -86,7 +86,10 @@ module VBlank
 
       private
 
-      def number(given) = given.is_a?(Value) ? given : Value.new(@builder, Value.node_for(given))
+      def number(given)
+        whole = Value.whole(given)
+        whole.is_a?(Value) ? whole : Value.new(@builder, Value.node_for(whole))
+      end
 
       # 1 when the two are equal and 0 when not, as a number to work with rather than a test.
       def one_if_equal(a, b) = Value.new(@builder, IR::Build.binop(:==, a.node, Value.node_for(b)))

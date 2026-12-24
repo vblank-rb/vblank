@@ -580,8 +580,8 @@ module VBlank
       # * `y` - down, from 0 at the top edge.
       # * `c` - the colour: a name, a hex string such as `"#00FF00"`, or a colour from `rgb`.
       def pixel(x, y, c)
-        x = whole_part(x)
-        y = whole_part(y)
+        x = DSL::Value.whole(x)
+        y = DSL::Value.whole(y)
         validate_coords!(x, y)
         record(Build.pixel(DSL::Value.node_for(x), DSL::Value.node_for(y), c))
         ensure_var(x)
@@ -654,8 +654,8 @@ module VBlank
       # own way (see #finalize_tiled_camera).
       #++
       def camera(x, y)
-        x = whole_part(x)
-        y = whole_part(y)
+        x = DSL::Value.whole(x)
+        y = DSL::Value.whole(y)
         record(Build.camera(x: DSL::Value.node_for(x), y: DSL::Value.node_for(y)))
         ensure_var(x)
         ensure_var(y)
@@ -1053,6 +1053,7 @@ module VBlank
       #   screen that everything else's blocks are in. Otherwise a status bar stays as drawn. It is
       #   one choice for the whole game too.
       def pixelate(size, under: nil, sprites: true, status_bar: false)
+        size = DSL::Value.whole(size)
         refuse_unusable_block_size!(size)
         check_effect_layer!(:pixelate, under) if under
         refuse_second_pixelate_place!(under)
@@ -1165,8 +1166,9 @@ module VBlank
         dark ||= said ? Spotlights::DARK_UNSAID : 0
         refuse_spotlight_start!(at, radius, dark)
 
-        light = DSL::Spotlight.new(x: var(Spotlights::X, at[0]), y: var(Spotlights::Y, at[1]),
-                                   radius: var(Spotlights::RADIUS, radius), dark: var(Spotlights::DARK, dark),
+        column, row, reach, darkness = [*at, radius, dark].map { |given| DSL::Value.whole(given) }
+        light = DSL::Spotlight.new(x: var(Spotlights::X, column), y: var(Spotlights::Y, row),
+                                   radius: var(Spotlights::RADIUS, reach), dark: var(Spotlights::DARK, darkness),
                                    builder: self)
         @spotlight_tables = Spotlights.declare_tables(self)
         shade = Spotlights.shade_node(self, light, shuts_out: shuts_out)
@@ -1195,8 +1197,8 @@ module VBlank
           @shaping_light = false
         end
         left, right = light_edges(light, edges)
-        shade.left = DSL::Value.node_for(left)
-        shade.right = DSL::Value.node_for(right)
+        shade.left = DSL::Value.node_for(DSL::Value.whole(left))
+        shade.right = DSL::Value.node_for(DSL::Value.whole(right))
         own = @variables.to_a - before
         refuse_light_shape_with_side_effects!(shade, own)
         start_own_variables_every_row(shade, own)
@@ -1269,7 +1271,7 @@ module VBlank
                 "something the game works out as it runs."
         end
 
-        slice, x, top, height = [slice, x, top, height].map { |operand| whole_part(operand) }
+        slice, x, top, height = [slice, x, top, height].map { |operand| DSL::Value.whole(operand) }
         record(Build.draw_column_at(name, DSL::Value.node_for(slice), DSL::Value.node_for(x),
                                     DSL::Value.node_for(top), DSL::Value.node_for(height), width: width))
         [slice, x, top, height].each { |operand| ensure_var(operand) }
@@ -1353,7 +1355,7 @@ module VBlank
       # `draw_rect_at` when the game works any of them out as it runs. That one remembers
       # +verb+, the verb the author wrote, so a message about the line names it.
       def record_fixed_or_runtime_rect(verb, x, y, w, h, c)
-        x, y, w, h = [x, y, w, h].map { |operand| whole_part(operand) }
+        x, y, w, h = [x, y, w, h].map { |operand| DSL::Value.whole(operand) }
         fixed = [x, y, w, h].map { |operand| DSL::Value.fixed_number(operand) }
         return record_runtime_rect(x, y, w, h, c, written_as: verb) if fixed.include?(nil)
 
@@ -1363,7 +1365,7 @@ module VBlank
       # Record a rectangle whose four numbers are read as the program runs. +written_as+ is the
       # verb the author wrote, where it was not `draw_rect_at`.
       def record_runtime_rect(x, y, w, h, c, written_as: nil)
-        x, y, w, h = [x, y, w, h].map { |operand| whole_part(operand) }
+        x, y, w, h = [x, y, w, h].map { |operand| DSL::Value.whole(operand) }
         record(Build.draw_rect_at(DSL::Value.node_for(x), DSL::Value.node_for(y),
                                   DSL::Value.node_for(w), DSL::Value.node_for(h), c, written_as: written_as))
         ensure_var(x)
@@ -1375,16 +1377,8 @@ module VBlank
       # A block is a whole number of pixels, and the console has sizes from one pixel, which
       # is the picture as drawn, to sixteen. A size written in the program outside those is
       # a slip worth saying; one the game works out is held to them as it runs. A number
-      # that holds a fraction keeps it in its low bits, so read as a size it would be
-      # thousands of pixels.
       def refuse_unusable_block_size!(size)
         largest = IR::Backends::Blocks.largest_for(@program.pixel_size || 1)
-        if DSL::Fraction.bits_of(size)
-          raise ArgumentError,
-                "pixelate's size is a whole number of pixels, and this one holds a fraction. " \
-                "To fix this, write a whole number from 1 to #{largest}, or drop the fraction with `.to_i`."
-        end
-
         fixed = DSL::Value.fixed_number(size)
         return if fixed.nil? || (1..largest).cover?(fixed)
 
@@ -1707,10 +1701,6 @@ module VBlank
 
         colors.map { |spec| Graphics::Color.resolve(spec) }
       end
-
-      # +number+ as a verb that counts pixels or turns takes it: a fraction the game works out is
-      # the whole number at or below it, as its `floor` is.
-      private def whole_part(number) = number.is_a?(DSL::Value) ? number.to_i : number
 
       def validate_coords!(x, y)
         # Only a place written in the game is known while it is built; one the game works out

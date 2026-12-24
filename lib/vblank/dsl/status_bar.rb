@@ -50,7 +50,7 @@ module VBlank
       # bar.move_to screen_height - 16
       # ```
       def move_to(row)
-        self.top = row
+        self.top = Value.whole(row)
         @builder.record_inline_bar_node(@builder.record_statement(Build.place_bar(@name, top: Build.var_ref(@top_var))))
         self
       end

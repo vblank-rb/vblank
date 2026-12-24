@@ -357,6 +357,7 @@ module VBlank
       # Call whichever of +names+ the +number+ picks. A number written into the program
       # picks while building, so it is a plain call; one the game works out picks as it runs.
       def call_one_of(names, number)
+        number = DSL::Value.whole(number)
         refuse_bad_routine_list!(names, number)
         fixed = DSL::Value.fixed_number(number)
         if fixed
@@ -392,6 +393,7 @@ module VBlank
       def call_from_hash(routines, number)
         pick, number = number, number.value if number.is_a?(FixedPick)
         refuse_bad_routine_hash!(routines, number)
+        number = DSL::Value.whole(number)
         refuse_hash_number_past_keys!(routines, number)
         fixed = DSL::Value.fixed_number(number)
         return call_fixed_key(routines, fixed, pick) if fixed
@@ -619,7 +621,8 @@ module VBlank
                                "not numbers. To fix this, write `call` with that variable alone, which runs the " \
                                "scene it names."
         end
-        refuse_hash_number_fraction!(dispatch, handle)
+        # A scene is picked from a game variable as it is, so no fraction is rounded down first.
+        refuse_scene_number_fraction!(dispatch, handle)
         return if scene_subject?(handle)
 
         raise ArgumentError, "The Hash given to `call`#{dispatch.where} picks scenes, so `number:` must be a game " \
@@ -627,17 +630,17 @@ module VBlank
                              "cannot pick a scene. To fix this, keep the number in a game variable and give that."
       end
 
-      def refuse_hash_number_fraction!(dispatch, handle)
+      def refuse_scene_number_fraction!(dispatch, handle)
         return unless DSL::Fraction.bits_of(handle)
 
-        raise ArgumentError, "The Hash given to `call`#{dispatch.where} picks a routine by a whole number, and the " \
+        raise ArgumentError, "The Hash given to `call`#{dispatch.where} picks a scene by a whole number, and the " \
                              "number given to `number:` holds a fraction. To fix this, use `.to_i` to drop the fraction."
       end
 
       # The call by number for a Hash of routines that are not scenes, picking by +handle+.
       def hash_table_call(dispatch, handle)
         routines = dispatch.routines
-        refuse_hash_number_fraction!(dispatch, handle)
+        handle = DSL::Value.whole(handle)
         refuse_hash_spread_out!(dispatch)
         first = hash_table_start(routines)
         names = (first..routines.keys.max).map { |key| routines.fetch(key) { call_nothing_routine } }
@@ -736,11 +739,6 @@ module VBlank
                 "`call` was given #{names[stray].inspect} in its list of routines. Each item in the list " \
                 "must be the name of a routine, like `:#{names.grep(Symbol).first || 'op_walk'}`."
         end
-        return unless DSL::Fraction.bits_of(number)
-
-        raise ArgumentError,
-              "`call` picks a routine by a whole number, and the number given to `number:` holds a " \
-              "fraction. To fix this, use `.to_i` to drop the fraction."
       end
 
       def number_in_list!(names, fixed)

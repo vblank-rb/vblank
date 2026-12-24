@@ -89,7 +89,7 @@ module VBlank
         map = @declaration.map
         side = @pack_cells&.side || 1
         # A cell of a background from the pack may be several tiles each way; the block is in tiles.
-        col, row, across, down = [col, row, across, down].map { |number| side == 1 ? number : number * side }
+        col, row, across, down = [col, row, across, down].map { |number| side == 1 ? number : Value.whole(number) * side }
         return record_restored_block_from_file(col, row, across, down) if @declaration.from_file
 
         columns = map.first.length
@@ -183,10 +183,11 @@ module VBlank
       # +number+ as something a block can read as often as it likes: a number written in the game,
       # a variable, or anything else worked out once into a variable of its own.
       def keep_number_readable(number)
-        return number if Value.fixed_number(number)
-        return number if number.is_a?(Value) && number.name
+        whole = Value.whole(number)
+        return whole if Value.fixed_number(whole)
+        return whole if whole.is_a?(Value) && whole.name
 
-        Value.new(@builder, Value.node_for(number)).hidden_copy(:cell_block)
+        Value.new(@builder, Value.node_for(whole)).hidden_copy(:cell_block)
       end
 
       # A block as one step is the cells and nothing more: not on a background whose changes wait

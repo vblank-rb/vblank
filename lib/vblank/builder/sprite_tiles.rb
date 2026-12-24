@@ -120,6 +120,8 @@ module VBlank
                                "number from 1 to #{set[:count]}, the tiles the set holds."
         end
         table = sprite_tiles_source(name, set, source)
+        at = DSL::Value.whole(at)
+        to = DSL::Value.whole(to)
         record(Build.load_sprite_tiles(name, table: table, at: DSL::Value.node_for(at), to: DSL::Value.node_for(to),
                                              count: count))
         ensure_var(at)

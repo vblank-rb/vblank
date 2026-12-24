@@ -500,8 +500,9 @@ module VBlank
       # that has run past its last step should look like.
       # Hook behind `face ..., showing:` on a sprite and a pool instance, documented on `sprite`.
       def write_picked_pose(names, showing, subject:, row_of:)  # :nodoc:
+        counted = DSL::Value.whole(showing)
         rows = picked_pose_rows!(names, subject, row_of)
-        fixed = DSL::Value.fixed_number(showing)
+        fixed = DSL::Value.fixed_number(counted)
         if fixed
           unless fixed.between?(0, rows.length - 1)
             raise ArgumentError, "#{subject} was told to face pose #{fixed} of a list of #{rows.length}. The " \
@@ -510,7 +511,7 @@ module VBlank
           return yield Build.int(rows[fixed])
         end
 
-        step = picked_step!(showing, subject, "face a pose")
+        step = picked_step!(counted, subject, "face a pose")
         always = always_within?(step, rows.length)
         step = kept_step(step) unless always
         row = pose_row_picked_by(rows, step)
@@ -525,11 +526,12 @@ module VBlank
       # +subject+ and +verb+ name what was told what, for the friendly errors.
       # Hook behind `face ..., showing:` and `put_in_layer`: writes the choice a sprite's list picks. Documented on `sprite`.
       def write_picked_choice(choice, count:, start:, showing:, outside:, subject:, verb:)  # :nodoc:
-        fixed = DSL::Value.fixed_number(showing)
+        counted = DSL::Value.whole(showing)
+        fixed = DSL::Value.fixed_number(counted)
         if fixed
           choice.write_value(fixed.between?(0, count - 1) ? start + fixed : outside)
         else
-          step = picked_step!(showing, subject, verb)
+          step = picked_step!(counted, subject, verb)
           if always_within?(step, count)
             choice.write_value step + start
           else
@@ -638,11 +640,7 @@ module VBlank
           raise ArgumentError, "#{subject} was told to #{verb} picked by showing: #{given}. showing: needs a " \
                                "number, counting from 0, like showing: step."
         end
-        if DSL::Fraction.bits_of(step)
-          raise ArgumentError, "#{subject} was told to #{verb} picked by a number that holds a fraction. " \
-                               "showing: counts in whole numbers. To fix this, use `.to_i` to drop the fraction."
-        end
-        step
+        DSL::Value.whole(step)
       end
 
       # +step+ worked out once and kept, unless it is already a variable. A pick reads its

@@ -185,7 +185,7 @@ module VBlank
         refuse_now_not_flag!("set_tile", now)
         return set_cell(col, row, tile, now: now ? true : false) if (@pack_cells || @area_pack_cells) && !@tile_index.key?(tile)
         return set_tile_in_area_showing(col, row, tile, now) if @walks_areas && @area_tiles && !@area_pack_cells
-        return set_tile_picked_by(col, row, tile, now) if tile.is_a?(Value)
+        return set_tile_picked_by(col, row, Value.whole(tile), now) if tile.is_a?(Value)
 
         index = @tile_index[tile]
         raise ArgumentError, unknown_tile_message(tile) if index.nil?
@@ -241,7 +241,7 @@ module VBlank
       # One cell given the background's tile number +index+, held for the end of the pass on a
       # background declared `held: true`.
       def write_tile_number(col, row, index, now) # :nodoc:
-        node = record(Build.set_tile(@name, Value.node_for(col), Value.node_for(row), index, now: now,
+        node = record(Build.set_tile(@name, Value.node_for(Value.whole(col)), Value.node_for(Value.whole(row)), index, now: now,
                                                                                             held: (true if @held)))
         @builder.note_held_tile_change(node) if @held
         node
@@ -316,7 +316,7 @@ module VBlank
       def set_tile_picked(col, row, number, keys, from: 0, now: nil) # :nodoc:
         refuse_on_bitmap_screen!("set_cell", instead: "Draw over the spot with `blit`")
         tiles = keys.map { |key| key && @tile_index.fetch(key) }
-        node = record(Build.set_tile_picked(@name, Value.node_for(col), Value.node_for(row), Value.node_for(number), tiles,
+        node = record(Build.set_tile_picked(@name, Value.node_for(Value.whole(col)), Value.node_for(Value.whole(row)), Value.node_for(Value.whole(number)), tiles,
                                             from: from, now: now, held: (true if @held)))
         @builder.note_held_tile_change(node) if @held
         self
@@ -362,7 +362,7 @@ module VBlank
         return emit_both_now_sides(now) { |flag| set_cell(col, row, word, now: flag) } if GameTest.game_test?(now)
 
         refuse_now_not_flag!("set_cell", now)
-        @pack_cells.write(self, col, row, word, now: now || nil)
+        @pack_cells.write(self, Value.whole(col), Value.whole(row), Value.whole(word), now: now || nil)
         self
       end
 
@@ -380,14 +380,14 @@ module VBlank
         told = [@area_pack_cells.each_with_index.find { |cells, _| cells }] if told.empty? # its refusal names the cell
         # One area is the only map there is, always showing, so its cell needs no test.
         if map_count == 1
-          told.first.first.write(self, col, row, word, now: now || nil)
+          told.first.first.write(self, Value.whole(col), Value.whole(row), Value.whole(word), now: now || nil)
           return self
         end
 
         told.each do |cells, area|
           test = GameTest.new(showing == area)
           test.open_yes_side
-          cells.write(self, col, row, word, now: now || nil)
+          cells.write(self, Value.whole(col), Value.whole(row), Value.whole(word), now: now || nil)
           test.close_side(nil)
         end
         self
@@ -455,7 +455,7 @@ module VBlank
       def show_map(which)
         refuse_on_bitmap_screen!("show_map", instead: "Draw the new picture with `blit`")
         refuse_with_one_map!
-        self.showing = resolve_map_number(which)
+        self.showing = resolve_map_number(Value.whole(which))
         # Recorded here as well as remembered, the same way a scroll is: a program with no
         # game loop has no gap between frames to hold the copy for, and then the copy simply
         # happens where it was asked for. The builder drops these once it knows there is a
@@ -479,7 +479,7 @@ module VBlank
       # ```
       def show_map_now(which)
         refuse_with_one_map!
-        self.showing = resolve_map_number(which)
+        self.showing = resolve_map_number(Value.whole(which))
         record(Build.if_(Build.binop(:!=, Build.var_ref(shown_map_var), Build.var_ref(live_map_var)),
                          Build.show_map(@name, which: Build.var_ref(shown_map_var)),
                          Build.set(live_map_var, Build.var_ref(shown_map_var))))
@@ -788,8 +788,8 @@ module VBlank
       # ```
       def scroll_by(dx, dy)
         ensure_not_affine!("scroll_by")
-        record(Build.add(@scroll_x, Value.node_for(dx)))
-        record(Build.add(@scroll_y, Value.node_for(dy)))
+        record(Build.add(@scroll_x, Value.node_for(Value.whole(dx))))
+        record(Build.add(@scroll_y, Value.node_for(Value.whole(dy))))
         record_scroll_write
       end
 
@@ -803,8 +803,8 @@ module VBlank
       # ```
       def scroll_to(x, y)
         ensure_not_affine!("scroll_to")
-        record(Build.set(@scroll_x, Value.node_for(x)))
-        record(Build.set(@scroll_y, Value.node_for(y)))
+        record(Build.set(@scroll_x, Value.node_for(Value.whole(x))))
+        record(Build.set(@scroll_y, Value.node_for(Value.whole(y))))
         record_scroll_write
       end
 
@@ -836,7 +836,7 @@ module VBlank
         refuse_box_on_bitmap_screen!("show_only_inside")
         x_var, y_var, w_var, h_var, held_var = @builder.hold_background_to_box(@name, in_part: true)
         { x_var => x, y_var => y, w_var => width, h_var => height }.each do |var, value|
-          record(Build.set(var, Value.node_for(value)))
+          record(Build.set(var, Value.node_for(Value.whole(value))))
         end
         record(Build.set(held_var, Build.int(1)))
         record_box_write
@@ -950,12 +950,13 @@ module VBlank
       #++
       def rotate!(degrees)
         angle_var, = affine_vars
-        fixed = Value.fixed_number(degrees)
+        turned = Value.whole(degrees)
+        fixed = Value.fixed_number(turned)
         declaring = !fixed.nil? && on_declaration_line?
         if fixed
           write_affine_var(angle_var, fixed % 360, declaring)
         else
-          angle.write_value(degrees)
+          angle.write_value(turned)
           wrap_angle
         end
         record_affine_write

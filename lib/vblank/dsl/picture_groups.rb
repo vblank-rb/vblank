@@ -37,25 +37,14 @@ module VBlank
       # ```
       def show(*numbers)
         refuse_count_of_groups!(numbers)
-        refuse_fractions!(numbers)
         @slots.times do |slot|
-          which = Value.node_for(numbers.fetch(slot, IR::Nodes::PictureGroups::NONE))
+          which = Value.node_for(Value.whole(numbers.fetch(slot, IR::Nodes::PictureGroups::NONE)))
           @builder.record_statement(IR::Build.show_picture_group(@name, slot: slot, which: which))
         end
         nil
       end
 
       private
-
-      # A group's number is a whole number; a number with a fraction is kept multiplied up, and
-      # would name some other group.
-      def refuse_fractions!(numbers)
-        fraction = numbers.find { |number| number.is_a?(Value) && number.fraction? }
-        return unless fraction
-
-        raise ArgumentError, "`show` on :#{@name} was given a number with a fraction. A group's number is a whole " \
-                             "number. To fix this, give it a whole number, like `#{@name}.show room.to_i`."
-      end
 
       # At least one group, and no more than can be up at once.
       def refuse_count_of_groups!(numbers)

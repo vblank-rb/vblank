@@ -28,10 +28,10 @@ module VBlank
       end
 
       def draw(x, y, from, length)
-        var(:pen).write_value x.to_i
-        var(:top).write_value y.to_i
-        var(:at).write_value from
-        var(:letters).write_value length
+        var(:pen).write_value Value.whole(x)
+        var(:top).write_value Value.whole(y)
+        var(:at).write_value Value.whole(from)
+        var(:letters).write_value Value.whole(length)
         @builder.call(routine)
         nil
       end
@@ -41,8 +41,8 @@ module VBlank
       # before the first digit stay blank unless +zeros+ is 1. The digits are taken from the ones
       # place back, so the pen starts at the cell of the ones place and steps left.
       def draw_figure(x, y, value, digits, zeros)
-        var(:pen).write_value x.to_i + ((digits - 1) * @tables.cell)
-        var(:top).write_value y.to_i
+        var(:pen).write_value Value.whole(x) + ((digits - 1) * @tables.cell)
+        var(:top).write_value Value.whole(y)
         var(:figure).write_value value
         var(:first).write_value 1
         var(:always).write_value zeros

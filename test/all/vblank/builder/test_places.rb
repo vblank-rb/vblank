@@ -120,18 +120,6 @@ class TestPlaces < Minitest::Test
     assert_match(/window: needs four/, message)
   end
 
-  def test_a_window_edge_that_is_a_fraction_is_refused
-    shape = square
-    message = refusal do
-      place(:room, &shape)
-      eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      edge = var :edge, 1.5
-      game_loop { draw_place :room, seen_by: eye, window: [edge, 0, 240, 160] }
-    end
-
-    assert_match(/whole number/, message)
-  end
-
   def test_a_shape_moved_to_a_spot_that_is_not_three_numbers_is_refused
     shape = square
     message = refusal do
@@ -235,17 +223,6 @@ class TestPlaces < Minitest::Test
     end
 
     assert_match(/no picture 1/, message)
-  end
-
-  def test_changing_a_slot_to_a_fraction_is_refused
-    shape = square
-    message = refusal do
-      place(:room, &shape)
-      frame = var :frame, 0.5
-      game_loop { change_picture :room, slot: :wall, to: frame }
-    end
-
-    assert_match(/whole number/, message)
   end
 
   def test_a_place_listing_a_picture_that_is_not_declared_is_refused

@@ -66,6 +66,7 @@ module VBlank
       # * `n` - the new starting point: a number, a variable or a calculation.
       def seed(n)
         mark_rng_used
+        n = DSL::Value.whole(n)
         record(Build.set(RNG_STATE, DSL::Value.node_for(n)))
         ensure_var(n)
       end

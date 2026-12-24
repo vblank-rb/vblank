@@ -814,7 +814,7 @@ module VBlank
         offset = nil
         # The row is handed over, and a bend the same on every row never reads it.
         push_container(node) { offset = block.call(DSL::Value.handed_to_block(self, Build.var_ref(row_var))) }
-        node.offset = DSL::Value.node_for(offset)
+        node.offset = DSL::Value.node_for(DSL::Value.whole(offset))
         node
       end
 

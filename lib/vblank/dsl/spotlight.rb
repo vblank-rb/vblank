@@ -93,8 +93,8 @@ module VBlank
       # light.move_to hero.x + 8, hero.y + 8
       # ```
       def move_to(x, y)
-        @x.write_value x
-        @y.write_value y
+        @x.write_value Value.whole(x)
+        @y.write_value Value.whole(y)
         self
       end
 

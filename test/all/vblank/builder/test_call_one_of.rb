@@ -131,21 +131,20 @@ class TestCallOneOf < Minitest::Test
     assert_match(/name of a routine/, err.message)
   end
 
-  # A number holding a fraction would pick by its scaled-up bits, which is not the routine
-  # anybody meant.
-  def test_a_number_that_holds_a_fraction_is_refused
-    err = assert_raises(ArgumentError) do
-      program_with do
-        speed = 1.5
-        game_loop do
-          speed += 0.5 if pressed(:a) # a write, so that speed is a number the game keeps
-          call %i[a b], number: speed
-        end
+  # A number holding a fraction picks by the whole number at or below it.
+  def test_a_number_that_holds_a_fraction_picks_by_its_whole_part
+    program = program_with do
+      speed = 1.5
+      picked = 0
+      func(:first) { picked = 11 }
+      func(:second) { picked = 22 }
+      game_loop do
+        speed += 0.5 if pressed(:a) # a write, so that speed is a number the game keeps
+        call %i[first second], number: speed
       end
     end
 
-    assert_match(/holds a fraction/, err.message)
-    assert_match(/to_i/, err.message)
+    assert_equal 22, game_player.run(program)[:picked]
   end
 
   def test_a_written_number_past_the_end_of_the_list_is_refused
@@ -327,20 +326,19 @@ class TestCallOneOf < Minitest::Test
     assert_match(/no variable :stat/, err.message)
   end
 
-  def test_a_hash_number_naming_a_variable_with_a_fraction_is_refused
-    err = assert_raises(ArgumentError) do
-      program_with do
-        speed = 0.5
-        func(:a) {}
-        func(:b) {}
-        game_loop do
-          speed += 0.5 if pressed(:a) # a write, so that speed is a number the game keeps
-          call({ 0 => :a, 1 => :b }, number: :speed)
-        end
+  def test_a_hash_number_naming_a_variable_with_a_fraction_picks_by_its_whole_part
+    program = program_with do
+      speed = 0.5
+      n = 0
+      func(:first) { n = 11 }
+      func(:third) { n = 33 }
+      game_loop do
+        speed += 0.5 if pressed(:a) # a write, so that speed is a number the game keeps
+        call({ 0 => :first, 1 => :third }, number: :speed)
       end
     end
 
-    assert_match(/holds a fraction/, err.message)
+    assert_equal 11, game_player.run(program)[:n]
   end
 
   # A `call` taken back out of the program after it was recorded, as a test worked out twice

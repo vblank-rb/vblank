@@ -50,20 +50,6 @@ class TestPixelate < Minitest::Test
     assert_match(/1 is the picture as drawn/, assert_raises(ArgumentError) { tiled_room { pixelate 0 } }.message)
   end
 
-  # A number that holds a fraction keeps it in its low bits, so as a size it would be huge.
-  def test_a_size_that_holds_a_fraction_is_refused
-    error = assert_raises(ArgumentError) do
-      tiled_room do
-        grown = var :grown, 2.5
-        pixelate grown
-      end
-    end
-
-    assert_match(/whole number of pixels/, error.message)
-    assert_match(/to_i/, error.message)
-    assert_raises(ArgumentError) { tiled_room { pixelate 2.5 } }
-  end
-
   # A 16x16 picture with a different colour at every corner and holes along two edges.
   PATCH = (0...16).map do |row|
     (0...16).map do |col|

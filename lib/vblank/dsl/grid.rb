@@ -122,7 +122,7 @@ module VBlank
         fixed = Value.fixed_number(coord)
         return fixed * @cell if fixed
 
-        Build.binop(:*, Value.node_for(coord), Build.int(@cell))
+        Build.binop(:*, Value.node_for(Value.whole(coord)), Build.int(@cell))
       end
 
       # Only a coordinate the author fixed can be range-checked as the program is

@@ -39,7 +39,7 @@ module VBlank
       # `which` may be a number the game works out. A number naming no picture leaves the cells as
       # they are, and so does the number showing already, for the cost of one comparison.
       def show(which)
-        wanted = Value.node_for(which)
+        wanted = Value.node_for(Value.whole(which))
         real = Build.binop(:and, Build.binop(:>=, wanted, Build.int(0)), Build.binop(:<, wanted, Build.int(@pictures)))
         @builder.with_test(Build.binop(:and, real, Build.binop(:!=, wanted, @shown.node))) do
           @builder.set_shown_tile_picture(@shown, wanted)

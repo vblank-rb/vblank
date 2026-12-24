@@ -4,7 +4,7 @@ require "test_helper"
 
 # What `show` on a set of picture groups refuses. It takes the numbers of the groups up from now
 # on, and the build stops at a call that cannot mean anything: more groups than up_together: lets
-# be up at once, none at all, or a number with a fraction, which names some other group.
+# be up at once, or none at all. A number with a fraction names the group its whole part names.
 class TestPictureGroupsShow < Minitest::Test
   private def refused(&block)
     error = assert_raises(ArgumentError) do
@@ -32,14 +32,21 @@ class TestPictureGroupsShow < Minitest::Test
     assert_match(/no group/, refused { |rooms| rooms.show })
   end
 
-  def test_a_number_with_a_fraction_is_refused
-    message = refused do |rooms|
-      room = 0.5
-      room += 1.0 if pressed(:a) # a write, so that room is a number the game keeps
+  # A fraction names the group its whole part names, as it indexes a Ruby Array.
+  def test_a_number_with_a_fraction_shows_the_group_its_whole_part_names
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      image(:red_box, "#" => :red) { Array.new(8) { "#" * 8 }.join("\n") }
+      image(:blue_box, "#" => :blue) { Array.new(8) { "#" * 8 }.join("\n") }
+      rooms = picture_groups :rooms, { 0 => %i[red_box], 1 => %i[blue_box] }, up_together: [[0, 1]]
+      sprite :blue_box, at: [40, 40]
+      room = var :room, 1.5
       rooms.show room
+      game_loop { rooms.show room }
     end
+    b.finalize_program
 
-    assert_match(/fraction/, message)
-    assert_match(/to_i/, message)
+    assert_equal Color.resolve(:blue), game_player.run(b.program, frames: 3).screen.pixel(42, 42)
   end
 end

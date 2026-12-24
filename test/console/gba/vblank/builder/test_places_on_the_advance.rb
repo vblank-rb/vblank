@@ -13,6 +13,27 @@ class TestPlacesOnTheAdvance < Minitest::Test
 
   private def tile(across, down) = shown(PlaceGames.tile(across, down))
 
+  private def square
+    proc do
+      a = point(-1.0, 1.0, 2.0)
+      b = point(1.0, 1.0, 2.0)
+      c = point(1.0, -1.0, 2.0)
+      d = point(-1.0, -1.0, 2.0)
+      face a, b, c, d, picture: :wall, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]]
+    end
+  end
+
+  private def fraction_place(&block)
+    b = VBlank::Builder.new
+    b.instance_eval do
+      screen :bitmap, tear_free: true
+      image(:wall, "#" => :white) { "##\n##\n" }
+      instance_exec(&block)
+    end
+    b.finalize_program
+    b.program
+  end
+
   def test_a_square_face_lands_where_the_view_says_with_its_picture_stretched_across
     screen = game_player.run(PlaceGames.square, frames: 2).screen
 
@@ -169,6 +190,44 @@ class TestPlacesOnTheAdvance < Minitest::Test
     screen = game_player.run(PlaceGames.moving_five_corners(lit: true), frames: 8).screen
 
     refute_equal BLACK, screen.pixel(110, 60)
+  end
+
+  # A fraction of a pixel is in the pixel its whole part names.
+  def test_a_window_edge_that_is_a_fraction_is_the_pixel_it_is_in
+    shape = square
+    program = fraction_place do
+      place(:room, &shape)
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      edge = var :edge, 120.75
+      game_loop { draw_place :room, seen_by: eye, window: [edge, 0, 240, 160] }
+    end
+    screen = game_player.run(program, frames: 3).screen
+
+    assert_equal [false, true], [119, 120].map { |x| screen.pixel(x, 80) == shown(:white) }
+  end
+
+  # A fraction names the picture its whole part names, as it indexes a Ruby Array.
+  def test_changing_a_slot_to_a_fraction_shows_the_picture_its_whole_part_names
+    shape = square
+    screen = lambda do |to|
+      program = fraction_place do
+        image(:door, "#" => :red) { "##\n##\n" }
+        place(:room) do
+          pictures :wall, :door
+          instance_exec(&shape)
+        end
+        eye = viewer :eye, at: [0.0, 0.0, 0.0]
+        frame = var :frame, to
+        game_loop do
+          change_picture :room, slot: :wall, to: frame
+          draw_place :room, seen_by: eye
+        end
+      end
+      game_player.run(program, frames: 3).screen.pixel(120, 80)
+    end
+
+    assert_equal %i[white red red].map { |name| shown(name) },
+                 [0.5, 1.0, 1.5].map(&screen)
   end
 
   def test_each_face_shows_its_own_picture_and_a_face_can_have_three_corners

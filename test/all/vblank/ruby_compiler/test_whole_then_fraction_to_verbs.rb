@@ -37,6 +37,51 @@ class TestWholeThenFractionToVerbs < Minitest::Test
     assert_match(/`draw_rect_at` is given true or false/, error.message)
   end
 
+  # A whole number past the fractions' reach (32767) is handed over as it is, and a fraction is
+  # the whole number at or below it: a score drawn and a square placed at each.
+  def test_a_number_of_any_size_is_drawn_as_its_whole_part
+    { -0.5 => -1, -1.25 => -2, 0.5 => 0, 32_768 => 32_768, 40_000 => 40_000, 65_540 => 65_540 }.each do |later, whole|
+      expected = screen_of(later_game(whole, mixed: false))
+      assert_operator expected.flatten.uniq.size, :>, 1, "the game draws nothing to compare"
+      assert_equal expected, screen_of(later_game(later, mixed: true)), "#{later} is not drawn as #{whole}"
+    end
+  end
+
+  # The score started whole and given half a point, which a fraction handed on as it is draws as
+  # a number thousands of times too big.
+  def test_a_score_given_half_a_point_draws_its_whole_part
+    assert_equal screen_of(score_game(1, 0)), screen_of(score_game(1, 0.5))
+    assert_equal screen_of(score_game(1.0, 0)), screen_of(score_game(1.0, 0.5))
+  end
+
+  private def later_game(later, mixed:)
+    VBlank.game("A NUMBER LATER", consoles: %i[gba gbc snes genesis ps1 dos]) do
+      screen :bitmap
+      x = 1
+      turn = 0
+      game_loop do
+        turn += 1
+        x = later if turn == 2
+        x = 0.5 if turn == 99 && mixed
+        draw_number x, 40, 2, :white
+        draw_rect_at x, 20, 4, 4, :red
+      end
+    end
+  end
+
+  private def score_game(start, point)
+    VBlank.game("HALF A POINT", consoles: %i[gba gbc snes genesis ps1 dos]) do
+      screen :bitmap
+      score = start
+      turn = 0
+      game_loop do
+        turn += 1
+        score += point if turn == 2
+        draw_number score, 2, 2, :white
+      end
+    end
+  end
+
   private def screen_of(game)
     player = game_player.run(game.program(console: game_console), frames: 8)
     (0...40).map { |y| (0...60).map { |x| player.screen.pixel(x, y) } }

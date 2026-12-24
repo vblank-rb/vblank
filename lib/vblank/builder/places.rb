@@ -358,8 +358,8 @@ module VBlank
         shape = known_place(name, "change_picture")
         slot_number = shape.slot_number(slot)
         slots = IR::PlaceDrawing.name_of(name, :slots)
+        to = DSL::Value.whole(to)
         if to.is_a?(DSL::Value)
-          refuse_fraction_picture!(name, to)
           chosen = IR::PlaceDrawing.name_of(name, :chosen_picture)
           ensure_var(chosen)
           picture = Build.var_ref(chosen)
@@ -372,13 +372,6 @@ module VBlank
       end
 
       private
-
-      def refuse_fraction_picture!(name, to)
-        return unless to.fraction?
-
-        raise ArgumentError, "change_picture :#{name} was given to: a fraction. A picture's number is a whole number. " \
-                             "To fix this, give a whole number, or a variable that holds one."
-      end
 
       def known_place(name, verb)
         (@places || {})[name] or
@@ -419,8 +412,8 @@ module VBlank
         end
 
         window.map do |edge|
-          whole = edge.is_a?(Integer) || (edge.is_a?(DSL::Value) && !edge.fraction?)
-          unless whole
+          edge = DSL::Value.whole(edge)
+          unless edge.is_a?(Integer) || edge.is_a?(DSL::Value)
             raise ArgumentError, "draw_place :#{name} was given a window edge #{edge.inspect}. Each edge of a window " \
                                  "is a whole number of pixels. To fix this, give a whole number, or a variable " \
                                  "that holds one."

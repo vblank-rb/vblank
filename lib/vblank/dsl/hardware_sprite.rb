@@ -174,11 +174,12 @@ module VBlank
       #++
       def face_angle(degrees)
         ensure_rotatable
-        fixed = Value.fixed_number(degrees)
+        turned = Value.whole(degrees)
+        fixed = Value.fixed_number(turned)
         if fixed
           record(Build.set(@angle_var, Build.int(fixed % 360)))
         else
-          angle.write_value(degrees)
+          angle.write_value(turned)
           wrap_angle
         end
         self
@@ -200,7 +201,7 @@ module VBlank
       # ```
       def turn(degrees)
         ensure_rotatable
-        angle.write_increase(degrees)
+        angle.write_increase(Value.whole(degrees))
         wrap_angle
         self
       end

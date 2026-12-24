@@ -28,7 +28,7 @@ module VBlank
       # * `x` and `y` - the top-left corner, in pixels from the top left of the screen.
       # * `w` and `h` - the width and height in pixels.
       def box(x, y, w, h)
-        DSL::Box.new(self, whole_part(x), whole_part(y), whole_part(w), whole_part(h))
+        DSL::Box.new(self, *[x, y, w, h].map { |operand| DSL::Value.whole(operand) })
       end
 
       # Tile collision: the routine that asks a background's grid whether a box is clear of
@@ -106,8 +106,8 @@ module VBlank
       def record_wall_change(kept, col, row, wall:)  # :nodoc:
         cells = kept.cells
         [WALL_COL, WALL_ROW].each { |var| ensure_var(var) }
-        write_value(WALL_COL, DSL::Value.node_for(col))
-        write_value(WALL_ROW, DSL::Value.node_for(row))
+        write_value(WALL_COL, DSL::Value.node_for(DSL::Value.whole(col)))
+        write_value(WALL_ROW, DSL::Value.node_for(DSL::Value.whole(row)))
         record_walls_brought_up(kept)
         at = ->(var) { DSL::Value.new(self, Build.var_ref(var), name: var) }
         inside = at.call(WALL_COL) >= 0 && at.call(WALL_COL) < cells.cols &&

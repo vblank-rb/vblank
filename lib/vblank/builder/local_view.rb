@@ -122,7 +122,7 @@ module VBlank
         refuse_unmarkable_sprite!(over, with)
         mark_width, mark_height = resolve_sprite_art(with, nil, nil, subject: "mark")[2, 2]
         sprite_width = @images.fetch(over.collision_poses.first, [mark_width])[0]
-        dx, dy = offset
+        dx, dy = offset.map { |part| DSL::Value.whole(part) }
         x = over.x + (((sprite_width - mark_width) / 2) + dx)
         y = over.y + (dy - mark_height)
         node = over.object_node

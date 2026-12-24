@@ -213,6 +213,8 @@ module VBlank
       #++
       def draw_text(text, x, y, color = nil, font: :default, within: nil, showing: nil, from: nil, length: nil,
                     digits: DEFAULT_DIGITS)
+        x = DSL::Value.whole(x)
+        y = DSL::Value.whole(y)
         if text.is_a?(DSL::TextWithNumbers)
           return draw_text_with_numbers(text, x, y, color, font: font, within: within, digits: digits)
         end
@@ -301,6 +303,9 @@ module VBlank
         unless [true, false].include?(leading_zeros)
           raise ArgumentError, "draw_number takes leading_zeros: as true or false. Got #{leading_zeros.inspect}."
         end
+        value = DSL::Value.whole(value)
+        x = DSL::Value.whole(x)
+        y = DSL::Value.whole(y)
         if picture_font?(font)
           return draw_number_in_pictures(value, x, y, color, font: font, digits: digits, within: within,
                                                              leading_zeros: leading_zeros)

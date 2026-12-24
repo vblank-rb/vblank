@@ -41,7 +41,7 @@ module VBlank
                                "no copy #{copy}. To fix this, use a number from 0 to #{@layout.copies - 1}."
         end
 
-        SaveDataCopy.new(@builder, @saves, @layout, Value.node_for(copy))
+        SaveDataCopy.new(@builder, @saves, @layout, Value.node_for(Value.whole(copy)))
       end
 
       # Adds variables and lists to what the record keeps, after the ones it already keeps.
@@ -76,7 +76,7 @@ module VBlank
       # * `to:` - the number of the copy to write over.
       def copy(from, to:)
         [from, to].each { |copy| self[copy] if copy.is_a?(Integer) } # the written-number check
-        @saves.emit_save_data_copy_call(@layout, Value.node_for(from), Value.node_for(to))
+        @saves.emit_save_data_copy_call(@layout, Value.node_for(Value.whole(from)), Value.node_for(Value.whole(to)))
       end
 
       # Puts every kept thing back as it was declared, for a new game.

@@ -243,16 +243,17 @@ module VBlank
         full = IR::Tunes::FULL_LEVEL
         return @music_level * IR::Tunes::FULL_PERCENT / full if amount.nil?
 
-        if amount.is_a?(Integer)
+        percent = DSL::Value.whole(amount)
+        if percent.is_a?(Integer)
           # Stored in the variable: in a file run as plain Ruby, `@music_level =` would put a plain
           # number where the variable was.
-          @music_level.write_value(amount.clamp(0, 100) * full / 100)
+          @music_level.write_value(percent.clamp(0, 100) * full / 100)
         else
           # Worked out, held in range, and only then stored: the player reads the level from the
           # screen's interrupt, which can land between any two statements, and a level stored
           # before it was held in range would sound for a frame at whatever came out.
           wanted = value_handle_for(:__music_level_wanted)
-          wanted.write_value amount * full / 100
+          wanted.write_value percent * full / 100
           clamp_variable!(:__music_level_wanted, 0, full)
           @music_level.write_value wanted # one variable taking the other's number, where `=` would move the name
         end
@@ -577,7 +578,7 @@ module VBlank
         refuse_non_boolean_now!(now)
         refuse_at_call_effect_on_timer!(name, now)
         refuse_bad_rows!(sent_after_rows, now)
-        record(Build.play_sound_effect(name, which: DSL::Value.node_for(which), at_call: now,
+        record(Build.play_sound_effect(name, which: DSL::Value.node_for(DSL::Value.whole(which)), at_call: now,
                                                    sent_after_rows: sent_after_rows))
       end
 
@@ -588,7 +589,7 @@ module VBlank
         refuse_renamed_options!(renamed_options)
         refuse_non_boolean_now!(now)
         refuse_bad_rows!(sent_after_rows, now)
-        record(Build.play_from_list(name, which: DSL::Value.node_for(which), at_call: now,
+        record(Build.play_from_list(name, which: DSL::Value.node_for(DSL::Value.whole(which)), at_call: now,
                                                 sent_after_rows: sent_after_rows))
       end
 
