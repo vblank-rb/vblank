@@ -73,6 +73,7 @@ class TestIRModes < Minitest::Test
     err = assert_raises(Modes::Conflict) { Modes.resolve(prog) }
     assert_match(/paint/, err.message)
     assert_match(/shared across screen modes/, err.message)
+    assert_kind_of VBlank::BuildError, err, "so that every console's build reports it as the author's to fix"
   end
 
   def test_mixed_when_scenes_use_different_modes

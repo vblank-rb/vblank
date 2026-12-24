@@ -19,8 +19,9 @@ module VBlank
     # reached from two different modes can't draw both ways, so that's a friendly
     # error rather than a silently-wrong screen.
     class Modes
-      # Raised when one drawing routine is reached from scenes of different modes.
-      class Conflict < StandardError; end
+      # Raised when one drawing routine is reached from scenes of different modes. A build that
+      # meets one stops with it.
+      class Conflict < VBlank::BuildError; end
 
       DIRECT = :direct     # single-buffered direct color (bitmap)
       BUFFERED = :buffered # double-buffered, tear-free (bitmap)
