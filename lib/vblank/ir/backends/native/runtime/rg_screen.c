@@ -877,13 +877,15 @@ void rg_screen_frame_ended(void) {
 }
 
 /* Reference#show_backdrop: the colour wherever nothing is drawn becomes +color+, the picture painted
- * again over it where anything is up. A colour below nought leaves it as it is: the backdrop follows
- * a list of colours, and only the list changes it (IR::SceneHandover#backdrop_follows_list?). */
-static void show_backdrop(int32_t color) {
+ * again over it where anything is up, sprites too. A colour below nought leaves it as it is: the
+ * backdrop follows a list of colours, and only the list changes it
+ * (IR::SceneHandover#backdrop_follows_list?). Under the first `screen` line (+first_screen+) the
+ * sprites are not repainted. */
+static void show_backdrop(int32_t color, int32_t first_screen) {
   if (color < 0 || color == backdrop) return;
   backdrop = color;
   scenery_kept = 0;
-  if (rg_hook_scenery_up()) request_repaint();
+  if (rg_hook_scenery_up() || (!first_screen && rg_hook_drawn_count())) request_repaint();
   else clear_to(backdrop);
 }
 
@@ -895,6 +897,7 @@ static void show_backdrop(int32_t color) {
  * (IR::SceneHandover#backdrop_of). */
 int32_t rg_screen_set(int32_t new_kind, int32_t two_pages, int32_t new_backdrop) {
   int32_t crossing = kind >= 0 && kind != new_kind;
+  int32_t first_screen = kind < 0;
   if (crossing) {
     if (new_backdrop >= 0) backdrop = new_backdrop;
     clear_to(backdrop);
@@ -902,7 +905,7 @@ int32_t rg_screen_set(int32_t new_kind, int32_t two_pages, int32_t new_backdrop)
     owed = rebuild_skipped = 0; /* a rebuild owed to the old screen goes with it */
     forget_kept_shares();
   } else {
-    show_backdrop(new_backdrop);
+    show_backdrop(new_backdrop, first_screen);
   }
   kind = new_kind;
   show_pages(two_pages);
@@ -915,13 +918,13 @@ int32_t rg_screen_set(int32_t new_kind, int32_t two_pages, int32_t new_backdrop)
 /* Reference#cross_to_scene_screen */
 int32_t rg_screen_cross_to(int32_t new_kind, int32_t two_pages, int32_t new_backdrop) {
   if (kind >= 0 && kind != new_kind) return rg_screen_set(new_kind, two_pages, new_backdrop);
-  show_backdrop(new_backdrop);
+  show_backdrop(new_backdrop, 0);
   return 0;
 }
 
 /* Reference#exec_color_list_holds, for a backdrop that follows the list: its colour in the set the
  * list holds now. */
-void rg_screen_show_backdrop(int32_t color) { show_backdrop(color); }
+void rg_screen_show_backdrop(int32_t color) { show_backdrop(color, 0); }
 
 void rg_scene_enter(int32_t scene) { current_scene = scene; }
 

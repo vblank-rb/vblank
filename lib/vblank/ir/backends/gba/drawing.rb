@@ -263,12 +263,22 @@ module VBlank
           # Whether a `screen` line sets the screen up: one above the game loop, or one at the top
           # of a scene.
           def screen_set_up?(program)
-            setting_up = program.children.take_while { |statement| statement.kind != :loop }
-                                .reject { |statement| statement.kind == :func }
-            setting_up.any? { |statement| statement.walk.any? { |node| node.kind == :screen } } ||
+            program.children.take_while { |statement| statement.kind != :loop }.any? { |statement| sets_screen?(statement) } ||
               program.walk.any? { |node| node.kind == :screen && scene_handover.scene_screen?(node) }
           end
           private :screen_set_up?
+
+          # What setup holds and does not run: a routine, what a timer runs on each tick, and what a
+          # count of passes runs.
+          NOT_RUN_AS_SET_UP = %i[func on_timer every after].freeze
+
+          # Does +statement+, one of setup's, run a `screen` line as the game sets up?
+          def sets_screen?(statement)
+            return false if NOT_RUN_AS_SET_UP.include?(statement.kind)
+
+            statement.kind == :screen || statement.children.any? { |child| sets_screen?(child) }
+          end
+          private :sets_screen?
 
           # A screen the game paints is one background to the console — its third — and that
           # background's own settings set whether it is drawn in blocks, as any background's

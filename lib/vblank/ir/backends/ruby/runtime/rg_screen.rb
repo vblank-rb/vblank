@@ -921,6 +921,7 @@ end
 # tiles. A change between one page and two keeps the same picture and wipes nothing.
 def rg_screen_set(new_kind, two_pages, new_backdrop)
   crossing = @rg_kind >= 0 && @rg_kind != new_kind
+  first_screen = @rg_kind.negative?
   if crossing
     @rg_backdrop = new_backdrop unless new_backdrop.negative?
     rg_clear_to(@rg_backdrop)
@@ -928,7 +929,7 @@ def rg_screen_set(new_kind, two_pages, new_backdrop)
     @rg_rebuild_pending = @rg_rebuild_skipped = false # a rebuild owed to the old screen goes with it
     rg_forget_kept_shares
   else
-    rg_show_backdrop(new_backdrop)
+    rg_show_backdrop(new_backdrop, first_screen)
   end
   @rg_kind = new_kind
   rg_show_pages(two_pages)
@@ -951,12 +952,13 @@ end
 def rg_screen_show_backdrop(color) = rg_show_backdrop(color)
 
 # rg_screen.c's show_backdrop
-def rg_show_backdrop(color)
+def rg_show_backdrop(color, first_screen = false)
   return if color.negative? || color == @rg_backdrop
 
   @rg_backdrop = color
   @rg_scenery_kept = false
-  rg_hook_scenery_up ? rg_request_repaint : rg_clear_to(@rg_backdrop)
+  repaint = rg_hook_scenery_up || (!first_screen && rg_hook_drawn_count.positive?)
+  repaint ? rg_request_repaint : rg_clear_to(@rg_backdrop)
 end
 
 def rg_scene_enter(scene)

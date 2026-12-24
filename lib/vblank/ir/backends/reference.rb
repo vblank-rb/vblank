@@ -1306,7 +1306,7 @@ module VBlank
             @screen.over_picture = nil
             reset_scenery_state
           else
-            show_backdrop(backdrop)
+            show_backdrop(backdrop, first_screen: @screen_mode.nil?)
           end
           @screen_mode = node.mode
           # A tear-free screen is two pages only where the console keeps two; one that only ever
@@ -1319,15 +1319,19 @@ module VBlank
         end
 
         # The colour wherever nothing is drawn becomes +color+: the picture is painted again over it
-        # where anything is up, so every empty place shows it at once, as the console shows its
-        # backdrop colour the moment it is given another. Nil leaves it as it is
-        # (IR::SceneHandover#backdrop_follows_list?).
-        def show_backdrop(color)
+        # where anything is up, sprites as much as scenery, so every empty place shows it at once
+        # and nothing is taken off the screen, as the console shows its backdrop colour the moment
+        # it is given another. Nil leaves it as it is (IR::SceneHandover#backdrop_follows_list?).
+        #
+        # Under the game's first `screen` line (+first_screen+) the sprites are not repainted: the
+        # console shows none of them before the picture after that one.
+        def show_backdrop(color, first_screen: false)
           return if color.nil? || color == @backdrop
 
           @backdrop = color
           @scene_fb = nil
-          @bg_shown.empty? ? @screen.clear(@backdrop) : request_repaint
+          sprites_up = !first_screen && !@obj_layer.empty?
+          @bg_shown.empty? && !sprites_up ? @screen.clear(@backdrop) : request_repaint
         end
 
         # Arrive on the screen a scene draws on, for a scene that names none: one reached from

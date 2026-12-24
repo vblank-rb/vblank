@@ -3,6 +3,7 @@
 require "test_helper"
 require "differential"
 require "all/vblank/builder/test_screen_line_in_game_loop"
+require "scene_backdrop_beside_loop_games"
 
 # The Advance cartridge of a game with a `screen` line in its game loop. The picture is held off,
 # white, from a game's own `screen` line to the next gap between pictures, so a line the loop runs
@@ -11,6 +12,7 @@ require "all/vblank/builder/test_screen_line_in_game_loop"
 # test/all/vblank/builder/test_screen_line_in_game_loop.rb.
 class TestScreenLineInGameLoopCartridge < Minitest::Test
   include ScreenLineInGameLoopGames
+  include SceneBackdropBesideLoopGames
   include Differential
 
   def test_a_tiled_line_in_the_loop_leaves_the_picture_on
@@ -58,6 +60,26 @@ class TestScreenLineInGameLoopCartridge < Minitest::Test
 
     assert_same_picture(program)
     assert VBlank::IR::Modes.resolve(program).any_buffered?, "the game is not tear-free"
+  end
+
+  # A timer's tick is no line of setup, so the cartridge must set the painted screen up itself.
+  def test_a_painted_game_whose_only_screen_line_is_on_a_timer_s_tick_shows_its_picture
+    assert_same_picture(painted_timer_line_game)
+  end
+
+  def test_a_line_that_names_another_backdrop_than_the_scene_s_leaves_the_sprite
+    assert_same_picture(scene_backdrop_game(in_scene: :blue, in_loop: nil, last: 6))
+    assert_same_picture(scene_backdrop_game(in_scene: nil, in_loop: :blue, last: 6))
+  end
+
+  # The first `screen` line the game runs is the scene's: what the scene draws is in none of the
+  # pictures before the console shows it.
+  def test_the_first_pictures_of_a_game_whose_first_screen_line_names_a_backdrop
+    assert_backends_agree(first_scene_screen_game(draws: :sprite), frames: 1..8)
+    assert_backends_agree(first_scene_screen_game(draws: :words), frames: 1..8)
+    # A timer's line in the loop leaves the scene's the first for three passes.
+    assert_backends_agree(scene_backdrop_game(in_scene: :blue, in_loop: nil, timer: 4), frames: 1..8)
+    assert_backends_agree(scene_backdrop_game(in_scene: nil, in_loop: :blue, timer: 4), frames: 1..8)
   end
 
   # Each game halts on its sixth pass, and the console is given room to reach it.

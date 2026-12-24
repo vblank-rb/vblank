@@ -25,6 +25,21 @@ module ScreenLineInGameLoopGames
     end
   end
 
+  # A painted game whose only `screen` line is in what a timer runs on each tick. That is no line
+  # of setup, so the game is on the screen a game has when it names none.
+  private def painted_timer_line_game
+    program do
+      tick = timer :tick, per_second: 1
+      tick.on_tick { screen :bitmap }
+      pass = var :pass, 0
+      fill_rect 10, 10, 20, 20, :red
+      game_loop do
+        pass += 1
+        halt if pass >= 6
+      end
+    end
+  end
+
   # The line reached by each road a pass runs a statement by. Each runs it on the sixth pass, the
   # one the game halts on.
 
