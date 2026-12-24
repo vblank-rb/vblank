@@ -246,6 +246,7 @@ module VBlank
           # runtime's (Faces#face_filling_routines), then its data, every other routine a run can reach, and the
           # program itself.
           def sections
+            refuse_unmade_painted_pictures!
             @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet)
             refuse_unmade_parts!
             refuse_unmade_picture!
@@ -317,6 +318,14 @@ module VBlank
 
           def tiles_screen?(node)
             node.kind == :screen && SceneHandover::DISPLAYS.key?(node.mode) && SceneHandover.tiles?(node.mode)
+          end
+
+          # A picture the game paints from a list, refused in the author's words before the check of
+          # what is not made can name the step that copies it.
+          def refuse_unmade_painted_pictures!
+            return unless @program.walk.any? { |node| node.kind == :copy_owed_tiles }
+
+            refuse_unmade!(TILED_SCREEN, "paints a picture from a list")
           end
 
           def refuse_unmade!(part, what)
