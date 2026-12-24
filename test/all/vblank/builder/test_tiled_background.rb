@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "differential"
 
 # Tiled backgrounds (`tiles` + `background`): draw a level out of a small set of
 # reusable tile images stamped onto a grid by a character map. This is the
@@ -15,6 +16,8 @@ require "test_helper"
 # The same board on the Advance's cartridge, read in the emulator, is in
 # test/lowering/gba/vblank/builder/test_tiled_background_cartridge.rb.
 class TestTiledBackground < Minitest::Test
+  include Differential
+
   # A 4x4 solid tile of one color, as ASCII art (small, so the grid math is easy
   # to read: cell (c, r) covers x 4c..4c+3, y 4r..4r+3).
   private def solid_tile(builder, name, color)
@@ -232,6 +235,7 @@ class TestTiledBackground < Minitest::Test
       assert_equal white, screen.pixel(11, 11), "the sprite's far corner at frame #{frames}"
     end
     assert_equal Color.resolve(:red), game_player.run(b.program, frames: 5).screen.pixel(13, 13), "the background"
+    assert_backends_agree(b.program, frames: [6, 9], name: "BGSPRITE")
   end
 
   # In tile mode the console's tile hardware only handles 8x8 tiles, so a tileset

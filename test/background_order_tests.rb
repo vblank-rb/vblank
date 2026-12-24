@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
+require "differential"
+
 # Which of two backgrounds is in front, on every console that shows two at one time: the Advance,
 # the Super Nintendo, the Genesis, the PlayStation and the PC (the Color shows one). Each console's
 # folder has a test file that includes these, so they are written once and played on every run that
 # plays games as any of them.
 module BackgroundOrderTests
   include SharedConstants
+  include Differential
 
   # Which background is in front is the order they are written in, whenever each is put up: the
   # console gives every layer its place as the game is built.
@@ -68,7 +71,8 @@ module BackgroundOrderTests
       end
     end
 
-    assert_front_and_behind prog, front: :blue, behind: :green
+    # The console spends frames on the change from a painted screen, so it is read later.
+    assert_front_and_behind prog, front: :blue, behind: :green, console_frames_later: 4
   end
 
   CHECKED_MAP = Array.new(32) { |row| (0...32).map { |col| (row + col).even? ? "#" : " " }.join }.freeze
@@ -91,13 +95,17 @@ module BackgroundOrderTests
     b.program
   end
 
-  # A cell the front background draws shows it, and a cell it leaves empty shows the one behind.
-  private def assert_front_and_behind(program, front:, behind:)
+  # A cell the front background draws shows it, a cell it leaves empty shows the one behind, and the
+  # console's picture is the interpreter's. The console is read +console_frames_later+ frames after
+  # the interpreter's count, for a game whose first passes take it longer.
+  private def assert_front_and_behind(program, front:, behind:, console_frames_later: nil)
     [6, 9].each do |frames|
       screen = game_player.run(program, frames: frames).screen
 
       assert_equal Color.resolve(front), screen.pixel(4, 4), "a drawn cell at frame #{frames}"
       assert_equal Color.resolve(behind), screen.pixel(12, 4), "an empty cell at frame #{frames}"
+      assert_backends_agree(program, frames: frames, name: "BGORDER",
+                                     console_frames: console_frames_later && (frames + console_frames_later))
     end
   end
 end
