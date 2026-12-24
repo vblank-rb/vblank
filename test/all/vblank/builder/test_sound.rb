@@ -110,6 +110,18 @@ class TestSound < Minitest::Test
     assert_match(/enable_sound before noise/, err.message)
   end
 
+  def test_noise_pitch_given_a_number_or_text_is_a_friendly_error
+    [0, 1.5, -3, "low"].each do |pitch|
+      error = assert_raises(ArgumentError, pitch.inspect) do
+        Builder.new.instance_eval do
+          enable_sound
+          noise pitch: pitch
+        end
+      end
+      assert_match(/`noise` needs a `pitch:` of :low, :mid or :high\. You gave/, error.message, pitch.inspect)
+    end
+  end
+
   # ========================================================================
   # wave — the programmable wave voice (channel 3)
   # ========================================================================

@@ -219,6 +219,7 @@ module VBlank
         raise ArgumentError, "Sound is off. Call enable_sound before noise." unless @sound_enabled
 
         refuse_part_volume!(:noise, volume)
+        refuse_no_noise_pitch!(pitch)
 
         use_default_sound_driver
         record(Build.noise(preset, pitch: pitch, decay: decay, volume: volume, metallic: metallic))
@@ -270,6 +271,13 @@ module VBlank
         return unless hz.is_a?(Numeric) && !(hz.is_a?(Integer) && hz.positive?)
 
         raise ArgumentError, "`#{verb}` needs a pitch that is a whole number of hertz above 0. You gave #{hz}."
+      end
+
+      # A `noise` hit sits at one of three named pitches: a number or text is none of them.
+      def refuse_no_noise_pitch!(pitch)
+        return unless pitch.is_a?(Numeric) || pitch.is_a?(String)
+
+        raise ArgumentError, "`noise` needs a `pitch:` of :low, :mid or :high. You gave #{Messages::PlainWords.words_for_given(pitch)}."
       end
 
       def refuse_part_volume!(verb, volume)
