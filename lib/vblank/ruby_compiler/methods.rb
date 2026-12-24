@@ -1311,6 +1311,9 @@ module VBlank
         with_receiver(node, node.read_name) do |receiver|
           now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
           given = value(node.value)
+          held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
+          handles = choice_of(held)&.members&.map(&:object) || [held]
+          handles.each { |handle| refuse_fraction_write!(node, handle, :"#{node.read_name} #{node.binary_operator}=", [given]) }
           sum = apply(node, settled(now, node), node.binary_operator, [given], {})
           apply(node, settled(receiver, node), node.write_name, [sum], {})
         end

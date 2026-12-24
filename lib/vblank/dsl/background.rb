@@ -781,7 +781,9 @@ module VBlank
       # Slides the view by `dx` and `dy` pixels from where it is now: the usual way to scroll
       # as the player moves.
       #
-      # Either may be a number written in the game or one it works out.
+      # Either may be a number written in the game or one it works out, and each is a whole number
+      # of pixels. To scroll by fractions, keep the place in a number of your own, add the fraction
+      # to it, and give it to #scroll_to, which drops the fraction.
       #
       # ```ruby
       # world.scroll_by 2, 0 if held(:right)
@@ -1007,7 +1009,8 @@ module VBlank
       end
 
       # `world.angle = 90` is `world.rotate! 90`: the plain Ruby way to give the heading, wrapped
-      # the same.
+      # the same. A fraction is dropped. `world.angle +=` takes whole numbers only, since the
+      # fraction would be dropped at each step.
       def angle=(degrees)
         rotate!(degrees)
         degrees
