@@ -11,6 +11,9 @@ class TestGBCBigMapCellsInTheBlank < Minitest::Test
   GBC = VBlank::IR::Backends::GBC
 
   FRAMES_PLAYED = 40
+  # A blank that moves puts the sound out by a few lines, so a game plays this long for a wake to
+  # come due between the blank counted and the blank there is.
+  FRAMES_FOR_LATE_SOUND = 90
   LINE_CYCLES = 2 * 456 # a line's dots; the emulator counts two cycles a dot
   FRAME_CYCLES = VBlank::Console::GBCHardware::LINES * LINE_CYCLES
   # The lines of the blank, after which the display draws again.
@@ -89,6 +92,18 @@ class TestGBCBigMapCellsInTheBlank < Minitest::Test
       missed = lines_after_the_blank_began(program.call, "rt_big_view_missed_cell")
       assert_operator missed.max, :>=, BLANK_LINES
     end
+  end
+
+  # Sound on the timer counts the screen's frames from the first one, and the display switched
+  # off and on starts a frame over (Pan Docs, "LCD Control"). So beside such sound a view that
+  # stays on its cell leaves the changed cells to the blank: the whole view put in by the
+  # console's copy can need the display off, and the sound then ran late.
+  def test_sound_keeps_its_time_where_cells_change_under_a_view_that_stays_on_its_cell
+    %i[driver recording].each do |sound|
+      GBC::CheckedRun.new.run(changed_cells_game(group: 40, cells: 48, scrolls: true, sound: sound, every: 2),
+                              frames: FRAMES_FOR_LATE_SOUND)
+    end
+    pass
   end
 
   private def pixels_apart(wanted, played)
@@ -174,10 +189,11 @@ class TestGBCBigMapCellsInTheBlank < Minitest::Test
   end
 
   # A map of 40 cells each way whose first +group+ cells change picture together, as +cells+ others
-  # are changed with set_tile. With +scrolls+ the view moves a pixel to and fro each pass.
-  private def changed_cells_game(group:, cells:, scrolls:)
+  # are changed with set_tile, every +every+ passes. With +scrolls+ the view moves a pixel to and
+  # fro each pass. +sound+ plays a song on the sound driver (:driver), or a song and a looping
+  # recording with no driver (:recording).
+  private def changed_cells_game(group:, cells:, scrolls:, sound: nil, every: PASSES_BETWEEN_CHANGES)
     keys = TILE_KEYS.first(group)
-    every = PASSES_BETWEEN_CHANGES
     VBlank.game("CELLS", consoles: %i[gbc]) do
       screen :tiled
       colors :art, %i[black red green blue]
@@ -188,10 +204,22 @@ class TestGBCBigMapCellsInTheBlank < Minitest::Test
       tiles :field, { "." => :one, "#" => :two }.merge(keys.zip(Array.new(group) { |t| board[:"t#{t}"] }).to_h)
       rows = keys.each_slice(20).map { |row| row.join.ljust(40, ".") }
       ground = background :ground, tiles: :field, map: rows + Array.new(40 - rows.length) { "." * 40 }
+      hum = nil
+      if sound
+        enable_sound
+        sound_driver if sound == :driver
+        hum = sample :hum, pcm: ([80] * 16) + ([-80] * 16) if sound == :recording
+        song(:tune) do
+          tempo 150
+          8.times { note :C4, :eighth; note :G4, :eighth }
+        end
+      end
       pass = 0
       changed = 0
       game_loop do
         pass += 1
+        play_song :tune if sound && pass == 3
+        hum.play(loop: true) if hum && pass == 3
         ground.scroll_to(pass & 1, 0) if scrolls
         if pass % every == 0
           changed = 1 - changed

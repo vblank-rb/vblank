@@ -88,8 +88,10 @@ module VBlank
             # or nil for a game with no map bigger than the grid. +repeats+ for a game with a big
             # map that comes round past its edges. +scrolls+ for a game that moves a view, and
             # +held+ for one that puts a big map up where a scroll follows at once
-            # (rt_big_put_up_held).
-            def emit(asm, memory, buffer: nil, staged: nil, repeats: false, scrolls: false, held: false)
+            # (rt_big_put_up_held), and +timed_sound+ for one with a sound driver or a recording
+            # (#emit_return_if_not_moved).
+            def emit(asm, memory, buffer: nil, staged: nil, repeats: false, scrolls: false, held: false,
+                     timed_sound: false)
               at = memory[STATE]
               emit_want(asm)
               return emit_none(asm) unless buffer
@@ -97,7 +99,7 @@ module VBlank
               emit_put_up(asm, memory, at, repeats, held)
               emit_copy_in(asm, at)
               emit_set(asm, at, staged, repeats)
-              emit_prepare(asm, memory, at, buffer, staged, scrolls)
+              emit_prepare(asm, memory, at, buffer, staged, scrolls, timed_sound)
               emit_cells(asm, at, buffer, staged, repeats)
               emit_whole(asm, at, buffer, repeats)
               emit_view(asm, at, staged)
@@ -398,7 +400,14 @@ module VBlank
             # two bytes each. A list too long to leave room for a column and a row works out the
             # whole view here as it does for a view that moved: it goes in by the console's copy,
             # where the processor writes a list's cells one at a time.
-            def emit_return_if_not_moved(asm, at, staged)
+            #
+            # ### Why sound on a timer changes this
+            #
+            # The console's copy can need the display off, and the display switched off and on
+            # starts the screen's frame over (Pan Docs, "LCD Control"). Sound that keeps its time
+            # by the frames counted from the first one then runs late. So beside such sound
+            # (+timed_sound+) the cells stay in the list for the blank, however many.
+            def emit_return_if_not_moved(asm, at, staged, timed_sound)
               asm.load(:hl, at + WANT)
               asm.load(:de, at + DRAWN)
               4.times do |byte|
@@ -410,15 +419,17 @@ module VBlank
                 asm.cp_a([:hl])
                 asm.jump_relative(:nz, "rt_big_prepare_moved")
               end
-              emit_return_if_list_leaves_room(asm, staged)
-              asm.jump("rt_big_prepare_whole")
+              emit_return_unless_whole_view(asm, staged, timed_sound)
               asm.label("rt_big_prepare_moved")
             end
 
-            def emit_return_if_list_leaves_room(asm, staged)
+            def emit_return_unless_whole_view(asm, staged, timed_sound)
+              return asm.ret if timed_sound
+
               asm.load(:a, [staged])
               asm.cp_a(STAGED_NO_ROOM_FOR_EDGES)
               asm.ret(:c)
+              asm.jump("rt_big_prepare_whole")
             end
 
             # rt_big_prepare, in the pass: what the view's move needs worked out — one column and one
@@ -427,7 +438,7 @@ module VBlank
             # In a game that moves a view (+scrolls+), a view still on the cell the grid holds
             # returns at once (#emit_return_if_not_moved). Most passes of a smooth scroll stay on
             # one cell, and so does the second scroll of a pass that put the map up.
-            def emit_prepare(asm, memory, at, buffer, staged, scrolls)
+            def emit_prepare(asm, memory, at, buffer, staged, scrolls, timed_sound)
               asm.label("rt_big_prepare")
               asm.load(:a, [at + ON])
               asm.and_a(:a)
@@ -435,7 +446,7 @@ module VBlank
               asm.load(:a, [at + VALID])
               asm.and_a(:a)
               asm.jump(:z, "rt_big_prepare_whole")
-              emit_return_if_not_moved(asm, at, staged) if scrolls
+              emit_return_if_not_moved(asm, at, staged, timed_sound) if scrolls
               [[WANT, DRAWN, STEP_X], [WANT + 2, DRAWN + 2, STEP_Y]].each do |want, drawn, step|
                 asm.load(:hl, at + want)
                 asm.load(:de, at + drawn)

@@ -221,7 +221,8 @@ module VBlank
                                       lent_sprites: (art.lent_sprite_count if art.lists_paged?),
                                       drops_cells: drops_cells)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?,
-                                      scrolls: scrolls_view, held: holds_big_views)
+                                      scrolls: scrolls_view, held: holds_big_views,
+                                      timed_sound: DriverTimer.any?(memory) || !clips.nil?)
             Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?,
                                    rects_by_edges: rects_by_edges, rects_by_size: rects_by_size, at_corner: painted_at_corner)
             Sound.emit(asm, memory)
