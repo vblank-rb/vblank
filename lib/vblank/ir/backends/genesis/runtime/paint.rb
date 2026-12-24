@@ -126,9 +126,9 @@ module VBlank
               emit_clear(asm, memory, at)
               emit_area(asm, at)
               emit_fill(asm, memory, at)
-              emit_plot(asm, memory, at)
+              emit_cut(asm)
               emit_blit(asm, memory, at)
-              emit_patches(asm, memory, at)
+              emit_patches(asm, memory)
             end
 
             # rt_picture_start: the area the screen's own; the colours of the painted screen into the
@@ -896,83 +896,60 @@ module VBlank
               asm.rts
             end
 
-            # rt_paint_plot(x, y, color): one pixel of the copy set, and its tile marked as changed. The
-            # caller has seen to the area. Uses D3, D4, A2 and A3.
-            def emit_plot(asm, memory, at)
-              asm.label("rt_paint_plot")
-              asm.move(:l, asm.d(1), asm.d(3))
-              asm.lsr(:l, 3, asm.d(3))
-              asm.mulu(asm.imm(ACROSS), asm.d(3)) # the tile's row, counted in tiles
-              asm.move(:l, asm.d(0), asm.d(4))
-              asm.lsr(:l, 3, asm.d(4))
-              asm.add(:l, asm.d(4), asm.d(3)) # the tile, counted from nought
-              asm.lea(asm.abs_l(memory[DIRTY]), asm.a(3))
-              asm.move(:b, asm.imm(1), asm.idx(3, 0, 3))
-              asm.lea(asm.abs_l(memory[SOLID]), asm.a(3))
-              asm.clr(:b, asm.idx(3, 0, 3))
-              asm.move(:w, asm.imm(1), at.call(ANY_DIRTY))
-              asm.lsl(:l, 5, asm.d(3)) # ...and its place in the copy
-              asm.move(:l, asm.d(1), asm.d(4))
-              asm.and(:l, asm.imm(7), asm.d(4))
-              asm.lsl(:l, 2, asm.d(4))
-              asm.add(:l, asm.d(4), asm.d(3)) # the row inside the tile
-              asm.move(:l, asm.d(0), asm.d(4))
-              asm.lsr(:l, 1, asm.d(4))
-              asm.and(:l, asm.imm(3), asm.d(4))
-              asm.add(:l, asm.d(4), asm.d(3)) # the byte inside the row
-              asm.movea(:l, asm.imm(memory[SCREEN]), asm.a(2))
-              asm.add(:l, asm.d(3), asm.a(2))
-              asm.btst(0, asm.d(0))
-              asm.branch(:ne, "rt_paint_plot_right")
-              asm.and(:b, asm.imm(0x0F), asm.ind(2))
-              asm.move(:b, asm.d(2), asm.d(3))
-              asm.lsl(:b, 4, asm.d(3))
-              asm.or(:b, asm.d(3), asm.ind(2))
+            # rt_paint_cut(x, y, w, h): the rectangle at (x, y), w by h, cut to the part of it
+            # inside the bounds at A2, four words that are a left, a top, a right and a bottom, none
+            # past the screen's. D0 and D1 come back as the part's left and top, D2 and D3 as one
+            # past its right and bottom, and D4 and D6 as how many columns and rows of the rectangle
+            # come before the part. Z is set where no part is inside. Uses D5.
+            #
+            # A place may be any number: a width is added to it only once the place is known to be
+            # within a width of the screen, where the sum cannot come round past the largest number.
+            def emit_cut(asm)
+              asm.label("rt_paint_cut")
+              # Across, then down: where it starts, its size, what is cut before it, and the two
+              # bounds.
+              [[0, 2, 4, AREA_LEFT, AREA_RIGHT], [1, 3, 6, AREA_TOP, AREA_BOTTOM]].each do |start, size, cut, low, high|
+                starts_inside = "rt_paint_cut_starts_inside_#{start}"
+                ends_inside = "rt_paint_cut_ends_inside_#{start}"
+                asm.move(:w, asm.disp(2, high), asm.d(5))
+                asm.ext(:l, asm.d(5))
+                asm.cmp(:l, asm.d(5), asm.d(start))
+                asm.branch(:ge, "rt_paint_cut_none")
+                asm.move(:w, asm.disp(2, low), asm.d(cut))
+                asm.ext(:l, asm.d(cut))
+                asm.move(:l, asm.d(cut), asm.d(5))
+                asm.sub(:l, asm.d(size), asm.d(5))
+                asm.cmp(:l, asm.d(5), asm.d(start))
+                asm.branch(:le, "rt_paint_cut_none")
+                asm.add(:l, asm.d(start), asm.d(size)) # one past its end
+                asm.sub(:l, asm.d(start), asm.d(cut)) # how much of it is before the low bound
+                asm.branch(:gt, starts_inside)
+                asm.moveq(0, asm.d(cut))
+                asm.label(starts_inside)
+                asm.add(:l, asm.d(cut), asm.d(start))
+                asm.move(:w, asm.disp(2, high), asm.d(5))
+                asm.ext(:l, asm.d(5))
+                asm.cmp(:l, asm.d(5), asm.d(size))
+                asm.branch(:le, ends_inside)
+                asm.move(:l, asm.d(5), asm.d(size))
+                asm.label(ends_inside)
+                asm.cmp(:l, asm.d(size), asm.d(start))
+                asm.branch(:ge, "rt_paint_cut_none") # an area, or a rectangle, with nothing in it
+              end
+              asm.moveq(1, asm.d(5))
               asm.rts
-              asm.label("rt_paint_plot_right")
-              asm.and(:b, asm.imm(0xF0), asm.ind(2))
-              asm.or(:b, asm.d(2), asm.ind(2))
-              asm.rts
-            end
-
-            # rt_paint_read(x, y): D2 = the colour of that pixel of the copy. Uses D3, D4 and A2.
-            def emit_read(asm, memory)
-              asm.label("rt_paint_read")
-              asm.move(:l, asm.d(1), asm.d(3))
-              asm.lsr(:l, 3, asm.d(3))
-              asm.mulu(asm.imm(ROW_BYTES), asm.d(3))
-              asm.move(:l, asm.d(1), asm.d(4))
-              asm.and(:l, asm.imm(7), asm.d(4))
-              asm.lsl(:l, 2, asm.d(4))
-              asm.add(:l, asm.d(4), asm.d(3))
-              asm.move(:l, asm.d(0), asm.d(4))
-              asm.lsr(:l, 3, asm.d(4))
-              asm.lsl(:l, 5, asm.d(4))
-              asm.add(:l, asm.d(4), asm.d(3))
-              asm.move(:l, asm.d(0), asm.d(4))
-              asm.lsr(:l, 1, asm.d(4))
-              asm.and(:l, asm.imm(3), asm.d(4))
-              asm.add(:l, asm.d(4), asm.d(3))
-              asm.movea(:l, asm.imm(memory[SCREEN]), asm.a(2))
-              asm.add(:l, asm.d(3), asm.a(2))
-              asm.moveq(0, asm.d(2))
-              asm.move(:b, asm.ind(2), asm.d(2))
-              asm.btst(0, asm.d(0))
-              asm.branch(:ne, "rt_paint_read_right")
-              asm.lsr(:b, 4, asm.d(2))
-              asm.label("rt_paint_read_right")
-              asm.and(:l, asm.imm(0xF), asm.d(2))
+              asm.label("rt_paint_cut_none")
+              asm.moveq(0, asm.d(5))
               asm.rts
             end
 
-            # rt_paint_blit(picture, x, y): picture number D0 drawn with its top-left at (x, y), pixel
-            # by pixel: a pixel that is not drawn (NOT_DRAWN) leaves what is under it, and one outside
-            # the area is not painted. rt_paint_blit_one_of(list, index, x, y): one of the pictures of
-            # list D0, the one at index D1, or none for an index outside it. The pictures are the
-            # table "paint pictures" (each a place, a width and a height) and the lists the table
-            # "paint picture lists" (each a place, whose words are the count and the numbers).
+            # rt_paint_blit(picture, x, y): picture number D0 drawn with its top-left at (x, y): a
+            # pixel that is not drawn (NOT_DRAWN) leaves what is under it, and one outside the area
+            # is not painted. rt_paint_blit_one_of(list, index, x, y): one of the pictures of list
+            # D0, the one at index D1, or none for an index outside it. The pictures are the table
+            # "paint pictures" (each a place, a width and a height) and the lists the table "paint
+            # picture lists" (each a place, whose words are the count and the numbers).
             def emit_blit(asm, memory, at)
-              emit_read(asm, memory)
               asm.label("rt_paint_blit_one_of")
               asm.lea(asm.abs_l("paint picture lists"), asm.a(0))
               asm.lsl(:l, 2, asm.d(0))
@@ -997,117 +974,97 @@ module VBlank
               asm.movea(:l, asm.post(0), asm.a(1)) # the picture's pixels
               asm.moveq(0, asm.d(7))
               asm.move(:w, asm.post(0), asm.d(7)) # its width
-              asm.moveq(0, asm.d(5))
-              asm.move(:w, asm.ind(0), asm.d(5)) # its height
-              asm.subq(:w, 1, asm.d(5))
-              asm.movea(:l, asm.d(1), asm.a(4)) # the left
-              asm.movea(:l, asm.d(2), asm.a(6)) # the row it is at
-              emit_blit_inside_area(asm, memory, at)
-              asm.label("rt_paint_blit_row")
-              asm.moveq(0, asm.d(6))
-              asm.label("rt_paint_blit_pixel")
-              asm.move(:b, asm.post(1), asm.d(2))
-              asm.and(:l, asm.imm(0xFF), asm.d(2))
-              asm.cmp(:l, asm.imm(NOT_DRAWN), asm.d(2))
-              asm.branch(:eq, "rt_paint_blit_skip")
-              asm.move(:l, asm.a(4), asm.d(0))
-              asm.add(:l, asm.d(6), asm.d(0))
-              asm.move(:l, asm.a(6), asm.d(1))
-              emit_inside_area(asm, at, "rt_paint_blit_skip")
-              asm.jsr(asm.abs_l("rt_paint_plot"))
-              asm.label("rt_paint_blit_skip")
-              asm.addq(:l, 1, asm.d(6))
-              asm.cmp(:l, asm.d(7), asm.d(6))
-              asm.branch(:lt, "rt_paint_blit_pixel")
-              asm.addq(:l, 1, asm.a(6))
-              asm.dbra(asm.d(5), "rt_paint_blit_row")
-              asm.rts
+              asm.moveq(0, asm.d(3))
+              asm.move(:w, asm.ind(0), asm.d(3)) # its height
+              emit_draw_pixels(asm, memory, at)
             end
 
-            # A picture wholly inside the area, which is nearly every picture and all the text. The tiles it
-            # touches are marked once and nothing needs clipping, so each row walks the copy from byte to
-            # byte, in a few instructions a pixel where the pixel-by-pixel way below takes a routine for
-            # each. A byte is two pixels and a tile's row four bytes, so past a row's fourth byte the walk
-            # jumps to the same row of the next tile. Falls through to that way for any other picture.
-            # A1 = the pixels, D7 = the width, D5 = the height less one, A4 = the left, A6 = the top.
-            def emit_blit_inside_area(asm, memory, at)
-              asm.label("rt_paint_blit_inside")
-              asm.tst(:l, asm.d(7))
-              asm.branch(:eq, "rt_paint_blit_row")
-              asm.tst(:w, asm.d(5))
-              asm.branch(:mi, "rt_paint_blit_row")
-              asm.move(:l, asm.a(4), asm.d(0))
-              asm.move(:l, asm.a(6), asm.d(1))
-              asm.move(:l, asm.d(0), asm.d(2))
-              # An edge past the largest number a place holds comes round below nought, where it would
-              # pass for one inside the area; such a picture takes the pixel-by-pixel way, which leaves
-              # every one of its pixels out.
-              asm.add(:l, asm.d(7), asm.d(2)) # the right edge
-              asm.branch(:vs, "rt_paint_blit_row")
-              asm.moveq(1, asm.d(3))
-              asm.add(:w, asm.d(5), asm.d(3))
-              asm.add(:l, asm.d(1), asm.d(3)) # the bottom edge
-              asm.branch(:vs, "rt_paint_blit_row")
-              [[0, AREA_LEFT, :lt], [1, AREA_TOP, :lt], [2, AREA_RIGHT, :gt], [3, AREA_BOTTOM, :gt]].each do |register, place, leaves|
-                asm.move(:w, at.call(AREA, place), asm.d(6))
-                asm.ext(:l, asm.d(6))
-                asm.cmp(:l, asm.d(6), asm.d(register))
-                asm.branch(leaves, "rt_paint_blit_row")
-              end
-              asm.movem_push(:l, :d5, :d7)
+            # A picture or a kept patch painted: A1 = its pixels, a byte each, D7 = its width, D3 =
+            # its height, D1 = the left and D2 = the top. It is cut to the part inside the area
+            # first (rt_paint_cut), so the walk asks nothing of a pixel but whether it is drawn: the
+            # tiles the part touches are marked once, and each row walks the copy from byte to byte,
+            # in a few instructions a pixel. A byte is two pixels and a tile's row four bytes, so
+            # past a row's fourth byte the walk jumps to the same row of the next tile.
+            def emit_draw_pixels(asm, memory, at)
+              asm.label("rt_paint_draw")
+              asm.move(:l, asm.d(1), asm.d(0))
+              asm.move(:l, asm.d(2), asm.d(1))
+              asm.move(:l, asm.d(7), asm.d(2))
+              asm.lea(at.call(AREA, AREA_LEFT), asm.a(2))
+              asm.jsr(asm.abs_l("rt_paint_cut"))
+              asm.branch(:eq, "rt_paint_draw_done")
+              emit_step_past_cut(asm, pixels: asm.a(1), skip: asm.a(0))
               asm.jsr(asm.abs_l("rt_paint_mark"))
-              asm.movem_pop(:l, :d5, :d7)
+              emit_shown_part_to_walk(asm)
 
-              asm.label("rt_paint_blit_fast_row")
-              emit_fast_row_start(asm, memory)
+              asm.label("rt_paint_draw_row")
+              emit_row_start(asm, memory)
               asm.move(:w, asm.d(7), asm.d(3))
               asm.subq(:w, 1, asm.d(3))
               # Two loops that hand on to each other, one for each half of a byte, so nothing asks
-              # which half a pixel is: most of a letter is pixels not drawn, and those must cost least.
+              # which half a pixel is: most of a letter is pixels not drawn, and those must cost
+              # least.
               asm.move(:l, asm.a(4), asm.d(1))
               asm.btst(0, asm.d(1))
-              asm.branch(:ne, "rt_paint_blit_fast_right")
+              asm.branch(:ne, "rt_paint_draw_right")
 
-              asm.label("rt_paint_blit_fast_left")
+              asm.label("rt_paint_draw_left")
               asm.move(:b, asm.post(1), asm.d(2))
               asm.cmp(:b, asm.imm(NOT_DRAWN), asm.d(2))
-              asm.branch(:eq, "rt_paint_blit_fast_left_next")
+              asm.branch(:eq, "rt_paint_draw_left_next")
               asm.and(:b, asm.imm(0x0F), asm.ind(2))
               asm.lsl(:b, 4, asm.d(2))
               asm.or(:b, asm.d(2), asm.ind(2))
-              asm.label("rt_paint_blit_fast_left_next")
-              asm.dbra(asm.d(3), "rt_paint_blit_fast_right")
-              asm.bra("rt_paint_blit_fast_row_done")
+              asm.label("rt_paint_draw_left_next")
+              asm.dbra(asm.d(3), "rt_paint_draw_right")
+              asm.bra("rt_paint_draw_row_done")
 
-              asm.label("rt_paint_blit_fast_right")
+              asm.label("rt_paint_draw_right")
               asm.move(:b, asm.post(1), asm.d(2))
               asm.cmp(:b, asm.imm(NOT_DRAWN), asm.d(2))
-              asm.branch(:eq, "rt_paint_blit_fast_right_next")
+              asm.branch(:eq, "rt_paint_draw_right_next")
               asm.and(:b, asm.imm(0xF0), asm.ind(2))
               asm.or(:b, asm.d(2), asm.ind(2))
-              asm.label("rt_paint_blit_fast_right_next")
-              emit_step_to_next_byte(asm, "rt_paint_blit_fast_same_tile")
-              asm.dbra(asm.d(3), "rt_paint_blit_fast_left")
+              asm.label("rt_paint_draw_right_next")
+              emit_step_to_next_byte(asm, "rt_paint_draw_same_tile")
+              asm.dbra(asm.d(3), "rt_paint_draw_left")
 
-              asm.label("rt_paint_blit_fast_row_done")
+              asm.label("rt_paint_draw_row_done")
+              asm.add(:l, asm.a(0), asm.a(1))
               asm.addq(:l, 1, asm.a(6))
-              asm.dbra(asm.d(5), "rt_paint_blit_fast_row")
+              asm.dbra(asm.d(5), "rt_paint_draw_row")
+              asm.label("rt_paint_draw_done")
               asm.rts
             end
 
-            # A jump to +outside+ unless the pixel (D0, D1) is inside the area. Uses D3.
-            def emit_inside_area(asm, at, outside)
-              [[0, AREA_LEFT, :lt], [0, AREA_RIGHT, :ge], [1, AREA_TOP, :lt], [1, AREA_BOTTOM, :ge]].each do |register, place, leaves|
-                asm.move(:w, at.call(AREA, place), asm.d(3))
-                asm.ext(:l, asm.d(3))
-                asm.cmp(:l, asm.d(3), asm.d(register))
-                asm.branch(leaves, outside)
-              end
+            # After rt_paint_cut: +pixels+, at the first of a rectangle's pixels, a byte each, moved
+            # to the first one of the part that shows, and +skip+ set to how many of each row are
+            # not shown. D7 = the whole rectangle's width.
+            def emit_step_past_cut(asm, pixels:, skip:)
+              asm.mulu(asm.d(7), asm.d(6))
+              asm.add(:l, asm.d(4), asm.d(6))
+              asm.add(:l, asm.d(6), pixels)
+              asm.move(:l, asm.d(7), asm.d(6))
+              asm.sub(:l, asm.d(2), asm.d(6))
+              asm.add(:l, asm.d(0), asm.d(6))
+              asm.movea(:l, asm.d(6), skip)
+            end
+
+            # The part of D0..D3 as a walk of the copy takes it: A4 = the left, A6 = the row it is
+            # at, D7 = the width and D5 = the rows left, less one.
+            def emit_shown_part_to_walk(asm)
+              asm.movea(:l, asm.d(0), asm.a(4))
+              asm.movea(:l, asm.d(1), asm.a(6))
+              asm.move(:l, asm.d(2), asm.d(7))
+              asm.sub(:l, asm.d(0), asm.d(7))
+              asm.move(:l, asm.d(3), asm.d(5))
+              asm.sub(:l, asm.d(1), asm.d(5))
+              asm.subq(:l, 1, asm.d(5))
             end
 
             # A2 = the byte of the copy that holds the pixel (A4, A6), and D4 = which of the four
             # bytes of its tile's row that is. Uses D0 and D6.
-            def emit_fast_row_start(asm, memory)
+            def emit_row_start(asm, memory)
               asm.move(:l, asm.a(6), asm.d(0))
               asm.move(:l, asm.d(0), asm.d(6))
               asm.lsr(:l, 3, asm.d(0))
@@ -1139,115 +1096,92 @@ module VBlank
               asm.label(same_tile)
             end
 
-            # rt_paint_save(place, x, y, w, h): the patch of the screen at (x, y), w by h, kept at +place+, a
-            # byte a pixel, its colour or NOT_DRAWN where it is off the screen. rt_paint_restore(place,
-            # x, y, w, h): a kept patch painted back, a pixel it holds nothing for left alone, and
-            # painting held to the area as it is anywhere.
+            # rt_paint_save(place, x, y, w, h): the patch of the screen at (x, y), w by h, kept at
+            # +place+, a byte a pixel, its colour or NOT_DRAWN where it is off the screen.
+            # rt_paint_restore(place, x, y, w, h): a kept patch painted back, a pixel it holds
+            # nothing for left alone, and painting held to the area as it is anywhere.
             #
-            # A sprite over the painted screen is one of each every pass. A patch is a picture,
-            # so putting it back is drawing it (rt_paint_blit), and a patch wholly on the screen
-            # is saved by the same walk, from byte to byte of the copy.
-            def emit_patches(asm, memory, at)
+            # A sprite painted into the screen is one of each every pass. A patch is a picture, so
+            # putting it back is drawing it (rt_paint_draw), and saving it is the same walk of the
+            # part that is on the screen.
+            def emit_patches(asm, memory)
               emit_save_patch(asm, memory)
               asm.label("rt_paint_restore")
               asm.movea(:l, asm.d(0), asm.a(1)) # the patch's pixels
               asm.move(:l, asm.d(3), asm.d(7)) # its width
-              asm.move(:l, asm.d(4), asm.d(5))
-              asm.subq(:l, 1, asm.d(5)) # rows left, less one
-              asm.branch(:mi, "rt_paint_restore_done")
-              asm.movea(:l, asm.d(1), asm.a(4))
-              asm.movea(:l, asm.d(2), asm.a(6))
-              asm.bra("rt_paint_blit_inside")
-              asm.label("rt_paint_restore_done")
-              asm.rts
+              asm.move(:l, asm.d(4), asm.d(3)) # its height
+              asm.bra("rt_paint_draw")
             end
 
             def emit_save_patch(asm, memory)
               asm.label("rt_paint_save")
               asm.movea(:l, asm.d(0), asm.a(0)) # the patch
+              asm.movea(:l, asm.d(4), asm.a(3)) # its height
               asm.move(:l, asm.d(3), asm.d(7)) # its width
-              asm.move(:l, asm.d(4), asm.d(5))
-              asm.subq(:l, 1, asm.d(5)) # rows left, less one
-              asm.branch(:mi, "rt_paint_save_done")
-              asm.movea(:l, asm.d(1), asm.a(4))
-              asm.movea(:l, asm.d(2), asm.a(6))
-              emit_save_on_screen(asm, memory)
+              asm.move(:l, asm.d(1), asm.d(0))
+              asm.move(:l, asm.d(2), asm.d(1))
+              asm.move(:l, asm.d(7), asm.d(2))
+              asm.move(:l, asm.d(4), asm.d(3))
+              asm.lea(asm.abs_l("rt_paint_screen_bounds"), asm.a(2))
+              asm.jsr(asm.abs_l("rt_paint_cut"))
+              asm.branch(:eq, "rt_paint_patch_empty")
+              asm.move(:l, asm.d(2), asm.d(5))
+              asm.sub(:l, asm.d(0), asm.d(5))
+              asm.cmp(:l, asm.d(7), asm.d(5))
+              asm.branch(:ne, "rt_paint_save_part")
+              asm.move(:l, asm.d(3), asm.d(5))
+              asm.sub(:l, asm.d(1), asm.d(5))
+              asm.cmp(:l, asm.a(3), asm.d(5))
+              asm.branch(:eq, "rt_paint_save_shown")
+              asm.label("rt_paint_save_part")
+              asm.jsr(asm.abs_l("rt_paint_patch_empty")) # what is off the screen stays NOT_DRAWN
+              asm.label("rt_paint_save_shown")
+              emit_step_past_cut(asm, pixels: asm.a(0), skip: asm.a(1))
+              emit_shown_part_to_walk(asm)
+
               asm.label("rt_paint_save_row")
-              asm.moveq(0, asm.d(6))
-              asm.label("rt_paint_save_pixel")
-              asm.move(:l, asm.a(4), asm.d(0))
-              asm.add(:l, asm.d(6), asm.d(0))
-              asm.move(:l, asm.a(6), asm.d(1))
-              emit_save_pixel(asm)
-              asm.addq(:l, 1, asm.d(6))
-              asm.cmp(:l, asm.d(7), asm.d(6))
-              asm.branch(:lt, "rt_paint_save_pixel")
-              asm.addq(:l, 1, asm.a(6))
-              asm.dbra(asm.d(5), "rt_paint_save_row")
-              asm.label("rt_paint_save_done")
-              asm.rts
-            end
-
-            # A patch wholly on the screen, saved a byte of the copy at a time. Falls through to
-            # the pixel-by-pixel way for any other. A0 = the patch, D7 = the width, D4 = the
-            # height, D5 = the height less one, D1 and A4 = the left, D2 and A6 = the top.
-            def emit_save_on_screen(asm, memory)
-              asm.tst(:l, asm.d(7))
-              asm.branch(:eq, "rt_paint_save_row")
-              asm.tst(:l, asm.d(1))
-              asm.branch(:mi, "rt_paint_save_row")
-              asm.tst(:l, asm.d(2))
-              asm.branch(:mi, "rt_paint_save_row")
-              # Compared with the furthest left and top a patch of this size can be, since its own
-              # right and bottom edges could come round past the largest number.
-              asm.move(:l, asm.imm(WIDTH), asm.d(0))
-              asm.sub(:l, asm.d(7), asm.d(0))
-              asm.cmp(:l, asm.d(0), asm.d(1))
-              asm.branch(:gt, "rt_paint_save_row")
-              asm.move(:l, asm.imm(HEIGHT), asm.d(0))
-              asm.sub(:l, asm.d(4), asm.d(0))
-              asm.cmp(:l, asm.d(0), asm.d(2))
-              asm.branch(:gt, "rt_paint_save_row")
-
-              asm.label("rt_paint_save_fast_row")
-              emit_fast_row_start(asm, memory)
+              emit_row_start(asm, memory)
               asm.move(:w, asm.d(7), asm.d(3))
               asm.subq(:w, 1, asm.d(3))
               asm.move(:l, asm.a(4), asm.d(1))
               asm.btst(0, asm.d(1))
-              asm.branch(:ne, "rt_paint_save_fast_right")
-              asm.label("rt_paint_save_fast_left")
+              asm.branch(:ne, "rt_paint_save_right")
+              asm.label("rt_paint_save_left")
               asm.move(:b, asm.ind(2), asm.d(2))
               asm.lsr(:b, 4, asm.d(2))
               asm.move(:b, asm.d(2), asm.post(0))
-              asm.dbra(asm.d(3), "rt_paint_save_fast_right")
-              asm.bra("rt_paint_save_fast_row_done")
-              asm.label("rt_paint_save_fast_right")
+              asm.dbra(asm.d(3), "rt_paint_save_right")
+              asm.bra("rt_paint_save_row_done")
+              asm.label("rt_paint_save_right")
               asm.move(:b, asm.ind(2), asm.d(2))
               asm.and(:b, asm.imm(0xF), asm.d(2))
               asm.move(:b, asm.d(2), asm.post(0))
-              emit_step_to_next_byte(asm, "rt_paint_save_fast_same_tile")
-              asm.dbra(asm.d(3), "rt_paint_save_fast_left")
-              asm.label("rt_paint_save_fast_row_done")
+              emit_step_to_next_byte(asm, "rt_paint_save_same_tile")
+              asm.dbra(asm.d(3), "rt_paint_save_left")
+              asm.label("rt_paint_save_row_done")
+              asm.add(:l, asm.a(1), asm.a(0))
               asm.addq(:l, 1, asm.a(6))
-              asm.dbra(asm.d(5), "rt_paint_save_fast_row")
+              asm.dbra(asm.d(5), "rt_paint_save_row")
               asm.rts
+
+              emit_patch_empty(asm)
+              asm.label("rt_paint_screen_bounds")
+              asm.data_words(0, 0, WIDTH, HEIGHT)
             end
 
-            # The pixel (D0, D1) into the patch at A0, or NOT_DRAWN where it is off the screen.
-            def emit_save_pixel(asm)
-              asm.move(:b, asm.imm(NOT_DRAWN), asm.d(2))
-              asm.tst(:l, asm.d(0))
-              asm.branch(:mi, "rt_paint_save_kept")
-              asm.tst(:l, asm.d(1))
-              asm.branch(:mi, "rt_paint_save_kept")
-              asm.cmp(:l, asm.imm(WIDTH), asm.d(0))
-              asm.branch(:ge, "rt_paint_save_kept")
-              asm.cmp(:l, asm.imm(HEIGHT), asm.d(1))
-              asm.branch(:ge, "rt_paint_save_kept")
-              asm.jsr(asm.abs_l("rt_paint_read"))
-              asm.label("rt_paint_save_kept")
-              asm.move(:b, asm.d(2), asm.post(0))
+            # The patch at A0, D7 wide and A3 high, all NOT_DRAWN. Uses D5 and A2.
+            def emit_patch_empty(asm)
+              asm.label("rt_paint_patch_empty")
+              asm.move(:l, asm.a(3), asm.d(5))
+              asm.mulu(asm.d(7), asm.d(5))
+              asm.branch(:eq, "rt_paint_patch_emptied")
+              asm.movea(:l, asm.a(0), asm.a(2))
+              asm.subq(:w, 1, asm.d(5))
+              asm.label("rt_paint_patch_empty_byte")
+              asm.move(:b, asm.imm(NOT_DRAWN), asm.post(2))
+              asm.dbra(asm.d(5), "rt_paint_patch_empty_byte")
+              asm.label("rt_paint_patch_emptied")
+              asm.rts
             end
           end
         end
