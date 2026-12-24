@@ -7,6 +7,7 @@ require "tmpdir"
 require "rbconfig"
 require "json"
 require "stringio"
+require "cli_playing"
 require "all/vblank/cartridge/test_game_register"
 
 # End-to-end tests for the `vblank` command. These are the only tests that touch
@@ -19,6 +20,7 @@ class TestCLI < Minitest::Test
   RUBY = RbConfig.ruby.freeze
 
   include RoomsGameFile
+  include CLIPlaying
 
   BIN = VBlank.root.join("bin/vblank").to_s
   LIB = VBlank.root.join("lib").to_s
@@ -1853,7 +1855,10 @@ class TestCLI < Minitest::Test
   def test_format_native_rejects_an_unknown_target
     Dir.mktmpdir do |dir|
       cli("new", "demo", "--single-file", dir: dir)
-      out, status = cli("build", "demo.rb", "--format", "native", "--target", "amiga", dir: dir)
+      # With no program on the search path: a wrong --target is told before zig is asked for.
+      env, *ruby = ruby_with_search_path(File.join(dir, "empty"))
+      out, status = Open3.capture2e(env, *ruby, BIN, "build", "demo.rb", "--format", "native", "--target", "amiga",
+                                    chdir: dir)
       refute status.success?, "an unknown computer should fail"
       assert_match(/no build for amiga/, out)
       assert_match(/windows, linux, linux-arm/, out)

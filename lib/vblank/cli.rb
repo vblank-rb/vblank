@@ -2463,15 +2463,15 @@ module VBlank
     # build folder, named like the cartridge, with .exe where the program is for Windows and no
     # ending elsewhere.
     def build_native(game_file)
-      refuse_unusable_program!(VBlank::Messages::OutsideProgram::ZIG)
-      game = load_game(game_file)
-      console = console_to_play(game)
       target = options[:target]&.tr("-", "_")&.to_sym
       if target && !VBlank::IR::Backends::Native::TARGETS.key?(target)
         names = VBlank::IR::Backends::Native::TARGETS.keys.map { |name| name.to_s.tr("_", "-") }
         raise Thor::Error, "There is no build for #{options[:target]}. A game can be built for " \
                            "#{names.join(', ')}. To build for this computer, leave out --target."
       end
+      refuse_unusable_program!(VBlank::Messages::OutsideProgram::ZIG)
+      game = load_game(game_file)
+      console = console_to_play(game)
       path = options[:output] || native_program_path(game, game_file, console, target)
       if options[:shell]
         say "Building #{File.basename(path)} as a shell for #{target ? options[:target] : 'this computer'} - Please wait."
