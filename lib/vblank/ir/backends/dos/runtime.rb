@@ -1425,6 +1425,10 @@ module VBlank
           # The numbers it keeps are on the stack, which is in the data segment (SS), since DS is the art
           # segment while it reads pixels: BP+0 the x of the picture's left edge, +4 the y of the row to
           # draw, +8 the picture's width, +10 the rows left.
+          #
+          # The loop over a row's pixels is where the time goes, so in a 32-bit program it names its
+          # pixels by whole registers (ESI, and EDI with EBX) and counts in ECX: the one prefix left
+          # in it names the picture's segment on the store.
           def emit_blit_routine(asm, memory, edges, name: "rt_blit", marks: true, from_art: true)
             frame = ->(offset) { X86.mem(:bp, offset) }
             width = memory.screen.width
@@ -1442,6 +1446,7 @@ module VBlank
             asm.mov(frame.call(8), :dx)
             asm.mov(:dx, X86.mem(:si, 2))
             asm.mov(frame.call(10), :dx)
+            asm.movzx(:esi, :si) if asm.flat? # the loop reads by ESI, and SI moves on in its low half
             asm.add(:si, 4)
             # The rows it can draw in, marked once: its own, held to the edges, if any are left.
             asm.mov(:eax, frame.call(4))
@@ -1485,25 +1490,42 @@ module VBlank
               asm.imul(:edi, :eax)
             end
             asm.mov(:ebx, frame.call(0))
+            source, count, target = blit_pixel_operands(asm.flat?)
+            left, right = blit_side_edges(edges, asm.flat?)
             asm.label("#{name}_pixel")
-            asm.mov(:dl, X86.mem(:si, 0))
-            asm.inc(:si)
+            asm.mov(:dl, X86.mem(source, 0))
+            asm.inc(source)
             asm.cmp(:dl, TRANSPARENT)
             asm.je("#{name}_next")
-            asm.cmp(:ebx, edges.left)
+            asm.cmp(:ebx, left)
             asm.jl("#{name}_next")
-            asm.cmp(:ebx, edges.right)
+            asm.cmp(:ebx, right)
             asm.jge("#{name}_next")
-            asm.mov(X86.mem(:bx, 0, index: :di, seg: :es), :dl)
+            asm.mov(target, :dl)
             asm.label("#{name}_next")
             asm.inc(:ebx)
-            asm.dec(:cx)
+            asm.dec(count)
             asm.jne("#{name}_pixel")
             asm.jmp("#{name}_row")
             asm.label("#{name}_done")
             asm.add(:sp, 12)
             asm.pop(:ds)
             asm.ret
+          end
+
+          # The registers #emit_blit_routine's row loop reads a pixel by and counts in, and where it
+          # stores one.
+          def blit_pixel_operands(flat)
+            return [:esi, :ecx, X86.mem(:edi, 0, index: :ebx, seg: :es)] if flat
+
+            [:si, :cx, X86.mem(:bx, 0, index: :di, seg: :es)]
+          end
+
+          # The left and right edges #emit_blit_routine holds a row's pixels to, as its loop
+          # compares with them: an area's are numbers in memory, which a 32-bit loop names by a
+          # whole address.
+          def blit_side_edges(edges, flat)
+            [edges.left, edges.right].map { |edge| flat && edge.is_a?(X86::Mem) ? edge.with(wide: true) : edge }
           end
 
           # Drawing in the game's picture, with ES at its segment (for a picture kept a row a segment, FS, and

@@ -68,6 +68,26 @@ class TestDOSHotLoops < Minitest::Test
     assert_operator plain, :<=, sixteen, "a pass is busy #{plain.round(2)} frames, and #{sixteen.round(2)} in the 16-bit program"
   end
 
+  # A sprite's pixels and a picture's (`blit`, here held inside an area), each a screen pixel a
+  # turn. The one prefix left names the picture's segment on the pixel's store.
+  BLIT_PIXEL = /\Art_(sprite_)?blit_(pixel|next)\z/
+
+  def test_a_pictures_pixel_has_no_operand_or_address_size_prefix
+    rom = VBlank.build("BLITPFX", console: :dos, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      image(:dots, "#" => :red, "." => :transparent) { "#.#.#.#.\n" * 8 }
+      walker = sprite :dots, at: [10, 40], over_picture: true
+      x = var :x, 0
+      game_loop do
+        x = (x + 1) & 63
+        walker.x = x
+        inside(0, 0, 40, 30) { blit :dots, x, 10 }
+      end
+    end
+
+    assert_empty prefixed_in(rom, BLIT_PIXEL, SIZE_PREFIXES)
+  end
+
   private
 
   def turning
