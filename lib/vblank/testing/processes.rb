@@ -53,6 +53,7 @@
 # parent's own command, so it loads the same files the same way.
 require "minitest"
 require "rbconfig"
+require_relative "../cartridge/build_yjit" # which needs nothing else of the library
 
 module VBlank
   module Testing
@@ -90,11 +91,13 @@ module VBlank
       # The parent's command, with the seed it settled on put last, where it wins: a run that was
       # not given one picks its own, after COMMAND was taken. One word, `--seed=N`, because
       # rake's loader takes a word that does not start with a dash for a file to load. Warnings
-      # are on in a child when they are on here, turned on the same way (warnings_on.rb).
+      # are on in a child when they are on here, turned on the same way (warnings_on.rb), and so is
+      # YJIT, with the number of calls a build waits for (Cartridge::BuildYJIT).
       def child_command
+        yjit = defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled? ? Cartridge::BuildYJIT.command_line_switches : []
         warnings = $VERBOSE ? ["-r#{File.expand_path("warnings_on.rb", __dir__)}"] : []
         bundler = bundler_setup_path
-        [RbConfig.ruby, *warnings, *LOAD_PATHS.map { |path| "-I#{path}" }, *("-r#{bundler}" if bundler),
+        [RbConfig.ruby, *yjit, *warnings, *LOAD_PATHS.map { |path| "-I#{path}" }, *("-r#{bundler}" if bundler),
          "-r#{__FILE__}", *COMMAND, "--seed=#{Minitest.seed}"]
       end
 

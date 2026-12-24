@@ -59,7 +59,7 @@ module VBlank
         # the Ruby it runs on load bundler and this library's gems, which it needs none of, and
         # which a test run started under `bundle exec` hands every program it starts. Nor the
         # setting that turns YJIT on: whether a program runs with it is set on its command line
-        # (HeadlessRun#jit_flags), from the Ruby that starts it.
+        # (HeadlessRun#jit_flags), by what starts it.
         PROGRAM_ENVIRONMENT = Ractor.make_shareable({ "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLE_GEMFILE" => nil,
                                                       "BUNDLER_SETUP" => nil, "BUNDLER_VERSION" => nil,
                                                       "RUBY_YJIT_ENABLE" => nil })

@@ -5,6 +5,7 @@ require "rake"
 require "rake/testtask"
 require_relative "../console/description"
 require_relative "../console/kit" # which names its parts and loads none of them
+require_relative "../cartridge/build_yjit" # which needs nothing else of the library
 require_relative "lowering"
 require_relative "ractor_settings"
 require_relative "watched_run"
@@ -212,9 +213,13 @@ module VBlank
       # which wins over a --yjit in RUBYOPT; on is set in the environment (#run_settings), which
       # the processes a run in processes starts for its tests inherit. A Ruby built without YJIT takes
       # both and ignores them.
+      #
+      # A test process builds one small game after another, so it is given a build's number of calls
+      # before a method is compiled (Cartridge::BuildYJIT), as are the processes it starts
+      # (Processes.child_command).
       def yjit? = Lowering.run_named(lowering).yjit? && !in_ractors?
 
-      def yjit_switch = yjit? ? [] : ["--disable-yjit"]
+      def yjit_switch = yjit? ? Cartridge::BuildYJIT.command_line_switches : ["--disable-yjit"]
 
       def without_ractor(options) = (options.split - %w[--ractor]).join(" ")
 

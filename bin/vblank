@@ -5,6 +5,11 @@
 lib = File.expand_path("../lib", __dir__)
 $LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
 
+# Must come before the command's own files, whose loading is most of the start: a command that builds
+# starts again here where Ruby was started with YJIT on, at a number of calls that slows a build.
+require "vblank/cartridge/build_yjit"
+VBlank::Cartridge::BuildYJIT.restart_command(ARGV) if %w[build run].include?(ARGV.first)
+
 require "vblank/cli"
 
 VBlank::CLI.start(ARGV)

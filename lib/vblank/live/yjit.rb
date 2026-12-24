@@ -12,6 +12,10 @@ module VBlank
     # RUBY_YJIT_ENABLE is "0" (the person asking for none, to measure the play without it), and in
     # a Ractor other than the main one: a suite playing its tests in Ractors keeps YJIT off on
     # purpose, as several Ractors at once make it many times slower (Testing::TestTask#yjit?).
+    #
+    # RUBYOPT turning YJIT off is about the build (Cartridge::BuildYJIT.can_turn_on?), and is not
+    # asked here: a play without YJIT is several times slower. A play runs for minutes, so it
+    # compiles a method after few calls, as Ruby does by default.
     def self.turn_on_yjit
       return unless defined?(RubyVM::YJIT) && !RubyVM::YJIT.enabled?
       return if defined?(RubyVM::ZJIT) && RubyVM::ZJIT.enabled?

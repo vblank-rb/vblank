@@ -91,8 +91,9 @@ native test is nearly all Ruby work, and threads take turns at that.
 Measured, YJIT made the native and JavaScript runs faster, the Game Boy Color's slower, and the
 GBA run, in Ractors, many times slower. Each run's record says whether it gets YJIT
 (`Testing::Lowering::Run#yjit`), a run in Ractors never does, and `Testing::TestTask#yjit?` says
-how; a `--yjit` in RUBYOPT does not turn it back on where it is off. Re-measure after a change
-to Ruby or to what a run spends its time on.
+how; a `--yjit` in RUBYOPT does not turn it back on where it is off. It compiles a method after
+many more calls than Ruby's own number, as a build does (`Cartridge::BuildYJIT`). Re-measure after a
+change to Ruby or to what a run spends its time on.
 
 ## Standard output is unbuffered, so a test in a Ractor can start a program
 

@@ -33,6 +33,7 @@ require_relative "cartridge/write_access"   # Whether this user can write at a p
 require_relative "cartridge/build_folder"   # The folder a build writes what a person opens in
 require_relative "cartridge/kept_folder"    # A cache folder a game asks for by name, kept tidy
 require_relative "cartridge/file_pruner"     # Removes the old and the surplus files of a cache folder
+require_relative "cartridge/build_yjit"      # YJIT, turned on for a process that builds a game
 require_relative "cartridge/forked_builds"   # Several consoles built at once, a child process each
 require_relative "cartridge/game"
 require_relative "cartridge/test_patterns"

@@ -52,6 +52,50 @@ class TestBuildHelper < Minitest::Test
     end
   end
 
+  # The helper builds with YJIT at a build's number of calls (Cartridge::BuildYJIT), however this
+  # process was started, and with none where the command was given --no-yjit. The game's file notes
+  # what a method called a few hundred times made YJIT compile.
+  def test_the_helper_builds_with_yjit_unless_told_not_to
+    skip_for_machine("this Ruby is built without YJIT") unless defined?(RubyVM::YJIT)
+
+    { true => "true 0", false => "false" }.each do |yjit, noted|
+      [nil, "1"].each { |asked| assert_equal noted, yjit_noted_by_helper(yjit, asked), "yjit: #{yjit}, RUBY_YJIT_ENABLE=#{asked}" }
+    end
+  end
+
+  private def yjit_noted_by_helper(yjit, asked)
+    Dir.mktmpdir do |folder|
+      notes = File.join(folder, "notes.txt")
+      file = File.join(folder, "dot.rb")
+      File.write(file, <<~GAME)
+        def called_a_few_hundred_times = 1
+        compiled = -> { RubyVM::YJIT.runtime_stats[:compiled_iseq_count] if RubyVM::YJIT.enabled? }
+        before = compiled.call
+        500.times { called_a_few_hundred_times }
+        File.write(#{notes.dump}, "\#{RubyVM::YJIT.enabled?} \#{compiled.call - before if before}".strip)
+        VBlank.game("DOT", consoles: %i[gba]) { game_loop { clear_screen :blue } }
+      GAME
+      slot = VBlank::Live::WrittenGames::Slot.new(File.join(folder, "slot"))
+      command = VBlank::Live::BuildHelper.command_line(game_file: file, console: :gba, settings: {}, slot: slot, yjit: yjit,
+                                                       library: VBlank::Live::WrittenGames::LibraryKey.new(digest: "one", gems: []))
+      started_with("RUBY_YJIT_ENABLE" => asked) do
+        pid, pipe = VBlank::Live::BuildWatch.start_helper(command)
+        pipe.read
+        Process.wait(pid)
+      end
+      File.read(notes)
+    end
+  end
+
+  # Runs the block with +variables+ set in the environment a process started there gets.
+  private def started_with(variables)
+    saved = variables.keys.to_h { |name| [name, ENV.fetch(name, nil)] }
+    ENV.update(variables)
+    yield
+  ensure
+    ENV.update(saved)
+  end
+
   # The helper is the process that builds for the window, so what it says is what the window shows.
   def test_the_helper_names_the_line_of_a_misspelled_name
     Dir.mktmpdir do |folder|

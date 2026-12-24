@@ -101,6 +101,43 @@ class TestCommandLineRun < Minitest::Test
     end
   end
 
+  # How a person's settings leave the Ruby that plays the game. Those that turn YJIT off for a build
+  # leave it on for the play, where it is what makes the game fast. Only --no-yjit turns it off
+  # there.
+  JIT_BY_SETTING = {
+    [{}, []] => "yjit",
+    [{ "RUBY_YJIT_ENABLE" => "0" }, []] => "yjit",
+    [{ "RUBY_YJIT_ENABLE" => "1" }, []] => "yjit",
+    [{ "RUBYOPT" => "--disable-yjit" }, []] => "yjit",
+    [{ "RUBYOPT" => "--disable=jit" }, []] => "yjit",
+    [{}, ["--no-yjit"]] => "none",
+    [{ "RUBY_YJIT_ENABLE" => "1" }, ["--no-yjit"]] => "none",
+    [{ "RUBYOPT" => "--yjit" }, ["--no-yjit"]] => "none"
+  }.freeze
+
+  # The first line says which it is, before the game is built, so it is held to what the playing
+  # Ruby reports of itself.
+  def test_a_setting_that_keeps_yjit_from_a_build_leaves_it_on_for_the_play
+    skip_for_machine("this Ruby is built without YJIT") unless defined?(RubyVM::YJIT)
+
+    with_game_and_scripts do |dir|
+      File.write(File.join(dir, "say.rb"), <<~RUBY)
+        VBlank.playthrough "say the jit" do
+          wait_until("it was said", within: 1) { |game| puts("played with \#{game.running_jit}") || true }
+        end
+      RUBY
+      played = JIT_BY_SETTING.keys.to_h do |env, flags|
+        out, status = Open3.capture2e({ "RUBY_YJIT_ENABLE" => nil, **env }, RUBY, BIN, "run", "walker.rb", "--script",
+                                      "say.rb", *flags, chdir: dir)
+        assert status.success?, out
+        said = out.lines.first[/, with (YJIT|no JIT),/, 1]
+        assert_equal({ "YJIT" => "yjit", "no JIT" => "none" }[said], out[/^played with (\w+)$/, 1], out)
+        [[env, flags], out[/^played with (\w+)$/, 1]]
+      end
+      assert_equal JIT_BY_SETTING, played
+    end
+  end
+
   # A tape in place of a script: the tape the script made plays the same sixty frames and the same
   # two moments, again as Ruby.
   def test_run_plays_a_tape

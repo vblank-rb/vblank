@@ -120,7 +120,6 @@ module VBlank
       # Runs every step for each console. Raises Failed for a step that went wrong, or
       # Original::NotSet when this machine names no copy.
       def run
-        Live.turn_on_yjit
         @consoles.each { |console| run_for(console) }
         @say.call("The shell of #{@game.title} plays as its all-in-one build does")
       end
@@ -134,6 +133,9 @@ module VBlank
         begin
           @say.call("Building #{@game.title} for #{console} as a shell, with no copy in reach")
           shell = Original::Shell.build(@game, console: console, err: nil)
+          # Must come after the build, here and in #all_in_one_made: YJIT set for a play slows one
+          # down (Cartridge::BuildYJIT). It stays on, so a second console's builds have it.
+          Live.turn_on_yjit
           copy = shell.original.copy
           live = Shell.from(shell)
           # The size `vblank run --shell` opens its window at, which refuses a picture of any other.
@@ -158,6 +160,7 @@ module VBlank
         pack = parts.data_pack_file or raise Failed, "#{@game.title} has no data_pack, so it has no shell to check."
         program = parts.program
         in_reach = ProgramShape.of(@game.shell_parts(err: nil, console: console).program)
+        Live.turn_on_yjit
         AllInOne.new(pack: pack, played: record_play(Session.new(program), program.described_console.framed_screen_size),
                      shell_in_reach: in_reach)
       end

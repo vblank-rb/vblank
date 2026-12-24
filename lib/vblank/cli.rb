@@ -547,6 +547,7 @@ module VBlank
       refuse_web_options_out_of_place!
       refuse_unpack_workers_out_of_place!
       refuse_data_pack_options_on_cartridge!
+      VBlank::Cartridge::BuildYJIT.turn_on
       case options[:format]
       when "game" then build_cartridges(game_file)
       when "ir" then build_ir(game_file)
@@ -1321,7 +1322,15 @@ module VBlank
       # a game several times faster. A Ruby built without it plays the game slower, and so does
       # --no-yjit, for measuring both ways. A Ruby started with ZJIT keeps it. It is turned on
       # here, before anything is built, so a script's own blocks have it too.
-      RubyVM::YJIT.enable if options[:yjit] && defined?(RubyVM::YJIT) && !yjit_on? && !zjit_on?
+      #
+      # With nobody at the controls this process mostly builds, so it is given YJIT as a build is.
+      # The game then plays in a program of its own, which is told by itself (#play_with_yjit?), or
+      # on the interpreter in this process, which a build's YJIT suits as well.
+      if options[:yjit] && unattended?
+        VBlank::Cartridge::BuildYJIT.turn_on
+      elsif options[:yjit] && defined?(RubyVM::YJIT) && !yjit_on? && !zjit_on?
+        RubyVM::YJIT.enable
+      end
       return play_unattended(game_file, way) if unattended?
 
       game = load_game(game_file)
@@ -1760,7 +1769,7 @@ module VBlank
       facts = match || !menu_match_launch(game_file, game).nil?
       unless slot.current?(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts)
         asked = { game_file: game_file, console: console, settings: given_settings, slices: chosen_slices, slot: slot,
-                  library: library, match: facts, shell: shell }
+                  library: library, match: facts, shell: shell, yjit: options[:yjit] }
         if VBlank::Live::WindowProcess.hands_on_pipe?
           pid, pipe = VBlank::Live::BuildHelper.start(**asked)
         else
@@ -1943,8 +1952,14 @@ module VBlank
                   "logic" => "C, with the rules of the game alone,", "interpreter" => "The interpreter" }.freeze
 
     def runner_words(way)
-      WAY_WORDS.fetch(way) { "Ruby #{RUBY_VERSION}, with #{jit_in_use}," }
+      WAY_WORDS.fetch(way) { "Ruby #{RUBY_VERSION}, with #{play_with_yjit? ? 'YJIT' : 'no JIT'}," }
     end
+
+    # Does a script or a tape play with YJIT, in the Ruby of its own that plays the game? Only
+    # --no-yjit, a Ruby built without YJIT and a Ruby started with ZJIT say not. What keeps YJIT from
+    # a build (Cartridge::BuildYJIT.can_turn_on?) does not, as a play without it is several times
+    # slower.
+    def play_with_yjit? = !!(options[:yjit] && defined?(RubyVM::YJIT) && !zjit_on?)
 
     # Play the script or the tape on the game in +game_file+, the way +way+ names. Whether there is a
     # window is said first, before the game is built, since a big build takes a minute.
@@ -1961,7 +1976,7 @@ module VBlank
         game = load_game(game_file)
         refuse_export_for_other_console!(game)
         program = exporting? ? program_to_run(game, console: EXPORTED_CONSOLE, for_computer: false) : program_to_run(game)
-        VBlank::Playthroughs::UnbuiltGame.new(program, title: game.title,
+        VBlank::Playthroughs::UnbuiltGame.new(program, title: game.title, yjit: play_with_yjit?,
                                                        source: [File.binread(game_file), given_settings, *(chosen_slices unless chosen_slices.empty?), program.console])
       end
     rescue VBlank::Playthroughs::CommandLine::Refused => e

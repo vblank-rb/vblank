@@ -48,10 +48,11 @@ module VBlank
       # first it names unless set.
       def initialize(game, console: nil)
         require_relative "../live"
-        Live.turn_on_yjit
         @game = game
         @console = console ? Console.named(console) : game.consoles.first
         @built = Original::Shell.build(game, console: @console, err: nil)
+        # Must come after the build: YJIT set for a play slows one down (Cartridge::BuildYJIT).
+        Live.turn_on_yjit
         @copy = @built.original.copy
         @game_began_on = nil
       end

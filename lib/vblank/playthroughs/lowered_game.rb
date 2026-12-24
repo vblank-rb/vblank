@@ -58,12 +58,15 @@ module VBlank
       # which the interpreter plays the game as (Reference#play_as_match); the other ways have no
       # match, and a tape of one is refused before it gets here (Tape#play). +seed+ is added to the
       # game's random numbers once it has set itself up (Reference#mix_seed_after_setup), on a way that
-      # takes one (Playthrough::SEEDED_WAYS); nil adds nothing.
-      def initialize(program, way, speaker: false, match: nil, seed: nil)
+      # takes one (Playthrough::SEEDED_WAYS); nil adds nothing. +yjit+ is whether a game built as
+      # Ruby plays with YJIT (Ruby::HeadlessRun#play_with_yjit); nil is as the Ruby running this has
+      # it.
+      def initialize(program, way, speaker: false, match: nil, seed: nil, yjit: nil)
         @console = program.described_console
         @run = LoweredGame.run_for(way).new
         @run.play_as_match(seed: match.seed, players: match.players) if match
         @run.mix_seed_after_setup(seed) if seed
+        @run.play_with_yjit(yjit) if !yjit.nil? && @run.respond_to?(:play_with_yjit)
         @run.forgetting_moments if @run.respond_to?(:forgetting_moments)
         @speaker = speaker && @run.respond_to?(:sounding_as_played)
         @run.sounding_as_played if @speaker

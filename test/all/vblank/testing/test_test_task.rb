@@ -55,6 +55,22 @@ class TestTestTask < Minitest::Test
     assert_equal "true", yjit_enabled_in_run(:js, test_options: nil)
   end
 
+  # A test process builds many small games, so YJIT compiles only what runs very often there, as in
+  # a build (Cartridge::BuildYJIT): a method called a few hundred times is left alone.
+  def test_a_run_with_yjit_compiles_only_what_runs_very_often
+    [false, true].each do |spread|
+      compiled = record_from_run(:js, test_options: nil, spread_over_processes: spread) do |record|
+        <<~RUBY
+          def called_a_few_hundred_times = 1
+          before = RubyVM::YJIT.runtime_stats[:compiled_iseq_count]
+          500.times { called_a_few_hundred_times }
+          File.write(#{record.inspect}, (RubyVM::YJIT.runtime_stats[:compiled_iseq_count] - before).to_s)
+        RUBY
+      end
+      assert_equal "0", compiled
+    end
+  end
+
   def test_a_run_yjit_slows_down_is_played_without_it
     assert_equal "false", yjit_enabled_in_run(:gbc, test_options: nil, ruby_options: "--yjit")
   end

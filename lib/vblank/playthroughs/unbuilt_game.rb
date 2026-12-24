@@ -15,13 +15,15 @@ module VBlank
     # nowhere to go, and a tape made on it shows it only by its checksum, which is of the game's
     # source and settings and not of a cartridge's bytes.
     class UnbuiltGame
-      attr_reader :source_program, :checksum
+      attr_reader :source_program, :checksum, :yjit
 
       # +program+ is the checked program (Cartridge::Game#checked_program). +title+ is the game's
       # title, and +source+ what it was built from (the game file's text, its settings), for the
-      # checksum a tape writes in its heading for a person.
-      def initialize(program, title:, source:)
+      # checksum a tape writes in its heading for a person. +yjit+ is whether the game plays with
+      # YJIT where it plays as Ruby; nil is as the Ruby running this has it.
+      def initialize(program, title:, source:, yjit: nil)
         @source_program = program
+        @yjit = yjit
         @title = title.to_s
         @checksum = Zlib.crc32(source.to_s)
       end

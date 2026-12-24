@@ -207,6 +207,65 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # A build is plain Ruby at work for seconds or minutes, so the command turns on YJIT, Ruby's
+  # compiler of hot methods, unless the person asks for none, by RUBY_YJIT_ENABLE=0 or in RUBYOPT.
+  # The game's file prints whether it was on.
+  def test_build_turns_on_yjit_unless_told_not_to
+    skip_for_machine("this Ruby is built without YJIT") unless defined?(RubyVM::YJIT)
+
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "demo.rb"), <<~RUBY)
+        require "vblank"
+        puts "yjit \#{RubyVM::YJIT.enabled?}"
+        VBlank.game("DEMO", consoles: %i[gba]) do
+          n = 0
+          game_loop { n += 1 }
+        end
+      RUBY
+      {
+        {} => "true",
+        { "RUBY_YJIT_ENABLE" => "0" } => "false",
+        { "RUBYOPT" => "--disable-yjit" } => "false",
+        { "RUBYOPT" => "-W0 --disable=did_you_mean,jit" } => "false"
+      }.each do |asked, on|
+        out, status = Open3.capture2e({ "RUBY_YJIT_ENABLE" => nil, **asked }, RUBY, BIN, "build", "demo.rb", chdir: dir)
+        assert status.success?, out
+        assert_includes out, "yjit #{on}", "with #{asked}"
+      end
+    end
+  end
+
+  # A command that builds compiles only what runs very often (Cartridge::BuildYJIT): a method the
+  # game's file calls a few hundred times is left alone, in a build and in a play with nobody at the
+  # controls, which builds and then plays in a process of its own. A person's own
+  # RUBY_YJIT_ENABLE=1, which starts Ruby with YJIT on at a low number of calls, does not change
+  # that.
+  def test_a_command_that_builds_compiles_only_what_runs_very_often
+    skip_for_machine("this Ruby is built without YJIT") unless defined?(RubyVM::YJIT)
+
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "idle.rb"), "VBlank.playthrough('idle') { wait frames: 2 }\n")
+      File.write(File.join(dir, "demo.rb"), <<~RUBY)
+        require "vblank"
+        def called_a_few_hundred_times = 1
+        before = RubyVM::YJIT.runtime_stats[:compiled_iseq_count]
+        500.times { called_a_few_hundred_times }
+        puts "compiled \#{RubyVM::YJIT.runtime_stats[:compiled_iseq_count] - before}"
+        VBlank.game("DEMO", consoles: %i[gba]) do
+          n = 0
+          game_loop { n += 1 }
+        end
+      RUBY
+      [%w[build demo.rb], %w[run demo.rb --no-window --script idle.rb]].each do |words|
+        [{}, { "RUBY_YJIT_ENABLE" => "1" }, { "RUBYOPT" => "--yjit" }].each do |asked|
+          out, status = Open3.capture2e({ "RUBY_YJIT_ENABLE" => nil, **asked }, RUBY, BIN, *words, chdir: dir)
+          assert status.success?, out
+          assert_includes out, "compiled 0", "#{words.join(' ')} with #{asked}"
+        end
+      end
+    end
+  end
+
   def test_build_honors_the_output_path
     Dir.mktmpdir do |dir|
       cli("new", "demo", "--single-file", dir: dir)
