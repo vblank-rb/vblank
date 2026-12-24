@@ -152,3 +152,8 @@ faster way is" warning in the design is not built.
 How it is tested is in `.claude/rules/ruby-compiler.md`. What an author can write is in
 `PLAIN_RUBY.md`. A worked build and the design, rule by rule, start at
 `docs/plain-ruby-compiler.md`.
+
+**Before you write a new analysis**, look its problem up in
+`docs/research/ruby-compiler-prior-art.md`. It names each hard problem here as the research and
+other compilers name it, says how they solve it, and says which file already answers the same
+question.
