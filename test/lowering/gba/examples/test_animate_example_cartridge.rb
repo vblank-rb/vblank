@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "differential"
 
 require "stringio"
 ShareableConstants.require_file(VBlank.root.join("examples/animate").to_s)
@@ -9,12 +10,19 @@ ShareableConstants.require_file(VBlank.root.join("examples/animate").to_s)
 # console, read in the emulator. What the game shows is in
 # test/console/gba/examples/test_animate_example.rb.
 class TestAnimateExampleCartridge < Minitest::Test
+  include Differential
+
   # The coin's centre column is gold on every frame of the spin (only its width
   # changes), so it's a stable point to find it.
   CENTRE = [119, 79].freeze
 
   def test_it_builds_a_rom
     assert_operator Animate.build_rom(err: StringIO.new).size, :>, 0, "the built ROM should be non-empty"
+  end
+
+  # A frame of each of the coin's four pictures, walked left all the while.
+  def test_the_spinning_coin_walks_on_the_console_as_on_the_interpreter
+    assert_backends_agree(Animate.program, frames: [2, 8, 14, 20], keys: [:left])
   end
 
   def test_the_coin_renders_on_the_console

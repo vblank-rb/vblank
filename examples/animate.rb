@@ -17,7 +17,12 @@
 # The four frames are generated, not hand-drawn: a gold disc squashed horizontally
 # by a different amount each frame, so it looks like a coin turning edge-on and back.
 #
-# Run it to build examples/animate.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. Their screens differ in size, so the coin's place
+# comes from `screen_width` and `screen_height`: it starts in the middle of any of them and
+# stops at its edges.
+#
+# Run it to build the game for each of those consoles:
 #   ruby examples/animate.rb
 
 require_relative "../lib/vblank"
@@ -45,7 +50,7 @@ module Animate
 
   FRAMES = SPIN.each_index.map { |k| :"coin#{k}" }.freeze
 
-  GAME = VBlank.game("ANIMATE", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("ANIMATE", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :bitmap
     clear_screen rgb(0, 0, 8) # a dark blue field
 
