@@ -75,6 +75,12 @@ module VBlank
       # a later line that changes the size (`screen :bitmap, size:` or `pixel_size:`) is refused
       # rather than leave this verb laid out for another screen. `screen_width` reads it this way,
       # and so does every verb that centres, clips or checks against the screen as it is built.
+      # A color written by name or as "#rrggbb" is read at its line, so a name that is no color is
+      # refused there, not as the cartridge is made.
+      private def refuse_unknown_color!(color)
+        Graphics::Color.resolve(color) if color.nil? || color.is_a?(Symbol) || color.is_a?(String)
+      end
+
       private def read_screen_size(verb)
         @screen_size_read ||= verb
         console.screen_size
@@ -601,6 +607,7 @@ module VBlank
       # * `y` - down, from 0 at the top edge.
       # * `c` - the colour: a name, a hex string such as `"#00FF00"`, or a colour from `rgb`.
       def pixel(x, y, c)
+        refuse_unknown_color!(c)
         x = DSL::Value.whole(x)
         y = DSL::Value.whole(y)
         validate_coords!(x, y)
@@ -624,6 +631,7 @@ module VBlank
       # * `w` and `h` - the width and height in pixels.
       # * `c` - the fill colour.
       def fill_rect(x, y, w, h, c)
+        refuse_unknown_color!(c)
         record_fixed_or_runtime_rect(:fill_rect, x, y, w, h, c) { |*fixed| Build.fill_rect(*fixed, c) }
       end
 
@@ -641,6 +649,7 @@ module VBlank
       # One DMA transfer fills all of video memory.
       #++
       def clear_screen(c)
+        refuse_unknown_color!(c)
         record(Build.clear_screen(c))
       end
 
@@ -1437,6 +1446,7 @@ module VBlank
       # * `h` - the height in pixels.
       # * `c` - the fill colour.
       def draw_rect_at(x_pos, y_pos, w, h, c)
+        refuse_unknown_color!(c)
         record_runtime_rect(x_pos, y_pos, w, h, c)
       end
 

@@ -281,6 +281,10 @@ module VBlank
       # FRACTION in the byte. A whole number is never turned into a fraction.
       MixedFractionPlace = Data.define(:site)
 
+      # A name a line's pick can be (PickedNames::Line), found after the line was walked: the next
+      # build walks the line for it too.
+      PickedNameAt = Data.define(:site, :name)
+
       # A place that holds true or false, a whole number and nil (Kinds::Mixed with nilable): the
       # next build keeps nil as a third value of the byte beside the number.
       MixedNilPlace = Data.define(:site)
@@ -869,6 +873,10 @@ module VBlank
       def mixed_fraction?(site) = (key = MixedFractionPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
 
       def note_mixed_fraction(site) = @written << MixedFractionPlace.new(site: site)
+
+      def picked_names_known(site) = [*@known, *@written].grep(PickedNameAt).filter_map { |at| at.name if at.site == site }
+
+      def note_picked_name(site, name) = @written << PickedNameAt.new(site: site, name: name)
 
       # The Strings the place at +site+ has been given, as far as the build has seen, in the order
       # they were found.

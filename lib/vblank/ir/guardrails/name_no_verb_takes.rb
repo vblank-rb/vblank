@@ -4,8 +4,8 @@ module VBlank
   module IR
     module Guardrails
       module Checks
-        # A warning about a name that a sound verb does not take, which the game can give it as
-        # it plays:
+        # A warning about a name that a verb does not take, which the game can give it as it
+        # plays:
         #
         # > At <line>, `beep` can be given `:boop`, which is no sound. If it is, the game stops.
         #
@@ -18,11 +18,12 @@ module VBlank
         #++
         class NameNoVerbTakes
           NAME = :name_no_verb_takes
-          PLAIN_NAME = "a name that a sound verb does not take"
+          PLAIN_NAME = "a name that a verb does not take"
 
-          # One warning: +verb+ at +line+ can be given +name+ (nil too), which is no +noun+.
-          # +taken+ lists the names it does take.
-          Note = Data.define(:name, :noun, :verb, :line, :taken)
+          # One warning: +verb+ at +line+ can be given +name+ (nil too), which it does not take.
+          # A sound verb says what kind of thing it takes (+noun+) and lists them (+taken+). Any
+          # other verb gives its own words for the line with the name written out (+why+).
+          Note = Data.define(:name, :noun, :verb, :line, :taken, :why)
 
           def initialize(notes)
             @notes = notes
@@ -36,8 +37,14 @@ module VBlank
 
           def message(note)
             name = note.name.nil? ? "nil" : "`#{note.name.inspect}`"
-            "At #{note.line}, `#{note.verb}` can be given #{name}, which is no #{note.noun}. If it is, the game stops. " \
-              "To fix this, use one of these: #{note.taken}. Or test for #{name} before this line."
+            said = "At #{note.line}, `#{note.verb}` can be given #{name}, which "
+            if note.noun
+              return "#{said}is no #{note.noun}. If it is, the game stops. To fix this, use one of these: #{note.taken}. " \
+                     "Or test for #{name} before this line."
+            end
+
+            "#{said}it does not take. If it is, the game stops. To fix this, test for #{name} before this line. " \
+              "With #{name} written out: #{note.why}"
           end
         end
       end

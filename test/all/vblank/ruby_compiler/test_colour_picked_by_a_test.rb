@@ -111,7 +111,7 @@ class TestColourPickedByATest < Minitest::Test
   end
 
   def test_a_pick_that_can_be_a_name_that_is_no_colour_is_refused
-    refused("fill_rect colour n.even? ? :green : :left", /not a colour/, on: :compiled) do
+    refused("fill_rect colour n.even? ? :green : :left", /`fill_rect` can be given :left, which it does not take.*unknown color: left/m, on: :compiled) do
       screen :bitmap
       n = 0
       game_loop do
@@ -121,9 +121,10 @@ class TestColourPickedByATest < Minitest::Test
     end
   end
 
-  # Only a verb that paints takes a picked name as its colour: any other keeps its own refusal.
-  def test_a_picked_font_name_is_refused_as_a_name_not_as_a_colour
-    refused("draw_text of a picked font", /`draw_text` is given a name the game picks/, on: :compiled) do
+  # A picked name that is no colour is built as its own line, so a font that cannot show the text
+  # is refused as the written line would be.
+  def test_a_picked_font_that_has_no_such_letter_is_refused_as_that_font
+    refused("draw_text of a picked font", /can be given :tiny, which it does not take.*font :tiny has no "A"/m, on: :compiled) do
       screen :bitmap
       n = 0
       game_loop do

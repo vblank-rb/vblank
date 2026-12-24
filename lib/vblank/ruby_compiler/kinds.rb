@@ -747,10 +747,12 @@ module VBlank
             case value
             when ->(each) { fraction_beside && each } then builder.var(builder.reserve_free_variable_name(name), 0)
             when DSL::Value then lasting ? lasting_copy(builder, name, value) : builder.local_copy_for(place, value)
-            when Mixed, String, Words then builder.var(builder.reserve_free_variable_name(name), 0)
+            when Mixed, String, Words then builder.declaring_unread_start { builder.var(builder.reserve_free_variable_name(name), 0) }
             when DSL::Condition then builder.var(builder.reserve_free_variable_name(name), false)
             when Symbol, State
-              symbol_beside ? builder.var(builder.reserve_free_variable_name(name), 0) : state_variable(builder, name, 0, place)
+              builder.declaring_unread_start do
+                symbol_beside ? builder.var(builder.reserve_free_variable_name(name), 0) : state_variable(builder, name, 0, place)
+              end
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
           builder.note_variable_with_no_var_line(handle.name) unless value.is_a?(DSL::Value) && !fraction_beside && !lasting
@@ -832,7 +834,7 @@ module VBlank
           name = builder.compiled_places.name_beside_setup(name)
           handle =
             case value.kind
-            when :state then state_variable(builder, name, 0, place)
+            when :state then builder.declaring_unread_start { state_variable(builder, name, 0, place) }
             when :flag then builder.var(builder.reserve_free_variable_name(name), 0, width: :byte)
             else builder.hidden_variable(:copy, like: value.handle)
             end
@@ -1404,7 +1406,7 @@ module VBlank
             when :number then builder.var(name, 0)
             when :fraction then builder.var(name, 0.0)
             when :flag then builder.var(name, false)
-            else state_variable(builder, name, 0, nil)
+            else builder.declaring_unread_start { state_variable(builder, name, 0, nil) }
             end
           Variable.new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(nil) if builder.or_nil?(site) }
         end

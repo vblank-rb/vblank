@@ -138,6 +138,7 @@ module VBlank
         @alias_slots = {}.compare_by_identity
         @exit = nil
         @unused_calls = {}.compare_by_identity
+        @picked_arm_open = false
         @leaving_lines = 0
         @negated = nil
         @receiver_read = nil
@@ -1815,6 +1816,7 @@ module VBlank
 
         receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)
         return picked_name_call(node, receiver, name, arguments, keywords) if picked_name_call?(receiver, name, arguments, keywords)
+        return picked_value_call(node, receiver, name, arguments, keywords) if walked_verb_given_name?(receiver, name, arguments, keywords)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
         if words_asked?(receiver, arguments)
           return words_call(node, receiver, name, arguments, keywords)
@@ -2373,16 +2375,6 @@ module VBlank
         Kinds::State.new(handle: number)
       end
 
-      # A verb that takes only a name written on its line, given one the game picks. A number's
-      # own operators take no name at all.
-      def refuse_picked_name!(node, receiver, name)
-        refuse_not_built!(node, "A state handed to `#{name}`") if receiver.is_a?(DSL::Value)
-
-        refuse_not_built_with_fix!(node, "`#{name}` is given a name the game picks as it plays, which",
-                                   why: "`#{name}` takes only a name written on its line here.",
-                                   fix: "To fix this, write one `#{name}` line for each name, in the branches of an `if` or a `case`.")
-      end
-
       def verb_call(node, receiver, name, arguments, keywords)
         Calls.refuse_run_over_walked_method!(receiver, name)
         return blit_of_state(node, arguments, keywords) if name == :blit && receiver.equal?(@builder) && arguments.first.is_a?(Kinds::State)
@@ -2391,7 +2383,11 @@ module VBlank
 
         refuse_two_kinds_for_colour!(node, name, arguments) if receiver.equal?(@builder)
 
-        refuse_picked_name!(node, receiver, name) if [*arguments, *keywords.values].any?(Kinds::State)
+        if [*arguments, *keywords.values].any?(Kinds::State)
+          # A number's own operators take no name at all.
+          refuse_not_built!(node, "A state handed to `#{name}`") if receiver.is_a?(DSL::Value)
+          return picked_value_call(node, receiver, name, arguments, keywords)
+        end
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
         keywords = faces_given_as_list(node, receiver, name, keywords)
         arguments = arguments.map { |given| verb_argument(node, name, given) }
@@ -2408,8 +2404,9 @@ module VBlank
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         booted = @builder.boot_count
         run = lambda do |given, words|
-          # A name of a number that holds a Symbol is handed on as the state it is.
-          refuse_picked_name!(node, receiver, name) if [*given, *words.values].any?(Kinds::State)
+          # A name of a number that holds a Symbol is handed on as the pick it is.
+          return picked_value_call(node, receiver, name, given, words) if [*given, *words.values].any?(Kinds::State)
+
           applied = -> { @builder.noting_verb_error { naming_game_line(node, name, given + words.values) { Calls.apply(receiver, name, given, words) } } }
           @routine && receiver.equal?(@builder) && !library_walk? ? @builder.rehearsed_handle([@routine, @found.file, node.location.start_offset], &applied) : applied.call
         end

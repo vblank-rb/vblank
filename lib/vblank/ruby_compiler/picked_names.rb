@@ -2,13 +2,16 @@
 
 module VBlank
   module RubyCompiler
-    # A sound verb given a name the game picks as it plays: `beep(up ? :a : :b)`, or `tone` after
-    # `tone = up ? :a : :b`. The console has no names, only the sound each one stands for, so the
-    # build makes the line once for each name the pick can be, in a test on the name's number, as
-    # a game writes it with `if`. Which names those are is known once the whole game is walked, so
-    # the lines are made as the build ends (PickedNames).
+    # A verb given a name the game picks as it plays: `beep(up ? :a : :b)`, or `tone` after
+    # `tone = up ? :a : :b`. The console has no names, only what each one stands for, so the build
+    # makes the line once for each name the pick can be, in a test on the name's number, as a game
+    # writes it with `if`.
     #
-    # This is the walk's part: it finds such a call and hands it to the builder.
+    # A sound verb's lines are made as the build ends, once every name is known (PickedNames). Any
+    # other verb's are walked where the line is, with the names found so far, and a name found later
+    # has the game built again (#picked_value_call).
+    #
+    # This is the walk's part.
     module PickedNameCalls
       # The places of each sound verb of the builder that take a name, an argument's index or a
       # keyword, each with the kind of name it takes.
@@ -40,6 +43,142 @@ module VBlank
           end
         end
         receiver.equal?(@builder) ? nil : receiver
+      end
+
+      # The methods of a handle that keep the value they are given, or ask about it, beside the
+      # writers, whose names end in `=`. What they are given is no name of theirs.
+      KEEPING_VALUE_METHODS = %i[spawn << push append unshift].freeze
+
+      # Is +name+ on +receiver+ given a name the game picks, where Walk#verb_call does not meet it:
+      # a verb walked as it is written (an effect's, `flash_screen`), a method of a handle
+      # (`hero.face`), or a verb given a name or nil?
+      def walked_verb_given_name?(receiver, name, arguments, keywords)
+        return false if library_walk?
+        return false unless any_given?(arguments, keywords) { |given| picked_value?(given) }
+        return handle_method_takes_name?(receiver, name) unless receiver.equal?(@builder)
+        return false unless receiver.respond_to?(name, true)
+
+        method = Calls.behind_setup_walker(receiver.method(name))
+        return true if Calls.walked_library_method?(method) && Calls::VERB_MODULES.include?(method.owner)
+
+        # `call` stops the game on nil as it is (#stops_given_nil?).
+        name != :call && Calls.verb?(receiver, name) && any_given?(arguments, keywords) { |given| or_nil?(given) && picked_value?(given) }
+      end
+
+      # Where the classes of the handles a game is given are, the pool's thing among them.
+      HANDLE_NAMESPACES = %w[VBlank::DSL:: VBlank::Effects::].freeze
+
+      private def handle_method_takes_name?(receiver, name)
+        return false if name.end_with?("=") || KEEPING_VALUE_METHODS.include?(name)
+        return false if receiver.is_a?(DSL::Value) || receiver.is_a?(DSL::Condition) || receiver.is_a?(DSL::Scene)
+        return false unless receiver.respond_to?(name)
+
+        Calls.behind_setup_walker(receiver.method(name)).owner.name&.start_with?(*HANDLE_NAMESPACES) || false
+      end
+
+      # Is +given+ a name the game picks, or one or nil?
+      private def picked_value?(given) = given.is_a?(Kinds::State) || (or_nil?(given) && given.kind == :state)
+
+      # The line of +name+ once for each name its first picked argument can be, each in a test on
+      # the pick's number. The next picked argument is met as each of those is applied.
+      def picked_value_call(node, receiver, name, arguments, keywords)
+        at = arguments.index { |each| picked_value?(each) } || keywords.find { |_, each| picked_value?(each) }.first
+        pick = at.is_a?(Integer) ? arguments[at] : keywords[at]
+        read = name_pick(at, nil, pick)
+        line = PickedNames::Line.new(verb: name, receiver: receiver, handle: read.handle,
+                                     site: [@found.file, node.location.start_offset, at].freeze, place: place(node))
+        forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
+        names = @builder.picked_names(line.site, read.handle)
+        names += [nil] if read.nilable
+        names.each do |each|
+          picked_arm(node, line, each) { apply(node, receiver, name, *arguments_with(arguments, keywords, at, each)) }
+        end
+        # Under another pick of the same line, a line that takes no name is that pick's fault: its
+        # name is the one refused.
+        raise line.refused_names.values.first if line.taken.empty? && !line.refused_names.empty? && @picked_arm_open
+
+        line.refused.each_key { |each| stop_at_refused_name(line, each) }
+        @builder.record_picked_line(line)
+        # `color` gives back a name as the color's number, which a verb that paints takes only
+        # written in the program. The pick itself is a color wherever one is taken.
+        return pick if name == :color
+
+        line.gives_name ? pick : line.answer&.read
+      end
+
+      private def arguments_with(arguments, keywords, at, name)
+        return [arguments, keywords.merge(at => name)] unless at.is_a?(Integer)
+
+        [arguments.dup.tap { |given| given[at] = name }, keywords]
+      end
+
+      # One line of +line+'s verb, that of +name+, under a test for it. What the line gives back is
+      # kept as the two sides of an `if` keep theirs. Where the verb refuses the name, what it
+      # recorded is taken back and its words are kept in +line+.
+      private def picked_arm(node, line, name)
+        mark = @builder.undo_mark
+        if_node = open_name_test(line, name)
+        @builder.note_game_test(if_node)
+        scope = @scopes.last
+        refusal = nil
+        recorded_side(scope, scope.keys) do
+          answer = nil
+          under_pick = @picked_arm_open
+          @picked_arm_open = true
+          begin
+            @builder.refuse_unknown_picture!(name) if line.verb == :blit && line.receiver.equal?(@builder)
+            answer, used = @builder.noting_named_numbers([name]) { yield }
+            refuse_name_read_as_number!(line, name) if used[name] == :read
+          rescue ArgumentError, TypeError, BuildError => e
+            refusal = e
+          ensure
+            @picked_arm_open = under_pick
+          end
+          # A line whose answer nothing uses keeps none: a drawing verb gives back what it recorded.
+          keep_picked_answer(node, line, answer, name) unless refusal || unused?(node)
+        end
+        return line.taken[name] = if_node unless refusal
+
+        @builder.undo_to(mark)
+        line.refused[name] = refusal
+      end
+
+      # A verb reads a variable by the name it is handed where it takes a number (NamedNumbers). A
+      # name that is no number of the game's would read a variable that nothing set.
+      private def refuse_name_read_as_number!(line, name)
+        return if number_local_named(name)
+
+        raise Refused, "#{line.place}: `#{line.verb}` is given a name the game picks, and it takes a number there. " \
+                       "#{name.inspect} is no number of the game. To fix this, give it a number."
+      end
+
+      private def open_name_test(line, name)
+        number = name.nil? ? @builder.nil_state_number : @builder.state_number(name, line.place)
+        DSL::Condition.new(@builder, IR::Build.binop(:==, line.handle.node, IR::Build.int(number))).open_branch
+      end
+
+      private def stop_at_refused_name(line, name)
+        open_name_test(line, name)
+        @builder.record_stop(PickedNames.name_not_taken_message(line.place, line.verb, name), checked: true)
+        @builder.close_branch
+      end
+
+      private def keep_picked_answer(node, line, answer, name)
+        # A node is what the build recorded, which a game never reads.
+        return if answer.nil? || answer.equal?(line.receiver) || answer.is_a?(IR::Node)
+        # A verb that gives back its name gives back the pick. Asked of the object: a number the
+        # game works out answers `==` with a test, not with yes or no.
+        return line.gives_name = true if answer.equal?(name)
+
+        keep_in_picked_variable(node, line, answer)
+      end
+
+      private def keep_in_picked_variable(node, line, answer)
+        line.answer = keep_answer(node, line.answer, answer, :picked_answer)
+      rescue Refused
+        # A thing (a spot on the screen) has no number a variable can hold for it.
+        raise Refused, "#{line.place}: `#{line.verb}` gives back a thing here, so it takes only a name written on its line. " \
+                       "To fix this, write one `#{line.verb}` line for each name, in the branches of an `if` or a `case`."
       end
 
       private def name_places(receiver, name, arguments)
@@ -91,6 +230,33 @@ module VBlank
 
       Call = Data.define(:body, :receiver, :verb, :arguments, :keywords, :picks, :place)
 
+      # A line of +verb+ walked once for each name its pick could be. +handle+ holds the pick's
+      # number, +site+ is what the line is known by from one build of the game to the next,
+      # +taken+ is the test of each name the verb took, and +refused+ the error of each it did not.
+      class Line
+        attr_reader :verb, :receiver, :handle, :site, :place, :taken, :refused
+        # What the line gives back, in a variable, and whether it gives back its name.
+        attr_accessor :answer, :gives_name
+
+        def initialize(verb:, receiver:, handle:, site:, place:)
+          @verb = verb
+          @receiver = receiver
+          @handle = handle
+          @site = site
+          @place = place
+          @taken = {}
+          @refused = {}
+        end
+
+        def tried = taken.keys | refused.keys
+
+        # The names the verb did not take, nil aside: nil never refuses a build.
+        def refused_names = refused.except(nil)
+
+        # Is the line in the program still, not taken back with the lines it is in?
+        def kept? = taken.empty? || taken.values.any? { |test| test.parent&.children&.any? { |child| child.equal?(test) } }
+      end
+
       # What one name of each kind is called.
       NOUNS = {
         sound: "sound", duty: "duty", decay: "decay", noise: "noise sound", noise_pitch: "noise pitch",
@@ -103,6 +269,12 @@ module VBlank
 
       # The most names a message lists.
       MOST_LISTED_NAMES = 12
+
+      # What the game says as it stops on a name that +verb+ does not take.
+      def self.name_not_taken_message(place, verb, name)
+        "#{place}: `#{verb}` was given #{name.inspect}, which it does not take. To fix this, test for #{name.inspect} " \
+          "before this line."
+      end
 
       # Records the call of +verb+ on +receiver+ at +place+, with the names of +picks+ left out of
       # +arguments+ and +keywords+. The block calls the verb now with one name it takes, so what
@@ -136,12 +308,43 @@ module VBlank
           next unless call.body.parent&.children&.any? { |child| child.equal?(call.body) }
 
           tested = under_game_test?(call.body)
-          flow ||= StateFlow.new([@program, *@boot_inits], @zero_filled_lists || [],
-                                 tables: @array_tables.numbers_by_name) { |write| under_game_test?(write) }
+          flow ||= state_flow
           writes ||= NameWrites.new(@program)
           others = call.picks.to_h { |pick| [pick, other_names_reaching_line(call, pick, flow, writes)] }
           others.each { |pick, names| names.each { |name| warn_of_name_not_taken(call, pick, name) } }
           record_in_place_of(call.body) { at_source(call.place) { record_name_arms(call, call.arguments, call.keywords, call.picks, tested, others) } }
+        end
+      end
+
+      # The names a pick held in +handle+, on the line known by +site+, can be, as far as the build
+      # has seen.
+      def picked_names(site, handle) # :nodoc:
+        found = @state_names.held_by(handle.name)&.to_a || @ruby_compiler_states.keys
+        (found | @ruby_compiler_places.picked_names_known(site)).compact
+      end
+
+      def record_picked_line(line) = (@ruby_compiler_picked_lines ||= []) << line # :nodoc:
+
+      # Did each line walked once for each name (PickedNameCalls#picked_value_call) have every name
+      # its pick can be? One found late has the game built again, knowing it. Then a name the verb
+      # does not take is judged as a sound verb's is.
+      def complete_picked_lines # :nodoc:
+        lines = @ruby_compiler_picked_lines or return
+        @ruby_compiler_picked_lines = nil
+        flow = state_flow
+        writes = nil
+        lines.select(&:kept?).each do |line|
+          held = names_held(line.handle, flow)
+          late = (held || @ruby_compiler_states.keys).compact - line.tried
+          next late.each { |name| @ruby_compiler_places.note_picked_name(line.site, name) } unless late.empty?
+
+          # A verb that takes none of the names says why, as of a line with the name written out.
+          # Where the names the pick can be are not known, each name it refused only stops the game.
+          raise line.refused_names.values.first if line.taken.empty? && !line.refused_names.empty?
+
+          refused = held ? line.refused.slice(*held.compact) : {}
+          refused[nil] = line.refused[nil] if line.refused.key?(nil)
+          judge_refused_names(line, refused, writes ||= NameWrites.new(@program)) unless refused.empty?
         end
       end
 
@@ -150,6 +353,41 @@ module VBlank
       def names_verbs_cannot_take = @ruby_compiler_names_not_taken ||= [] # :nodoc:
 
       private
+
+      # The Symbols each variable may hold, followed through the program as it is built so far, for
+      # the names a picked name can be. A variable's start that no line reads is none of them.
+      def state_flow
+        StateFlow.new([@program, *@boot_inits], @zero_filled_lists || [], unread: unread_starts,
+                                                                         tables: @array_tables.numbers_by_name) { |write| under_game_test?(write) }
+      end
+
+      # The names the variable of +handle+ can hold, or nil where the build cannot follow them.
+      def names_held(handle, flow)
+        held = @state_names.held_by(handle.name)&.to_a
+        held || flow.trace(handle.name).numbers&.map { |number| @ruby_compiler_states.invert[number] }
+      end
+
+      # A verb that takes some of the names is refused under no test of the game's, and warned of
+      # otherwise. nil is only ever warned of. +test+ is a statement where the line is.
+      def judge_refused_names(line, refused, writes, test: line.taken.values.first)
+        name, error = refused.except(nil).first
+        unless name.nil? || (line.taken.any? && under_game_test?(test))
+          raise Refused, "#{line.place}: `#{line.verb}` can be given #{name.inspect}, which it does not take. To fix this, test " \
+                         "for #{name.inspect} before this line. With #{name.inspect} written out: #{why_refused(line, error)}"
+        end
+        return unless test
+
+        refused.each do |each, why|
+          number = each.nil? ? nil_state_number : state_number(each, line.place)
+          next unless GameTestsOnWay.new(writes, line.handle.name, number).let_through?(test)
+
+          note = IR::Guardrails::Checks::NameNoVerbTakes::Note.new(name: each, noun: nil, verb: line.verb, line: line.place,
+                                                                   taken: nil, why: why_refused(line, why))
+          names_verbs_cannot_take << note unless names_verbs_cannot_take.any? { |other| other.to_h.except(:why) == note.to_h.except(:why) }
+        end
+      end
+
+      def why_refused(line, error) = error.message.delete_prefix("#{line.place}: ")
 
       def name_given(arguments, keywords, at, name)
         return [arguments, keywords.merge(at => name)] unless at.is_a?(Integer)
@@ -187,8 +425,7 @@ module VBlank
       # the way to the line keeps from it. nil is one where the pick can be nil and nil is not the
       # verb's own default.
       def other_names_reaching_line(call, pick, flow, writes)
-        held = @state_names.held_by(pick.handle.name)&.to_a
-        held ||= flow.trace(pick.handle.name).numbers&.map { |number| @ruby_compiler_states.invert[number] }
+        held = names_held(pick.handle, flow)
         possible = held.to_a.compact
         possible << nil if pick.nilable && !NIL_IS_DEFAULT.include?(pick.kind)
         (possible - names_taken(call.receiver, pick.kind)).select do |name|
@@ -198,7 +435,8 @@ module VBlank
 
       def warn_of_name_not_taken(call, pick, name)
         note = IR::Guardrails::Checks::NameNoVerbTakes::Note.new(name: name, noun: NOUNS.fetch(pick.kind), verb: call.verb,
-                                                                 line: call.place, taken: listed_names(names_taken(call.receiver, pick.kind)))
+                                                                 line: call.place, taken: listed_names(names_taken(call.receiver, pick.kind)),
+                                                                 why: nil)
         names_verbs_cannot_take << note unless names_verbs_cannot_take.include?(note)
       end
 

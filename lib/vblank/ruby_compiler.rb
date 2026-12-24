@@ -51,7 +51,7 @@ require_relative "ruby_compiler/setup_state_reads"  # The class variables and gl
 require_relative "ruby_compiler/loop_places"      # What a `repeat`'s number is known to be, where its block reads an Array
 require_relative "ruby_compiler/fixed_picks"      # A fixed name or number that picks a scene
 require_relative "ruby_compiler/game_tests_on_way" # Whether a test on the way to a line keeps a name out
-require_relative "ruby_compiler/picked_names"     # A sound verb given a name the game picks as it plays
+require_relative "ruby_compiler/picked_names"     # Names picked while the game runs
 require_relative "ruby_compiler/named_numbers"    # A verb handed a number of the game by its name
 require_relative "ruby_compiler/stale_reads"      # A use of a place the console has written
 require_relative "ruby_compiler/known_writes"     # What a statement the console runs leaves in a place

@@ -244,24 +244,29 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_roll_of_a_name_that_the_game_changes_is_refused
-    refused("roll which", /`roll` is given a name the game picks.*one `roll` line for each name/m) do
+  # A name the game picks means the number of whichever name it holds.
+  def test_roll_of_a_name_that_the_game_changes_writes_that_number
+    agrees("roll which", reads: %i[hearts lives], passes: 4) do
       hearts = 3
+      lives = 3
       which = :hearts
+      n = 0
       game_loop do
-        which = :lives if pressed(:a)
+        n += 1
+        which = :lives if n > 2
         roll which, 9..9
-        hearts += 0
       end
     end
   end
 
-  def test_roll_of_a_name_picked_by_a_test_is_refused
-    refused("roll of a ternary", /`roll` is given a name the game picks.*one `roll` line for each name/m) do
+  def test_roll_of_a_name_picked_by_a_test_writes_that_number
+    agrees("roll of a ternary", reads: %i[hearts lives], passes: 4) do
       hearts = 3
-      lives = 3
+      lives = 4
+      n = 0
       game_loop do
-        roll pressed(:a) ? :hearts : :lives, 9..9
+        n += 1
+        roll n.odd? ? :hearts : :lives, 9..9
         hearts += lives
       end
     end
@@ -1250,6 +1255,19 @@ class TestPlainRubyAnswers < Minitest::Test
       game_loop do
         seen = y
         y += 0 if pressed(:a)
+      end
+    end
+  end
+
+  # --- names picked while the game runs ---
+
+  def test_a_verb_that_answers_takes_a_picked_name
+    agrees("held(n.even? ? :a : :b)", reads: %i[down], passes: 3) do
+      n = 0
+      down = 1
+      game_loop do
+        n += 1
+        down = held(n.even? ? :a : :b) ? 1 : 0
       end
     end
   end

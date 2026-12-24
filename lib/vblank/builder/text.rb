@@ -213,6 +213,7 @@ module VBlank
       #++
       def draw_text(text, x, y, color = nil, font: :default, within: nil, showing: nil, from: nil, length: nil,
                     digits: DEFAULT_DIGITS)
+        (color.is_a?(Array) ? color : [color]).each { |each| refuse_unknown_color!(each) unless each.nil? }
         x = DSL::Value.whole(x)
         y = DSL::Value.whole(y)
         if text.is_a?(DSL::TextWithNumbers)
@@ -307,6 +308,7 @@ module VBlank
           raise ArgumentError, "`draw_number` got nil, which is no number. A name that has no value yet is nil. " \
                                "To fix this, give it its first value above the line."
         end
+        (color.is_a?(Array) ? color : [color]).each { |each| refuse_unknown_color!(each) unless each.nil? }
         value = DSL::Value.whole(value)
         x = DSL::Value.whole(x)
         y = DSL::Value.whole(y)

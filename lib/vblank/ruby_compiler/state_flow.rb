@@ -26,11 +26,13 @@ module VBlank
 
       # +statements+ are the program and what runs before it. +zero_filled+ are the Arrays filled
       # with nought only so that the console holds no old number: each place is written before it
-      # is read.
+      # is read. +unread+ are the statements that start a variable a line writes before any line
+      # reads it, so what they put there is no name it holds.
       # The block says whether a statement runs only where a test of the game's own lets it.
       # +tables+ are the numbers of each table in the cartridge, by its name, for a number read
       # from one. A table that is not there may hold any.
-      def initialize(statements, zero_filled, tables: {}, &tested)
+      def initialize(statements, zero_filled, tables: {}, unread: {}, &tested)
+        @unread = unread
         @tested = tested
         @tables = tables
         @zero_filled = zero_filled
@@ -48,7 +50,7 @@ module VBlank
 
       # +node+ under each variable and each Array it names and does not only read.
       def file_writes(node)
-        return if node.kind == :var_ref
+        return if node.kind == :var_ref || @unread.key?(node)
 
         node.class.tags.each do |operand, tag|
           next unless tag == :name || tag == :list

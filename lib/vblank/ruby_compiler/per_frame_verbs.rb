@@ -1567,6 +1567,7 @@ module VBlank
         complete_blits_by_name
         complete_colours_by_name(final: true)
         complete_picked_name_calls
+        complete_picked_lines
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
@@ -2872,11 +2873,13 @@ module VBlank
           state = each.given.fetch(each.slot)
           held = @state_names.held_by(state.handle.name)&.to_a
           if held
-            unless !held.empty? && held.all? { |name| Graphics::Color::PRESETS.key?(name) }
+            if held.empty?
               raise Refused.not_built_yet(each.place, "`#{each.verb}` given a Symbol the game works out, which can hold a name that is not a colour")
             end
 
-            record_colour_calls(each, state.handle, held, stop_at_none: false)
+            colours, others = held.partition { |name| Graphics::Color::PRESETS.key?(name) }
+            judge_names_no_colour(each, state.handle, colours, others) unless others.empty?
+            record_colour_calls(each, state.handle, colours, stop_at_none: false, others: others)
           elsif final
             flow ||= StateFlow.new([@program, *@boot_inits], @zero_filled_lists || []) { |write| under_game_test?(write) }
             complete_colour_of_field(each, state.handle, flow)
@@ -2904,6 +2907,38 @@ module VBlank
         record_colour_calls(call, handle, colours, stop_at_none: true)
       end
       private :complete_colour_of_field
+
+      # A name the Symbol can hold that is no colour is judged as any verb judges a name it does
+      # not take (PickedNames#judge_refused_names).
+      def judge_names_no_colour(call, handle, colours, others)
+        line = PickedNames::Line.new(verb: call.verb, receiver: self, handle: handle, site: nil, place: call.place)
+        colours.each { |name| line.taken[name] = call.body }
+        others.each { |name| line.refused[name] = unknown_colour_error(name) }
+        judge_refused_names(line, line.refused, NameWrites.new(@program), test: call.body)
+      end
+      private :judge_names_no_colour
+
+      def unknown_colour_error(name)
+        Graphics::Color.resolve(name)
+      rescue ArgumentError => e
+        e
+      end
+      private :unknown_colour_error
+
+      # Declares variables whose start no line reads, since a line writes each one first. So the
+      # number one starts at is no name it can hold (StateFlow).
+      def declaring_unread_start
+        from = @boot_inits.size
+        made = yield
+        @boot_inits.drop(from).each { |node| unread_starts[node] = true }
+        made
+      end
+
+      public :declaring_unread_start
+
+      # The statements that start such a variable.
+      def unread_starts = @ruby_compiler_unread_starts ||= {}.compare_by_identity
+      private :unread_starts
 
       def warn_of_no_colour_written(call, literals, names)
         literals.each do |literal|
@@ -2960,9 +2995,14 @@ module VBlank
       def known_colour_words = Graphics::Color::PRESETS.keys.map(&:inspect).join(", ")
       private :known_colour_words
 
-      def record_colour_calls(call, handle, colours, stop_at_none:)
+      def record_colour_calls(call, handle, colours, stop_at_none:, others: [])
         record_in_place_of(call.body) do
           stop_at_no_colour(call, handle, colours) if stop_at_none
+          others.each do |name|
+            DSL::Condition.new(self, IR::Build.binop(:==, handle.node, IR::Build.int(state_number(name, call.place)))).open_branch
+            record_stop(PickedNames.name_not_taken_message(call.place, call.verb, name), checked: true)
+            close_branch
+          end
           colours.each do |name|
             DSL::Condition.new(self, IR::Build.binop(:==, handle.node, IR::Build.int(state_number(name, call.place)))).open_branch
             given = call.given.dup
@@ -2989,6 +3029,16 @@ module VBlank
       def note_zero_filled_list(name) = (@zero_filled_lists ||= Set.new) << name # :nodoc:
 
       public :note_zero_filled_list
+
+      # `blit` looks for its picture only as the cartridge is made, so a picked name that is none
+      # is refused here, at its line (PickedNameCalls#picked_arm).
+      def refuse_unknown_picture!(name)
+        return if @images.key?(name)
+
+        raise ArgumentError, "blit of #{name.inspect}, which is no picture of the game. Declare it first with `image`."
+      end
+
+      public :refuse_unknown_picture!
 
       # Makes the draws of each `blit` of a Symbol the game works out: a test and a draw for each
       # picture the Symbol may hold. The game stops where it holds none of them.
