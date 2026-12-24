@@ -7,9 +7,9 @@ require "test_helper"
 # and each example's own test says whether it plays right. It reads every example in, so it
 # stays on the main Ractor.
 #
-# An example in FIVE_CONSOLE_EXAMPLES is held to more: it names every one of FIVE_CONSOLES, and it
-# is played longer, with buttons held for part of the way. On every run but the interpreter's own
-# that is a build of the game held to the interpreter on every pass.
+# An example in FIVE_CONSOLE_EXAMPLES is held to more: it names every one of FIVE_CONSOLES, which
+# every run checks, and it is played longer, with buttons held for part of the way. On every run
+# but the interpreter's own that is a build of the game held to the interpreter on every pass.
 class TestEveryExamplePlays < Minitest::Test
   runs_on_the_main_ractor!
 
@@ -44,13 +44,25 @@ class TestEveryExamplePlays < Minitest::Test
     end
   end
 
-  games_by_example.each do |example, games|
+  by_example = games_by_example
+
+  # A key that is no example's name would hold nothing to anything.
+  define_method(:test_five_console_table_names_examples_that_play_on_all_five) do
+    FIVE_CONSOLE_EXAMPLES.each_key do |example|
+      games = by_example.fetch(example, [])
+      refute_empty games, "#{example} is not the file name of an example with a game"
+      games.each do |game|
+        assert_empty FIVE_CONSOLES - game.consoles, "#{example} is to name every one of these consoles"
+      end
+    end
+  end
+
+  by_example.each do |example, games|
     watch = FIVE_CONSOLE_EXAMPLES[example]
 
     games.each_with_index do |game, number|
       define_method(:"test_#{example}_#{number}_plays") do
         console = VBlank::Testing.console
-        assert_includes game.consoles, console, "#{example} is to play on this console too" if watch && FIVE_CONSOLES.include?(console)
         next unless game.consoles.include?(console)
 
         player = game_player
