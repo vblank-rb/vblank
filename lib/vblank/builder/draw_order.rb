@@ -111,7 +111,8 @@ module VBlank
       #   front on the first frame shown, or `:last` for the last one named.
       # * `by:` - with `take_turns:`, a number of the game's own that it reads (`frames_since_power_on`, a field of a
       #   sprite), or a lambda or block that gives one (`by: -> { round }`, `{ round }`), asked each pass, so a
-      #   count the game adds to with `+=` works. Where it is odd the order is the first one named in front (`:first`, or with `:last`
+      #   count the game adds to with `+=` works. A fraction counts as the whole number at or below
+      #   it. Where it is odd the order is the first one named in front (`:first`, or with `:last`
       #   the last one named), and where even the other way round. Without it the order turns round
       #   once a pass, starting from the first pass.
       def draw_in_order(*things, front: nil, take_turns: false, by: nil, &key)
@@ -460,7 +461,10 @@ module VBlank
                   "To fix this, give by: one expression, such as `-> { round / 2 }`."
           end
         end
-        by.is_a?(DSL::Value) ? DSL::Value.node_for(by) : fixed_turn_number_node!(by, given)
+        # A fraction is its whole part here, as for every number a verb counts with: the parity of
+        # the number as it is kept would be that of its smallest step.
+        whole = DSL::Value.whole(by)
+        whole.is_a?(DSL::Value) ? DSL::Value.node_for(whole) : fixed_turn_number_node!(by, given)
       end
 
       # What `by:` gave, +fixed+, is no number the game keeps. +given+ is `by:` as the game wrote

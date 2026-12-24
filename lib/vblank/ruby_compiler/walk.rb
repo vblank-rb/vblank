@@ -2473,6 +2473,7 @@ module VBlank
       # +given+, what the verb +name+ is handed: a written-out Array of numbers is the numbers, each as it was when
       # the Array was made (PlayedArray).
       def verb_argument(node, name, given)
+        return turn_number_own_block(node, given) if name == :draw_in_order && given.is_a?(OwnBlocks::OwnBlock)
         return number_for_verb(node, name, given) if mixed?(given) && !library_walk?
         return list_given_to_verb(node, name, given) if given.is_a?(ArrayRoom) && LIST_VERBS.include?(name)
         return unchanged_list_for_verb(node, name, given) if unchanged_list_given?(name, given)

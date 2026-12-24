@@ -741,6 +741,74 @@ class TestDrawInOrder < Minitest::Test
     end
   end
 
+  # Two blocks taking turns by a count that goes up half a step a pass. +form+ says how the count is
+  # kept (a `var` or a plain number), whether a lambda or a block reads it, and whether the order
+  # is made above the loop or in it.
+  private def turns_by_half_steps_program(kept:, by_block:, in_loop:)
+    block = BLOCK
+    at = TURNS_AT
+    program do
+      screen :tiled
+      image(:block_red, "#" => :red) { block }
+      image(:block_green, "#" => :green) { block }
+      red = sprite :block_red, at: at
+      green = sprite :block_green, at: [at[0] + 4, at[1]]
+      half = kept == :var ? var(:half, 0.0) : 0.0
+      order = lambda do
+        if by_block
+          draw_in_order(red, green, take_turns: :first) { half }
+        else
+          draw_in_order red, green, take_turns: :first, by: -> { half }
+        end
+      end
+      order.call unless in_loop
+      game_loop do
+        draw_in_order(red, green, take_turns: :first) { half } if in_loop && by_block
+        draw_in_order red, green, take_turns: :first, by: -> { half } if in_loop && !by_block
+        half += 0.5
+      end
+    end
+  end
+
+  private def fronts_by_pass(prog)
+    (1..6).map { |pass| game_player.run(prog, frames: pass + framework_drawing_lag).screen.pixel(*RED_GREEN) }
+  end
+
+  # A fraction is the whole number at or below it, as for every number a verb counts with. So a
+  # count of half steps turns the order as `round / 2` of a whole count does.
+  def test_taking_turns_by_a_fraction_follows_its_whole_part
+    halves = fronts_by_pass(turns_by_counter_program(by_block: false))
+    %i[var plain].product([false, true], [false, true]).each do |kept, by_block, in_loop|
+      seen = fronts_by_pass(turns_by_half_steps_program(kept: kept, by_block: by_block, in_loop: in_loop))
+
+      assert_equal halves, seen, "a #{kept} count, #{by_block ? 'a block' : 'a lambda'}, the order #{in_loop ? 'in' : 'above'} the loop"
+    end
+  end
+
+  # A `by:` in the loop is refused as one above it is, naming its line.
+  def test_a_by_in_the_loop_that_gives_no_number_of_the_games_is_refused
+    block = BLOCK
+    at = TURNS_AT
+    fixed = refusal do
+      screen :tiled
+      image(:block_red, "#" => :red) { block }
+      red = sprite :block_red, at: at
+      green = sprite :block_red, at: [at[0] + 4, at[1]]
+      round = 3
+      game_loop { draw_in_order red, green, take_turns: :first, by: -> { round } }
+    end
+    takes_value = refusal do
+      screen :tiled
+      image(:block_red, "#" => :red) { block }
+      red = sprite :block_red, at: at
+      green = sprite :block_red, at: [at[0] + 4, at[1]]
+      game_loop { draw_in_order red, green, take_turns: :first, by: ->(round) { round } }
+    end
+
+    assert_match(/in_order\.rb:\d+: draw_in_order was given by: 3\. Nothing in the game changes/, fixed)
+    assert_match(/a by: that takes a value/, takes_value)
+  end
+
   # A count an object keeps is read by the lambda the same way.
   def test_taking_turns_by_a_field_the_game_adds_to
     block = BLOCK

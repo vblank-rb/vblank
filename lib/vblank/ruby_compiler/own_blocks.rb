@@ -326,6 +326,25 @@ module VBlank
       # A Proc that walks +block+, an OwnBlock, where the method it is handed to calls it.
       def walked_block_of(node, block) = WalkedBlock.new { |*given| run_block(node, block, given) }
 
+      # +walked+, the block of the `draw_in_order` at +node+ that is its `by:`, as a TurnNumberBlock.
+      def turn_number_walked_block(node, walked)
+        by = TurnNumberBlock.new { walked.call }
+        by.place = place(node)
+        by
+      end
+
+      # +block+, the lambda a `by:` of the `draw_in_order` at +node+ was given, as a
+      # TurnNumberBlock whose answer is read.
+      def turn_number_own_block(node, block)
+        written = block.node
+        # One that takes a value is refused by the verb, in its own words.
+        return TurnNumberBlock.new { |_value| } if written.parameters
+
+        walked = TurnNumberBlock.new { block.walk.walk_own_block(block, self, [], node, wanted: true) }
+        walked.place = place(written)
+        walked
+      end
+
       # What `&block` at +node+, a call's last argument, hands on: an OwnBlock, a Proc setup made, or nil.
       def block_handed_on(node)
         given = node.expression ? value(node.expression) : @own_block

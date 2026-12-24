@@ -8,6 +8,12 @@ module VBlank
     # scopes when the verb runs it (Loops#verb_with_block). It is compiled already.
     class WalkedBlock < Proc; end
 
+    # The `by:` of a `draw_in_order` written in per-frame code, walked where the verb asks for the
+    # number. It takes no value, as the game's own takes none, and keeps the line it is written on.
+    class TurnNumberBlock < WalkedBlock
+      attr_accessor :place
+    end
+
     # What a builder becomes for a game built on the compiler. Its setup runs as Ruby, and the
     # game verbs whose blocks are per-frame code hand the verb a block that compiles the game's
     # block from its tree (Walk) when the verb runs it, rather than the game's block itself.
@@ -458,6 +464,7 @@ module VBlank
 
       # The file and line of `by:`'s block, or nil where the walk made the block.
       private def turn_block_place(by)
+        return by.place if by.is_a?(TurnNumberBlock)
         return if by.is_a?(WalkedBlock)
 
         file, line = by.source_location
@@ -469,10 +476,11 @@ module VBlank
       # a number that `by:`'s block works out is kept for now, and refused once the build is
       # settled.
       private def fixed_turn_number_node!(fixed, given)
-        return super unless given.is_a?(Proc) && fixed.is_a?(Integer) && @ruby_compiler_turn_place
+        number = fixed.is_a?(Integer) || fixed.is_a?(Float)
+        return super unless given.is_a?(Proc) && number && @ruby_compiler_turn_place
 
         @ruby_compiler_fixed_turns << FixedTurn.new(place: @ruby_compiler_turn_place, number: fixed)
-        IR::Build.int(fixed)
+        IR::Build.int(fixed.floor)
       end
 
       # A `by:` block that worked out a plain number, and where it is written.

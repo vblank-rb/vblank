@@ -1363,6 +1363,12 @@ module VBlank
         arguments = arguments.map { |given| number_for_verb(node, node.name, given) } unless library_walk?
         receiver = receiver_changed_by_method(node, receiver)
         inner = walked_block_for(node, receiver, block)
+        # A block with no parameter beside take_turns: is `by:` (DrawOrder#draw_in_order), which the
+        # walk's Proc cannot show by what it takes.
+        if node.name == :draw_in_order && keywords[:take_turns] && keywords[:by].nil? && block.parameters.nil?
+          keywords = keywords.merge(by: turn_number_walked_block(node, inner))
+          inner = nil
+        end
         depth = @builder.container_depth
         begin
           @builder.noting_verb_error { naming_game_line(node, node.name, arguments + keywords.values) { Calls.apply(receiver, node.name, arguments, keywords, &inner) } }
