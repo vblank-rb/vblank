@@ -49,6 +49,9 @@ module VBlank
     # (#or_nil?): a list of bytes beside its items says which are nil, and every step that moves an item
     # moves its byte with it. One that holds nothing but nil takes the kind of the first number it is
     # given, as an empty one does.
+    #
+    # Method: static allocation in place of a heap, a fixed room for each Array
+    # (docs/research/ruby-compiler-prior-art.md, 9).
     class ArrayRoom
       # The room of an Array that the game adds to and gives no `capacity:`. The design's number, with
       # no source yet: what the games keep has not been measured.

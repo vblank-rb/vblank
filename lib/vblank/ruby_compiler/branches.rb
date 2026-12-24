@@ -11,6 +11,9 @@ module VBlank
     # write are made variables first (#promote_written!), so the code after the branch reads
     # whichever side the game took. A local a side makes that the other does not is Ruby's nil on
     # the other path (NilCalls#unset_local).
+    #
+    # Method: partial evaluation (Jones, Gomard and Sestoft): a test on a known value is decided
+    # while building, and one on a played value builds both sides.
     module Branches
       # A local one side of a played branch made and the other did not: its variable, which a
       # write after the branch sets on every path again.

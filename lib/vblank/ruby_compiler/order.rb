@@ -24,6 +24,9 @@ module VBlank
     # inside a loop the game runs, opened after the value was taken, keeps a copy too: the rounds
     # after the first run statements the walk has not recorded yet. A copy made once is the value's
     # from then on.
+    #
+    # Method: our own. Marks of when Ruby read a value. A-normal form (Flanagan and others, 1993)
+    # names each value as it is made (docs/research/ruby-compiler-prior-art.md, 6).
     module Order
       # A played value as Ruby took it, waiting for its use. +mark+ is where the build stood
       # (Builder#statement_mark), +loops+ the loops open then (Loops::Frame).

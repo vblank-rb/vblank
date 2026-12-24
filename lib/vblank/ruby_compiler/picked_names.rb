@@ -12,6 +12,9 @@ module VBlank
     # has the game built again (#picked_value_call).
     #
     # This is the walk's part.
+    #
+    # Method: The Trick (Jones, Gomard and Sestoft, 4.8.3): the line once for each name the pick can
+    # be, under a test of which it is.
     module PickedNameCalls
       # The places of each sound verb of the builder that take a name, an argument's index or a
       # keyword, each with the kind of name it takes.

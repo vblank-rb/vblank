@@ -19,6 +19,9 @@ module VBlank
     # unseen, so a `call` in the block is taken as writing them.
     #
     # The proofs are a shortcut (`:loop_places`), so with that shortcut off the loop is built plain.
+    #
+    # Method: array bounds check elimination. Ours solves no inequalities between variables, as ABCD
+    # (Bodik and others, 2000) does: it reads one `repeat`'s shape, and checks its block after.
     module LoopPlaces
       # The statements of a loop's block that change the size of the list +name+, apart from one that sets an item.
       RESHAPING_KINDS = %i[list_drop list_push list_new list_fill list_copy list_pack].freeze

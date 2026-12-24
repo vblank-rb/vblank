@@ -12,6 +12,9 @@ module VBlank
     # whose `expr` reads no name but `k`: no other local, no instance or global variable, no
     # `self`, no call without a receiver, no block of its own, and no `h` apart from the store.
     # Its value must be a plain value: a number, true, false, nil or a Symbol (#plain_value?).
+    #
+    # Method: our own. A purity test of one line's syntax, kept narrow so that a store cannot be
+    # seen.
     module DefaultBlocks
       # The operators whose answer on plain values is a plain value.
       OPERATORS = %i[+ - * / % ** & | ^ << >> == != < > <= >= <=> -@ +@ ! ~].freeze

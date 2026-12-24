@@ -12,6 +12,8 @@ module VBlank
     # Where it was read from no place that can be a variable (a constant, a local made on each
     # pass, a local of a method or of a block inside setup), the builder keeps the number in a
     # variable of its own.
+    #
+    # Method: online partial evaluation, as Places does it: a pick is fixed until a line changes it.
     module FixedPicks
       private
 

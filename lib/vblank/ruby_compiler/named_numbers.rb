@@ -20,6 +20,8 @@ module VBlank
     #
     # A Symbol that names something else (a scene, a picture, a sound) records no use of a variable
     # of its name, so it is left as it is.
+    #
+    # Method: our own. The verb is watched as it runs, so no list of verbs can fall behind.
     module NamedNumbers
       # A local of the game that a name given to a verb can mean: +depth+ scopes out of the code
       # walked, or nil for a local of the game block that this code cannot see (a method of the

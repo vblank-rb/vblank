@@ -19,6 +19,9 @@ module VBlank
     # A variable the build makes for itself is named by its number, and a bound that leaves one
     # check out of the next build gives every variable after it another number. So such a variable
     # is known from build to build by where it was made (#name_across_builds).
+    #
+    # Method: interval analysis (Cousot and Cousot, 1977), kept to what one line shows, where
+    # IR::Backends::NumberRanges proves more and can take its place.
     module BoundedNames
       # The number the variable +name+ is known to be below, or nil.
       def var_below(name) # :nodoc:

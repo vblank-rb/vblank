@@ -39,6 +39,9 @@ module VBlank
     # was never what slowed a build; it was only disk.
     #
     # Setting VBLANK_PARALLEL to 0 turns this off, as it turns off the builds for each console side by side.
+    #
+    # Method: our own. The places one build settled on start the next, which takes them only after
+    # checking them.
     class KnownSeed
       # What a settled build knew: its places (Places::Key and the rest) and the names of the classes whose objects
       # have a room. +strikes+ counts builds that found this entry rejected, or left it alone, since one accepted it. Two

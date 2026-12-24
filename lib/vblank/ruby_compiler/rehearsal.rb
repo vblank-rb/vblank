@@ -15,6 +15,9 @@ module VBlank
     # and each handle they made is kept by the line that made it. The walks that stay are handed
     # that handle instead of making another, in the same order, so a sprite is declared once and
     # every read finds it.
+    #
+    # Method: our own. Bodies noted by one build are walked once ahead in the next, before any is
+    # built.
     class Rehearsal
       def initialize
         @made = Hash.new { |hash, key| hash[key] = [] }

@@ -19,6 +19,9 @@ module VBlank
     #   `stop_when`, a `break`, a `next` or an unknown number of turns leaves what it writes unknown.
     # * A routine that calls itself, and a statement with a write or a call inside that is none
     #   of these.
+    #
+    # Method: constant propagation, by running the statements on what is known, as abstract
+    # interpretation does (Cousot and Cousot, 1977).
     module KnownWrites
       Known = Data.define(:value)
 

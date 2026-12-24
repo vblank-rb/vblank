@@ -15,6 +15,8 @@ module VBlank
     # A line reads one key (`[]`, `fetch`, `key?`, `delete`) or the whole Hash (`size`, `keys`, a
     # walk). A Hash the walk made itself is not followed: it is Ruby's own Hash, filled as the walk
     # goes.
+    #
+    # Method: our own. A kept item is followed as a make-once of a field is (Places).
     module KeptItems
       # A key of a Hash, as the name of a field of it.
       ItemName = Data.define(:key) do

@@ -26,6 +26,9 @@ module VBlank
     # the next. Nor is a deeply frozen object, which cannot change, nor a thread, a lock, a stream or a time, whose
     # state no game reads back as a number. What setup keeps in a thread's or a Ractor's own storage, or a method it
     # defines, is not seen.
+    #
+    # Method: our own. A snapshot put back before each build, since setup runs again as real Ruby
+    # and nothing outside the build is made afresh.
     class OutsideState
       # A copy of a value that is compared by what it holds, not which object it is: a String's text, a Random's state.
       Copy = Data.define(:value)

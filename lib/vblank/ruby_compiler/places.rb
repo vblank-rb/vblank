@@ -28,6 +28,9 @@ module VBlank
     # local for each run, and Ruby keeps each apart. Telling them apart from one build to the next
     # needs the path from setup that the design names each place by, so a place reached through a
     # second run of its scope is refused as not built yet rather than merged with the first.
+    #
+    # Method: online partial evaluation (Jones, Gomard and Sestoft, 4.4.7): fixed until a line
+    # changes it, and then the game is built again (docs/research/ruby-compiler-prior-art.md, 1).
     class Places
       include KeptItems
 

@@ -16,6 +16,8 @@ module VBlank
     # assigned through one name and kept under another is refused as well: where the other is one that
     # setup's locals reach, whether or not anything reads it (Places#other_places_holding), and where
     # per-frame code uses it.
+    #
+    # Method: points-to analysis (Andersen, 1994) of the places that take a variable's number.
     class VarCopies
       # What VBlank names the variables that no line of the game made.
       MADE_BY_VBLANK = /\A__/

@@ -13,6 +13,9 @@ module VBlank
     # Code that finds a constant, a global or a variable by a name or a value given (`const_get`, `send`,
     # `instance_variable_set`, `eval`), or that sets a constant, can reach anything: then every constant written in the
     # game's files is reached (#everything).
+    #
+    # Method: reachability from the roots, as the build of GraalVM's Native Image does it. Ours
+    # reads the code, since nothing here may run.
     class OutsideReach
       # The verbs whose blocks are per-frame code, and `once`, whose block runs as the game plays.
       PER_FRAME = %i[game_loop scene func once_a_frame every after repeat each_pass once].freeze

@@ -32,6 +32,9 @@ module VBlank
     #
     # A walk reads every object outside the scenes that can change once, so only a game that can
     # start a scene over takes them (PerFrameVerbs#take_outside_snapshot).
+    #
+    # Method: our own. A snapshot before and after. Nothing read restarts a program as `start_over`
+    # does (docs/research/ruby-compiler-prior-art.md, 9).
     class OutsideChanges
       # One place outside the scene that its making changed, as a person would name it
       # (`Q_BOX.@cache[:l]`).

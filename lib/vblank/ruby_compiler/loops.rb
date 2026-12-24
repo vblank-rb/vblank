@@ -12,6 +12,9 @@ module VBlank
     # (Branches#promote_written!). A known loop with a `break` or `next` under a played test is the
     # game's too: the rounds walked so far are taken back (PerFrameVerbs#undo_to) and it is
     # compiled again as a loop the game runs, from the same start.
+    #
+    # Method: partial evaluation's unfolding (Jones, Gomard and Sestoft): a loop whose test and
+    # count are known is gone round while building.
     module Loops
       # The most rounds of a known count written out one after another. A count above it is a loop
       # the game runs, with its count known.

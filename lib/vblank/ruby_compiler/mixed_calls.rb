@@ -7,6 +7,8 @@ module VBlank
     # side of a branch on the byte that says which it holds, as ChoiceCalls walks a call once for
     # each object a place may hold. A call the flag side has no method for stops the game there, as
     # Ruby's NoMethodError does.
+    #
+    # Method: The Trick (Jones, Gomard and Sestoft, 4.8.3), on the kind a place holds.
     module MixedCalls
       private
 

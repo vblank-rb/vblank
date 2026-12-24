@@ -12,6 +12,9 @@ module VBlank
     # The scan reads the trees of `initialize` and of the methods it calls in the game's files: a
     # call with no receiver or `self`, a call on a class or module the game wrote (`Cache.count`,
     # whose methods are read too) and `Name.new`, whose `initialize` is read.
+    #
+    # Method: our own. The trees of `initialize` and what it calls are read, since Ruby runs it
+    # again at `start_over` and the built game does not.
     class SetupStateReads
       # One read: its +name+, the +scene+ class whose setup makes it, and +place+ ("game.rb:12").
       Read = Data.define(:name, :scene, :place)

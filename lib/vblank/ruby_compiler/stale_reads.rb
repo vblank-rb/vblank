@@ -11,6 +11,8 @@ module VBlank
     # A `case`, a comparison of a Symbol, a search or text made with a value the game works out
     # (.unhooked_questions): Ruby answers each from the object, with no word to it. Only the lines
     # of the game block the setting up runs are read, not a method of the game's own.
+    #
+    # Method: our own. Ruby gives a build no hook for these uses, so the block's tree is read.
     module StaleReads
       # The verbs whose block the build walks and does not run: a use in one is of the variable.
       WALKED_BLOCK_VERBS = %i[game_loop func scene repeat every after once_a_frame each_pass on_timer].freeze

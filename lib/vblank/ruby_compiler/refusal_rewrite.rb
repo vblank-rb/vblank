@@ -17,6 +17,9 @@ module VBlank
     # - Anything else the method does (a call to another method of its own, `return`, an argument
     #   the call does not give as a plain value): the message says what stops a fixed answer and
     #   prints no code.
+    #
+    # Method: our own. Nothing read prints a fix it has checked for a refused line
+    # (docs/research/ruby-compiler-prior-art.md, 11).
     module RefusalRewrite
       # The calls that build a new collection or an Enumerator.
       BUILDING_VERBS = %i[select filter reject map collect flat_map filter_map keys values to_a to_h

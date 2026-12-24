@@ -7,6 +7,9 @@ module VBlank
     # The Symbols each variable of a Symbol may hold, as the build finds them: those it is given, and those of
     # each variable it is given from. A variable given one the build cannot follow, a room's field read, may
     # hold any the game names.
+    #
+    # Method: points-to analysis by inclusion (Andersen, 1994), of the names a variable may hold
+    # (docs/research/ruby-compiler-prior-art.md, 3).
     class StateNames
       def initialize
         @given = Hash.new { |hash, variable| hash[variable] = Set.new }

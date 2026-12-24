@@ -41,6 +41,9 @@ module VBlank
     # game's own random numbers, see StandIns), Set, and every method this cannot follow to one
     # `def` of the game's or one entry of CORE. It can refuse too much; it cannot let
     # through what changes or reads a place another line can see.
+    #
+    # Method: effect analysis that fails closed: code runs while building only where every line it
+    # can reach is on a list.
     class OnceAllowList
       # What the reading knows of a value: its exact class (+kind+), the one +object+ it is where that is
       # known (else ANY), whether it is +held+ (:made by this once, :fixed as it never changes, or :held,

@@ -26,6 +26,9 @@ module VBlank
     #
     # One that is missed stops the game where Ruby has nil, in plain words, and never goes on with a
     # wrong number.
+    #
+    # Method: points-to analysis (Andersen, 1994) of where each answer goes, over what the walk
+    # notes.
     class NilAnswers
       def initialize
         @sites = {}.compare_by_identity

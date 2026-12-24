@@ -11,6 +11,9 @@ module VBlank
     # stretch of the walk it was set in: a write by any line, through any name for the part, makes
     # it stale, and so does everything that may change a field while the walk is not looking
     # (#forget_all!).
+    #
+    # Method: our own. A stamp of each field's writes does what static single assignment does with a
+    # new name for each write (docs/research/ruby-compiler-prior-art.md, 6).
     class KnownFields
       Entry = Data.define(:value, :stamp, :epoch)
 

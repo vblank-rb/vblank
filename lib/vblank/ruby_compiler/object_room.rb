@@ -57,6 +57,9 @@ module VBlank
     # Each field read or written is a list read or write at the slot's number. Making an object
     # looks through the slots for a free one, one test of two list reads a slot until it finds
     # one, and a write into a counted place is two list changes beside the store.
+    #
+    # Method: a pool of slots for each class with reference counts, rings freed by trial deletion,
+    # as Nim's memory management does.
     class ObjectRoom
       # How many objects of a class the game may keep at once where it does not say
       # (Settings#rooms).

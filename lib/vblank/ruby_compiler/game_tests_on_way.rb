@@ -5,6 +5,9 @@ require "set"
 module VBlank
   module RubyCompiler
     # Which routines of the finished program can write a name: a variable or an Array.
+    #
+    # Method: a summary of what each routine writes, as RPython's WriteAnalyzer keeps
+    # (docs/research/ruby-compiler-prior-art.md, 7).
     class NameWrites
       def initialize(program)
         @routines = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }

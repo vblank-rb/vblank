@@ -11,6 +11,8 @@ module VBlank
     # end where the compiler wrote it there for such a read (the +past_end+ statements). Every
     # other way a flag can get a 1 is taken for a nil of the game's, so a way this does not know of
     # is warned of, never left unsaid.
+    #
+    # Method: points-to analysis (Andersen, 1994) of one thing, nil, over the finished program.
     class NilSources
       # What can write a list of flags, and what only reads it or moves its items about.
       LIST_ITEM_KINDS = %i[list_set list_push list_fill].freeze

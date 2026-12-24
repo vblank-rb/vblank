@@ -12,6 +12,9 @@ module VBlank
     # other way round, is a Mixed: a number and a byte beside it saying which kind it holds
     # (Variable#become_mixed!). A place given any other second kind is refused rather than answered
     # otherwise than Ruby.
+    #
+    # Method: type inference from what a place is given, widening as RPython joins kinds. Ours keeps
+    # a rule for each mix (docs/research/ruby-compiler-prior-art.md, 4).
     module Kinds
       # The most Symbols one game's states may name: a state is kept in a byte.
       MOST_STATE_NAMES = IR::KeptWidths.highest(:byte) + 1

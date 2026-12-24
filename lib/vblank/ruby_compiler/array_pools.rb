@@ -17,6 +17,9 @@ module VBlank
     # Every Array that one place may hold is in one pool, and so is every Array of a place that shares one of them. So a place
     # is one number, where its Array's row starts, and reading through it is the read of a list at that number and the
     # item's place, whichever Array it is.
+    #
+    # Method: points-to analysis, by inclusion as Andersen's, then one pool for every Array a place
+    # may share, as Steensgaard's analysis joins them (docs/research/ruby-compiler-prior-art.md, 3).
     class ArrayPools
       # A member of a pool: an Array per-frame code makes, by its site (MadeArray), or one setup made, by its path.
       Made = Data.define(:site)

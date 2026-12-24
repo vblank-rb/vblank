@@ -14,6 +14,9 @@ module VBlank
     #
     # A field is one Array for every thing of a class, so two Arrays of one Struct share it, and a
     # name one of them gives is taken as one the other can hold.
+    #
+    # Method: points-to analysis by inclusion (Andersen, 1994), asked backwards of the finished
+    # program (docs/research/ruby-compiler-prior-art.md, 3).
     class StateFlow
       include IR::PureValues
 

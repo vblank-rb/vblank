@@ -14,6 +14,8 @@ module VBlank
     # Inside `when Enemy`, after `@target = @boss`, and in each side of a call, fewer objects are left for it
     # to be. That is noted as a value known not to be nil is (NilCalls), with the members left, and holds
     # as long: a read of the place while it does is one of those alone.
+    #
+    # Method: The Trick (Jones, Gomard and Sestoft, 4.8.3), on which object a place holds.
     module ChoiceCalls
       private
 

@@ -20,6 +20,8 @@ module VBlank
     # equals no written Symbol and a `call` of it stops the game. The names it can be are noted
     # for the place that holds it (StateNames), which is how a `call` knows which funcs to
     # dispatch over.
+    #
+    # Method: The Trick (Jones, Gomard and Sestoft, 4.8.3), on the number that makes a Symbol.
     module MadeNameCalls
       # The state of a Symbol made from a number that names no routine. No game writes it.
       OTHER_NAME = :"(a name with no routine)"

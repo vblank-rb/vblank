@@ -26,6 +26,9 @@ module VBlank
     # A number worked out from such a local (`x = level + 1`) would be worked out again wherever it
     # is read, following `level` as the game changes it, where Ruby keeps the number. So the local
     # it is given to takes a variable too, set where the line is (#keep_number_worked_out).
+    #
+    # Method: partial evaluation's split of values into static and dynamic. Ours turns a value
+    # dynamic part way down setup, since setup runs as Ruby.
     module SetupWrites
       # Is +held+ a number, a Symbol, true, false or nil, as Ruby holds it?
       # A class is asked, never +held+: a game's object may have no `is_a?`.

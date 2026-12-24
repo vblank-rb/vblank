@@ -9,6 +9,9 @@ module VBlank
     # condition the call is in, the rest of a block that repeats, and the rest of a method that has
     # no line of its own to stop at, were never walked, so a write there was never seen. A fix that
     # is printed beside such a write can be wrong. This finds the first such place.
+    #
+    # Method: our own. A scan of what the walk did not reach, for a write that a printed fix would
+    # miss (docs/research/ruby-compiler-prior-art.md, 11).
     module RefusalUnwalked
       # The calls on a result that read it and change nothing, where no block is given.
       CHAINED_READS = %i[length size count empty? any? first last include? [] fetch dig to_a].freeze

@@ -10,6 +10,8 @@ module VBlank
     # its place: so `draw_text`, `size` and the rest are answered by the one known String they
     # are asked of, as ChoiceCalls walks a call once for each object. The last side has no test,
     # since the place holds one of them.
+    #
+    # Method: The Trick (Jones, Gomard and Sestoft, 4.8.3), on which String a place holds.
     module WordsCalls
       private
 

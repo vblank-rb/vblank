@@ -20,6 +20,8 @@ module VBlank
     # local of the pass may still use it until then.
     #
     # An Array of objects that the game never changes (only its objects' fields) is none of these: ObjectArrayTable.
+    #
+    # Method: reference counts, the Array being one holder of each object in it (ObjectRoom).
     class ObjectArrayRoom < ArrayRoom
       # Refuses +kind+ where its Struct is `drawn_as` a picture: an Array of them shows each as a sprite, which a room of
       # slots does not draw, and a picture left out would be no error at all.

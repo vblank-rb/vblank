@@ -23,6 +23,9 @@ module VBlank
     #
     # The values the rule allows are compared with what Ruby holds at the line, so words changed by
     # a road the rule does not read are refused too.
+    #
+    # Method: online partial evaluation (Jones, Gomard and Sestoft). Ours proves only a name
+    # written once, since a wrong answer shows old words with nothing told.
     class FixedWords
       # Where a node is read: its file, the scopes around it innermost first, the modules it is
       # written in, and the class whose object runs it, nil for the game block.

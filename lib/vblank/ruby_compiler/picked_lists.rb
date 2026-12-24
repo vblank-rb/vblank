@@ -11,6 +11,8 @@ module VBlank
     # as a call on one of several objects is (ChoiceCalls). Only `[]` and `[]=` are asked of it.
     # A number that is none of the lists' stops the game, as Ruby's KeyError does for a Hash, or
     # its nil with no `[]` does for an Array.
+    #
+    # Method: The Trick (Jones, Gomard and Sestoft, 4.8.3), on which list is read.
     module PickedLists
       # The lists, in the order of their numbers, and the number the game works out.
       Picked = Data.define(:lists, :number, :stop_message)

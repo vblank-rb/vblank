@@ -21,6 +21,9 @@ module VBlank
     # room holds. Objects of one class that a room can hold are slots of it, as they are in a place
     # that never holds another class. The game is built again knowing the choices and what each may hold
     # (Places::ChoicePlace, Places::ChoiceMember), since code walked before took the place otherwise.
+    #
+    # Method: points-to analysis by inclusion (Andersen, 1994), over what the walk notes
+    # (docs/research/ruby-compiler-prior-art.md, 3).
     class Choices
       # A part setup made, which any name may reach, and its number.
       Part = Data.define(:object, :first) do

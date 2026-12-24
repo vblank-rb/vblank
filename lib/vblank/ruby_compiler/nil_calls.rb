@@ -16,6 +16,9 @@ module VBlank
     # can have written what the value reads, which Order proves from what was recorded. Code the
     # note does not reach (after the side it was made on, or in a loop opened since) has a container
     # of its own that says so, and tests it again.
+    #
+    # Method: flow-sensitive narrowing, as Sorbet and Crystal do after a test, of fields too where
+    # it knows what a call writes (docs/research/ruby-compiler-prior-art.md, 4).
     module NilCalls
       # What a test of the game's says of the values it asked, each as it was when asked
       # (Order::Taken): those known not to be nil where it holds (+held+), and where it does not

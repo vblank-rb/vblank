@@ -10,6 +10,8 @@ module VBlank
     #
     # A search holds what the graph was when it began. Where a part, a root or a local changes, a new search is made
     # (Places#forget_unreached).
+    #
+    # Method: breadth-first search, with its queue kept from one question to the next.
     class PathSearch
       # A queue entry: the +object+ to look at, and how it is reached, as a +parent+ entry and the +step+ from it. A start
       # (a local, a field of the builder) has no parent, and its +step+ is its whole path.

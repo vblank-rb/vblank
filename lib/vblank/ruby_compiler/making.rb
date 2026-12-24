@@ -58,6 +58,8 @@ module VBlank
     #
     # A field of such an object may hold another, whose class then has a room too: the field holds the
     # number of its slot, and is one of its holders (ObjectRoom#write).
+    #
+    # Method: malloc removal, as RPython does it: an object that never leaves is only its fields.
     module Making
       # A making site: the file, where the call that makes the object starts in it, and the name
       # of the class it makes (nil for a class with no name). One line can make objects of many

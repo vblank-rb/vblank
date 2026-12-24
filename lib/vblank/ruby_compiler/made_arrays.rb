@@ -37,6 +37,9 @@ module VBlank
     # That is Ruby's answer while the room never has to hold two Arrays at once, which is told where
     # a name is given one (Walk#note_array_kept): a local is gone when its scope ends, and a round
     # of a loop makes the Array again.
+    #
+    # Method: an Array nothing asks more of than its items stays its items, as malloc removal keeps
+    # an object as its fields (RPython).
     class MadeArrays
       def initialize(builder, places)
         @builder = builder

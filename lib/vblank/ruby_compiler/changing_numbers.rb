@@ -41,6 +41,9 @@ module VBlank
     # - A part made as the game plays: it reads the number then, as the game plays.
     # - The number shown is the one the field holds when setup ends. Where setup changes the field after the
     #   line, it is not the number the part was given.
+    #
+    # Method: our own. An older VBlank let a game read a copy of a number as a link to it, and
+    # nothing read has to tell a game of such a change.
     class ChangingNumbers
       # One line that hands on a number its game changes: +place+ is "game.rb:12", +written+ the call as written
       # ("@menu.selection") and +value+ the number it held. +made+ is what was handed it: "part",

@@ -17,6 +17,8 @@ module VBlank
       # game in Ruby's words.
       #
       # Not a Data: two are compared only by which object they are, as OrNil is.
+      #
+      # Method: a tagged union, the byte beside the number being its tag.
       class Mixed
         # What the kind byte holds where the place holds true or false.
         FLAG = 0

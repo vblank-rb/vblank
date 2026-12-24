@@ -21,6 +21,9 @@ module VBlank
     #
     # A verb or a handle's method that answers a value the game works out (`pressed(:a)`, a number
     # that is no `var` line's) is one Ruby asks on a pass, so it makes the once played too.
+    #
+    # Method: dynamic analysis under a TracePoint, of what a block runs beyond what its own tree
+    # names.
     class SetupWatch
       # Read in a tree: the locals and the instance variables it names, the names it looks up where
       # it is (+looked_up+: constants, globals, class variables, each as written), whether it names

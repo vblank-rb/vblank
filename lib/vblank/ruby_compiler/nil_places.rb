@@ -15,6 +15,8 @@ module VBlank
       #
       # Not a Data: two are compared only by which object they are, since `==` of the handles they
       # hold would make a test of the game's.
+      #
+      # Method: a tagged union, with nil kept as a value no kind uses where one is free.
       class OrNil
         # What a place of true, false or nil holds for nil.
         NIL_FLAG = 2

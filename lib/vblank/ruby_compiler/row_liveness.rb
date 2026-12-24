@@ -21,6 +21,8 @@ module VBlank
     # holds. A routine runs inside the lines that call it.
     #
     # Each variable holds one row, so with one row more than there are such variables one is always free.
+    #
+    # Method: live variable analysis over the finished lines, as a register allocator asks it.
     class RowLiveness
       # The lines in the innermost body (+within+) that hold every one that names a variable: the first and the last, by
       # their places in the body, or nil for all of it.

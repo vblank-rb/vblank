@@ -65,6 +65,9 @@ module VBlank
     # A once whose lines record nothing and give a known answer needs no flag. Each is walked
     # without one first (#unflagged_once), and one found to need a flag has it from the next build
     # on.
+    #
+    # Method: our own. The block runs as setup code while the game is built, where OnceAllowList
+    # lets it.
     module Once
       # Where a once is written: the file, and where its block or its `||=` starts in it. The same
       # from one build of the game to the next.

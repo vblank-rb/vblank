@@ -14,6 +14,9 @@ module VBlank
     # the three hold. They are asked once every line of the game is built, since a routine a line
     # calls can be built later. A loop that breaks them is noted (Places::UnprovenLoop) and the
     # game is built again with no proof.
+    #
+    # Method: a bound on an induction variable, a narrow form of interval analysis (Cousot and
+    # Cousot, 1977), read from the shape of the loop.
     module CountedWhiles
       # A loop built on the proof: +counter+, the variable, +below+, the number it is below at the
       # top of each round, +lead+, the lines between the one that sets it and the loop, and +body+,

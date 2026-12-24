@@ -46,6 +46,9 @@ module VBlank
     # during `initialize` (`Enemy.all << self`) is listed (#appended_since). Ruby adds another
     # entry each time the scene is made, and the console does not, so the build refuses where a
     # part can start over.
+    #
+    # Method: our own. Nothing read restarts a program from a chosen point, as `start_over` does
+    # (docs/research/ruby-compiler-prior-art.md, 9).
     class MemoSlots
       # One place: +holder+ is a class or module, :global or :thread, and +name+ is the variable or
       # constant's name, the global's, or the thread-storage key.

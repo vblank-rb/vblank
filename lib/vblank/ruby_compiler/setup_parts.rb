@@ -20,6 +20,9 @@ module VBlank
     #
     # Where it is not certain the answer is nil, and a game that puts a part back is refused
     # (PerFrameVerbs#refuse_unplaceable_parts!).
+    #
+    # Method: our own. The part is read from the game block's tree, and told only where it is
+    # certain.
     class SetupParts
       # Why a local's part cannot be told, as words for the refusal.
       Unknown = Data.define(:words, :fix)
