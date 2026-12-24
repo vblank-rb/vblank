@@ -58,12 +58,21 @@ module VBlank
       # wrote them. A game built for one it is not for is refused.
       attr_reader :consoles
 
-      # The four characters that tell this game from another of the same title: the code it wrote, or
-      # the one the framework works out from its title. Stable across rebuilds, so a place named from it
-      # (where a window keeps save states) is still the game's after the code changes.
+      # The four characters that tell this game from another of the same title: the code it wrote,
+      # or the one the framework works out from its title. Stable across rebuilds, so a place named
+      # from it (where a window keeps save states) is still the game's after the code changes.
       def identifying_code = code || GameCode.for(title)
 
-      # Whether the game's window, played on a computer, has a menu: it does unless the game asks for none.
+      # The file the game's block is written in. It tells the games of one file from another's
+      # whoever loaded that file first: the test that plays every example asks
+      # (test/all/examples/test_every_example_plays.rb).
+      def declared_in
+        written = @block.is_a?(RubyCompiler::GameBlock) ? @block.setup : @block
+        written.source_location.first
+      end
+
+      # Whether the game's window, played on a computer, has a menu: it does unless the game asks
+      # for none.
       def menu? = @menu
 
       # +options+ is part of what the cartridge is — how much save memory it has, how quickly
@@ -105,8 +114,9 @@ module VBlank
       # builds perfectly well — on the core that declared it, which is where it was going to
       # be built anyway. So this tries, and keeps what it was given when it cannot.
       #
-      # A game built on the compiler is a block of its own (RubyCompiler::GameBlock) holding the author's block, which
-      # is cut loose first. It then has no Binding to ask for the locals around it, so the compiler reads none there.
+      # A game built on the compiler is a block of its own (RubyCompiler::GameBlock) holding the
+      # author's block, which is cut loose first. It then has no Binding to ask for the locals
+      # around it, so the compiler reads none there.
       private def shareable_if_possible(block)
         return block if reads_outer_local?(block)
 
@@ -182,8 +192,8 @@ module VBlank
       # +variant+ is the console's variant it is built for (Console::Variant): the one the game
       # names for +console+ in `variants:` unless set, and nil for the plain console.
       #
-      # +for_computer+ builds the tree a computer's build plays (as C, a web page or Ruby): the game's
-      # `built_for_computer?` answers true, and the game is given the screen size it asks for
+      # +for_computer+ builds the tree a computer's build plays (as C, a web page or Ruby): the
+      # game's `built_for_computer?` answers true, and the game is given the screen size it asks for
       # (`screen :bitmap, size:`). False, the default, is the tree the console's cartridge is made
       # from, which a test plays to check the cartridge against.
       def program(settings: {}, console: @consoles.first, variant: variant_for(console), for_computer: false)
@@ -216,10 +226,10 @@ module VBlank
 
       # The program a game played as Ruby runs: checked as a build checks it, every guardrail on and
       # their warnings printed to +err+, without making the cartridge (VBlank.build's +cartridge+).
-      # +progress+, +settings+ and +console+ are as for #build_rom. +for_computer+ is what the game's
-      # `built_for_computer?` answers: true, unless the run is to stand for the cartridge's game.
-      # +pack_at_start+ leaves the game's data pack out (Cartridge::Options). +on_read+ is as for
-      # VBlank.build.
+      # +progress+, +settings+ and +console+ are as for #build_rom. +for_computer+ is what the
+      # game's `built_for_computer?` answers: true, unless the run is to stand for the cartridge's
+      # game. +pack_at_start+ leaves the game's data pack out (Cartridge::Options). +on_read+ is as
+      # for VBlank.build.
       def checked_program(err: $stderr, progress: Messages::Progress.silent, settings: {}, console: @consoles.first,
                           for_computer: true, pack_at_start: false, on_read: nil)
         build_rom(out: nil, err: err, progress: progress, profile: false, settings: settings, console: console,
@@ -328,21 +338,22 @@ module VBlank
       # starts already. A new handle, this one unchanged. A variable that holds names starts at a
       # name (`mode: :playing`), so this picks the scene too; a list starts holding the items given.
       #
-      #   game_player.run(Cave.game.starting_with(mode: :playing, lives: 1, trail: [5, 6]).program, frames: 10)
+      # game_player.run(Cave.game.starting_with(mode: :playing, lives: 1, trail: [5, 6]).program,
+      # frames: 10)
       #
       # A variable a scene or routine declares takes a start too, since a `var` line's start is set
-      # once at power-on wherever it is written; a list one declares is refused, since its body makes
-      # it again each time it runs. A name no `var` or `list` of the build declares is refused when
-      # it is built, and so is a start of the wrong kind: a list for a variable, a fraction for a
-      # whole number, more items than the list holds. See Builder::ChosenStarts for why this is the program built with other
-      # starts rather than a state set in a running game.
+      # once at power-on wherever it is written; a list one declares is refused, since its body
+      # makes it again each time it runs. A name no `var` or `list` of the build declares is refused
+      # when it is built, and so is a start of the wrong kind: a list for a variable, a fraction for
+      # a whole number, more items than the list holds. See Builder::ChosenStarts for why this is
+      # the program built with other starts rather than a state set in a running game.
       def starting_with(**starts) = with_options(@options.with(starts: @options.starts.merge(starts)))
 
-      # The same game told +settings+, read by `setting` in the block as a call's `settings:` is, on top
-      # of any this handle has already, a later value for a name taking its place. A new handle, this
-      # one unchanged. Everything that builds the handle — #program, #build_rom, a CartridgeCache, a
-      # film — is told them, so a test hands one handle around and never a hash beside it, and a cache
-      # keeps a build of other settings apart.
+      # The same game told +settings+, read by `setting` in the block as a call's `settings:` is, on
+      # top of any this handle has already, a later value for a name taking its place. A new handle,
+      # this one unchanged. Everything that builds the handle — #program, #build_rom, a
+      # CartridgeCache, a film — is told them, so a test hands one handle around and never a hash
+      # beside it, and a cache keeps a build of other settings apart.
       #
       #   ROOM = Cave.game.with_features(:hero).with_settings(room: 2).starting_with(hero_x: 40)
       #
@@ -379,7 +390,8 @@ module VBlank
       # the source. Pass a path or a {RoutineProfile} to use a measurement taken by hand, for a
       # moment the automatic one cannot reach.
       #
-      # +settings+ are what this build is told, as for #program, added to the handle's (#with_settings).
+      # +settings+ are what this build is told, as for #program, added to the handle's
+      # (#with_settings).
       #
       # +console+ is the console the cartridge is for, the first the game names unless set: a
       # Game Boy Advance cartridge (Cartridge::ROM) or a Game Boy Color one (Cartridge::GBCROM).
@@ -392,12 +404,12 @@ module VBlank
       #
       # +for_computer+ is for a build that goes on to play on a computer, which the game can ask
       # about (`built_for_computer?`). +pack_at_start+ leaves the game's data pack out, for a build
-      # for a computer that makes no cartridge (+cartridge+ false); see Cartridge::Options. +on_read+
-      # is as for VBlank.build.
+      # for a computer that makes no cartridge (+cartridge+ false); see Cartridge::Options.
+      # +on_read+ is as for VBlank.build.
       #
       # A test run that set Game.unmeasured_builds builds unmeasured unless +profile+ is passed, and
-      # with its cache reads a plain cartridge build from there, printing nothing. +from_cache+ false
-      # builds it all the same: that is how the cache itself builds one.
+      # with its cache reads a plain cartridge build from there, printing nothing. +from_cache+
+      # false builds it all the same: that is how the cache itself builds one.
       def build_rom(out: $stdout, err: $stderr, validate: true, progress: Messages::Progress.silent,
                     profile: Game.measured_by_default?, settings: {}, console: @consoles.first, variant: variant_for(console),
                     cartridge: true, for_computer: false, pack_at_start: false, on_read: nil, from_cache: true)

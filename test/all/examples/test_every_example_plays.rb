@@ -33,18 +33,27 @@ class TestEveryExamplePlays < Minitest::Test
     "sprite_mover" => Watch.new(frames: 80, held: { 5..27 => %i[left], 31..76 => %i[right] })
   }.freeze
 
-  # Each example's games, by the file's name: a file declares them as it is loaded.
+  # The games of each example that declares one, by the file's name. A game says which file declared
+  # it, so it is found whichever test file loaded the example first: a `require` of a file already
+  # loaded declares nothing.
   def self.games_by_example
-    Dir[VBlank.root.join("examples/*.rb").to_s].sort.to_h do |path|
-      next [File.basename(path, ".rb"), []] unless File.read(path).match?(/VBlank\.game\b/)
-
-      before = VBlank.registered_games.size
+    declaring = Dir[VBlank.root.join("examples/*.rb").to_s].sort.select do |path|
+      File.foreach(path).any? { |line| line.match?(/\A[^#]*\bVBlank\.game\b/) }
+    end
+    declaring.to_h do |path|
       require path
-      [File.basename(path, ".rb"), VBlank.registered_games.drop(before)]
+      games = VBlank.registered_games.select { |game| File.identical?(game.declared_in, path) }
+      [File.basename(path, ".rb"), games.uniq]
     end
   end
 
   by_example = games_by_example
+
+  # An example with no game here would have no test of its own, and nothing would say so.
+  define_method(:test_every_example_that_declares_a_game_is_played) do
+    unplayed = by_example.select { |_, games| games.empty? }.keys
+    assert_empty unplayed, "these examples declare a game that no test plays"
+  end
 
   # A key that is no example's name would hold nothing to anything.
   define_method(:test_five_console_table_names_examples_that_play_on_all_five) do
