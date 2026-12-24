@@ -202,6 +202,9 @@ module VBlank
             # What a turned background's drawing keeps while it works (#emit_turned_window): the first and third numbers
             # of its turn, how far each pixel moves along the map across and down, and the point of the map at the
             # pivot, across and down.
+            # A flat build also keeps where the background's tiles start in the art, in the colours
+            # it is shown in.
+            TURN_TILES = "rt scenery turn tiles"
             TURN_ACROSS = "rt scenery turn across"
             TURN_DOWN = "rt scenery turn down"
             TURN_ORIGIN_X = "rt scenery turn origin x"
@@ -231,8 +234,9 @@ module VBlank
             WORDS = [OWED, UP, BACKDROP, BUILT, BUILT_BACKDROP, ROW_BEGIN, ROW_END, ROW_OFFSET,
                      TILE_W, MIXED, MASK_DELTA, COLORS_OFFSET, WRAPS, OFF_X,
                      PY, MY, ROUND, SCROLL_SHOWN_X, SCROLL_SHOWN_Y, CLIP_LEFT, CLIP_TOP, CLIP_RIGHT, CLIP_BOTTOM,
-                     SCENERY_ROWS, BAR_RECORD, ALONE_ROW, ALONE_RECORD, BAR_SHOWN, ALONE_SHOWN, TOOK_DOWN, SCREEN_KIND, BEND_ROW,
-                     TURN_ACROSS, TURN_DOWN, TURN_ORIGIN_X, TURN_ORIGIN_Y].freeze
+                     SCENERY_ROWS, BAR_RECORD, ALONE_ROW, ALONE_RECORD, BAR_SHOWN, ALONE_SHOWN,
+                     TOOK_DOWN, SCREEN_KIND, BEND_ROW,
+                     TURN_ACROSS, TURN_DOWN, TURN_ORIGIN_X, TURN_ORIGIN_Y, TURN_TILES].freeze
 
             module_function
 
@@ -1376,9 +1380,6 @@ module VBlank
               tag = turned_label(background)
               kept = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: 32) }
               state = ->(part) { X86.mem(:bx, part, size: 32) }
-              tile_shift = background.tile_w.bit_length - 1
-              row_shift = background.tile_h.bit_length - 1
-              col_shift = background.cols.bit_length - 1
               asm.label(tag)
               asm.mov(:eax, state.call(ANGLE))
               asm.mov(:ecx, state.call(SIZE))
@@ -1400,7 +1401,14 @@ module VBlank
                 asm.mov(at(memory, axis == :x ? TURN_ORIGIN_X : TURN_ORIGIN_Y), :eax)
               end
               asm.mov(:ax, X86.mem(:si, field(:colors_offset), seg: :gs, size: 16))
-              asm.mov(at(memory, COLORS_OFFSET, 16), :ax)
+              if background.tiles_at
+                asm.movzx(:eax, :ax)
+                asm.shl(:eax, TILE_UNIT_SHIFT)
+                asm.add(:eax, background.tiles_at)
+                asm.mov(at(memory, TURN_TILES), :eax)
+              else
+                asm.mov(at(memory, COLORS_OFFSET, 16), :ax)
+              end
               asm.mov(:eax, at(memory, CLIP_TOP))
               asm.mov(at(memory, PY), :eax)
               asm.cmp(:eax, at(memory, CLIP_BOTTOM))
@@ -1435,12 +1443,40 @@ module VBlank
               asm.mov(:ax, :di)
               asm.add(:di, at(memory, CLIP_LEFT, 16))
               asm.add(:ax, at(memory, CLIP_RIGHT, 16))
-              asm.mov(at(memory, OFF_X, 16), :ax) # where the row's last pixel is passed
+              if background.tiles_at
+                asm.movzx(:eax, :ax)
+                asm.mov(at(memory, OFF_X), :eax) # where the row's last pixel is passed
+                asm.movzx(:edi, :di)
+              else
+                asm.mov(at(memory, OFF_X, 16), :ax) # where the row's last pixel is passed
+              end
               asm.mov(:ebp, at(memory, ROW_BEGIN))
               asm.mov(:edx, at(memory, ROW_END))
               asm.push(:ds)
               asm.push(:gs)
               asm.pop(:ds)
+              background.tiles_at ? emit_turned_pixels_wide(asm, memory, background) : emit_turned_pixels(asm, memory, background)
+              asm.pop(:ds)
+              asm.pop(:si)
+              asm.pop(:bx)
+              asm.mov(:eax, at(memory, PY))
+              asm.inc(:eax)
+              asm.mov(at(memory, PY), :eax)
+              asm.cmp(:eax, at(memory, CLIP_BOTTOM))
+              asm.jl("#{tag}_row")
+              asm.label("#{tag}_done")
+              asm.ret
+            end
+
+            # A turned background's pixels along a row, as a 16-bit program draws them: DI the pixel
+            # of the picture, EBP and EDX the place on the map across and down, until DI is at
+            # OFF_X.
+            def emit_turned_pixels(asm, memory, background)
+              tag = turned_label(background)
+              kept = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: 32) }
+              tile_shift = background.tile_w.bit_length - 1
+              row_shift = background.tile_h.bit_length - 1
+              col_shift = background.cols.bit_length - 1
               asm.label("#{tag}_pixel")
               asm.mov(:eax, :ebp)
               asm.sar(:eax, 8)
@@ -1462,24 +1498,14 @@ module VBlank
               asm.shl(:ebx, tile_shift)
               asm.and(:eax, background.tile_w - 1)
               asm.add(:ebx, :eax)
-              if background.tiles_at
-                # A flat build keeps a tile's place in units from where the tiles start (TILE_UNIT), and reads it through EBX.
-                asm.movzx(:eax, :si)
-                asm.add(:ax, X86.mem(nil, memory[COLORS_OFFSET], seg: :ss, size: 16))
-                asm.shl(:eax, TILE_UNIT_SHIFT)
-                asm.add(:ebx, :eax)
-                asm.add(:ebx, background.tiles_at)
-              else
-                asm.add(:bx, :si)
-                asm.add(:bx, X86.mem(nil, memory[COLORS_OFFSET], seg: :ss, size: 16))
-              end
-              pixel = background.tiles_at ? :ebx : :bx
+              asm.add(:bx, :si)
+              asm.add(:bx, X86.mem(nil, memory[COLORS_OFFSET], seg: :ss, size: 16))
               asm.cmp(:si, background.mixed)
               asm.jb("#{tag}_solid")
-              asm.cmp(X86.mem(pixel, background.tiles_at ? background.mask_delta * TILE_UNIT : background.mask_delta, size: 8), 0xFF)
+              asm.cmp(X86.mem(:bx, background.mask_delta, size: 8), 0xFF)
               asm.je("#{tag}_empty")
               asm.label("#{tag}_solid")
-              asm.mov(:al, X86.mem(pixel, 0, size: 8))
+              asm.mov(:al, X86.mem(:bx, 0, size: 8))
               asm.mov(X86.mem(:di, 0, seg: :es, size: 8), :al)
               asm.label("#{tag}_empty")
               asm.inc(:di)
@@ -1487,16 +1513,60 @@ module VBlank
               asm.add(:edx, kept.call(TURN_DOWN))
               asm.cmp(:di, X86.mem(nil, memory[OFF_X], seg: :ss, size: 16))
               asm.jne("#{tag}_pixel")
-              asm.pop(:ds)
-              asm.pop(:si)
-              asm.pop(:bx)
-              asm.mov(:eax, at(memory, PY))
-              asm.inc(:eax)
-              asm.mov(at(memory, PY), :eax)
-              asm.cmp(:eax, at(memory, CLIP_BOTTOM))
-              asm.jl("#{tag}_row")
-              asm.label("#{tag}_done")
-              asm.ret
+              asm.label("#{tag}_row_drawn")
+            end
+
+            # #emit_turned_pixels in 32-bit code, EDI the pixel of the picture: every register and
+            # address whole, so no instruction of the loop carries a prefix for its width.
+            def emit_turned_pixels_wide(asm, memory, background)
+              tag = turned_label(background)
+              kept = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: 32, wide: true) }
+              tile_shift = background.tile_w.bit_length - 1
+              row_shift = background.tile_h.bit_length - 1
+              col_shift = background.cols.bit_length - 1
+              asm.label("#{tag}_pixel")
+              asm.mov(:eax, :ebp)
+              asm.sar(:eax, 8)
+              asm.and(:eax, (background.cols * background.tile_w) - 1) # across the map, come round
+              asm.mov(:ebx, :edx)
+              asm.sar(:ebx, 8)
+              asm.and(:ebx, (background.rows * background.tile_h) - 1) # and down
+              asm.mov(:esi, :ebx)
+              asm.shr(:esi, row_shift)
+              asm.shl(:esi, col_shift)
+              asm.mov(:ecx, :eax)
+              asm.shr(:ecx, tile_shift)
+              asm.add(:esi, :ecx)
+              # The cell, a word each: where its tile's pixels are, in units from where the tiles
+              # start (TILE_UNIT).
+              asm.movzx(:esi, X86.mem(nil, background.cells, index: :esi, scale: 2, size: 16))
+              asm.cmp(:esi, NO_TILE)
+              asm.je("#{tag}_empty")
+              asm.and(:ebx, background.tile_h - 1)
+              asm.and(:eax, background.tile_w - 1)
+              if background.tile_w <= 8 # the row's place and the pixel's in one instruction
+                asm.lea(:ebx, X86.mem(:eax, 0, index: :ebx, scale: background.tile_w))
+              else
+                asm.shl(:ebx, tile_shift)
+                asm.add(:ebx, :eax)
+              end
+              asm.shl(:esi, TILE_UNIT_SHIFT)
+              asm.add(:ebx, :esi)
+              asm.add(:ebx, kept.call(TURN_TILES))
+              asm.cmp(:esi, background.mixed * TILE_UNIT)
+              asm.jb("#{tag}_solid")
+              asm.cmp(X86.mem(:ebx, background.mask_delta * TILE_UNIT, size: 8), 0xFF)
+              asm.je("#{tag}_empty")
+              asm.label("#{tag}_solid")
+              asm.mov(:al, X86.mem(:ebx, 0, size: 8))
+              asm.mov(X86.mem(:edi, 0, seg: :es, size: 8), :al)
+              asm.label("#{tag}_empty")
+              asm.inc(:edi)
+              asm.add(:ebp, kept.call(TURN_ACROSS))
+              asm.add(:edx, kept.call(TURN_DOWN))
+              asm.cmp(:edi, kept.call(OFF_X))
+              asm.jne("#{tag}_pixel")
+              asm.label("#{tag}_row_drawn")
             end
 
             # On a map that comes round, ECX (the window's column, inside the grid) moved along by the row's bend and
