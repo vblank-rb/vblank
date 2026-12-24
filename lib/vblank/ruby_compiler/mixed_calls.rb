@@ -32,6 +32,29 @@ module VBlank
         refuse_not_built!(node, "`#{name}` of a value that is true or false, then a number, and #{Kinds::Variable.class_words(arguments.first)},")
       end
 
+      # A verb handed +given+, a place that holds a number at one moment and something else at
+      # another, is refused in the game's words.
+      def refuse_two_kinds_for_verb!(node, name, given)
+        other = if given.words? then "words"
+                elsif given.symbol? then "a name (a Symbol)"
+                else "true or false"
+                end
+        raise Refused.new("#{place(node)}: `#{name}` cannot use this value. It holds a number at one moment and #{other} " \
+                          "at another. To fix this, give it a number, and keep the other value in a variable of its own.")
+      end
+
+      # A colour is one of the names or numbers the build knows, never one of two kinds of value.
+      def refuse_two_kinds_for_colour!(node, name, arguments)
+        place = Walk::COLOUR_PLACES[name] or return
+        refuse_two_kinds_for_verb!(node, name, arguments[place]) if mixed?(arguments[place])
+      end
+
+      # A sprite's or another handle's method handed a place that holds a number or true or false.
+      def refuse_truth_for_number!(node, name, given)
+        mixed = given.find { |each| mixed?(each) && !each.fraction? && !each.words? && !each.symbol? }
+        refuse_two_kinds_for_verb!(node, name, mixed) if mixed
+      end
+
       # +given+, what the verb or handle method +name+ is handed at +node+, where it is a place that
       # holds a whole number or a fraction (`x = 1`, then `x += 0.5`): one number, the fraction the
       # place holds now, as a place that started as 1.0 would hand over. The game stops where the
@@ -50,7 +73,7 @@ module VBlank
           whole.write_value(given.fraction.floor)
         end
         held.keep_whole_form(whole)
-        given.flag_test.record_branch { @builder.record_flag_stop("#{place(node)}: `#{name}` is given true or false, and it needs a number (TypeError)") }
+        given.flag_test.record_branch { @builder.record_flag_stop("#{place(node)}: `#{name}` is given true or false, and it needs a number. To fix this, give it a number.") }
         if given.nilable?
           message = "#{place(node)}: `#{name}` is given nil, and it needs a number. To fix this, test the value for nil before this line."
           given.nil_test.record_branch { @builder.record_stop(message) }

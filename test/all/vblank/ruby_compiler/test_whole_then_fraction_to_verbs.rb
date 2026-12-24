@@ -54,6 +54,37 @@ class TestWholeThenFractionToVerbs < Minitest::Test
     assert_equal screen_of(score_game(1.0, 0)), screen_of(score_game(1.0, 0.5))
   end
 
+  # A number that can be true or false, or a word, is no number a verb can take.
+  def test_true_or_false_or_a_word_where_a_number_goes_is_refused_in_plain_words
+    { true => /true or false/, false => /true or false/, "hi" => /words/, :hi => /a name/ }.each do |later, words|
+      error = assert_raises(VBlank::BuildError) { later_value_game(later).program(console: :gba) }
+      assert_match(/`draw_rect_at` cannot use this value/, error.message)
+      assert_match(words, error.message)
+      refute_match(/#</, error.message)
+    end
+  end
+
+  # A sprite's place is whole pixels: a move by or to a fraction is refused at the game's own line.
+  def test_a_sprite_moved_by_or_to_a_fraction_is_refused_at_the_games_line
+    { "move" => ->(hero, s) { hero.move s, 0 }, "move_to" => ->(hero, s) { hero.move_to s, 3 } }.each do |verb, call|
+      error = assert_raises(VBlank::BuildError) { moved_sprite_game(call).program(console: :gba) }
+      assert_match(/\Atest_whole_then_fraction_to_verbs\.rb:\d+: `#{verb}` on a sprite/, error.message)
+    end
+  end
+
+  private def moved_sprite_game(call)
+    VBlank.game("SPRITE BY A FRACTION", consoles: %i[gba]) do
+      screen :tiled
+      image(:dot, "#" => :white) { (["########"] * 8).join("\n") }
+      hero = sprite :dot, at: [4, 4]
+      s = 4
+      game_loop do
+        s += 0.5
+        instance_exec(hero, s, &call)
+      end
+    end
+  end
+
   private def later_game(later, mixed:)
     VBlank.game("A NUMBER LATER", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
@@ -78,6 +109,19 @@ class TestWholeThenFractionToVerbs < Minitest::Test
         turn += 1
         score += point if turn == 2
         draw_number score, 2, 2, :white
+      end
+    end
+  end
+
+  private def later_value_game(later)
+    VBlank.game("A VALUE LATER", consoles: %i[gba gbc snes genesis ps1 dos]) do
+      screen :bitmap
+      s = 4
+      n = 0
+      game_loop do
+        n += 1
+        s = later if n == 50
+        draw_rect_at s, 2, 3, 3, :white
       end
     end
   end

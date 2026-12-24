@@ -1359,11 +1359,12 @@ module VBlank
           arguments = arguments.map { |given| given_or_stop(node, given, node.name) }
           keywords = keywords.transform_values { |given| given_or_stop(node, given, node.name) }
         end
+        arguments = arguments.map { |given| number_for_verb(node, node.name, given) } unless library_walk?
         receiver = receiver_changed_by_method(node, receiver)
         inner = walked_block_for(node, receiver, block)
         depth = @builder.container_depth
         begin
-          @builder.noting_verb_error { naming_game_line(node) { Calls.apply(receiver, node.name, arguments, keywords, &inner) } }
+          @builder.noting_verb_error { naming_game_line(node, node.name, arguments + keywords.values) { Calls.apply(receiver, node.name, arguments, keywords, &inner) } }
         rescue StandardError
           # A block walked inside the verb stopped part way, in a branch or a routine the verb had
           # opened: the line walk that catches this takes the line back, and records into the place

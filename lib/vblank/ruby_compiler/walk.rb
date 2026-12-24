@@ -1819,9 +1819,11 @@ module VBlank
         # A handle's own method is walked as game code, and takes a number as a verb does
         # (#verb_argument).
         if any_given?(arguments, keywords) { |given| mixed?(given) } && !library_walk? && Calls.walked_handle_method?(receiver, name)
+          refuse_truth_for_number!(node, name, arguments + keywords.values)
           arguments = arguments.map { |given| number_for_verb(node, name, given) }
           keywords = keywords.transform_values { |given| number_for_verb(node, name, given) }
         end
+        refuse_sprite_step_by_fraction!(node, receiver, name, arguments + keywords.values)
         if any_given?(arguments, keywords) { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
@@ -2200,6 +2202,17 @@ module VBlank
                                                                                                                                              fix: "To fix this, give the field a number.")
       end
 
+      # A sprite moved by or to a number that holds a fraction is refused at the game's line: walked
+      # on, the refusal would name a line of the sprite's own method first.
+      def refuse_sprite_step_by_fraction!(node, sprite, name, given)
+        return unless %i[move move_to].include?(name) && PLACED_SPRITES.any? { |kind| sprite.instance_of?(kind) }
+        return unless given.any? { |number| played?(number) && Kinds.of(number) == :fraction }
+
+        raise Refused.not_built_with_fix(place(node), "`#{name}` on a sprite, given a number that holds a fraction,",
+                                         why: "A sprite's place is a whole number of pixels.",
+                                         fix: "To fix this, drop the fraction with `.to_i`, as in `hero.#{name} across.to_i, down`.")
+      end
+
       # The sprite's number changed at +node+, and what the assignment gives: the number stored, as
       # it was then. A number the game works out is read where it is used, so where the answer is
       # used it is kept first, or a working-out that reads the sprite's own number
@@ -2281,10 +2294,16 @@ module VBlank
       # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
       # Runs the block, a verb at +node+ given what the game handed it. A mistake in what it was
       # given (an ArgumentError or a TypeError of the library) says which line of the game made it.
-      def naming_game_line(node)
+      def naming_game_line(node, name = nil, given = [])
         yield
       rescue ArgumentError, TypeError => e
-        raise e if library_walk? || e.message.start_with?(place(node))
+        raise e if library_walk?
+
+        # The verb was handed a place that holds two kinds of value, which it cannot read: its own
+        # words for that print the compiler's object.
+        mixed = given.find { |each| mixed?(each) }
+        refuse_two_kinds_for_verb!(node, name, mixed) if mixed
+        raise e if e.message.start_with?(place(node))
 
         raise e.class, "#{place(node)}: #{e.message}"
       end
@@ -2341,6 +2360,8 @@ module VBlank
 
         return colour_of_state(node, name, arguments, keywords) if receiver.equal?(@builder) && colour_state_given?(name, arguments, keywords)
 
+        refuse_two_kinds_for_colour!(node, name, arguments) if receiver.equal?(@builder)
+
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
         keywords = faces_given_as_list(node, receiver, name, keywords)
@@ -2357,7 +2378,7 @@ module VBlank
         @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         booted = @builder.boot_count
-        applied = -> { @builder.noting_verb_error { naming_game_line(node) { Calls.apply(receiver, name, arguments, keywords) } } }
+        applied = -> { @builder.noting_verb_error { naming_game_line(node, name, arguments + keywords.values) { Calls.apply(receiver, name, arguments, keywords) } } }
         answer = @routine && receiver.equal?(@builder) && !library_walk? ? @builder.rehearsed_handle([@routine, @found.file, node.location.start_offset], &applied) : applied.call
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         @builder.record_sprite_start_again(answer, booted) if name == :sprite && @routine && receiver.equal?(@builder)
