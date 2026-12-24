@@ -1,0 +1,134 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# `i = @n % 4` and `@way = (@way + 1) % 4` are places inside an Array of four wherever they are
+# read, since every line that sets them shows it. So the build warns of no nil there. A variable
+# that any line writes some other way, or that starts past the end, keeps the warning.
+class TestArrayReadsAtBoundedVariables < Minitest::Test
+  include RubyAnswers
+
+  # A part that asks of one button of four, at a place it works out in several ways.
+  class Buttons
+    def initialize(game, way = 0)
+      @game = game
+      @way = way
+      @turns = 0
+    end
+
+    def ask_at_a_remainder
+      @turns += 1
+      at = @turns % 4
+      @game.draw_rect_at at, 8, 1, 1, :white if @game.held(%i[a b right left][at])
+    end
+
+    def ask_at_a_field_that_wraps
+      @way = (@way + 1) % 4
+      at = @way
+      @game.draw_rect_at at, 16, 1, 1, :white if @game.held(%i[a b right left][at])
+    end
+
+    def ask_at_a_number_of_five
+      @turns += 1
+      @game.draw_rect_at 0, 24, 1, 1, :white if @game.held(%i[a b right left][@turns % 5])
+      at = @turns % 5
+      @game.draw_rect_at 1, 24, 1, 1, :white if @game.held(%i[a b right left][at])
+    end
+
+    def ask_at_a_field_a_step_also_moves
+      @way = (@way + 1) % 4
+      @way += 1 if @game.held(:start)
+      @game.draw_rect_at 0, 32, 1, 1, :white if @game.held(%i[a b right left][@way])
+    end
+
+    # A count with nothing to hold it.
+    def ask_at_a_count
+      @turns += 1
+      @game.draw_rect_at 0, 56, 1, 1, :white if @game.held(%i[a b right left][@turns])
+    end
+
+    # Read before the first line that wraps it.
+    def ask_before_the_wrap
+      @game.draw_rect_at 0, 40, 1, 1, :white if @game.held(%i[a b right left][@way])
+      @way = (@way + 1) % 4
+    end
+  end
+
+  private def warnings_of(&game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
+    findings = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks)
+    assert_empty findings.errors.map(&:message)
+    findings.warnings.map(&:message)
+  end
+
+  private def asking(method, way = 0)
+    proc do
+      screen :bitmap
+      buttons = Buttons.new(self, way)
+      game_loop do
+        clear_screen :black
+        case method
+        when :remainder then buttons.ask_at_a_remainder
+        when :wrapped then buttons.ask_at_a_field_that_wraps
+        when :five then buttons.ask_at_a_number_of_five
+        when :stepped then buttons.ask_at_a_field_a_step_also_moves
+        when :before then buttons.ask_before_the_wrap
+        when :count then buttons.ask_at_a_count
+        end
+      end
+    end
+  end
+
+  def test_a_remainder_and_a_field_that_wraps_are_inside_their_array
+    game = proc do
+      screen :bitmap
+      buttons = Buttons.new(self)
+      game_loop do
+        clear_screen :black
+        buttons.ask_at_a_remainder
+        buttons.ask_at_a_field_that_wraps
+      end
+    end
+
+    assert_empty warnings_of(&game)
+
+    player = game_player.input_each_frame { %i[a b right left] }
+    player.run(built_program(:compiled, &game), frames: 6)
+    assert_equal 1, (0..3).count { |x| player.screen.pixel(x, 8) != 0 }
+    assert_equal 1, (0..3).count { |x| player.screen.pixel(x, 16) != 0 }
+  end
+
+  def test_a_remainder_past_the_end_is_still_warned_of
+    assert_match(/`held` can be given nil/, warnings_of(&asking(:five)).join)
+  end
+
+  def test_a_variable_another_line_moves_is_still_warned_of
+    assert_match(/`held` can be given nil/, warnings_of(&asking(:stepped)).join)
+  end
+
+  def test_a_count_is_still_warned_of
+    assert_match(/`held` can be given nil/, warnings_of(&asking(:count)).join)
+  end
+
+  def test_a_variable_that_starts_past_the_end_is_still_warned_of
+    assert_match(/`held` can be given nil/, warnings_of(&asking(:before, 4)).join)
+  end
+
+  def test_a_variable_that_starts_inside_is_not
+    assert_empty warnings_of(&asking(:before, 3))
+  end
+
+  def test_a_saved_variable_is_still_warned_of
+    game = proc do
+      screen :bitmap
+      way = save_var :way, 0
+      game_loop do
+        way = (way + 1) % 4
+        draw_rect_at 0, 48, 1, 1, :white if held(%i[a b right left][way])
+      end
+    end
+
+    assert_match(/`held` can be given nil/, warnings_of(&game).join)
+  end
+end

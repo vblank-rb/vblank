@@ -310,6 +310,10 @@ module VBlank
       # below the size of the Array the loop counts).
       UnprovenLoop = Data.define(:index, :proof)
 
+      # The variable +name+ is below +below+ wherever it is read (BoundedNames). An UnprovenLoop of
+      # it with proof :set says that it is not.
+      BoundedName = Data.define(:name, :below)
+
       # A place that holds one of several objects, and one it may hold (Choices).
       ChoicePlace = Data.define(:site)
       ChoiceMember = Data.define(:site, :member)
@@ -558,6 +562,15 @@ module VBlank
       def known?(key) = @known.include?(key)
 
       def note_found(key) = @written << key
+
+      # Each variable an earlier build found a bound for, and the bound, but for those a later one
+      # found none.
+      def bounded_names
+        @bounded_names ||= @known.grep(BoundedName).reject { |fact| known?(UnprovenLoop.new(index: fact.name, proof: :set)) }
+                                 .to_h { |fact| [fact.name, fact.below] }
+      end
+
+      def bound_of(name) = bounded_names[name]
 
       # The place +key+ picks a scene and no line walked so far writes it (FixedPicks).
       def note_fixed_pick(key)

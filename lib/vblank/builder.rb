@@ -873,6 +873,7 @@ module VBlank
       refuse_wait_in_per_frame_routines!
       note_waits_every_pass
       finalize_places_at_wait # before the boot sets, which it has nothing to do with
+      complete_bounded_names # every line that writes a variable is in the program or set at power-on
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -3087,6 +3088,10 @@ module VBlank
     # Where a `call` of a Symbol is walked in a scene body, after #convert_scene_name_dispatches,
     # its dispatch is completed here. Nothing to do without the plain Ruby compiler.
     def complete_late_scene_names; end
+
+    # The bounds the plain Ruby compiler took of variables are asked of the lines that write them.
+    # Nothing to ask without it.
+    def complete_bounded_names; end
 
     # The scene gates now, read from the dispatches built so far (#scan_scene_gates).
     def scene_gates_now = scan_scene_gates

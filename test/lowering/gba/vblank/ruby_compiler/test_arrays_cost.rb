@@ -85,7 +85,40 @@ class TestArraysCost < Minitest::Test
   CHECKED_PLACE_INSTRUCTIONS = 6
   CHECKED_PLACE_BYTES = 68
 
+  # `k += 0` in these games is a write that shows no bound, so `k` could be anything where it is
+  # read. Without it every line that sets `k` sets it to a mask, and the place is proven.
   def test_an_item_at_a_place_worked_out_costs_its_check
+    array = profiled do
+      xs = Array.new(7, 1)
+      k = 0
+      m = 0
+      game_loop do
+        xs[2] = k
+        k += 0
+        repeat(200) do |at|
+          k = at & 1
+          m += xs[k]
+        end
+      end
+    end
+    by_hand = profiled do
+      xs = list :xs, capacity: 7, full_of: 1
+      k = 0
+      m = 0
+      game_loop do
+        xs[2] = k
+        k += 0
+        repeat(200) do |at|
+          k = at & 1
+          m += xs[k]
+        end
+      end
+    end
+
+    assert_in_delta CHECKED_PLACE_INSTRUCTIONS, (array - by_hand) / 200.0, 0.2
+  end
+
+  def test_a_place_every_line_of_the_game_sets_inside_costs_no_check
     array = profiled do
       xs = Array.new(7, 1)
       k = 0
@@ -111,7 +144,7 @@ class TestArraysCost < Minitest::Test
       end
     end
 
-    assert_in_delta CHECKED_PLACE_INSTRUCTIONS, (array - by_hand) / 200.0, 0.2
+    assert_in_delta 0, (array - by_hand) / 200.0, 0.2
   end
 
   def test_a_check_s_code_is_this_long
@@ -426,6 +459,7 @@ class TestArraysCost < Minitest::Test
         k = 0
         m = 0
         game_loop do
+          k += 0
           repeat(200) do |at|
             k = at & 1
             m += xs[k]
@@ -437,6 +471,7 @@ class TestArraysCost < Minitest::Test
         k = 0
         m = 0
         game_loop do
+          k += 0
           repeat(200) do |at|
             k = at & 1
             m += xs[k]

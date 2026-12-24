@@ -545,6 +545,7 @@ module VBlank
       include ReadingVerbs::Setup
       include LoopPlaces
       include CountedWhiles
+      include BoundedNames
       include KeptPlaces::Setup
       include FixedPicks::Building
       include PickedNames
@@ -1570,6 +1571,7 @@ module VBlank
         complete_picked_name_calls
         complete_picked_lines
         complete_counted_whiles
+        note_built_writes
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
@@ -2721,7 +2723,7 @@ module VBlank
         below =
           case node.kind
           when :int then node.value.negative? ? nil : node.value + 1
-          when :var_ref then @ruby_compiler_places_below[node.name]
+          when :var_ref then @ruby_compiler_places_below[node.name] || var_below(node.name)
           when :table_get then @array_tables.entries_below(node.name)
           when :clamped then node.max.value + 1 if [node.min, node.max].all? { |each| each.kind == :int } && node.min.value.between?(0, node.max.value)
           when :binop then binop_below(node)
