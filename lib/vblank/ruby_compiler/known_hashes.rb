@@ -930,7 +930,17 @@ module VBlank
         return otherwise if count.zero?
 
         given = otherwise.nil? ? [at] : [at, otherwise]
-        counted_below(at, count + 1) { known_array_call(node, items, otherwise.nil? ? :[] : :fetch, given, {}) }
+        counted_below(at, count + 1) { reading_by_key { known_array_call(node, items, otherwise.nil? ? :[] : :fetch, given, {}) } }
+      end
+
+      # A Hash keeps its items as an Array, read at the slot of the key. The nil there is for a key
+      # the Hash lacks, the game's own nil, and not a read past an Array's end.
+      def reading_by_key
+        outer = @ruby_compiler_key_read
+        @ruby_compiler_key_read = true
+        yield
+      ensure
+        @ruby_compiler_key_read = outer
       end
 
       # Does +hash+ hold +key+, a key the game works out?
@@ -1032,7 +1042,7 @@ module VBlank
         number = stepped_place(key.is_a?(Kinds::State) ? key.handle : key)
         found = Kinds::Variable.made(@builder, :looked_up, otherwise, place(node))
         search_table(node, slots.keys, number) do |each|
-          found.write(counted_below(each, slots.keys.size) { known_array_call(node, slots.items, :[], [each], {}) }, place(node))
+          found.write(counted_below(each, slots.keys.size) { reading_by_key { known_array_call(node, slots.items, :[], [each], {}) } }, place(node))
         end
         found.read
       end

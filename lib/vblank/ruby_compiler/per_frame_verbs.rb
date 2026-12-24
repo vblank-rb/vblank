@@ -564,6 +564,8 @@ module VBlank
         @made_arrays = MadeArrays.new(self, @ruby_compiler_places)
         @array_pools = ArrayPools.new(self, @ruby_compiler_places)
         @nil_answers = NilAnswers.new
+        @ruby_compiler_past_end_sets = {}.compare_by_identity
+        @ruby_compiler_nil_stops = []
         @choices = Choices.new(self, @ruby_compiler_places)
         @state_names = StateNames.new
         @ruby_compiler_scenes_by_name = []
@@ -2395,6 +2397,38 @@ module VBlank
       # A place of whole numbers and fractions keeps the byte beside it that a place of true or
       # false and numbers keeps, so its code has a side for true or false. Where the game gives no
       # place true or false, no pass runs that side, and the build does not warn of its stop.
+      # The stops of #record_nil_stop and #record_stop that are checks of a number the game works
+      # out, marked once every line is walked, so that no build warns of them.
+      def mark_checked_stops
+        mark_flag_stops_unreached
+        mark_past_end_stops
+      end
+
+      # Writes 1 into +flag+, the number beside a read of an Array that says it is nil, for a place
+      # past the end of the Array (NilSources).
+      def record_past_end_nil(flag)
+        @ruby_compiler_past_end_sets[record(IR::Build.set(flag.node.name, IR::Build.int(1)))] = true
+        ensure_var(flag.node.name)
+      end
+
+      # The game stops with +message+ where the number beside which +flag+ stands is nil
+      # (NilCalls#or_stop).
+      def record_nil_stop(message, flag)
+        stop = record_stop(message)
+        @ruby_compiler_nil_stops << [stop, flag.node.name] if flag.is_a?(DSL::Value) && flag.node.kind == :var_ref
+      end
+
+      # A stop for a nil that only a read past the end of an Array gives is a check of a place, as
+      # the stop at the read itself is (IR::Nodes::Stop#checked).
+      def mark_past_end_stops
+        return if @ruby_compiler_nil_stops.empty?
+
+        # The boot sets are not in the program yet (#emit_boot_inits). This runs before the passes
+        # that leave a copy out, which would leave a flag with a name that nothing writes.
+        sources = NilSources.new([@program, *@boot_inits], past_end: @ruby_compiler_past_end_sets)
+        @ruby_compiler_nil_stops.each { |stop, flag| stop.checked = true if sources.past_end_alone?(flag) }
+      end
+
       def mark_flag_stops_unreached
         return if @ruby_compiler_flag_bytes
 

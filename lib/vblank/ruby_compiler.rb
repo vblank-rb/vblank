@@ -19,6 +19,7 @@ require_relative "ruby_compiler/words_kinds"      # A place that holds one of se
 require_relative "ruby_compiler/thing_reference"   # A local that holds a thing of a pool
 require_relative "ruby_compiler/choices"          # The places that hold one of several objects
 require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
+require_relative "ruby_compiler/nil_sources"      # Whether a number's nil is only ever a read past the end
 require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold
 require_relative "ruby_compiler/state_flow"       # The same followed through the finished program, Arrays too
 require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in setup for an Array the game keeps

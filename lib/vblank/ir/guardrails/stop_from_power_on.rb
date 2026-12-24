@@ -23,6 +23,9 @@ module VBlank
         # A check of a number the game works out, such as a place in an Array, is
         # at most lines of its kind and fails at few, so it is not said.
         #
+        # One line is said once, however many times it stands in the program: the
+        # build writes out the body of a loop of a known count.
+        #
         #--
         # The game's stop is IR::Nodes::Stop, and a check of a number the game works out is its +checked+ kind.
         # Every path from power-on: the program's own statements, and those of the game loop
@@ -46,7 +49,7 @@ module VBlank
           def detect(program)
             certain = certain_stops(program)
             unreachable = unreachable_stops(program)
-            program.walk.select { |node| node.kind == :stop }.filter_map do |stop|
+            found = program.walk.select { |node| node.kind == :stop }.filter_map do |stop|
               next if unreachable.any? { |each| each.equal?(stop) }
 
               if certain.any? { |each| each.equal?(stop) }
@@ -55,6 +58,7 @@ module VBlank
                 Finding.new(check: NAME, severity: :warning, message: can_stop_message(stop.message), node: stop)
               end
             end
+            found.uniq(&:message)
           end
 
           def every_time_message(words)

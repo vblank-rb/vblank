@@ -3262,6 +3262,36 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # The read is only compared, so it gives nil, and every name that takes the answer may hold it.
+  def test_a_read_that_is_compared_then_used_as_a_number
+    agrees("a compared read, used as a number", reads: %i[cursor hits], passes: 4) do
+      steps = [1, 2, 3, 0]
+      cursor = 0
+      hits = 0
+      game_loop do
+        cursor = steps[cursor]
+        hits += 100 if cursor == 2
+        other = cursor
+        hits += other * 4
+      end
+    end
+  end
+
+  def test_a_read_past_the_end_kept_in_names_stops_where_it_is_used
+    stops("a read past the end, used two names on", /'\+' for nil/, passes: 4) do
+      table = [4, 5, 6]
+      at = 0
+      x = 0
+      game_loop do
+        at += 1
+        near = table[at]
+        x += 100 if near == 5
+        far = near
+        x += far + 1
+      end
+    end
+  end
+
   def test_equality_questions_on_game_numbers
     agrees("uniq and index", reads: %i[m n]) do
       a = 3

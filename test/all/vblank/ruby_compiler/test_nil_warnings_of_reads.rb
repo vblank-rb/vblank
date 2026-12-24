@@ -1,0 +1,240 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "stringio"
+
+# A read past the end of an Array gives nil, as in Ruby, and a game that then uses the nil stops
+# there. The build does not warn of that stop, as it does not warn of a place past the end where
+# the read itself stops the game: it is a check of a number the game works out. It does warn where
+# the nil is one the game wrote (`target = nil`, an Array that holds nil, `find`).
+class TestNilWarningsOfReads < Minitest::Test
+  def test_a_nil_from_a_read_past_the_end_alone_is_not_warned_of
+    refute_match(/can stop as it plays/, warnings_of(&cursor_game))
+    refute_match(/can stop as it plays/, warnings_of(&array_game))
+  end
+
+  # The near miss: `v` is nil by the game's own `nil` and by a read past the end, on one line.
+  def test_a_line_that_both_kinds_of_nil_reach_is_warned_of
+    said = warnings_of do
+      screen :bitmap
+      table = [4, 5, 6]
+      at = 0
+      x = 0
+      game_loop do
+        at += 1
+        v = at == 1 ? nil : table[at]
+        x = v + 1
+      end
+    end
+
+    assert_match(/can stop as it plays.*\+.*for nil/, said)
+  end
+
+  # A variable that holds a nil the game wrote, then a read past the end, is one place of both.
+  def test_a_variable_given_nil_by_the_game_is_warned_of
+    said = warnings_of do
+      screen :bitmap
+      table = [4, 5, 6]
+      target = nil
+      at = 0
+      x = 0
+      game_loop do
+        at += 1
+        target = table[at] if at == 1
+        x = target + 1
+      end
+    end
+
+    assert_match(/can stop as it plays.*for nil/, said)
+  end
+
+  def test_an_array_that_holds_nil_and_a_find_are_warned_of
+    held = warnings_of do
+      screen :bitmap
+      spots = [4, nil, 6]
+      at = 0
+      x = 0
+      game_loop do
+        spots[0] += 1
+        at = (at + 1) & 1
+        x = spots[at] + 1
+      end
+    end
+    found = warnings_of do
+      screen :bitmap
+      spots = [4, 5, 6]
+      x = 0
+      n = 0
+      game_loop do
+        n += 1
+        x = spots.find { |spot| spot == n } + 1
+      end
+    end
+
+    assert_match(/can stop as it plays.*for nil/, held)
+    assert_match(/can stop as it plays.*for nil/, found)
+  end
+
+  # `fetch(at, nil)` is a nil the game asks for.
+  def test_a_fetch_that_asks_for_nil_is_warned_of
+    said = warnings_of do
+      screen :bitmap
+      table = [4, 5, 6]
+      at = 0
+      x = 0
+      game_loop do
+        at += 1
+        x = table.fetch(at, nil) + 1
+      end
+    end
+
+    assert_match(/can stop as it plays.*for nil/, said)
+  end
+
+  # No statement writes these nils: the Array is made full of them.
+  def test_an_array_made_of_nils_is_warned_of
+    [:sized, :written].each do |made|
+      said = warnings_of do
+        screen :bitmap
+        spots = made == :sized ? Array.new(2) : [nil, nil]
+        x = 0
+        n = 0
+        game_loop do
+          n += 1
+          spots[0] = n if n > 6
+          v = spots[n & 1]
+          x += 1 if v == 5
+          x = v + 1
+        end
+      end
+
+      assert_match(/can stop as it plays.*for nil/, said, "#{made} is not warned of")
+    end
+  end
+
+  # An Array the game emptied has no first and no last, which no line writes as a mistake.
+  def test_the_first_and_the_last_of_an_array_that_may_be_empty_are_warned_of
+    [:first, :last].each do |read|
+      said = warnings_of do
+        screen :bitmap
+        held = [1, 2]
+        x = 0
+        n = 0
+        game_loop do
+          n += 1
+          held.clear if n == 2
+          v = read == :first ? held.first : held.last
+          x += 1 if v == 3
+          x = v + 1
+        end
+      end
+
+      assert_match(/can stop as it plays.*for nil/, said, "#{read} is not warned of")
+    end
+  end
+
+  # A Hash lacking the key gives nil, whether it holds two keys or many, and whether the game
+  # changes it.
+  def test_a_hash_that_lacks_the_key_is_warned_of
+    few = { 1 => 5, 2 => 6 }
+    many = { 1 => 5, 7 => 6, 19 => 3, 40 => 2, 90 => 1, 130 => 9, 200 => 8, 300 => 7, 500 => 4, 700 => 3 }
+    [[few, false], [many, false], [few, true]].each do |table, changed|
+      said = warnings_of do
+        screen :bitmap
+        h = table.dup
+        x = 0
+        n = 0
+        game_loop do
+          n += 1
+          h[1] += 1 if changed
+          v = h[n]
+          x += 1 if v == 5
+          x = v + 1
+        end
+      end
+
+      assert_match(/can stop as it plays.*for nil/, said, "#{table.size} keys, changed: #{changed}")
+    end
+  end
+
+  # The near miss: one variable holds a read past the end on one pass, and `first` of an Array
+  # the game emptied on another.
+  def test_a_line_reached_by_a_first_and_by_a_read_past_the_end_is_warned_of
+    said = warnings_of do
+      screen :bitmap
+      table = [4, 5, 6]
+      held = [1, 2]
+      x = 0
+      n = 0
+      game_loop do
+        n += 1
+        held.clear if n == 2
+        v = table[n]
+        v = held.first if n.odd?
+        x += 1 if v == 5
+        x = v + 1
+      end
+    end
+
+    assert_match(/can stop as it plays.*for nil/, said)
+  end
+
+  # The build writes the block of `4.times` out, so the line stands in the program four times.
+  def test_a_line_a_loop_writes_out_is_said_once
+    said = warnings_of do
+      screen :bitmap
+      table = [4, 5, 6]
+      target = nil
+      at = 0
+      x = 0
+      game_loop do
+        target = table[at] if pressed(:a)
+        4.times { |n| x = target + n if target != 3 }
+      end
+    end
+
+    assert_equal 1, said.scan("can stop as it plays").size, said
+  end
+
+  private def warnings_of(&game)
+    err = StringIO.new
+    VBlank.build("NILS", console: :gba, out: StringIO.new, err: err, &game)
+    err.string
+  end
+
+  # A read that is only compared gives nil, so a variable that takes the answer may hold nil, and
+  # so may every variable that takes it from there.
+  private def cursor_game
+    proc do
+      screen :bitmap
+      steps = [1, 2, 3, 0]
+      cursor = 0
+      hits = 0
+      game_loop do
+        cursor = steps[cursor]
+        hits += 100 if cursor == 2
+        other = cursor
+        hits += other * 4
+      end
+    end
+  end
+
+  # The answer goes into an Array, and is read out of it at a place the build can show is in it.
+  private def array_game
+    proc do
+      screen :bitmap
+      steps = [1, 2, 3, 0]
+      kept = Array.new(4, 0)
+      cursor = 0
+      at = 0
+      total = 0
+      game_loop do
+        cursor = steps[cursor]
+        total += 100 if cursor == 2
+        at = (at + 1) & 3
+        kept[at] = cursor
+        total += kept[at] + 1
+      end
+    end
+  end
+end

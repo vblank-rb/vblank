@@ -753,11 +753,17 @@ module VBlank
       end
 
       # The item of +room+'s Array at +given+, a place as the game wrote it, asked by +name+.
+      # The reads that name a place by its number. A nil from any other (`first` of an emptied
+      # Array, a key a Hash lacks) is one the game can reach without a mistake, so it is warned of.
+      PLACE_READS = %i[[] at slice dig].freeze
+
       def read_array_item(node, room, given, name)
         return nil if room.empty_for_good?
 
         site = nil_answer_site(node, name)
-        return read_or_nil(node, room, given) if (@builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?) && !sure_place?(room, given)
+        if (@builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?) && !sure_place?(room, given)
+          return read_or_nil(node, room, given, past_end: PLACE_READS.include?(name) && !@ruby_compiler_key_read)
+        end
 
         at = array_place(node, room, given) { no_item_message(node, room, name) } or return nil
         at = stepped_place(at) if room.or_nil? || room.mixed? || room.words? || room.handles?
@@ -815,7 +821,7 @@ module VBlank
         return otherwise if room.empty_for_good?
         return read_array_item(node, room, given, :[]) if sure_place?(room, given) && has_item?(room, given)
         return otherwise if sure_place?(room, given)
-        return read_or_nil(node, room, given) if otherwise.nil?
+        return read_or_nil(node, room, given, past_end: false) if otherwise.nil?
 
         unless (or_nil?(otherwise) ? otherwise.kind : Kinds.of(otherwise)) == room.kind
           refuse_not_built!(node, "`fetch` given #{Kinds::Variable.class_words(otherwise)}, on an Array of #{ArrayTable::KINDS.fetch(room.kind)},")
@@ -832,10 +838,12 @@ module VBlank
       # Is there an item at +given+, where the build knows (#sure_place?)?
       def has_item?(room, given) = !given.is_a?(Integer) || given.between?(-room.known_size, room.known_size - 1)
 
-      # The item of +room+'s Array at +given+, or nil where there is none.
-      def read_or_nil(node, room, given)
+      # The item of +room+'s Array at +given+, or nil where there is none. +past_end+ says whether
+      # that nil is only a read past the end, which is not warned of; a nil the game asked for
+      # (`fetch(at, nil)`) is.
+      def read_or_nil(node, room, given, past_end:)
         inside, at = place_in_array(node, room, given)
-        item_where(node, room, inside) { |value, absent, slots| store_item(room, at, value, absent, slots) }
+        item_where(node, room, inside, past_end: past_end) { |value, absent, slots| store_item(room, at, value, absent, slots) }
       end
 
       # A test of whether +room+'s Array has an item at +given+, and the item's place from the front.
@@ -863,11 +871,11 @@ module VBlank
       # An item of +room+'s Array where +test+ holds, put by the block in the variables it is handed, and nil
       # where it does not: the call at +node+ gives it. One held against a known number and nothing else needs no
       # nil: a number that is not that one answers as nil does.
-      def item_where(node, room, test)
+      def item_where(node, room, test, past_end: false)
         value = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
         other = room.kind == :number && !room.or_nil? ? held_against(node) : nil
         absent = other || room.nil_in_item? ? nil : @builder.hidden_variable(:copy)
-        if absent then absent.write_value(1)
+        if absent then past_end ? @builder.record_past_end_nil(absent) : absent.write_value(1)
         elsif other then value.write_value(other.is_a?(Integer) ? (other.zero? ? 1 : 0) : other ^ 1)
         else value.write_value(room.nil_number)
         end

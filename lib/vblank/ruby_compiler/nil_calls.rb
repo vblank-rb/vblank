@@ -130,7 +130,7 @@ module VBlank
         return given unless or_nil?(given)
 
         unless known_present?(given)
-          given.nil_test(@builder).record_branch { @builder.record_stop(message) }
+          given.nil_test(@builder).record_branch { @builder.record_nil_stop(message, given.absent) }
           note_present(given)
         end
         taken_held(given)
