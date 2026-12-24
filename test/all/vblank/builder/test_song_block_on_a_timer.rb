@@ -15,7 +15,7 @@ class TestSongBlockOnATimer < Minitest::Test
         voice(:lead) { |v| v.note :E5, :quarter; v.note :G5, :quarter }
         voice(:bass) { |v| v.volume 6; v.note :C4, :half }
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune if pass == 2

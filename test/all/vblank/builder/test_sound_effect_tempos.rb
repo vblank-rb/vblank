@@ -37,7 +37,7 @@ class TestSoundEffectTempos < Minitest::Test
       enable_sound
       sound_driver
       sfx = sound_effects :sfx, played
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :slow if pass == 2

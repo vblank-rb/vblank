@@ -12,7 +12,7 @@ class TestSoundDriverWithNoSong < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 8000 / 96r
       define_sound :blip, frequency: 880, duty: :quarter, decay: :fast
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep :blip if pass == 3

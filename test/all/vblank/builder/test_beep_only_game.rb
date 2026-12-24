@@ -36,7 +36,7 @@ class TestBeepOnlyGame < Minitest::Test
       end
       case shape
       when :loop
-        count = var(:count, 0)
+        count = 0
         game_loop do
           sound.call if count % 20 == 5
           stop_wave if count == 40 && sounds == :wave

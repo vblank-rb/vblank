@@ -14,7 +14,7 @@ module InstrumentGames
       screen :bitmap
       piano = instrument :piano, pcm: [40, -40] * 2000, rate: 8000, note: :C4
       instance_exec(piano, &use)
-      counter = var(:__f, 0)
+      counter = 0
       game_loop do
         wait_vblank
         counter += 1

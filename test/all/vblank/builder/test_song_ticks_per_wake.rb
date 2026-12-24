@@ -82,7 +82,7 @@ class TestSongTicksPerWake < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 30
       sfx = sound_effects :sfx, { chime: chime }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :chime if pass == 3

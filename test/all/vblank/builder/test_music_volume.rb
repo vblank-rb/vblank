@@ -223,7 +223,7 @@ class TestMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { note :C4, :whole }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -241,8 +241,9 @@ class TestMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { note :C4, :whole }
-      over = var :over, 0
+      over = 0
       game_loop do
+        over += 1 if pressed(:a) # a write, so that over is a number the game keeps
         play_song :tune
         if over == 1
           fade_music_out
@@ -261,7 +262,7 @@ class TestMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { note :C4, :whole }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -279,9 +280,10 @@ class TestMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { note :C4, :whole }
-      pass = var :pass, 0
-      slider = var :slider, 80
+      pass = 0
+      slider = 80
       game_loop do
+        slider += 1 if pressed(:a) # a write, so that slider is a number the game keeps
         pass += 1
         play_song :tune
         fade_music_out if pass == 10

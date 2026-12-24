@@ -29,7 +29,7 @@ class TestDirectSound < Minitest::Test
     b.instance_eval do
       screen :tiled, backdrop: :black
       hello = sample :hello, pcm: ([80] * 16 + [-80] * 16) * 100
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         hello.play if count == 3
@@ -51,7 +51,7 @@ class TestDirectSound < Minitest::Test
     b.instance_eval do
       screen :tiled, backdrop: :black
       clips = %i[one two three].map { |name| sample name, pcm: ([80] * 16 + [-80] * 16) * 100 }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         clips.each(&:play) if count == 2
@@ -77,7 +77,7 @@ class TestDirectSound < Minitest::Test
       end
       play_song :pad
       hello = sample :hello, pcm: ([80] * 16 + [-80] * 16) * 100
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         hello.play if count == 3

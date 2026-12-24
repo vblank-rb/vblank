@@ -24,10 +24,10 @@ module ListCopyFromGames
       sprite :dot, at: [0, 0]
       letters = table :letters, LETTERS, width: width
       name = list :name, capacity: 8, width: width
-      at = var :at, 0
-      first = var :first, 0
-      last = var :last, 0
-      held = var :held, 0
+      at = 0
+      first = 0
+      last = 0
+      held = 0
       game_loop do
         at = start
         name.copy_from letters, at: at, count: count
@@ -84,14 +84,29 @@ class TestListCopyFrom < Minitest::Test
   def test_a_copy_that_cannot_be_made_is_a_friendly_error
     shapes = {
       /needs a table/ => -> { list(:l, capacity: 4, width: :byte).copy_from [1, 2], at: 0, count: 2 },
-      /count:/ => -> { list(:l, capacity: 4, width: :byte).copy_from table(:t, [1, 2], width: :byte), at: 0, count: var(:n, 2) },
+      /count:/ => lambda {
+        taken = list(:l, capacity: 4, width: :byte)
+        letters = table(:t, [1, 2], width: :byte)
+        n = 2
+        game_loop do
+          n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+          taken.copy_from letters, at: 0, count: n
+        end
+      },
       /table :t has 2/ => -> { list(:l, capacity: 4, width: :byte).copy_from table(:t, [1, 2], width: :byte), at: 0, count: 3 },
       /capacity of 3/ => -> { list(:l, capacity: 2, width: :byte).copy_from table(:t, [1, 2, 3], width: :byte), at: 0, count: 3 },
       /same `width:`/ => -> { list(:l, capacity: 4).copy_from table(:t, [1, 2], width: :byte), at: 0, count: 2 },
       /holds numbers with a fraction. `list :l` holds whole numbers/ =>
         -> { list(:l, capacity: 4).copy_from table(:t, [1.5, 2.5]), at: 0, count: 2 },
-      /`at:` holds a fraction/ =>
-        -> { list(:l, capacity: 4, width: :byte).copy_from table(:t, [1, 2], width: :byte), at: var(:f, 1.5), count: 2 },
+      /`at:` holds a fraction/ => lambda {
+        taken = list(:l, capacity: 4, width: :byte)
+        letters = table(:t, [1, 2], width: :byte)
+        f = 1.5
+        game_loop do
+          f += 1.0 if pressed(:a) # a write, so that f is a number the game keeps
+          taken.copy_from letters, at: f, count: 2
+        end
+      },
       /It was given List/ => -> { list(:l, capacity: 4, width: :byte).copy_from list(:m, capacity: 4), at: 0, count: 2 },
       /65536 bytes or less/ =>
         -> { list(:l, capacity: 70_000, width: :byte).copy_from table(:t, [1] * 70_000, width: :byte), at: 0, count: 70_000 }

@@ -27,7 +27,7 @@ class TestPitchedVoices < Minitest::Test
       screen :bitmap
       s = sample :s, pcm: [30] * 4000, rate: 8000, note: :C4 # ~0.5s at recorded pitch (~30 frames)
       pitch ? s.play(pitch: pitch) : s.play
-      counter = var(:__f, 0)
+      counter = 0
       game_loop do
         wait_vblank
         counter += 1

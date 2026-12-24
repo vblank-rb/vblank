@@ -42,7 +42,7 @@ class TestSoundEffectFirstNote < Minitest::Test
       else sound_driver interrupts_per_second: rate
       end
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         ASKS.each do |ask|

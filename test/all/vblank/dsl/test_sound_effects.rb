@@ -37,11 +37,14 @@ module SoundEffectsGames
     Score.new(tempo: 150, priority: priority, parts: [Part.new(plays: plays, notes: notes)])
   end
 
+  # The number of the effect a test's body asks for, kept from pass to pass.
+  Picked = Struct.new(:which)
+
   # A game with +effects+ as sound effects and, when given, +tune+ as the song it plays from its
   # first pass — or a list of them, the first played. The block runs each pass with the effects,
-  # the pass number and the songs. (Effects that play a recording are tested on the Advance alone,
-  # in test_sound_effects_on_the_advance.rb.)
-  private def game(effects, tune: nil, &body)
+  # the pass number, the songs and the number picked, which starts at +which+. (Effects that play a
+  # recording are tested on the Advance alone, in test_sound_effects_on_the_advance.rb.)
+  private def game(effects, tune: nil, which: 0, &body)
     b = Builder.new
     b.instance_eval do
       screen :bitmap
@@ -49,10 +52,11 @@ module SoundEffectsGames
       music = songs :music, Array(tune) if tune
       sfx = sound_effects :sfx, effects
       pass = 0
+      picked = Picked.new(which)
       game_loop do
         pass += 1
         music&.play 0
-        instance_exec(sfx, pass, music, &body)
+        instance_exec(sfx, pass, music, picked, &body)
       end
     end
     b.finalize_program
@@ -254,11 +258,10 @@ module SoundEffectsGames
   private def effect_picked_by_a_number
     quiet = Score.new(tempo: 150, parts: [Part.new(volume: 5, notes: [Note.new(at: 0, key: :C5)])])
     loud = Score.new(tempo: 150, priority: 90, parts: [Part.new(volume: 9, notes: [Note.new(at: 0, key: :C5)])])
-    game([loud, quiet]) do |sfx, pass|
-      which = var :which, 1
-      sfx.play which if pass == 3
-      which = 2 if pass == 40
-      sfx.play which if pass == 41
+    game([loud, quiet], which: 1) do |sfx, pass, _music, picked|
+      sfx.play picked.which if pass == 3
+      picked.which = 2 if pass == 40
+      sfx.play picked.which if pass == 41
     end
   end
 
@@ -295,11 +298,10 @@ module SoundEffectsGames
 
   # The cry, and then by a number the game works out a hurt with no group, in one list.
   private def ungrouped_effect_from_a_list_with_groups
-    game([cry(72), hurt(64, group: nil)]) do |sfx, pass|
-      which = var :which, 0
-      sfx.play which if pass == 3
-      which = 1 if pass == 4
-      sfx.play which if pass == 8
+    game([cry(72), hurt(64, group: nil)]) do |sfx, pass, _music, picked|
+      sfx.play picked.which if pass == 3
+      picked.which = 1 if pass == 4
+      sfx.play picked.which if pass == 8
     end
   end
 end
@@ -584,11 +586,10 @@ class TestSoundEffects < Minitest::Test
   end
 
   def test_the_effect_played_is_the_one_a_number_names_and_a_number_naming_none_plays_nothing
-    program = game([every_ten_ticks(:C5), every_ten_ticks(:E5)]) do |sfx, pass|
-      which = var :which, 1
-      sfx.play which if pass == 3
-      which = 7 if pass == 4
-      sfx.play which if pass == 5
+    program = game([every_ten_ticks(:C5), every_ten_ticks(:E5)], which: 1) do |sfx, pass, _music, picked|
+      sfx.play picked.which if pass == 3
+      picked.which = 7 if pass == 4
+      sfx.play picked.which if pass == 5
     end
 
     assert_equal({ 4 => [[:"sfx.1", NOTES[:E5]]], 28 => [[:"sfx.1", 0]] }, notes_by_frame(program, 40))

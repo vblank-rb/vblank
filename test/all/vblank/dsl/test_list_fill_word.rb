@@ -18,13 +18,24 @@ module ListFillWordGames
       sprite :dot, at: [0, 0]
       canvas = list :canvas, capacity: SIZE, width: :byte, fast: false
       repeat(SIZE) { canvas.push 0 }
-      shade = var :shade, 0x77
-      start = var :start, 5
-      readings = %i[first before inside after last held].to_h { |name| [name, var(name, 0)] }
+      shade = 0x77
+      start = 5
+      first = 0
+      before = 0
+      inside = 0
+      after = 0
+      last = 0
+      held = 0
       game_loop do
+        shade += 1 if pressed(:a) # a write, so that shade is a number the game keeps
+        start += 1 if pressed(:a) # a write, so that start is a number the game keeps
         instance_exec(canvas, shade, start, &fill)
-        { first: 0, before: 4, inside: 6, after: 8, last: SIZE - 1 }.each { |name, at| readings[name] = canvas[at] }
-        readings[:held] = canvas.length
+        first = canvas[0]
+        before = canvas[4]
+        inside = canvas[6]
+        after = canvas[8]
+        last = canvas[SIZE - 1]
+        held = canvas.length
       end
     end
   end
@@ -71,18 +82,24 @@ class TestListFillWord < Minitest::Test
       halves = list :halves, capacity: 40, width: :half, full_of: -3
       words = list :words, capacity: 40, width: :word, full_of: -70_000
       long = list :long, capacity: 300, width: :half, full_of: 0x1234
-      shade = var :shade, 0x12345
-      last = var :last, 0
-      readings = %i[half_first half_run half_after word_first word_run word_after].to_h { |name| [name, var(name, 0)] }
+      shade = 0x12345
+      last = 0
+      half_first = 0
+      half_run = 0
+      half_after = 0
+      word_first = 0
+      word_run = 0
+      word_after = 0
       game_loop do
+        shade += 1 if pressed(:a) # a write, so that shade is a number the game keeps
         halves.fill shade, from: 7, count: 30
         words.fill shade * -3, from: 7, count: 30
-        readings[:half_first] = halves[6]
-        readings[:half_run] = halves[36]
-        readings[:half_after] = halves[37]
-        readings[:word_first] = words[0]
-        readings[:word_run] = words[7]
-        readings[:word_after] = words[39]
+        half_first = halves[6]
+        half_run = halves[36]
+        half_after = halves[37]
+        word_first = words[0]
+        word_run = words[7]
+        word_after = words[39]
         last = long[299]
       end
     end
@@ -103,7 +120,15 @@ class TestListFillWord < Minitest::Test
     assert_match(/room for 4/, refused { list(:l, capacity: 4, width: :byte).fill 1, from: 2, count: 3 })
     assert_match(/from: -1/, refused { list(:l, capacity: 4, width: :byte).fill 1, from: -1, count: 2 })
     assert_match(/read-only/, refused { table(:t, [1, 2], width: :byte).fill 0 })
-    assert_match(/fraction/, refused { list(:l, capacity: 4).fill var(:f, 1.5) })
+    refusal = refused do
+      taken = list(:l, capacity: 4)
+      f = 1.5
+      game_loop do
+        f += 1.0 if pressed(:a) # a write, so that f is a number the game keeps
+        taken.fill f
+      end
+    end
+    assert_match(/fraction/, refusal)
   end
 
   # A list the game shifts wraps round its own memory, so a run of its items is not a run of
@@ -133,11 +158,13 @@ class TestListFillWord < Minitest::Test
       screen :bitmap
       board = Array.new(8, 0)
       other = Array.new(2, 5)
-      count = var :count, count_start
-      at = var :at, at_start
-      done = var :done, 0
-      first = var :first, 0
+      count = count_start
+      at = at_start
+      done = 0
+      first = 0
       game_loop do
+        count += 1 if pressed(:a) # a write, so that count is a number the game keeps
+        at += 1 if pressed(:a) # a write, so that at is a number the game keeps
         board.fill other[at], from: 0, count: count
         done += 1
         other[1] = done

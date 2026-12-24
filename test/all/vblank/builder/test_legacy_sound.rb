@@ -109,7 +109,7 @@ class TestLegacySound < Minitest::Test
   # beeps has nothing on it. A sound that puts every sound on the timer turns this round.
   def test_a_game_that_only_beeps_stays_on_the_once_a_frame_sound
     program = built do
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep 880 if pass == 3
