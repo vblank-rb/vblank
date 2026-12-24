@@ -707,6 +707,42 @@ class TestSoundPickedByAName < Minitest::Test
     end
   end
 
+  # A pitch is a whole number, so one that may hold a fraction is refused in the words a written
+  # fraction is.
+  def test_a_pitch_that_may_hold_a_fraction_is_refused_as_a_written_fraction_is
+    words = /`beep` needs a pitch that is a whole number of hertz above 0/
+    refused("beep(up ? 440.5 : 880)", words, on: :compiled) do
+      screen :bitmap
+      enable_sound
+      n = 0
+      game_loop do
+        n += 1
+        beep(n.even? ? 440.5 : 880)
+      end
+    end
+    refused("beep(n * 1.5)", words, on: :compiled) do
+      screen :bitmap
+      enable_sound
+      n = 0
+      game_loop do
+        n += 1
+        beep(n * 1.5)
+      end
+    end
+  end
+
+  def test_a_wave_pitch_the_game_picks_with_a_fraction_is_refused_in_plain_words
+    refused("wave at a picked fraction", /frequency \(440\)\. You gave a number that the game works out/, on: :compiled) do
+      screen :bitmap
+      enable_sound
+      n = 0
+      game_loop do
+        n += 1
+        wave :sine, (n.even? ? 440.5 : 880)
+      end
+    end
+  end
+
   # A name that holds a number and an Array is refused, and the words say to use two names.
   def test_one_name_for_a_number_and_an_array_is_refused_with_two_names
     refused("an Array's name given a number", /`@movers`, which holds an Array, then is given whole numbers.*use two names/m) do

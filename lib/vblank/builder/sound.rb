@@ -266,11 +266,13 @@ module VBlank
       private
 
       # A pitch written as a number is a whole number above 0: no wave lasts for ever, or less
-      # than no time.
+      # than no time. A number of the game's is whole too.
       def refuse_no_pitch!(verb, hz)
-        return unless hz.is_a?(Numeric) && !(hz.is_a?(Integer) && hz.positive?)
+        fraction = hz.is_a?(DSL::Value) && hz.fraction?
+        return unless fraction || (hz.is_a?(Numeric) && !(hz.is_a?(Integer) && hz.positive?))
 
-        raise ArgumentError, "`#{verb}` needs a pitch that is a whole number of hertz above 0. You gave #{hz}."
+        given = fraction ? "a number that holds a fraction. To fix this, use `.to_i` on it" : hz
+        raise ArgumentError, "`#{verb}` needs a pitch that is a whole number of hertz above 0. You gave #{given}."
       end
 
       # A `noise` hit sits at one of three named pitches: a number or text is none of them.
@@ -299,7 +301,8 @@ module VBlank
 
           pitch
         else
-          raise ArgumentError, "The wave pitch must be a note name (:C4) or a frequency (440). You gave #{pitch.class}."
+          given = Messages::PlainWords.words_for_given(pitch)
+          raise ArgumentError, "The wave pitch must be a note name (:C4) or a frequency (440). You gave #{given}."
         end
       end
     end
