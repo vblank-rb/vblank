@@ -894,7 +894,9 @@ module VBlank
         receivers = targets.map { |target| target_receiver(target) }
         array = node.value.is_a?(Prism::ArrayNode) ? written_out_array(node) : value(node.value)
         left_items, rest_items, right_items = split_items(node, array)
-        node.lefts.zip(left_items, receivers) { |target, given, receiver| write_target(target, settled(given, target), receiver) }
+        node.lefts.zip(left_items, receivers) do |target, given, receiver|
+          write_target(target, settled(given, target), receiver) unless given.equal?(UNREAD_ITEM)
+        end
         write_target(rest.expression, rest_items, nil) if rest&.expression
         node.rights.zip(right_items, receivers.drop(node.lefts.size)) do |target, given, receiver|
           write_target(target, settled(given, target), receiver)
@@ -918,7 +920,7 @@ module VBlank
       # item the right side lacks is nil, as in Ruby: the left targets are given theirs first.
       def split_items(node, array)
         refuse_maybe_nil_split!(node, array) if array.is_a?(Kinds::OrNil) && array.kind == :array
-        items = read_by_index?(node, array) ? items_by_index(node, array, node.lefts.size) : items_of_array(node, array)
+        items = read_by_index?(node, array) ? items_by_index(node, array) : items_of_array(node, array)
         lefts = node.lefts.size
         rights = node.rights.size
         left_items = items.first(lefts)
@@ -936,9 +938,43 @@ module VBlank
       # one with a place of its own in it (no `*rest`)?
       def read_by_index?(node, array) = array.is_a?(ArrayRoom) && !node.rest.is_a?(Prism::SplatNode) && node.rights.empty?
 
-      # The first +count+ items of +array+, each nil where it has none, all read before any is
-      # written anywhere.
-      def items_by_index(node, array, count) = Array.new(count) { |at| taken(apply(node, array, :[], [at], {})) }
+      # What stands for an item that is not read, so its target is not written.
+      UNREAD_ITEM = Object.new.freeze
+
+      # The items of +array+ for the targets of +node+, each nil where it has none, all read before
+      # any is written anywhere. Each is read as its own target's, so a nil one marks no other. An
+      # item the Array may not have is not read for a local that no line reads: the game would stop
+      # there, and Ruby goes on.
+      def items_by_index(node, array)
+        node.lefts.each_with_index.map do |target, at|
+          next UNREAD_ITEM if !(array.known_size && at < array.known_size) && local_never_read?(target)
+
+          taken(apply(target, array, :[], [at], {}))
+        end
+      end
+
+      # Is +target+ a local that no line reads, by its name or by the Symbol of it (NamedNumbers)?
+      # Looked for in the whole scope that holds the local, so another of the same name anywhere
+      # inside that scope counts as a read.
+      private def local_never_read?(target)
+        return false unless target.is_a?(Prism::LocalVariableTargetNode)
+
+        tree = ReadingVerbs.program(@found.file)
+        scope = tree
+        ReadingVerbs.each_in_scopes(tree, [tree]) { |child, scopes| scope = scopes[target.depth] if ReadingVerbs.same_node?(child, target) }
+        !names_local?(scope, target.name)
+      end
+
+      private def names_local?(node, name)
+        return true if LOCAL_READS.any? { |kind| node.is_a?(kind) } && node.name == name
+        return true if node.is_a?(Prism::SymbolNode) && node.unescaped == name.to_s
+
+        node.compact_child_nodes.any? { |child| names_local?(child, name) }
+      end
+
+      # The nodes that read the local they name.
+      LOCAL_READS = [Prism::LocalVariableReadNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
+                     Prism::LocalVariableAndWriteNode].freeze
 
       # What an item of each kind is written as where a game gives its own in place of nil.
       ZERO_ITEMS = { number: "0", fraction: "0.0", flag: "false" }.freeze

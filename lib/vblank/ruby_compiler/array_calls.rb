@@ -982,8 +982,18 @@ module VBlank
       end
 
       def no_item_message(node, room, name)
+        return no_item_for_target_message(node, room) if node.type.end_with?("_target_node")
+
         "#{place(node)}: The Array `#{room.written}` has no such item, so `#{name}` gives nil in Ruby, and the game uses it as a number. " \
           "To fix this, test the answer for nil before you use it, or compare the place with `size` before this line."
+      end
+
+      # The same of a multiple assignment, whose line writes no read: +node+ is the target that
+      # gets nil.
+      def no_item_for_target_message(node, room)
+        target = node.slice
+        "#{place(node)}: The Array `#{room.written}` has no item for `#{target}`, so `#{target}` is nil in Ruby, and " \
+          "the game uses it as a number. To fix this, test `#{target}` for nil before you use it."
       end
 
       # `sum`, `min` or `max` (+name+) of an Array of flags or Symbols: Ruby stops the game there (a TypeError, or an

@@ -5485,6 +5485,51 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # An item an Array may not have is read only for a target that a line reads, so a short way out
+  # stops nothing for the others.
+  def test_a_short_way_out_stops_nothing_for_a_target_no_line_reads
+    agrees("a, _ = and c, b = with b never read", reads: %i[a c d], passes: 7) do
+      z = AnswerPassesOn.new
+      n = a = c = d = 0
+      game_loop do
+        n += 1
+        a, _ = z.short(n % 4)
+        c, b = z.short((n + 1) % 4)
+        d = a + c
+      end
+    end
+  end
+
+  # One item asked for nil leaves the others numbers, which a verb that draws one takes.
+  def test_a_nil_item_of_two_values_leaves_the_other_a_number
+    VBlank.build("Two", console: :gba) do
+      screen :tiled
+      z = AnswerPassesOn.new
+      n = a = b = 0
+      draw_number a, 8, 8, :white
+      draw_number b, 8, 24, :white
+      game_loop do
+        n += 1
+        x, y = z.short(n % 4)
+        a = x
+        b = y.nil? ? -1 : y
+      end
+    end
+  end
+
+  # A short way out whose missing item is used as a number stops the game, in words for the line.
+  def test_a_short_way_out_used_as_a_number_stops_naming_the_target
+    stops("x, y = a short Array, y used as a number", /has no item for `y`, so `y` is nil in Ruby/, passes: 6) do
+      z = AnswerPassesOn.new
+      n = a = 0
+      game_loop do
+        n += 1
+        x, y = z.short(n % 4)
+        a = x + y
+      end
+    end
+  end
+
   # The value of a multiple assignment is its right side, all of it.
   def test_the_value_of_a_multiple_assignment_is_the_whole_answer
     agrees("t = (a, b = three(n)), and as a method's last line", reads: %i[a b c d e f g h], passes: 6) do
