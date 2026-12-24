@@ -71,7 +71,7 @@ class TestLayerTwoAmounts < Minitest::Test
       image(:dim_pane, "#" => rgb(16, 8, 2)) { tile }
       tiles :floors, "d" => :dim_floor
       tiles :panes, "d" => :dim_pane
-      step = var :step, 0
+      step = 0
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :floors, map: Array.new(20) { "d" * 30 } }
       # 9 and 9 sixteenths at step 0, then one sixteenth less of the pane and one more of
@@ -95,8 +95,8 @@ class TestLayerTwoAmounts < Minitest::Test
       image(:walker, "#" => :red) { tile }
       tiles :floors, "d" => :dim_floor
       tiles :panes, "d" => :dim_pane
-      step = var :step, 0
-      pass = var :pass, 0
+      step = 0
+      pass = 0
       layers :ground, :mist, :walkers
       layer(:ground) { background :floor, tiles: :floors, map: Array.new(20) { "d" * 30 } }
       layer(:mist, shows: 57 - (step * 6), shows_behind: 57 + (step * 6)) do
@@ -174,8 +174,8 @@ class TestLayerTwoAmounts < Minitest::Test
       tiles :windows, "#" => :window
       full = Array.new(20) { "#" * 30 }
       layers :back, :rays, :window
-      glow = var :glow, 0
-      where = var :where, 0
+      glow = 0
+      where = 0
       scene :title do
         layer(:back) { background :forest, tiles: :forests, map: full }
         layer(:rays, shows: 57 - glow, shows_behind: 57 + glow) { background :ray, tiles: :rays, map: full }
@@ -188,7 +188,7 @@ class TestLayerTwoAmounts < Minitest::Test
         where = 1 if pressed(:a)
         where = 0 if pressed(:b)
         glow = 6
-        call({ 0 => :title, 1 => :files }, number: :where)
+        call({ 0 => :title, 1 => :files }, number: where)
       end
     end
   end
@@ -217,8 +217,11 @@ class TestLayerTwoAmounts < Minitest::Test
       scene :inside do
         layer(:glass, transparency: 60) { background :pane, tiles: :twos, map: ["#"] }
       end
-      var :where, 0
-      game_loop { call({ 0 => :inside }, number: :where) }
+      where = 0
+      game_loop do
+        where += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :inside }, number: where)
+      end
     end
     checks = [VBlank::IR::Guardrails::Checks::SeeThroughPerScreen.new]
     message = VBlank::IR::Guardrails::Validator.new(checks: checks).run(both, autofix: false).errors.first.message

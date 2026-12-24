@@ -18,7 +18,7 @@ class TestBorder < Minitest::Test
   end
 
   def test_a_game_that_gives_no_border_gets_the_builds_own
-    assert_nil game { var :x, 1 }.program(console: :gba).border
+    assert_nil game { _x = 1 }.program(console: :gba).border
   end
 
   def test_a_border_with_see_through_pixels_is_refused
@@ -56,7 +56,7 @@ class TestBorder < Minitest::Test
   def test_a_border_is_no_picture_of_the_games
     made = game do
       border("#" => :blue) { "#\n" }
-      var :x, 1
+      _x = 1
     end
 
     refute(made.program(console: :gba).walk.any? { |node| node.kind == :bitmap })

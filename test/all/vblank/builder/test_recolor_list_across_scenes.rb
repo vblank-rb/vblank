@@ -31,13 +31,13 @@ class TestRecolorListAcrossScenes < Minitest::Test
     test = self
     prog = compiled_program("Two scenes of one list") do
       test.declare_two_scenes(self)
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         recolor :shared, %i[s0], showing: (tick / 5) % 2
         state = (tick / 8) % 2
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
 
@@ -48,9 +48,9 @@ class TestRecolorListAcrossScenes < Minitest::Test
     test = self
     prog = compiled_program("A list put back as a scene comes") do
       test.declare_two_scenes(self)
-      state = var :state, 0
-      tick = var :tick, 0
-      step = var :step, 2
+      state = 0
+      tick = 0
+      step = 2
       game_loop do
         tick += 1
         step = 0 if tick == 10
@@ -60,7 +60,7 @@ class TestRecolorListAcrossScenes < Minitest::Test
           state = 1
         end
         recolor :shared, %i[s0 s1], showing: step
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
 

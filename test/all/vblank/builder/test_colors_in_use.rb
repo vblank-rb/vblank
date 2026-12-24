@@ -67,8 +67,8 @@ class TestColorsInUse < Minitest::Test
       test.declare_ship_and_lists(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: PER_ROOM, image: :ship
       PER_ROOM.times { |n| things.spawn x: 40 + (n * 20), y: 40, kind: n }
-      room = var :room, 0
-      pass = var :pass, 0
+      room = 0
+      pass = 0
       game_loop do
         pass += 1
         if pass == 3
@@ -114,7 +114,7 @@ class TestColorsInUse < Minitest::Test
       test.declare_ship_and_lists(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: PER_ROOM, image: :ship
       PER_ROOM.times { |n| things.spawn x: 40 + (n * 20), y: 40, kind: n }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         colors_in_use room_lists, showing: 0 if pass > 3
@@ -136,8 +136,8 @@ class TestColorsInUse < Minitest::Test
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: 2, image: :ship
       things.spawn x: 40, y: 40, kind: 0
       things.spawn x: 60, y: 40, kind: 1
-      pass = var :pass, 0
-      room = var :room, 0
+      pass = 0
+      room = 0
       game_loop do
         pass += 1
         if pass == 3
@@ -164,7 +164,7 @@ class TestColorsInUse < Minitest::Test
       colors :short, %i[transparent white]
       ship = sprite :ship, at: [40, 40]
       dot = sprite :dot, at: [80, 40]
-      room = var :room, 0
+      room = 0
       game_loop do
         ship.x += 1 if ship.x < 100
         room = 1 if ship.x > 42
@@ -201,13 +201,13 @@ class TestColorsInUse < Minitest::Test
         ship = sprite :ship, at: [40, 40]
         ship.draw_with lists, showing: lists.length - 1
       end
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > 3
         state = 2 if tick > 6
-        call({ 0 => :one, 1 => :two, 2 => :three }, number: :state)
+        call({ 0 => :one, 1 => :two, 2 => :three }, number: state)
       end
     end
   end

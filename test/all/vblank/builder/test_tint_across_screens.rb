@@ -94,8 +94,8 @@ class TestTintAcrossScreens < Minitest::Test
       screen :bitmap
       image(:ground, "#" => :green) { tile }
       tiles :grass, "#" => :ground
-      state = var :state, 0
-      ticks = var :ticks, 0
+      state = 0
+      ticks = 0
       scene :painted do
         clear_screen :green
       end
@@ -107,7 +107,7 @@ class TestTintAcrossScreens < Minitest::Test
         ticks += 1
         state = 1 if ticks == 3
         flash_screen :red, frames: 12 if ticks == 8
-        call({ 0 => :painted, 1 => :tiles }, number: :state)
+        call({ 0 => :painted, 1 => :tiles }, number: state)
       end
     end
   end

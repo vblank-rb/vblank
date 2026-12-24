@@ -172,10 +172,13 @@ class TestLayers < Minitest::Test
       screen :tiled
       layers :actors, :ui
       image(:guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
-      var :state, 0
+      state = 0
       scene(:playing) { layer(:actors) { sprite :guy, at: [10, 10] } }
       scene(:over) { layer(:ui) { sprite :guy, at: [20, 20] } }
-      game_loop { call({ 0 => :playing, 1 => :over }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :playing, 1 => :over }, number: state)
+      end
     end
 
     assert_equal %i[actors ui], layers_of(prog, :object)

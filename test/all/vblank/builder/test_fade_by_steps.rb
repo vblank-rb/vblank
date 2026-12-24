@@ -58,8 +58,8 @@ class TestFadeBySteps < Minitest::Test
       amount_of = table :amounts, amounts
       colouring_of = table :colourings, colourings
       sprite_of = table :sprite_colourings, sprites
-      pass = var :pass, 0
-      shown = var :shown, 0
+      pass = 0
+      shown = 0
       game_loop do
         at = pass.clamp(0, last)
         shown = at
@@ -192,8 +192,8 @@ class TestFadeBySteps < Minitest::Test
       image :second_tile, width: 8, height: 8, data: Array.new(64, :blue), colors: %i[transparent blue]
       tiles :first_ground, "#" => :first_tile
       tiles :second_ground, "#" => :second_tile
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene(:dawn) do
         background :one, tiles: :first_ground, map: ["#" * 32] * 32
         fade :white, by: 31
@@ -235,7 +235,7 @@ class TestFadeBySteps < Minitest::Test
       field = background :field, tiles: :ground, map: ["#" * 32] * 32
       field.draw_with({ shirt: :shirt })
       sprite :guy, at: [64, 40], image: :solid, draw_with: :shirt
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         recolor :shirt, %i[green_shirt blue_shirt], showing: pass.clamp(0, 5) / 5
@@ -261,7 +261,7 @@ class TestFadeBySteps < Minitest::Test
       image :brick, width: 8, height: 8, data: Array.new(64, rgb(3, 17, 29))
       tiles :ground, "#" => :brick
       background :field, tiles: :ground, map: ["#" * 32] * 32
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         fade_out :black, frames: 8 if pass == 2
@@ -283,7 +283,7 @@ class TestFadeBySteps < Minitest::Test
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     builder.instance_eval do
       screen :bitmap, tear_free: true
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         # Painted on every pass: a screen kept in two pages shows the other one next.
         clear_screen rgb(3, 17, 29)
@@ -344,7 +344,7 @@ class TestFadeBySteps < Minitest::Test
       image :brick, width: 8, height: 8, data: Array.new(64, rgb(3, 17, 29))
       tiles :ground, "#" => :brick
       background :field, tiles: :ground, map: ["#" * 32] * 32
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         instance_exec(&said) if pass >= 2

@@ -10,8 +10,11 @@ class TestFadeByStepsRefusals < Minitest::Test
       image :brick, width: 8, height: 8, data: Array.new(64, :red)
       tiles :ground, "#" => :brick
       background :field, tiles: :ground, map: ["#" * 32] * 32
-      level = var :level, 0
-      game_loop { instance_exec(level, &block) }
+      level = 0
+      game_loop do
+        level += 1 if pressed(:a) # a write, so that level is a number the game keeps
+        instance_exec(level, &block)
+      end
     end.build_rom(console: console, profile: false, err: nil)
   end
 
@@ -28,7 +31,8 @@ class TestFadeByStepsRefusals < Minitest::Test
   def test_a_fraction_is_refused
     assert_refused("whole number") { |_| fade :white, by: 2.5 }
     assert_refused("whole number") do |level|
-      part = var :part, 1.5
+      part = 1.5
+      part += 1.0 if pressed(:a) # a write, so that part is a number the game keeps
       fade :white, back_by: part
     end
   end
@@ -49,7 +53,7 @@ class TestFadeByStepsRefusals < Minitest::Test
   def test_a_plain_painted_screen_on_the_advance_is_refused_with_the_way_out
     program = VBlank.game("FADE", consoles: %i[gba]) do
       screen :bitmap
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         fade :white, by: pass
@@ -91,8 +95,9 @@ class TestFadeByStepsRefusals < Minitest::Test
       image :brick, width: 8, height: 8, data: Array.new(64, :red)
       tiles :ground, "#" => :brick
       background :field, tiles: :ground, map: ["#" * 32] * 32
-      level = var :level, 0
+      level = 0
       game_loop do
+        level += 1 if pressed(:a) # a write, so that level is a number the game keeps
         if built_for?(:gbc)
           fade :white, by: level
         else
@@ -140,8 +145,11 @@ class TestFadeByStepsRefusals < Minitest::Test
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
       screen :tiled
-      level = var :level, 0
-      game_loop { instance_exec(level, &block) }
+      level = 0
+      game_loop do
+        level += 1 if pressed(:a) # a write, so that level is a number the game keeps
+        instance_exec(level, &block)
+      end
     end
     builder.finalize_program
     VBlank::IR::Guardrails::Checks::FadeNeverLifted.new.detect(builder.program).map(&:message).join("\n")

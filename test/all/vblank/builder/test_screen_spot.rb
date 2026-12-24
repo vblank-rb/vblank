@@ -19,12 +19,14 @@ class TestScreenSpot < Minitest::Test
              picture: :mark, on_picture: [[0, 0], [2, 0], [2, 2]]
       end
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      var :width, screen_width
-      var :height, screen_height
+      width = screen_width
+      height = screen_height
       lefts = Array.new(numbers.size, -1)
       tops = Array.new(numbers.size, -1)
       behinds = Array.new(numbers.size, -1)
       game_loop do
+        width += 1 if pressed(:a) # a write, so that width is a number the game keeps
+        height += 1 if pressed(:a) # a write, so that height is a number the game keeps
         numbers.each_with_index do |number, k|
           spot = screen_spot(:marks, number, seen_by: eye)
           lefts[k] = spot.x

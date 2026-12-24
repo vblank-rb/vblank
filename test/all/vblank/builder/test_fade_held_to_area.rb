@@ -63,7 +63,7 @@ class TestFadeHeldToArea < Minitest::Test
       screen :bitmap
       clear_screen :white
       fill_rect 0, 128, 240, 32, :blue
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         fade_out frames: 6, inside: [0, 0, 240, 128] if step == 2
@@ -130,5 +130,4 @@ class TestFadeHeldToArea < Minitest::Test
     end
     assert_match(/four whole numbers/, error.message)
   end
-
 end

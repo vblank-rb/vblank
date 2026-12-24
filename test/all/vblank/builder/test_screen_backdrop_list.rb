@@ -34,7 +34,7 @@ class TestScreenBackdropList < Minitest::Test
         square = sprite :square, at: [40, 40]
         square.draw_with :screen_colors
       end
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1 if step < STEPS.length - 1
         recolor :screen_colors, STEPS.each_index.map { |n| :"step#{n}" }, showing: step
@@ -101,8 +101,8 @@ class TestScreenBackdropList < Minitest::Test
       STEPS.each_with_index { |set, n| colors :"step#{n}", set }
       screen :tiled, backdrop: :screen_colors
       ScreenBackdropGames.declare_corner_tile(self)
-      state = var :state, 0
-      step = var :step, 0
+      state = 0
+      step = 0
       tick = 0
       scene(:title) { background :title, tiles: :corner_set, map: ["c"] }
       scene(:board) { background :board, tiles: :corner_set, map: ["c"] }
@@ -111,7 +111,7 @@ class TestScreenBackdropList < Minitest::Test
         step += 1 if step < STEPS.length - 1
         state = 1 if tick == 5
         recolor :screen_colors, STEPS.each_index.map { |n| :"step#{n}" }, showing: step
-        call({ 0 => :title, 1 => :board }, number: :state)
+        call({ 0 => :title, 1 => :board }, number: state)
       end
     end
   end
@@ -187,9 +187,12 @@ class TestScreenBackdropList < Minitest::Test
     error = refusal do
       colors :screen_colors, %i[black blue]
       screen :tiled, backdrop: :screen_colors
-      var :state, 0
+      state = 0
       scene(:title) { screen :tiled, backdrop: :white }
-      game_loop { call({ 0 => :title }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :title }, number: state)
+      end
     end
 
     assert_match(/backdrop of its own/, error.message)
@@ -199,9 +202,12 @@ class TestScreenBackdropList < Minitest::Test
     error = refusal do
       colors :screen_colors, %i[black blue]
       screen :tiled, backdrop: :screen_colors
-      var :state, 0
+      state = 0
       scene(:title) { screen :bitmap }
-      game_loop { call({ 0 => :title }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :title }, number: state)
+      end
     end
 
     assert_match(/bitmap screen has no backdrop/, error.message)

@@ -115,7 +115,7 @@ module RecolorGames
           image name, width: 8, height: 8, data: halves.(left, right), colors: list
           sprite(name, at: [x, 40]).draw_with list
         end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         recolor :screen_colors, :dusk if pass >= FOUR_LISTS_RECOLOR_PASS
@@ -229,7 +229,7 @@ class TestRecolor < Minitest::Test
       ship.draw_with :slot
       image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
       sprite :bystander, at: [60, 40]
-      pass = var :pass, 0
+      pass = 0
       list_before = list_first ? 4 : 0
       list_after = list_first ? 0 : 4
       game_loop do
@@ -702,7 +702,7 @@ class TestRecolor < Minitest::Test
       colors :cold, COLD
       image :logo, width: 8, height: 8, data: PLATE, colors: :slot
       logo = sprite :logo, at: [40, 40]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         recolor :slot, :warm
@@ -729,7 +729,7 @@ class TestRecolor < Minitest::Test
       image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
       sprite :bystander, at: [60, 40]
       plates.draw_with :slot
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         recolor :slot, :warm if pass > 5
@@ -761,7 +761,7 @@ class TestRecolor < Minitest::Test
       sprite :bystander, at: [60, 40]
       names = (0...count).map { |n| colors :"set#{n}", sets[n] }
       plates.draw_with :slot
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         recolor :slot, names, showing: step % (count + 2)

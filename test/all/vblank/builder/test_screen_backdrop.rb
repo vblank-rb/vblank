@@ -20,13 +20,13 @@ class TestScreenBackdrop < Minitest::Test
     b.instance_eval do
       backdrop ? screen(:tiled, backdrop: backdrop) : screen(:tiled)
       ScreenBackdropGames.declare_corner_tile(self)
-      state = var :state, -1
+      state = -1
       tick = 0
       scene(:corner) { background :field, tiles: :corner_set, map: ["c"] }
       game_loop do
         state = 0 if tick == up_at
         tick += 1
-        call({ 0 => :corner }, number: :state)
+        call({ 0 => :corner }, number: state)
       end
     end
     b.finalize_program

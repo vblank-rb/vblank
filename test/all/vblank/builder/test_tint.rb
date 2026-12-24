@@ -35,7 +35,7 @@ module TintGames
     b.instance_eval do
       screen :bitmap
       clear_screen :green
-      level = var :level, 0
+      level = 0
       game_loop do
         level = 50
         tint :red, level
@@ -73,7 +73,7 @@ module TintGames
       tiles :grass, "#" => :ground
       background :field, tiles: :grass, map: Array.new(20) { "#" * 30 }
       sprite :body, at: [64, 64]
-      level = var :level, 0
+      level = 0
       game_loop do
         level = amount
         tint :red, level
@@ -102,7 +102,7 @@ module TintGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap, tear_free: true
-      level = var :level, 0
+      level = 0
       game_loop do
         clear_screen :green
         level = 50
@@ -139,9 +139,9 @@ module TintGames
     b.instance_eval do
       image(:dot, "#" => :white) { tile }
       screen :bitmap, tear_free: true
-      state = var :state, 0
-      level = var :level, 100
-      frames = var :frames, 0
+      state = 0
+      level = 100
+      frames = 0
       scene :field do
         clear_screen :green
         tint :red, level
@@ -158,7 +158,7 @@ module TintGames
           state = 0
           level = 0
         end
-        call({ 0 => :field, 1 => :away }, number: :state)
+        call({ 0 => :field, 1 => :away }, number: state)
       end
     end
     b.finalize_program
@@ -222,10 +222,12 @@ class TestTint < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :green
-      level = var :level, 0
-      level = 50
-      tint :red, level
-      halt
+      level = 0
+      game_loop do
+        level = 50
+        tint :red, level
+        halt
+      end
     end
     b.finalize_program
 
@@ -249,7 +251,7 @@ class TestTint < Minitest::Test
       image(:ground, "#" => rgb(31, 17, 5)) { tile }
       tiles :ground_set, "#" => :ground
       background :field, tiles: :ground_set, map: Array.new(20) { "#" * 30 }
-      level = var :level, 0.0
+      level = 0.0
       game_loop do
         if worked_out
           level = amount
@@ -484,7 +486,7 @@ class TestTint < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :green
-      level = var :level, 0
+      level = 0
       game_loop { level += (100 - level).clamp(-4, 4); tint :red, level }
     end
     b.finalize_program

@@ -87,7 +87,7 @@ module LayerTransparencyGames
       tiles :frontset, "#" => :front
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(20) { "#" * 30 } }
-      clear = var :clear, 100
+      clear = 100
       layer(:glass, transparency: amount ? instance_exec(clear, &amount) : clear) do
         background :pane, tiles: :frontset, map: Array.new(20) { "#" * 20 }
       end
@@ -136,7 +136,7 @@ module LayerTransparencyGames
           sprite :front, at: [64, 64]
         end
       end
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         flash_screen :black, frames: 6 if tick == FLASH_AT
@@ -165,11 +165,11 @@ module LayerTransparencyGames
       tiles :frontset, "#" => :front
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(20) { "#" * 30 } }
-      clear = var :clear, 100
+      clear = 100
       layer(:glass, transparency: clear) do
         background :pane, tiles: :frontset, map: Array.new(20) { "#" * 20 }
       end
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         clear += (0 - clear).clamp(-2, 2)
@@ -193,7 +193,7 @@ module LayerTransparencyGames
       tiles :otherset, "#" => :other
       full = Array.new(20) { "#" * 30 }
       layers :banner, :sky, :deep, :glass
-      state = var :state, 0
+      state = 0
 
       scene :title do
         layer(:banner) { background :banner, tiles: :otherset, map: full }
@@ -205,11 +205,11 @@ module LayerTransparencyGames
         layer(:glass, transparency: 50) { background :pane, tiles: :frontset, map: full }
       end
 
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
   end

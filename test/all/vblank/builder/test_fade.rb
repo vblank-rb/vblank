@@ -175,8 +175,8 @@ class TestFade < Minitest::Test
     i = game_player.run(program do
       screen :bitmap
       clear_screen :blue
-      level = var :level, 0
-      frame = var :frame, 0
+      level = 0
+      frame = 0
       game_loop do
         frame += 1
         level += (100 - level).clamp(-25, 25)
@@ -240,8 +240,11 @@ class TestFade < Minitest::Test
     prog = program do
       screen :bitmap
       clear_screen :blue
-      level = var :level, 100
-      game_loop { fade :black, level }
+      level = 100
+      game_loop do
+        level += 1 if pressed(:a) # a write, so that level is a number the game keeps
+        fade :black, level
+      end
     end
 
     assert_empty check.detect(prog)
@@ -294,9 +297,12 @@ class TestFade < Minitest::Test
       screen :bitmap
       clear_screen :blue
       fill_rect 100, 70, 40, 20, :red
-      level = var :level, 50.0
-      fade :black, level
-      halt
+      level = 50.0
+      game_loop do
+        level += 1.0 if pressed(:a) # a write, so that level is a number the game keeps
+        fade :black, level
+        halt
+      end
     end
 
     assert_equal game_player.run(faded(:black, 50)).screen.pixel(120, 80),
@@ -313,7 +319,7 @@ class TestFade < Minitest::Test
       image(:brick, "#" => :red) { tile }
       tiles :wall, "#" => :brick
       background :wall, tiles: :wall, map: Array.new(20) { "#" * 30 }
-      level = var :level, 0.0
+      level = 0.0
       game_loop do
         level = 800.5
         fade :black, level
