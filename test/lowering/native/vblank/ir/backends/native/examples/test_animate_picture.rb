@@ -5,9 +5,8 @@ require "native_comparison"
 ShareableConstants.require_file(VBlank.root.join("examples/animate").to_s)
 
 # examples/animate.rb built for the desktop shows the interpreter's picture pixel for pixel, frame
-# by frame, while its spinning coin — a sprite on a painted screen, which saves what is under it
-# and puts it back — is walked right and then down. The frames of the spin change on the same
-# frames in both.
+# by frame, while its spinning coin — a sprite over a painted screen, never painted into it — is
+# walked right and then down. The frames of the spin change on the same frames in both.
 class TestAnimatePicture < Minitest::Test
   include NativeComparison
 

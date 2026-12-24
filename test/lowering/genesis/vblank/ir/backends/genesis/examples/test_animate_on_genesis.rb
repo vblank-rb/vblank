@@ -3,9 +3,9 @@
 require "test_helper"
 ShareableConstants.require_file(VBlank.root.join("examples/animate").to_s)
 
-# examples/animate.rb on a Genesis: a spinning coin, a sprite painted onto the picture with what it
-# covers put back as it moves, started in the middle of the bigger screen and kept to its edges, held
-# to the interpreter — every variable and every pixel — after every pass.
+# examples/animate.rb on a Genesis: a spinning coin, the console's own sprite over the painted
+# picture, started in the middle of the bigger screen and kept to its edges, held to the
+# interpreter — every variable and every pixel — after every pass.
 class TestAnimateOnGenesis < Minitest::Test
   # Walked up and left from the middle of the screen, spinning all the way.
   def test_the_coin_spins_and_walks_like_the_interpreter

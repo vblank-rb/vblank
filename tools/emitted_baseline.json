@@ -2,24 +2,24 @@
   "version": 1,
   "examples": {
     "animate": {
-      "code": 11376,
+      "code": 1364,
       "data": 0
     },
     "animate@gbc": {
-      "code": 10991,
-      "data": 8544
+      "code": 12061,
+      "data": 7312
     },
     "animate@genesis": {
-      "code": 4336,
-      "data": 1122
+      "code": 4860,
+      "data": 660
     },
     "animate@ps1": {
-      "code": 8924,
-      "data": 476
+      "code": 9620,
+      "data": 500
     },
     "animate@snes": {
-      "code": 14608,
-      "data": 16281
+      "code": 14580,
+      "data": 1193
     },
     "bird": {
       "code": 7316,

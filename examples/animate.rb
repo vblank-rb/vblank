@@ -58,7 +58,14 @@ module Animate
 
     # One `sprite` call makes it spin: `frames:` are the pictures to cycle, `rate:` is
     # how many frames each one is shown. The spinning is automatic from here.
-    coin = sprite :coin, at: [(screen_width - SIZE) / 2, (screen_height - SIZE) / 2], frames: FRAMES, rate: 6
+    #
+    # `over_picture: true` asks for the console's own sprite. The console lays it over the painted
+    # picture on the way to the screen, so nothing is painted and put back each time the coin
+    # moves, which is far less work. Write it when nothing is ever painted over the sprite, since
+    # such a sprite is in front of the whole picture. A sprite that must pass behind something,
+    # as the heart passes behind a post in examples/sprite_mover.rb, goes without it.
+    coin = sprite :coin, at: [(screen_width - SIZE) / 2, (screen_height - SIZE) / 2], frames: FRAMES,
+                         rate: 6, over_picture: true
 
     game_loop do
       # Steer it while it spins — animation and movement are independent.
