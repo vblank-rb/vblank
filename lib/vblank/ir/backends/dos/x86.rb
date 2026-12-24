@@ -421,8 +421,18 @@ module VBlank
           # --- ports and strings ---
 
           # in al, dx / in ax, dx and out dx, al / out dx, ax: the port number is always in DX.
-          def in_from_dx(register) = emit([register == :al ? 0xEC : 0xED].pack("C"))
-          def out_to_dx(register) = emit([register == :al ? 0xEE : 0xEF].pack("C"))
+          def in_from_dx(register) = port_instruction(0xEC, register)
+          def out_to_dx(register) = port_instruction(0xEE, register)
+
+          # in and out through the port in DX: the opcode for a byte, and the one after it for a
+          # word or a double word, which the size prefix tells apart. Without it a word written from
+          # 32-bit code goes to four ports.
+          def port_instruction(opcode, register)
+            size = size_of(register)
+            operand_size_prefix(size)
+            emit([size == 8 ? opcode : opcode + 1].pack("C"))
+          end
+          private :port_instruction
           # rep outsb: CX bytes from DS:SI sent to the port in DX, one after another.
           def outs_bytes
             address_size_prefix(false)
