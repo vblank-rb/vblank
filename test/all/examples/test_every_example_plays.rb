@@ -58,6 +58,9 @@ class TestEveryExamplePlays < Minitest::Test
     "maze" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
+    # The world panned left and up past its own edge, then right and down until the far edge shows,
+    # on a screen of any width.
+    "scroll" => Watch.new(frames: 200, held: { 1..40 => %i[left up], 41..190 => %i[right down] }),
     # The hero walked right along the top of the room, then down, then left into the wall.
     "sheet" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
     # A spark a frame until every slot is taken, then past it, the oldest given up for each new one.

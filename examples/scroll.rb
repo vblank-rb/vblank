@@ -3,12 +3,12 @@
 
 # Scroll — pan a camera around a world bigger than the screen with the D-pad.
 #
-# A tiled background can be larger than the 240x160 screen; you move the visible
+# A tiled background can be larger than the screen; you move the visible
 # WINDOW over it with `scroll_by` (or `scroll_to`), and the console's background
 # hardware does the sliding for free — no redrawing, no scroll registers to touch.
-# The world here is 64x64 tiles — 512x512 pixels, more than four screenfuls — so
-# there's a lot more world than screen in every direction; scroll far enough and it
-# WRAPS, because a background is a torus. That's the groundwork a follow-you camera
+# The world here is 64x64 tiles — 512x512 pixels, more than any console's screen
+# shows at once — so there's more world than screen in every direction; scroll far
+# enough and it WRAPS, because a background is a torus. That's the groundwork a follow-you camera
 # is built on.
 #
 # 64x64 is the biggest a background gets, and it is bigger than one piece of video
@@ -24,7 +24,10 @@
 # (This pans an empty world — the camera on its own. Put a sprite on top and follow
 # it and you have a follow-you camera: see examples/hero.rb.)
 #
-# Run it to build examples/build/scroll.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. A bigger screen shows more of the world.
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/scroll.rb
 
 require_relative "../lib/vblank"
@@ -47,7 +50,7 @@ module Scroll
     end.join
   end
 
-  GAME = VBlank.game("SCROLL", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("SCROLL", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :tiled # tile mode: one big background layer we slide the window over
 
     image :grass, "." => rgb(3, 18, 5), "'" => rgb(5, 24, 7) do
