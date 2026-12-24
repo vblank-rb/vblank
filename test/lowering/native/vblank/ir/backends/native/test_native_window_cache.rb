@@ -51,9 +51,10 @@ class TestNativeWindowCache < Minitest::Test
     Zig.with_sdl_cache_alone(nil) do |kept|
       record = File.join(kept, Zig::SDL_CACHE_RECORD)
       listed = File.readlines(record, chomp: true)
-      # The objects and libraries, not zig's notes on them, which it writes again whenever it reads them.
+      # The objects and libraries, under the names either system gives them, not zig's notes on
+      # them, which it writes again whenever it reads them.
       sdl_files = listed.grep(%r{\Ao/}).flat_map { |entry| Dir.glob(File.join(kept, entry, "**", "*")) << File.join(kept, entry) }
-                        .select { |path| path.end_with?(".o", ".a") && File.file?(path) }
+                        .select { |path| path.end_with?(".o", ".a", ".obj", ".lib") && File.file?(path) }
       { record_time: File.mtime(record), sdl_times: sdl_files.to_h { |path| [path, File.mtime(path)] },
         others: Zig.cache_entries(kept) - listed }
     end
