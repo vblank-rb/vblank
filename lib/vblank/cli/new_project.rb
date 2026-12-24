@@ -255,7 +255,7 @@ module VBlank
           end
           next if File.directory?(parent)
 
-          raise Thor::Error, "#{parent} is a file, so no folder can be made there. " \
+          raise Thor::Error, "#{parent} is not a folder, so no folder can be made there. " \
                              "Name another folder with --in DIR."
         end
       end

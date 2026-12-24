@@ -186,6 +186,14 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # Windows answers for nul and con as if they were files, and they are not ones a person made.
+  def test_a_file_where_the_folder_goes_is_said_not_to_be_a_folder
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "checkers"), "")
+      assert_match(/checkers is not a folder/, refused("checkers", dir: dir))
+    end
+  end
+
   def test_a_folder_where_a_file_goes_is_refused_even_with_force
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, "checkers/README.md"))
