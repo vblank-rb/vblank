@@ -55,16 +55,17 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
       @turns = 0
     end
 
+    # Buttons that can all be held at once: a Game Boy reads left and right together as neither.
     def ask_at_a_remainder
       @turns += 1
       at = @turns % 4
-      @game.draw_rect_at at, 8, 1, 1, :white if @game.held(%i[a b right left][at])
+      @game.draw_rect_at at, 8, 1, 1, :white if @game.held(%i[a b start select][at])
     end
 
     def ask_at_a_field_that_wraps
       @way = (@way + 1) % 4
       at = @way
-      @game.draw_rect_at at, 16, 1, 1, :white if @game.held(%i[a b right left][at])
+      @game.draw_rect_at at, 16, 1, 1, :white if @game.held(%i[a b start select][at])
     end
 
     def ask_at_a_number_of_five
@@ -131,7 +132,7 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
 
     assert_empty warnings_of(&game)
 
-    player = game_player.input_each_frame { %i[a b right left] }
+    player = game_player.input_each_frame { %i[a b start select] }
     player.run(built_program(:compiled, &game), frames: 6)
     assert_equal 1, (0..3).count { |x| player.screen.pixel(x, 8) != 0 }
     assert_equal 1, (0..3).count { |x| player.screen.pixel(x, 16) != 0 }

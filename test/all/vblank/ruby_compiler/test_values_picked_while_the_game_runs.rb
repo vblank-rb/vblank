@@ -313,36 +313,38 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     end
   end
 
-  # 8 reds by 8 greens is 64 lines, and the line that takes the colour is built 64 times more.
+  # 4 sounds by 4 duties by 4 decays is 64 lines. A sound, which every console plays: 64 colours in
+  # one square are more than a Color holds.
   def test_a_line_of_as_many_mixes_as_the_most
     written, picked = [false, true].map do |how|
       seen_and_heard(proc do
         screen :bitmap
-        amounts = [3, 5, 7, 9, 11, 13, 15, 31]
+        enable_sound
+        sounds = %i[high low blip thud]
+        duties = %i[eighth quarter half three_quarter]
+        decays = %i[fast medium slow none]
         n = 0
         game_loop do
           n += 1
-          red = n % 8
-          green = (n / 2) % 8
           if how
-            draw_rect_at 30, 30, 8, 8, rgb(amounts[red], amounts[green], 0)
+            beep sounds[n % 4], duty: duties[(n / 2) % 4], decay: decays[(n / 4) % 4]
           else
-            draw_rect_at 30, 30, 8, 8, rgb(3, 3, 0) if n % 16 == 0
-            draw_rect_at 30, 30, 8, 8, rgb(5, 3, 0) if n % 16 == 1
-            draw_rect_at 30, 30, 8, 8, rgb(7, 5, 0) if n % 16 == 2
-            draw_rect_at 30, 30, 8, 8, rgb(9, 5, 0) if n % 16 == 3
-            draw_rect_at 30, 30, 8, 8, rgb(11, 7, 0) if n % 16 == 4
-            draw_rect_at 30, 30, 8, 8, rgb(13, 7, 0) if n % 16 == 5
-            draw_rect_at 30, 30, 8, 8, rgb(15, 9, 0) if n % 16 == 6
-            draw_rect_at 30, 30, 8, 8, rgb(31, 9, 0) if n % 16 == 7
-            draw_rect_at 30, 30, 8, 8, rgb(3, 11, 0) if n % 16 == 8
-            draw_rect_at 30, 30, 8, 8, rgb(5, 11, 0) if n % 16 == 9
-            draw_rect_at 30, 30, 8, 8, rgb(7, 13, 0) if n % 16 == 10
-            draw_rect_at 30, 30, 8, 8, rgb(9, 13, 0) if n % 16 == 11
-            draw_rect_at 30, 30, 8, 8, rgb(11, 15, 0) if n % 16 == 12
-            draw_rect_at 30, 30, 8, 8, rgb(13, 15, 0) if n % 16 == 13
-            draw_rect_at 30, 30, 8, 8, rgb(15, 31, 0) if n % 16 == 14
-            draw_rect_at 30, 30, 8, 8, rgb(31, 31, 0) if n % 16 == 15
+            beep :high, duty: :eighth, decay: :fast if n % 16 == 0
+            beep :low, duty: :eighth, decay: :fast if n % 16 == 1
+            beep :blip, duty: :quarter, decay: :fast if n % 16 == 2
+            beep :thud, duty: :quarter, decay: :fast if n % 16 == 3
+            beep :high, duty: :half, decay: :medium if n % 16 == 4
+            beep :low, duty: :half, decay: :medium if n % 16 == 5
+            beep :blip, duty: :three_quarter, decay: :medium if n % 16 == 6
+            beep :thud, duty: :three_quarter, decay: :medium if n % 16 == 7
+            beep :high, duty: :eighth, decay: :slow if n % 16 == 8
+            beep :low, duty: :eighth, decay: :slow if n % 16 == 9
+            beep :blip, duty: :quarter, decay: :slow if n % 16 == 10
+            beep :thud, duty: :quarter, decay: :slow if n % 16 == 11
+            beep :high, duty: :half, decay: :none if n % 16 == 12
+            beep :low, duty: :half, decay: :none if n % 16 == 13
+            beep :blip, duty: :three_quarter, decay: :none if n % 16 == 14
+            beep :thud, duty: :three_quarter, decay: :none if n % 16 == 15
           end
         end
       end)
