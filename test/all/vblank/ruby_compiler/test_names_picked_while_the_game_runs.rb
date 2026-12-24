@@ -309,6 +309,23 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
     assert_equal [], names_warned_of(&game)
   end
 
+  # A start a line reads is a name the variable holds: :none is in the Array until the game puts
+  # :red in it.
+  def test_a_start_a_line_reads_is_a_name_the_line_can_be_given
+    game = proc do
+      screen :bitmap
+      n = 0
+      a = Array.new(4, :none)
+      game_loop do
+        n += 1
+        a[n % 4] = :red if n > 20
+        draw_text "HI", 9, 9, a[3] if n > 9
+      end
+    end
+
+    assert_equal [":none"], names_warned_of(&game)
+  end
+
   # --- nil among the names ---
 
   def test_nil_a_line_tests_for_is_given_to_no_verb
@@ -449,18 +466,59 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
     end
   end
 
-  # The names each line of +game+ is warned of.
-  private def names_warned_of(&game)
+  def test_nil_given_to_a_button_is_named_in_what_is_said
+    game = proc do
+      screen :bitmap
+      n = 0
+      game_loop do
+        n += 1
+        draw_rect_at n, 8, 1, 1, :white if held(n < 4 ? :a : nil)
+      end
+    end
+
+    said = warnings_of(&game).join
+
+    assert_match(/With nil written out: nil is not a known button/, said)
+  end
+
+  def test_a_name_of_a_block_picked_while_the_game_runs_is_refused
+    game = proc do
+      screen :tiled
+      layers :world, :ui
+      n = 0
+      game_loop do
+        n += 1
+        layer(n > 3 ? :ui : :world) { draw_rect_at 1, 1, 1, 1, :white }
+      end
+    end
+
+    error = assert_raises(VBlank::RubyCompiler::Refused) { built_program(:compiled, &game) }
+    assert_match(/`layer` is given a name the game picks/, error.message)
+  end
+
+  # The warnings of +game+ about a name a verb does not take.
+  private def warnings_of(&game)
     evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
     findings = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks)
     assert_empty findings.errors.map(&:message)
-    findings.warnings.select { |each| each.check == VBlank::IR::Guardrails::Checks::NameNoVerbTakes::NAME }
-            .map { |each| each.message[/can be given `?(.*?)`?, which/, 1] }
+    findings.warnings.select { |each| each.check == VBlank::IR::Guardrails::Checks::NameNoVerbTakes::NAME }.map(&:message)
   end
+
+  # The names each line of +game+ is warned of.
+  private def names_warned_of(&game) = warnings_of(&game).map { |said| said[/can be given `?(.*?)`?, which/, 1] }
 
   # The verbs held by test_sound_picked_by_a_name.rb and, on the Advance, by
   # test_sound_clock_picked_by_a_name.rb.
   VERBS_HELD_BY_SOUND_TESTS = %i[beep noise play_song sound_driver_clock wave].freeze
+
+  # The verbs that take a number the game picks, held by test_values_picked_while_the_game_runs.rb.
+  VERBS_HELD_BY_VALUE_TESTS = %i[after every rand rgb rgb8].freeze
+
+  def test_the_value_tests_name_each_verb_held_to_them
+    held = File.read(VBlank.root.join("test/all/vblank/ruby_compiler/test_values_picked_while_the_game_runs.rb").to_s)
+
+    assert_equal [], VERBS_HELD_BY_VALUE_TESTS.reject { |verb| held.match?(/\b#{verb}\(/) }
+  end
 
   # The verbs the cases here and on the Advance hold, read from the title of each, and
   # start_over, which has a test of its own.
@@ -480,7 +538,7 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
       box built_for_computer? camera camera_follows chance clock console debug_halt enable_sound fade_level
       fade_music_in fade_music_out frames_since_power_on halt hide_sprites hold_frame hold_music inside
       iris_in iris_out iris_shut? legacy_sound max_players music_volume pixelate_in pixelate_size
-      players_connected pulse rand random_numbers randomize release_music rgb rgb8 rumble save_list
+      players_connected pulse random_numbers randomize release_music rumble save_list
       screen_height screen_width seed shake_screen stop_music stop_wave wait_vblank
     ],
     "declares a thing under the name, which the build makes one time" => %i[
@@ -490,7 +548,7 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
       uses viewer
     ],
     "holds a block, which the build walks one time" => %i[
-      after border drawing_for_local_player each_pass entry every func game_loop layer once_a_frame
+      border drawing_for_local_player each_pass entry func game_loop layer once_a_frame
       redraw_on_change repeat save_data scene shell_screen
     ],
     "is answered or settled while the game is built" => %i[
@@ -506,7 +564,7 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
   }.freeze
 
   def test_every_published_verb_is_held_to_a_picked_name_or_has_a_reason_not_to_be
-    listed = verbs_held_by_cases + VERBS_HELD_BY_SOUND_TESTS + EXCEPTIONS.values.flatten
+    listed = verbs_held_by_cases + VERBS_HELD_BY_SOUND_TESTS + VERBS_HELD_BY_VALUE_TESTS + EXCEPTIONS.values.flatten
 
     assert_equal [], published_verbs - listed, "give each a case with a picked name, or a reason it takes none"
     assert_equal [], listed - published_verbs, "these are not verbs"

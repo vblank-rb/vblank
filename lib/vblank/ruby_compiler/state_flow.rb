@@ -15,6 +15,11 @@ module VBlank
     # A field is one Array for every thing of a class, so two Arrays of one Struct share it, and a
     # name one of them gives is taken as one the other can hold.
     class StateFlow
+      include IR::PureValues
+
+      # The most pairs of known numbers a sum is worked out for.
+      MOST_PAIRS_WORKED_OUT = 1024
+
       # +numbers+ is every number the variable may hold, or nil where it may hold any. +literals+
       # is each number a line writes into an Array as it stands, with the statement that does.
       Trace = Data.define(:numbers, :literals)
@@ -39,6 +44,18 @@ module VBlank
         @variable_writes = Hash.new { |writes, name| writes[name] = [] }
         @list_writes = Hash.new { |writes, name| writes[name] = [] }
         statements.each { |statement| statement.walk.each { |node| file_writes(node) } }
+      end
+
+      # Every number the value +node+ may be, or nil where it may be any. A sum worked out from
+      # numbers that are known, such as a color made from one the game picks, is known too.
+      def numbers_of(node)
+        return value_numbers(node, Set.new, []) unless node.kind == :binop
+
+        lhs = numbers_of(node.lhs) or return
+        rhs = numbers_of(node.rhs) or return
+        return if lhs.size * rhs.size > MOST_PAIRS_WORKED_OUT
+
+        lhs.to_a.product(rhs.to_a).to_set { |left, right| eval_binop(node.op, left, right) }
       end
 
       def trace(variable)

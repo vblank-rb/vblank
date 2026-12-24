@@ -1718,6 +1718,12 @@ module VBlank
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        return apply_line(node, receiver, name, arguments, keywords) unless takes_picked_value?(receiver, name, arguments, keywords)
+
+        written_value_call(node, receiver, name, arguments, keywords) { |given, words| apply_line(node, receiver, name, given, words) }
+      end
+
+      private def apply_line(node, receiver, name, arguments, keywords)
         return apply_to_values(node, receiver, name, arguments, keywords) unless @builder.marked_any?
 
         sources = promoted_sources_of(receiver, arguments)

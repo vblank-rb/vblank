@@ -169,6 +169,30 @@ module VBlank
               "You gave it #{given}. To fix this, #{fix}."
       end
 
+      # The refusal of the first game's number given where only a value written in the program
+      # goes, in +statements+ or below them, or nil. It is asked as a line is built, before the
+      # nodes are whole, so nothing else about them is checked.
+      def unwritten_value_error(statements)
+        statements.each do |statement|
+          statement.walk do |node|
+            next unless Fields.known?(node.kind)
+
+            schema = Fields.of(node.kind)
+            node.attrs.each do |field, value|
+              type = schema[field] or next
+              next if valid?(type, value) || !game_number_words(type, value)
+
+              begin
+                refuse_game_number_in_fixed_field!(node, field, type, value)
+              rescue Guardrails::ValidationError => e
+                return e
+              end
+            end
+          end
+        end
+        nil
+      end
+
       # How the refusal names the game's number in +value+, or nil when +value+ is not one.
       def game_number_words(type, value)
         if value.is_a?(Symbol)

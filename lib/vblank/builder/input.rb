@@ -299,7 +299,7 @@ module VBlank
       def check_button!(button)
         return if IR::Buttons.readable?(button)
 
-        raise ArgumentError, "#{button} is not a known button. Use one of these: :a :b :select :start :right :left :up :down :r :l, " \
+        raise ArgumentError, "#{button.nil? ? 'nil' : button} is not a known button. Use one of these: :a :b :select :start :right :left :up :down :r :l, " \
                              "or :x :y :c :l2 :r2 on a console that has them."
       end
 

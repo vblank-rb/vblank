@@ -45,6 +45,132 @@ module VBlank
         receiver.equal?(@builder) ? nil : receiver
       end
 
+      # May a verb or a handle's method be given a value here that the game picks, where only one
+      # written in the program goes (#written_value_call)?
+      def takes_picked_value?(receiver, name, arguments, keywords)
+        return false if library_walk?
+        return false unless any_given?(arguments, keywords) { |given| picked_value_shape?(given) }
+        return handle_method_takes_name?(receiver, name) unless receiver.equal?(@builder)
+        return false unless receiver.respond_to?(name, true)
+
+        Calls::VERB_MODULES.include?(Calls.behind_setup_walker(receiver.method(name)).owner)
+      end
+
+      # A verb given a value where only one written in the program goes, which the game picks from
+      # known ones (`beep(up ? 440 : 880)`, `leading_zeros: n > 3`), builds as the line once for
+      # each, as a picked name does. The block builds the line with the arguments it is given. A
+      # value the game works out (`beep(n * 10)`) is left to the verb's own refusal.
+      def written_value_call(node, receiver, name, arguments, keywords, &build)
+        before = @builder.statement_mark
+        mark = @builder.undo_mark
+        refusal = answer = nil
+        begin
+          answer = yield(arguments, keywords)
+          unwritten = IR::Verifier.unwritten_value_error(@builder.recorded_after(before) || [])
+          unwritten ||= color_of_game_numbers(node, name)
+          return answer unless unwritten
+        rescue ArgumentError, TypeError, BuildError => e
+          refusal = e
+        end
+        at, part, values = first_picked_value(node, arguments, keywords)
+        if values.nil?
+          raise refusal if refusal
+
+          return answer
+        end
+
+        @builder.undo_to(mark)
+        value_lines(node, receiver, name, arguments, keywords, at, part, values, refusal || unwritten, &build)
+      end
+
+      # What is said of a color made from a number the game picks, where its amounts turn out to
+      # be any after all. Nil for every other verb.
+      private def color_of_game_numbers(node, name)
+        return unless COLOR_MAKERS.include?(name)
+
+        Refused.new("#{place(node)}: `#{name}` makes a color from a number the game works out, and nothing can draw " \
+                    "with it. To fix this, write each color in the program.")
+      end
+
+      # Is +given+ a test or a number the game reads or works out, or a Range with such an end?
+      private def picked_value_shape?(given)
+        return true if given.is_a?(DSL::Condition)
+        return [given.low, given.high].any? { |each| picked_value_shape?(range_end(each)) } if given.is_a?(Walk::PlayedRange)
+
+        given.is_a?(DSL::Value) && !given.fraction? && %i[var_ref list_get table_get binop].include?(given.node.kind) &&
+          DSL::Value.fixed_number(given).nil?
+      end
+
+      private def range_end(each) = each.is_a?(Order::Taken) ? each.value : each
+
+      # Where the first argument that the game picks from known values is, the end of a Range it is
+      # at where it is in one, and those values.
+      private def first_picked_value(node, arguments, keywords)
+        places = arguments.each_with_index.map { |given, at| [at, given] } + keywords.to_a
+        places.each do |at, given|
+          parts = given.is_a?(Walk::PlayedRange) ? { low: range_end(given.low), high: range_end(given.high) } : { nil => given }
+          parts.each do |part, each|
+            next unless picked_value_shape?(each)
+
+            values = each.is_a?(DSL::Condition) ? [1, 0] : @builder.picked_numbers(value_site(node, at, part), each)
+            return [at, part, values] if values
+          end
+        end
+        nil
+      end
+
+      private def value_site(node, at, part) = [@found.file, node.location.start_offset, at, part].freeze
+
+      # The line once for each of +values+ that the argument at +at+ can be, as #picked_value_call
+      # builds one for each name. +refusal+ is what the verb said of the value as it was.
+      private def value_lines(node, receiver, name, arguments, keywords, at, part, values, refusal, &build)
+        given = at.is_a?(Integer) ? arguments[at] : keywords[at]
+        range = settled_range(given, node) if part
+        given = (part == :low ? range.low : range.high) if part
+        flag = given.is_a?(DSL::Condition)
+        number = @builder.hidden_variable(:picked_value)
+        number.write_value(flag ? DSL::Value.new(@builder, given.node) : given)
+        line = PickedNames::Line.new(verb: name, receiver: receiver, handle: number, site: value_site(node, at, part), place: place(node))
+        line.value_refusal = refusal
+        line.flag = flag
+        line.value_node = given.node unless flag
+        forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
+        values.each do |value|
+          picked_arm(node, line, value) do
+            picked = part ? range_of_known_ends(range.with(part => value)) : line.written(value)
+            arm_arguments, arm_keywords = arguments_with(arguments, keywords, at, picked)
+            arm_arguments, arm_keywords = arguments_reading_alike(arm_arguments, arm_keywords, given, picked) unless flag
+            next build.call(arm_arguments, arm_keywords) unless takes_picked_value?(receiver, name, arm_arguments, arm_keywords)
+
+            written_value_call(node, receiver, name, arm_arguments, arm_keywords, &build)
+          end
+        end
+        raise line.refused.values.first if line.taken.empty?
+
+        line.refused.each_key { |each| stop_at_refused_name(line, each) }
+        @builder.record_picked_line(line)
+        line.answer&.read
+      end
+
+      # +picked+ put in each other argument that reads the same number as +given+, so that in
+      # `rgb(shade, shade, 0)` both amounts are the one picked.
+      private def arguments_reading_alike(arguments, keywords, given, picked)
+        return [arguments, keywords] unless given.node.kind == :var_ref
+
+        put = ->(each) { each.is_a?(DSL::Value) && each.node.kind == :var_ref && each.node.name == given.node.name ? picked : each }
+        [arguments.map(&put), keywords.transform_values(&put)]
+      end
+
+      private def range_of_known_ends(range)
+        return range unless range.low.is_a?(Integer) && range.high.is_a?(Integer)
+
+        Range.new(range.low, range.high, range.exclusive)
+      end
+
+      # The verbs that make a color from amounts. They take any number and make a color the game
+      # works out, which nothing that draws takes, so they are built once for each amount.
+      COLOR_MAKERS = %i[rgb rgb8].freeze
+
       # The methods of a handle that keep the value they are given, or ask about it, beside the
       # writers, whose names end in `=`. What they are given is no name of theirs.
       KEEPING_VALUE_METHODS = %i[spawn << push append unshift].freeze
@@ -126,9 +252,7 @@ module VBlank
           under_pick = @picked_arm_open
           @picked_arm_open = true
           begin
-            @builder.refuse_unknown_picture!(name) if line.verb == :blit && line.receiver.equal?(@builder)
-            answer, used = @builder.noting_named_numbers([name]) { yield }
-            refuse_name_read_as_number!(line, name) if used[name] == :read
+            answer = line.value_refusal ? yield : name_picked_answer(line, name) { yield }
           rescue ArgumentError, TypeError, BuildError => e
             refusal = e
           ensure
@@ -143,6 +267,14 @@ module VBlank
         line.refused[name] = refusal
       end
 
+      # What the block gives, a line built with +name+, one of the names of +line+.
+      private def name_picked_answer(line, name)
+        @builder.refuse_unknown_picture!(name) if line.verb == :blit && line.receiver.equal?(@builder)
+        answer, used = @builder.noting_named_numbers([name]) { yield }
+        refuse_name_read_as_number!(line, name) if used[name] == :read
+        answer
+      end
+
       # A verb reads a variable by the name it is handed where it takes a number (NamedNumbers). A
       # name that is no number of the game's would read a variable that nothing set.
       private def refuse_name_read_as_number!(line, name)
@@ -153,13 +285,13 @@ module VBlank
       end
 
       private def open_name_test(line, name)
-        number = name.nil? ? @builder.nil_state_number : @builder.state_number(name, line.place)
+        number = @builder.line_number(line, name)
         DSL::Condition.new(@builder, IR::Build.binop(:==, line.handle.node, IR::Build.int(number))).open_branch
       end
 
       private def stop_at_refused_name(line, name)
         open_name_test(line, name)
-        @builder.record_stop(PickedNames.name_not_taken_message(line.place, line.verb, name), checked: true)
+        @builder.record_stop(PickedNames.name_not_taken_message(line.place, line.verb, line.written(name)), checked: true)
         @builder.close_branch
       end
 
@@ -168,7 +300,7 @@ module VBlank
         return if answer.nil? || answer.equal?(line.receiver) || answer.is_a?(IR::Node)
         # A verb that gives back its name gives back the pick. Asked of the object: a number the
         # game works out answers `==` with a test, not with yes or no.
-        return line.gives_name = true if answer.equal?(name)
+        return line.gives_name = true if answer.equal?(name) && !line.value_refusal
 
         keep_in_picked_variable(node, line, answer)
       end
@@ -237,6 +369,12 @@ module VBlank
         attr_reader :verb, :receiver, :handle, :site, :place, :taken, :refused
         # What the line gives back, in a variable, and whether it gives back its name.
         attr_accessor :answer, :gives_name
+        # For a line built once for each number or flag the pick can be, in place of names: what
+        # the verb said of the value as it was, the value's node, and whether the pick is a flag.
+        attr_accessor :value_refusal, :value_node, :flag
+
+        # +value+ of the pick as a game writes it: a flag's 1 and 0 are true and false.
+        def written(value) = flag ? value == 1 : value
 
         def initialize(verb:, receiver:, handle:, site:, place:)
           @verb = verb
@@ -266,6 +404,9 @@ module VBlank
 
       # The kinds where nil is the verb's own default.
       NIL_IS_DEFAULT = %i[duty decay noise noise_pitch sample_pitch].freeze
+
+      # The most numbers a line is built once for each of.
+      MOST_PICKED_NUMBERS = 32
 
       # The most names a message lists.
       MOST_LISTED_NAMES = 12
@@ -323,6 +464,21 @@ module VBlank
         (found | @ruby_compiler_places.picked_names_known(site)).compact
       end
 
+      # The numbers the value +given+ can be, on the line known by +site+, or nil where the game
+      # works it out (or it can be more than MOST_PICKED_NUMBERS).
+      def picked_numbers(site, given) # :nodoc:
+        found = state_flow.numbers_of(given.node) or return
+        numbers = (found.to_a | @ruby_compiler_places.picked_names_known(site)).sort
+        numbers unless numbers.empty? || numbers.size > MOST_PICKED_NUMBERS
+      end
+
+      # The number the pick of +line+ holds where it is +value+, a name, nil or a number.
+      def line_number(line, value) # :nodoc:
+        return value if line.value_refusal
+
+        value.nil? ? nil_state_number : state_number(value, line.place)
+      end
+
       def record_picked_line(line) = (@ruby_compiler_picked_lines ||= []) << line # :nodoc:
 
       # Did each line walked once for each name (PickedNameCalls#picked_value_call) have every name
@@ -334,7 +490,7 @@ module VBlank
         flow = state_flow
         writes = nil
         lines.select(&:kept?).each do |line|
-          held = names_held(line.handle, flow)
+          held = line.value_refusal ? numbers_held(line, flow) : names_held(line.handle, flow)
           late = (held || @ruby_compiler_states.keys).compact - line.tried
           next late.each { |name| @ruby_compiler_places.note_picked_name(line.site, name) } unless late.empty?
 
@@ -361,6 +517,14 @@ module VBlank
                                                                          tables: @array_tables.numbers_by_name) { |write| under_game_test?(write) }
       end
 
+      # The numbers the pick of +line+ can be. A line whose value turns out to be one the game
+      # works out, written after the line, is refused as it was.
+      def numbers_held(line, flow)
+        return [1, 0] if line.flag
+
+        flow.numbers_of(line.value_node)&.to_a or raise line.value_refusal
+      end
+
       # The names the variable of +handle+ can hold, or nil where the build cannot follow them.
       def names_held(handle, flow)
         held = @state_names.held_by(handle.name)&.to_a
@@ -372,16 +536,17 @@ module VBlank
       def judge_refused_names(line, refused, writes, test: line.taken.values.first)
         name, error = refused.except(nil).first
         unless name.nil? || (line.taken.any? && under_game_test?(test))
-          raise Refused, "#{line.place}: `#{line.verb}` can be given #{name.inspect}, which it does not take. To fix this, test " \
-                         "for #{name.inspect} before this line. With #{name.inspect} written out: #{why_refused(line, error)}"
+          given = line.written(name).inspect
+          raise Refused, "#{line.place}: `#{line.verb}` can be given #{given}, which it does not take. To fix this, test " \
+                         "for #{given} before this line. With #{given} written out: #{why_refused(line, error)}"
         end
         return unless test
 
         refused.each do |each, why|
-          number = each.nil? ? nil_state_number : state_number(each, line.place)
+          number = line_number(line, each)
           next unless GameTestsOnWay.new(writes, line.handle.name, number).let_through?(test)
 
-          note = IR::Guardrails::Checks::NameNoVerbTakes::Note.new(name: each, noun: nil, verb: line.verb, line: line.place,
+          note = IR::Guardrails::Checks::NameNoVerbTakes::Note.new(name: line.written(each), noun: nil, verb: line.verb, line: line.place,
                                                                    taken: nil, why: why_refused(line, why))
           names_verbs_cannot_take << note unless names_verbs_cannot_take.any? { |other| other.to_h.except(:why) == note.to_h.except(:why) }
         end

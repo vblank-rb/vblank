@@ -1347,6 +1347,17 @@ module VBlank
 
       # A verb given a block of per-frame code: the block is walked when the verb runs it, with what
       # the verb hands it, the locals it may write made variables first.
+      # The verbs whose block is built under the one name they are given.
+      NAMED_BLOCK_VERBS = %i[each_pass entry func layer once_a_frame save_data scene].freeze
+
+      private def refuse_picked_block_name!(node, receiver, arguments)
+        return unless receiver.equal?(@builder) && NAMED_BLOCK_VERBS.include?(node.name)
+        return unless arguments.any?(Kinds::State)
+
+        raise Refused, "#{place(node)}: `#{node.name}` is given a name the game picks. Its block is built one time, under one " \
+                       "name. To fix this, write the name in the program."
+      end
+
       def verb_with_block(node, receiver, block)
         promote_written!(node, block)
         arguments, keywords = verb_arguments(node, receiver)
@@ -1361,6 +1372,7 @@ module VBlank
           keywords = keywords.transform_values { |given| given_or_stop(node, given, node.name) }
         end
         arguments = arguments.map { |given| number_for_verb(node, node.name, given) } unless library_walk?
+        refuse_picked_block_name!(node, receiver, arguments)
         receiver = receiver_changed_by_method(node, receiver)
         inner = walked_block_for(node, receiver, block)
         # A block with no parameter beside take_turns: is `by:` (DrawOrder#draw_in_order), which the
@@ -1369,9 +1381,19 @@ module VBlank
           keywords = keywords.merge(by: turn_number_walked_block(node, inner))
           inner = nil
         end
+        build = ->(given, words) { verb_around_block(node, receiver, block, inner, given, words) }
+        return build.call(arguments, keywords) unless takes_picked_value?(receiver, node.name, arguments, keywords)
+
+        # A count or setting the game picks, such as `every(up ? 10 : 30)`: the line once for each.
+        written_value_call(node, receiver, node.name, arguments, keywords, &build)
+      end
+
+      private def verb_around_block(node, receiver, block, inner, arguments, keywords)
         depth = @builder.container_depth
         begin
-          @builder.noting_verb_error { naming_game_line(node, node.name, arguments + keywords.values) { Calls.apply(receiver, node.name, arguments, keywords, &inner) } }
+          @builder.noting_verb_error do
+            naming_game_line(node, node.name, arguments + keywords.values) { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
+          end
         rescue StandardError
           # A block walked inside the verb stopped part way, in a branch or a routine the verb had
           # opened: the line walk that catches this takes the line back, and records into the place

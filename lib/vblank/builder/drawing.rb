@@ -71,16 +71,16 @@ module VBlank
       # is 160 on a Game Boy Advance and 144 on a Game Boy Color. See `screen_width`.
       def screen_height = read_screen_size(:screen_height)[1]
 
-      # The screen's size, [width, height], as a verb named +verb+ lays itself out by it: noted, so
-      # a later line that changes the size (`screen :bitmap, size:` or `pixel_size:`) is refused
-      # rather than leave this verb laid out for another screen. `screen_width` reads it this way,
-      # and so does every verb that centres, clips or checks against the screen as it is built.
       # A color written by name or as "#rrggbb" is read at its line, so a name that is no color is
       # refused there, not as the cartridge is made.
       private def refuse_unknown_color!(color)
         Graphics::Color.resolve(color) if color.nil? || color.is_a?(Symbol) || color.is_a?(String)
       end
 
+      # The screen's size, [width, height], as a verb named +verb+ lays itself out by it: noted, so
+      # a later line that changes the size (`screen :bitmap, size:` or `pixel_size:`) is refused
+      # rather than leave this verb laid out for another screen. `screen_width` reads it this way,
+      # and so does every verb that centres, clips or checks against the screen as it is built.
       private def read_screen_size(verb)
         @screen_size_read ||= verb
         console.screen_size

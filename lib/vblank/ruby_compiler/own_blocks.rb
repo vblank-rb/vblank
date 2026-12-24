@@ -309,7 +309,10 @@ module VBlank
         block = block_handed_on(node.block)
         arguments, keywords = verb_arguments(node, receiver)
         handed = block.is_a?(OwnBlock) ? walked_block_of(node, block) : block
-        @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &handed) }
+        build = ->(given, words) { @builder.noting_verb_error { Calls.apply(receiver, node.name, given, words, &handed) } }
+        return build.call(arguments, keywords) unless takes_picked_value?(receiver, node.name, arguments, keywords)
+
+        written_value_call(node, receiver, node.name, arguments, keywords, &build)
       end
 
       # `-> { }` at +node+ in a walk of VBlank's own code: a Proc made while building, which walks
