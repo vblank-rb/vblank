@@ -1328,9 +1328,25 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # The help shows the line as a game writes it: a game that has it names the slice.
+  def test_the_help_for_slices_shows_a_line_of_slices_a_game_can_write
+    Dir.mktmpdir do |dir|
+      out, status = cli("slices", "--help", dir: dir)
+      assert_predicate status, :success?, out
+      lines = out.lines.map(&:strip).grep(/\Aslices: \{.*\}\z/)
+      assert_equal 1, lines.size, out
+
+      File.write(File.join(dir, "cave.rb"), "VBlank.game 'CAVE', consoles: %i[gba], #{lines.first} do\n  screen :bitmap\nend\n")
+      listed, status = cli("slices", "cave.rb", dir: dir)
+
+      assert_predicate status, :success?, listed
+      assert_match(/^cellar  settings: first_room=2; starts: hero_x=40$/, listed)
+    end
+  end
+
   # Every help page fits a terminal of 80 columns.
   def test_every_help_page_fits_in_80_columns
-    %w[help build profile run compare preview inspect new].each do |command|
+    %w[help build profile run compare preview inspect new slices].each do |command|
       out, status = cli("help", *([command] unless command == "help"), dir: Dir.pwd)
 
       assert_predicate status, :success?, out

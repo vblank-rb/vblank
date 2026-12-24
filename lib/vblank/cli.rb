@@ -951,8 +951,11 @@ module VBlank
       Usage: vblank slices GAME_FILE
 
       List the slices the game in GAME_FILE names in slices:. A slice is a smaller
-      build of the game, to work on one part of it faster. Each line says the
-      name of the slice and what it builds. Build one with:
+      build of the game, to work on one part of it faster. A game names its slices
+      where it is named, after consoles:, such as
+        slices: { cellar: { settings: { first_room: 2 }, starts: { hero_x: 40 } } }
+      Each line of the list says the name of a slice and what it builds. Build
+      one with:
         vblank build GAME_FILE --slice NAME
         vblank run GAME_FILE --slice NAME
         vblank preview GAME_FILE --slice NAME
