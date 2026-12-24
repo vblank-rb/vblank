@@ -52,6 +52,8 @@ class TestEveryExamplePlays < Minitest::Test
     "grid_cursor" => Watch.new(frames: 20, held: {
       3..3 => %i[left], 5..5 => %i[left], 7..7 => %i[right], 9..9 => %i[up], 11..14 => %i[down], 16..16 => %i[down]
     }),
+    # The hero walked right along the top of the room, then down, then left into the wall.
+    "level" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
     # A spark a frame until every slot is taken, then past it, the oldest given up for each new one.

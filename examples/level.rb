@@ -17,20 +17,28 @@
 # how the console stores a tile map — importing handles all of that. The sheet's first
 # tile (number 1) is a brick; solid: [1] makes it a wall the hero can't cross.
 #
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. The room is the size of the Advance's screen, so a
+# bigger screen shows it in the middle.
+#
 # The art and the map are found next to this script, in assets/ (drawn/written by
-# tools/make_example_assets.rb). Run it to build examples/build/level.gba:
+# tools/make_example_assets.rb).
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/level.rb
 
 require_relative "../lib/vblank"
 
 module Level
   SPEED = 2
+  ROOM_WIDTH = 240 # the map's 30 cells of 8 pixels
+  ROOM_HEIGHT = 160 # and its 20
 
   TILES = "assets/tiles.png" # a 2-cell tile sheet (brick is tile 1, floor is tile 2)
   HERO  = "assets/hero.png"  # a 4-frame walk-cycle sprite sheet
   MAP   = "assets/level.csv" # a 30x20 tilemap exported as CSV (1 = brick, 2 = floor)
 
-  GAME = VBlank.game("LEVEL", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("LEVEL", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :tiled # tile mode: a background room + a hardware sprite over it
 
     # Import the whole tile sheet as numbered tiles, then read the CSV level straight
@@ -41,6 +49,12 @@ module Level
     # The same imported, animated, cut-out hero as sheet.rb — kept out of the walls.
     hero = sprite :hero, at: [16, 16], frames_from: HERO, tile: 16, rate: 8, transparent: true
     hero.blocked_by room
+
+    # On a screen bigger than the room, the camera starts left of it and above it, where there is
+    # nothing, so the room shows in the middle.
+    left = [(screen_width - ROOM_WIDTH) / 2, 0].max
+    top = [(screen_height - ROOM_HEIGHT) / 2, 0].max
+    camera(-left, -top)
 
     game_loop do
       hero.move :left,  by: SPEED if held(:left)
