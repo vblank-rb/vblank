@@ -402,6 +402,7 @@ module VBlank
         @array_rooms = {}.compare_by_identity
         @array_keys = known.grep(ArrayKey)
         @chosen_owners = {}
+        @chosen_entry_labels = {} # what the game writes for a Hash's entry that has a chosen name
         @chosen_made = Set.new
         # What the builder holds before the game's setup runs is VBlank's own.
         @builders_own = builder.instance_variables
@@ -2047,8 +2048,10 @@ module VBlank
         field = hash_field_chosen(object)
         chooser = "#{field.owner.class.name} #{field.field}"
         owner = (@chosen_owners[entry] ||= chooser)
+        label = "#{field.field}[#{name.inspect}]"
+        @chosen_entry_labels[entry] ||= label
         taken = owner != chooser || (handle.name != entry && @chosen_made.add?(entry))
-        DSL::GameVariables.refuse_chosen_name_taken!("#{field.field}[#{name.inspect}]", entry) if taken
+        DSL::GameVariables.refuse_chosen_name_taken!(label, entry) if taken
         @chosen_made << entry
       end
 
@@ -2068,7 +2071,8 @@ module VBlank
       def refuse_names_given_twice!
         locals = @variables.keys.grep(Key).to_set(&:name)
         taken = @chosen_owners.keys.find { |name| locals.include?(name) } or return
-        DSL::GameVariables.refuse_chosen_name_taken!("a field of #{@chosen_owners.fetch(taken)}", taken)
+        label = @chosen_entry_labels.fetch(taken) { "a field of #{@chosen_owners.fetch(taken)}" }
+        DSL::GameVariables.refuse_chosen_name_taken!(label, taken)
       end
 
       private

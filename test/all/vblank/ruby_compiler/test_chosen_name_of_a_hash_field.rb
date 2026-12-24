@@ -71,6 +71,7 @@ class TestChosenNameOfAHashField < Minitest::Test
     end
 
     assert_includes error.message, "tally_ratios_kill"
+    assert_includes error.message, "`@ratios[:kill]`"
   end
 
   def test_a_local_made_before_the_entry_is_refused
