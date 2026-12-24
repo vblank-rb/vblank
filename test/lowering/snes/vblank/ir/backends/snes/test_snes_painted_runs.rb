@@ -14,6 +14,7 @@ class TestSNESPaintedRuns < Minitest::Test
   # The picture is 16 pixels wide, so a row reaches three tiles across: a run is three columns of
   # ten bytes.
   RUN_BYTES = 30
+  BAR = "rr.g..rrrr.gg..r\n.r..gg..r..g.rr.\n"
 
   def test_a_picture_at_one_written_place_keeps_one_run
     assert_equal RUN_BYTES, row_bytes { blit :bar, 13, 20 }
@@ -65,8 +66,6 @@ class TestSNESPaintedRuns < Minitest::Test
   # runs, and text (whose place is always written) in one colour and in a colour picked, and digits.
   private def every_place_program
     program_of do
-      screen :bitmap
-      bar_image
       x = 0
       column = 1
       game_loop do
@@ -86,22 +85,16 @@ class TestSNESPaintedRuns < Minitest::Test
   # The bytes from the first row of picture 0, the bar, to its second, in a cartridge built of
   # +paint+.
   private def row_bytes(&paint)
-    program = program_of do
-      screen :bitmap
-      bar_image
-      instance_eval(&paint)
-    end
+    program = program_of(&paint)
     code = SNES.new.build(program).built.code
     code.fetch("paint row 0.1") - code.fetch("paint row 0.0")
   end
 
+  # +game+ on a painted screen, with the bar's picture made for it.
   private def program_of(&game)
     builder = Builder.new
-    builder.define_singleton_method(:bar_image) do
-      image :bar, "." => :transparent, "r" => :red, "g" => :green do
-        "rr.g..rrrr.gg..r\n.r..gg..r..g.rr.\n"
-      end
-    end
+    builder.screen :bitmap
+    builder.image(:bar, "." => :transparent, "r" => :red, "g" => :green) { BAR }
     builder.instance_eval(&game)
     builder.finalize_program
     builder.program.copy.tap { |program| program.console = :snes }
