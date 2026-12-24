@@ -191,7 +191,7 @@ module VBlank
         return false if since.empty?
 
         reads = played_nodes(taken.value).map { |node| IR::Unchanging.reads(node) { |list| @builder.compiled_list?(list) } }
-        reads.any?(&:nil?) || since.any? { |statement| reads.any? { |each_reads| !IR::Unchanging.reads_left_alone_by?(statement, each_reads) } }
+        reads.any?(&:nil?) || @builder.on_way_here(since).any? { |statement| reads.any? { |each_reads| !IR::Unchanging.reads_left_alone_by?(statement, each_reads) } }
       end
 
       # The IR trees a played value is worked out by.

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ruby_answers"
 require "stringio"
 
 # A read past the end of an Array gives nil, as in Ruby, and a game that then uses the nil stops
@@ -8,6 +9,8 @@ require "stringio"
 # the read itself stops the game: it is a check of a number the game works out. It does warn where
 # the nil is one the game wrote (`target = nil`, an Array that holds nil, `find`).
 class TestNilWarningsOfReads < Minitest::Test
+  include RubyAnswers
+
   def test_a_nil_from_a_read_past_the_end_alone_is_not_warned_of
     refute_match(/can stop as it plays/, warnings_of(&cursor_game))
     refute_match(/can stop as it plays/, warnings_of(&array_game))
@@ -194,6 +197,55 @@ class TestNilWarningsOfReads < Minitest::Test
     end
 
     assert_equal 1, said.scan("can stop as it plays").size, said
+  end
+
+  # `target` is tested, and the call that may write it is on the other side of a test from where the
+  # name is taken, so `kept` holds no nil.
+  def test_a_call_on_the_other_side_of_a_test_leaves_a_tested_name_alone
+    assert_equal "", warnings_of(&sibling_call_game)
+    agrees("a call beside the use", reads: %i[x turn], passes: 5, &sibling_call_game)
+  end
+
+  # The near miss: the call is on the way to where the name is taken, and the routine writes nil.
+  def test_a_call_on_the_way_to_a_tested_name_is_warned_of
+    said = warnings_of do
+      screen :bitmap
+      target = 5
+      x = 0
+      func(:clear) { target = nil }
+      game_loop do
+        kept = 0
+        if target
+          call :clear
+          kept = target
+        end
+        x = kept + 1
+      end
+    end
+
+    assert_match(/can stop as it plays.*for nil/, said)
+  end
+
+  private def sibling_call_game
+    proc do
+      screen :bitmap
+      target = 5
+      x = 0
+      kept = 0
+      turn = 0
+      func(:clear) { target = nil }
+      game_loop do
+        turn += 1
+        if target
+          if turn == 3
+            call :clear
+          else
+            kept = target
+          end
+        end
+        x = kept + 1
+      end
+    end
   end
 
   private def warnings_of(&game)

@@ -2330,6 +2330,25 @@ module VBlank
         start ? children.drop(start + 1) : nil
       end
 
+      # Of +statements+, what can have run on the way to where the walk records now. Where it
+      # records the `else` of a test, the other side of that test did not run.
+      def on_way_here(statements)
+        statements.flat_map do |statement|
+          next statement unless statement.kind == :if
+
+          if recording_into?(statement.else)
+            [statement.cond, *on_way_here(statement.else.children)]
+          elsif recording_into?(statement)
+            [statement.cond, *on_way_here(statement.children), statement.else].compact
+          else
+            statement
+          end
+        end
+      end
+
+      # Is +node+ one of the places the walk is inside, a side of a test or a body?
+      def recording_into?(node) = @container_stack.any? { |container| container.equal?(node) }
+
       # Refuses the block +found+ that +verb+ asked for an answer where what it recorded since
       # +mark+ changes anything of the game's (#game_answer_block). What a block that only works its
       # answer out records is tests and the variables of its own the walk made, which hold the
