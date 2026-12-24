@@ -166,6 +166,42 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
     assert_operator Thread.current[:builds], :<=, 3
   end
 
+  # Reads a table at a sum of two numbers the method is handed, neither known to have a bound yet.
+  class Pair
+    ROWS = Array.new(32) { |n| n % 8 }.freeze
+
+    attr_reader :total
+
+    def initialize
+      @total = 0
+    end
+
+    def add(square, way)
+      @total += ROWS[(square * 4) + way]
+    end
+  end
+
+  # The bound of the second is asked for in the same build as the first's.
+  def test_both_numbers_of_a_sum_have_their_bounds_found_in_one_build
+    Thread.current[:builds] = 0
+    warnings_of do
+      Thread.current[:builds] += 1
+      screen :bitmap
+      pair = Pair.new
+      turn = 0
+      game_loop do
+        turn += 1
+        pair.add(turn % 8, turn % 3)
+        pair.add(turn % 7, turn % 4)
+        pair.add(turn % 5, turn % 2)
+        clear_screen :black
+        draw_rect_at pair.total % 200, 8, 1, 1, :white
+      end
+    end
+
+    assert_operator Thread.current[:builds], :<=, 2
+  end
+
   def test_a_remainder_and_a_field_that_wraps_are_inside_their_array
     game = proc do
       screen :bitmap

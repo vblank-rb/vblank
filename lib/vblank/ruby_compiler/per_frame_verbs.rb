@@ -2736,8 +2736,11 @@ module VBlank
         return masked_below(node) if node.op == :&
         return remainder_below(node.rhs) if node.op == :%
 
-        one = number_below(node.lhs)
-        other = one && number_below(node.rhs) or return nil
+        # Both sides are asked, whatever the first says: a variable not asked about in this build
+        # has its bound found in the next, and used only in the one after.
+        one, other = [node.lhs, node.rhs].map { |side| number_below(side) }
+        return unless one && other
+
         case node.op
         when :+ then one + other - 1
         when :* then ((one - 1) * (other - 1)) + 1
