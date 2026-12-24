@@ -6,8 +6,8 @@ it. The deep dives, linked at the end, give each rule in full.
 
 ## One real game
 
-`examples/sparks.rb` drops a spark each frame. Each spark falls and leaves a slot when it is off the
-screen. This is the center of the file:
+`examples/sparks.rb` drops a spark each frame. Each spark falls, and when every slot is in use the
+oldest gives its slot up to the new one. This is the center of the file:
 
 ```ruby
 Spark = Struct.new(:x, :y, :vy) do

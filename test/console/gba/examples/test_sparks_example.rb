@@ -24,11 +24,12 @@ class TestSparksExample < Minitest::Test
     assert_operator later.length, :>, early.length, "with more of them alive as frames go by"
   end
 
-  # A full pool recycles its oldest and a spark that leaves the bottom gives its slot back,
-  # so the shower never stops: long after every slot has been used, sparks are still there.
+  # A full Array gives its oldest spark's slot to the new one, so a spark is still born every
+  # frame long after every slot has been used. Only a spark just born is this close to the top
+  # edge: one that has fallen for a few frames is further down.
   def test_the_shower_keeps_going_once_every_slot_has_been_used
     screen = game_player.run(Sparks.program, frames: Sparks::SLOTS * 4).screen
 
-    refute_empty yellow_rows(screen)
+    refute_empty yellow_rows(screen).select { |y| y < 4 }, "a new spark is at the top of the screen"
   end
 end

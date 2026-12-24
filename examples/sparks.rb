@@ -15,8 +15,11 @@
 #
 # The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
 # PlayStation, DOS and the Game Boy Color. The sparks fall across the screen's own width, and
-# faster on the taller screens. On the Game Boy Color, when more than ten sparks are on one row,
-# some of them are not drawn for that moment.
+# faster on the taller screens.
+#
+# On the Game Boy Color a row of the screen takes ten sprites at most, and it counts each spark's
+# whole 8 by 8 picture, the six empty rows under its dots too. So a spark can be missing for a
+# moment where you see only four dots on a row: others that count there have their dots above it.
 #
 # Run it to build the game for each of those consoles:
 #   ruby examples/sparks.rb

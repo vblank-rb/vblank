@@ -4,7 +4,7 @@ require "vblank"
 
 # A shower of sparks painted into the screen each frame: examples/sparks.rb as it was before its
 # sparks became sprites, kept for the tests that ask about a painted game that is busy every frame.
-# A spark is taken on a frame into a fixed number of slots, falls, and is drawn as a two by two
+# One spark a frame takes one of a fixed number of slots, falls, and is drawn as a two by two
 # yellow dot on a screen cleared black, so the whole picture is the game's own drawing.
 module PaintedSparks
   SLOTS = 32 # sparks alive at once; when all are up, the oldest makes room for the new one
