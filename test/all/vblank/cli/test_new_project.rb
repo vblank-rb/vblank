@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "closed_to_writes"
 
 require "open3"
 require "rbconfig"
@@ -10,6 +11,8 @@ require "tmpdir"
 # what it prints. Run as a person runs it, in a process of its own. That each project builds and
 # passes its own test is test/interpreter/vblank/cli/test_new_project_builds.rb.
 class TestNewProject < Minitest::Test
+  include ClosedToWrites
+
   RUBY = RbConfig.ruby.freeze
   BIN = VBlank.root.join("bin/vblank").to_s
 
@@ -257,15 +260,31 @@ class TestNewProject < Minitest::Test
   def test_a_folder_that_cannot_be_written_is_refused_naming_it
     Dir.mktmpdir do |dir|
       locked = File.join(dir, "locked")
-      Dir.mkdir(locked, 0o555)
-      skip_for_machine "this user writes in a locked folder" if File.writable?(locked)
+      Dir.mkdir(locked)
 
-      [%w[checkers --in locked], %w[checkers --in locked/games]].each do |args|
-        assert_match(/cannot write.*locked/, refused(*args, dir: dir))
+      closed_to_writes(locked) do
+        [%w[checkers --in locked], %w[checkers --in locked/games]].each do |args|
+          assert_match(/cannot write.*locked/, refused(*args, dir: dir))
+          assert_match(/locked against you/, refused(*args, dir: dir))
+        end
       end
       assert_empty Dir.children(locked)
-    ensure
-      File.chmod(0o755, locked) if locked
+    end
+  end
+
+  def test_a_file_closed_by_its_permissions_stops_force_before_any_file_is_written
+    Dir.mktmpdir do |dir|
+      folder = File.join(dir, "checkers")
+      Dir.mkdir(folder)
+      readme = File.join(folder, "README.md")
+      File.write(readme, "mine\n")
+
+      closed_to_writes(readme) do
+        assert_match(%r{cannot write checkers/README\.md, because .*locked against you},
+                     refused("checkers", "--force", dir: dir))
+      end
+      assert_equal %w[README.md], Dir.children(folder)
+      assert_equal "mine\n", File.read(readme)
     end
   end
 

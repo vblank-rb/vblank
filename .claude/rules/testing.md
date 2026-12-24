@@ -104,6 +104,8 @@ again in another language is held to), `runtime_sounds.rb` (the sound such a run
 to, sample for sample against the native one's), `midpoint_circle.rb` (the answer key for a light's
 rows), `many_rooms_game.rb` (a scene of many rooms with sprite pictures grouped by room),
 `status_bar_games.rb` (small games with a status bar, for the verb's and its handle's tests),
+`closed_to_writes.rb` (a folder or a file closed to writes by the system's permissions, `icacls` on
+Windows where `chmod` does nothing to a folder, for the tests of a refusal to write),
 `sprite_box_fields.rb` (a sea with a moving hollow box sprite and a cell of rock, built for any console, for each console's test of a comparison's `ignoring_sprites:`),
 `ractor_workers.rb` (for a test that starts Ractor workers by hand: quiet about Ractors being experimental, and a worker's error raised as it was; and `while_swapped`, a library method stood in for by a test on the main Ractor while workers may call it),
 `running_child.rb` (a program running beside a test, for the tests that a file an emulator held can

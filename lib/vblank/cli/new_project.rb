@@ -292,7 +292,7 @@ module VBlank
 
           # The file, or where it is not there yet, the folder it is made in.
           there = nearest_there(path)
-          next if File.writable?(there)
+          next if writable_path?(path, there)
 
           raise Thor::Error, "vblank new cannot write #{shown_path(path)}, because " \
                              "#{shown_path(there)} is locked against you. Change its " \
@@ -300,6 +300,16 @@ module VBlank
         end
       end
       private_class_method :refuse_unwritable!
+
+      # Whether +path+ can be written, where +there+ is the nearest of it and the folders above it
+      # that is there: the file itself, its folder, or a folder that a folder must be made in first.
+      def self.writable_path?(path, there)
+        return Cartridge::WriteAccess.file?(there) if there == path
+        return Cartridge::WriteAccess.new_file_in?(there) if there == File.dirname(path)
+
+        Cartridge::WriteAccess.new_folder_in?(there)
+      end
+      private_class_method :writable_path?
 
       private
 

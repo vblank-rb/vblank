@@ -53,7 +53,7 @@ module VBlank
       def self.refuse_unusable!(folder, instead: nil)
         build = path(folder)
         if File.directory?(build)
-          return if File.writable?(build)
+          return if WriteAccess.new_file_in?(build)
 
           refuse!("VBlank cannot write in the folder #{shown(build)}, because you do not have permission.", instead)
         elsif File.symlink?(build) && !File.exist?(build)
@@ -62,7 +62,7 @@ module VBlank
         elsif File.exist?(build)
           refuse!("VBlank cannot make the folder #{shown(build)}, because there is a file with that name. " \
                   "Rename or remove the file.", instead)
-        elsif !File.writable?(File.dirname(build))
+        elsif !WriteAccess.new_folder_in?(File.dirname(build))
           refuse!("VBlank cannot make the folder #{shown(build)}, because you do not have permission to write in the folder that holds it.", instead)
         end
       end

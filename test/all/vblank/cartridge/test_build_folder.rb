@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "closed_to_writes"
 
 require "open3"
 require "rbconfig"
@@ -11,6 +12,8 @@ require "fileutils"
 # keeps only what a person wrote. These play `vblank build` and `ruby game.rb` as a person does, and
 # look at what files are where after. A desktop program is in the native run's tests.
 class TestBuildFolder < Minitest::Test
+  include ClosedToWrites
+
   RUBY = RbConfig.ruby.freeze
   BIN = VBlank.root.join("bin/vblank").to_s.freeze
   LIB = VBlank.root.join("lib").to_s.freeze
@@ -272,24 +275,63 @@ class TestBuildFolder < Minitest::Test
 
   def test_a_folder_a_person_cannot_write_to_is_refused_in_plain_words
     in_game_folder do |dir|
-      File.chmod(0o555, dir)
-      begin
-        skip_for_machine "this user writes in a locked folder" if File.writable?(dir)
-
+      closed_to_writes(dir) do
         out, status = vblank("build", "tidy.rb", dir: dir)
 
         refute status.success?, out
         assert_match(/cannot make the folder build, because you do not have permission to write/, out)
         assert_match(/--output/, out)
         refute_match(/\.rb:\d+:in /, out, "no backtrace")
+        refute_match(/Checking/, out, "refused before the build")
 
         out, status = ruby_game(dir: dir)
 
         refute status.success?, out
         assert_match(/you do not have permission to write/, out)
         refute_match(/\.rb:\d+:in /, out, "no backtrace")
-      ensure
-        File.chmod(0o755, dir)
+        refute_match(/Checking/, out, "refused before the build")
+      end
+      assert_equal %w[tidy.rb], listed(dir)
+    end
+  end
+
+  def test_a_build_folder_a_person_cannot_write_in_is_refused_in_plain_words
+    in_game_folder do |dir|
+      build = File.join(dir, "build")
+      Dir.mkdir(build)
+
+      closed_to_writes(build) do
+        [%w[tidy.rb], %w[tidy.rb --format web]].each do |args|
+          out, status = vblank("build", *args, dir: dir)
+
+          refute status.success?, out
+          assert_match(/cannot write in the folder build, because you do not have permission/, out)
+          assert_match(/--output/, out)
+          refute_match(/\.rb:\d+:in /, out, "no backtrace")
+          refute_match(/Checking/, out, "refused before the build")
+        end
+
+        out, status = ruby_game(dir: dir)
+
+        refute status.success?, out
+        assert_match(/cannot write in the folder build/, out)
+        refute_match(/\.rb:\d+:in /, out, "no backtrace")
+        refute_match(/Checking/, out, "refused before the build")
+      end
+      assert_empty Dir.children(build)
+    end
+  end
+
+  # Asking whether a folder can be written takes a library on Windows that a build needs for
+  # nothing else, so a build goes on without the answer where it does not load.
+  def test_a_build_goes_on_where_the_library_that_asks_windows_does_not_load
+    in_game_folder do |dir|
+      Dir.mktmpdir do |stand_in|
+        File.write(File.join(stand_in, "fiddle.rb"), "raise LoadError, 'no fiddle here'\n")
+        out, status = Open3.capture2e(RUBY, "-I", stand_in, BIN, "build", "tidy.rb", chdir: dir)
+
+        assert status.success?, out
+        assert_equal CARTRIDGES, listed(File.join(dir, "build"))
       end
     end
   end
