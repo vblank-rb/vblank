@@ -249,6 +249,37 @@ class TestSoundPickedByAName < Minitest::Test
                         listed.call(proc { |music, n| if n % 8 < 4 then music.play(:calm) else music.play(:storm) end }))
   end
 
+  def test_an_effect_of_a_list_whose_entries_are_in_another_order_than_the_names
+    score = lambda do |key|
+      part = VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: key)])
+      VBlank::Audio::Score.new(tempo: 150, parts: [part], length: 2)
+    end
+    effects = { zap: score.call(:A5), hit: score.call(:C5), spark: score.call(:G5) }
+    listed = lambda do |line|
+      proc do
+        screen :bitmap
+        enable_sound
+        sfx = sound_effects :sfx, effects
+        n = 0
+        game_loop do
+          n += 1
+          instance_exec(sfx, n, &line)
+        end
+      end
+    end
+
+    assert_sounds_alike(listed.call(proc { |sfx, n| sfx.play(%i[spark zap hit][n / 4 % 3], now: true) if n % 4 == 0 && n < 20 }),
+                        listed.call(proc do |sfx, n|
+                          if n % 4 == 0 && n < 20
+                            case n / 4 % 3
+                            when 0 then sfx.play(:spark, now: true)
+                            when 1 then sfx.play(:zap, now: true)
+                            else sfx.play(:hit, now: true)
+                            end
+                          end
+                        end))
+  end
+
   # A name that stands for "no sound", tested before the line plays it.
   def test_a_name_that_is_no_sound_is_left_out_by_the_games_own_test
     picked = sounding(proc do |n, up|

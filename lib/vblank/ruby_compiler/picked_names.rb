@@ -218,9 +218,22 @@ module VBlank
           stop_at_other_names(call, pick, arms + stopped)
         end
         stopped.each { |name, number| stop_at_name(call, pick, name, number) }
+        return play_picked_entry(call, pick, arms, arguments, keywords) if pick.kind == :list_entry
+
         arms.each do |name, number|
           when_variable_holds(pick, number) { record_name_arms(call, *name_given(arguments, keywords, pick.at, name), rest, tested, others) }
         end
+      end
+
+      # A list plays an entry by its number, so each name sets the number of its entry and one
+      # line plays it. A `play` line for each name is far more cartridge: on some consoles each
+      # costs some bytes for every entry of the list.
+      def play_picked_entry(call, pick, arms, arguments, keywords)
+        entry = hidden_variable(:list_entry)
+        arms.each do |name, number|
+          when_variable_holds(pick, number) { entry.write_value(call.receiver.number_of(name)) }
+        end
+        Calls.apply(call.receiver, call.verb, *name_given(arguments, keywords, pick.at, entry))
       end
 
       def when_variable_holds(pick, number)

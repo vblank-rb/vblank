@@ -78,6 +78,27 @@ class TestHiddenVariables < Minitest::Test
     assert_includes out.string, advice
   end
 
+  def test_a_game_playing_a_picked_name_has_its_hidden_variables_told
+    part = VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])
+    score = VBlank::Audio::Score.new(tempo: 150, parts: [part], length: 2)
+    rom = VBlank.build("PICKED", console: :gba, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      enable_sound
+      sfx = sound_effects :sfx, { hit: score, spark: score }
+      n = 0
+      game_loop do
+        n += 1
+        sfx.play(%i[hit spark][n % 2])
+      end
+    end
+    REPORT.render(rom, VBlank::IR::Printer.for(StringIO.new, color: false))
+    reasons = rom.hidden_variables.map(&:why)
+
+    assert_includes reasons, :list_entry
+    assert_includes reasons, :picked_name
+    REPORT.as_json(rom).dig(:hidden_variables, :lines).each { |line| refute_empty line[:says] }
+  end
+
   def test_every_reason_the_library_makes_a_hidden_variable_for_has_words
     reasons = Dir[VBlank.root.join("lib", "**", "*.rb").to_s].flat_map do |path|
       File.read(path).scan(MAKERS).map { |(why)| [why.to_sym, path] }
