@@ -37,8 +37,8 @@ module Pixels
     fill_rect flag_x + stripe_w,     flag_y, stripe_w, flag_h, :white          # white
     fill_rect flag_x + stripe_w * 2, flag_y, stripe_w, flag_h, :red            # red
 
-    # RGB dots below the flag
-    dot_x = flag_x + 35
+    # RGB dots below the flag, in its middle: they are 23 pixels across and the flag is 99
+    dot_x = flag_x + 38
     dot_y = flag_y + flag_h + 10
     pixel dot_x,      dot_y, :red
     pixel dot_x + 1,  dot_y, :red

@@ -29,7 +29,8 @@ class TestPixelsOnGenesis < Minitest::Test
 
     assert_equal [Color.resolve(:green) & 0x03E0, Color.resolve(:white), Color.resolve(:red)],
                  [110 + 5, 110 + 33 + 5, 110 + 66 + 5].map { |x| screen.pixel(x, middle) }
-    assert_equal Color.resolve(:red), screen.pixel(110 + 35, 82 + 70)
-    assert_equal Color.resolve(:blue), screen.pixel(110 + 35 + 20, 82 + 70)
+    assert_equal Color.resolve(:red), screen.pixel(110 + 38, 82 + 70)
+    assert_equal Color.resolve(:blue), screen.pixel(110 + 38 + 22, 82 + 70),
+                 "as far from the flag's right edge as the first is from its left"
   end
 end
