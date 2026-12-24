@@ -282,8 +282,20 @@
       "data": 7330
     },
     "panorama": {
-      "code": 130032,
+      "code": 130108,
       "data": 0
+    },
+    "panorama@genesis": {
+      "code": 3750,
+      "data": 5412
+    },
+    "panorama@ps1": {
+      "code": 8904,
+      "data": 32136
+    },
+    "panorama@snes": {
+      "code": 5569,
+      "data": 7474
     },
     "parallax": {
       "code": 2092,
