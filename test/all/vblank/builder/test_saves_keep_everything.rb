@@ -40,28 +40,35 @@ class TestSavesKeepEverything < Minitest::Test
 
   def test_a_game_whose_records_keep_all_its_state_builds
     built do
-      hearts = var :hearts, 3
-      var :_scratch, 0 # scratch, never needed after a load
+      hearts = 3
       save_var :best, 0 # saves itself
-      var :mode, :title
+      mode = :title
       doors = list :doors, capacity: 8, width: :byte
       guards = pool :guard, x: 0, y: 0, capacity: 4, image: :guard
       save_data(:settings) { keep hearts }
       save_data(:file) { keep doors, guards, random_numbers }
       saves_keep_everything except: [:mode]
-      game_loop { roll :_roll, 1..6 }
+      game_loop do
+        _scratch = 0 # scratch, never needed after a load
+        _scratch += 1
+        mode = :play
+        roll :_roll, 1..6
+      end
     end
   end
 
   def test_state_no_record_keeps_is_a_friendly_error_naming_each_thing
     message = refused do
-      hearts = var :hearts, 3
-      var :ammo, 10
+      hearts = 3
+      ammo = 10
       list :doors, capacity: 8
       pool :guard, x: 0, y: 0, capacity: 4, image: :guard
       save_data(:file) { keep hearts }
       saves_keep_everything
-      game_loop { roll :hearts, 1..6 }
+      game_loop do
+        roll :hearts, 1..6
+        ammo -= 1
+      end
     end
     assert_match(/no save_data record keeps/, message)
     assert_match(/the variable :ammo/, message)
@@ -72,17 +79,23 @@ class TestSavesKeepEverything < Minitest::Test
     assert_match(/except:/, message)
   end
 
-  # What a routine keeps or declares is only built at the end, and still counts.
+  # What a routine keeps or declares is only built at the end, and still counts. A plain number is
+  # kept by a record or not by the whole game's lines, so only a `var` line declares a number in a
+  # routine.
   def test_a_keep_written_inside_a_routine_counts
     built do
+      level = 1
       files = save_data :file
       saves_keep_everything
-      func(:start_level) { files.keep var(:level, 1) }
-      game_loop { call :start_level }
+      func(:start_level) { files.keep level }
+      game_loop do
+        level += 1
+        call :start_level
+      end
     end
 
     message = refused do
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file) { keep hearts }
       saves_keep_everything
       func(:start_level) { var :level, 1 }
@@ -104,7 +117,7 @@ class TestSavesKeepEverything < Minitest::Test
 
   def test_leaving_out_a_name_the_game_does_not_declare_is_a_friendly_error
     message = refused do
-      hearts = var :hearts, 3
+      hearts = 3
       save_data(:file) { keep hearts }
       saves_keep_everything except: [:heart]
     end
@@ -112,23 +125,26 @@ class TestSavesKeepEverything < Minitest::Test
     assert_match(/no variable, list or pool/, message)
 
     scratch = refused do
-      var :_scratch, 0
-      hearts = var :hearts, 3
+      hearts = 3
       save_data(:file) { keep hearts }
       saves_keep_everything except: [:_scratch]
+      game_loop do
+        _scratch = 0
+        _scratch += 1
+      end
     end
     assert_match(/starts with _/, scratch)
 
     saves_itself = refused do
       save_var :best, 0
-      hearts = var :hearts, 3
+      hearts = 3
       save_data(:file) { keep hearts }
       saves_keep_everything except: [:best]
     end
     assert_match(/:best is a `save_var`, which saves itself/, saves_itself)
 
     no_rolls = refused do
-      hearts = var :hearts, 3
+      hearts = 3
       save_data(:file) { keep hearts }
       saves_keep_everything except: [:random_numbers]
     end
@@ -137,10 +153,9 @@ class TestSavesKeepEverything < Minitest::Test
 
   def test_leaving_out_something_that_is_not_a_name_is_a_friendly_error
     message = refused do
-      mode = var :mode, :title
-      hearts = var :hearts, 3
+      hearts = 3
       save_data(:file) { keep hearts }
-      saves_keep_everything except: [mode]
+      saves_keep_everything except: [hearts]
     end
     assert_match(/takes names in except:/, message)
     assert_match(/To fix this/, message)
@@ -148,7 +163,7 @@ class TestSavesKeepEverything < Minitest::Test
 
   def test_leaving_out_a_thing_a_record_keeps_is_a_friendly_error
     message = refused do
-      hearts = var :hearts, 3
+      hearts = 3
       save_data(:file) { keep hearts }
       saves_keep_everything except: [:hearts]
     end
@@ -156,7 +171,7 @@ class TestSavesKeepEverything < Minitest::Test
   end
 
   def test_a_game_with_no_record_is_a_friendly_error
-    assert_match(/declares no save_data record/, refused { var :hearts, 3; saves_keep_everything })
+    assert_match(/declares no save_data record/, refused { hearts = 3; saves_keep_everything })
   end
 
   # Working room a part marks. `game_variables ..., saved: false` says a save never keeps those
@@ -334,6 +349,7 @@ class TestSavesKeepEverything < Minitest::Test
       game_variables :flash, saved: false
       @hearts = 3
       @flash = nil
+      # A `var` line, since a plain local of this name takes another: the flag has the name first.
       flash_is_nil = var :flash_is_nil, 0
       save_data(:file).keep(@hearts)
       saves_keep_everything
@@ -353,7 +369,7 @@ class TestSavesKeepEverything < Minitest::Test
       game_variables :flash, saved: false
       @hearts = 3
       @flash = nil
-      flash_is_nil = var :flash_is_nil, 0
+      flash_is_nil = var :flash_is_nil, 0 # a `var` line, as above
       file = save_data(:file)
       file.keep(@hearts)
       file.keep(flash_is_nil)
@@ -369,7 +385,7 @@ class TestSavesKeepEverything < Minitest::Test
 
   def test_saying_it_twice_is_a_friendly_error
     message = refused do
-      hearts = var :hearts, 3
+      hearts = 3
       save_data(:file) { keep hearts }
       saves_keep_everything
       saves_keep_everything except: [:mode]

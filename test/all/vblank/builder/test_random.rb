@@ -182,13 +182,12 @@ class TestRandom < Minitest::Test
     assert_equal rolled[:x], drawn[:x]
   end
 
-  # `var`: the two programs are held to one size, and `roll` takes a name, which only a `var` shares
-  # with the variable `x = rand(1..6)` writes.
+  # `roll :x` writes the number the local `x` keeps, as `x = rand(1..6)` does.
   def test_rand_assigned_to_a_variable_is_as_small_as_roll
     program = lambda do |assigned|
       builder = VBlank::Builder.new
       builder.instance_eval do
-        x = var :x, 0
+        x = 0
         game_loop do
           if assigned
             x = rand(1..6)
