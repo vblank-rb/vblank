@@ -24,7 +24,7 @@ class TestGenesisSceneChangeWakes < Minitest::Test
   LATE_LINES = 40
   # Scene sizes whose copies end on one side of a blank and on the other, and a tile or so apart.
   # Found by trying sizes: a change to how long a copy takes moves them.
-  EDGE_TILES = [1004, 1008, 1012].freeze
+  EDGE_TILES = [1087, 1088, 1089].freeze
   # How near the mark a blank must come to be on the edge, in the processor's cycles. One taken
   # before the mark runs its interrupt's work first, so it is found further back.
   NEAR_AFTER_CYCLES = 200

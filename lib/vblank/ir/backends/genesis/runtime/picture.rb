@@ -33,12 +33,12 @@ module VBlank
             # (#emit_dma_started).
             def emit(asm, memory, picture: :none, columns: 32, camera: false, colors: false, backdrop: false, scene_backdrops: false, sprites: false,
                      scene_tiles: false, scene_colors: false, samples: false, runs: false, poses: false, blocks: false, bends: false,
-                     channel_fades: false, only_channel_fades: false)
+                     narrow_maps: false, channel_fades: false, only_channel_fades: false)
               case picture
               when :painted then Paint.emit(asm, memory, camera: camera, colors: colors, sprites: sprites, samples: samples)
               when :tiled
                 Tiles.emit(asm, memory, columns: columns, colors: colors, scene_tiles: scene_tiles, samples: samples, runs: runs,
-                                        poses: poses, blocks: blocks, bends: bends)
+                                        poses: poses, blocks: blocks, bends: bends, narrow_maps: narrow_maps)
               else
                 asm.label("rt_picture_start")
                 asm.rts

@@ -222,7 +222,7 @@
       "data": 7808
     },
     "level@genesis": {
-      "code": 4498,
+      "code": 4666,
       "data": 2804
     },
     "level@ps1": {
@@ -250,7 +250,7 @@
       "data": 6240
     },
     "maze@genesis": {
-      "code": 4106,
+      "code": 4274,
       "data": 2508
     },
     "maze@ps1": {
@@ -390,7 +390,7 @@
       "data": 7808
     },
     "sheet@genesis": {
-      "code": 4498,
+      "code": 4666,
       "data": 2804
     },
     "sheet@ps1": {
@@ -466,7 +466,7 @@
       "data": 8784
     },
     "tiles@genesis": {
-      "code": 3414,
+      "code": 3582,
       "data": 4408
     },
     "tiles@ps1": {
@@ -486,7 +486,7 @@
       "data": 17072
     },
     "tower@genesis": {
-      "code": 8472,
+      "code": 8640,
       "data": 6044
     },
     "tower@snes": {
@@ -510,7 +510,7 @@
       "data": 5376
     },
     "wanderers@genesis": {
-      "code": 6564,
+      "code": 6732,
       "data": 3152
     },
     "wanderers@ps1": {

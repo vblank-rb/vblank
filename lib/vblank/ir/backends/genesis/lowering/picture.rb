@@ -1335,6 +1335,10 @@ module VBlank
               [Build.var_ref(word), skipped]
             end
 
+            # Whether any map put up is narrower than the plane, which the runtime puts up a row at
+            # a time (Runtime::Tiles#emit_plane_rows). Asked once the maps are all made.
+            public def narrow_maps? = @art.grids.any? { |grid| grid.columns < plane_size.first }
+
             # Whether the game changes a block of cells in one step, whose runtime the build then carries.
             public def writes_cell_blocks? = @program.walk.any? { |node| node.kind == :set_tile_block }
 

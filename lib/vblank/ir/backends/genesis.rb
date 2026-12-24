@@ -272,6 +272,7 @@ module VBlank
                                              scene_tiles: scene_tiles, scene_colors: scene_colors,
                                              runs: picture == :tiled && lowering.paints_tiles?,
                                              poses: lowering.streams_poses?,
+                                             narrow_maps: picture == :tiled && lowering.narrow_maps?,
                                              blocks: picture == :tiled && lowering.writes_cell_blocks?, bends: bends,
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted),
                                              saves: SaveLayout.named_by?(program), list_moves: SaveListMoves.moved_in?(program),

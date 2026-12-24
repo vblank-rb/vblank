@@ -122,9 +122,10 @@ module VBlank
             # +poses+ for a game with a sprite kept to one pose in video memory (Lowering::PoseRooms).
             # +blocks+ for a game that changes a block of cells in one step (#emit_block_noted).
             # +bends+ for a game that bends a background row by row, whose scroll goes a line at a time
-            # (#emit_scroll_lines_worked_out).
+            # (#emit_scroll_lines_worked_out). +narrow_maps+ for a game with a map narrower than the
+            # plane, which is copied a row at a time (#emit_plane_rows_copied).
             def emit(asm, memory, columns:, colors: false, scene_tiles: false, samples: false, runs: false, poses: false, blocks: false,
-                     bends: false)
+                     bends: false, narrow_maps: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_start(asm, colors: colors, bends: bends)
               emit_scroll_lines_worked_out(asm, memory, at) if bends
@@ -132,7 +133,7 @@ module VBlank
               emit_sprites(asm, memory, at)
               emit_scene_tiles(asm, memory, at, samples: samples) if scene_tiles
               emit_upload(asm, memory, at, columns, colors: colors, scene_tiles: scene_tiles, samples: samples, runs: runs,
-                                                    poses: poses, blocks: blocks, bends: bends)
+                                                    poses: poses, blocks: blocks, bends: bends, narrow_maps: narrow_maps)
             end
 
             # A scene's own tiles, brought in as it takes over. rt_scene_tiles(table) notes the table of
@@ -725,7 +726,7 @@ module VBlank
             # from the cartridge, and the rooms together are held to what it moves in the blank
             # (Lowering::PoseRooms#most_room_tiles).
             def emit_upload(asm, memory, at, columns, colors: false, scene_tiles: false, samples: false, runs: false, poses: false,
-                            blocks: false, bends: false)
+                            blocks: false, bends: false, narrow_maps: false)
               asm.label("rt_upload")
               asm.label("rt_upload_whole")
               asm.jsr(asm.abs_l("rt_scene_tiles_copied")) if scene_tiles
@@ -755,7 +756,8 @@ module VBlank
               end
               emit_cells_written(asm, memory, at, columns, blocks: blocks, samples: samples)
               asm.rts
-              emit_plane_map_copied(asm, memory, columns, at: at, samples: samples)
+              emit_plane_map_copied(asm, memory, columns, at: at, samples: samples, narrow_maps: narrow_maps)
+              emit_plane_rows(asm, columns, samples: samples) if narrow_maps
               emit_vram_run_copied(asm, samples: samples)
             end
 
@@ -784,13 +786,14 @@ module VBlank
             # its first: the rows still going in as the frame starts are the ones just above the view,
             # which it does not show.
             #
-            # A grid as wide as the plane is one run in the cartridge and on the plane, so it goes in two
-            # copies, from the view's row to the end and from the first row to the view's; a narrower one
-            # goes a row at a copy, each from the start of a row of the plane.
+            # A grid as wide as the plane is one run in the cartridge and on the plane, so it goes
+            # in two copies, from the view's row to the end and from the first row to the view's; a
+            # narrower one goes a row at a time, each from the start of a row of the plane
+            # (#emit_plane_rows).
             #
             # rt_plane_map_copied: D0 is the plane, 0 for A and 1 for B, a long. Plane B's map is 8K past
             # plane A's, its notes four bytes past A's. D0 to D7, A0 to A3 are used.
-            def emit_plane_map_copied(asm, memory, columns, at:, samples: false)
+            def emit_plane_map_copied(asm, memory, columns, at:, samples: false, narrow_maps: false)
               shift = columns == 64 ? 6 : 5
               done = "rt_plane_map_done"
               asm.label("rt_plane_map_copied")
@@ -821,6 +824,10 @@ module VBlank
               asm.moveq(0, asm.d(4)) # a view below the grid: from its first row
               asm.label("rt_plane_map_from")
               asm.move(:w, asm.d(7), asm.d(5)) # the rows still to copy
+              if narrow_maps
+                asm.cmp(:w, asm.imm(columns), asm.d(6))
+                asm.branch(:ne, "rt_plane_rows_copied")
+              end
               asm.label("rt_plane_map_run")
               asm.moveq(1, asm.d(1)) # the rows in this copy: one, or to the end of a grid as wide as the plane
               asm.cmp(:w, asm.imm(columns), asm.d(6))
@@ -851,6 +858,159 @@ module VBlank
               asm.branch(:ne, "rt_plane_map_run")
               asm.label(done)
               asm.rts
+            end
+
+            # rt_plane_rows_copied: a grid narrower than the plane, put up a row at a time, each
+            # from the start of a row of the plane. The grid's rows follow one another in the
+            # cartridge. A map of about a screen is whole either way, with a row of cells changed
+            # with it. A bigger one may not be, above all where the processor writes it: its rows
+            # take most of the blank, and a frame can show the map without what else the pass
+            # changed.
+            #
+            # - The video chip copies the rows (DMA), which is the quicker.
+            # - In a game that plays recordings (+samples+) the processor writes them. A copy by the
+            #   chip stops the sound processor until it is done, and a screen's map is more stops in
+            #   a frame than the sound processor can make up, so the recording plays slow
+            #   (docs/genesis/dma-and-the-sound-processor.md). The processor's writes stop nothing.
+            #
+            # D4 is the view's row, D6 the grid's columns, D7 its rows, A1 its cells and A2 the
+            # plane's map in video RAM, as #emit_plane_map_copied left them.
+            def emit_plane_rows(asm, columns, samples:)
+              samples ? emit_plane_rows_written(asm, columns) : emit_plane_rows_copied(asm, columns)
+            end
+
+            # The rows copied by the chip, set up once and then given only what changes from row to
+            # row. The chip moves its source on as it copies and counts its length down to nought,
+            # so for each row the runtime writes the length's low byte and the command, which names
+            # where on the plane the row goes. The chip counts its source within one 128K block, so
+            # a grid that crosses into another block is left to the general copy.
+            def emit_plane_rows_copied(asm, columns)
+              h = Console::GenesisHardware
+              register = ->(number) { h::VDP_REGISTER | (number << 8) }
+              asm.label("rt_plane_rows_copied")
+              asm.move(:w, asm.d(7), asm.d(1))
+              asm.mulu(asm.d(6), asm.d(1))
+              asm.add(:l, asm.d(1), asm.d(1)) # the grid's bytes
+              asm.move(:l, asm.a(1), asm.d(0))
+              asm.and(:l, asm.imm(0x1FFFF), asm.d(0))
+              asm.add(:l, asm.d(1), asm.d(0))
+              asm.cmp(:l, asm.imm(0x20000), asm.d(0))
+              asm.branch(:hi, "rt_plane_map_run")
+              asm.lea(asm.abs_l(h::VDP_CONTROL), asm.a(3))
+              asm.move(:w, asm.imm(register.call(h::REG_DMA_LENGTH_HIGH)), asm.ind(3))
+              asm.move(:w, asm.imm(register.call(h::REG_DMA_LENGTH_LOW)), asm.d(1))
+              asm.move(:b, asm.d(6), asm.d(1)) # a row's words: fewer than the plane's 64 at most
+              emit_plane_row_spans(asm, columns, cells: asm.a(1), plane: asm.a(2))
+
+              # D5 rows (one or more) from A0 on the cartridge to the plane's rows from the address
+              # in D0, D1 the length's register word. D0, D2, D3, D5 and A3 are used.
+              asm.label("rt_plane_rows_span")
+              asm.move(:l, asm.a(0), asm.d(3))
+              emit_dma_source_set(asm)
+              emit_plane_row_command(asm, dma: true)
+              asm.move(:l, asm.d(0), asm.d(3))
+              asm.subq(:w, 1, asm.d(5))
+              asm.label("rt_plane_rows_row")
+              asm.move(:w, asm.d(1), asm.ind(3))
+              Picture.emit_dma_started(asm, asm.d(3), asm.ind(3), samples: false)
+              asm.add(:l, asm.imm((columns * 2) << 16), asm.d(3)) # a row of the plane further on
+              asm.dbra(asm.d(5), "rt_plane_rows_row")
+              asm.rts
+            end
+
+            # The rows written by the processor, two cells to a long word. The writes of a row are
+            # laid out one after another, as many as the widest narrow grid takes, and each row
+            # jumps in that many from their end, so no count runs between one write and the next.
+            def emit_plane_rows_written(asm, columns)
+              h = Console::GenesisHardware
+              asm.label("rt_plane_rows_copied")
+              asm.move(:l, asm.a(1), asm.d(1)) # the grid's cells
+              asm.move(:w, asm.a(2), asm.d(2)) # the plane's map
+              asm.lea(asm.abs_l(h::VDP_CONTROL), asm.a(3))
+              asm.lea(asm.abs_l(h::VDP_DATA), asm.a(2))
+              asm.move(:w, asm.d(6), asm.d(3))
+              asm.lsr(:w, 1, asm.d(3))
+              asm.add(:w, asm.d(3), asm.d(3)) # the bytes of a row's writes, an instruction each two
+              asm.lea(asm.pc_rel("rt_plane_rows_long_words_end"), asm.a(1))
+              asm.sub(:w, asm.d(3), asm.a(1))
+              emit_plane_row_spans(asm, columns, cells: asm.d(1), plane: asm.d(2))
+
+              # D5 rows (one or more) from A0 on the cartridge to the plane's rows from the address
+              # in D0, A1 where among the writes a row starts.
+              asm.label("rt_plane_rows_span")
+              emit_plane_row_command(asm)
+              asm.subq(:w, 1, asm.d(5))
+              asm.label("rt_plane_rows_row")
+              asm.move(:l, asm.d(0), asm.ind(3))
+              asm.jmp(asm.ind(1))
+              ((columns - 1) / 2).times { asm.move(:l, asm.post(0), asm.ind(2)) }
+              asm.label("rt_plane_rows_long_words_end")
+              asm.btst(0, asm.d(6))
+              asm.branch(:eq, "rt_plane_rows_next")
+              asm.move(:w, asm.post(0), asm.ind(2)) # an odd width's last cell
+              asm.label("rt_plane_rows_next")
+              asm.add(:l, asm.imm((columns * 2) << 16), asm.d(0)) # a row of the plane further on
+              asm.dbra(asm.d(5), "rt_plane_rows_row")
+              asm.rts
+            end
+
+            # The grid's rows in two spans: from the view's row to the last, then from the first
+            # to the view's. Each goes to rt_plane_rows_span with A0 its first row's cells, D0
+            # that row's address in the plane's map and D5 its rows. +cells+ holds where the grid's
+            # cells are and +plane+ where the plane's map is.
+            def emit_plane_row_spans(asm, columns, cells:, plane:)
+              asm.moveq(0, asm.d(0))
+              asm.move(:w, asm.d(4), asm.d(0))
+              asm.mulu(asm.d(6), asm.d(0))
+              asm.add(:l, asm.d(0), asm.d(0))
+              asm.movea(:l, cells, asm.a(0))
+              asm.add(:l, asm.d(0), asm.a(0)) # the view's row in the cartridge
+              asm.move(:w, asm.d(4), asm.d(0))
+              asm.lsl(:w, columns == 64 ? 7 : 6, asm.d(0)) # bytes a row of the plane
+              asm.add(:w, plane, asm.d(0))
+              asm.move(:w, asm.d(7), asm.d(5))
+              asm.sub(:w, asm.d(4), asm.d(5)) # the rows from the view's to the last
+              asm.bsr("rt_plane_rows_span")
+              asm.tst(:w, asm.d(4))
+              asm.branch(:eq, "rt_plane_rows_done")
+              asm.movea(:l, cells, asm.a(0))
+              asm.move(:w, plane, asm.d(0))
+              asm.move(:w, asm.d(4), asm.d(5)) # then the rows above the view's
+              asm.bsr("rt_plane_rows_span")
+              asm.label("rt_plane_rows_done")
+              asm.rts
+            end
+
+            # D0's address in a plane's map made the command that writes there (Hardware.command),
+            # with the copy's bit for +dma+. Both maps are in the last quarter of video memory, so
+            # the command's second word is the same for every row.
+            def emit_plane_row_command(asm, dma: false)
+              h = Console::GenesisHardware
+              asm.and(:w, asm.imm(0x3FFF), asm.d(0))
+              asm.swap(asm.d(0))
+              asm.move(:w, asm.imm((PLANE_A_AT >> 14) | (dma ? h::COMMAND_DMA : 0)), asm.d(0))
+              asm.or(:l, asm.imm(h::WRITE_VRAM), asm.d(0))
+            end
+
+            # The chip's source registers set from D3, an address on the cartridge or in work RAM.
+            # They hold it halved, since the chip counts words, a byte each, and the top two bits of
+            # the last are nought for a copy from the 68000's memory. A3 points at the control port.
+            # D2 and D3 are used.
+            def emit_dma_source_set(asm)
+              h = Console::GenesisHardware
+              register = ->(number) { h::VDP_REGISTER | (number << 8) }
+              asm.lsr(:l, 1, asm.d(3))
+              asm.move(:w, asm.imm(register.call(h::REG_DMA_SOURCE_LOW)), asm.d(2))
+              asm.move(:b, asm.d(3), asm.d(2))
+              asm.move(:w, asm.d(2), asm.ind(3))
+              asm.lsr(:l, 8, asm.d(3))
+              asm.move(:w, asm.imm(register.call(h::REG_DMA_SOURCE_MIDDLE)), asm.d(2))
+              asm.move(:b, asm.d(3), asm.d(2))
+              asm.move(:w, asm.d(2), asm.ind(3))
+              asm.lsr(:l, 8, asm.d(3))
+              asm.and(:w, asm.imm(0x7F), asm.d(3))
+              asm.or(:w, asm.imm(register.call(h::REG_DMA_SOURCE_HIGH)), asm.d(3))
+              asm.move(:w, asm.d(3), asm.ind(3))
             end
 
             # rt_vram_run_copied: D1 words (one or more) from A0 on the cartridge copied by the chip to D0 in
@@ -894,18 +1054,7 @@ module VBlank
               asm.or(:w, asm.imm(register.call(h::REG_DMA_LENGTH_HIGH)), asm.d(2))
               asm.move(:w, asm.d(2), asm.ind(3))
               asm.move(:l, asm.a(0), asm.d(3))
-              asm.lsr(:l, 1, asm.d(3))
-              asm.move(:w, asm.imm(register.call(h::REG_DMA_SOURCE_LOW)), asm.d(2))
-              asm.move(:b, asm.d(3), asm.d(2))
-              asm.move(:w, asm.d(2), asm.ind(3))
-              asm.lsr(:l, 8, asm.d(3))
-              asm.move(:w, asm.imm(register.call(h::REG_DMA_SOURCE_MIDDLE)), asm.d(2))
-              asm.move(:b, asm.d(3), asm.d(2))
-              asm.move(:w, asm.d(2), asm.ind(3))
-              asm.lsr(:l, 8, asm.d(3))
-              asm.and(:w, asm.imm(0x7F), asm.d(3))
-              asm.or(:w, asm.imm(register.call(h::REG_DMA_SOURCE_HIGH)), asm.d(3))
-              asm.move(:w, asm.d(3), asm.ind(3))
+              emit_dma_source_set(asm)
               # The command (Hardware.command) for D0, with the copy's bit.
               asm.move(:l, asm.d(0), asm.d(2))
               asm.lsr(:l, 8, asm.d(2))

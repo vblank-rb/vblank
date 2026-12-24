@@ -106,7 +106,7 @@ module VBlank
           def sections(memory, main:, registers:, frame_begins: nil, picture: :none, columns: 32, collision: false, fractions: false, camera: false,
                          colors: false, sound: false, music: nil, music_level_at: nil, effects: 0, plays: nil, recorded_parts: false,
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
-                         poses: false, blocks: false, bends: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
+                         poses: false, blocks: false, bends: false, narrow_maps: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
                          wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false,
                          only_channel_fades: false)
             entry = M68000.new("runtime entry")
@@ -122,6 +122,7 @@ module VBlank
                                       scene_backdrops: scene_backdrops,
                                       sprites: sprites_over_picture, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                       samples: !plays.nil?, runs: runs, poses: poses, blocks: blocks, bends: bends,
+                                      narrow_maps: narrow_maps,
                                       channel_fades: channel_fades, only_channel_fades: only_channel_fades)
             Collide.emit(asm, memory) if collision
             Saving.emit(asm, memory, list_moves: list_moves) if saves
