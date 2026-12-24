@@ -4,8 +4,8 @@
 # Wanderers — several people at one game. Up to four players walk around a little walled
 # meadow, each with the D-pad of their own controller, each drawn in a colour the game picked
 # for them at random the moment they joined. There is nothing to attack and nowhere to get to:
-# it is the smallest game where several people play at once, and it grows as playing together
-# does (joining from another machine is next).
+# it is the smallest game where several people play at once, at one machine or each at their
+# own (`vblank run --host` and `--join`).
 #
 # What it shows off, all through the friendly DSL and never a hardware register:
 #   * MORE THAN ONE PLAYER — `held(:left, player: 3)` reads the third player's controller. The
@@ -27,14 +27,15 @@
 #   * WHICH ONE IS ME — in a match over a network, each machine shows an arrow over its own
 #     walker (`drawing_for_local_player` and `mark`), and the game stays the same on every machine.
 #
-# It is for the Game Boy Advance, the Game Boy Color, the Super Nintendo, the Sega Genesis and the
-# PlayStation. The Advance and the Color read one controller, so a cartridge for either is a
-# one-player walk round the meadow. The Super Nintendo, the Genesis and the PlayStation seat four:
+# It is for the Game Boy Advance, the Game Boy Color, the Super Nintendo, the Sega Genesis, the
+# PlayStation and DOS. The Advance and the Color read one controller and DOS reads the keyboard
+# alone, its arrows the D-pad, so a build for any of those three is a one-player walk round the
+# meadow. The Super Nintendo, the Genesis and the PlayStation seat four:
 # the first controller, and three more in an adapter plugged into the second port (a Super
 # Multitap, a Sega Team Player, a PlayStation Multitap). With no adapter, the second port's own
 # controller is the second player, and the other two never join.
 # `players: { computer: 1..4, snes: 1..4, genesis: 1..4, ps1: 1..4, else: 1 }` says four seats on a
-# computer and on those three consoles and one on the other cartridges, and `max_players` makes the
+# computer and on those three consoles and one on the other builds, and `max_players` makes the
 # matching number of walkers. A game played on a computer is still built AS a console — its
 # screen size and its picture rules are that console's — so the computer builds of this game are
 # each console's, laid out for its screen.
@@ -43,7 +44,8 @@
 # straight through another. Two players may also be given the same colour, as two dice can
 # land the same way.
 #
-# Run it to build examples/build/wanderers.gba, .gbc, .sfc, .gen and .exe:
+# Run it to build examples/build/wanderers.gba, .gbc, .sfc, .gen, wanderers-ps1.exe and
+# wanderers-dos.exe:
 #   ruby examples/wanderers.rb
 # or play four on a computer, with a controller each (the first controller is player 1, the next
 # player 2, and so on), or two at one keyboard: player 1 on the arrows, player 2 on I J K L:
@@ -53,7 +55,7 @@ require_relative "../lib/vblank"
 
 module Wanderers
   # The most players a computer build seats, and a Super Nintendo, a Genesis or a PlayStation with an
-  # adapter in its second port. The other cartridges seat one.
+  # adapter in its second port. The other builds seat one.
   MAX_SEATS = 4
   SPEED = 1 # pixels a frame
   SIZE  = 8 # a walker is one 8x8 tile
@@ -64,7 +66,7 @@ module Wanderers
   # What a player's colour number holds before they join: no colour picked yet.
   NOT_PICKED = -1
 
-  # WHERE EVERYTHING GOES, worked out from the size of the screen the game is built for — the
+  # WHERE EVERYTHING GOES, worked out from the size of the screen the game is built for, such as the
   # Advance's 240×160 or the Color's 160×144. The meadow fills the screen inside a one-tile
   # wall, and the four players start in a square in the middle, a tile apart.
   Layout = Data.define(:width, :height) do
@@ -119,15 +121,15 @@ module Wanderers
     ........
   ART
 
-  GAME = VBlank.game("WANDERERS", consoles: %i[gba gbc snes genesis ps1],
+  GAME = VBlank.game("WANDERERS", consoles: %i[gba gbc snes genesis ps1 dos],
                                   players: { computer: 1..MAX_SEATS, snes: 1..MAX_SEATS,
                                              genesis: 1..MAX_SEATS, ps1: 1..MAX_SEATS, else: 1 }) do
     screen :tiled # a background for the meadow, and the console's own sprites for the walkers
     here = Layout.new(width: screen_width, height: screen_height)
 
-    # How many walkers this build makes: four on a computer, a Super Nintendo, a Genesis or a PlayStation, one on the other
-    # cartridges. It is the number `players:` gives this build, so no line below reads a player
-    # the build does not seat.
+    # How many walkers this build makes: four on a computer, a Super Nintendo, a Genesis or a
+    # PlayStation, one on the other builds. It is the number `players:` gives this build, so no
+    # line below reads a player the build does not seat.
     seats = max_players
 
     # Whether to mark which walker is this machine's own. A test that wants every machine of a match
@@ -204,8 +206,8 @@ module Wanderers
     # Which walker is mine: a little arrow over it, on this machine only. Who "me" is is different
     # on each machine of a match, so it may only change what is drawn: the block is held to drawing,
     # and nothing the game remembers can depend on it. A `mark` has no place of its own to remember;
-    # it is shown over its walker, wherever the walker is, while the `if` around it holds. A
-    # cartridge is played by one person at its own console, so the arrow is over the first walker.
+    # it is shown over its walker, wherever the walker is, while the `if` around it holds. On a
+    # console `me` is always player 1, so a console with four seats has the arrow over the first.
     if show_you_mark && seats > 1
       image :you_arrow, "#" => :white, "." => :transparent do
         YOU_ARROW_ART

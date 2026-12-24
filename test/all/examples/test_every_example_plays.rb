@@ -38,7 +38,12 @@ class TestEveryExamplePlays < Minitest::Test
     # A spark a frame until every slot is taken, then past it, the oldest given up for each new one.
     "sparks" => Watch.new(frames: 48, held: {}),
     # The heart walked left over one post and past it, then right over both and past the other.
-    "sprite_mover" => Watch.new(frames: 80, held: { 5..27 => %i[left], 31..76 => %i[right] })
+    "sprite_mover" => Watch.new(frames: 80, held: { 5..27 => %i[left], 31..76 => %i[right] }),
+    # The first player walks into the left and top walls and then the right and bottom ones; where
+    # a build seats four, the others join by their own buttons and walk out to a corner each.
+    "wanderers" => Watch.new(frames: 460, held: {
+      5..150 => %i[left up p2_right p2_up p3_left p3_down p4_right p4_down], 151..460 => %i[right down]
+    })
   }.freeze
 
   # The games of each example that declares one, by the file's name. A game says which file declared

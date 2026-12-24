@@ -6,8 +6,8 @@ ShareableConstants.require_file(VBlank.root.join("examples/wanderers").to_s)
 # joined. A build that plays on a computer seats four, and so do the Super Nintendo's cartridge,
 # through a Super Multitap, the Genesis's, through a Team Player, and the PlayStation's program,
 # through a Multitap; the Advance's and the Color's
-# seat the one controller their console
-# reads, the one-player walk that test/all/examples/test_wanderers_example.rb plays on every run.
+# seat the one controller their console reads, and DOS's the one keyboard: the one-player walk
+# that test/all/examples/test_wanderers_example.rb plays on every run.
 # These tests play the game as a computer builds it, so they are played through game_player by
 # each run whose player reads four players: the interpreter
 # (test/interpreter/examples/test_wanderers_interpreter.rb), and the game as C, as JavaScript and as

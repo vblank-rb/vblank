@@ -4,9 +4,9 @@ require "test_helper"
 ShareableConstants.require_file(VBlank.root.join("examples/wanderers").to_s)
 
 # The Wanderers example (examples/wanderers.rb) as a cartridge builds it, on every run's player:
-# one seat on the Advance and the Color, four on the Super Nintendo, the Genesis and the PlayStation. The first player walks the map
-# with the D-pad, drawn in the colour the game picked when they joined. Four players at once are
-# played in test/wanderers_tests.rb.
+# one seat on the Advance, the Color and DOS, four on the Super Nintendo, the Genesis and the
+# PlayStation. The first player walks the map with the D-pad, drawn in the colour the game picked
+# when they joined. Four players at once are played in test/wanderers_tests.rb.
 class TestWanderersExample < Minitest::Test
   # Where on a walker its own colour is sure to be, from its top left (see WanderersTests::BODY).
   BODY = [3, 3].freeze
