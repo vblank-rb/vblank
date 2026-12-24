@@ -169,7 +169,7 @@ module VBlank
         program.walk { |node| @funcs[node.name] = node if node.kind == :func }
         @func_mode = {}
         @scene_funcs = []
-        @default_mode = declared_mode(main_body) || DIRECT
+        @default_mode = boot_mode
         scene_targets.each { |target| assign_func_mode!(target, @default_mode, scene: true) }
         # A plain `call` sitting directly in the main loop — chiefly `once_a_frame`'s
         # hidden routine, but any bare per-frame helper the same way — is not a scene:
@@ -227,6 +227,17 @@ module VBlank
       # to the tree (those are separate scenes/helpers, resolved on their own).
       def main_body
         @program.children.reject { |node| node.kind == :func }
+      end
+
+      # The mode the game starts in. With no `screen` line above the game loop it is the painted
+      # screen, tear-free where the loop's own line asks for that. A line of another kind in the
+      # loop is refused (Guardrails::Checks::ScreenInsideScene), so it gives no mode here.
+      def boot_mode
+        declared = declared_mode(main_body)
+        return declared if declared
+
+        looped = declared_mode(main_body.select { |node| node.kind == :loop }.flat_map(&:children))
+        BITMAP_MODES.include?(looped) ? looped : DIRECT
       end
 
       # The funcs a scene dispatch (case node) in the main body picks — the real mode-switch

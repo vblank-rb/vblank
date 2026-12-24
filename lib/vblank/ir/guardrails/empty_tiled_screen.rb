@@ -56,6 +56,8 @@ module VBlank
 
           def detect(program)
             return [] unless only_tiled?(program)
+            # A `screen` of another kind in the game loop is ScreenInsideScene's to say.
+            return [] unless ScreenInsideScene.new.loop_findings(program).empty?
             return [] if paints?(program) || backdrop?(program)
 
             verb = bitmap_verb(program)

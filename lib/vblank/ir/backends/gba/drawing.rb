@@ -186,6 +186,12 @@ module VBlank
           # (#initial_forced_blank_bit). What else it sets, its backdrop, is the scene's arrival's
           # (#emit_scene_backdrop).
           #
+          # The settings of the display are written only while the game sets up, which it does one
+          # time (#emitting_setup). A later `screen` is of the screen already up
+          # (Checks::ScreenInsideScene refuses another kind), and the picture is held off from a
+          # `screen` line to the next gap between pictures, so a line a pass runs would blank the
+          # screen on every pass.
+          #
           # In a game where a screen sets a backdrop, every `screen` outside a scene's top also
           # writes the one it means (IR::SceneHandover#backdrop_of) where the console keeps it: a
           # game with no backgrounds sends no table of colours that would carry it.
@@ -195,6 +201,7 @@ module VBlank
 
             backdrop = scene_handover.backdrop_of(node) # nil: it follows a list, and stays as the list has it
             emit_backdrop_color(backdrop) if scene_handover.backdrops? && node.mode != :bitmap && backdrop
+            return unless @emitting_setup
 
             mode = node.mode
             value = if mode == :tiled
@@ -237,12 +244,31 @@ module VBlank
           # here, at boot, ahead of the game's first statement. A program that draws nothing
           # has nothing to show, and is left exactly as it was.
           def emit_default_screen(program)
-            nodes = program.walk.to_a
-            return if nodes.any? { |node| node.kind == :screen }
-            return unless nodes.any? { |node| node.category == :draw }
+            return if screen_set_up?(program)
+            return unless program.walk.any? { |node| node.category == :draw }
 
-            emit_screen(Build.screen(:bitmap))
+            emitting_setup { emit_screen(Build.screen(:bitmap)) }
           end
+
+          # Run +block+ with the statements it emits being ones that run once, as the game sets up.
+          # Every other statement, in the game loop, in a routine or on a timer, is emitted outside
+          # it, wherever in the cartridge its code goes.
+          def emitting_setup
+            @emitting_setup = true
+            yield
+          ensure
+            @emitting_setup = false
+          end
+
+          # Whether a `screen` line sets the screen up: one above the game loop, or one at the top
+          # of a scene.
+          def screen_set_up?(program)
+            setting_up = program.children.take_while { |statement| statement.kind != :loop }
+                                .reject { |statement| statement.kind == :func }
+            setting_up.any? { |statement| statement.walk.any? { |node| node.kind == :screen } } ||
+              program.walk.any? { |node| node.kind == :screen && scene_handover.scene_screen?(node) }
+          end
+          private :screen_set_up?
 
           # A screen the game paints is one background to the console — its third — and that
           # background's own settings set whether it is drawn in blocks, as any background's
