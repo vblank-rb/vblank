@@ -46,7 +46,7 @@ require_relative "ruby_compiler/initialize_watch"  # The traces that tell which 
 require_relative "ruby_compiler/memo_slots"        # What a scene's initialize put in a slot a helper keeps
 require_relative "ruby_compiler/outside_changes"  # What a scene's making changes outside the scene
 require_relative "ruby_compiler/game_files"       # The files of a game and what their trees say
-require_relative "ruby_compiler/class_variables"  # Refuses a class variable in the game's files
+require_relative "ruby_compiler/class_variables"  # Refuses a class variable in a game's code
 require_relative "ruby_compiler/setup_state_reads"  # The class variables and globals a scene's initialize reads
 require_relative "ruby_compiler/loop_places"      # What a `repeat`'s number is known to be, where its block reads an Array
 require_relative "ruby_compiler/fixed_picks"      # A fixed name or number that picks a scene
@@ -363,7 +363,7 @@ module VBlank
       # A block made from a Symbol is one verb call: no code of its own to read, so it runs as is.
       return block if block.source_location.nil?
 
-      ClassVariables.refuse_in_game_files!(block)
+      ClassVariables.refuse_in_block_file!(block)
       GameBlock.made(block, settings, Set.new.freeze)
     end
 

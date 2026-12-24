@@ -21,12 +21,12 @@ module VBlank
     #
     # ### Where the walk starts
     #
-    # The places outside every scene (Roots): the constants of the game's own files, the
-    # class-level `@` variables of the classes written there, the globals, and the storage of the
-    # thread and the fiber. The walk follows Arrays, Hashes, Sets, Structs, Data, Strings (by their
-    # text), Procs (by the locals they capture) and objects of the game's classes, each object once.
-    # A frozen object that is shareable cannot change and is not opened. It never starts at the
-    # builder or at an object of VBlank's own.
+    # The places outside every scene (Roots): the constants of the game's own files, the class
+    # variables and class-level `@` variables of the classes written there, the globals, and the
+    # storage of the thread and the fiber. The walk follows Arrays, Hashes, Sets, Structs, Data,
+    # Strings (by their text), Procs (by the locals they capture) and objects of the game's classes,
+    # each object once. A frozen object that is shareable cannot change and is not opened. It never
+    # starts at the builder or at an object of VBlank's own.
     #
     # ### What a snapshot costs
     #
@@ -107,14 +107,19 @@ module VBlank
         end
 
         def read_module(kind)
+          owner = HeldBy.ruby_name(kind)
           Module.instance_method(:constants).bind_call(kind, false).each do |name|
             next if Module.instance_method(:autoload?).bind_call(kind, name, false)
 
             value = Module.instance_method(:const_get).bind_call(kind, name, false)
-            add_root("#{kind.name}::#{name}", value) unless Module === value # rubocop:disable Style/CaseEquality -- any object
+            add_root("#{owner}::#{name}", value) unless Module === value # rubocop:disable Style/CaseEquality -- any object
           end
           Kernel.instance_method(:instance_variables).bind_call(kind).each do |name|
-            add_root("#{kind.name}.#{name}", Kernel.instance_method(:instance_variable_get).bind_call(kind, name))
+            add_root("#{owner}.#{name}", Kernel.instance_method(:instance_variable_get).bind_call(kind, name))
+          end
+          # Each class variable at its owner: an ancestor's is the ancestor's to read.
+          Module.instance_method(:class_variables).bind_call(kind, false).each do |name|
+            add_root("#{owner}.#{name}", Module.instance_method(:class_variable_get).bind_call(kind, name))
           end
         end
 

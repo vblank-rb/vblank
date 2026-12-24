@@ -81,6 +81,174 @@ end
 require SplitGameFiles.write("own/game.rb", SplitGameFiles.game("SplitOwnGame", above: SplitGameFiles.seeder("SplitOwnSeeder"),
                                                                                 body: "SplitOwnSeeder.seed"))
 
+# Two games one file loads. Only the second has a part with a class variable.
+SplitGameFiles.write("pair/counter.rb", <<~RUBY)
+  module SplitPairCounter
+    @@seen = 0
+
+    def self.seen = @@seen
+  end
+RUBY
+SplitGameFiles.write("pair/plain.rb", SplitGameFiles.game("SplitPlainGame"))
+SplitGameFiles.write("pair/counting.rb", SplitGameFiles.game("SplitCountingGame", above: "require_relative 'counter'",
+                                                                                 pass: "m = SplitPairCounter.seen"))
+require SplitGameFiles.write("pair/all.rb", "require_relative 'plain'\nrequire_relative 'counting'\n")
+
+# A part with a class variable setup reads, and one each the game reads, writes and takes apart as
+# it plays.
+SplitGameFiles.write("counted/parts/counter.rb", <<~RUBY)
+  module SplitCounter
+    @@limit = 7
+
+    def self.limit = @@limit
+    def self.bump = @@limit += 1
+    def self.both = ((@@limit, other = 1, 2))
+  end
+RUBY
+require SplitGameFiles.write("counted/game.rb", <<~RUBY)
+  require_relative "parts/counter"
+
+  module SplitCountedGame
+    def self.in_setup
+      VBlank.game("COUNTED", consoles: %i[gba gbc snes genesis ps1 dos]) do
+        m = 0
+        limit = SplitCounter.limit
+        game_loop { m = limit }
+      end
+    end
+
+    def self.read = passing { SplitCounter.limit }
+    def self.write = passing { SplitCounter.bump }
+    def self.taken_apart = passing { SplitCounter.both }
+
+    def self.passing(&work)
+      VBlank.game("COUNTED", consoles: %i[gba]) do
+        game_loop { instance_exec(&work) }
+      end
+    end
+  end
+RUBY
+
+# Scenes of a part whose setup uses class variables, in a game that starts them over.
+SplitGameFiles.write("restart/scenes.rb", <<~RUBY)
+  module SplitShared
+    @@seen = 3
+    @@count = 0
+    @@last = 0
+    def self.seen = @@seen
+    def self.bump = (@@count += 1)
+    def self.mark = (@@last = 5)
+  end
+
+  class SplitScene < VBlank::Scene
+    def update = @n += 1
+  end
+
+  class SplitReadingScene < SplitScene
+    def initialize = @n = SplitShared.seen
+  end
+
+  class SplitCountingScene < SplitScene
+    @@made = 0
+    def initialize
+      @@made += 1
+      @n = @@made
+    end
+  end
+
+  class SplitBumpingScene < SplitScene
+    def initialize = @n = SplitShared.bump
+  end
+
+  class SplitMarkingScene < SplitScene
+    def initialize
+      SplitShared.mark
+      @n = 1
+    end
+  end
+
+  # A class whose class variable each way of calling it adds to.
+  class SplitIds
+    @@n = 0
+    def next_id = @@n += 1
+    def self.up = @@n += 1
+    IDS = new
+  end
+
+  class SplitSubIds < SplitIds; end
+
+  class SplitLocalIdsScene < SplitScene
+    def initialize
+      ids = SplitIds.new
+      @n = ids.next_id
+    end
+  end
+
+  class SplitGivenIdsScene < SplitScene
+    def initialize(ids) = @n = ids.next_id
+  end
+
+  class SplitMethodIdsScene < SplitScene
+    def initialize = @n = SplitIds.method(:up).call
+  end
+
+  class SplitConstantIdsScene < SplitScene
+    def initialize = @n = SplitIds::IDS.next_id
+  end
+
+  class SplitNewIdsScene < SplitScene
+    def initialize = @n = SplitIds.new.next_id
+  end
+
+  class SplitHeldIdsScene < SplitScene
+    def initialize
+      @s = SplitIds.new
+      @n = @s.next_id
+    end
+  end
+
+  class SplitAliasedIdsScene < SplitScene
+    def initialize
+      s = SplitIds
+      @n = s.up
+    end
+  end
+
+  class SplitSentIdsScene < SplitScene
+    def initialize = @n = SplitIds.public_send(:up)
+  end
+
+  class SplitSetIdsScene < SplitScene
+    def initialize
+      SplitIds.class_variable_set(:@@n, SplitIds.class_variable_get(:@@n) + 1)
+      @n = 1
+    end
+  end
+
+  class SplitSubclassIdsScene < SplitScene
+    def initialize = @n = SplitSubIds.up
+  end
+RUBY
+require SplitGameFiles.write("restart/game.rb", <<~RUBY)
+  require_relative "scenes"
+
+  module SplitRestartGame
+    def self.game(kind)
+      VBlank.game("RESTART", consoles: %i[gba]) do
+        k = 0
+        part :play
+        given = kind == SplitGivenIdsScene ? [SplitIds.new] : []
+        owner = scene kind, *given
+        game_loop do
+          k += 1
+          owner.update
+          start_over :play if k == 4
+        end
+      end
+    end
+  end
+RUBY
+
 # A part with a `srand` that a second game's file loads after a first game has.
 SplitGameFiles.write("again/seeder.rb", SplitGameFiles.seeder("SplitAgainSeeder"))
 require SplitGameFiles.write("again/first.rb", SplitGameFiles.game("SplitAgainFirstGame", above: "require_relative 'seeder'"))
@@ -90,6 +258,10 @@ require SplitGameFiles.write("again/second.rb", SplitGameFiles.game("SplitAgainS
 # A gem's file that a game's file loads.
 SplitGameFiles.write("gemmed/vendor/gems/thing.rb", "module SplitThing\nend\n")
 require SplitGameFiles.write("gemmed/game.rb", SplitGameFiles.game("SplitGemmedGame", above: "require_relative 'vendor/gems/thing'"))
+
+# A test of the game, beside it, with a class variable of its own.
+require SplitGameFiles.write("tested/game.rb", SplitGameFiles.game("SplitTestedGame"))
+require SplitGameFiles.write("tested/test_game.rb", "require_relative 'game'\nclass SplitTestedGameTest\n  @@played = nil\nend\n")
 
 # A game split into files does what Ruby does, or is refused in words.
 class TestSplitGame < Minitest::Test
@@ -134,6 +306,71 @@ class TestSplitGame < Minitest::Test
     assert_match(/game\.rb:2: `Random\.srand`/, refusal)
   end
 
+  def test_a_class_variable_setup_reads_in_a_part_gives_ruby_s_answer
+    played = game_player.run(SplitCountedGame.in_setup.program(console: game_console), frames: 3)
+
+    assert_equal 7, played[:m]
+  end
+
+  def test_a_class_variable_the_game_reads_as_it_plays_is_refused_naming_it_and_the_line
+    refusal = assert_raises(VBlank::BuildError) { SplitCountedGame.read.program(console: :gba) }
+
+    assert_match(/counter\.rb:4: A class variable \(`@@limit`\) cannot run on the console/, refusal.message)
+    assert_match(/use a constant for data that does not change/, refusal.message)
+  end
+
+  def test_a_class_variable_the_game_writes_as_it_plays_is_refused
+    refusal = assert_raises(VBlank::BuildError) { SplitCountedGame.write.program(console: :gba) }
+
+    assert_match(/counter\.rb:5: A class variable \(`@@limit`\)/, refusal.message)
+  end
+
+  def test_a_class_variable_taken_apart_into_as_the_game_plays_is_refused
+    refusal = assert_raises(VBlank::BuildError) { SplitCountedGame.taken_apart.program(console: :gba) }
+
+    assert_match(/counter\.rb:6: A class variable \(`@@limit`\)/, refusal.message)
+  end
+
+  def test_a_class_variable_the_game_reads_is_refused_when_another_ractor_builds_it
+    refusal = refusal_in_another_ractor { SplitCountedGame.read }
+
+    assert_match(/counter\.rb:4: A class variable/, refusal)
+  end
+
+  def test_a_game_is_not_refused_for_the_class_variable_of_another_game_one_file_loads_with_it
+    assert SplitPlainGame.game.program(console: :gba)
+    assert_match(/counter\.rb:4: A class variable/, refusal_of(SplitCountingGame))
+  end
+
+  def test_a_game_is_not_refused_for_the_class_variable_of_a_test_beside_it
+    assert SplitTestedGame.game.program(console: :gba)
+  end
+
+  def test_a_scene_started_over_whose_setup_reads_a_class_variable_of_a_part_is_refused
+    assert_match(/`start_over` in a game where SplitReadingScene's setup reads `@@seen`/, restart_refusal(:SplitReadingScene))
+  end
+
+  def test_a_scene_started_over_whose_setup_adds_to_a_class_variable_is_refused
+    assert_match(/SplitCountingScene's setup reads `@@made`/, restart_refusal(:SplitCountingScene))
+  end
+
+  def test_a_scene_started_over_whose_setup_calls_a_method_that_adds_to_a_class_variable_is_refused
+    assert_match(/SplitBumpingScene's setup reads `@@count`/, restart_refusal(:SplitBumpingScene))
+  end
+
+  # A write is a change outside the scene, as a write of a class's `@` variable is.
+  def test_a_scene_started_over_whose_setup_writes_a_class_variable_is_refused
+    assert_match(/SplitMarkingScene changes `SplitShared\.@@last` outside the scene/, restart_refusal(:SplitMarkingScene))
+  end
+
+  # Ruby adds to the class variable again each time the scene is made, however the scene reaches it.
+  def test_a_scene_started_over_that_adds_to_a_class_variable_through_an_object_or_a_call_is_refused
+    %i[SplitLocalIdsScene SplitGivenIdsScene SplitMethodIdsScene SplitConstantIdsScene SplitNewIdsScene
+       SplitHeldIdsScene SplitAliasedIdsScene SplitSentIdsScene SplitSetIdsScene SplitSubclassIdsScene].each do |scene|
+      assert_match(/#{scene} changes `SplitIds\.@@n` outside the scene/, restart_refusal(scene), scene.to_s)
+    end
+  end
+
   def test_srand_in_a_part_an_earlier_game_loaded_first_is_refused
     assert SplitAgainFirstGame.game.program(console: :gba)
 
@@ -156,6 +393,57 @@ class TestSplitGame < Minitest::Test
     File.utime(Time.now + 5, Time.now + 5, part)
 
     assert VBlank::RubyCompiler::GameFiles.scan(part).seeds
+  end
+
+  def test_two_ractors_build_at_once
+    said = without_the_experimental_warning do
+      [Ractor.shareable_proc { SplitOwnGame.game }, Ractor.shareable_proc { SplitCountedGame.read }].map do |build|
+        Ractor.new(build) do |given|
+          given.call.program(console: :gba)
+          "built"
+        rescue VBlank::BuildError => e
+          e.message
+        end
+      end.map { |ractor| value_raising_its_cause(ractor) }
+    end
+
+    assert_match(/`Random\.srand`/, said.first)
+    assert_match(/counter\.rb:4: A class variable/, said.last)
+  end
+
+  # The files nobody loads are not read, whatever is in them.
+  def test_a_file_beside_the_game_that_ruby_cannot_read_does_not_stop_the_build
+    SplitGameFiles.write("odd/latin.rb", "# caf\xE9\nputs 1\n".b)
+    SplitGameFiles.write("odd/home/latin.rb", "# caf\xE9\nrequire_relative 'x'\n".b)
+    SplitGameFiles.write("odd/home/broken.rb", "def ( {{{ require_relative 'x")
+    closed = SplitGameFiles.write("odd/home/closed.rb", "srand\n")
+    require SplitGameFiles.write("odd/home/game.rb", SplitGameFiles.game("SplitOddGame"))
+
+    closed_to_reads(closed) { assert SplitOddGame.game.program(console: :gba) }
+  end
+
+  def test_a_loaded_file_that_can_no_longer_be_read_is_passed_over
+    closed = SplitGameFiles.write("closed/part.rb", "module SplitClosedPart\nend\n")
+    require SplitGameFiles.write("closed/game.rb", SplitGameFiles.game("SplitClosedGame", above: "require_relative 'part'"))
+
+    closed_to_reads(closed) { assert SplitClosedGame.game.program(console: :gba) }
+  end
+
+  # Work counted, not time: what is read is what Ruby loaded, however many files lie about.
+  def test_only_the_files_ruby_loaded_are_read_however_full_the_folder_of_the_game_is
+    30.times { |i| SplitGameFiles.write("full/other#{i}.rb", "require_relative 'other#{(i + 1) % 30}'\n") }
+    SplitGameFiles.write("full/part.rb", "module SplitFullPart\nend\n")
+    require SplitGameFiles.write("full/game.rb", SplitGameFiles.game("SplitFullGame", above: "require_relative 'part'"))
+
+    read = files_read_in("full") { 2.times { SplitFullGame.game.program(console: :gba) } }
+
+    assert_includes read, "game.rb"
+    assert_empty read - %w[game.rb part.rb], "a file Ruby did not load was read"
+    assert_equal read.uniq, read, "a file that did not change was read again"
+  end
+
+  private def restart_refusal(scene)
+    assert_raises(VBlank::BuildError) { SplitRestartGame.game(Object.const_get(scene)).program(console: :gba) }.message
   end
 
   private def refusal_of(game)

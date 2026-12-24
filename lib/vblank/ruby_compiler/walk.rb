@@ -231,6 +231,12 @@ module VBlank
                              Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
                              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::YieldNode].freeze
 
+      # The lines that read or write a class variable, each its own node.
+      CLASS_VARIABLE_NODES = [Prism::ClassVariableReadNode, Prism::ClassVariableWriteNode,
+                              Prism::ClassVariableOperatorWriteNode, Prism::ClassVariableOrWriteNode,
+                              Prism::ClassVariableAndWriteNode].freeze
+      private_constant :CLASS_VARIABLE_NODES
+
       # +node+ walked for what it does, its value unused.
       def statement(node)
         case node
@@ -296,6 +302,7 @@ module VBlank
         raise Refused.at(place(node), refusal.what, why: refusal.why, fix: refusal.fix) if refusal
 
         case node
+        when *CLASS_VARIABLE_NODES then refuse_class_variable!(node)
         when Prism::StatementsNode then walk_lines(node, true)
         when Prism::ParenthesesNode then node.body && value(node.body)
         when Prism::BeginNode then plain_begin(node)
@@ -363,6 +370,9 @@ module VBlank
       # keeps the line of the game that called it, so what a message says of those statements
       # points at what the author wrote.
       def line_source(line) = (library_walk? && @builder.walked_source) || author_source(line)
+
+      # A class variable met in code that runs as the game plays (ClassVariables).
+      def refuse_class_variable!(node) = raise(ClassVariables.refusal(node.name, place(node)))
 
       def refuse_not_built!(node, what)
         file = node.equal?(@call_node) ? @caller_file : @found.file
@@ -959,6 +969,7 @@ module VBlank
         when Prism::IndexTargetNode
           apply(target, settled(receiver.first, target), :[]=, [*receiver.last.map { |index| settled(index, target) }, given], {})
         when Prism::MultiTargetNode then write_nested_targets(target, given)
+        when Prism::ClassVariableTargetNode then refuse_class_variable!(target)
         else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
         end
       end

@@ -96,6 +96,10 @@ module VBlank
         found.keys
       end
 
+      # The name Ruby gave +kind+, a class or module. A game's class can have a `name` method of its
+      # own, so Module's is called round it.
+      def self.ruby_name(kind) = Module.instance_method(:name).bind_call(kind)
+
       # The class or module +owner+ holds in the constant +name+, or nil for anything else or an
       # autoload that is not loaded yet (22622, above).
       def self.module_named(owner, name)

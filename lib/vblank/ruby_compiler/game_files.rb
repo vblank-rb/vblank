@@ -34,13 +34,6 @@ module VBlank
 
       module_function
 
-      # The files of the game whose block is written in +block_file+: that file, and the files
-      # loaded as game code in its folder or below.
-      def of(block_file)
-        folder = "#{File.dirname(block_file)}/"
-        [block_file, *RubyCompiler.compiled_game_files.select { |file| file.start_with?(folder) }].uniq
-      end
-
       # Every file that is code of the game the block in +block_file+ builds, wherever it is: the
       # block's own file, the files loaded with `VBlank.require_game_file`, the files that define a
       # scene class, and every other file Ruby loaded (`require_relative` from any folder). Not

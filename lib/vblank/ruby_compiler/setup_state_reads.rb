@@ -16,9 +16,13 @@ module VBlank
       # One read: its +name+, the +scene+ class whose setup makes it, and +place+ ("game.rb:12").
       Read = Data.define(:name, :scene, :place)
 
-      # A class variable is refused in every game file (ClassVariables): only globals are read here.
+      # A line that reads a global or a class variable: `+=` and `||=` read before they write.
+      # A plain write is not one. This check asks only what setup reads; a scene's making that
+      # changes such a value, by any line, is refused by OutsideChanges.
       READ_NODES = [Prism::GlobalVariableReadNode, Prism::GlobalVariableOrWriteNode,
-                    Prism::GlobalVariableAndWriteNode, Prism::GlobalVariableOperatorWriteNode].freeze
+                    Prism::GlobalVariableAndWriteNode, Prism::GlobalVariableOperatorWriteNode,
+                    Prism::ClassVariableReadNode, Prism::ClassVariableOrWriteNode,
+                    Prism::ClassVariableAndWriteNode, Prism::ClassVariableOperatorWriteNode].freeze
       private_constant :READ_NODES
 
       CLASS_LEVEL_NODES = [Prism::InstanceVariableReadNode, Prism::InstanceVariableOrWriteNode,
