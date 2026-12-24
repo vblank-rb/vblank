@@ -180,7 +180,7 @@ module VBlank
       end
 
       # The modules whose methods only note a call and pass it on.
-      WRAPPER_MODULES = [Wrapper, DSL::StructSettings::MadeThing].freeze
+      WRAPPER_MODULES = [Wrapper, DSL::StructSettings::MadeThing, DSL::StructSettings::MadeCopy].freeze
 
       # Adds +object+ to each recording open, unless it is a class or module. Public for
       # InitializeWatch.note_made.

@@ -10,9 +10,10 @@ module VBlank
     # and the Array has two words of VBlank's own, told here, beside Ruby's `<<`, `shift`,
     # `each`, `delete_if`, `size` and more. Thing tells what one thing in it has.
     #
-    # Such an Array is on the screen from where you make it, also when the game only reads it to
-    # fill another one. Keep a table of starting places as plain numbers, in a Struct with no
-    # `drawn_as`, or in a constant above the game that the game only reads.
+    # Such an Array is on the screen from where the game makes it, also when the game only reads it
+    # to fill another one. Keep a table of starting places as plain numbers, in a Struct with no
+    # `drawn_as`, or in a constant above the game that the game only reads. To draw such a table,
+    # copy its things: `STARTS.map(&:dup)`.
     #
     # `ArrayOfThings` is only the name of this page. A game writes `Array.new(capacity: 30)`, and
     # never the name.

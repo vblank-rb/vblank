@@ -36,6 +36,18 @@ class WhereWalkedScene < VBlank::Scene
   end
 end
 
+# Where the drops of a game start, as a table above the game.
+WHERE_STARTS = [WhereDrop.new(40, 40)]
+
+# A scene that copies its drop from another.
+class WhereCopyScene < VBlank::Scene
+  def initialize
+    @drops = [WhereDrop.new(40, 40).dup]
+  end
+
+  def update; end
+end
+
 # A scene with no drops.
 class WhereEmptyScene < VBlank::Scene
   def update; end
@@ -110,12 +122,47 @@ class TestDrawnArrayWhereMade < Minitest::Test
     assert_behind_the_ship { [WhereDrop.new(40, 40)].dup }
   end
 
+  def test_a_dup_of_a_thing_made_by_a_scene_leaves_with_it
+    assert_scene_drops_leave(WhereCopyScene)
+  end
+
+  def test_a_dup_of_a_thing_is_behind_a_sprite_declared_after_it
+    assert_behind_the_ship { [WhereDrop.new(40, 40).dup] }
+  end
+
+  def test_a_clone_of_a_thing_is_behind_a_sprite_declared_after_it
+    assert_behind_the_ship { [WhereDrop.new(40, 40).clone] }
+  end
+
+  def test_copies_of_a_table_of_starts_are_behind_a_sprite_declared_after_them
+    assert_behind_the_ship { WHERE_STARTS.map(&:dup) }
+  end
+
+  def test_the_things_of_a_table_above_the_game_are_refused
+    assert_premade_refused { game_loop {} }
+  end
+
+  def test_the_things_of_a_table_above_the_game_are_refused_where_a_walk_changes_them
+    assert_premade_refused(at_line: true) { game_loop { @drops.each { |drop| drop.y += 1 } } }
+  end
+
   def test_an_array_made_after_a_sprite_is_in_front_of_it
     assert_equal WHITE, pixel(drop_game(game_console) do
       sprite :ship, image: :ship, at: [40, 40]
       drops = [WhereDrop.new(40, 40)]
       game_loop {}
     end)
+  end
+
+  private def assert_premade_refused(at_line: false, &loop_of_game)
+    game = drop_game(game_console) do
+      @drops = WHERE_STARTS
+      instance_exec(&loop_of_game)
+    end
+    error = assert_raises(VBlank::BuildError) { game.program(console: game_console) }
+
+    assert_match(/made before the game started.*`@drops = STARTS\.map\(&:dup\)`/m, error.message)
+    assert_match(/test_drawn_array_where_made\.rb:\d+: The Array/, error.message) if at_line
   end
 
   private def assert_behind_the_ship(&made)

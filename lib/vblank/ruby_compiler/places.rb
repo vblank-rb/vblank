@@ -1309,6 +1309,7 @@ module VBlank
                            fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<`.")
         end
         refuse_shared_setup_things!(array, kind, written, place)
+        refuse_things_made_before_game!(array, kind, written, place)
         if array.size > capacity
           raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, which setup puts #{array.size} things in, past its `capacity: #{capacity}`,",
                            why: "The console keeps a fixed number of sprites for it, set aside before the game starts.",
@@ -1324,6 +1325,19 @@ module VBlank
                                               written: written, place: place,
                                               settings: @builder.compiled_array_settings(array))
                   .tap { |drawn| drawn.fill_from_setup }
+      end
+
+      # Refuses +array+ where setup made none of its things, as with a constant's own Array: each
+      # thing is drawn among the sprites where the game made it, so these have no place there.
+      # +place+ is nil where no line of the game names the Array again.
+      def refuse_things_made_before_game!(array, kind, written, place)
+        return if array.empty? || @builder.array_sprite_place(array)
+
+        message = "The Array `#{written}` of #{kind.name} things drawn as sprites holds things made before the game started, " \
+                  "which cannot be drawn on the console.\n" \
+                  "A thing is drawn among the sprites where the game makes it, and the game did not make these.\n" \
+                  "To fix this, copy them in the game: `#{written} = STARTS.map(&:dup)`, where `STARTS` is the Array that holds them."
+        raise Refused.new([place, message].compact.join(": "))
       end
 
       # Refuses +array+'s setup things where one is put in twice, or held by another place of

@@ -40,6 +40,15 @@ module VBlank
         def [](...) = StructSettings.note_made(super)
       end
 
+      # On the things themselves. `dup` and `clone` make one without `new`, and both call
+      # `initialize_copy`, so a copy is noted where the game made it.
+      module MadeCopy
+        private def initialize_copy(source)
+          super
+          StructSettings.note_made(self)
+        end
+      end
+
       def self.note_made(thing)
         building = Builder::Session.builder
         building.note_thing_made(thing) if building.respond_to?(:note_thing_made)
@@ -58,6 +67,7 @@ module VBlank
         def drawn_as(image = nil, **settings)
           keep_setting(DRAWING_CONSTANT, StructSettings.drawing(self, image, settings))
           singleton_class.prepend(MadeThing)
+          prepend(MadeCopy)
           # A Struct a game's setup makes as it builds is known to that build by its name (RubyCompiler::PerFrameVerbs#class_named).
           building = Builder::Session.builder
           building.note_drawn_class(self) if building.respond_to?(:note_drawn_class)
