@@ -63,6 +63,12 @@ class TestGBCMemory < Minitest::Test
       image(:cell, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :cells, "#" => :cell, "." => :cell
     end
+    painted = proc do
+      colors :box, %i[transparent red green white]
+      canvas = Array.new(32, 0x11, width: :byte)
+      tiles :box, from: canvas, count: 1, colors: :box
+      game_loop { canvas[0] = 0x11 }
+    end
     bar = proc do
       instance_exec(&cells)
       status_bar :score, tiles: :cells, map: ["#" * 20] * 2, top: screen_height - 16
@@ -76,6 +82,7 @@ class TestGBCMemory < Minitest::Test
       "a tint" => [plain, proc { game_loop { tint :red, 50 } }],
       "a load of sprite tiles" => [proc { instance_exec(&tile_set); game_loop {} },
                                    proc { set = instance_exec(&tile_set); game_loop { set.copy_from :art, at: 1, count: 1, to: 0 } }],
+      "tiles painted from an Array" => [plain, proc { instance_exec(&painted) }],
       "a recording played once" => [proc { instance_exec(&recording); game_loop {} },
                                     proc { boom = instance_exec(&recording); game_loop { boom.play if pressed(:a) } }],
       "a recording played round" => [proc { instance_exec(&recording); game_loop {} },
@@ -137,7 +144,8 @@ class TestGBCMemory < Minitest::Test
                                  kept_sprites: lowering.keeps_unchanged_sprites?, holds_music: lowering.holds_music?,
                                  tune_plays_once: music.tune_plays_once?, effect_clock_step: music.effect_clock_step,
                                  cells_shown_now: lowering.cells_shown_now?, bar_covers: lowering.bar_covers_sprites?,
-                                 tile_loads: lowering.loads_sprite_tiles?, walks_colors: lowering.walks_colors?,
+                                 tile_loads: lowering.loads_sprite_tiles?, tile_runs: lowering.paints_tile_runs?,
+                                 walks_colors: lowering.walks_colors?,
                                  grids_kept: lowering.reserves_grid_kept?)
     [memory.used, VBlank::Console.for(:gbc).work_memory_reserved(program).sum(&:bytes)]
   end

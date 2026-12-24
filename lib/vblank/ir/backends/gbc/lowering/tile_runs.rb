@@ -39,10 +39,9 @@ module VBlank
 
             # Where a run's repacked tiles wait for the blank, and its flag saying they are waiting,
             # with where in picture memory each of its tiles goes — its bank and its address — for the
-            # runtime's copy (Runtime::Picture). In a game with a group of `tile_pictures`,
-            # +source_now+ is where that copy keeps what a run's places are counted from; nil in any
-            # other.
-            RunUpload = Data.define(:owed, :staging, :tiles, :source_now)
+            # runtime's copy (Runtime::TileCopies). +held+ says the game has a group of
+            # `tile_pictures`.
+            RunUpload = Data.define(:owed, :staging, :tiles, :held)
 
             # Bytes a tile takes in the Color's picture memory.
             TILE_BYTES = 16
@@ -53,9 +52,14 @@ module VBlank
             # Every painted run's copy, for the runtime, once #keep_tile_runs has placed them.
             def run_uploads
               (@run_places || {}).filter_map do |name, (owed, staging)|
-                RunUpload.new(owed: owed, staging: staging, tiles: run_tile_places(tile_runs.fetch(name)), source_now: @source_now)
+                RunUpload.new(owed: owed, staging: staging, tiles: run_tile_places(tile_runs.fetch(name)),
+                              held: tile_runs.each_value.any?(&:held_in))
               end
             end
+
+            # Whether the game has tiles that change picture while it plays: a group of
+            # `tile_pictures`, or tiles painted from a list.
+            def paints_tile_runs? = tile_runs.any?
 
             private
 
@@ -235,7 +239,6 @@ module VBlank
             def keep_tile_runs
               held = tile_runs.values.select(&:held_in)
               @held_pictures = held.to_h { |run| [run.name, @memory.reserve("the picture #{run.name.inspect} shows", 2)] }
-              @source_now = @memory.reserve("where a painted run's copy reads from", 2) if held.any?
               @run_places = tile_runs.values.to_h do |run|
                 owed = @memory.reserve("the painted tiles #{run.name.inspect}, waiting", held.any? ? 3 : 1)
                 next [run.name, [owed, 0]] if run.held_in
@@ -270,7 +273,15 @@ module VBlank
 
               emit_list_to_staging(run, staging)
               @asm.load(:a, 1)
+              emit_run_owed(owed)
+            end
+
+            # A run's flag set from A, which is not nought, and with it the one the blank asks
+            # first, so that a blank with no run owed walks none (Runtime::TileCopies).
+            def emit_run_owed(owed)
+              copies = Runtime::TileCopies
               @asm.load([owed], :a)
+              @asm.load([(@measuring ? Memory::FIRST : @memory[copies::STATE]) + copies::RUNS_OWED], :a)
             end
 
             def emit_list_to_staging(run, staging)
@@ -313,7 +324,7 @@ module VBlank
               @asm.load(:a, :h)
               @asm.load([owed + 2], :a)
               @asm.load_bank_of(:a, table_label(run.held_in))
-              @asm.load([owed], :a)
+              emit_run_owed(owed)
             end
           end
         end

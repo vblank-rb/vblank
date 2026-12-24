@@ -1609,14 +1609,15 @@ module VBlank
             end
 
             # A jump to +otherwise+ where the blank has nothing long to copy: no colours changed,
-            # no cells or rows of a map waiting, no rows bent. What is left, the sprite table above
-            # all, is short enough to fit behind a wake.
+            # no cells or rows of a map waiting, no rows bent, no tiles left from the blank before.
+            # What is left, the sprite table above all, is short enough to fit behind a wake.
             def emit_jump_unless_copies(asm, memory, otherwise)
               asm.load(:hl, memory[Picture::PALETTES_CHANGED])
               asm.load(:a, [:hli])
               asm.or_a([:hl])
               jobs = [Picture::CELLS, Picture::MAP_JOB, Picture::BENDING]
               jobs << Picture::BAR_JOB if memory.reserved?(Picture::BAR_JOB)
+              jobs << TileCopies::STATE if TileCopies.any?(memory) # TileCopies::LEFT
               jobs.each do |job|
                 asm.load(:hl, memory[job])
                 asm.or_a([:hl])

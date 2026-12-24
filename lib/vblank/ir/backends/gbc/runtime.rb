@@ -8,6 +8,7 @@ require_relative "runtime/lists"
 require_relative "runtime/picture"
 require_relative "runtime/picture_groups"
 require_relative "runtime/sprite_tile_loads"
+require_relative "runtime/tile_copies" # The blank's copies of tiles, each looked at once it is made
 require_relative "runtime/paint"
 require_relative "runtime/sound"
 require_relative "runtime/music"
@@ -73,14 +74,16 @@ module VBlank
           # +cells_shown_now+ that it changes a cell on the frame being drawn
           # (Lowering::Picture#cells_shown_now?), and +bar_covers+ that it tells a status bar to
           # cover sprites (Lowering::Picture#bar_covers_sprites?). +tile_loads+ means it loads sprite
-          # tiles from the cartridge (Lowering::SpriteTiles#loads_sprite_tiles?). +song_entries_in_banks+
+          # tiles from the cartridge (Lowering::SpriteTiles#loads_sprite_tiles?), and +tile_runs+
+          # that it paints tiles or shows `tile_pictures` (Lowering::TileRuns#paints_tile_runs?).
+          # +song_entries_in_banks+
           # means its songs' entries are kept in a bank, and copied out as each song starts
           # (GBC::Music#entries_in_banks?). +tune_plays_once+ means a song it plays as a tune plays once
           # (GBC::Music#tune_plays_once?). +walks_colors+ means it fades or tints (Lowering#walks_colors?).
           def reserve(memory, art:, effects: [], together: false, bar_rows: nil, slides: false, pans: false, wobbles: false, waves: false,
                       shapes: false, swells: false, noise_swells: false, banked_songs: false, clips: false, clip_laps: false, dark: false,
                       rumble: false, kept_sprites: false, holds_music: false, effect_table: false, cells_shown_now: false,
-                      bar_covers: false, tile_loads: false, song_entries_in_banks: false, tune_plays_once: false, effect_clock_step: nil,
+                      bar_covers: false, tile_loads: false, tile_runs: false, song_entries_in_banks: false, tune_plays_once: false, effect_clock_step: nil,
                       effect_tempo_step: nil, effect_tempo_now: false, driver_timer: false, walks_colors: false, grids_kept: false, shadow_map: false,
                       sets_cells: false, songs: false)
             # Must be first: the walk's tables share a page, and the first place there is fits them whole.
@@ -98,6 +101,7 @@ module VBlank
             # What the blank's and the lines' interrupts, the painter and the sound program read
             # stays in the half always in view, since other banks are in view while they run.
             memory.always_in_view do
+              TileCopies.reserve(memory) if tile_runs
               # With a request list, the sound program's places come before the picture's, so a
               # game near the end of the always-there half puts the picture's there last.
               reserve_sound(memory, driver_timer, sound) if driver_timer

@@ -31,7 +31,7 @@ module VBlank
               kinds << node.kind
               plays << node if node.kind == :play_sample
             end
-            [walk_tables(kinds), tile_loads(kinds), recordings(plays), rumble(kinds), dark_frames(program),
+            [walk_tables(kinds), tile_loads(kinds), tile_copies(kinds), recordings(plays), rumble(kinds), dark_frames(program),
              bar(program), bar_covers(program), cells_shown_now(program), music(program, kinds, plays)].compact
           end
 
@@ -47,6 +47,13 @@ module VBlank
             return unless kinds.include?(:load_sprite_tiles)
 
             item("the queue of sprite tiles to load") { |memory| Runtime::SpriteTileLoads.reserve(memory) }
+          end
+
+          # How far the blank got with the tiles a pass changed (Runtime::TileCopies).
+          def tile_copies(kinds)
+            return unless kinds.include?(:tile_run)
+
+            item("the tiles still to copy") { |memory| Runtime::TileCopies.reserve(memory) }
           end
 
           # The recordings' player (Clips#any?), and what the music player keeps beside it to put a

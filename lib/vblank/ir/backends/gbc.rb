@@ -441,6 +441,7 @@ module VBlank
                                   effect_tempo_now: lowering.music.counts_tempo_now?,
                                   cells_shown_now: lowering.cells_shown_now?,
                                   bar_covers: lowering.bar_covers_sprites?, tile_loads: lowering.loads_sprite_tiles?,
+                                  tile_runs: lowering.paints_tile_runs?,
                                   walks_colors: lowering.walks_colors?, grids_kept: lowering.reserves_grid_kept?,
                                   shadow_map: lowering.shadow_map?, sets_cells: lowering.sets_cells?)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?

@@ -358,7 +358,8 @@ module VBlank
                                        over_picture: sprites_over_picture, shadow: shadow_map, share_asm: share_asm)
               emit_oam_dma_held(asm)
               PictureGroups.emit(asm, memory) if groups
-              emit_tile_runs(asm, runs)
+              emit_repack_tiles(asm)
+              TileCopies.emit(asm, memory, runs)
               emit_sprites(asm, memory, lends: lends, tall_pieces: tall_pieces, over_picture: sprites_over_picture,
                                         index_in_bank: indexes_in_banks, lent_sprites: lent_sprites)
               emit_lend_colors(asm, memory, drawn_palettes, families: lent_families,
@@ -1482,11 +1483,7 @@ module VBlank
             # Color's at DE: 16 bytes, eight rows of two, the low bit of each of the row's pixels in
             # the first byte and the high bit in the second, the leftmost pixel in bit 7. A Color tile
             # holds places 0 to 3, so a place past them is made 0, black.
-            #
-            # rt_tile_runs_upload, in the blank: each run whose tiles were repacked since, put into
-            # picture memory by the console's own copy, a tile at a time, since a run's tiles need not
-            # sit side by side there — a background's or a sprite's picture's.
-            def emit_tile_runs(asm, runs)
+            def emit_repack_tiles(asm)
               asm.label("rt_repack_tiles")
               asm.load(:a, :b)
               asm.or_a(:c)
@@ -1538,141 +1535,6 @@ module VBlank
               asm.pop(:bc)
               asm.dec(:bc)
               asm.jump("rt_repack_tiles")
-
-              if runs.empty?
-                asm.label("rt_tile_runs_upload")
-                asm.ret
-                return
-              end
-
-              emit_tile_runs_upload(asm, runs.first.source_now)
-              emit_tile_runs_table(asm, runs)
-            end
-
-            # A run's copies are numbers, not instructions: rt_tile_runs_upload walks the table
-            # rt_tile_runs_table, so a run of many tiles costs the part of the cartridge always in
-            # view six bytes for each stretch of tiles side by side, where instructions of its own
-            # cost fifteen for each tile.
-            #
-            # Each run is the address of its "owed" flag, then its stretches, each the side of picture
-            # memory, where it goes, where it comes from and how many blocks of 16 bytes less one,
-            # then RUN_ENDS. An address of nought ends the table.
-            #
-            # A group of tile pictures is copied straight from the cartridge, so a game with one has
-            # a little more here (+source_now+ is where it keeps this, see Lowering::TileRuns). The
-            # flag is the bank to put in view for the copy and the two bytes after it what the
-            # run's places are counted from: the picture shown for a group, and nought for a list's
-            # run, whose bank nothing reads. The bank the game was in comes back after the run.
-            def emit_tile_runs_upload(asm, source_now)
-              h = Console::GBCHardware
-              read_pair = lambda do |low, high|
-                asm.load(:a, [:hli])
-                asm.load(low, :a)
-                asm.load(:a, [:hli])
-                asm.load(high, :a)
-              end
-              asm.label("rt_tile_runs_upload")
-              asm.load(:hl, "rt_tile_runs_table")
-              asm.label("rt_tile_runs_next")
-              read_pair.call(:e, :d)
-              asm.or_a(:e)
-              asm.ret(:z)
-              asm.load(:a, [:de])
-              asm.and_a(:a)
-              asm.jump_relative(:nz, "rt_tile_runs_owed")
-              asm.label("rt_tile_runs_pass")
-              asm.load(:a, [:hli])
-              asm.cp_a(RUN_ENDS)
-              asm.jump_relative(:z, "rt_tile_runs_next")
-              asm.load(:de, RUN_STRETCH_BYTES - 1)
-              asm.add_hl(:de)
-              asm.jump_relative("rt_tile_runs_pass")
-              asm.label("rt_tile_runs_owed")
-              emit_run_source_in_view(asm, source_now) if source_now
-              asm.xor_a(:a)
-              asm.load([:de], :a)
-              asm.label("rt_tile_runs_stretch")
-              asm.load(:a, [:hli])
-              asm.cp_a(RUN_ENDS)
-              asm.jump_relative(:z, "rt_tile_runs_done")
-              asm.load_high(h::VBK, :a)
-              read_pair.call(:e, :d)
-              read_pair.call(:c, :b)
-              asm.load(:a, [:hli])
-              asm.push(:hl)
-              asm.load(:l, :c)
-              asm.load(:h, :b)
-              asm.load(:c, :a)
-              if source_now # C is the blocks, kept while BC is what the places count from
-                asm.push(:bc)
-                asm.load(:a, [source_now])
-                asm.load(:c, :a)
-                asm.load(:a, [source_now + 1])
-                asm.load(:b, :a)
-                asm.add_hl(:bc)
-                asm.pop(:bc)
-              end
-              asm.call("rt_gdma")
-              asm.pop(:hl)
-              asm.jump_relative("rt_tile_runs_stretch")
-              asm.label("rt_tile_runs_done")
-              if source_now
-                asm.pop(:af)
-                asm.load_high(Memory::CURRENT_BANK, :a)
-                asm.select_rom_bank
-              end
-              asm.xor_a(:a)
-              asm.load_high(h::VBK, :a)
-              asm.jump_relative("rt_tile_runs_next")
-            end
-
-            # DE the run's flag and A what it holds: the game's bank kept on the stack, the flag's
-            # bank put in view, what the run's places count from kept at +source_now+, and DE left
-            # on the flag.
-            def emit_run_source_in_view(asm, source_now)
-              asm.load(:b, :a)
-              asm.load_high(:a, Memory::CURRENT_BANK)
-              asm.push(:af)
-              asm.load(:a, :b)
-              asm.load_high(Memory::CURRENT_BANK, :a)
-              asm.select_rom_bank
-              [0, 1].each do |byte|
-                asm.inc(:de)
-                asm.load(:a, [:de])
-                asm.load([source_now + byte], :a)
-              end
-              asm.dec(:de)
-              asm.dec(:de)
-            end
-
-            RUN_ENDS = 0xFF
-            RUN_STRETCH_BYTES = 6
-
-            def emit_tile_runs_table(asm, runs)
-              asm.label("rt_tile_runs_table")
-              runs.each do |run|
-                asm.data_words(run.owed)
-                tile_stretches(run).each do |bank, address, source, blocks|
-                  asm.data_bytes(bank)
-                  asm.data_words(address, source)
-                  asm.data_bytes(blocks - 1)
-                end
-                asm.data_bytes(RUN_ENDS)
-              end
-              asm.data_words(0)
-            end
-
-            # A run's tiles, joined where they sit side by side in picture memory, as they usually do:
-            # [the side of it, the address, the address of the first tile in staging, the tiles].
-            def tile_stretches(run)
-              run.tiles.each_with_index.with_object([]) do |((bank, address), k), stretches|
-                last = stretches.last
-                if last && last[0] == bank && last[1] + (last[3] * 16) == address
-                  last[3] += 1
-                else
-                  stretches << [bank, address, run.staging + (k * 16), 1]
-                end
-              end
             end
 
             # The sprite table's copy with interrupts held off. While the copy runs the processor can
@@ -1724,10 +1586,14 @@ module VBlank
             # A game whose sprites are shown over a painted screen (+over_picture+) copies the sprite
             # table on every screen, since the sprites show there too, and leaves the picture that
             # much less of the blank.
+            #
+            # In a game that copies tiles (TileCopies), a blank after one the tiles missed starts at
+            # rt_upload_rest, once they are in (#emit_upload_again).
             def emit_upload(asm, memory, groups: false, bar: false, label: "rt_upload", over_picture: false, shadow: false,
                             share_asm: nil)
               h = Console::GBCHardware
               pending = memory[PictureGroups::JOB] + PictureGroups::PENDING if groups
+              copies = TileCopies.any?(memory)
               asm.label(label)
               if over_picture
                 asm.call("rt_oam_dma_held")
@@ -1740,6 +1606,7 @@ module VBlank
               asm.load(:a, [:hli])
               asm.or_a([:hl])
               asm.call(:nz, "rt_picture_write_palettes")
+              asm.label("rt_upload_rest") if copies
               asm.load(:hl, memory[SCROLL])
               asm.load(:a, [:hli])
               asm.load_high(h::SCX, :a)
@@ -1770,7 +1637,7 @@ module VBlank
               end
               asm.load_high(h::LCDC, :a)
               asm.call("rt_bar_covers_first_row") if memory.reserved?(BAR_COVERS)
-              asm.call("rt_tile_runs_upload")
+              asm.call("rt_tile_copies") # the tiles the pass changed
               asm.call("rt_sprite_tile_loads") if SpriteTileLoads.any?(memory)
               # The cells a big map's view brought in (Runtime::BigMaps).
               asm.call("rt_big_view")
@@ -1814,6 +1681,11 @@ module VBlank
                 asm.load(:a, [pending])
                 asm.add_a(:a) # carry from 0xFF
                 asm.jump_relative(:c, "rt_upload_more")
+              end
+              if copies # ...or tiles copied past the blank
+                asm.load(:a, [memory[TileCopies::STATE] + TileCopies::LEFT])
+                asm.and_a(:a)
+                asm.jump_relative(:nz, "rt_upload_more")
               end
               asm.pop(:af)
               asm.ret
@@ -2059,7 +1931,7 @@ module VBlank
               if shares
                 asm.jump_relative("rt_upload_share_end")
                 asm.label("rt_upload_next_share")
-                asm.call("rt_upload")
+                emit_upload_again(asm, memory)
                 asm.jump_relative(:c, "rt_upload_share_end")
                 asm.load(:a, [memory[SHARE_WAS_HELD]])
                 asm.and_a(:a)
@@ -2073,15 +1945,50 @@ module VBlank
                 asm.jump_relative("rt_upload_wait")
                 asm.label("rt_upload_plays_wakes")
                 asm.call("rt_timer_share_over")
-                asm.label("rt_upload_wait")
               end
+              asm.label("rt_upload_wait") if shares || TileCopies.any?(memory)
               asm.call("rt_sleep_until_vblank")
-              asm.jump_relative(shares ? "rt_upload_next_share" : "rt_upload_whole")
+              if shares
+                asm.jump_relative("rt_upload_next_share")
+              elsif TileCopies.any?(memory)
+                emit_upload_again(asm, memory)
+                asm.jump_relative(:c, "rt_upload_wait")
+                asm.ret
+              else
+                asm.jump_relative("rt_upload_whole")
+              end
               return unless shares
 
               emit_upload_share_begin(share_asm, memory)
               emit_upload_share_held(share_asm, memory)
               DriverTimer.emit_take_waiting(share_asm, memory)
+            end
+
+            # The upload in a blank after the pass's first. Where tiles missed the blank before,
+            # they go first of all, and the sprite table and the colours, sent in the first, are
+            # left out. Where they miss this one too the blank is over, and nothing else is tried in
+            # it.
+            def emit_upload_again(asm, memory)
+              return asm.call("rt_upload") unless TileCopies.any?(memory)
+
+              left = memory[TileCopies::STATE] + TileCopies::LEFT
+              asm.load(:hl, left)
+              asm.load(:a, [:hl])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_upload_again_whole")
+              asm.load([:hl], TileCopies::AGAIN)
+              asm.call("rt_tile_copies")
+              asm.load(:hl, left)
+              asm.load(:a, [:hl])
+              asm.dec(:a) # TileCopies::MISSED
+              asm.scf
+              asm.jump_relative(:z, "rt_upload_again_done")
+              asm.load([:hl], 0)
+              asm.call("rt_upload_rest")
+              asm.jump_relative("rt_upload_again_done")
+              asm.label("rt_upload_again_whole")
+              asm.call("rt_upload")
+              asm.label("rt_upload_again_done")
             end
 
             # rt_upload_share_begin, in a bank: called as a pass ends, before its wait for the
@@ -2123,7 +2030,8 @@ module VBlank
               asm.label("rt_upload_share_held")
               asm.load(:b, 0)
               places = { CELLS => 1, FAR_CELLS => 4, Paint::LIST_DONE => 2, MAP_JOB => 1, BAR_JOB => 1,
-                         PictureGroups::JOB => 3, SHADOW_DIRTY => SHADOW_DIRTY_BYTES + 1 }
+                         PictureGroups::JOB => 3, SHADOW_DIRTY => SHADOW_DIRTY_BYTES + 1,
+                         TileCopies::STATE => TileCopies::RUNS_OWED }
               places.each do |name, bytes|
                 next unless memory.reserved?(name)
 
