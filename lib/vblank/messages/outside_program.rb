@@ -127,7 +127,7 @@ module VBlank
                                      name: "node", needed: "This needs node 18 or later, which runs the game as JavaScript.",
                                      commands: %w[node], version_switch: "--version", version_start: nil,
                                      oldest_major: 18, with_mise: "mise use node@lts", on_mac: "brew install node",
-                                     on_linux: "run `sudo apt install nodejs`",
+                                     on_linux: "get it from https://nodejs.org/en/download/",
                                      on_windows: "winget install OpenJS.NodeJS.LTS"
                                    ))
 

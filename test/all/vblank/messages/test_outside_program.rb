@@ -36,6 +36,12 @@ class TestOutsideProgram < Minitest::Test
     assert_equal "To install ffmpeg on Linux, run `sudo apt install ffmpeg`.", OutsideProgram::FFMPEG.how_to_get(:linux)
   end
 
+  # A Linux package of node can be an older one than the build takes.
+  def test_node_on_linux_comes_from_its_own_site
+    assert_includes OutsideProgram::NODE.how_to_get(:linux), "get it from https://nodejs.org/en/download/."
+    refute_includes OutsideProgram::NODE.how_to_get(:linux), "apt"
+  end
+
   # "Run the command again" is about the command the person ran, so how to see the failure comes
   # before how to install.
   def test_how_to_see_why_comes_before_how_to_install
