@@ -42,8 +42,9 @@ module VBlank
         built = @ruby_compiler_built_writes
         now_written = built && writes_by_variable
         writes = now_written && built.merge(now_written) { |_, before, after| before + after }
+        bounds = writes ? bounds_of_writes([*given.keys, *asked], writes) : {}
         given.each do |name, below|
-          now = writes && bound_of_writes(name, writes)
+          now = bounds[name]
           holds = now && now <= below
           fact = holds ? Places::BoundedName.new(name: name, below: below) : Places::UnprovenLoop.new(index: name, proof: :set)
           @ruby_compiler_places.note_found(fact)
@@ -51,7 +52,7 @@ module VBlank
         asked.each do |name|
           next if given.key?(name) || @ruby_compiler_places.known?(Places::UnprovenLoop.new(index: name, proof: :set))
 
-          below = writes && bound_of_writes(name, writes)
+          below = bounds[name]
           @ruby_compiler_places.note_found(Places::BoundedName.new(name: name, below: below)) if below
         end
       end
@@ -92,24 +93,44 @@ module VBlank
         end
       end
 
-      # The number +name+ is below where every write of it is a set to a number with a bound, or
-      # nil. A variable set from another asks that one's writes, and one set from itself has none.
-      def bound_of_writes(name, writes, open = [])
-        return if open.include?(name)
+      # Each of +names+, and each name one of their lines reads, that has a bound, with the number
+      # it is below.
+      #
+      # One variable is often set from another that is set from the first, as in a swap, so no name
+      # is followed into the next. Each is asked of what is known so far, and asked again each time
+      # a name its lines read gets a bound or a lower one, until none does. So no answer reached
+      # before another was known is the one kept.
+      def bounds_of_writes(names, writes)
+        bounds = {}
+        readers = {}
+        waiting = names.uniq
+        seen = waiting.to_set
+        outer = @ruby_compiler_bound_of_writes
+        until waiting.empty?
+          name = waiting.shift
+          @ruby_compiler_bound_of_writes = lambda do |other|
+            (readers[other] ||= Set.new) << name
+            waiting << other if seen.add?(other)
+            bounds[other]
+          end
+          below = bound_of_lines(writes[name])
+          next unless below && (!bounds[name] || below < bounds[name])
 
-        lines = writes[name]
+          bounds[name] = below
+          waiting |= readers.fetch(name, []).to_a
+        end
+        bounds
+      ensure
+        @ruby_compiler_bound_of_writes = outer
+      end
+
+      # The number every one of +lines+ sets its variable below, or nil where one is no set, or a
+      # set to a number with no bound.
+      def bound_of_lines(lines)
         return unless lines&.all? { |line| line.kind == :set }
 
-        open.push(name)
-        outer = @ruby_compiler_bound_of_writes
-        @ruby_compiler_bound_of_writes = ->(other) { bound_of_writes(other, writes, open) }
-        begin
-          bounds = lines.map { |line| number_below(line.value) }
-          bounds.max if bounds.all?
-        ensure
-          @ruby_compiler_bound_of_writes = outer
-          open.pop
-        end
+        bounds = lines.map { |line| number_below(line.value) }
+        bounds.max if bounds.all?
       end
     end
   end

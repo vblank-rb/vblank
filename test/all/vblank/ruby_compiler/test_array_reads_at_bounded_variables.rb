@@ -9,6 +9,44 @@ require "ruby_answers"
 class TestArrayReadsAtBoundedVariables < Minitest::Test
   include RubyAnswers
 
+  # A builder reduced to what works the bounds out, given the program's lines and the names a build
+  # asked about. It counts the values it is asked a bound of, and gives up past +most_visits+.
+  class BoundsAsked
+    include VBlank::RubyCompiler::PerFrameVerbs
+    include VBlank::RubyCompiler::BoundedNames
+
+    attr_reader :visits, :found
+
+    def initialize(lines, asked, most_visits: 1_000)
+      @program = VBlank::IR::Build.program(*lines)
+      @boot_inits = []
+      @ruby_compiler_places = self
+      @ruby_compiler_places_below = {}
+      @ruby_compiler_built_writes = {}
+      @ruby_compiler_bounds_asked = asked
+      @most_visits = most_visits
+      @visits = 0
+      @found = []
+    end
+
+    def number_below(node)
+      @visits += 1
+      raise "more than #{@most_visits} values asked for a bound" if @visits > @most_visits
+
+      super
+    end
+
+    def bounded_names = {}
+    def known?(_fact) = false
+    def note_found(fact) = @found << fact
+
+    # Each name found to be below a number, with the number.
+    def bounds
+      complete_bounded_names
+      @found.to_h { |fact| [fact.name, fact.below] }
+    end
+  end
+
   # A part that asks of one button of four, at a place it works out in several ways.
   class Buttons
     def initialize(game, way = 0)
@@ -97,6 +135,34 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
     player.run(built_program(:compiled, &game), frames: 6)
     assert_equal 1, (0..3).count { |x| player.screen.pixel(x, 8) != 0 }
     assert_equal 1, (0..3).count { |x| player.screen.pixel(x, 16) != 0 }
+  end
+
+  # Eight variables that trade places pair by pair, as a sort by swaps does, so each is set from
+  # every other and none has a bound of its own: a mask of one still has. The work is the number
+  # of lines, not of the ways from one name to the next.
+  def test_variables_that_swap_are_bounded_in_work_that_grows_with_their_lines
+    build = VBlank::IR::Build
+    names = (0..7).map { |at| :"v#{at}" }
+    lines = names.map { |name| build.set(name, build.int(5)) }
+    names.combination(2).each do |one, other|
+      kept = :"kept_#{one}_#{other}"
+      lines.push(build.set(kept, build.var_ref(one)), build.set(one, build.var_ref(other)), build.set(other, build.var_ref(kept)))
+    end
+    lines.push(build.set(:masked, build.binop(:&, build.var_ref(:v6), build.int(3))))
+    asked = BoundsAsked.new(lines, [:masked, *names])
+
+    assert_equal({ masked: 4 }, asked.bounds)
+    assert_operator asked.visits, :<=, lines.size * 10
+  end
+
+  # `x` is `y & 99`, which by itself is below 100, and `y` is below 4: the bound asked before
+  # `y` has one is asked again.
+  def test_a_bound_reached_before_one_it_reads_is_worked_out_again
+    build = VBlank::IR::Build
+    lines = [build.set(:x, build.binop(:&, build.var_ref(:y), build.int(99))), build.set(:y, build.int(3)),
+             build.set(:y, build.binop(:%, build.var_ref(:x), build.int(4)))]
+
+    assert_equal({ x: 4, y: 4 }, BoundsAsked.new(lines, %i[x y]).bounds)
   end
 
   def test_a_remainder_past_the_end_is_still_warned_of
