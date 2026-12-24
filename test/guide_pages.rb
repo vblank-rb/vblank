@@ -3,12 +3,13 @@
 require "test_helper"
 
 # The pages under guides/, read as their tests run them: every fenced block in the order of the
-# page. A page holds three kinds of block, and the tests find each by its language:
+# page. The tests find each block by its language, `ruby`, `sh` or `text`, and read a `ruby` one
+# by its first line:
 #
 # - `ruby` that starts `# FILE`: a whole file of the reader's project.
 # - `ruby` that starts `# in FILE`: some of the lines of a file the reader has already.
 # - `ruby` with neither: the body of a game block, as PLAIN_RUBY.md's are.
-# - `sh`: commands, one a line, run in the order of the page.
+# - `sh`: commands, run in the order of the page, one a line; a long one goes on after a `\`.
 # - `text`: what the last command of the `sh` block before it prints.
 module GuidePages
   FOLDER = VBlank.root.join("guides")
