@@ -249,12 +249,13 @@ module VBlank
       # written in the program is checked here, and one the game works out under a test it closes
       # again (#open_written_map_test). No block: the compiler walks these lines.
       def write_tile_number(col, row, index, now) # :nodoc:
-        col, row = number_read_twice(col, :cell_col), number_read_twice(row, :cell_row) if @padded
-        return if past_written_map?(col, row)
+        cell_col = number_read_twice(col, :cell_col)
+        cell_row = number_read_twice(row, :cell_row)
+        return if past_written_map?(cell_col, cell_row)
 
-        across = open_written_map_test(col, cols)
-        down = open_written_map_test(row, rows)
-        node = record(Build.set_tile(@name, Value.node_for(Value.whole(col)), Value.node_for(Value.whole(row)), index, now: now,
+        across = open_written_map_test(cell_col, cols)
+        down = open_written_map_test(cell_row, rows)
+        node = record(Build.set_tile(@name, Value.node_for(Value.whole(cell_col)), Value.node_for(Value.whole(cell_row)), index, now: now,
                                                                                             held: (true if @held)))
         @builder.note_held_tile_change(node) if @held
         down&.close_side(nil)
@@ -263,8 +264,10 @@ module VBlank
 
       # +number+ where a write on a padded map reads it twice, in its test and in the write: a
       # number written in the program, or one that reads the same both times, is itself, and
-      # anything else goes into a variable first.
+      # anything else goes into a variable first. A map with nothing added has no test.
       private def number_read_twice(number, why)
+        return number unless @padded
+
         whole = Value.whole(number)
         return whole if Value.fixed_number(whole) || read_again_alike?(whole.node)
 
@@ -359,12 +362,13 @@ module VBlank
       def set_tile_picked(col, row, number, keys, from: 0, now: nil) # :nodoc:
         refuse_on_bitmap_screen!("set_cell", instead: "Draw over the spot with `blit`")
         tiles = keys.map { |key| key && @tile_index.fetch(key) }
-        col, row = number_read_twice(col, :cell_col), number_read_twice(row, :cell_row) if @padded
-        return self if past_written_map?(col, row)
+        cell_col = number_read_twice(col, :cell_col)
+        cell_row = number_read_twice(row, :cell_row)
+        return self if past_written_map?(cell_col, cell_row)
 
-        across = open_written_map_test(col, cols)
-        down = open_written_map_test(row, rows)
-        node = record(Build.set_tile_picked(@name, Value.node_for(Value.whole(col)), Value.node_for(Value.whole(row)),
+        across = open_written_map_test(cell_col, cols)
+        down = open_written_map_test(cell_row, rows)
+        node = record(Build.set_tile_picked(@name, Value.node_for(Value.whole(cell_col)), Value.node_for(Value.whole(cell_row)),
                                             Value.node_for(Value.whole(number)), tiles, from: from, now: now, held: (true if @held)))
         @builder.note_held_tile_change(node) if @held
         down&.close_side(nil)

@@ -29,6 +29,8 @@ module VBlank
         picked_name: ["keeps the number of the name this line gets, which the game picks.", nil],
         list_entry: ["keeps the number of the list entry that the picked name stands for.", nil],
         cell_number: ["keeps the cell number set_cell works out. Every such line of the routine uses this one.", nil],
+        cell_col: ["keeps the column of a cell the game works out, to compare it with the width of the map.", nil],
+        cell_row: ["keeps the row of a cell the game works out, to compare it with the height of the map.", nil],
         cell_block:["keeps a place or a size of this block of cells. It is worked out one time for all the block.",
                      "Unneeded if the place and the size are numbers or variables."],
         cell_block_pick: ["keeps the number that picks the tile of each cell in the block.", nil],
