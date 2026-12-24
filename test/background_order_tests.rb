@@ -75,6 +75,27 @@ module BackgroundOrderTests
     assert_front_and_behind prog, front: :blue, behind: :green, console_frames_later: 4
   end
 
+  # ...and naming a layer moves only what named one. A background in a layer, written before one
+  # that names none, stays behind it: nothing else is in the stack to change places with.
+  def test_a_background_with_no_layer_stays_in_front_of_a_layered_one_written_before_it
+    [false, true].each do |in_a_scene|
+      prog = ordered_game do
+        layers :ground, :sky
+        layer(:sky) { background :sky, tiles: :blues, map: FULL_MAP }
+        if in_a_scene
+          scene(:play) { background :front, tiles: :reds, map: CHECKED_MAP }
+          state = var :state, 0
+          game_loop { call({ 0 => :play }, number: :state) }
+        else
+          background :front, tiles: :reds, map: CHECKED_MAP
+          game_loop { nil }
+        end
+      end
+
+      assert_front_and_behind prog, front: :red, behind: :blue
+    end
+  end
+
   CHECKED_MAP = Array.new(32) { |row| (0...32).map { |col| (row + col).even? ? "#" : " " }.join }.freeze
   FULL_MAP = Array.new(32) { "#" * 32 }.freeze
 

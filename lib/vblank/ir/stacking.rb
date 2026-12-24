@@ -278,16 +278,19 @@ module VBlank
       # objects in the same layer come out scenery-first, because an object is drawn
       # over the scenery it shares a level with.
       #
-      # Something that named no layer takes the place it has always had: scenery at the
-      # back, objects in front of it. That keeps a picture that names no layers exactly
-      # as it was, and it is what #scenery_over_objects? watches, because the two rules
-      # only disagree once the stack asks for scenery in front of an object.
+      # Something that named no layer takes the place it has always had. An object is in
+      # front of everything, and scenery keeps its place among the scenery, so it stays
+      # in front of a background written before it, whatever layer that one named
+      # (#scenery_keys). That keeps a picture that names no layers exactly as it was, and
+      # it is what #scenery_over_objects? watches, because the two rules only disagree
+      # once the stack asks for scenery in front of an object.
       #
       # An object that can be put in other layers as the program runs is in each of them
       # here too, as a stand-in named by #choice_name, so every place it can go has a level
       # worked out for it before it ever goes there.
       def back_to_front(scenery, objects, stack)
-        tagged = scenery.each_with_index.map { |node, nth| [node, :scenery, depth_key(node, stack, -1), nth] } +
+        keys = scenery_keys(scenery, stack)
+        tagged = scenery.each_with_index.map { |node, nth| [node, :scenery, keys[nth], nth] } +
                  objects.each_with_index.flat_map do |node, nth|
                    [node, *layer_choices(node)].map { |item| [item, :object, depth_key(item, stack, Float::INFINITY), nth] }
                  end
@@ -311,6 +314,14 @@ module VBlank
       # layer it can be put in, in the order those are counted.
       def levels_of(depths, object)
         [depths[object.name], *layer_choices(object).map { |choice| depths[choice.name] }]
+      end
+
+      # Where in the stack each of +scenery+ sits, the list already in the stack's order
+      # (#order_by_stack). One that named no layer sits where the one before it does, so
+      # it stays in front of it, and behind everything in the stack where none is before.
+      def scenery_keys(scenery, stack)
+        behind = -1
+        scenery.map { |node| behind = depth_key(node, stack, behind) }
       end
 
       # Where in the stack a thing sits, or +absent+ when it named no layer.
