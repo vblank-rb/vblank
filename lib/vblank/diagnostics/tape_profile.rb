@@ -124,6 +124,16 @@ module VBlank
         end
       end
 
+      # Hold +buttons+ on +core+, one that takes each controller's buttons by its port, as the Super
+      # Nintendo's and the Genesis's do. A player +console+ does not seat is refused, and a name
+      # that is no player's button goes to the first controller, whose core refuses it.
+      def self.hold_by_controller(core, buttons, console)
+        IR::Buttons.refuse_players_past_controllers!(buttons, console)
+        first, *others = IR::Buttons.by_controller(buttons, controllers: console.controllers)
+        [first + (Array(buttons) - IR::Buttons::HELD_NAMES.keys), *others]
+          .each_with_index { |held, port| core.set_buttons(held, port: port) }
+      end
+
       # What `rom.profile(tape:, frames:)` does on a console whose +profiler+ answers run_tape: the
       # tape and the frames checked, played, and reported for a person or as JSON. +routines+ is how
       # many of a frame's routines each reading keeps, the game's and the runtime's each; nil for

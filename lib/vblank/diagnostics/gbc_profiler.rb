@@ -67,6 +67,7 @@ module VBlank
       def measure(frames:, settle:, keys:)
         Emulator.with_cartridge(@rom, file_name: FILE_NAME) do |core|
           IR::Buttons.refuse_keys_without_keyboard!(keys, Console::COLOR)
+          IR::Buttons.refuse_players_past_controllers!(keys, Console::COLOR)
           core.set_keys(IR::Buttons.mask(keys))
           settle.times { core.run_frame }
           # Measured from power-on, the counts start from nought. Read off the console, they would
@@ -92,6 +93,7 @@ module VBlank
 
       def hold(core, buttons)
         IR::Buttons.refuse_keys_without_keyboard!(buttons, Console::COLOR)
+        IR::Buttons.refuse_players_past_controllers!(buttons, Console::COLOR)
         core.set_keys(IR::Buttons.mask(buttons))
       end
 

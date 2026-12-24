@@ -192,6 +192,22 @@ module VBlank
                              "keyboard. To fix this, hold only the buttons it has: #{console.buttons.join(', ')}."
       end
 
+      # A plain refusal of the buttons among +held+ of a player +console+ (its description) has no
+      # controller for.
+      def refuse_players_past_controllers!(held, console)
+        player = pad_names(held).map { |name| player_of(name) }.max
+        refuse_player_past_controllers!(player, console) if player
+      end
+
+      def refuse_player_past_controllers!(player, console)
+        return if player <= console.controllers
+
+        controllers = console.controllers == 1 ? "1 controller" : "#{console.controllers} controllers"
+        raise ArgumentError, "The buttons held include the buttons of player #{player}, and a #{console.title} " \
+                             "cartridge has #{controllers}. To fix this, hold only the buttons of " \
+                             "#{console.controllers == 1 ? 'player 1' : "players 1 to #{console.controllers}"}."
+      end
+
       # The pad buttons among +held+, and the keys among +held+, each by name.
       def pad_names(held) = held_names(held).select { |name| HELD_NAMES.key?(name) }
       def key_names(held) = held_names(held).select { |name| KEYBOARD_SET.include?(name) }

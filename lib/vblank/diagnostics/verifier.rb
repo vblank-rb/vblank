@@ -1489,13 +1489,8 @@ module VBlank
         return keys if pad.zero?
 
         player = ((pad.bit_length - 1) / IR::Buttons::PLAYER_SHIFT) + 1
-        console = Console.described(@rom.console)
-        return keys if player <= console.controllers
-
-        controllers = console.controllers == 1 ? "1 controller" : "#{console.controllers} controllers"
-        raise ArgumentError, "The buttons held include the buttons of player #{player}, and a #{console.title} " \
-                             "cartridge has #{controllers}. To fix this, hold only the buttons of " \
-                             "#{console.controllers == 1 ? 'player 1' : "players 1 to #{console.controllers}"}."
+        IR::Buttons.refuse_player_past_controllers!(player, Console.described(@rom.console))
+        keys
       end
 
       def validate_coords!(x, y)

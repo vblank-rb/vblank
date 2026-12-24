@@ -77,10 +77,7 @@ module VBlank
           core.plug_in_multitap if @multitap
         end
 
-        def hold(core, buttons)
-          IR::Buttons.by_controller(buttons, controllers: Console::SUPER_NINTENDO.controllers)
-                     .each_with_index { |held, port| core.set_buttons(held, port: port) }
-        end
+        def hold(core, buttons) = TapeProfile.hold_by_controller(core, buttons, Console::SUPER_NINTENDO)
       end
 
       FILE_NAME = "game.sfc"
@@ -93,7 +90,7 @@ module VBlank
         Emulator.with_cartridge(rom, file_name: FILE_NAME) do |core|
           # A game for more than two is measured with a Super Multitap in, as it is played.
           core.plug_in_multitap if IR::Backends::SNES::Runtime::Frame.reads_multitap?(places.source_program)
-          core.set_buttons(keys)
+          TapeProfile.hold_by_controller(core, keys, Console::SUPER_NINTENDO)
           # Settled by passes, as the frames each took are: sending the recordings across at power-on
           # takes many frames before the game has played one.
           core.run_frame while core.frames < MOST_FRAMES_TO_SETTLE && core.wram_read32(places.waits_counted_at) <= settle

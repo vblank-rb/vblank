@@ -158,4 +158,17 @@ class TestGBCProfiler < Minitest::Test
     assert_match(/passes of the game loop in 30 frames/, out.string)
     assert_match(/Your routines:\n.*count_up/m, out.string)
   end
+
+  # A Color has one controller, so another player's buttons are refused, not taken as nothing.
+  def test_held_keys_of_another_player_are_refused_in_plain_words
+    rom = GAME.build_rom(console: :gbc, out: StringIO.new, err: StringIO.new, profile: false)
+    tape = VBlank::Playthroughs::Tape.parse("vblank tape 1\nrecorded on: PROFILE 0x00000000\nstarts from: power-on\n\n5 p3_b\n")
+
+    { 2 => -> { rom.profile(out: StringIO.new, frames: 3, keys: %i[p2_a]) },
+      3 => -> { rom.profile(out: StringIO.new, tape: tape, frames: 1..3) } }.each do |player, profile|
+      error = assert_raises(ArgumentError, &profile)
+      assert_match(/player #{player}/, error.message)
+      assert_match(/1 controller/, error.message)
+    end
+  end
 end

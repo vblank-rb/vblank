@@ -86,6 +86,7 @@ module VBlank
         end
 
         def hold(core, buttons)
+          IR::Buttons.refuse_players_past_controllers!(buttons, Console::GENESIS)
           pad = IR::Backends::Genesis::HeadlessRun::PAD_BUTTONS
           IR::Buttons.by_controller(buttons, controllers: Console::GENESIS.controllers)
                      .each_with_index { |held, port| core.set_buttons(held & pad, port: port) }
@@ -101,7 +102,7 @@ module VBlank
           # A game for more than two is measured with a Team Player in, as it is played.
           frame = IR::Backends::Genesis::Runtime::Frame
           core.plug_in_team_player(six_buttons: frame.reads_six_buttons?(places.source_program)) if frame.reads_team_player?(places.source_program)
-          core.set_buttons(keys)
+          TapeProfile.hold_by_controller(core, keys, Console::GENESIS)
           core.run_frame while core.frames < MOST_FRAMES_TO_SETTLE && core.wram_read32(places.waits_counted_at) <= settle
           first = core.frames + 1
           core.take_processor_time # the first ask starts the count
