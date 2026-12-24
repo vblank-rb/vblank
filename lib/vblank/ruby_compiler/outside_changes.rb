@@ -118,9 +118,15 @@ module VBlank
             add_root("#{owner}.#{name}", Kernel.instance_method(:instance_variable_get).bind_call(kind, name))
           end
           # Each class variable at its owner: an ancestor's is the ancestor's to read.
-          Module.instance_method(:class_variables).bind_call(kind, false).each do |name|
-            add_root("#{owner}.#{name}", Module.instance_method(:class_variable_get).bind_call(kind, name))
-          end
+          Module.instance_method(:class_variables).bind_call(kind, false).each { |name| read_class_variable(kind, owner, name) }
+        end
+
+        # Adds the root for +name+, a class variable of +kind+, which a person knows as +owner+. One
+        # Ruby raises on, taken over by a superclass's of the same name, is left out.
+        def read_class_variable(kind, owner, name)
+          add_root("#{owner}.#{name}", Module.instance_method(:class_variable_get).bind_call(kind, name))
+        rescue RuntimeError
+          nil
         end
 
         # The thread's and the fiber's own storage, except what VBlank keeps there.

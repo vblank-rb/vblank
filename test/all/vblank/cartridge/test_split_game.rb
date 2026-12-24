@@ -201,6 +201,12 @@ SplitGameFiles.write("restart/scenes.rb", <<~RUBY)
 
   class SplitSubIds < SplitIds; end
 
+  # A class whose class variable its superclass's took over, which Ruby raises on a read of.
+  class SplitAbove; end
+  class SplitBelow < SplitAbove; end
+  SplitBelow.class_variable_set(:@@over, 1)
+  SplitAbove.class_variable_set(:@@over, 2)
+
   class SplitLocalIdsScene < SplitScene
     def initialize
       ids = SplitIds.new

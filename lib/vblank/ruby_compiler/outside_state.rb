@@ -297,7 +297,15 @@ module VBlank
 
       # Each class variable +owner+ defines, its name then its value. Those of its ancestors are
       # theirs.
-      def class_variables_of(owner) = owner.class_variables(false).flat_map { |name| [name, owner.class_variable_get(name)] }
+      def class_variables_of(owner) = owner.class_variables(false).flat_map { |name| class_variable_pair(owner, name) }
+
+      # +name+ then its value in +owner+, or nothing where Ruby raises on the read: a superclass's
+      # variable of the same name, set later, took this one over.
+      def class_variable_pair(owner, name)
+        [name, owner.class_variable_get(name)]
+      rescue RuntimeError
+        []
+      end
 
       # Does +object+ keep nothing but its instance variables: an object of a class of Ruby's written in a file, or a plain
       # Object (a sentinel, `Object.new`)?
@@ -455,7 +463,8 @@ module VBlank
       # Sets each class variable +owner+ defines back to its value in +was+, and takes away each one
       # set since.
       def put_back_class_variables(owner, was)
-        owner.class_variables(false).each { |name| owner.remove_class_variable(name) unless was.key?(name) }
+        # One taken over was never noted, so it is not one set since.
+        owner.class_variables(false).each { |name| owner.remove_class_variable(name) unless was.key?(name) || class_variable_pair(owner, name).empty? }
         was.each { |name, value| owner.class_variable_set(name, value) }
       end
     end

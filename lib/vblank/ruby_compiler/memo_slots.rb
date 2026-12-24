@@ -235,14 +235,20 @@ module VBlank
         Kernel.instance_method(:instance_variables).bind_call(kind).each do |name|
           store(Slot.new(holder: kind, name: name)) { Kernel.instance_method(:instance_variable_get).bind_call(kind, name) }
         end
-        Module.instance_method(:class_variables).bind_call(kind, false).each do |name|
-          store(Slot.new(holder: kind, name: name)) { Module.instance_method(:class_variable_get).bind_call(kind, name) }
-        end
+        Module.instance_method(:class_variables).bind_call(kind, false).each { |name| store_class_variable(kind, name) }
         Module.instance_method(:constants).bind_call(kind, false).each do |name|
           next if Module.instance_method(:autoload?).bind_call(kind, name, false)
 
           store(Slot.new(holder: kind, name: name)) { Module.instance_method(:const_get).bind_call(kind, name, false) }
         end
+      end
+
+      # Keeps what the class variable +name+ of +kind+ holds. One Ruby raises on, taken over by a
+      # superclass's of the same name, is not seen.
+      def store_class_variable(kind, name)
+        store(Slot.new(holder: kind, name: name)) { Module.instance_method(:class_variable_get).bind_call(kind, name) }
+      rescue RuntimeError
+        nil
       end
 
       # Keeps what the block reads for +slot+. A Ractor may not read what another Ractor's class

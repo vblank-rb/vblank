@@ -74,6 +74,12 @@ class OutsideNamer
   def count_named = Object.const_get(:OutsideLate).count
 end
 
+# A class whose class variable its superclass's took over, which Ruby raises on a read of.
+class OutsideAbove; end
+class OutsideBelow < OutsideAbove; end
+OutsideBelow.class_variable_set(:@@over, 1)
+OutsideAbove.class_variable_set(:@@over, 2)
+
 # A plain object of the game's.
 class OutsideBag
   attr_accessor :weight
@@ -213,6 +219,16 @@ class TestOutsideState < Minitest::Test
   def test_a_variable_a_method_of_an_object_in_an_array_finds_by_name_is_changed_once
     alone do
       agrees_from_the_start("a module found by name", &game_reading { OutsideTables::NAMERS[0].count_named })
+    end
+  end
+
+  # Ruby raises on a read of a class variable a superclass's took over. The build passes over that
+  # one, and does not take it away.
+  def test_a_class_variable_taken_over_by_a_superclass_s_is_passed_over
+    alone do
+      agrees_from_the_start("a class variable beside them", &game_reading { OutsideTally.bump })
+
+      assert_includes OutsideBelow.class_variables(false), :@@over
     end
   end
 
