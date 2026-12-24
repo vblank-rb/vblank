@@ -192,12 +192,17 @@ module VBlank
       # and what Ruby gives where it does not. Every local it reads is of the tree's scopes,
       # setup's; the scope the walk holds for a branch to keep its locals in is none of them.
       # A `**` written in such a call gives a Hash of what it hands on, each keyword given so.
-      def setup_argument(node)
+      # With +test+, the verb asks the argument as a test (`showing:`), so a flag that may be nil
+      # is false where it is nil.
+      def setup_argument(node, test: false)
         @scopes_of_no_tree = 1
         reading_live do
           next setup_keywords(node) if node.is_a?(Prism::AssocSplatNode)
 
-          as_setup_argument(in_scope({}) { value(node) }, node)
+          given = in_scope({}) { value(node) }
+          next truth(given) if test && given.is_a?(Kinds::OrNil) && given.kind == :flag
+
+          as_setup_argument(given, node)
         end
       end
 

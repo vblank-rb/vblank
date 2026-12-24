@@ -619,8 +619,9 @@ module VBlank
 
               walked = keywords[what]
             else
-              walked = setup_argument(walk, node, name, place)
+              walked = setup_argument(walk, node, name, place, test: what == :showing)
             end
+            refuse_nil_read_again!(walked, node, name, place) unless STATEMENT_ARGUMENTS.key?(name)
             refuse_words_worked_out!(node, site, words_source(location.path, setup), given[what], place) if words?(name, what) && !Kinds.played?(walked)
             note_constant_argument(name, what, place, location.path, site, node, argument_binding, setup) if ReadingVerbs.constant_value?(walked)
             note_shown_reads(node, name, place)
@@ -671,14 +672,27 @@ module VBlank
         def read_again?(name) = !ReadingVerbs::ON_TILED_SCREENS.include?(name) || Builder::Text::TILE_HARDWARE_MODES.include?(@screen_mode)
 
         # +node+, an argument of +name+ written at +place+, walked by +walk+.
-        def setup_argument(walk, node, name, place)
+        def setup_argument(walk, node, name, place, test: false)
           mark = statement_mark
-          walked = walk.setup_argument(node)
+          walked = walk.setup_argument(node, test: test)
           return walked unless recorded_since?(mark)
 
           raise Refused.at(place, "`#{name}` given a number that the game works out in steps (a test, a loop or a change)",
                            why: "The line reads its number again on each frame, and the steps run one time, where the line is.",
                            fix: "To fix this, work out the number in `game_loop` into a local of setup, and give that local here.")
+        end
+
+        # A verb that reads a number again on each frame cannot draw nil, and has no line to stop
+        # the game on where the number is nil, as a verb that draws once has.
+        def refuse_nil_read_again!(walked, node, name, place)
+          given = [walked].flatten
+          at = given.index { |each| each.is_a?(Kinds::OrNil) || (each.is_a?(Kinds::Mixed) && each.nilable?) }
+          return unless at
+
+          node = node.elements[at] if node.is_a?(Prism::ArrayNode)
+          raise Refused.at(place, "`#{name}` given `#{node.slice}`, which can be nil,",
+                           why: "The line reads its number again on each frame, and nil is no number.",
+                           fix: "To fix this, set a second name in `game_loop`, like `shown = #{node.slice} || 0`, and give `shown` here.")
         end
 
         # Refuses the words +node+ gives at +site+ unless they are proved fixed (FixedWords): setup

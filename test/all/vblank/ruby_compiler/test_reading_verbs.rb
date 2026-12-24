@@ -968,6 +968,132 @@ class TestReadingVerbs < Minitest::Test
     end
   end
 
+  def test_a_number_read_again_that_can_be_nil_is_refused
+    words = ->(verb, written) { /`#{verb}` given `#{Regexp.escape(written)}`, which can be nil,/ }
+    refused("a HUD number", words.call("draw_number", "a")) do
+      screen :tiled
+      n = 0
+      a = 0
+      draw_number a, 8, 8, :white
+      game_loop do
+        n += 1
+        a = n.odd? ? n : nil
+      end
+    end
+    refused("a fraction that can be nil", words.call("draw_number", "a")) do
+      screen :tiled
+      n = 0
+      a = 1
+      draw_number a, 8, 8, :white
+      game_loop do
+        n += 1
+        a = 1.5 if n == 4
+        a = nil if n == 7
+      end
+    end
+    refused("a field that can be nil", words.call("draw_number", "p.x")) do
+      screen :tiled
+      n = 0
+      p = AnswerBoat.new(true, 1)
+      draw_number p.x, 8, 8, :white if p.x
+      game_loop do
+        n += 1
+        p.x = n.odd? ? n : nil
+      end
+    end
+    refused("a number picking a colour", words.call("draw_text", "a")) do
+      screen :tiled
+      n = 0
+      a = 0
+      draw_text "HI", 8, 8, [:white, :red], showing: a
+      game_loop do
+        n += 1
+        a = n.odd? ? n : nil
+      end
+    end
+    refused("a layer's amount", words.call("layer", "a")) do
+      screen :tiled
+      layers :fog
+      image :dot, "#" => :white do
+        "########\n########\n########\n########\n########\n########\n########\n########"
+      end
+      n = 0
+      a = 0
+      layer(:fog, transparency: a) { sprite :dot, at: [8, 8] }
+      game_loop do
+        n += 1
+        a = n.odd? ? n : nil
+      end
+    end
+    refused("an item of an Array written on the line", words.call("mark", "a")) do
+      screen :tiled
+      image :dot, "#" => :white do
+        "########\n########\n########\n########\n########\n########\n########\n########"
+      end
+      n = 0
+      a = 0
+      box = sprite :box, at: [8, 8], image: :dot
+      other = sprite :other, at: [20, 8], image: :dot
+      mark box, offset: [0, a], over: other, with: :white
+      game_loop do
+        n += 1
+        a = n.odd? ? n : nil
+      end
+    end
+  end
+
+  # What the refusal says to do: a second name that always holds a number.
+  def test_a_second_name_that_holds_a_number_shows_what_a_nil_one_cannot
+    answer = proc do
+      screen :tiled
+      n = 0
+      shown = 0
+      draw_number shown, 8, 8, :white
+      game_loop do
+        n += 1
+        shown = n.odd? ? n : 0
+      end
+    end
+    game = proc do
+      screen :tiled
+      n = 0
+      a = 0
+      shown = 0
+      draw_number shown, 8, 8, :white
+      game_loop do
+        n += 1
+        a = n.odd? ? n : nil
+        shown = a || 0
+      end
+    end
+    shows_alike([8, 8, 24, 8], answer, game)
+  end
+
+  # `showing:` asks a test, and nil is false in one, as in Ruby.
+  def test_a_flag_that_can_be_nil_picks_a_colour
+    answer = proc do
+      screen :tiled
+      n = 0
+      a = false
+      draw_text "HI", 8, 8, [:white, :red], showing: a
+      game_loop do
+        n += 1
+        a = n.odd?
+      end
+    end
+    game = proc do
+      screen :tiled
+      n = 0
+      a = false
+      draw_text "HI", 8, 8, [:white, :red], showing: a
+      game_loop do
+        n += 1
+        a = n.odd? ? true : nil
+      end
+    end
+    shows_alike([8, 8, 16, 8], answer, game)
+  end
+
   def test_a_scene_that_shows_its_own_number_can_be_started_over
     answer = proc do
       screen :tiled
