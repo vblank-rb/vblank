@@ -13,6 +13,9 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
 
   Game = SoundMomentsGame
 
+  # A call, six machine cycles of four of the emulator's clock each, against the 912 of a line.
+  LONGEST_INSTRUCTION_LINES = 24.0 / 912
+
   # The chime is asked for every +every+ passes. +driver+ is the sound driver's settings. +work+
   # loops of counting make a pass take several frames. With +stop_every+ the recording is played
   # and stopped again every that many passes, and otherwise played once, in pass 3.
@@ -645,22 +648,36 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       core.destroy
       start = start_of_line_144(frames)
       range.reject do |at|
-        frames[at].any? { |arrival| ((144 + (((arrival.last - start) % (154 * 912)) / 912.0)) % 154).between?(line - 1, 143.9) }
+        frames[at].any? { |arrival| line_match_taken?((144 + (((arrival.last - start) % (154 * 912)) / 912.0)) % 154, line) }
       end
     end
   end
 
+  # Whether an interrupt taken on display line +taken+ is late enough to be +line+'s match, which
+  # is asked for as the line before begins.
+  private def line_match_taken?(taken, line) = taken.between?(line - 1 - LONGEST_INSTRUCTION_LINES, 143.9)
+
   # Where line 144 starts, in the emulator's clock within a frame (912 a line, 154 lines): the
-  # soonest a blank's interrupt is taken.
+  # soonest a blank's interrupt is taken. An interrupt waits for the instruction under way (Pan
+  # Docs, "Interrupt Handling"), so that can be up to one instruction after the line began, and
+  # another line's interrupt, taken at once, measures that much before its line.
   private def start_of_line_144(frames)
     blank = VBlank::Console::GBCHardware::VBLANK_VECTOR
     frames.drop(10).flatten(1).filter_map { |pc, *, cycle| cycle % (154 * 912) if pc == blank }.min
   end
 
   # A line match written over the same way leaves a status bar's sprites on: the bar's interrupt
-  # never comes. This game's plays reach that moment in some of these frames.
+  # never comes. Which of these games' plays reaches that moment depends on where the code's
+  # timing falls, so there are several.
   def test_a_play_that_clears_the_timers_request_as_the_bars_line_begins_loses_no_interrupt
-    assert_empty frames_with_no_line_interrupt_from(128, covering_bar_game(gap: 31), 100..200)
+    [17, 40, 60, 117].each do |gap|
+      assert_empty frames_with_no_line_interrupt_from(128, covering_bar_game(gap: gap), 100..200), "gap #{gap}"
+    end
+  end
+
+  def test_an_interrupt_a_line_early_is_not_taken_for_the_lines_match
+    assert line_match_taken?(127 - LONGEST_INSTRUCTION_LINES, 128)
+    refute line_match_taken?(126.0, 128)
   end
 
   # A recording coming round is logged at its frame's blank, ahead of the notes of every wake after
