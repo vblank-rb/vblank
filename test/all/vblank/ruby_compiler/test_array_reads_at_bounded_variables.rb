@@ -131,4 +131,22 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
 
     assert_match(/`held` can be given nil/, warnings_of(&game).join)
   end
+  # A scene's or a routine's name read at a proved place is in no variable until `call` keeps it.
+  def test_a_call_of_a_name_at_a_proved_place
+    [false, true].each do |changed|
+      game = proc do
+        screen :bitmap
+        total = 0
+        steps = [func(:one) { total += 1 }, func(:two) { total += 10 }]
+        at = 0
+        game_loop do
+          at = (at + 1) % 2
+          steps[0] = steps[1] if changed && total > 100
+          call steps[at] if total < 30
+        end
+      end
+
+      assert_equal 32, game_player.run(built_program(:compiled, &game), frames: 8)[:total], "changed: #{changed}"
+    end
+  end
 end

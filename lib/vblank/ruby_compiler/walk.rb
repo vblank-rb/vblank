@@ -2548,6 +2548,9 @@ module VBlank
       # over every scene the game declares. The game stops where the Symbol names none, as Ruby
       # would.
       def call_scene_named(node, state)
+        # A Symbol read straight from a table or an Array, at a place proved to be in it, is in no
+        # variable yet.
+        state = state_in_variable(state, why: :picked_name) if %i[table_get list_get].include?(state.handle.node.kind)
         refuse_not_built!(node, "`call` of a Symbol that no place of the game keeps") unless state.handle.handle?
         refuse_not_built!(node, "The answer of `call` of a Symbol the game works out") unless unused?(node)
 
