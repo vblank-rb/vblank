@@ -28,6 +28,11 @@ module VBlank
     #
     # Nothing else of the library is needed here, so the window's process loads none of it.
     class BuildWatch
+      # The descriptor a helper says what it is doing on. Windows hands a child its three standard
+      # ones only, so there it is standard output, and the helper sends what a game file prints to
+      # standard error instead (BuildHelper.main).
+      PIPE_FD = Gem.win_platform? ? 1 : 3
+
       # How it ended: +written+, the path of the written game, or +refusal+, the words for why there
       # is none, or neither when the player stopped the window first.
       Outcome = Data.define(:written, :refusal) do
@@ -51,6 +56,16 @@ module VBlank
         def stop? = false
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         def wait_until(_seconds) = nil
+      end
+
+      # Starts a helper (+command+ its argument list, +env+ set over this process's environment),
+      # and gives back its pid and the end of the pipe it says what it is doing on. The helper is a
+      # child of the caller, so the caller is the one that watches it and reaps it.
+      def self.start_helper(command, env = {})
+        reader, writer = IO.pipe
+        pid = Process.spawn(env, *command, PIPE_FD => writer, in: File::NULL)
+        writer.close
+        [pid, reader]
       end
 
       # +io+ is the helper's end of what it says, +pid+ the helper, and +title+ the game's, which

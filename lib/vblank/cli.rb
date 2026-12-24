@@ -1747,10 +1747,16 @@ module VBlank
       # A game whose menu can start a match is written with what a match needs to know of it too.
       facts = match || !menu_match_launch(game_file, game).nil?
       unless slot.current?(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts)
-        pid, pipe = VBlank::Live::BuildHelper.start(game_file: game_file, console: console, settings: given_settings, slices: chosen_slices,
-                                                    slot: slot, library: library, match: facts, shell: shell)
+        asked = { game_file: game_file, console: console, settings: given_settings, slices: chosen_slices, slot: slot,
+                  library: library, match: facts, shell: shell }
+        if VBlank::Live::WindowProcess.hands_on_pipe?
+          pid, pipe = VBlank::Live::BuildHelper.start(**asked)
+        else
+          command = VBlank::Live::BuildHelper.command_line(**asked)
+        end
       end
       VBlank::Live::WindowProcess.become(window_launch(game_file, game, console, slot.script_path, pid), helper_pipe: pipe,
+                                                                                                      helper_command: command,
                                                                                                       zjit: zjit_on?, match: match, shell: shell)
     rescue ArgumentError => e
       raise build_stopped(e)
@@ -1779,8 +1785,7 @@ module VBlank
     end
 
     # Whether the play goes through a helper process (#play_built_in_helper): a person playing in a
-    # window, on a Ruby that can hand the helper a descriptor and replace itself with the window's
-    # process (Live::WindowProcess.available?).
+    # window, on a Ruby that can become the window's process (Live::WindowProcess.available?).
     def build_in_helper?
       require_relative "live"
       VBlank::Live::WindowProcess.available?

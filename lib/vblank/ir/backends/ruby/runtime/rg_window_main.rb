@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
 # The window vblank run opens, in a process of its own. vblank run starts a helper process that
-# builds the game (Live::BuildHelper), then becomes this: a fresh Ruby holding only what a game
-# written out as one Ruby file carries (Ruby::SCRIPT_PARTS and rg_script_main.rb, loaded from the
-# library ahead of this file) and Live::BuildWatch, and for a match over a network the network's
-# parts (Live::WindowProcess::MATCH_PARTS). Nothing of the build is ever in this process, so the
-# game plays with none of the build's memory to look after.
+# builds the game (Live::BuildHelper; on Windows this process starts it), then becomes this: a
+# fresh Ruby holding only what a game written out as one Ruby file carries (Ruby::SCRIPT_PARTS and
+# rg_script_main.rb, loaded from the library ahead of this file) and Live::BuildWatch, and for a
+# match over a network the network's parts (Live::WindowProcess::MATCH_PARTS). Nothing of the
+# build is ever in this process, so the game plays with none of the build's memory to look after.
 #
 # The window opens at once at the console's size, shows what the helper is doing, reads the game it
 # wrote (Ruby::WrittenGame.read), and plays it as a script plays its own (VBlankScript.play). A
@@ -22,8 +22,9 @@ module VBlankWindow
   # +arguments+ is one JSON object, written by vblank run (CLI#play_built_in_helper): the window's
   # title, size, menu and buttons, where save states are kept, where the game is written, the
   # helper's pid and the descriptor it says what it is doing on (both nil when the game is written
-  # already), whether to turn YJIT on, the match (CLI#match_launch, nil for none) and the options
-  # VBlankScript.play takes.
+  # already, or when this process starts the helper), that helper (its command line and environment,
+  # nil for none), whether to turn YJIT on, the match (CLI#match_launch, nil for none) and the
+  # options VBlankScript.play takes.
   #
   # However this ends (the game played, a refusal, the window closed during the build, an error,
   # Ctrl-C), the helper is ended and reaped: a helper left running holds the whole build.
@@ -32,10 +33,8 @@ module VBlankWindow
     launch = JSON.parse(arguments.fetch(0))
     options = launch.fetch("options").transform_keys(&:to_sym)
     match = launch["match"]&.transform_keys(&:to_sym)
-    if launch["helper_pid"]
-      watch = VBlank::Live::BuildWatch.new(IO.for_fd(launch.fetch("build_fd")), pid: launch.fetch("helper_pid"),
-                                                                                title: launch.fetch("title"))
-    end
+    stop_with_parent if launch["stop_with_parent"]
+    watch = build_watch(launch)
     VBlankScript.turn_on_yjit if launch.fetch("yjit")
     window = open_window(launch, options) unless match && !match[:window]
     if watch
@@ -67,6 +66,39 @@ module VBlankWindow
   ensure
     window&.close
     watch&.stop_helper
+  end
+
+  # The watch on the helper building the game, started here where vblank run could not start it and
+  # hand its pipe on (Windows); nil when the game is written already.
+  def self.build_watch(launch)
+    if (helper = launch["build_helper"])
+      pid, pipe = VBlank::Live::BuildWatch.start_helper(helper.fetch("command"), helper.fetch("env"))
+    elsif (pid = launch["helper_pid"])
+      pipe = IO.for_fd(launch.fetch("build_fd"))
+    end
+    VBlank::Live::BuildWatch.new(pipe, pid: pid, title: launch.fetch("title")) if pid
+  end
+
+  # How long the window is given to close by itself once the command that waits for it has ended,
+  # and how often it looks whether that has happened.
+  PARENT_GONE_SECONDS = 2
+  PARENT_CHECK_SECONDS = 0.1
+
+  # On Windows vblank run waits for this process (Live::WindowProcess) and holds the other end of its
+  # standard input. When that ends, vblank run has been ended, and this process stops as it would if
+  # the two were one: interrupted, so the window closes and saves are written, then ended anyway.
+  #
+  # Must not wait inside a read: while one is under way on Windows, anything else that asks about
+  # that pipe waits for it too, starting a process included. So the pipe is looked at, not read,
+  # until there is something to take.
+  def self.stop_with_parent
+    main = Thread.current
+    Thread.new do
+      sleep PARENT_CHECK_SECONDS until $stdin.wait_readable(0) && $stdin.read_nonblock(1, exception: false).nil?
+      main.raise(Interrupt)
+      sleep PARENT_GONE_SECONDS
+      exit!(130)
+    end
   end
 
   # What stops a match, when this process plays one; none otherwise, as Live::MatchPlay is not loaded.

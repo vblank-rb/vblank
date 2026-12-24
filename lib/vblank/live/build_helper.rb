@@ -8,31 +8,30 @@ module VBlank
     # The hidden process that builds a game for a window that waits (BuildWatch). vblank run starts
     # it (BuildHelper.start), and it builds the game, writes it out as one Ruby file
     # (IR::Backends::Ruby#build_script), says where, and ends: everything the build made goes with
-    # it, and the window plays the written game with none of it.
+    # it, and the window plays the written game with none of it. Where the command cannot hand the
+    # window a pipe (Windows), the window starts it instead, from the same command line.
     #
-    # As it builds it says what it is doing in the lines BuildWatch reads, on a pipe of its own (its
-    # descriptor PIPE_FD), so whatever a game file prints, and the build's warnings, still go to the
-    # terminal as they always have.
+    # As it builds it says what it is doing in the lines BuildWatch reads, on a pipe
+    # (BuildWatch::PIPE_FD), and whatever a game file prints, and the build's warnings, still go to
+    # the terminal as they always have.
     module BuildHelper
-      # The descriptor the helper says what it is doing on.
-      PIPE_FD = 3
-
       # Where the helper's process starts: this file's main, with the library on its load path.
       STARTER = "require 'vblank/live'; VBlank::Live::BuildHelper.main(ARGV)"
 
-      # A helper building the game in +game_file+ for +console+ (a Symbol), told +settings+ (--set's,
-      # names to text), keeping it in +slot+ (a WrittenGames::Slot) under +library+ (the command's
-      # WrittenGames::LibraryKey, worked out once for the launch). +match+ writes in what a match needs
-      # to know of the game, and +shell+ builds the game as a shell (Ruby#build_script takes both).
-      # Gives back its pid and the end of the pipe it says what it is doing on, which BuildWatch reads.
-      def self.start(game_file:, console:, settings:, slot:, library:, slices: [], match: false, shell: false)
-        reader, writer = IO.pipe
-        pid = Process.spawn(IR::Backends::Ruby::RUBY_PROGRAM, "-I", VBlank.root.join("lib").to_s, "-e", STARTER, "--",
-                            File.expand_path(game_file), console.to_s, slot.folder, JSON.generate(settings),
-                            JSON.generate(library.to_plain), JSON.generate({ "match" => match, "shell" => shell, "slices" => slices.map(&:to_s) }),
-                            PIPE_FD => writer, in: File::NULL)
-        writer.close
-        [pid, reader]
+      # A helper started by this process (BuildWatch.start_helper), building what +asked+ says
+      # (#command_line). Gives back its pid and the end of the pipe it says what it is doing on,
+      # which BuildWatch reads.
+      def self.start(**asked) = BuildWatch.start_helper(command_line(**asked))
+
+      # The argument list of a helper building the game in +game_file+ for +console+ (a Symbol),
+      # told +settings+ (--set's, names to text), keeping it in +slot+ (a WrittenGames::Slot) under
+      # +library+ (the command's WrittenGames::LibraryKey, worked out once for the launch). +match+
+      # writes in what a match needs to know of the game, and +shell+ builds the game as a shell
+      # (Ruby#build_script takes both).
+      def self.command_line(game_file:, console:, settings:, slot:, library:, slices: [], match: false, shell: false)
+        [IR::Backends::Ruby::RUBY_PROGRAM, "-I", VBlank.root.join("lib").to_s, "-e", STARTER, "--",
+         File.expand_path(game_file), console.to_s, slot.folder, JSON.generate(settings),
+         JSON.generate(library.to_plain), JSON.generate({ "match" => match, "shell" => shell, "slices" => slices.map(&:to_s) })]
       end
 
       # The helper's work, in its own process: the game built, written and kept with what the build
@@ -48,7 +47,7 @@ module VBlank
         settings = JSON.parse(settings).transform_keys(&:to_sym)
         library = WrittenGames::LibraryKey.new(**JSON.parse(library).transform_keys(&:to_sym))
         slot = WrittenGames::Slot.new(folder)
-        said = IO.for_fd(PIPE_FD)
+        said = take_pipe
         said.sync = true
         # Must not pass to anything the build starts: a process that kept the pipe open would leave
         # the window believing the build goes on.
@@ -83,6 +82,17 @@ module VBlank
         exit 1
       rescue Errno::EPIPE, Interrupt
         exit 1 # the window is gone: no backtrace
+      end
+
+      # The pipe the helper says what it is doing on. Where that is standard output, a copy of it is
+      # kept and standard output is pointed at standard error, so a game file that prints cannot put
+      # a line of its own among what the window reads.
+      def self.take_pipe
+        return IO.for_fd(BuildWatch::PIPE_FD) unless BuildWatch::PIPE_FD == $stdout.fileno
+
+        pipe = $stdout.dup
+        $stdout.reopen($stderr)
+        pipe
       end
 
       # The game +game_file+ declares, as vblank run loads it (the file only records it).

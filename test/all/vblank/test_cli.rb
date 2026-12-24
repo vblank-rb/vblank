@@ -1036,18 +1036,22 @@ class TestCLI < Minitest::Test
     end
   end
 
-  # The build is another process's. The window's process is the one vblank run started (it becomes
-  # the window), and the game is built by a helper it starts, which ends once the game is written:
-  # the game file is loaded by the command and again by the helper, each noting its process, and
-  # what the window plays is the helper's build. The command says nothing of the build itself.
+  # The build is another process's. The process vblank run is started as loads the game file, and a
+  # helper it has started loads it again and builds it, ending once the game is written: each notes
+  # its process, and what the window plays is the helper's build. (On macOS and Linux that first
+  # process becomes the window; Windows cannot replace a process, so there it waits for the window,
+  # its child.) The command says nothing of the build itself. The helper loads the game with the
+  # environment the command was started with, settings the window itself is started without
+  # included, since a project's own bundle is named there.
   def test_run_builds_the_game_in_a_helper_process_and_plays_it_in_the_window
     Dir.mktmpdir do |dir|
       pids = File.join(dir, "pids.txt")
       File.write(File.join(dir, "demo.rb"), <<~GAME)
-        File.write(#{pids.dump}, "\#{Process.pid}\\n", mode: "a")
+        File.write(#{pids.dump}, "\#{Process.pid}\\t\#{ENV['RUBYOPT']}\\n", mode: "a")
         VBlank.game("DEMO", consoles: %i[gba]) { game_loop { clear_screen :blue } }
       GAME
-      drivers = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBY_YJIT_ENABLE" => nil,
+      options = "#{ENV.fetch('RUBYOPT', nil)} -W0".strip
+      drivers = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBY_YJIT_ENABLE" => nil, "RUBYOPT" => options,
                   "VBLANK_CACHE_WRITTEN_GAMES_PATH" => File.join(dir, "written games") }
       out, status, window = Open3.popen2e(drivers, RUBY, BIN, "run", "demo.rb", "--pictures", "3", "--settings-file",
                                           File.join(dir, "settings.txt"), chdir: dir) do |stdin, output, waiter|
@@ -1058,12 +1062,44 @@ class TestCLI < Minitest::Test
 
       assert status.success?, out
       assert_match(/2 frames in/, out)
-      command, helper = File.readlines(pids).map(&:to_i)
+      loads = File.readlines(pids, chomp: true).map { |line| line.split("\t", 2) }
+      command, helper = loads.map { |pid, _| pid.to_i }
       assert_equal window, command
       refute_nil helper, "the game is loaded a second time, by the helper"
       refute_equal window, helper
+      assert_equal [options, options], loads.map(&:last)
       refute_match(/Building|Please wait/, out)
     end
+  end
+
+  # Ending vblank run ends the play: on Windows, where the window is a second process the command
+  # waits for, it does not go on playing by itself. Every process of the play holds the output pipe,
+  # so the pipe's end says none is left. Left alone the window would play for twenty seconds.
+  def test_ending_the_run_ends_its_window
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "demo.rb"), "VBlank.game('DEMO', consoles: %i[gba]) { game_loop { clear_screen :blue } }\n")
+      drivers = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBY_YJIT_ENABLE" => nil,
+                  "VBLANK_CACHE_WRITTEN_GAMES_PATH" => File.join(dir, "written games") }
+      command = [RUBY, BIN, "run", "demo.rb", "--pictures", "1200", "--settings-file", File.join(dir, "settings.txt")]
+      IO.popen(drivers, [*command, { chdir: dir, err: %i[child out] }]) do |output|
+        said = []
+        said << output.gets until said.last.to_s.start_with?("Playing DEMO") || (said.any? && said.last.nil?)
+        flunk said.join if said.last.nil?
+
+        Process.kill(:KILL, output.pid)
+
+        assert ended_within?(output, 8), "the window plays on after vblank run was ended"
+      end
+    end
+  end
+
+  # Whether +output+ reaches its end within +seconds+.
+  private def ended_within?(output, seconds)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+    while Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+      return true if output.wait_readable(0.1) && output.read_nonblock(4096, exception: false).nil?
+    end
+    false
   end
 
   # A game written out is played again while it is current. The second launch starts no helper; a
