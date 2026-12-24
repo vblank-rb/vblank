@@ -98,6 +98,7 @@ class TestPictureGroupsOnTheConsole < Minitest::Test
       rooms.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }
       banners = (0...8).map { |n| :"banner_#{n}" }
       banners.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(100 + n) }
+      # `var`: read by its name.
       state = var :state, 1
       tick = 0
       scene(:maze) do
@@ -133,6 +134,7 @@ class TestPictureGroupsOnTheConsole < Minitest::Test
       image :room_1, width: 64, height: 64, data: t.big_art(1)
       banners = (0...8).map { |n| :"banner_#{n}" }
       banners.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(100 + n) }
+      # `var`: read by its name.
       state = var :state, 0
       tick = 0
       here = 0
@@ -168,6 +170,7 @@ class TestPictureGroupsOnTheConsole < Minitest::Test
       rooms.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }
       banners = (0...8).map { |n| :"banner_#{n}" }
       banners.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(100 + n) }
+      # `var`: read by its name.
       state = var :state, 0
       tick = 0
       scene(:harbor, loads_first: true) do

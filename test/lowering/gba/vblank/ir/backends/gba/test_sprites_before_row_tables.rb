@@ -28,11 +28,12 @@ class TestSpritesBeforeRowTables < Minitest::Test
       light = spotlight at: [120, 80], radius: 70, dark: 60
       # Forty steps a row that change nothing: rows that take longer than the gap to work out.
       light.shape do |row|
+        # `var`: declared inside a shape's block, which runs for every row.
         spent = var :_spent, 0
         repeat(40) { spent += row }
         light.circle(row) + (spent & 0)
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if (pass & 1) == 1

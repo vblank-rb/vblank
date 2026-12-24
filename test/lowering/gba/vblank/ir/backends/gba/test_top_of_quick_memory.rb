@@ -180,7 +180,7 @@ class TestTopOfQuickMemory < Minitest::Test
     rom = VBlank.build("NESTROOM", console: :gba, out: StringIO.new, err: StringIO.new) do
       sound_driver interrupts_per_second: 300 if driver
       sfx = sound_effects :sfx, { hit: hit }
-      count = var(:count, 0)
+      count = 0
       timer(:beat, per_second: 20).on_tick { count = count + 1 } if handler
       game_loop do
         sfx.play :hit if count == 3

@@ -116,12 +116,15 @@ class TestLoopForm < Minitest::Test
     _, shapes = shapes_of do
       screen :bitmap
       image(:dot, "#" => :red, "." => :blue) { "#.\n.#" }
-      n = var :n, 1
-      d = var :d, 3
+      n = 1
+      d = 3
       out = 0
+      # `var`: nothing writes it, and a plain number would be a constant.
       x = var :bx, 8
       b = self
       game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+        d += 1 if pressed(:a) # a write, so that d is a number the game keeps
         b.repeat(4) { out = n / d }
         b.repeat(4) { b.blit :dot, x, 8 }
         b.repeat(4) { b.draw_number :n, 0, 40, :white }
@@ -141,6 +144,7 @@ class TestLoopForm < Minitest::Test
     rom = VBlank.build("LOOPBLIT", console: :gba, code: "BLBL", maker: "01", err: StringIO.new, out: StringIO.new) do
       screen :bitmap
       image(:dot, "#" => :red, "." => :blue) { "#.\n.#" }
+      # `var`: nothing writes it, and a plain number would be a constant.
       x = var :bx, 2
       passes = 0
       b = self
@@ -162,6 +166,7 @@ class TestLoopForm < Minitest::Test
   def test_a_loop_around_a_live_number_counts_right_on_the_console
     rom = VBlank.build("LOOPDGT", console: :gba, code: "BLDG", maker: "01", err: StringIO.new, out: StringIO.new) do
       screen :bitmap
+      # `var`: read by its name, and nothing writes it.
       var :n, 4
       passes = 0
       b = self
@@ -507,12 +512,13 @@ class TestLoopForm < Minitest::Test
   def test_a_jump_out_of_a_saved_statement_takes_the_saved_registers_back
     rom = VBlank.build("LOOPJUMP", console: :gba, err: StringIO.new, out: StringIO.new) do
       screen :bitmap
-      turns = var :turns, 10
+      turns = 10
       hits = 0
       seen = 0
       b = self
       func(:bump) { hits += 1 }
       game_loop do
+        turns += 1 if pressed(:a) # a write, so that turns is a number the game keeps
         hits = 0
         seen = 0
         turns.times do |i|
@@ -537,10 +543,11 @@ class TestLoopForm < Minitest::Test
   def test_a_break_out_of_a_held_loop_leaves_its_index_at_the_turn_it_left_on
     rom = VBlank.build("LOOPLEFT", console: :gba, err: StringIO.new, out: StringIO.new) do
       screen :bitmap
-      turns = var :turns, 10
+      turns = 10
       seen = 0
       at = 0
       game_loop do
+        turns += 1 if pressed(:a) # a write, so that turns is a number the game keeps
         seen = 0
         turns.times do |i|
           at = i
@@ -589,10 +596,10 @@ class TestLoopForm < Minitest::Test
   private def counted_while_shape(handler: nil)
     rom = VBlank.build("WHILEIRQ", console: :gba, err: StringIO.new, out: StringIO.new) do
       screen :bitmap
-      i = var :i, 0
-      n = var :n, 6
-      total = var :total, 0
-      seen = var :seen, 0
+      i = 0
+      n = 6
+      total = 0
+      seen = 0
       func(:note_the_count) { seen = i }
       func(:cut_the_limit) { n = 3 }
       tick = timer :tick, per_second: 1000
@@ -808,13 +815,16 @@ class TestLoopForm < Minitest::Test
   def test_a_loop_counted_nought_or_below_runs_no_passes_on_the_console
     rom = VBlank.build("LOOPNONE", console: :gba, code: "BLNO", maker: "01", err: StringIO.new, out: StringIO.new) do
       screen :bitmap
-      none = var :none, 0
-      below = var :below, -3
-      hit = var :hit, 0
+      none = 0
+      below = -3
+      hit = 0
       passes = 0
       b = self
       func(:bump) { passes += 1 }
       game_loop do
+        below += 1 if pressed(:a) # a write, so that below is a number the game keeps
+        hit += 1 if pressed(:a) # a write, so that hit is a number the game keeps
+        none += 1 if pressed(:a) # a write, so that none is a number the game keeps
         passes = 0
         [none, below].each do |count|
           b.repeat(count) { passes += 1 }                        # held
@@ -904,9 +914,10 @@ class TestLoopForm < Minitest::Test
   def test_a_while_with_nothing_in_its_body_goes_on_past_it
     rom = VBlank.build("LOOPNONE", console: :gba, err: StringIO.new, out: StringIO.new) do
       screen :bitmap
-      n = var :n, 5
+      n = 5
       passes = 0
       game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
         nil while n < 3
         passes += 1
       end

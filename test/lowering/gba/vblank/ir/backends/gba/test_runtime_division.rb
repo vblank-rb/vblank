@@ -134,6 +134,7 @@ class TestRuntimeDivision < Minitest::Test
   def test_a_program_that_never_divides_at_run_time_does_not_carry_the_routine
     constant = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 1000
       out = var(:out, 0)
       out = n / 100
@@ -141,6 +142,7 @@ class TestRuntimeDivision < Minitest::Test
     end
     computed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 1000
       d = var :d, 100
       out = var(:out, 0)
@@ -158,7 +160,10 @@ class TestRuntimeDivision < Minitest::Test
   def test_dividing_by_one_carries_the_routine
     program = program_for do
       screen :bitmap
+      # `var`: no loop to write it in, and a plain number would be a constant.
       out = var(:out, 0)
+      # `var`: arithmetic on numbers the game keeps. A plain number would be worked out
+      # as the game builds.
       out = var(:n, -100) / 1
       halt
     end
@@ -175,9 +180,12 @@ class TestRuntimeDivision < Minitest::Test
   def test_a_division_inside_a_subroutine_returns
     program = program_for do
       screen :bitmap
+      # `var`: read by its name, and nothing writes it.
       var :d, 7
       out = 0
+      # `var`: no loop to write it in, and a plain number would be a constant.
       after = var :after, 0
+      # `var`: declared inside a scene's or routine's body.
       func(:work) { out = (var(:n, 100) / var(:d, 7)) }
       call :work
       after = 42

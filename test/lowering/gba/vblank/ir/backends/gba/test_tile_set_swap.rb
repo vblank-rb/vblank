@@ -44,7 +44,8 @@ class TestTileSetSwap < Minitest::Test
         ground = background :ground, tiles: :shrine, map: { hall: ground_map, glade: ground_map }
         scenery = background :scenery, tiles: :arches, map: { hall_arch: scenery_map, glade_trees: scenery_map }
       end
-      where = var :room, 0
+      where = 0
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       busy = var :busy, 0
       func(:busywork) { 16.times { busy += 1 } } if busywork
       tint :blue, 20 if tinted
@@ -76,7 +77,7 @@ class TestTileSetSwap < Minitest::Test
       ground = background :ground, tiles: { shrine: :shrine, clearing: one_tileset ? :shrine : :clearing },
                                    map: { shrine: { hall: ["#" * 32] }, clearing: { glade: ["#" * 32] } }
       hero = sprite :hero, at: [0, 40], facing: { floor: :shrine_floor }
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         hero.x += 1

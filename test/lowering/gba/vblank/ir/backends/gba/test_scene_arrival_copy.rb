@@ -64,8 +64,8 @@ class TestSceneArrivalCopy < Minitest::Test
       cover = (0...FAR).map { |n| :"far_#{n}" } + (0...(1000 - FAR)).map { |n| :"top_#{n}" }
       tiles :cover, cover.each_with_index.to_h { |name, n| [n, name] }
 
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       scene(:title) { background :cover, tiles: :cover, map: cover_map }
       scene(:play, loads_first: true) do
         background :ground, tiles: { near: :near, far: :far },

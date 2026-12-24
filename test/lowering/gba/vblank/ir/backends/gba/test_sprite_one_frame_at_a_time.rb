@@ -269,6 +269,7 @@ class TestSpriteOneFrameAtATime < Minitest::Test
       end
       frames = (0...32).map { |n| :"hero_#{n}" }
       frames.each_with_index { |name, n| image name, width: 32, height: 32, data: t.frame_art(n) }
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:playing) { sprite :hero, at: [40, 40], frames: frames, rate: 1 }
       scene(:paused) {}

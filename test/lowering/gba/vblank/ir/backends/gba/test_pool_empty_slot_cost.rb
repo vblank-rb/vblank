@@ -18,6 +18,7 @@ class TestPoolEmptySlotCost < Minitest::Test
     VBlank.build("ROWS", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :tiled
       image(:rock, "#" => :white) { Array.new(8) { "#" * 8 }.join("\n") }
+      # `var`: read by its name, and nothing writes it.
       var :where, 0
       scene(:play) do
         rocks = pool :rocks, x: 0, y: 0, capacity: capacity, image: :rock

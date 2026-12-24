@@ -27,7 +27,7 @@ class TestSceneLoadsFirst < Minitest::Test
       pictures.times do |n|
         image(:"art#{n}", width: 64, height: 64, colors: colors, places: Array.new(64 * 64) { random.rand(16) })
       end
-      state = var :state, 0
+      state = 0
       step = 0
       sum = 0
       scene(:title) { state = 1 if step == 4 }
@@ -76,7 +76,7 @@ class TestSceneLoadsFirst < Minitest::Test
     builder.instance_eval do
       screen :tiled
       image(:dot, "#" => :red) { (["#" * 8] * 8).join("\n") }
-      state = var :state, 0
+      state = 0
       step = 0
       hero = sprite :dot, at: [8, 8]
       guard = sprite :dot, at: [24, 8]

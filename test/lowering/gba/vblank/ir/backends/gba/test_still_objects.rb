@@ -45,7 +45,7 @@ class TestStillObjects < Minitest::Test
         image :"letter#{i}", width: 16, height: 16, data: Array.new(256, YELLOW)
       end
       image :hero, width: 16, height: 16, data: Array.new(256, RED)
-      state = var :state, 0
+      state = 0
       scene :title do
         made = Array.new(letters) { |i| sprite(:"letter#{i}", at: [(i * 16) + 8, 40]) }
         made.first.move(:right, by: 1) if moving && made.any?
@@ -165,6 +165,7 @@ class TestStillObjects < Minitest::Test
     built do
       screen :tiled
       image :sign, width: 16, height: 16, data: Array.new(256, YELLOW)
+      # `var`: read by its name, and nothing writes it.
       var :state, -1
       scene(:title) { sprite(:sign, at: [40, 40]) }
       game_loop { call({ -1 => :title }, number: :state) }
@@ -183,7 +184,7 @@ class TestStillObjects < Minitest::Test
     built do
       image(:hero, "#" => :green) { "########\n" * 8 }
       screen :bitmap
-      state = var :state, 0
+      state = 0
       scene :title do
         clear_screen :red
         state = 1 if pressed(:start)

@@ -109,7 +109,7 @@ class TestQuickMemoryNumbers < Minitest::Test
       screen :bitmap
       first = 0
       last = 0
-      filler = var :filler, 0
+      filler = 0
       func(:work, fast: true) do
         first = PLAIN
         12.times { |round| 50.times { |step| filler += ADDS_BY_ROUND[(round * 50) + step] } }
@@ -145,7 +145,7 @@ class TestQuickMemoryNumbers < Minitest::Test
     program_of do
       screen :bitmap
       first = 0
-      rest = var :rest, 0
+      rest = 0
       func(:work, fast: fast) do
         first = PLAIN
         5.times { |round| 52.times { |step| rest = SHRINKING_NUMBERS[(round * 52) + step] } }

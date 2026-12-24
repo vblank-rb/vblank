@@ -127,8 +127,8 @@ class TestSceneColorsInTheGap < Minitest::Test
       crowd = pool :crowd, x: 0, y: 0, capacity: things_sorted, image: :gap_block
       draw_in_order(crowd)
       things_sorted.times { |at| crowd.spawn(x: 150, y: (at * 37) % 100) }
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       scene(:one) { 8.times { |at| sprite :"a#{at}", at: [at * 12, at * 16] } }
       scene(:two) { 8.times { |at| sprite :"b#{at}", at: [at * 12, at * 16] } }
       game_loop do

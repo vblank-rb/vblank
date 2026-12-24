@@ -32,7 +32,7 @@ class TestSaveChip < Minitest::Test
   private def saving_game(save_memory, pad: 0)
     VBlank.game("FLASHSAV", consoles: %i[gba], save_memory: save_memory) do
       screen :bitmap
-      hearts = var :hearts, 3
+      hearts = 3
       if pad.positive?
         filler = list :filler, capacity: pad, width: :byte, fast: false
         save_data(:filler) { keep filler }
@@ -130,7 +130,8 @@ class TestSaveChip < Minitest::Test
       filler = list :filler, capacity: 18_000, width: :byte
       save_data(:filler) { keep filler }
       pages = list :pages, capacity: 10_000, width: :byte
-      hearts = var :hearts, 3
+      hearts = 3
+      # `var`: set again after the save is loaded, which a plain number does not keep.
       page = var :page, 0
       file = save_data(:file) { keep pages, hearts }
       file[0].load
@@ -163,7 +164,7 @@ class TestSaveChip < Minitest::Test
     rom = VBlank.game("FLASHPAS", consoles: %i[gba], save_memory: save_memory) do
       screen :bitmap
       flags = list :flags, capacity: 5000, width: :byte, fast: false
-      saving = var :saving, 0
+      saving = 0
       file = save_data(:file) { keep flags }
       game_loop do
         file[0].save if pressed(:a)
@@ -289,11 +290,11 @@ class TestSaveChip < Minitest::Test
     rom = VBlank.game("ODDTABLE", consoles: %i[gba], save_memory: 64) do
       screen :bitmap
       odd = table :odd, [5], width: :byte
-      hearts = var :hearts, 3
+      hearts = 3
       file = save_data(:file) { keep hearts }
       file[0].load
       seen = 0
-      game_loop { seen = odd[0] }
+      game_loop { hearts += 1 if pressed(:select); seen = odd[0] } # a write, so that hearts is a number the game keeps
     end.build_rom(out: nil, err: nil, profile: false)
 
     assert_equal 5, assert_emulator_loads_rom(rom, frames: PRESS, vars: rom.var_addresses).var(:seen)

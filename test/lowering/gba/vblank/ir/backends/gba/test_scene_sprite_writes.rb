@@ -98,6 +98,7 @@ class TestSceneSpriteWrites < Minitest::Test
       image :tall, width: 16, height: 16, places: Array.new(256, 1), colors: :worn
       image :short, width: 16, height: 16, places: Array.new(256) { |i| i < 128 ? 0 : 2 }, colors: :worn
       made = 0
+      # `var`: read by its name, and nothing writes it.
       var :where, 0
       scene :playing do
         crowd = pool :thing, x: 0, y: 0, picture: 0, wears: 0, capacity: things, facing: { tall: :tall, short: :short }

@@ -38,6 +38,7 @@ class TestSeeThroughAmountsPlacement < Minitest::Test
       tiles :rays, "#" => :ray
       tiles :fields, "#" => :field
       full = Array.new(20) { "#" * 30 }
+      # `var`: a plain number does not build the same cartridge here.
       t = var :t, 0
       step = var :step, 0
       where = var :where, 0
@@ -116,6 +117,7 @@ class TestSeeThroughAmountsPlacement < Minitest::Test
       tiles :forests, "#" => :forest
       tiles :rays, "#" => :ray
       full = Array.new(20) { "#" * 30 }
+      # `var`: a plain number does not build the same cartridge here.
       t = var :t, 0
       glow = var :glow, 0
       where = var :where, 0
@@ -164,6 +166,7 @@ class TestSeeThroughAmountsPlacement < Minitest::Test
       tiles :rays, "#" => :ray
       tiles :fields, "#" => :field
       full = Array.new(20) { "#" * 30 }
+      # `var`: a plain number does not build the same cartridge here.
       t = var :t, 0
       step = var :step, 0
       where = var :where, 0

@@ -134,7 +134,7 @@ class TestSpritePieces < Minitest::Test
       screen :tiled
       image :big, width: 96, height: 96, data: art, transparent: clear
       hero = sprite :big, at: [20, 20]
-      step = var :step, 0
+      step = 0
       game_loop do
         if step < 4
           hero.move 8, 5

@@ -28,6 +28,7 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 0
       func(:title_work) do
         adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
@@ -59,8 +60,10 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 0
       count = 0
+      # `var`: the names are made while the game is built.
       piles = Array.new(variables) { |n| var :"pile_#{n}", n }
       func(:tally) { count += 1 }
       func(:title_work) do
@@ -136,6 +139,7 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 0
       func(:title_work) do
         adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
@@ -168,6 +172,7 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 0
       func(:title_work) do
         adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
@@ -201,6 +206,7 @@ class TestQuickMemoryByScene < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       b = 0
+      # `var`: a plain number does not build the same cartridge here.
       hearts = var :hearts, 3
       where = var :where, logos ? 2 : 0
       files = save_data(:file, copies: 1, fast: true) { keep hearts }
@@ -231,6 +237,7 @@ class TestQuickMemoryByScene < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       x = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 0
       func(:shared_work) do
         adds.div(50).times { 50.times { |step| x += 1 + ALTERNATE[step % 2] } }
@@ -278,6 +285,7 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 0
       func(:title_work) do
         adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
@@ -323,6 +331,7 @@ class TestQuickMemoryByScene < Minitest::Test
       b = 0
       c = 0
       t = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 0
       func(:title_work) do
         work.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
@@ -387,9 +396,11 @@ class TestQuickMemoryByScene < Minitest::Test
   def test_a_scene_block_inside_a_counted_loop_reads_the_count
     builder = Builder.new
     builder.instance_eval do
+      # `var`: a plain number does not build the same cartridge here.
       a = var :a, 0
       b = var :b, 0
       c = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 1
       func(:title_work) do
         BIG.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
@@ -421,8 +432,10 @@ class TestQuickMemoryByScene < Minitest::Test
       screen :tiled
       image(:grass, "#" => :green) { "########\n" * 8 }
       tiles :field, "#" => :grass
+      # `var`: a plain number does not build the same cartridge here.
       a = var :a, 0
       b = 0
+      # `var`: a plain number does not build the same cartridge here.
       where = var :where, 0
       func(:title_work) do
         BIG.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
@@ -628,6 +641,7 @@ class TestQuickMemoryByScene < Minitest::Test
     VBlank.game("GROWING", consoles: %i[gba]) do
       enable_sound
       b = 0
+      # `var`: a plain number does not build the same cartridge here.
       spin = var :spin, 0
       hearts = var :hearts, 3
       where = var :where, 0

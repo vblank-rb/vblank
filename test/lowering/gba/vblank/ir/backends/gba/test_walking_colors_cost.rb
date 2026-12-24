@@ -33,9 +33,9 @@ class TestWalkingColorsCost < Minitest::Test
         image :"floor#{n}", width: 8, height: 8, colors: :"house#{n}", places: STRIPE
       end
       tiles :house_tiles, keys.each_with_index.to_h { |key, n| [key, :"floor#{n}"] }
-      tick = var :tick, 0
-      room = var :room, 0
-      state = var :state, 0
+      tick = 0
+      room = 0
+      state = 0
       scene(:title) { state = 1 if tick == 1 }
       scene(:play) do
         ground = background :ground, tiles: { field: :field_tiles, house: :house_tiles },
@@ -104,8 +104,8 @@ class TestWalkingColorsCost < Minitest::Test
                          map: { field: { meadow: Array.new(20) { "g" * 30 } },
                                 house: { hall: Array.new(20) { ("a".."h").to_a.join * 4 }.map { _1[0, 30] } } }
       end
-      tick = var :tick, 0
-      room = var :room, 0
+      tick = 0
+      room = 0
       game_loop do
         tick += 1
         tint :black, 50 if tick == 1

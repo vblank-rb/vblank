@@ -51,6 +51,8 @@ class TestPowerOfTwoMath < Minitest::Test
   # -2. `/` truncates toward zero everywhere else in this framework, and the shortcut is
   # only allowed if it keeps doing that.
   def test_a_negative_numerator_divided_by_a_power_of_two_truncates_toward_zero
+    # `var`: arithmetic on numbers the game keeps. A plain number would be worked out
+    # as the game builds.
     assert_answer(-1) { var(:n, -7) / 4 }
   end
 
@@ -100,6 +102,7 @@ class TestPowerOfTwoMath < Minitest::Test
   def test_a_number_less_a_variable_emits_less_than_a_variable_less_a_variable
     fixed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 9
       out = var(:out, 0)
       out = 100 - n
@@ -107,6 +110,7 @@ class TestPowerOfTwoMath < Minitest::Test
     end
     computed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 9
       d = var :d, 100
       out = var(:out, 0)
@@ -122,9 +126,9 @@ class TestPowerOfTwoMath < Minitest::Test
     program = build do
       screen :bitmap
       clear_screen :blue
-      a = var :a, 0
-      b = var :b, 0
-      c = var :c, 0
+      a = 0
+      b = 0
+      c = 0
       repeat(5) do |k|
         a += (k * 3) + 1
         b += 100 - k
@@ -141,6 +145,7 @@ class TestPowerOfTwoMath < Minitest::Test
   def test_a_multiply_by_one_more_than_a_power_of_two_emits_less_than_a_computed_one
     fixed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 100
       out = var(:out, 0)
       out = n * 5
@@ -148,6 +153,7 @@ class TestPowerOfTwoMath < Minitest::Test
     end
     computed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 100
       d = var :d, 5
       out = var(:out, 0)
@@ -200,6 +206,7 @@ class TestPowerOfTwoMath < Minitest::Test
   def test_a_divide_by_a_power_of_two_emits_less_than_one_by_a_computed_divisor
     fixed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 100
       out = var(:out, 0)
       out = n / 256
@@ -207,6 +214,7 @@ class TestPowerOfTwoMath < Minitest::Test
     end
     computed = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 100
       d = var :d, 256
       out = var(:out, 0)
@@ -222,6 +230,7 @@ class TestPowerOfTwoMath < Minitest::Test
     [->(n, d) { n * d }, ->(n, d) { n % d }].each do |op|
       fixed = emitted_bytes do
         screen :bitmap
+        # `var`: no loop to write these in, and plain numbers would be constants.
         n = var :n, 100
         out = var(:out, 0)
         out = op.call(n, 64)
@@ -229,6 +238,7 @@ class TestPowerOfTwoMath < Minitest::Test
       end
       computed = emitted_bytes do
         screen :bitmap
+        # `var`: no loop to write these in, and plain numbers would be constants.
         n = var :n, 100
         d = var :d, 64
         out = var(:out, 0)
@@ -246,6 +256,7 @@ class TestPowerOfTwoMath < Minitest::Test
   def test_a_power_of_two_divisor_beats_one_that_is_not
     two = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 100
       out = var(:out, 0)
       out = n / 256
@@ -253,6 +264,7 @@ class TestPowerOfTwoMath < Minitest::Test
     end
     three = emitted_bytes do
       screen :bitmap
+      # `var`: nothing writes these, and plain numbers would be constants.
       n = var :n, 100
       out = var(:out, 0)
       out = n / 100

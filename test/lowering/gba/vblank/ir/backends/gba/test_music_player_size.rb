@@ -30,7 +30,7 @@ class TestMusicPlayerSize < Minitest::Test
       instrument :piano, pcm: [60, -60] * 400, rate: 8000, note: :C4
       music = songs :music, [Score.new(tempo: 150, parts: parts, plays_once: once)]
       sfx = sound_effects :sfx, [Score.new(tempo: 150, parts: [Part.new(notes: notes)])]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0, now: now if pass == 3

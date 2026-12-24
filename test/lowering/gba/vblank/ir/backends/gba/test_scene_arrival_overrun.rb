@@ -101,8 +101,8 @@ class TestSceneArrivalOverrun < Minitest::Test
         sprite :marker, at: [100, 50], facing: { still: :marker }
       end
       map = Array.new(side) { |row| Array.new(side) { |col| ((row * side) + col) % tile_count } }
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       # With +lit_title+, a light that leaves the backdrop black outside a small circle on the title,
       # and is off in the scene, whose first background is a see-through layer.
       if lit_title
@@ -461,9 +461,9 @@ class TestSceneArrivalOverrun < Minitest::Test
       image(:title_tile, width: 8, height: 8, data: TestSceneArrivalOverrun::TITLE)
       tiles :title_tiles, { 0 => :title_tile }
       map = Array.new(WIDE) { |row| Array.new(WIDE) { |col| ((row * WIDE) + col) % 900 } }
-      state = var :state, 0
-      then_state = var :then_state, 0
-      pass = var :pass, 0
+      state = 0
+      then_state = 0
+      pass = 0
       scene(:title) { background :title, tiles: :title_tiles, map: Array.new(20) { [0] * 30 } }
       scene(:play) { background :ground, tiles: :stripes, map: map }
       scene(:sky) { background :clouds, tiles: :puffs, map: Array.new(20) { [0] * 30 } }

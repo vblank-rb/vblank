@@ -35,7 +35,7 @@ class TestMixerSound < Minitest::Test
       shot = sample :shot, pcm: Array.new(777) { |i| ((i * 7) % 250) - 125 }, rate: 11_025
       piano = instrument :piano, pcm: Array.new(2500) { |i| ((i * 5) % 180) - 90 }, rate: 8000,
                                  envelope: { release: 0.3 }
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         if frame == 2

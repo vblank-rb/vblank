@@ -23,7 +23,7 @@ class TestOrderedLayerChange < Minitest::Test
       guard = layer(:front) { sprite :green, at: [4, 8] }
       draw_in_order hero, guard
       step = 0
-      behind = var :behind, 0
+      behind = 0
       game_loop do
         step += 1
         hero.move_to 4, 12 if step == 10

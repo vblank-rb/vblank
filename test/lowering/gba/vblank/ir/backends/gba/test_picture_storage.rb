@@ -145,7 +145,7 @@ class TestPictureStorage < Minitest::Test
         4.times { |digit| pixels[digit] = shades[(i / (15**digit)) % 15] }
         image :"art#{i}", width: size, height: size, data: pixels
       end
-      state = var :state, 0
+      state = 0
       scene(:one) { per_scene.times { |i| sprite :"art#{i}", at: [8 * i, 20] } }
       scene(:two) { per_scene.times { |i| sprite :"art#{per_scene + i}", at: [8 * i, 60] } }
       game_loop do
@@ -192,8 +192,8 @@ class TestPictureStorage < Minitest::Test
       screen :tiled
       image(:red_thing, "#" => :red) { (["########"] * 8).join("\n") }
       image(:blue_thing, "#" => :blue) { (["########"] * 8).join("\n") }
-      state = var :state, 0
-      frames = var :frames, 0
+      state = 0
+      frames = 0
       scene(:first) { sprite :red_thing, at: [40, 40] }
       scene(:second) { sprite :blue_thing, at: [40, 40] }
       game_loop do

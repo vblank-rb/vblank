@@ -20,8 +20,8 @@ class TestShownSortLowestNumber < Minitest::Test
     program = VBlank.game("HEARTS", consoles: %i[gba]) do
       screen :tiled
       image(:heart, "#" => :red) { Array.new(8) { "#" * 8 }.join("\n") }
-      lives = var :lives, lives_at
-      passes = var :passes, 0
+      lives = lives_at
+      passes = 0
       hearts = Array.new(3) { |n| sprite(:heart, at: [(n * 20) + 20, 40]) }
       draw_in_order(*hearts)
       game_loop do

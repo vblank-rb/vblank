@@ -38,10 +38,10 @@ class TestViewFillCost < Minitest::Test
       end
       tiles :cells, (0...4).to_h { |n| [n, :"cell_#{n}"] }
       map = Array.new(side) { |row| Array.new(side) { |col| (row + col) % 4 } }
-      before = var :before, 0
-      after = var :after, 0
-      state = var :state, 0
-      pass = var :pass, 0
+      before = 0
+      after = 0
+      state = 0
+      pass = 0
       scene(:title) { nil }
       scene(:play) do
         layers.times { |layer| background :"layer_#{layer}", tiles: :cells, map: map }
@@ -99,7 +99,7 @@ class TestViewFillCost < Minitest::Test
       big = Array.new(70) { |row| Array.new(80) { |col| ((row * 7) + (col * 3)) % 16 } }
       small = Array.new(12) { |row| Array.new(20) { |col| ((row * 5) + col) % 16 } }
       ground = background :ground, tiles: :cells, map: { big: big, small: small }
-      pass = var :pass, 0
+      pass = 0
       if ticking
         box = list :box, capacity: 64, width: :byte, full_of: 0
         timer(:beat, per_second: 8000).on_tick { box.fill 7 }

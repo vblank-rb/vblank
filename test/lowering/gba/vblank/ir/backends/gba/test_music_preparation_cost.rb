@@ -31,7 +31,7 @@ class TestMusicPreparationCost < Minitest::Test
       screen :bitmap
       enable_sound
       music = songs :music, [Score.new(tempo: 150, parts: [Score::Part.new(notes: notes)])]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 3

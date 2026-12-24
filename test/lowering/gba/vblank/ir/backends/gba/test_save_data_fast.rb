@@ -100,6 +100,7 @@ class TestSaveDataFast < Minitest::Test
   def test_one_records_word_does_not_keep_another_records_routines
     game = VBlank.game("SAVETWO", consoles: %i[gba]) do
       screen :bitmap
+      # `var`: a plain number does not build the same cartridge here.
       hearts = var :hearts, 3
       volume = var :volume, 5
       files = save_data(:file, fast: true) { keep hearts }
@@ -202,6 +203,7 @@ class TestSaveDataFast < Minitest::Test
   private def game_with_no_room
     VBlank.game("SAVEFULL", consoles: %i[gba]) do
       screen :bitmap
+      # `var`: a plain number does not build the same cartridge here.
       hearts = var :hearts, 3
       hoard = list :hoard, capacity: 7000, fast: true
       files = save_data(:file, fast: true) { keep hearts }
@@ -239,6 +241,7 @@ class TestSaveDataFast < Minitest::Test
     VBlank.game("SAVELOOP", consoles: %i[gba]) do
       screen :bitmap
       enable_sound
+      # `var`: a plain number does not build the same cartridge here.
       hearts = var :hearts, 3
       spin = var :spin, 0
       pile = list :pile, capacity: pile_size, fast: true

@@ -28,6 +28,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MPLC", consoles: %i[gba], code: "MPLC", maker: "01", **settings) do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       x = 0
 
@@ -107,6 +108,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MPL3", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       x = 0
       func(:everywhere) { repeat(300) { x += 1 } }
@@ -143,6 +145,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MPL4", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       x = 0
       func(:light_hot) { repeat(800) { x += 1 } }
@@ -176,6 +179,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MPL5", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       x = 0
       func(:half_hot) { repeat(720) { x += 1 } }
@@ -274,11 +278,13 @@ class TestMeasuredPlacement < Minitest::Test
     game = VBlank.game("MSAV", consoles: %i[gba]) do
       screen :bitmap
       score = 0
+      # `var`: the names are made while the game is built.
       saved = Array.new(40) { |n| var :"saved#{n}", 0 } # enough to write that its writing is worth the room
       files = save_data :file, copies: 2 do
         keep score
         saved.each { |value| keep value }
       end
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:files) { files[0].save if pressed(:a) }
       scene(:playing) do
@@ -303,6 +309,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MHLD", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       x = 0
       scene(:title) { x += 1 }
@@ -352,6 +359,7 @@ class TestMeasuredPlacement < Minitest::Test
     game = VBlank.game("MTAP", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       x = 0
       scene(:title) { x += 1 }

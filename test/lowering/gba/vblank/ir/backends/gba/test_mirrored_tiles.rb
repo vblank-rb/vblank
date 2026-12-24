@@ -58,7 +58,7 @@ class TestMirroredTiles < Minitest::Test
       screen :tiled
       TestMirroredTiles.corner_tiles(self)
       room = background :room, tiles: :corners, map: { first: ["aaaa"], second: ["dcba"] }
-      frames = var :frames, 0
+      frames = 0
       game_loop do
         frames += 1
         room.show_map :second if frames == 1

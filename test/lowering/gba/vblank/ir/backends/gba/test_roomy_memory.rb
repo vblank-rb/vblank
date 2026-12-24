@@ -78,6 +78,7 @@ class TestRoomyMemory < Minitest::Test
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
       end
       walked = Array.new(4) { |k| list(:"walked#{k}", capacity: capacity, full_of: k) }
+      # `var`: the names are made while the game is built.
       counts = Array.new(variables) { |k| var(:"count#{k}", k) }
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
@@ -136,6 +137,7 @@ class TestRoomyMemory < Minitest::Test
       cold = list :cold, capacity: 5000
       hot = list :hot, capacity: 5000
       cold.push 1
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:playing) { hot.push 2 }
       game_loop { call({ 0 => :playing }, number: :state) }
@@ -181,7 +183,7 @@ class TestRoomyMemory < Minitest::Test
     rom = build("INSIST") do
       screen :bitmap
       hoard = list :hoard, capacity: 7300
-      total = var :total, 0
+      total = 0
       func(:tally, fast: true) { 20.times { |m| 10.times { |k| total += ADDS_BY_ROUND[(m * 10) + k] } } }
       game_loop do
         hoard.push 1
@@ -201,7 +203,7 @@ class TestRoomyMemory < Minitest::Test
       screen :bitmap
       hoard = list :hoard, capacity: 7300
       total = 0
-      spin = var :spin, 0
+      spin = 0
       func(:tally, fast: true) { 20.times { |m| 10.times { |k| spin += ADDS_BY_ROUND[(m * 10) + k] } } }
       clear_screen :black
       repeat(8) { hoard.push 3 }
@@ -229,7 +231,7 @@ class TestRoomyMemory < Minitest::Test
       screen :bitmap
       rocks = pool :rock, x: 0, y: 0, capacity: 400
       dust = list :dust, capacity: 5700
-      spin = var :spin, 0
+      spin = 0
       func(:tally, fast: true) { 15.times { |m| 10.times { |k| spin += ADDS_BY_ROUND[(m * 10) + k] } } }
       game_loop do
         rocks.spawn(x: 1, y: 2)
@@ -251,7 +253,7 @@ class TestRoomyMemory < Minitest::Test
     rom = build("GIVEWAY") do
       screen :bitmap
       cold = list :cold, capacity: 7300
-      spin = var :spin, 0
+      spin = 0
       cold.push 1
       game_loop { 20.times { |m| 15.times { |k| spin += ADDS_BY_ROUND[(m * 15) + k] } } }
     end
@@ -266,7 +268,7 @@ class TestRoomyMemory < Minitest::Test
     VBlank.game("TRICKLE", consoles: %i[gba]) do
       screen :bitmap
       trickle = list :trickle, capacity: TRICKLE_WORDS
-      spin = var :spin, 0
+      spin = 0
       func(:busy) do
         BUSY_ROWS.times { |m| BUSY_COLUMNS.times { |k| spin += ADDS_BY_ROUND[(m * BUSY_COLUMNS) + k] } }
       end
@@ -306,7 +308,7 @@ class TestRoomyMemory < Minitest::Test
     VBlank.game("TRICKLE2", consoles: %i[gba]) do
       screen :bitmap
       trickle = list :trickle, capacity: SHARED_TRICKLE_WORDS
-      spin = var :spin, 0
+      spin = 0
       where = 0
       func(:left_work) do
         LEFT_ROWS.times { |m| LEFT_COLUMNS.times { |k| spin += ADDS_BY_ROUND[(m * LEFT_COLUMNS) + k] } }

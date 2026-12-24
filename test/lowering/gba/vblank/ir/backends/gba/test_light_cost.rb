@@ -27,6 +27,7 @@ class TestLightCost < Minitest::Test
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
+      # `var`: nothing writes it, and a plain number would be a constant.
       later = var :later, 0
       game_loop { iris_out from: 150, by: 4 if later == 1 }
     end
@@ -61,7 +62,7 @@ class TestLightCost < Minitest::Test
   def test_a_lantern_that_moves_works_its_rows_out
     moving = lambda {
       light = spotlight at: [120, 80], radius: 40, dark: 75
-      step = var :step, 0
+      step = 0
       once_a_frame do
         step += 1
         light.move_to 100 + (step & 31), 80
@@ -91,7 +92,7 @@ class TestLightCost < Minitest::Test
       lambda {
         light = spotlight at: [120, 80], radius: 60, dark: 75
         light.shape { |row| light.circle(row) }
-        step = var :step, 0
+        step = 0
         func(:shown_at_once, fast: false) { light.show_now }
         once_a_frame do
           step += 1
@@ -114,7 +115,9 @@ class TestLightCost < Minitest::Test
         image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
         tiles :set, "#" => :white_tile
         layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
+        # `var`: read by its name, and nothing writes it.
         var :mode, 0
+        # `var`: nothing writes it, and a plain number would be a constant.
         later = var :later, 0
         scene(:title) { layer(:water, transparency: 50) { background :pond, tiles: :set, map: ["#" * 32] * 32 } }
         scene(:playing) { iris_out from: 150, by: 4 if iris && later == 1 }

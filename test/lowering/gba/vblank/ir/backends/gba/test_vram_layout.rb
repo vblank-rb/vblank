@@ -206,6 +206,7 @@ class TestVramLayout < Minitest::Test
         background :rock, tiles: { dry: :blue_set, wet: :white_set },
                           map: { dry: { tunnel: grid }, wet: { pool: grid } }
       end
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       game_loop { call({ 0 => :cave }, number: :state) }
     end

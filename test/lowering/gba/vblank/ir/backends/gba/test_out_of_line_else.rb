@@ -13,10 +13,10 @@ require "test_helper"
 class TestOutOfLineElse < Minitest::Test
   def test_an_empty_elsif_in_a_routine_goes_on_to_the_end_of_the_test
     assert_same_totals do
-      a = var :a, 0
-      b = var :b, 0
-      total = var :total, 0
-      n = var :n, 0
+      a = 0
+      b = 0
+      total = 0
+      n = 0
       func :step do
         if a > 100
           total += 1
@@ -25,6 +25,7 @@ class TestOutOfLineElse < Minitest::Test
         total += 5
       end
       game_loop do
+        a += 1 if pressed(:select) # a write, so that a is a number the game keeps
         call :step
         b ^= 1
         n += 1
@@ -35,11 +36,12 @@ class TestOutOfLineElse < Minitest::Test
 
   def test_an_empty_elsif_in_the_game_loop_goes_on_to_the_end_of_the_test
     assert_same_totals do
-      a = var :a, 0
-      b = var :b, 0
-      total = var :total, 0
-      n = var :n, 0
+      a = 0
+      b = 0
+      total = 0
+      n = 0
       game_loop do
+        a += 1 if pressed(:select) # a write, so that a is a number the game keeps
         if a > 100
           total += 1
         elsif b == 0
