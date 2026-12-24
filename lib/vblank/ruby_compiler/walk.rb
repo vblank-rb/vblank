@@ -1781,6 +1781,9 @@ module VBlank
       end
 
       private def apply_to_values(node, receiver, name, arguments, keywords)
+        member = member_written_by_key(receiver, name, arguments, keywords)
+        return apply_to_values(node, receiver, :"#{member}=", [arguments.last], keywords) if member
+
         raise Loops::PlayedColorMix.new(name) if color_mixed_from_played?(receiver, name, arguments)
         return picked_lists_call(node, receiver, name, arguments) if receiver.is_a?(PickedLists::Picked) && keywords.empty?
         return played_letter_call(node, receiver, name, arguments) if receiver.is_a?(PlayedLetter)
@@ -2211,6 +2214,20 @@ module VBlank
         raise Refused.not_built_with_fix(place(node), "`#{name}` on a sprite, given a number that holds a fraction,",
                                          why: "A sprite's place is a whole number of pixels.",
                                          fix: "To fix this, drop the fraction with `.to_i`, as in `hero.#{name} across.to_i, down`.")
+      end
+
+      # The member `c[:a] = v` writes, where +receiver+ is a Struct the game made and the key is
+      # written out: it is `c.a = v`. nil for any other call, and for a key the game works out.
+      def member_written_by_key(receiver, name, arguments, keywords)
+        return unless name == :[]= && keywords.empty? && arguments.size == 2 && receiver.is_a?(Struct)
+
+        key = arguments.first
+        members = receiver.class.members
+        member = case key
+                 when Symbol, String then key.to_sym
+                 when Integer then members[key]
+                 end
+        member if members.include?(member)
       end
 
       # The sprite's number changed at +node+, and what the assignment gives: the number stored, as

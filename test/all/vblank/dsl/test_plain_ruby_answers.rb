@@ -1749,6 +1749,19 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_struct_field_written_by_its_key
+    agrees("point[:x] += 1, point['y'] = 5 and point[2] += 2", reads: %i[n], passes: 3) do
+      point = AnswerPoint.new(1, 0, 0)
+      n = 0
+      game_loop do
+        point[:x] += 1
+        point["y"] = 5
+        point[2] += 2
+        n = (point.x * 1000) + (point.y * 100) + point.vy
+      end
+    end
+  end
+
   # Ruby makes a new one on every pass, after the read: each pass after the first reads the one the
   # pass before made, which the game cannot follow.
   def test_a_struct_replaced_on_every_pass_after_it_is_read
