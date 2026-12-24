@@ -15,8 +15,9 @@
 # It is manual about time as well. A `game_loop` normally waits for the screen by itself at the
 # top of every pass. `frame_sync: :manual` takes that away, and `wait_vblank` is the wait written
 # out: it holds the game until the console has finished showing a picture. Leave it out and the
-# game runs flat out: on the Game Boy Advance the digits flicker, and on the other consoles,
-# which send the picture to the screen at the wait, nothing shows at all.
+# game runs flat out: on the Game Boy Advance the digits flicker, and on the other consoles
+# nothing shows at all. The Super Nintendo, the Genesis and DOS send the picture to the screen
+# at the wait, and the PlayStation turns its screen on only at the first one.
 #
 # The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
 # PlayStation and DOS:
