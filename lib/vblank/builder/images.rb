@@ -62,17 +62,20 @@ module VBlank
       # A picture comes from one of three places. Give it the colour of every pixel, give it an
       # image file, or draw it in text.
       #
-      # From pixel data, `data:` is `width * height` colours, row by row. A colour is a name, a
-      # hex string or a raw 15-bit number.
+      # From pixel data, `data:` is rows of colours, an Array for each row, and the picture's
+      # width and height are read from them. It can also be one Array of `width * height`
+      # colours, row by row, with `width:` and `height:`. A colour is a name, a hex string, a raw
+      # 15-bit number or `:transparent`.
       #
       # ```ruby
+      # image :cross, data: [[:transparent, :red], [:red, :red]]
       # image :friend, width: 16, height: 16, data: bmp.data
       # ```
       #
       # From a file, the image is imported and embedded in one step. Add `transparent: true` for a
       # cut-out, an image with its background removed, so that the game shows through the removed
-      # areas instead of a rectangle. In pixel data, a pixel written as `:transparent` is the
-      # see-through one.
+      # areas instead of a rectangle. Pixel data needs no setting: a pixel written as
+      # `:transparent` is the see-through one.
       #
       # ```ruby
       # image :friend, from: "friend.png", width: 16, height: 16
@@ -119,7 +122,7 @@ module VBlank
       #
       # * `name` - the picture's name, as a symbol.
       # * `width:` and `height:` - the picture's size in pixels.
-      # * `data:` - the colour of every pixel.
+      # * `data:` - the colour of every pixel, in rows or in one Array.
       # * `from:` - an image file, found beside your script.
       # * `transparent:` - `true` to make the background see-through.
       # * `colors:` - the colours the picture is drawn from.
@@ -181,9 +184,40 @@ module VBlank
           define_pixel_image(name, width: bmp.width, height: bmp.height, data: bmp.data,
                                    transparent: bmp.transparent, colors: opts[:colors], colors_name: colors_name)
         else
-          define_pixel_image(name, width: opts[:width], height: opts[:height], data: opts[:data],
+          width, height, data = pixels_from_rows(name, width: opts[:width], height: opts[:height], data: opts[:data])
+          define_pixel_image(name, width: width, height: height, data: data,
                                    transparent: opts[:transparent], colors: opts[:colors], colors_name: colors_name)
         end
+      end
+
+      # `data:` given as rows of pixels, an Array of Arrays, as code that draws a picture makes
+      # them: the width and height read from the rows, and the pixels in one Array. A flat
+      # `data:` is returned as it was given, with its +width+ and +height+.
+      private def pixels_from_rows(name, width:, height:, data:)
+        return [width, height, data] unless data.is_a?(Array) && data.any?(Array)
+
+        refuse_uneven_pixel_rows!(name, data)
+        across = data.first.length
+        { "width" => [width, across, "wide"], "height" => [height, data.length, "high"] }.each do |setting, (given, found, how)|
+          next if given.nil? || given == found
+
+          raise ArgumentError, "image :#{name} was given #{setting}: #{given}, but the rows of data: make a " \
+                               "picture #{found} #{how}. Leave out width: and height: with rows."
+        end
+        [across, data.length, data.flatten(1)]
+      end
+
+      private def refuse_uneven_pixel_rows!(name, rows)
+        unless rows.all?(Array)
+          raise ArgumentError, "image :#{name}: data: mixes rows and pixels. Give rows, each an Array of " \
+                               "pixels, or one Array of pixels with width: and height:."
+        end
+
+        across = rows.first.length
+        other = rows.index { |row| row.length != across } or return
+        length = rows[other].length
+        raise ArgumentError, "image :#{name}: row #{other + 1} of data: has #{length} #{length == 1 ? 'pixel' : 'pixels'}, " \
+                             "and row 1 has #{across}. Every row must have the same number of pixels."
       end
 
       # `image ..., first_color_solid: true`: place 0 of the picture shows its list's first colour,
@@ -928,7 +962,8 @@ module VBlank
                 "image :#{name} is #{width}x#{height}, so it needs #{expected} pixels. Got #{data.length}."
         end
 
-        transparent = TRANSPARENT_PIXEL if transparent == true
+        transparent = nil if transparent == false
+        transparent = TRANSPARENT_PIXEL if transparent == true || (transparent.nil? && data.include?(:transparent))
         data = data.map { |c| c == :transparent ? transparent : c } if transparent == TRANSPARENT_PIXEL
         pixels = data.map { |c| c == transparent ? transparent : Graphics::Color.resolve(c) }.pack("v*")
         given = own_colors(name, colors, pixels, transparent)

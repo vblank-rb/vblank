@@ -47,6 +47,49 @@ class TestImage < Minitest::Test
     assert_match(/2/, err.message)   # and what was given
   end
 
+  # ---- rows of pixels, as code that draws a picture makes them ----
+
+  def test_rows_of_pixels_give_the_width_and_height
+    node = bitmap_of(build { image :square, data: [%i[red blue white], %i[white red blue]] }, :square)
+
+    assert_equal [3, 2], [node.width, node.height]
+    assert_equal bitmap_of(build { image :flat, width: 3, height: 2, data: %i[red blue white white red blue] }, :flat).pixels,
+                 node.pixels
+  end
+
+  def test_rows_of_different_lengths_name_the_row_and_both_lengths
+    err = assert_raises(ArgumentError) { build { image :x, data: [%i[red blue], %i[red blue], %i[red]] } }
+
+    assert_match(/row 3/, err.message)
+    assert_match(/1 pixel\b/, err.message)
+    assert_match(/2/, err.message)
+  end
+
+  def test_rows_beside_pixels_are_refused
+    err = assert_raises(ArgumentError) { build { image :x, data: [%i[red blue], :red] } }
+
+    assert_match(/rows/, err.message)
+  end
+
+  def test_a_width_that_the_rows_do_not_have_is_refused
+    err = assert_raises(ArgumentError) { build { image :x, width: 3, data: [%i[red blue]] } }
+
+    assert_match(/width: 3/, err.message)
+  end
+
+  def test_a_transparent_pixel_in_data_needs_no_setting
+    node = bitmap_of(build { image :x, data: [[:transparent, :red]] }, :x)
+
+    assert_equal bitmap_of(build { image :y, data: [[:transparent, :red]], transparent: true }, :y).pixels, node.pixels
+    refute_nil node.transparent
+  end
+
+  def test_transparent_false_is_as_if_left_out
+    node = bitmap_of(build { image :x, width: 1, height: 1, data: [:red], transparent: false }, :x)
+
+    assert_nil node.transparent
+  end
+
   # ---- ASCII-art authoring form ----
 
   def test_ascii_form_infers_dimensions_and_maps_chars
