@@ -141,7 +141,7 @@ module VBlank
 
         # The fraction is refused by design, so the words promise no later build of it.
         refusal = "#{place(node)}: `#{written}`#{write.subject} cannot take a number that holds a fraction."
-        raise Refused.new([refusal, write.why, write.fix].join("\n"))
+        raise PickedNames::LineRefused.new([refusal, write.why, write.fix].join("\n"))
       end
 
       # Is +number+ one the game works out that holds a fraction, at this moment or another?

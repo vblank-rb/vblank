@@ -187,6 +187,16 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     assert_picks_as_written(4, 90) { |low, _n| draw_rect_at rand(low...100), 30, 8, 8, :white }
   end
 
+  # A picked Float reaches the verb as the Float it is. 0.025 seconds is a frame and a half,
+  # which rounds up to two, and the nearest fraction a game keeps is a little less than 0.025.
+  def test_the_seconds_an_every_counts
+    assert_picks_as_written(0.025, 0.08) { |seconds, n| every(seconds, :seconds) { draw_rect_at n, 30, 2, 2, :white } }
+  end
+
+  def test_the_seconds_an_after_counts
+    assert_picks_as_written(0.025, 0.08) { |seconds, n| after(seconds, :seconds) { draw_rect_at n, 30, 2, 2, :white } }
+  end
+
   # A game that goes from the long count to the short one: each `every` has a counter of its own,
   # which moves only in the passes that pick it, as the two written out have.
   def test_an_every_whose_count_changes_as_it_plays

@@ -68,7 +68,7 @@ module VBlank
           answer = yield(arguments, keywords)
           unwritten = unwritten_since(node, name, before)
           return answer unless unwritten
-        rescue PickedNames::TooManyLines
+        rescue PickedNames::LineRefused
           raise
         rescue ArgumentError, TypeError, BuildError => e
           refusal = e
@@ -123,7 +123,7 @@ module VBlank
         return true if given.is_a?(DSL::Condition)
         return [given.low, given.high].any? { |each| picked_value_shape?(range_end(each)) } if given.is_a?(Walk::PlayedRange)
 
-        given.is_a?(DSL::Value) && !given.fraction? && %i[var_ref list_get table_get binop].include?(given.node.kind) &&
+        given.is_a?(DSL::Value) && %i[var_ref list_get table_get binop].include?(given.node.kind) &&
           DSL::Value.fixed_number(given).nil?
       end
 
@@ -182,7 +182,7 @@ module VBlank
         end
         yield(given, words)
         !unwritten_since(node, name, before).nil?
-      rescue PickedNames::TooManyLines
+      rescue PickedNames::LineRefused
         raise
       rescue ArgumentError, TypeError, BuildError
         true
@@ -192,9 +192,17 @@ module VBlank
 
       # +value+ as written where +given+ is, or at the end +part+ of the Range there.
       private def written_at(node, given, part, value)
-        return range_of_known_ends(settled_range(given, node).with(part => value)) if part
+        return written_number(given, value) unless part
 
-        given.is_a?(DSL::Condition) ? value == 1 : value
+        range = settled_range(given, node)
+        range_of_known_ends(range.with(part => written_number(part == :low ? range.low : range.high, value)))
+      end
+
+      # +value+, one of the numbers +given+ can be, as a game writes it.
+      private def written_number(given, value)
+        return value == 1 if given.is_a?(DSL::Condition)
+
+        given.fraction? ? PickedNames.float_kept_as(value, given.fraction_bits) : value
       end
 
       private def value_site(node, at, part) = [@found.file, node.location.start_offset, at, part].freeze
@@ -206,16 +214,17 @@ module VBlank
         range = settled_range(given, node) if part
         given = (part == :low ? range.low : range.high) if part
         flag = given.is_a?(DSL::Condition)
-        number = @builder.hidden_variable(:picked_value)
+        number = @builder.hidden_variable(:picked_value, like: (given unless flag))
         number.write_value(flag ? DSL::Value.new(@builder, given.node) : given)
         line = PickedNames::Line.new(verb: name, receiver: receiver, handle: number, site: value_site(node, at, part), place: place(node))
         line.value_refusal = refusal
         line.flag = flag
+        line.fraction_bits = given.fraction_bits if !flag && given.fraction?
         line.value_node = given.node unless flag
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         values.each do |value|
           picked_arm(node, line, value) do
-            picked = part ? range_of_known_ends(range.with(part => value)) : line.written(value)
+            picked = part ? range_of_known_ends(range.with(part => line.written(value))) : line.written(value)
             arm_arguments, arm_keywords = arguments_with(arguments, keywords, at, picked)
             arm_arguments, arm_keywords = arguments_reading_alike(arm_arguments, arm_keywords, given, picked) unless flag
             next build.call(arm_arguments, arm_keywords) unless takes_picked_value?(receiver, name, arm_arguments, arm_keywords)
@@ -354,7 +363,7 @@ module VBlank
         mark = @builder.undo_mark
         apply(node, receiver, name, arguments, keywords)
         true
-      rescue PickedNames::TooManyLines
+      rescue PickedNames::LineRefused
         raise
       rescue ArgumentError, TypeError, BuildError
         false
@@ -383,7 +392,7 @@ module VBlank
           @picked_arm_open = true
           begin
             answer = line.value_refusal ? yield : name_picked_answer(line, name) { yield }
-          rescue PickedNames::TooManyLines
+          rescue PickedNames::LineRefused
             raise
           rescue ArgumentError, TypeError, BuildError => e
             refusal = e
@@ -502,11 +511,16 @@ module VBlank
         # What the line gives back, in a variable, and whether it gives back its name.
         attr_accessor :answer, :gives_name
         # For a line built once for each number or flag the pick can be, in place of names: what
-        # the verb said of the value as it was, the value's node, and whether the pick is a flag.
-        attr_accessor :value_refusal, :value_node, :flag
+        # the verb said of the value as it was, the value's node, whether the pick is a flag, and
+        # the bits of its fraction where it is one.
+        attr_accessor :value_refusal, :value_node, :flag, :fraction_bits
 
         # +value+ of the pick as a game writes it: a flag's 1 and 0 are true and false.
-        def written(value) = flag ? value == 1 : value
+        def written(value)
+          return value == 1 if flag
+
+          fraction_bits ? PickedNames.float_kept_as(value, fraction_bits) : value
+        end
 
         def initialize(verb:, receiver:, handle:, site:, place:)
           @verb = verb
@@ -540,9 +554,9 @@ module VBlank
       # The most names a message lists.
       MOST_LISTED_NAMES = 12
 
-      # A line refused for the number of lines it would be built as. It is never taken for a verb's
-      # refusal of a value or a name, which a line is built once for each to get past.
-      class TooManyLines < Refused; end
+      # A line refused whole. It is never taken for a verb's refusal of a value or a name, which a
+      # line is built once for each to get past.
+      class LineRefused < Refused; end
 
       # The most lines one line of the game is built as, one for each mix of what is picked on it.
       MOST_LINES = 64
@@ -554,13 +568,21 @@ module VBlank
         lines = counts.reduce(1, :*)
         return if counts.size < 2 || lines <= MOST_LINES
 
-        raise TooManyLines, "#{place}: `#{verb}` would be built as #{lines} lines, one for each mix of what the game " \
+        raise LineRefused, "#{place}: `#{verb}` would be built as #{lines} lines, one for each mix of what the game " \
                             "picks on it (#{counts.join(" x ")}), and the most is #{MOST_LINES}. To fix this, pick less " \
                             "on this line: put an `if` or a `case` round it, and write one of the values out in each branch."
       end
 
+      # The Float of the fewest decimal places that a fraction of +bits+ bits keeps as +number+:
+      # the Float the game wrote, where it wrote one with few places.
+      def self.float_kept_as(number, bits)
+        exact = number.fdiv(1 << bits)
+        places = (0..bits).find { |each| DSL::Fraction.scale(exact.round(each), bits) == number }
+        places ? exact.round(places).to_f : exact
+      end
+
       def self.refuse_too_many_values!(place, verb, values)
-        raise TooManyLines, "#{place}: `#{verb}` would be built as #{values} lines, one for each value the game can pick " \
+        raise LineRefused, "#{place}: `#{verb}` would be built as #{values} lines, one for each value the game can pick " \
                             "here, and the most is #{MOST_LINES}. To fix this, pick from fewer values: put an `if` or a " \
                             "`case` round this line, and write one of the values out in each branch."
       end
