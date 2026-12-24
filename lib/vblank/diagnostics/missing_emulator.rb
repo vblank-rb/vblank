@@ -73,10 +73,11 @@ module VBlank
         <<~UNLOADABLE
           To run a Game Boy Advance or Game Boy Color cartridge, you must have an emulator.
           The ruby-gba-emulator extension is built, but Windows cannot load a library that it
-          uses. Usually that library is libmgba.
+          uses. Usually that library is libmgba. Windows takes the first file of a name on PATH,
+          and that file can be a different one.
 
-          To fix this, put the folder that holds libmgba's .dll file on PATH.
-          With MSYS2, that folder is C:\\msys64\\ucrt64\\bin.
+          To fix this, put the folder that holds libmgba's .dll file first on PATH, before the
+          other folders. With MSYS2, that folder is C:\\msys64\\ucrt64\\bin.
         UNLOADABLE
       end
 
