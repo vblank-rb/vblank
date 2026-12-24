@@ -100,8 +100,15 @@ module VBlank
       # `facing:` poses also turns to face the way it moves, when it has a pose for that way.
       # After #blocked_by, a step that would put the sprite into a wall does not happen.
       #
-      # A step is a whole number of pixels. To move by fractions, keep the place in a number of
-      # your own, add the fraction to it, and give its `.to_i` to #move_to.
+      # A step is a whole number of pixels. To move by fractions, keep the part of a pixel in a
+      # number of your own: add the speed to it, move by its `.to_i`, then take that away from it.
+      # The walls are asked about each step.
+      #
+      # ```ruby
+      # rest += speed
+      # hero.move rest.to_i, 0
+      # rest -= rest.to_i
+      # ```
       #
       # ```ruby
       # hero.move :left             # one pixel left
@@ -113,6 +120,7 @@ module VBlank
       # * `by:` - how many pixels a step in a direction is. It is 1 when left out.
       def move(direction_or_dx, dy = nil, by: 1)
         if direction_or_dx.is_a?(Symbol)
+          Direction.refuse_second_number!(dy)
           step_x, step_y = Direction.unit(direction_or_dx)
           step(:x, step_x * by) unless step_x.zero?
           step(:y, step_y * by) unless step_y.zero?

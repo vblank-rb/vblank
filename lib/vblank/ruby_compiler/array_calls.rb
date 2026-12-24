@@ -752,11 +752,11 @@ module VBlank
         size ? size.zero? : room.size == 0 # rubocop:disable Style/NumericPredicate -- the game's test
       end
 
-      # The item of +room+'s Array at +given+, a place as the game wrote it, asked by +name+.
       # The reads that name a place by its number. A nil from any other (`first` of an emptied
       # Array, a key a Hash lacks) is one the game can reach without a mistake, so it is warned of.
       PLACE_READS = %i[[] at slice dig].freeze
 
+      # The item of +room+'s Array at +given+, a place as the game wrote it, asked by +name+.
       def read_array_item(node, room, given, name)
         return nil if room.empty_for_good?
 

@@ -206,7 +206,8 @@ class TestPlacesOnTheAdvance < Minitest::Test
     assert_equal [false, true], [119, 120].map { |x| screen.pixel(x, 80) == shown(:white) }
   end
 
-  # A fraction names the picture its whole part names, as it indexes a Ruby Array.
+  # A fraction names the picture of the whole number at or below it. Below 0 that is one less than
+  # Ruby's Array index takes, which drops the fraction toward 0.
   def test_changing_a_slot_to_a_fraction_shows_the_picture_its_whole_part_names
     shape = square
     screen = lambda do |to|

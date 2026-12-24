@@ -1548,6 +1548,7 @@ module VBlank
         # * `by:` - how many pixels a direction name moves it.
         def move(direction_or_dx, dy = nil, by: 1)
           if direction_or_dx.is_a?(Symbol)
+            Direction.refuse_second_number!(dy)
             step_x, step_y = Direction.unit(direction_or_dx)
             step(:x, step_x * by) unless step_x.zero?
             step(:y, step_y * by) unless step_y.zero?

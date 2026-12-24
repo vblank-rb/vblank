@@ -1313,7 +1313,8 @@ module VBlank
           given = value(node.value)
           held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
           handles = choice_of(held)&.members&.map(&:object) || [held]
-          handles.each { |handle| refuse_fraction_write!(node, handle, :"#{node.read_name} #{node.binary_operator}=", [given]) }
+          written = "#{node.read_name} #{node.binary_operator}="
+          handles.each { |handle| refuse_fraction_write!(node, handle, node.write_name, [given], written: written, written_too: true) }
           sum = apply(node, settled(now, node), node.binary_operator, [given], {})
           apply(node, settled(receiver, node), node.write_name, [sum], {})
         end

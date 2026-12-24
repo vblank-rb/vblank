@@ -43,9 +43,12 @@ module VBlank
                           "at another. To fix this, give it a number, and keep the other value in a variable of its own.")
       end
 
+      # Where the colour is in the arguments of the verbs that write text.
+      TEXT_COLOUR_PLACES = { draw_text: 3, draw_number: 3 }.freeze
+
       # A colour is one of the names or numbers the build knows, never one of two kinds of value.
       def refuse_two_kinds_for_colour!(node, name, arguments)
-        place = Walk::COLOUR_PLACES[name] or return
+        place = Walk::COLOUR_PLACES[name] || TEXT_COLOUR_PLACES[name] or return
         refuse_two_kinds_for_verb!(node, name, arguments[place]) if mixed?(arguments[place])
       end
 

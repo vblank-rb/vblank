@@ -27,6 +27,14 @@ module VBlank
           raise(ArgumentError, "unknown direction #{name.inspect} — the directions are #{UNIT.keys.join(', ')}")
       end
 
+      # A direction name takes its step from `by:`, so a second number after it would be ignored.
+      def refuse_second_number!(second)
+        return if second.nil?
+
+        raise ArgumentError, "`move` with a direction name does not use a second number. " \
+                             "To move more than one pixel, give `by:`, as in `move :right, by: 2`."
+      end
+
       # True if +name+ is a known direction.
       def known?(name)
         UNIT.key?(name)

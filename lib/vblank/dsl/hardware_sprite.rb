@@ -193,7 +193,7 @@ module VBlank
       # (see #face_angle).
       #
       # +degrees+ is a whole number. To turn by fractions, keep the angle in a number of your own,
-      # add the fraction to it, and give it to #angle=.
+      # add the fraction to it, and give its `.to_i` to #angle=.
       #
       # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can turn
       # a sprite.
@@ -226,8 +226,9 @@ module VBlank
       end
 
       # Points the sprite at an angle: `ship.angle = 90` is `ship.face_angle 90`, wrapped the same.
-      # A fraction is dropped. `ship.angle +=` takes whole numbers only, since the fraction would
-      # be dropped at each step.
+      # A fraction the game works out is refused, as is one given to `ship.angle +=`: the angle
+      # is read back whole, so `ship.angle = ship.angle + 0.5` would never turn it. Keep the angle
+      # in a number of your own, and give its `.to_i`.
       #
       # On `screen :tiled`, or with `over_picture: true`. Only the Game Boy Advance and DOS can turn
       # a sprite.

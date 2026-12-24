@@ -444,7 +444,8 @@ module VBlank
       #
       # `which` is one of the names the background was declared with, or a number counting from
       # 0 in that order. The number may be one the game works out, so a game with hundreds of
-      # rooms can use the room number as the map number.
+      # rooms can use the room number as the map number. A fraction the game works out is given
+      # with `.to_i`.
       #
       # It sets which map is showing, and the copy happens in the gap between frames, so the
       # picture never shows half of each. Naming the map already showing costs nothing.
@@ -944,7 +945,8 @@ module VBlank
       # world.rotate! spin       # or however far `spin` holds
       # ```
       #
-      # The angle wraps, so 370 is the same as 10. A background that never turns keeps its
+      # The angle is whole degrees, and a fraction the game works out is refused: give it with
+      # `.to_i`. The angle wraps, so 370 is the same as 10. A background that never turns keeps its
       # upright angle and costs nothing extra. A number written on the line that declares the
       # background is the angle it starts at.
       #--
@@ -1009,8 +1011,8 @@ module VBlank
       end
 
       # `world.angle = 90` is `world.rotate! 90`: the plain Ruby way to give the heading, wrapped
-      # the same. A fraction is dropped. `world.angle +=` takes whole numbers only, since the
-      # fraction would be dropped at each step.
+      # the same. A fraction the game works out is refused, as is one given to `world.angle +=`:
+      # keep the heading in a number of your own, and give its `.to_i`.
       def angle=(degrees)
         rotate!(degrees)
         degrees

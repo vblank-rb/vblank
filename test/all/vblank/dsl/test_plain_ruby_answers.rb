@@ -1749,6 +1749,24 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A Struct's own `[]=` is what `c[:hp] = v` runs.
+  def test_a_struct_with_its_own_writer_by_key
+    agrees("hero[:hp] = n on a Struct with its own []=", reads: %i[h], passes: 4) do
+      hero = AnswerHits.new(1, 0)
+      n = 0
+      h = 0
+      game_loop do
+        n += 1
+        hero[:hp] = n
+        h = (hero.hits * 100) + hero.hp
+      end
+    end
+    refused("c[:hp] = 5 on a Struct with its own hp=", /`\[\]=` on AnswerScaled/) do
+      scaled = AnswerScaled.new(1, 2)
+      game_loop { scaled[:hp] = 5 }
+    end
+  end
+
   def test_a_struct_field_written_by_its_key
     agrees("point[:x] += 1, point['y'] = 5 and point[2] += 2", reads: %i[n], passes: 3) do
       point = AnswerPoint.new(1, 0, 0)

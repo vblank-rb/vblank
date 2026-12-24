@@ -39,7 +39,8 @@ module VBlank
       # The background the bar is drawn as.
       attr_reader :background # :nodoc:
 
-      # Puts the bar's top at screen row `row`, which may be a number the game works out.
+      # Puts the bar's top at screen row `row`, which may be a number the game works out. It is
+      # a whole number: give a fraction the game works out with `.to_i`.
       #
       # The bar covers the screen from there to the bottom, so a row at the bottom of the screen
       # or past it puts the whole bar out of view, and a row above the top is the top. As a

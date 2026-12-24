@@ -800,3 +800,18 @@ class AnswerLocalHolder
 
   attr_reader :held, :shown
 end
+
+# A hero whose own `[]=` counts each write.
+AnswerHits = Struct.new(:hp, :hits) do
+  def []=(_key, value)
+    self.hits += 1
+    self.hp = value
+  end
+end
+
+# A hero whose own `hp=` keeps a hundred times what it is given, which Ruby's `[]=` never runs.
+AnswerScaled = Struct.new(:hp, :x) do
+  def hp=(value)
+    self.x = value * 100
+  end
+end

@@ -28,6 +28,7 @@ module VBlank
       include Branches
       include Loops
       include Methods
+      include HandleNumbers
       include Procs
       include OwnBlocks
       include Once
@@ -1784,6 +1785,7 @@ module VBlank
         member = member_written_by_key(receiver, name, arguments, keywords)
         return apply_to_values(node, receiver, :"#{member}=", [arguments.last], keywords) if member
 
+        refuse_handle_numbers!(node, receiver, name, arguments, keywords)
         raise Loops::PlayedColorMix.new(name) if color_mixed_from_played?(receiver, name, arguments)
         return picked_lists_call(node, receiver, name, arguments) if receiver.is_a?(PickedLists::Picked) && keywords.empty?
         return played_letter_call(node, receiver, name, arguments) if receiver.is_a?(PlayedLetter)
@@ -1826,7 +1828,6 @@ module VBlank
           arguments = arguments.map { |given| number_for_verb(node, name, given) }
           keywords = keywords.transform_values { |given| number_for_verb(node, name, given) }
         end
-        refuse_fraction_write!(node, receiver, name, arguments + keywords.values)
         if any_given?(arguments, keywords) { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
@@ -2205,68 +2206,9 @@ module VBlank
                                                                                                                                              fix: "To fix this, give the field a number.")
       end
 
-      # A write of a whole number a handle keeps, which a fraction cannot be given to: +handle+, as
-      # the refusal names it; +why+, what the console keeps; +fix+, the way to write it instead.
-      WholeNumberWrite = Data.define(:handle, :why, :fix) do
-        # A step adds to the number and floors it, each pass: a step under 1 would never move, and
-        # one of 1.5 would move by 1. So the game keeps the number, and gives it to the verb that
-        # sets.
-        def self.step(handle, why:, kept:, give:)
-          fix = "To fix this, keep the #{kept} in a variable of your game, add the fraction to it, and give #{give}."
-          new(handle: handle, why: why, fix: fix)
-        end
-      end
-
-      SPRITE_PLACE = "A sprite's place is a whole number of pixels."
-      SPRITE_ANGLE = "A sprite's angle is a whole number of degrees."
-      SPRITE_PLACE_STEP = WholeNumberWrite.step(
-        "a sprite", why: SPRITE_PLACE, kept: "place",
-        give: "its `.to_i` to `move_to`, as in `across += speed` then `hero.move_to across.to_i, down`")
-      SPRITE_PLACE_SET = WholeNumberWrite.new(
-        handle: "a sprite", why: SPRITE_PLACE,
-        fix: "To fix this, drop the fraction with `.to_i`, as in `hero.move_to across.to_i, down`.")
-      SPRITE_ANGLE_STEP = WholeNumberWrite.step(
-        "a sprite", why: SPRITE_ANGLE, kept: "angle",
-        give: "that to `angle=`, as in `heading += spin` then `ship.angle = heading`")
-      BACKGROUND_ANGLE_STEP = WholeNumberWrite.step(
-        "a background", why: "A turned background's angle is a whole number of degrees.", kept: "angle",
-        give: "that to `angle=`, as in `heading += spin` then `world.angle = heading`")
-      SCROLL_STEP = WholeNumberWrite.step(
-        "a background", why: "A view's place is a whole number of pixels.", kept: "place",
-        give: "that to `scroll_to`, as in `across += speed` then `world.scroll_to across, down`")
-
-      # The writes of each kind of handle, by the name of the method or of the assignment.
-      PLACE_WRITES = Ractor.make_shareable({ move: SPRITE_PLACE_STEP, move_to: SPRITE_PLACE_SET })
-      TURNING_SPRITE_WRITES = Ractor.make_shareable({ turn: SPRITE_ANGLE_STEP, "angle +=": SPRITE_ANGLE_STEP,
-                                                      "angle -=": SPRITE_ANGLE_STEP })
-      BACKGROUND_WRITES = Ractor.make_shareable({ scroll_by: SCROLL_STEP, "angle +=": BACKGROUND_ANGLE_STEP,
-                                                  "angle -=": BACKGROUND_ANGLE_STEP })
-
-      def whole_number_write(handle, name)
-        return PLACE_WRITES[name] if PLACE_WRITES.key?(name) && PLACED_SPRITES.any? { |kind| handle.instance_of?(kind) }
-        return TURNING_SPRITE_WRITES[name] if handle.instance_of?(DSL::HardwareSprite)
-
-        BACKGROUND_WRITES[name] if handle.instance_of?(DSL::Background)
-      end
-
-      # Refuses a fraction among +given+, the numbers the write +name+ of +handle+ takes.
-      def refuse_fraction_write!(node, handle, name, given)
-        write = whole_number_write(handle, name) or return
-        return unless given.any? { |number| may_hold_fraction?(number) }
-
-        # The fraction is refused by design, so the words promise no later build of it.
-        refusal = "#{place(node)}: `#{name}` on #{write.handle} cannot take a number that holds a fraction."
-        raise Refused.new([refusal, write.why, write.fix].join("\n"))
-      end
-
-      def may_hold_fraction?(number)
-        return number.fraction? && !number.words? && !number.symbol? if mixed?(number)
-
-        number.is_a?(Float) || (played?(number) && Kinds.of(number) == :fraction)
-      end
-
       # The member `c[:a] = v` writes, where +receiver+ is a Struct the game made and the key is
-      # written out: it is `c.a = v`. nil for any other call, and for a key the game works out.
+      # written out: it is `c.a = v`. nil for any other call, for a key the game works out, and for
+      # a Struct with a `[]=` or an `a=` of its own, whose method is what the call runs.
       def member_written_by_key(receiver, name, arguments, keywords)
         return unless name == :[]= && keywords.empty? && arguments.size == 2 && receiver.is_a?(Struct)
 
@@ -2276,7 +2218,13 @@ module VBlank
                  when Symbol, String then key.to_sym
                  when Integer then members[key]
                  end
-        member if members.include?(member)
+        member if members.include?(member) && plain_struct_write?(receiver, member)
+      end
+
+      # Are `[]=` and the writer of +member+ the ones Struct made? Ruby's own `[]=` never runs a
+      # writer the game defined, and its writers have no line of source.
+      def plain_struct_write?(receiver, member)
+        receiver.class.instance_method(:[]=).owner == Struct && receiver.class.instance_method(:"#{member}=").source_location.nil?
       end
 
       # The sprite's number changed at +node+, and what the assignment gives: the number stored, as

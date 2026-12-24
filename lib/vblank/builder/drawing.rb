@@ -1376,7 +1376,7 @@ module VBlank
 
       # A block is a whole number of pixels, and the console has sizes from one pixel, which
       # is the picture as drawn, to sixteen. A size written in the program outside those is
-      # a slip worth saying; one the game works out is held to them as it runs. A number
+      # a slip worth saying; one the game works out is held to them as it runs.
       def refuse_unusable_block_size!(size)
         largest = IR::Backends::Blocks.largest_for(@program.pixel_size || 1)
         fixed = DSL::Value.fixed_number(size)

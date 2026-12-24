@@ -64,6 +64,40 @@ class TestWholeThenFractionToVerbs < Minitest::Test
     end
   end
 
+  def test_a_name_then_a_number_is_refused_in_plain_words_wherever_a_number_goes
+    { "draw_text" => ->(it, _hero, _world) { draw_text "A", 0, 0, it },
+      "draw_number" => ->(it, _hero, _world) { draw_number 3, 0, 0, it },
+      "turn" => ->(it, hero, _world) { hero.turn it },
+      "face_angle" => ->(it, hero, _world) { hero.face_angle it },
+      "angle=" => ->(it, hero, _world) { hero.angle = it },
+      "move_to" => ->(it, hero, _world) { hero.move_to it, 0 },
+      "scroll_to" => ->(it, _hero, world) { world.scroll_to it, 0 },
+      "scroll_by" => ->(it, _hero, world) { world.scroll_by 0, it },
+      "set_tile" => ->(it, _hero, world) { world.set_tile it, 0, "a" } }.each do |verb, call|
+      [:up, "hi"].each do |name|
+        error = assert_raises(VBlank::BuildError) { name_then_number_game(name, call).program(console: :gba) }
+        assert_match(/`#{Regexp.escape(verb)}` cannot use this value. It holds a number at one moment/, error.message)
+      end
+    end
+  end
+
+  private def name_then_number_game(name, call)
+    VBlank.game("A NAME THEN A NUMBER", consoles: %i[gba]) do
+      screen :tiled
+      image(:dot, "#" => :white) { (["########"] * 8).join("\n") }
+      tiles :set, "a" => :dot
+      world = background :world, tiles: :set, map: ["a" * 32] * 32
+      hero = sprite :dot, at: [4, 4]
+      held = name
+      turn = 0
+      game_loop do
+        turn += 1
+        held = 2 if turn == 3
+        instance_exec(held, hero, world, &call)
+      end
+    end
+  end
+
   # A sprite's place is whole pixels: a move by or to a fraction is refused at the game's own line.
   def test_a_sprite_moved_by_or_to_a_fraction_is_refused_at_the_games_line
     { "move" => ->(hero, s) { hero.move s, 0 }, "move_to" => ->(hero, s) { hero.move_to s, 3 } }.each do |verb, call|

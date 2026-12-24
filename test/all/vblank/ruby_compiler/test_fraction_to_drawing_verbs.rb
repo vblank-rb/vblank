@@ -36,7 +36,8 @@ class TestFractionToDrawingVerbs < Minitest::Test
     end
   end
 
-  # The verbs that pick by number: a map, a pose, a cell, a routine, a seed and a colour's amounts.
+  # The verbs that pick by number: a pose, a cell, a routine, a seed and a colour's amounts. A map
+  # is picked with `.to_i`, since the game can read its number back.
   def test_verbs_that_pick_by_number_take_a_fraction_as_the_number_below_it
     whole = picked_by(1)
     assert_operator screen_of(picking_game(1)).flatten.uniq.size, :>, 2, "the game draws nothing to compare"
@@ -66,7 +67,7 @@ class TestFractionToDrawingVerbs < Minitest::Test
       func(:second) { called = 22 }
       game_loop do
         at += 0
-        room.show_map at
+        room.show_map at.to_i
         room.set_tile at, at, "a"
         room.scroll_to at, at
         hero.face [:right, :left], showing: at

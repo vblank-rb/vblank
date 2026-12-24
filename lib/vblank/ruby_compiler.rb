@@ -97,6 +97,7 @@ require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of 
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
 require_relative "ruby_compiler/mixed_calls"       # What per-frame code asks of a place that holds true or false, then a number
+require_relative "ruby_compiler/handle_numbers"    # What a handle's method or verb that reads a number can be given
 require_relative "ruby_compiler/words_calls"        # What per-frame code asks of one of several known Strings
 require_relative "ruby_compiler/made_name_calls"   # `call :"level#{n}"`, a pick among the routines it can name
 require_relative "ruby_compiler/stand_ins"        # Random, Time and Date in per-frame code

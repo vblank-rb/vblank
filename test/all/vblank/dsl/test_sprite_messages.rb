@@ -150,6 +150,18 @@ class TestSpriteMessages < Minitest::Test
     assert_match(/sprite :dot.*cannot put_in_layer/m, message)
   end
 
+  # A direction name takes its step from `by:`, and a second number after it would do nothing.
+  def test_a_direction_moved_with_a_second_number_names_by
+    message = message_of do
+      screen :tiled
+      image(:dot, "#" => :white) { DOT }
+      hero = sprite :dot, at: [4, 4]
+      game_loop { hero.move :right, 2 }
+    end
+
+    assert_match(/does not use a second number.*by: 2/, message)
+  end
+
   def test_a_pose_picked_by_a_sprite_names_that_sprite
     %i[bitmap tiled].each do |screen_kind|
       message = message_of do

@@ -2,8 +2,8 @@
 
 require "test_helper"
 
-# The way the refusal of `turn` and `angle +=` gives (test_fraction_steps.rb): the game keeps the
-# angle, and gives it to `angle=`.
+# The way the refusals of an angle give (test_fraction_steps.rb): the game keeps the angle, and
+# gives `angle=` its `.to_i`.
 class TestFractionStepsOnTheAdvance < Minitest::Test
   def test_an_angle_the_game_keeps_turns_by_fractions
     player = game_player.run(kept_angle_game.program(console: game_console), frames: 9)
@@ -24,7 +24,7 @@ class TestFractionStepsOnTheAdvance < Minitest::Test
       game_loop do
         passes += 1
         heading += 0.5
-        ship.angle = heading
+        ship.angle = heading.to_i
         turned_whole = ship.angle
       end
     end

@@ -236,8 +236,9 @@ module VBlank
       # end
       # ```
       #
-      # * `amount` - from 0 to 100. A number outside that is held at the nearer end. Leave it out
-      #   to read the volume instead.
+      # * `amount` - a whole number from 0 to 100. A number outside that is held at the nearer
+      #   end, and a fraction the game works out is given with `.to_i`. Leave it out to read the
+      #   volume instead.
       def music_volume(amount = nil)
         @music_level ||= var(IR::Tunes::LEVEL, IR::Tunes::FULL_LEVEL)
         full = IR::Tunes::FULL_LEVEL

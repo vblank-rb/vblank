@@ -87,7 +87,8 @@ module VBlank
 
       # Puts the middle of the light at a place on the screen.
       #
-      # Either number may be one the game works out as it runs.
+      # Either number may be one the game works out as it runs, and each is a whole number of
+      # pixels: give a fraction the game works out with `.to_i`.
       #
       # ```ruby
       # light.move_to hero.x + 8, hero.y + 8

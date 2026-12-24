@@ -83,7 +83,7 @@ class TestDrawnArrayNoCapacity < Minitest::Test
       walkers = [SizedWalker.new(40, 40)]
       walkers.blocked_by wall
       walkers.put_in_layer :front
-      game_loop { walkers.each { |walker| walker.move :right, 2 } }
+      game_loop { walkers.each { |walker| walker.move :right } }
     end
 
     assert_equal WHITE, shown.pixel(50, 44)
