@@ -9,7 +9,7 @@ module VBlank
     # with a save folder of its own. What Film asks of a side, it answers (`step`, `screenshot`,
     # `close`).
     #
-    #   FilmCartridge.open("builds/old.gba")                      # from power-on
+    #   FilmCartridge.open("build/old.gba")                       # from power-on
     #   FilmCartridge.open(rom, tape: "launch.tape")              # after a tape's presses
     #   FilmCartridge.open(rom, tape: "launch.tape", starting_after: :door, snapshots: SNAPSHOTS)
     #                                                             # after a moment, from a kept snapshot
