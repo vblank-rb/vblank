@@ -21,7 +21,38 @@ module VBlank
             copy_tiles copy_owed_tiles background_colors
           ].freeze
 
+          # The statements that write what a painted screen keeps its picture in: the maps and
+          # tiles, and the turning layer's matrix, which turns a painted picture too. The others
+          # write registers a painted screen does not read, or keep a note the tiled screen needs as
+          # it comes back (a hidden background, a list of colours).
+          WRITES_OVER_PAINTING = %i[
+            scroll_background affine_background set_tile set_tile_block show_map show_held_tiles
+            copy_tiles copy_owed_tiles
+          ].freeze
+
           def emit_statement(node)
+            return emit_write(node) unless WRITES_OVER_PAINTING.include?(node.kind)
+
+            emit_unless_painted_screen_up { emit_write(node) }
+          end
+
+          # The block's code, run only while the display shows a screen of tiles or a turning one.
+          # A painted screen keeps its picture in the video memory the tiles and maps are in, so
+          # what a background's line sends would be drawn over the painting. What the line changes
+          # is lost with nothing owed: the tiled screen puts its backgrounds up as declared when it
+          # comes back. A game with one kind of screen pays nothing.
+          def emit_unless_painted_screen_up
+            return yield unless @layout.modes.crosses_display_systems?
+
+            painted = @emitter.gensym
+            @primitives.load_var(ACC, MODE_STATE)
+            @emitter.emit(ASM.cmp_imm(ACC, MODE_TILED))
+            @emitter.emit_branch(:bcond, painted, cond: :lt)
+            yield
+            @emitter.place_label(painted)
+          end
+
+          private def emit_write(node)
             case node.kind
             when :scroll_background then emit_scroll_background(node)
             when :place_bar then emit_place_bar(node)
@@ -362,6 +393,9 @@ module VBlank
 
           def layer_switch_bit(bg) = BG0_ENABLE << bg.bg
 
+          # The layer a background is on can be the one a painted screen is shown through, so while
+          # one is up the display's settings are left alone and only the note is kept, which the
+          # tiled screen is entered with (#emit_display_control_written).
           def emit_layer_switch(node, bg)
             bit = layer_switch_bit(bg)
             shown = @emitter.gensym
@@ -372,7 +406,7 @@ module VBlank
             @primitives.load_var(ACC, LAYERS_SWITCHED_OFF)
             @emitter.emit(ASM.orr_imm(ACC, ACC, bit))
             @primitives.store_var(ACC, LAYERS_SWITCHED_OFF)
-            emit_display_control_changed { @emitter.emit(ASM.bic_imm(ACC, ACC, bit)) }
+            emit_unless_painted_screen_up { emit_display_control_changed { @emitter.emit(ASM.bic_imm(ACC, ACC, bit)) } }
             @emitter.emit_branch(:b, done)
             @emitter.place_label(shown)
             @primitives.load_var(ACC, LAYERS_SWITCHED_OFF)
@@ -381,7 +415,7 @@ module VBlank
             @emitter.emit_branch(:bcond, done, cond: :eq)
             @emitter.emit(ASM.bic_imm(ACC, ACC, bit))
             @primitives.store_var(ACC, LAYERS_SWITCHED_OFF)
-            emit_display_control_changed { @emitter.emit(ASM.orr_imm(ACC, ACC, bit)) }
+            emit_unless_painted_screen_up { emit_display_control_changed { @emitter.emit(ASM.orr_imm(ACC, ACC, bit)) } }
             @emitter.place_label(done)
           end
 
@@ -1503,10 +1537,17 @@ module VBlank
             # cartridge and would otherwise put the colours the tiles were drawn in back over
             # these groups. See PaletteTint#emit_recolored_banks, which reads this.
             @primitives.store_var(ACC, lists.at)
-            if lists.area_bytes
-              @placement.emit_call_cold_routine(walking_colors_routine_label(node.name, bg))
-            else
-              emit_groups_send(lists, lists.banks)
+            # A painted screen's colours are in the same table, so only the note above is kept while
+            # one is up; the tiled screen sends it as it comes back
+            # (PaletteTint#emit_changed_bg_lists_again).
+            emit_unless_painted_screen_up do
+              # The test of the screen, where there is one, took the register.
+              @primitives.load_var(ACC, lists.at) if @layout.modes.crosses_display_systems?
+              if lists.area_bytes
+                @placement.emit_call_cold_routine(walking_colors_routine_label(node.name, bg))
+              else
+                emit_groups_send(lists, lists.banks)
+              end
             end
             emit_forget_own_version(node, lists)
           end

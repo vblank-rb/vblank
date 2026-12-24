@@ -812,6 +812,7 @@ module VBlank
       complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches
       refuse_loop_gates_unmet! # ...and a game loop walked late picks the scenes it was given gates for
       refuse_scene_without_screen_line! # every scene's body is built by now
+      refuse_painted_scrolls! # ...and so is every `screen` line
       refuse_numbers_followed_with_no_variable!
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
       drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
@@ -1016,6 +1017,13 @@ module VBlank
     # as a scroll's is (see #finalize_background_boxes).
     def record_inline_box_node(node)
       @inline_box_nodes << node
+    end
+
+    # A scroll of a background declared under `screen :bitmap` outside every scene, with the
+    # refusal it gets if the game turns out to have no screen it could scroll on
+    # (DSL::Background#refuse_scroll_on_bitmap_screen!).
+    def note_painted_scroll(refusal) # :nodoc:
+      @painted_scroll ||= refusal
     end
 
     # A cell change on a background declared `held: true`, kept until the frame boundary is

@@ -203,6 +203,7 @@ module VBlank
         @screen_line_written = true
         @scene_screen_line_written = true if @scene_laid_out
         @screen_mode = mode if mode.is_a?(Symbol)
+        @tile_screen_written = true if IR::Modes::TILE_SCREENS.include?(mode)
         @tear_free = tear_free
         late_rows = resolve_late_pages(late, tear_free)
         if backdrop.is_a?(DSL::PackSlot)
@@ -311,6 +312,12 @@ module VBlank
 
         @scene_sizes_asked = true
         @console = @program.described_console_at(size) if @screen_as_asked
+      end
+
+      # A background painted outside every scene scrolls on a screen drawn from tiles. A game with
+      # none has nothing for the scroll to move.
+      private def refuse_painted_scrolls!
+        raise ArgumentError, @painted_scroll if @painted_scroll && !@tile_screen_written
       end
 
       # In a game whose scenes have sizes of their own, a scene with no screen line is refused, on

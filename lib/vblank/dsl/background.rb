@@ -801,6 +801,7 @@ module VBlank
       # world.scroll_by 2, 0 if held(:right)
       # ```
       def scroll_by(dx, dy)
+        refuse_scroll_on_bitmap_screen!("scroll_by")
         ensure_not_affine!("scroll_by")
         record(Build.add(@scroll_x, Value.node_for(Value.whole(dx))))
         record(Build.add(@scroll_y, Value.node_for(Value.whole(dy))))
@@ -816,6 +817,7 @@ module VBlank
       # world.scroll_to hero.x - 120, 0
       # ```
       def scroll_to(x, y)
+        refuse_scroll_on_bitmap_screen!("scroll_to")
         ensure_not_affine!("scroll_to")
         record(Build.set(@scroll_x, Value.node_for(Value.whole(x))))
         record(Build.set(@scroll_y, Value.node_for(Value.whole(y))))
@@ -1119,6 +1121,22 @@ module VBlank
               "background :#{@name} is on a `screen :bitmap`, so `#{verb}` cannot switch it off or on. On " \
               "this screen, a background is painted into the picture one time. To remove it, paint the " \
               "area again with `fill_rect` or `blit`, or use `screen :tiled`."
+      end
+
+      # A scroll moves a layer, and a `screen :bitmap` has none. A background a scene declares on
+      # one is only ever up there, so its line is refused where it is written. One declared outside
+      # every scene shows on a screen drawn from tiles too, where the game has one, and scrolls
+      # there; whether it has one is known once every line is read
+      # (Builder#refuse_painted_scrolls!).
+      def refuse_scroll_on_bitmap_screen!(verb)
+        return unless @bitmap
+
+        refusal = "background :#{@name} is on a `screen :bitmap`, so `#{verb}` cannot move it. On this screen, " \
+                  "a background is painted into the picture one time. To show it in another place, draw that " \
+                  "part with `blit`, or use `screen :tiled`."
+        raise ArgumentError, refusal if @declared_gates.none?(&:nil?)
+
+        @builder.note_painted_scroll(refusal + Messages::AuthorSource.at_author_line)
       end
 
       # Every map's walls, one grid after another, a byte a cell. A map with no walls of its
