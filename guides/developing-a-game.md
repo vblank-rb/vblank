@@ -1,10 +1,10 @@
 # Developing a game
 
-Making a game is a loop. You change a line, you look at what it did, and you change it again. The shorter that round is, the more things you try, and the better your game gets. This page shows the round, and what to reach for when something is wrong.
+Making a game is a loop: change a line, look at what it did, change it again. The quicker that is, the more you try, and the better your game gets.
 
 ## Start from a game that runs
 
-A game that runs is easier to change than an empty file. `vblank new` writes one for you, a ball and a paddle, with a test and a few notes:
+`vblank new` writes a game that runs, a ball and a paddle, with a test and a few notes:
 
 ```sh
 vblank new pong
@@ -13,7 +13,7 @@ bundle install
 bundle exec vblank run pong.rb
 ```
 
-The last command plays the game in a window. The arrow keys move the paddle, and X is the A button. Press Escape to stop. Before `bundle install` works, your computer needs a few programs, which `README.md` in the project lists.
+The arrow keys move the paddle, X is the A button, and Escape stops. `README.md` in the project lists the programs that your computer needs first.
 
 ## Change a line, then see it
 
@@ -23,33 +23,31 @@ Open `pong.rb`, find the line `speed_y = 2`, make it `speed_y = 3`, and save. Th
 bundle exec vblank run pong.rb
 ```
 
-The window opens at once and shows the build as it goes, then plays your faster ball. The window does not notice the next change by itself: stop it, and run the command again. A game that you have not changed plays at once.
-
-If you would rather keep one window open, play the game in a browser:
+The ball is faster. After the next change, stop the game and run the command again. Or play it in a browser:
 
 ```sh
 bundle exec vblank preview pong.rb
 ```
 
-It prints an address. Open it, and after each change, reload the page: the page is built again from your file. Press Ctrl-C to stop.
+Open the address that it prints. After each change, reload the page. Ctrl-C stops it.
 
 ## When the build stops
 
-VBlank stops the build when the game would not work on the console, so that you do not get a black screen with no reason. Read the message from the top: it names the line of your game where it can, says what is wrong, and says what to write instead. In the browser, the page shows the same message.
+VBlank stops the build when the game would not work on the console. Read the message from the top: it names the line of your game where it can, and says what to write instead.
 
 ## Check that it still works
 
-A change to one thing can break another. A test plays the game for you, holds buttons, and reads your variables by the names you gave them. The new project has one, `test/test_pong.rb`, which holds right and checks that the paddle moved:
+A test plays the game, holds buttons, and reads your variables by their names. The new project has one, `test/test_pong.rb`:
 
 ```sh
 bundle exec rake test
 ```
 
-When you find a fault, write a test that shows it before you fix it. Then it cannot come back without you knowing.
+When you find a fault, write a test that shows it, then fix it.
 
 ## Make the cartridge
 
-`vblank run` plays your game on your computer. Before you give the game to anybody, make the cartridge, and play that too:
+Before you give the game to anybody, make the cartridge, and play that too:
 
 ```sh
 bundle exec vblank build pong.rb
@@ -71,4 +69,4 @@ This writes `pong.gba` and `pong.gbc` beside the game, one for each console that
 
 ## When the game gets big
 
-A big game takes longer to build, and the part you work on can be a long way in. You can give that part a name, and build just that. [Working on one part of a game](working-on-one-part.md) shows how.
+When the part that you work on is a long way in, build just that part. [Working on one part of a game](working-on-one-part.md) shows how.
