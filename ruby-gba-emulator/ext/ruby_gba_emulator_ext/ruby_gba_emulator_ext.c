@@ -2593,7 +2593,9 @@ record_arrival(struct mgba_core *mc)
     struct SM83Core *cpu = ((struct GB *)mc->core->board)->cpu;
     struct recorded_arrival *slot = &mc->arrival_records[mc->arrival_record_count++];
     slot->pc = cpu->pc;
-    slot->af = cpu->af;
+    /* A and the flags one at a time: a compiler for Windows gives the union of flags in mgba/internal/sm83/sm83.h
+     * four bytes, not one, so A is not in the pair cpu->af there. */
+    slot->af = (uint16_t)((cpu->a << 8) | cpu->f.packed);
     slot->bc = cpu->bc;
     slot->de = cpu->de;
     slot->hl = cpu->hl;
