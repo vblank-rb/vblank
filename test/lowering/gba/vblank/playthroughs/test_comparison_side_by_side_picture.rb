@@ -311,20 +311,18 @@ class TestComparisonSideBySidePicture < Minitest::Test
 
   # A place the picture could never be written is refused: something that is not a path, a
   # folder where the file was meant, a file already there that cannot be written over, and
-  # a file inside a folder that cannot be written to or inside something that is itself a
-  # file.
+  # a file inside something that is itself a file. A folder closed to writes is
+  # test_places_closed_to_writes.rb's.
   def test_a_place_that_cannot_be_written_is_refused
     tape = a_tape
     Dir.mktmpdir("side-by-side") do |somewhere|
       a_file = File.join(somewhere, "notes.txt").tap { |written| File.write(written, "not a folder") }
-      locked = File.join(somewhere, "locked").tap { |folder| Dir.mkdir(folder, 0o555) }
       kept = File.join(somewhere, "kept.png").tap { |written| File.write(written, "not to be changed") }
       File.chmod(0o444, kept)
 
       { 42 => /path of a file/, "" => /path of a file/, somewhere => /is a folder/,
         kept => /That file cannot be written to/,
-        File.join(a_file, "picture.png") => /notes\.txt is a file/,
-        File.join(locked, "pictures", "picture.png") => /locked cannot be written to/ }.each do |wrong, why|
+        File.join(a_file, "picture.png") => /notes\.txt is a file/ }.each do |wrong, why|
         err = assert_raises(ArgumentError) { tape.write_side_by_side_picture(nil, nil, wrong, at: 30) }
 
         assert_match(why, err.message)

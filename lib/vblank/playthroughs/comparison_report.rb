@@ -64,7 +64,7 @@ module VBlank
         def self.refuse_unusable_place!(place)
           there = File.expand_path(place)
           there = File.dirname(there) until File.exist?(there)
-          return if File.directory?(there) && File.writable?(there)
+          return if File.directory?(there) && Cartridge::WriteAccess.new_folder_in?(there)
 
           why = if File.directory?(there)
                   "The folder #{there} cannot be written to."

@@ -695,7 +695,7 @@ module VBlank
         raise Refused, "#{flag_of(flag)} #{path} is a folder. Give the name of a file to write." if File.directory?(path)
 
         folder = File.dirname(File.expand_path(path))
-        return if File.directory?(folder) && File.writable?(folder)
+        return if File.directory?(folder) && Cartridge::WriteAccess.new_file_in?(folder)
 
         raise Refused, "#{flag_of(flag)} #{path} cannot be written. The folder #{File.dirname(path)} is not there, " \
                        "or cannot be written to. Make the folder, then run this again."

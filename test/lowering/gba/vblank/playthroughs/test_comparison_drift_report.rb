@@ -276,18 +276,15 @@ class TestComparisonDriftReport < Minitest::Test
   end
 
   # A folder that is not there yet is made when there is a drift to report, so what is
-  # looked at beforehand is the folder it would be made in: one that is really a file, or
-  # that cannot be written to, will never hold it.
+  # looked at beforehand is the folder it would be made in: one that is really a file will
+  # never hold it. One that is closed to writes is test_places_closed_to_writes.rb's.
   def test_a_place_that_could_never_be_made_is_refused_before_anything_is_played
     Dir.mktmpdir("drift") do |somewhere|
       a_file = File.join(somewhere, "notes.txt").tap { |written| File.write(written, "not a folder") }
-      locked = File.join(somewhere, "locked").tap { |folder| Dir.mkdir(folder, 0o555) }
 
       inside_a_file = assert_raises(ArgumentError) { walk_right.compare(nil, nil, reports_in: File.join(a_file, "reports", "today")) }
-      inside_locked = assert_raises(ArgumentError) { walk_right.compare(nil, nil, reports_in: File.join(locked, "reports")) }
 
       assert_match(/notes\.txt is a file/, inside_a_file.message)
-      assert_match(/locked cannot be written to/, inside_locked.message)
     end
   end
 

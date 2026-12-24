@@ -87,13 +87,23 @@ module VBlank
         # Why nothing can be written at +file+, a whole path — or nil when it can.
         def unusable_place_reason(file)
           return "That is a folder, and the picture needs a file." if File.directory?(file)
-          return ("That file cannot be written to." unless File.writable?(file)) if File.exist?(file)
+          if File.exist?(file)
+            return ("That file cannot be written to." unless Cartridge::WriteAccess.file?(file))
+          end
 
           above = File.dirname(file)
           above = File.dirname(above) until File.exist?(above)
           return "#{above} is a file, so no folder can be made inside it." unless File.directory?(above)
 
-          "The folder #{above} cannot be written to." unless File.writable?(above)
+          "The folder #{above} cannot be written to." unless can_add_to?(above, file)
+        end
+
+        # Whether +above+, the nearest folder on the way to +file+ that is there, takes what is
+        # missing: the file itself, or the first of the folders above it.
+        def can_add_to?(above, file)
+          return Cartridge::WriteAccess.new_file_in?(above) if above == File.dirname(file)
+
+          Cartridge::WriteAccess.new_folder_in?(above)
         end
 
         # A frame missing altogether is refused here too, as the nothing it was given.
