@@ -17,6 +17,260 @@ module CameraOverPaintedGames
     VBlank.game("CAMERA", consoles: [game_console], &block).program(console: game_console)
   end
 
+  # A game that paints its title and draws its field from tiles. The title leaves the camera at
+  # (3, 5), and the field, four passes in, moves it to (12, 9), over a scroll of its own.
+  private def field_after_title_game(passes:, loads_first: false)
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+        screen :bitmap
+        clear_screen :green
+        camera 3, 5
+      end
+      scene :field, loads_first: loads_first do
+        screen :tiled
+        land = background :field, tiles: :ground, map: ["#" * 32] * 20
+        land.scroll_to 2, 0
+        sprite :hero, at: [80, 60]
+        camera 12, 9 if pass >= 4
+        halt if pass >= passes
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        mode = 1 if pass == 2
+      end
+    end
+  end
+
+  # A game that paints its title and shakes its field, which is drawn from tiles, at its fourth
+  # pass, for +frames+ frames.
+  private def shaken_field_game(frames: 3, passes: 12)
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+        screen :bitmap
+        clear_screen :green
+      end
+      scene :field do
+        screen :tiled
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+        sprite :hero, at: [80, 60]
+        shake_screen intensity: 3, frames: frames if pass == 4
+        halt if pass >= passes
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        mode = 1 if pass == 2
+      end
+    end
+  end
+
+  # A game whose title paints a red square and whose field, drawn from tiles, moves the camera. The
+  # field is up from the second pass to the fifth, so the title comes back to a camera moved while
+  # the tiles were up. With no +screen_line+ the title paints on the screen the game starts on.
+  private def title_again_game(screen_line: true)
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+        screen :bitmap if screen_line
+        clear_screen :green
+        fill_rect 40, 40, 20, 20, :red
+      end
+      scene :field do
+        screen :tiled
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+        camera 8, 4
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        mode = 1 if pass == 2
+        mode = 0 if pass == 5
+        halt if pass >= 8
+      end
+    end
+  end
+
+  # A game that starts on its field of tiles, with the camera moved as it starts, and goes to its
+  # painted title at its third pass.
+  private def tiles_first_game(passes:)
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 1
+      pass = var :pass, 0
+      scene :title do
+        screen :bitmap
+        clear_screen :green
+        fill_rect 40, 40, 20, 20, :red
+      end
+      scene :field do
+        screen :tiled
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+        sprite :hero, at: [80, 60]
+      end
+      camera 5, 3
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        mode = 0 if pass == 3
+        halt if pass >= passes
+      end
+    end
+  end
+
+  # A game whose title is empty and names no screen, beside a field drawn from tiles, with the
+  # camera moved across a pixel more each pass. Nothing is painted, so its screens are all tiled.
+  private def empty_title_game
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+      end
+      scene :field do
+        screen :tiled
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+        sprite :hero, at: [80, 60]
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        camera pass, 3
+        pass += 1
+        mode = 1 if pass == 2
+        halt if pass >= 5
+      end
+    end
+  end
+
+  # A game whose first screen line, in its setting up, is a tiled one. Its title is painted and its
+  # field moves the camera, up from the second pass to the fifth.
+  private def tiled_setup_game(passes:)
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      screen :tiled
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+        screen :bitmap
+        clear_screen :green
+        fill_rect 40, 40, 20, 20, :red
+      end
+      scene :field do
+        screen :tiled
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+        camera 12, 4
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        mode = 1 if pass == 2
+        mode = 0 if pass == 5
+        halt if pass >= passes
+      end
+    end
+  end
+
+  # A game whose painted title loads first, after a field that moved the camera. The loop paints a
+  # red square on the pass the title takes the screen, when the title's own work has not run yet,
+  # and the game stops on that pass.
+  private def painted_loads_first_game
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 1
+      pass = var :pass, 0
+      scene :title, loads_first: true do
+        screen :bitmap
+      end
+      scene :field do
+        screen :tiled
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+        camera 8, 4
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        if mode == 0
+          fill_rect 40, 40, 20, 20, :red
+          halt
+        end
+        mode = 0 if pass == 3
+      end
+    end
+  end
+
+  # A sprite every screen shows, on a tiled screen and then, from the third pass, on a turning one,
+  # with the camera moved within
+  # the turning picture, so none of it shows past an edge.
+  private def turning_screen_game(passes:)
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      screen :tiled
+      sprite :hero, at: [80, 60]
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :field do
+        screen :tiled
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+      end
+      scene :turn do
+        screen :rotozoom
+        background :turn, tiles: :ground, map: ["#" * 32] * 32
+      end
+      game_loop do
+        case mode
+        when 0 then call :field
+        when 1 then call :turn
+        end
+        camera 12, 8
+        pass += 1
+        mode = 1 if pass == 3
+        halt if pass >= passes
+      end
+    end
+  end
+
   # Blocks of colour, painted once before the loop, and the camera stepped through PLACES. With
   # +tear_free+ the two pages are each painted again every pass.
   private def blocks_game(passes:, tear_free: false)
@@ -204,6 +458,128 @@ class TestCameraOverPainted < Minitest::Test
     end
 
     game_player.run(prog)
+  end
+
+  # In a game with both kinds of screen the camera over tiles is what it is in a game of tiles
+  # alone: added to the background's own scroll, the sprites moved the other way, and past the
+  # screen's edge the map carries on.
+  def test_the_camera_over_tiles_adds_to_the_scroll_and_moves_the_sprites
+    i = game_player.run(field_after_title_game(passes: 7))
+
+    assert_equal BLUE, i.screen.pixel(0, 100), "14 pixels into the stripes: the scroll of 2 and the camera's 12"
+    assert_equal RED, i.screen.pixel(2, 100)
+    assert_equal RED, i.screen.pixel(i.screen.width - 6, 100), "past the screen's own width the map carries on"
+    assert_equal GREEN, i.screen.pixel(68, 51), "the sprite moved the other way"
+    assert_equal RED, i.screen.pixel(76, 51), "eight across from it, clear of it"
+  end
+
+  def test_a_camera_left_where_a_painted_screen_put_it_moves_the_tiles_after
+    i = game_player.run(field_after_title_game(passes: 3))
+
+    assert_equal BLUE, i.screen.pixel(0, 100), "5 pixels in: the scroll of 2 and the title's 3"
+    assert_equal RED, i.screen.pixel(3, 100)
+    assert_equal GREEN, i.screen.pixel(77, 55)
+  end
+
+  # The sprites are placed at the wait before the tiled screen comes up, while the painted one is
+  # still up, so they are at the camera's place from the first frame of tiles.
+  def test_a_sprite_is_at_the_cameras_place_on_the_first_tiled_pass_after_a_painted_screen
+    i = game_player.run(field_after_title_game(passes: 2))
+
+    assert_equal GREEN, i.screen.pixel(77, 55), "the sprite at (80, 60), from a camera at (3, 5)"
+    assert_equal GREEN, i.screen.pixel(84, 62)
+    refute_equal GREEN, i.screen.pixel(85, 63)
+  end
+
+  def test_a_scene_that_loads_first_takes_the_camera_from_a_painted_screen
+    i = game_player.run(field_after_title_game(passes: 5, loads_first: true))
+
+    assert_equal BLUE, i.screen.pixel(0, 100), "14 pixels into the stripes"
+    assert_equal RED, i.screen.pixel(2, 100)
+    assert_equal GREEN, i.screen.pixel(68, 51)
+  end
+
+  def test_a_shake_of_tiles_beside_a_painted_screen_puts_them_back
+    i = game_player.run(shaken_field_game)
+
+    assert_equal RED, i.screen.pixel(0, 100)
+    assert_equal BLUE, i.screen.pixel(4, 100)
+  end
+
+  def test_a_painted_screen_shows_the_camera_moved_while_tiles_were_up
+    i = game_player.run(title_again_game)
+
+    assert_equal GREEN, i.screen.pixel(31, 36)
+    assert_equal RED, i.screen.pixel(32, 36), "the square at (40, 40), from a camera at (8, 4)"
+    assert_equal RED, i.screen.pixel(51, 55)
+    assert_equal GREEN, i.screen.pixel(52, 55)
+  end
+
+  def test_a_painted_scene_with_no_screen_line_keeps_the_camera
+    i = game_player.run(title_again_game(screen_line: false))
+
+    assert_equal GREEN, i.screen.pixel(31, 36)
+    assert_equal RED, i.screen.pixel(32, 36)
+    assert_equal GREEN, i.screen.pixel(52, 55)
+  end
+
+  # The camera shown is the halting pass's, 4, or the pass's before it where the console places the
+  # sprites and the scroll after a wait.
+  def test_an_empty_scene_with_no_screen_line_is_not_a_painted_one
+    i = game_player.run(empty_title_game)
+    camera = 4 - framework_drawing_lag
+
+    assert_equal GREEN, i.screen.pixel(80 - camera, 57), "the sprite at (80, 60), from the camera"
+    assert_equal GREEN, i.screen.pixel(87 - camera, 57)
+    refute_equal GREEN, i.screen.pixel(88 - camera, 57)
+    assert_equal BLUE, i.screen.pixel(7 - camera, 100), "the last blue of the first stripes"
+    assert_equal RED, i.screen.pixel(8 - camera, 100)
+  end
+
+  # One pass in the middle of a shake: the camera is at (-3, -3), so what is at (0, 0) of the
+  # picture shows at (3, 3), and the map's far end shows left of it.
+  def test_a_shake_of_tiles_moves_them_while_it_runs
+    i = game_player.run(shaken_field_game(frames: 20, passes: 5))
+
+    assert_equal BLUE, i.screen.pixel(0, 100)
+    assert_equal RED, i.screen.pixel(3, 100)
+    assert_equal BLUE, i.screen.pixel(7, 100)
+    assert_equal GREEN, i.screen.pixel(90, 63), "the sprite moved with the tiles"
+    refute_equal GREEN, i.screen.pixel(82, 63)
+  end
+
+  def test_a_game_that_starts_on_tiles_shows_its_camera
+    i = game_player.run(tiles_first_game(passes: 2))
+
+    assert_equal BLUE, i.screen.pixel(0, 100), "five pixels into the stripes"
+    assert_equal RED, i.screen.pixel(3, 100)
+    assert_equal GREEN, i.screen.pixel(75, 57)
+  end
+
+  def test_the_camera_of_a_game_that_starts_on_tiles_moves_its_painted_title
+    i = game_player.run(tiles_first_game(passes: 5))
+
+    assert_equal GREEN, i.screen.pixel(34, 37)
+    assert_equal RED, i.screen.pixel(35, 37), "the square at (40, 40), from a camera at (5, 3)"
+    assert_equal GREEN, i.screen.pixel(55, 37)
+  end
+
+  def test_a_game_that_sets_up_a_tiled_screen_moves_both_kinds_with_the_camera
+    tiles = game_player.run(tiled_setup_game(passes: 4))
+    assert_equal BLUE, tiles.screen.pixel(0, 100), "twelve pixels into the stripes"
+    assert_equal RED, tiles.screen.pixel(4, 100)
+
+    painted = game_player.run(tiled_setup_game(passes: 8))
+    assert_equal GREEN, painted.screen.pixel(27, 36)
+    assert_equal RED, painted.screen.pixel(28, 36), "the square at (40, 40), from a camera at (12, 4)"
+  end
+
+  def test_a_painted_scene_that_loads_first_has_the_camera_on_the_pass_it_takes_the_screen
+    i = game_player.run(painted_loads_first_game)
+
+    assert_equal BLACK, i.screen.pixel(31, 36)
+    assert_equal RED, i.screen.pixel(32, 36)
+    assert_equal BLACK, i.screen.pixel(52, 55)
   end
 
   # A game that shows a screen drawn from tiles beside a painted one: the camera moves either.

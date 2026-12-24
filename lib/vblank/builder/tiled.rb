@@ -83,11 +83,11 @@ module VBlank
       # +boxed_in_part+ is true once the game holds it to a box of some size (`show_only_inside`),
       # +hidden_whole+ is true once the game hides it (`hide`).
       #
-      # Every field but +node+, +scene_gates+, +bends_rows+, +pivot+, +pivot_map_point+, +boxed_in_part+
-      # and +hidden_whole+ holds
-      # the name of a hidden variable the build allocated, and is nil until the program does the
-      # thing that needs it. So a background that is never scrolled has no +scroll_x+, and asking
-      # #scrolls? is the same question as asking whether the game ever scrolled it.
+      # Every field but +node+, +scene_gates+, +bends_rows+, +pivot+, +pivot_map_point+,
+      # +boxed_in_part+ and +hidden_whole+ holds the name of a hidden variable the build allocated,
+      # and is nil until the program does the thing that needs it. So a background that is never
+      # scrolled has no +scroll_x+, and asking #scrolls? is the same question as asking whether the
+      # game ever scrolled it.
       DeclaredBackground = Struct.new(:node, :scroll_x, :scroll_y, :shown_map, :live_map,  # :nodoc:
                                       :angle, :scale, :scene_gates, :bends_rows, :pivot, :pivot_map_point,
                                       :shown_colors, :live_colors, :box, :held, :boxed_in_part, :hidden_whole,

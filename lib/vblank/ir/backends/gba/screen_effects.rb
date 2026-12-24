@@ -56,9 +56,11 @@ module VBlank
           # nothing; setting it to no-scale-no-rotate here keeps the pan a plain slide.
           # It is set beside the offset rather than at boot so a program that never
           # moves the camera emits not one extra byte.
+          #
+          # A tiled screen has no one picture to slide: the builder moves its backgrounds and
+          # sprites instead (Builder::Drawing#finalize_tiled_camera), and asks for the window only
+          # while another kind of screen is up, or to put it back at the corner.
           def emit_camera(node)
-            raise LoweringError, CAMERA_NEEDS_BITMAP if @layout.modes.default_mode == :tiled
-
             # The window over the picture steps by a whole pixel of it for each pixel it shows, or by half
             # of one in a game of big pixels (Drawing#emit_bigger_pixels), where it is the game's pixels
             # the offsets count.
@@ -71,15 +73,6 @@ module VBlank
             emit_camera_axis(node.y, REG_BG2Y, :y)
             @primitives.store_word_immediate(1, @primitives.var_addr(CAMERA_MOVED)) if @layout.camera_at_flip
           end
-
-          # A game whose every screen is tiled never reaches here: the builder moves its
-          # backgrounds and sprites instead (Builder::Drawing#finalize_tiled_camera). What is left
-          # is a game whose first screen is tiled and that paints a screen too.
-          CAMERA_NEEDS_BITMAP =
-            "This game moves the camera (`camera` or `shake_screen`). Its first screen is tiled, and " \
-            "it has a painted (bitmap) screen too. The camera can move a game whose screens are all " \
-            "tiled, or a game whose first screen is painted. To fix this, make every screen tiled, " \
-            "or put the painted screen first."
 
           # A game's screen in a border starts at its corner, so the corner is taken off too (see
           # BorderSprites).

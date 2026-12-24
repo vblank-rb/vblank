@@ -641,8 +641,11 @@ module VBlank
       # background's edge shows what a scroll there shows. A status bar and the letters of
       # `draw_text` and `draw_number` stay where they are, as the part of the screen that holds the
       # score, and so does a sprite declared `fixed: true`, and a turning background, which turns
-      # about a point and does not scroll. A game with a painted screen too keeps the camera for its
-      # painted one.
+      # about a point and does not scroll.
+      #
+      # In a game with both kinds of screen there is still one camera, and it moves whichever
+      # screen is up, each in that screen's own way. Where one screen left it is where the next
+      # one finds it.
       #
       # * `x` - the window's left edge, in pixels.
       # * `y` - the window's top edge, in pixels.
@@ -662,13 +665,18 @@ module VBlank
       end
 
       # The two variables a tiled screen's camera is kept in, across then down. Only a game
-      # that moves the camera on a tiled screen has them, so every other builds as it did.
+      # that moves the camera and has a tiled screen has them, so every other builds as it did.
       TILED_CAMERA_VARS = %i[__camera_x __camera_y].freeze  # :nodoc:
+      # In a game with a tiled screen and another kind: 1 while the tiled one is up.
+      CAMERA_ON_TILES = :__camera_on_tiles  # :nodoc:
+      # In such a game with a turning screen too, how far sprites are placed back, across then
+      # down: the camera while the tiled screen is up, and nought otherwise.
+      SPRITE_CAMERA_VARS = %i[__camera_sprites_x __camera_sprites_y].freeze  # :nodoc:
 
       private
 
       # Move everything on a tiled screen by the camera, once the whole program is built (see
-      # #camera), in a game whose every screen is tiled. Each `camera` becomes the two
+      # #camera), in a game with a tiled screen. Each `camera` sets the two
       # variables the camera is kept in. Every sprite the console places is placed the
       # camera's distance the other way. Each background's scroll write then adds the camera
       # to the game's own scroll (Builder#finalize_background_scrolls), which makes one for a
@@ -678,30 +686,115 @@ module VBlank
       # Decided over the whole game rather than at the `camera` line, because the line that
       # moves the camera for a shake is in a routine every scene runs, built before anything
       # knows which screen is up when it runs.
+      #
+      # A game with a screen of another kind too keeps each `camera` for that screen, run only
+      # while the tiled screen is not the one up (#switch_camera_with_screens). Its sprites are
+      # still placed back by the camera itself, whatever screen is up: they are placed at the wait
+      # before the tiled screen comes up, while a painted one, which shows none of them, is still
+      # up. A turning screen's window moves the sprites it shows, so a game with one too keeps how
+      # far they are placed back in SPRITE_CAMERA_VARS, nought unless tiles are up.
       def finalize_tiled_camera
         cameras = @program.walk.select { |node| node.kind == :camera }
-        return if cameras.empty? || !every_screen_tiled?
+        return if cameras.empty? || !tiled_screen?
 
         @tiled_camera = TILED_CAMERA_VARS
-        @tiled_camera.each do |var|
+        @camera_on_both = !every_screen_tiled?
+        @sprite_camera = @camera_on_both && turning_screen? ? SPRITE_CAMERA_VARS : @tiled_camera
+        [*@tiled_camera, *@sprite_camera].uniq.each do |var|
           at_boot(Build.set(var, Build.int(0)))
           ensure_var(var)
         end
-        across, down = @tiled_camera
         moved = backgrounds_that { |background| moved_by_tiled_camera?(background) }
         moved.each do |name, background|
           background.scroll_x ||= IR::Nodes::Background.scroll_vars(name).first
           background.scroll_y ||= IR::Nodes::Background.scroll_vars(name).last
         end
         add_camera_to_scrolls_in_place(moved)
-        cameras.each do |node|
-          replace_statement_with(node, Build.set(across, node.x), Build.set(down, node.y),
-                                 *scrolls_written_in_place(moved))
-        end
+        cameras.each { |node| keep_camera(node, moved) }
+        across, down = @sprite_camera
         @program.walk.select { |node| moved_by_tiled_camera_object?(node) }.each do |object|
           object.x = Build.binop(:-, object.x, Build.var_ref(across))
           object.y = Build.binop(:-, object.y, Build.var_ref(down))
         end
+        switch_camera_with_screens if @camera_on_both
+      end
+
+      # Put where +node+, a `camera` statement, is: the camera kept in its two variables, and,
+      # in a game with another kind of screen too, the statement itself for that screen, reading
+      # them so that what it names is worked out once, and the camera kept for the sprites while
+      # the tiled screen is up, where they keep it apart.
+      def keep_camera(node, moved)
+        across, down = @tiled_camera
+        kept = [Build.set(across, node.x), Build.set(down, node.y)]
+        if @camera_on_both
+          node.x = Build.var_ref(across)
+          node.y = Build.var_ref(down)
+          on_other = Build.if_(Build.binop(:==, Build.var_ref(CAMERA_ON_TILES), Build.int(0)))
+          sprites = set_sprite_camera(*camera_read)
+          on_other.else = Build.else_(*sprites) unless sprites.empty?
+          kept << on_other
+        end
+        replace_statement_with(node, *kept, *scrolls_written_in_place(moved))
+        return unless on_other
+
+        on_other.add_child(node)
+        node.parent = on_other
+      end
+
+      # A painted or turning screen shows the camera by moving its window over the picture, and
+      # the window stays where it was left as the screen changes. A tiled screen shows the same
+      # camera through its scrolls and sprites, so the window goes back to the corner as that
+      # screen comes up, and to the camera again as another kind does.
+      #
+      # A scene makes the change as its first statement, once its screen is up: a console putting
+      # up a screen of another kind can put the window back at the corner. A tiled scene's change
+      # is made before the dispatch that picks it too, and so is that of a scene that loads first,
+      # which does not run on the pass it takes the screen.
+      def switch_camera_with_screens
+        at_boot(Build.set(CAMERA_ON_TILES, Build.int(@default_screen_mode == :tiled ? 1 : 0)))
+        ensure_var(CAMERA_ON_TILES)
+        scenes = @scene_screens.keys
+        switch_camera_before_dispatches(scenes.select { |name| @scene_screens[name] == :tiled || @scene_loads_first[name] })
+        switch_camera_in_scenes(scenes.reject { |name| @scene_screens[name] == :tiled })
+      end
+
+      def switch_camera_before_dispatches(early)
+        @program.walk.select { |node| node.kind == :case }.each do |dispatch|
+          picked = dispatch.clauses.select { |_value, target| early.include?(target) }
+          changes = picked.group_by { |_value, target| @scene_screens[target] }.map do |mode, clauses|
+            while_scene_up([dispatch.var, clauses.map(&:first)], camera_for_screen(mode))
+          end
+          replace_statement_with(dispatch, *changes, dispatch) unless changes.empty?
+        end
+      end
+
+      def switch_camera_in_scenes(names)
+        @program.children.select { |node| node.kind == :func && names.include?(node.name) }.each do |scene|
+          change = camera_for_screen(@scene_screens[scene.name])
+          scene.children.unshift(change)
+          change.parent = scene
+        end
+      end
+
+      # What a screen of +mode+ coming up does to the camera's window, only on the change.
+      def camera_for_screen(mode)
+        tiles = mode == :tiled
+        nought = [Build.int(0), Build.int(0)]
+        window, sprites = tiles ? [nought, camera_read] : [camera_read, nought]
+        Build.if_(Build.binop(:==, Build.var_ref(CAMERA_ON_TILES), Build.int(tiles ? 0 : 1)),
+                  Build.camera(x: window[0], y: window[1]),
+                  *set_sprite_camera(*sprites),
+                  Build.set(CAMERA_ON_TILES, Build.int(tiles ? 1 : 0)))
+      end
+
+      # The camera's two numbers, read from where it is kept.
+      def camera_read = @tiled_camera.map { |var| Build.var_ref(var) }
+
+      # The statements that keep how far sprites are placed back, none where that is the camera.
+      def set_sprite_camera(across, down)
+        return [] if @sprite_camera == @tiled_camera
+
+        @sprite_camera.zip([across, down]).map { |var, number| Build.set(var, number) }
       end
 
       # A game with no game loop has no gap between frames to write the scrolls in, so it keeps
@@ -726,11 +819,39 @@ module VBlank
         end
       end
 
-      # Whether the game shows tiled screens alone: it asks for `screen :tiled`, and no other kind. A
-      # game that names no screen paints; one that turns a `screen :rotozoom` keeps the camera's
-      # own meaning there.
+      # Whether the game shows a tiled screen: it asks for `screen :tiled`. A game that names no
+      # screen paints, and on a `screen :rotozoom` the camera keeps its own meaning.
+      def tiled_screen?
+        @program.walk.any? { |node| node.kind == :screen && node.mode == :tiled }
+      end
+
+      # Whether the game shows a turning screen, by a `screen` line or a scene's own screen.
+      def turning_screen?
+        lines = @program.walk.select { |node| node.kind == :screen }.map(&:mode)
+        (lines + @scene_screens.values).include?(:rotozoom)
+      end
+
+      # Whether the game shows tiled screens alone: its `screen` lines, and the screen each scene
+      # that paints draws on. A scene with no line of its own that paints nothing shows no screen.
       def every_screen_tiled?
-        @program.walk.select { |node| node.kind == :screen }.map(&:mode).uniq == [:tiled]
+        lines = @program.walk.select { |node| node.kind == :screen }.map(&:mode)
+        painting = @scene_screens.select { |name, _mode| scene_paints?(name) }
+        (lines + painting.values).uniq == [:tiled]
+      end
+
+      # The statements that paint on a painted screen.
+      PAINTING_STATEMENTS = %i[
+        clear_screen fill_rect draw_rect_at pixel draw_text draw_digit blit blit_pose draw_column_at
+        draw_place fill_face background save_region restore_region
+      ].freeze # :nodoc:
+
+      # Whether the scene called +name+ paints, by a line of its own or of a routine it calls.
+      def scene_paints?(name)
+        routines = @program.walk.select { |node| node.kind == :func }.to_h { |func| [func.name, func] }
+        scene = routines[name] or return false
+
+        called = IR::Reach.routines_called_from(@program, [scene]).map { |routine| routines.fetch(routine) }
+        IR::Reach.statements_from(scene, *called).any? { |node| PAINTING_STATEMENTS.include?(node.kind) }
       end
 
       # Put +fresh+ statements where +node+ is, in its parent's statements, each one's parent
@@ -743,7 +864,8 @@ module VBlank
       end
 
       # Whether the tiled camera moves +background+ (a DeclaredBackground): every one but a
-      # status bar and a turning background.
+      # status bar and a turning background. A background painted into a picture takes no scroll
+      # of its own, and the window over the picture moves it.
       def moved_by_tiled_camera?(background)
         !background.node.bar? && !background.node.affine && !background.turns_each_frame?
       end
