@@ -138,6 +138,7 @@ faster way is" warning in the design is not built.
 | `places.rb` | Which places per-frame code writes |
 | `named_numbers.rb` | A verb handed a number by its name, such as `roll :hp, 1..6` |
 | `setup_writes.rb` | A number of the setting up written on the console, read from its variable after |
+| `stale_reads.rb` | A line that uses a field or a block's local after the console wrote it |
 | `kinds.rb` | What kind of value a place holds, and the variable that holds it |
 | `branches.rb`, `loops.rb` | Tests and locals; loops, `break` and `next` |
 | `methods.rb` | Calls on the game's own objects, and their fields |

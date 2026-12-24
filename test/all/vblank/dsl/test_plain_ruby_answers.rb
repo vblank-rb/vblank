@@ -410,6 +410,152 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- a handle given its place above the loop ---
+
+  def test_a_sprite_starts_at_the_number_a_repeat_counted
+    agrees("sprite at: a counted number", reads: %i[seen], passes: 2) do
+      image(:dot, "#" => :white) { "##" }
+      x = 0
+      seen = 0
+      repeat(5) { x += 8 }
+      hero = sprite :dot, at: [x, 20]
+      game_loop { seen = hero.x }
+    end
+  end
+
+  def test_a_sprite_starts_at_a_number_drawn_above_the_loop
+    agrees("sprite at: a drawn number", reads: %i[seen], passes: 2) do
+      image(:dot, "#" => :white) { "##" }
+      x = rand(40..40)
+      seen = 0
+      hero = sprite :dot, at: [x, x + 1]
+      game_loop { seen = hero.x * 100 + hero.y }
+    end
+  end
+
+  def test_a_var_starts_at_the_number_a_repeat_counted
+    agrees("var started at a counted number", reads: %i[seen], passes: 2) do
+      x = 0
+      seen = 0
+      repeat(5) { x += 8 }
+      y = var(:y, x)
+      game_loop { seen = y }
+    end
+  end
+
+  def test_a_changed_array_holding_a_counted_number_is_refused
+    refused("[x, 0] changed by the game", /holds a number the game works out/) do
+      x = 0
+      repeat(5) { x += 8 }
+      a = [0]
+      a << x
+      seen = 0
+      game_loop do
+        seen = a[1]
+        a[0] += 1
+      end
+    end
+  end
+
+  # --- a number worked out from a drawn one ---
+
+  def test_a_number_worked_out_from_a_drawn_one_keeps_it_when_the_loop_changes_the_draw
+    agrees("x = h + 1, h changed in the loop", reads: %i[seen], passes: 3) do
+      h = rand(9..9)
+      x = h + 1
+      seen = 0
+      game_loop do
+        h += 1
+        seen = x * 100 + h
+      end
+    end
+  end
+
+  def test_a_number_worked_out_from_a_drawn_one_keeps_it_when_a_line_above_changes_the_draw
+    agrees("x = h + 1, h changed above", reads: %i[x seen], passes: 2) do
+      h = rand(9..9)
+      seen = 0
+      x = h + 1
+      h += 1
+      seen = x * 100 + h
+      game_loop { seen += 0 if pressed(:a) }
+    end
+  end
+
+  # --- a number a Hash is asked for ---
+
+  def test_a_hash_asked_for_a_drawn_number_is_refused
+    refused("hash[h], h drawn", /looked up in a Hash/) do
+      h = rand(9..9)
+      names = { 9 => 90 }
+      seen = names[h]
+      game_loop { seen += 0 }
+    end
+  end
+
+  def test_a_hash_asked_for_a_counted_number_is_refused
+    refused("hash[h], h counted", /looked up in a Hash/) do
+      h = 0
+      repeat(9) { h += 1 }
+      names = { 9 => 90 }
+      seen = names.fetch(h)
+      game_loop { seen += 0 }
+    end
+  end
+
+  # --- a number that is no local of the game block, written on the console ---
+
+  def test_an_instance_variable_read_above_the_loop_after_a_repeat_counted_it_is_refused
+    refused("@level read after a repeat", /`@level` .* above the loop/) do
+      @level = 0
+      repeat(3) { @level += 1 }
+      x = @level
+      game_loop { x += 0 }
+    end
+  end
+
+  def test_an_instance_variable_set_above_the_loop_after_a_repeat_counted_it_is_refused
+    refused("@level = after a repeat", /`@level` .* above the loop/) do
+      @level = 0
+      repeat(3) { @level += 1 }
+      @level = 5
+      seen = 0
+      game_loop { seen = @level }
+    end
+  end
+
+  def test_a_member_read_above_the_loop_after_a_routine_counted_it_is_refused
+    refused("box.x read after a routine", /`box.x` .* above the loop/) do
+      box = AnswerPlain.new(0, 0)
+      func(:count) { box.x += 1 }
+      repeat(3) { call :count }
+      y = box.x + 1
+      x = y
+      game_loop { x += 0 }
+    end
+  end
+
+  def test_a_block_local_read_above_the_loop_after_a_repeat_counted_it_is_refused
+    refused("a block's local read after a repeat", /`n` .* above the loop/) do
+      x = 0
+      1.times do
+        n = 0
+        repeat(3) { n += 1 }
+        x = n
+      end
+      game_loop { x += 0 }
+    end
+  end
+
+  def test_an_instance_variable_a_repeat_counts_is_read_in_the_loop
+    agrees("@level read in the loop", reads: %i[seen], passes: 2) do
+      seen = 0
+      @level = 0
+      repeat(3) { @level += 1 }
+      game_loop { seen = @level }
+    end
+  end
+
   # --- blocks ---
 
   # A block that reads its argument as `it` or `_1` is game code like any other.

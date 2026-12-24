@@ -534,6 +534,13 @@ module VBlank
       # to do instead. The place it actually happens is a shift with the number on the
       # left: Ruby routes `& | ^` through #coerce and pointedly does not route `<<` and
       # `>>` that way, so the message names that case.
+      # A Ruby Hash or Set asks a key for this. A number the console works out is none while the
+      # game is built, so a Hash finds nothing under it.
+      def hash # :nodoc:
+        @builder.refuse_hashed_number if @builder.respond_to?(:refuse_hashed_number)
+        super
+      end
+
       def to_int # :nodoc:
         ruby_number = ruby_start_while_unchanged
         return ruby_number if ruby_number

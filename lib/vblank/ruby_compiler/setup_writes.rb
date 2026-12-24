@@ -51,9 +51,23 @@ module VBlank
           @ruby_compiler_places.variable_of(game_block_key(name))&.handle.equal?(now)
       end
 
+      # A Hash asked for a number the game works out. Refused where the line that asks is the
+      # game's own, run as the setting up runs: the library compares handles as objects.
+      def refuse_hashed_number
+        return unless running_setup_line?
+
+        asked = caller_locations(2, 1)&.first
+        return unless asked && game_files.include?(asked.path)
+
+        raise Refused.at("#{File.basename(asked.path)}:#{asked.lineno}", "A number the game works out, looked up in a Hash,",
+                         why: "The Hash has no such number while the game is built, so it finds nothing.",
+                         fix: "To fix this, use a `case` of the number, or read an Array at it, in the `game_loop`.")
+      end
+
       # What each routine the setting up called writes, noted for the next build. Asked once every
       # routine is built.
       def note_setup_call_writes
+        refuse_stale_reads!
         called = @ruby_compiler_setup_calls or return
 
         routines = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
@@ -83,11 +97,12 @@ module VBlank
       # A line of the setting up, at +place+, gave the local +name+ of +binding+ a new value.
       def keep_number_worked_out(binding, name, place)
         held = binding.local_variable_get(name)
-        return unless @ruby_compiler_handed && held.is_a?(DSL::Value)
+        # A draw given to a local (`h = rand(1..6)`) is that local's own number.
+        return unless held.is_a?(DSL::Value) && !(held.handle? && held.name.start_with?("__rand_"))
+        return unless reads_number_that_changes?(held.node)
 
         key = game_block_key(name)
         return if @ruby_compiler_places.variable_of(key)&.handle.equal?(held)
-        return unless held.node.walk.any? { |node| @ruby_compiler_handed.each_key.any? { |each| node.attrs.value?(each) } }
 
         keeping_numbers_from_writes do
           # The variable starts at 0, and the line stores the number where it stands.
@@ -100,11 +115,30 @@ module VBlank
         end
       end
 
+      # Does the expression +node+ read a number of the setting up written on the console, or a
+      # drawn one (`h = rand(1..6)`), which the game may change while Ruby keeps the number worked
+      # out from it?
+      def reads_number_that_changes?(node)
+        node.walk.any? do |each|
+          each.attrs.values.grep(Symbol).any? { |name| @ruby_compiler_handed&.key?(name) || name.start_with?("__rand_") }
+        end
+      end
+
       # A statement of the setting up is looked at as it is recorded.
       private def attach(node)
         super
-        hand_locals_written_by(node) if running_setup_line?
+        if running_setup_line?
+          watch_locals_worked_out
+          hand_locals_written_by(node)
+        end
         node
+      end
+
+      # A thing is given its start (a sprite's `at:`, a `var`) at power-on, before the lines of the
+      # setting up run. Where that start reads a number a line writes, the line gives it again.
+      private def at_boot(node)
+        super
+        record(node.copy) if running_setup_line? && node.kind == :set && reads_line_written_number?(node)
       end
 
       # A block's statements are in it only once it has run.
@@ -145,14 +179,65 @@ module VBlank
           place = statement.source || node.source
           statement.callees.each { |routine| note_setup_call(routine, place) }
           operand = IR::Unchanging::VARIABLE_WRITERS[statement.kind] or next
-          name = setup_local_kept_in(statement.operand_named(operand))
-          hand_local_its_variable(name, place) if name
+          written = statement.operand_named(operand)
+          (@ruby_compiler_written_by_line ||= Set.new) << written
+          kept = place_kept_in(written)
+          note_written_on_console(kept, place) if kept
         end
+      end
+
+      # Does the statement +node+ set a number worked out from one a line of the setting up writes?
+      # What a routine writes is not known until it is built, so after a call any number may be one.
+      def reads_line_written_number?(node)
+        read = node.walk.reject { |each| each.equal?(node) }.flat_map { |each| each.attrs.values }.grep(Symbol)
+        read.any? { |name| @ruby_compiler_setup_calls || @ruby_compiler_written_by_line&.include?(name) }
+      end
+
+      def watch_locals_worked_out
+        @ruby_compiler_setup_parts.after_local_writes { |at, local, line| keep_number_worked_out(at, local, line) }
       end
 
       def note_setup_call(routine, place)
         (@ruby_compiler_setup_calls ||= Set.new) << routine
-        @ruby_compiler_places.setup_call_writes(routine).each { |name| hand_local_its_variable(name, place) }
+        @ruby_compiler_places.setup_call_writes(routine).each { |kept| note_written_on_console(kept, place) }
+      end
+
+      # The line at +place+ writes +kept+ on the console: a local of the game block is handed its
+      # variable, and any other place is noted, to be read for a later use of it.
+      def note_written_on_console(kept, place)
+        return hand_local_its_variable(kept, place) if kept.is_a?(Symbol)
+
+        (@ruby_compiler_stale_places ||= []) << [kept, place]
+      end
+
+      # What the variable named +variable_name+ keeps: the name of a local of the game block, the
+      # key of another place of the setting up (a field, a block's own local), or nil.
+      def place_kept_in(variable_name)
+        local = setup_local_kept_in(variable_name)
+        return local if local
+
+        key = @ruby_compiler_places.key_of_variable(variable_name)
+        case key
+        when Places::FieldKey then key
+        when Places::Key then key unless setup_binding&.local_variables&.include?(key.name)
+        end
+      end
+
+      # Refuses a line that uses a field, or a block's own local, after the console wrote it.
+      def refuse_stale_reads!
+        return unless @ruby_compiler_stale_places
+
+        setup = Source.tree_of(@ruby_compiler_setup)
+        @ruby_compiler_stale_places.each do |key, place|
+          line = place.to_s[/:(\d+)\z/, 1]&.to_i or next
+          next if key.is_a?(Places::Key) && key.file != setup.file
+
+          use = StaleReads.use_after(setup, key, line) or next
+          written = key.is_a?(Places::Key) ? key.name : @ruby_compiler_places.written_place([*key.path, key.name])
+          raise Refused.at(Source.place(setup.file, use), "`#{written}` used above the loop after the console writes it",
+                           why: "Line #{line} writes it on the console, so Ruby still has the number from before.",
+                           fix: "To fix this, use it in the `game_loop`, or keep the number in a local of the game block.")
+        end
       end
 
       # The local of the setting up whose variable is named +variable_name+, or nil.
@@ -176,7 +261,7 @@ module VBlank
             written << statement.operand_named(operand) if operand
           end
         end
-        written.filter_map { |variable_name| setup_local_kept_in(variable_name) }
+        written.filter_map { |variable_name| place_kept_in(variable_name) }
       end
 
       # Is `:name`, asked for as the setting up runs, the game naming its local +name+?
@@ -184,10 +269,13 @@ module VBlank
         !@ruby_compiler_handing && running_setup_line? && symbols_written_in_game_files.include?(name)
       end
 
+      def game_files
+        @ruby_compiler_game_files ||= [Source.tree_of(@ruby_compiler_setup).file, *RubyCompiler.compiled_game_files].uniq
+      end
+
       def symbols_written_in_game_files
         @ruby_compiler_symbols_written ||= begin
-          files = [Source.tree_of(@ruby_compiler_setup).file, *RubyCompiler.compiled_game_files].uniq
-          waiting = files.select { |file| File.file?(file) }.map { |file| Prism.parse_file(file).value }
+          waiting = game_files.select { |file| File.file?(file) }.map { |file| Prism.parse_file(file).value }
           found = Set.new
           while (node = waiting.pop)
             found << node.unescaped.to_sym if node.is_a?(Prism::SymbolNode)
@@ -226,7 +314,7 @@ module VBlank
         return unless variable.instance_of?(Kinds::Variable) || variable.instance_of?(Kinds::NilVariable)
 
         binding.local_variable_set(name, variable.handle)
-        @ruby_compiler_setup_parts.after_local_writes { |at, local, line| keep_number_worked_out(at, local, line) }
+        watch_locals_worked_out
         @ruby_compiler_setup_parts.note_handed(variable.handle, variable)
         (@ruby_compiler_handed ||= {})[variable.handle.name] ||= [name, place]
       end

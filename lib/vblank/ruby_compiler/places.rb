@@ -58,6 +58,11 @@ module VBlank
 
       def variable_of(key) = @variables[key]
 
+      # The key of the place whose variable is named +variable_name+, or nil.
+      def key_of_variable(variable_name)
+        @variables.find { |_, variable| variable.respond_to?(:handle) && variable.handle&.name == variable_name }&.first
+      end
+
       # Does any verb take the number of +name+, as far as the builds before found? A local of the
       # pass of that name is kept in a variable from the line that sets it.
       def number_taken_by_name?(name)

@@ -738,11 +738,11 @@ module VBlank
       def kind_of_items
         @array.each { |item| Fractions.refuse_unkept_place!(item, @place) }
         kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
+        refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
         return note_started_mixed_named! if (kinds & %i[words state]).any? && kinds.size > 1 && (kinds - %i[flag number words state]).empty?
         return note_started_mixed! if kinds.sort == %i[flag number]
         return note_started_fractions! if kinds.sort == %i[fraction number]
 
-        refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
         refuse!("An Array that holds #{kinds.map { |each| KINDS.fetch(each) }.join(' and ')}, and that the game changes,") if kinds.size > 1
         refuse!("An Array of #{KINDS.fetch(kinds.first)} that also holds nil, and that the game changes,") if NAMED_KINDS.include?(kinds.first) && kinds.first != :words && @array.any?(&:nil?)
         kinds.first
