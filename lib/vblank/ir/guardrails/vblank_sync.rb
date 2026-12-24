@@ -10,14 +10,15 @@ module VBlank
         #
         # > This game loop never waits for the screen to refresh. So it runs thousands of
         # > times a second, not 60. The usual signs are a game that plays too fast, and a
-        # > picture that tears or flickers. To fix this, add `wait_vblank` as the first line
-        # > inside the loop. Then each pass runs in step with the display.
+        # > picture that tears, flickers or never shows. To fix this, add `wait_vblank` as the
+        # > first line inside the loop. Then each pass runs in step with the display.
         #
         # The screen shows a new picture 60 times a second. A loop that does not wait for it
         # moves everything many times between two pictures, so the game races, and what it
-        # draws can show half old and half new. A wait in a scene or routine the loop calls
-        # counts too. This is a warning and the build goes on, since a game can have its own
-        # reason to run flat out.
+        # draws can show half old and half new. What a console puts on the screen only at the
+        # wait does not get there: a sprite the loop moves stays where it was first painted, or
+        # does not show at all. A wait in a scene or routine the loop calls counts too. This is
+        # a warning and the build goes on, since a game can have its own reason to run flat out.
         #
         #--
         # A game loop that never waits for the screen's vertical blank runs flat
@@ -40,7 +41,7 @@ module VBlank
           PROBLEM =
             "This game loop never waits for the screen to refresh. So it runs " \
             "thousands of times a second, not 60. The usual signs are a game that " \
-            "plays too fast, and a picture that tears or flickers. To fix this, add " \
+            "plays too fast, and a picture that tears, flickers or never shows. To fix this, add " \
             "`wait_vblank` as the first line inside the loop. Then each pass runs in " \
             "step with the display."
 
