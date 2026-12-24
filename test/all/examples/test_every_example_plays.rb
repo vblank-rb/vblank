@@ -31,6 +31,8 @@ class TestEveryExamplePlays < Minitest::Test
     "animate" => Watch.new(frames: 48, held: { 7..20 => %i[left up], 27..44 => %i[right down] }),
     # Each ball reaches a wall and turns back, on the biggest screen too.
     "buffered_bounce" => Watch.new(frames: 120, held: {}),
+    # Ten digits drifting, long enough for them to reach the walls and turn back.
+    "floating_digits" => Watch.new(frames: 120, held: {}),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
     # A spark a frame until every slot is taken, then past it, the oldest given up for each new one.

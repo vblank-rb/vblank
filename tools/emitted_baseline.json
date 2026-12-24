@@ -101,6 +101,14 @@
       "code": 4688,
       "data": 0
     },
+    "floating_digits@genesis": {
+      "code": 5636,
+      "data": 484
+    },
+    "floating_digits@ps1": {
+      "code": 11064,
+      "data": 688
+    },
     "floating_digits@snes": {
       "code": 17984,
       "data": 12275

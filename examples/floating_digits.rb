@@ -4,23 +4,31 @@
 # Floating digits — the numbers 0 through 9 drift around the screen and bounce off
 # the walls, each in its own solid color.
 #
-# It's also a little study in "moving text". A number that STAYS PUT and only
-# changes value (a score, a timer) is what draw_number is for. But a number whose
-# POSITION moves is a different job: it has to be picked up and set down each frame
-# without smearing a trail — the same problem a moving sprite has. draw_text and
-# draw_number draw at a FIXED spot, so they can't move; the one draw verb with a
-# run-time position is `blit`. So each digit here is a tiny glyph image (drawn from
-# the built-in font) that we blit at a moving position — a moving object, built by
-# hand. When the `sprite` helper lands, this whole file collapses to "make a sprite
-# for each digit and nudge it"; for now it's the honest manual version.
+# It is a study in moving a picture. A thing that moves has to be picked up and set down again
+# each pass, or it leaves a trail. Here the game does that by hand: it clears the screen, then
+# paints each digit at its new place with `blit`, the verb that puts a picture of yours anywhere.
+# The pictures are the built-in font's digits, one image in each color. (`draw_text` and
+# `draw_number` take a moving place too.) A game with many moving things makes each one a sprite
+# instead, as examples/sprite_mover.rb and examples/sparks.rb do, and then has nothing to clear
+# or paint again.
 #
-# It is manual about time as well. A `game_loop` normally waits for the screen by itself
-# at the top of every pass. `frame_sync: :manual` takes that away, and `wait_vblank` is
-# the wait written out: it holds the game until the console has finished drawing a
-# picture, which is the moment it is safe to start on the next one. Leave it out and the
-# game runs flat out, drawing over a screen that is still being shown.
+# It is manual about time as well. A `game_loop` normally waits for the screen by itself at the
+# top of every pass. `frame_sync: :manual` takes that away, and `wait_vblank` is the wait written
+# out: it holds the game until the console has finished showing a picture. Leave it out and the
+# game runs flat out: on the Game Boy Advance the digits flicker, and on the other consoles,
+# which send the picture to the screen at the wait, nothing shows at all.
 #
-# Run it to build examples/build/floating_digits.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation and DOS:
+#
+# * The screen is cleared and painted right after the wait. On the Advance and the PlayStation
+#   the ten small digits are painted before the next picture starts, so none of them flickers. A
+#   game that paints more needs `tear_free: true` (examples/buffered_bounce.rb).
+# * On the Super Nintendo, painting this way takes two to four frames a pass, so the digits
+#   drift slower there.
+# * DOS shows 70 pictures a second rather than 60, so they drift a little faster there.
+#
+# Run it to build the game for each of those consoles:
 #   ruby examples/floating_digits.rb
 
 require_relative "../lib/vblank"
@@ -45,7 +53,7 @@ module FloatingDigits
 
   # The game as a block the builder runs (so a test can drive the exact program
   # that ships — the interpreter runs THIS, the console runs the ROM built from it).
-  GAME = VBlank.game("FLOATNUM", consoles: %i[gba snes], frame_sync: :manual) do
+  GAME = VBlank.game("FLOATNUM", consoles: %i[gba snes genesis ps1 dos], frame_sync: :manual) do
     screen :bitmap
 
     # A colored glyph image per digit. '.' is transparent, so only the digit's lit
@@ -54,13 +62,15 @@ module FloatingDigits
       image(:"digit#{d}", "." => :transparent, "#" => rgb(*COLORS[d])) { FloatingDigits.glyph_art(d) }
     end
 
-    # Each digit gets a position and a velocity. They start spread across the
-    # screen, each drifting a little differently.
+    # Each digit gets a position and a velocity, each drifting a little differently. They start in
+    # two rows of five, laid out for a 240 by 160 screen and set in the middle of a bigger one.
+    left = (screen_width - 240) / 2
+    top = (screen_height - 160) / 2
     movers = 10.times.map do |d|
       {
         d: d,
-        x:  10 + (d % 5) * 44,
-        y:  22 + (d / 5) * 74,
+        x:  left + 10 + (d % 5) * 44,
+        y:  top + 22 + (d / 5) * 74,
         dx: [2, -2, 1, -1, 2][d % 5],
         dy: [1, 2, -1, -2, 1][(d + 2) % 5],
       }
@@ -70,11 +80,11 @@ module FloatingDigits
     max_y = screen_height - H
 
     game_loop do
-      wait_vblank # one picture a frame: this is the line the game loop would have added
+      wait_vblank # wait for the next picture: the line the game loop would have added
 
-      # The simple, unclever way: wipe the screen and redraw every digit. It's a
-      # touch wasteful (a real game would erase only where each digit was), but at
-      # this scale it fits the frame comfortably and keeps the example plain.
+      # The simple, unclever way: wipe the screen and redraw every digit. It's a touch
+      # wasteful (a real game would erase only where each digit was), but it keeps the
+      # example plain, and it fits in a frame on every console but the Super Nintendo.
       clear_screen :black
 
       movers.each do |m|
