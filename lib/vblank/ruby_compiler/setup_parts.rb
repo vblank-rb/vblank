@@ -574,23 +574,31 @@ module VBlank
 
       private def block_start = @block.location.start_offset
 
-      # The parts the game block's local +name+ belongs to, an Array, or an Unknown. +part_calls+ is how
+      # Why the tree tells no part for anything, an Unknown, or nil where it can: each `part`
+      # that setup ran must be a line of the game block that names its part. +part_calls+ is how
       # many times setup ran `part`.
-      def owners(name, part_calls, binding = nil)
-        @setup_binding ||= binding
-        unless part_calls == @part_lines && @named_parts
-          return Unknown.new(words: "where `part` is not a line of the game block that names its part",
-                             fix: "To fix this, write each `part :name` line in the game block itself, not in a method or a block.")
-        end
+      #
+      # Must be asked when setup is over. Per-frame code above a `part` line is compiled while setup
+      # runs, before that line has run.
+      def untold_part_lines(part_calls)
+        return if part_calls == @part_lines && @named_parts
 
-        @owners[name] ||= find_owners(name)
+        Unknown.new(words: "where `part` is not a line of the game block that names its part",
+                    fix: "To fix this, write each `part :name` line in the game block itself, not in a method or a block.")
+      end
+
+      # The parts the game block's local +name+ belongs to, an Array, or an Unknown. They are read
+      # from the tree, and are wrong where #untold_part_lines has an answer.
+      def owners(name, binding = nil)
+        @setup_binding ||= binding
+        @owners[name] || find_owners(name).tap { |found| @owners[name] = found if @finished }
       end
 
       # The parts the object the game block's local +name+ holds belongs to, an Array, or an Unknown: those of the local,
       # where the one line that ever sets it is `name = Kind.new(...)`, so the object is made on that line and the local
       # holds no other. Today's front end makes the object's fields there, in the part open on that line.
-      def made_owners(name, part_calls, binding = nil, &older)
-        found = owners(name, part_calls, binding)
+      def made_owners(name, binding = nil, &older)
+        found = owners(name, binding)
         return found unless found.is_a?(Array)
         return found if placed_writes_of(name) == 1 && placed_lines.any? { |line| made_on_line?(line, name, &older) }
 
@@ -993,7 +1001,13 @@ module VBlank
       # is not settled stays one line, whose writes are refused as a part setup
       # cannot place.
       def placed_lines
-        @placed_lines ||= @lines.flat_map { |line| lines_after_guard(line) }
+        return @placed_lines if @placed_lines
+
+        lines = @lines.flat_map { |line| lines_after_guard(line) }
+        # A guard can read a local that a line not yet run sets, so the lines are kept only once
+        # setup is over.
+        @placed_lines = lines if @finished
+        lines
       end
 
       def lines_after_guard(line)

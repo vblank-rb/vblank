@@ -186,6 +186,126 @@ class TestSetupParts < Minitest::Test
     end
   end
 
+  # A block above a `part` line that changes a number is compiled where it stands, before setup has
+  # run the `part` lines below it. The number's part is still the one open where it was made. An
+  # `every` or an `after` above the loop is a line of setup, so it counts there once.
+  def test_a_block_above_the_part_line_leaves_each_number_its_part
+    puts_back("every above", [1, 2], %i[ticks score]) do
+      k = 0
+      ticks = 0
+      every(1) { ticks += 1 }
+      part :play
+      score = 0
+      game_loop do
+        k += 1
+        score += 1
+        start_over :play if k == 3
+      end
+    end
+    puts_back("after above", [1, 2], %i[ticks score]) do
+      k = 0
+      ticks = 0
+      after(1) { ticks += 1 }
+      part :play
+      score = 0
+      game_loop do
+        k += 1
+        score += 1
+        start_over :play if k == 3
+      end
+    end
+    puts_back("once_a_frame above", [5, 2], %i[ticks score]) do
+      k = 0
+      ticks = 0
+      once_a_frame { ticks += 1 }
+      part :play
+      score = 0
+      game_loop do
+        k += 1
+        score += 1
+        start_over :play if k == 3
+      end
+    end
+    puts_back("a func above", [5, 2], %i[ticks score]) do
+      k = 0
+      ticks = 0
+      func(:tick) { ticks += 1 }
+      part :play
+      score = 0
+      game_loop do
+        k += 1
+        score += 1
+        call :tick
+        start_over :play if k == 3
+      end
+    end
+  end
+
+  def test_a_timer_handler_above_the_part_line_leaves_each_number_its_part
+    puts_back("on_tick above", [1, 2], %i[ticked score]) do
+      k = 0
+      ticked = 0
+      timer(:clock, per_second: 60).on_tick { ticked = 1 }
+      part :play
+      score = 0
+      game_loop do
+        k += 1
+        score += 1
+        start_over :play if k == 3
+      end
+    end
+  end
+
+  def test_an_array_and_a_field_changed_above_the_part_line_stay
+    puts_back("a field and an Array above", [1, 1, 2], %i[x y score]) do
+      ball = SetupPartsBall.new
+      steps = [0]
+      k = 0
+      x = 0
+      y = 0
+      every(1) { ball.x += 1; steps[0] += 1 }
+      part :play
+      score = 0
+      game_loop do
+        k += 1
+        score += 1
+        x = ball.x
+        y = steps[0]
+        start_over :play if k == 3
+      end
+    end
+  end
+
+  def test_a_number_made_between_two_parts_goes_back_with_the_first
+    [[:one, [0, 5]], [:two, [1, 2]]].each do |part_put_back, expected|
+      puts_back("start_over #{part_put_back}", expected, %i[a b]) do
+        k = 0
+        part :one
+        a = 0
+        every(1) { a += 1 }
+        part :two
+        b = 0
+        game_loop do
+          k += 1
+          b += 1
+          start_over part_put_back if k == 3
+        end
+      end
+    end
+  end
+
+  # The method's part is opened before the timer is compiled, so as many `part`s have run there as
+  # the game block has `part` lines.
+  def test_a_part_opened_by_a_method_above_a_timer_is_refused
+    refused("a method's part, then a line's", /in a game where `part` is not a line of the game block that names its part/, on: :compiled) do
+      SetupPartsHelper.open_play(self)
+      ticks = 0
+      every(1) { ticks += 1 }
+      part :other
+      game_loop { start_over :play if ticks == 3 }
+    end
+  end
+
   # A game block with no lines has no part to find.
   def test_a_game_block_of_no_lines_builds
     refute_nil built_program(:compiled) {}

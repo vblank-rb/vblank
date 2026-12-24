@@ -614,6 +614,7 @@ module VBlank
         @ruby_compiler_start_overs = []
         @ruby_compiler_part_calls = 0
         @ruby_compiler_unplaced_parts = []
+        @ruby_compiler_part_places = []
         @ruby_compiler_list_starts = {}
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity
@@ -2072,7 +2073,8 @@ module VBlank
         return [] unless @ruby_compiler_setup_parts
 
         own = @ruby_compiler_setup_parts.own_local?(key)
-        found = own ? @ruby_compiler_setup_parts.owners(key.name, @ruby_compiler_part_calls, setup_binding) : nil
+        @ruby_compiler_part_places << place if own
+        found = own ? @ruby_compiler_setup_parts.owners(key.name, setup_binding) : nil
         # A list a line gave back from what a method holds was made before it, in another part.
         older = own && @ruby_compiler_setup_parts.existed_before?(key.name, setup_binding)
         found = @ruby_compiler_setup_parts.older_object_unknown(key.name) if found.is_a?(Array) && older
@@ -2118,7 +2120,8 @@ module VBlank
       def setup_made_part_owners(name, place)
         return [] unless @ruby_compiler_setup_parts
 
-        found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls, @ruby_compiler_setup_binding) { |local| setup_object_older?(local) }
+        @ruby_compiler_part_places << place
+        found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_setup_binding) { |local| setup_object_older?(local) }
         return found if found.is_a?(Array)
 
         note_unplaced_part(place, found)
@@ -2128,7 +2131,7 @@ module VBlank
       # What SetupParts#made_owners finds for the game block's local +name+: the parts, an Array, or
       # why not (an Unknown), with nothing noted.
       def made_part_owners_found(name)
-        @ruby_compiler_setup_parts ? @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls, @ruby_compiler_setup_binding) { |local| setup_object_older?(local) } : []
+        @ruby_compiler_setup_parts ? @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_setup_binding) { |local| setup_object_older?(local) } : []
       end
 
       # A place the game changes, at +place+, whose part cannot be told, and why
@@ -2185,14 +2188,27 @@ module VBlank
       # Every such place is named in the one refusal (Refused.listing), so a game finds all of them
       # in one build.
       def refuse_unplaced_parts!
-        return if @ruby_compiler_part_resets.empty? || @ruby_compiler_unplaced_parts.empty?
+        return if @ruby_compiler_part_resets.empty?
 
-        errors = @ruby_compiler_unplaced_parts.uniq.map do |place, unknown|
+        unplaced = places_with_no_part
+        return if unplaced.empty?
+
+        errors = unplaced.uniq.map do |place, unknown|
           Refused.at(place, "`start_over` or `keep part:` in a game #{unknown.words}",
                      why: "The game puts back a part, and the build finds which part holds a value by the line of setup that makes it.",
                      fix: unknown.fix)
         end
         raise Refused.listing(errors.uniq(&:message))
+      end
+
+      # Each place whose part cannot be told, with why (SetupParts::Unknown). Where the tree tells
+      # no part (SetupParts#untold_part_lines), that is each place whose part was read from it.
+      private def places_with_no_part
+        untold = @ruby_compiler_setup_parts&.untold_part_lines(@ruby_compiler_part_calls)
+        return @ruby_compiler_unplaced_parts unless untold
+
+        others = @ruby_compiler_unplaced_parts.reject { |place, _| @ruby_compiler_part_places.include?(place) }
+        others + @ruby_compiler_part_places.map { |place| [place, untold] }
       end
 
       # The words a refusal names each block by that runs between any two lines of the game.

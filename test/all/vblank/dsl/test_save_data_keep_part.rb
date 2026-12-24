@@ -9,6 +9,11 @@ require "all/vblank/builder/test_save_data"
 class TestSaveDataKeepPart < Minitest::Test
   include SaveDataGames
 
+  # A game as a build compiles it, so that a plain local is a number the game keeps.
+  private def built_on_compiler(&block)
+    compiled_program(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant), &block)
+  end
+
   # Play is a score, a narrow count of lives, a trail and a pool of balls, the last declared after
   # the record, as an object of the game declares its own state after the save is set up. The best
   # score is a save_var and the music setting is left out of the part. A saves, B changes play
@@ -115,6 +120,35 @@ class TestSaveDataKeepPart < Minitest::Test
     play(timed_game(0), store, pressing: { 2 => :a })
 
     assert_equal 30, play(timed_game(1), store)[:score]
+  end
+
+  # A timer above the part line counts a number the game keeps in a plain local, which is not in the
+  # part: it is made above it.
+  private def plain_timed_game
+    built_on_compiler do
+      screen :tiled, backdrop: :black
+      ticks = 0
+      every(1) { ticks += 1 }
+      game = save_data(:game) { keep part: :play }
+      part :play
+      score = 0
+      game[0].load
+      game_loop do
+        ticks += 1
+        if pressed(:a)
+          score = 30
+          game[0].save
+        end
+      end
+    end
+  end
+
+  def test_a_timer_above_the_part_line_keeps_the_part_and_not_its_number
+    store = SaveImage.new
+    play(plain_timed_game, store, pressing: { 2 => :a })
+    back = play(plain_timed_game, store)
+
+    assert_equal [30, 7], [back[:score], back[:ticks]]
   end
 
   # A job in the part saves from inside its own step, then stops; after a load, starting it takes
