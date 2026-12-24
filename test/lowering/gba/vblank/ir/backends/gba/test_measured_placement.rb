@@ -28,8 +28,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MPLC", consoles: %i[gba], code: "MPLC", maker: "01", **settings) do
       screen :bitmap
       clear_screen :black
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       x = 0
 
       scene(:title) { x += 1 }
@@ -37,6 +36,7 @@ class TestMeasuredPlacement < Minitest::Test
       func(:the_hot_one) { repeat(3000) { x += 1 } }
 
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :title, 1 => :playing }, number: :state)
       end
     end
@@ -108,8 +108,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MPL3", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       x = 0
       func(:everywhere) { repeat(300) { x += 1 } }
       func(:one_screen) { repeat(800) { x += 1 } }
@@ -121,6 +120,7 @@ class TestMeasuredPlacement < Minitest::Test
       end
       scene(:playing) { repeat(1500) { x += 1 } }
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call :everywhere
         call({ 0 => :logos, 1 => :title, 2 => :files, 3 => :playing }, number: :state)
       end
@@ -145,8 +145,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MPL4", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       x = 0
       func(:light_hot) { repeat(800) { x += 1 } }
       func(:heavy_hot) { repeat(300) { x += 1 } }
@@ -157,6 +156,7 @@ class TestMeasuredPlacement < Minitest::Test
         call :filler
       end
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :files, 1 => :playing }, number: :state)
       end
     end
@@ -179,8 +179,7 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MPL5", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       x = 0
       func(:half_hot) { repeat(720) { x += 1 } }
       func(:heavy_hot) { repeat(300) { x += 1 } }
@@ -195,6 +194,7 @@ class TestMeasuredPlacement < Minitest::Test
         call :heavy_filler
       end
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :files, 1 => :playing }, number: :state)
       end
     end
@@ -278,20 +278,20 @@ class TestMeasuredPlacement < Minitest::Test
     game = VBlank.game("MSAV", consoles: %i[gba]) do
       screen :bitmap
       score = 0
-      # `var`: the names are made while the game is built.
+      # `var`: the test is about how many numbers there are, and an Array of numbers is one list.
       saved = Array.new(40) { |n| var :"saved#{n}", 0 } # enough to write that its writing is worth the room
       files = save_data :file, copies: 2 do
         keep score
         saved.each { |value| keep value }
       end
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene(:files) { files[0].save if pressed(:a) }
       scene(:playing) do
         score += 1
         files[1].save if pressed(:start)
       end
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :files, 1 => :playing }, number: :state)
       end
     end
@@ -309,13 +309,13 @@ class TestMeasuredPlacement < Minitest::Test
     VBlank.game("MHLD", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       x = 0
       scene(:title) { x += 1 }
       scene(:playing, **measuring) { call :fighting if held(:b) }
       func(:fighting) { repeat(3000) { x += 1 } }
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :title, 1 => :playing }, number: :state)
       end
     end
@@ -359,13 +359,13 @@ class TestMeasuredPlacement < Minitest::Test
     game = VBlank.game("MTAP", consoles: %i[gba], maker: "01") do
       screen :bitmap
       clear_screen :black
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       x = 0
       scene(:title) { x += 1 }
       scene(:playing, measure_holding: tape) { call :fighting if pressed(:b) }
       func(:fighting) { repeat(3000) { x += 1 } }
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :title, 1 => :playing }, number: :state)
       end
     end

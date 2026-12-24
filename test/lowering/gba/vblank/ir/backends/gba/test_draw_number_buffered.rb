@@ -19,9 +19,9 @@ class TestDrawNumberBuffered < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap, tear_free: true
-      # `var`: read by its name, and nothing writes it.
-      var :score, 42
+      score = 42
       game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         wait_vblank
         clear_screen :blue
         draw_number :score, 41, 20, :white, digits: 4 # live  -> data-driven buffered loop

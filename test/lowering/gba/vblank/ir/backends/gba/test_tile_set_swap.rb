@@ -45,8 +45,7 @@ class TestTileSetSwap < Minitest::Test
         scenery = background :scenery, tiles: :arches, map: { hall_arch: scenery_map, glade_trees: scenery_map }
       end
       where = 0
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      busy = var :busy, 0
+      busy = 0
       func(:busywork) { 16.times { busy += 1 } } if busywork
       tint :blue, 20 if tinted
       game_loop do

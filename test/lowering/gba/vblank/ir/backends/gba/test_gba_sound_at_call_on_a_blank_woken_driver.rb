@@ -50,17 +50,17 @@ class TestGBASoundAtCallOnABlankWokenDriver < Minitest::Test
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit, bell: bell }
       count = 0
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      work = var(:work, 0)
-      asked = var(:asked, 0)
-      # `var`: nothing writes it, and a plain number would be a constant.
-      which = var(:which, 0)
+      work = 0
+      asked = 0
+      which = 0
       if setup
         asked += 1
         asks.each { |what| what == :song ? music.play(0, now: true) : sfx.play(:hit, now: true) }
         repeat(setup) { work += 1 } if setup > 0
       end
       game_loop do
+        which += 1 if pressed(:a) # a write, so that which is a number the game keeps
+        asked += 1 if pressed(:a) # a write, so that asked is a number the game keeps
         count += 1
         stop_music if again && count == again - 2
         music.play 0, now: true if again && count == again
@@ -218,9 +218,8 @@ class TestGBASoundAtCallOnABlankWokenDriver < Minitest::Test
       sound == :driver ? sound_driver(interrupts_per_second: rate) : legacy_sound
       music = songs :music, [tune]
       count = 0
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      work = var(:work, 0)
-      asked = var(:asked, 0)
+      work = 0
+      asked = 0
       game_loop do
         count += 1
         if count == NAMING

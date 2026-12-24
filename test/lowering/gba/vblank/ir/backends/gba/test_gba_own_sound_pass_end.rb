@@ -25,15 +25,15 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [tune, tune]
       music.play 0
-      # `var`: each body is handed the count and writes it.
-      instance_exec(var(:count, 0), music, &body)
+      instance_exec(music, &body)
     end
   end
 
   # +body+ in a game loop that counts its passes, after +turns+ of work, so a sound asked for is
   # asked for well after the blank that started the pass.
   private def loop_game(turns: 300, **options, &body)
-    game(**options) do |count|
+    game(**options) do |_music|
+      count = 0
       work = 0
       started = 0
       game_loop do
@@ -98,7 +98,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
 
   # Only the last of a pass's sounds on a voice can be heard, so it is the one written.
   def test_the_last_beep_asked_in_a_pass_is_the_one_struck
-    built = game do |count|
+    built = game do |_music|
+      count = 0
       define_sound :pong, frequency: 700, duty: :half
       game_loop do
         if count == 4
@@ -176,7 +177,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   end
 
   def test_a_beep_before_the_game_loop_is_struck_with_the_first_pass
-    built = game do |count|
+    built = game do |_music|
+      count = 0
       beep :ping
       game_loop do
         count = count + 1
@@ -201,7 +203,7 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   # A game that never waits for a blank has none to strike a held sound at, so its cartridge
   # writes the beep where the game makes it.
   def test_a_beep_in_a_game_that_never_waits_is_written
-    built = game do |_count|
+    built = game do |_music|
       beep :ping
       halt
     end
@@ -222,7 +224,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   # the handler, and each of its beeps is struck +blanks_on+ blanks after the first one past the
   # tick.
   private def assert_handler_beeps_struck(blanks_on:, &handler)
-    built = game do |count|
+    built = game do |_music|
+      count = 0
       tick = timer :tick, per_second: 7
       tick.on_tick { instance_exec(&handler) }
       game_loop do
@@ -265,7 +268,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   # A second timer's handler ticks while the first sleeps in a wait of its own: what it asks is
   # part of the pass under way, not written where it interrupts.
   def test_a_beep_from_a_plain_handler_while_another_handler_waits_is_struck_at_a_blank
-    built = game do |count|
+    built = game do |_music|
+      count = 0
       waits = timer :waits, per_second: 7
       plain = timer :plain, per_second: 20
       waits.on_tick { repeat(6) { wait_vblank } }
@@ -301,7 +305,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   end
 
   private def strike_blanks(turns)
-    built = game do |count|
+    built = game do |_music|
+      count = 0
       work = 0
       game_loop do
         if count == 6
@@ -352,7 +357,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   # A push onto a full list stops the game part way through a pass. What that pass asked for is
   # struck at the next blank, as a halt's is.
   def test_a_beep_in_the_pass_a_full_list_stops_is_struck
-    built = game do |count|
+    built = game do |_music|
+      count = 0
       items = list(:items, capacity: 2)
       game_loop do
         if count == 5
@@ -523,7 +529,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   # A handler that waits writes what it asks at the call. A plain handler's beep asked while it
   # works waits for its pass's end, and the waiting handler's noise does not take it along.
   def test_a_waiting_handlers_noise_does_not_strike_a_plain_handlers_beep
-    built = game do |count|
+    built = game do |_music|
+      count = 0
       define_sound :hit, frequency: 700, duty: :half
       work = 0
       waits = timer :waits, per_second: 7
@@ -545,7 +552,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
 
   def test_memory_that_holds_junk_at_power_on_writes_no_beep_at_the_call
     plain = loop_game { |count| beep :ping if count == 4 }
-    waiting = game do |count|
+    waiting = game do |_music|
+      count = 0
       waits = timer :waits, per_second: 7
       waits.on_tick { wait_vblank }
       game_loop do
@@ -599,7 +607,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
 
   # An earlier sound left standing where the last asked should be.
   def test_an_earlier_sound_in_place_of_the_last_is_refused
-    built = game do |count|
+    built = game do |_music|
+      count = 0
       define_sound :pong, frequency: 700, duty: :half
       game_loop do
         if count == 4
@@ -636,7 +645,8 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   # outside a blank's interrupt is admitted for.
   private def waiting_recorded
     @waiting_recorded ||= begin
-      built = game do |count|
+      built = game do |_music|
+        count = 0
         tick = timer :tick, per_second: 7
         tick.on_tick do
           beep :ping

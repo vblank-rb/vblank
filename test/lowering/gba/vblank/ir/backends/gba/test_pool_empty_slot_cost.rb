@@ -18,8 +18,7 @@ class TestPoolEmptySlotCost < Minitest::Test
     VBlank.build("ROWS", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :tiled
       image(:rock, "#" => :white) { Array.new(8) { "#" * 8 }.join("\n") }
-      # `var`: read by its name, and nothing writes it.
-      var :where, 0
+      where = 0
       scene(:play) do
         rocks = pool :rocks, x: 0, y: 0, capacity: capacity, image: :rock
         after(1) do
@@ -28,7 +27,10 @@ class TestPoolEmptySlotCost < Minitest::Test
         end
         rocks.each { |r| r.x += 1 }
       end
-      game_loop { call({ 0 => :play }, number: :where) }
+      game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
+        call({ 0 => :play }, number: :where)
+      end
     end
   end
 

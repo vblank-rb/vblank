@@ -25,13 +25,13 @@ class TestFramePlacementForGeneratedRoutines < Minitest::Test
       cold = 0
       flag = 0
       list :filler, capacity: filler, width: :byte, fast: true if filler
-      # `var`: nothing writes it, and a plain number would be a constant.
-      where = var :where, 0
+      where = 0
       if scenes
         scene(:title) { cold += 1 }
         scene(:play) { cold += 2 }
       end
       game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
         wait_vblank
         call({ 0 => :title, 1 => :play }, number: :where) if scenes
         if pressed(:select)

@@ -211,8 +211,7 @@ class TestConsoleLineUp < Minitest::Test
   # the helper have to say so — the frame offset it gets and whether its passes can be
   # counted on. They are worked out separately, so this pins them together.
   def test_a_program_that_names_no_screen_is_a_plain_bitmap_one_to_both_halves
-    # `var`: declared inside a scene's or routine's body.
-    silent = build { game_loop { x = var(:x, 0); x += 1 } }
+    silent = build { x = 0; game_loop { x += 1 } }
 
     refute shows_finished_passes?(silent)
     assert_equal BOOT_FRAMES[:bitmap], console_frames_for(silent, 4) - 4
@@ -223,8 +222,7 @@ class TestConsoleLineUp < Minitest::Test
   def test_a_mode_switching_program_asks_for_an_explicit_frame_count
     prog = build do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       image(:brick, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :set, "#" => :brick, "." => :floor
@@ -235,6 +233,7 @@ class TestConsoleLineUp < Minitest::Test
         background :bg, tiles: :set, map: full_map
       end
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :title, 1 => :play }, number: :state)
       end
     end

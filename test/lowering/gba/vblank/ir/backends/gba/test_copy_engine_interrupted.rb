@@ -52,8 +52,7 @@ class TestCopyEngineInterrupted < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      hits = var :hits, 0
+      hits = 0
       timer(:beat, per_second: 8000).on_tick do
         if fills
           fill_rect 0, 140, 16, 16, :blue

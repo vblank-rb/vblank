@@ -119,14 +119,14 @@ class TestLoopForm < Minitest::Test
       n = 1
       d = 3
       out = 0
-      # `var`: nothing writes it, and a plain number would be a constant.
-      x = var :bx, 8
+      bx = 8
       b = self
       game_loop do
         n += 1 if pressed(:a) # a write, so that n is a number the game keeps
         d += 1 if pressed(:a) # a write, so that d is a number the game keeps
+        bx += 1 if pressed(:a) # a write, so that bx is a number the game keeps
         b.repeat(4) { out = n / d }
-        b.repeat(4) { b.blit :dot, x, 8 }
+        b.repeat(4) { b.blit :dot, bx, 8 }
         b.repeat(4) { b.draw_number :n, 0, 40, :white }
       end
     end
@@ -144,14 +144,14 @@ class TestLoopForm < Minitest::Test
     rom = VBlank.build("LOOPBLIT", console: :gba, code: "BLBL", maker: "01", err: StringIO.new, out: StringIO.new) do
       screen :bitmap
       image(:dot, "#" => :red, "." => :blue) { "#.\n.#" }
-      # `var`: nothing writes it, and a plain number would be a constant.
-      x = var :bx, 2
+      bx = 2
       passes = 0
       b = self
       game_loop do
+        bx += 1 if pressed(:a) # a write, so that bx is a number the game keeps
         passes = 0
         b.repeat(7) do
-          b.blit :dot, x, 60
+          b.blit :dot, bx, 60
           passes += 1
         end
       end
@@ -166,11 +166,11 @@ class TestLoopForm < Minitest::Test
   def test_a_loop_around_a_live_number_counts_right_on_the_console
     rom = VBlank.build("LOOPDGT", console: :gba, code: "BLDG", maker: "01", err: StringIO.new, out: StringIO.new) do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :n, 4
+      n = 4
       passes = 0
       b = self
       game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
         passes = 0
         b.repeat(7) do
           b.draw_number :n, 0, 40, :white
@@ -270,6 +270,7 @@ class TestLoopForm < Minitest::Test
       xs = b.list :xs, capacity: 8
       8.times { |i| xs << (i + 1) }
       curve = b.table :curve, (0...8).map { |i| i * 3 }
+      # `var`: the statements below are built by writing through the handles.
       n = b.var :n, 5
       other = b.var :other, 2
 
@@ -336,6 +337,7 @@ class TestLoopForm < Minitest::Test
       8.times { |i| xs << (i + 1) }
       8.times { |i| bytes << i }
       curve = b.table :curve, (0...8).map { |i| i * 3 }
+      # `var`: the statements below are built by writing through the handles.
       n = b.var :n, 5
       other = b.var :other, 2
       made = {

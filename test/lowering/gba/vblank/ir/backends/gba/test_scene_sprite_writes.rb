@@ -98,8 +98,7 @@ class TestSceneSpriteWrites < Minitest::Test
       image :tall, width: 16, height: 16, places: Array.new(256, 1), colors: :worn
       image :short, width: 16, height: 16, places: Array.new(256) { |i| i < 128 ? 0 : 2 }, colors: :worn
       made = 0
-      # `var`: read by its name, and nothing writes it.
-      var :where, 0
+      where = 0
       scene :playing do
         crowd = pool :thing, x: 0, y: 0, picture: 0, wears: 0, capacity: things, facing: { tall: :tall, short: :short }
         if made < spawned
@@ -113,7 +112,10 @@ class TestSceneSpriteWrites < Minitest::Test
           thing.remove if made == spawned && thing.index == 2
         end
       end
-      game_loop { call({ 0 => :playing }, number: :where) }
+      game_loop do
+        where += 1 if pressed(:a) # a write, so that where is a number the game keeps
+        call({ 0 => :playing }, number: :where)
+      end
     end
   end
 

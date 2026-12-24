@@ -120,13 +120,16 @@ class TestFractionDivision < Minitest::Test
     per_frame = [20, 40].map do |count|
       program = program_for do
         screen :bitmap
-        # `var`: nothing writes these, and plain numbers would be constants.
-        a = var :a, numerator
-        b = var :b, divisor
+        a = numerator
+        b = divisor
         # A number of its own for each divide, so the rounds differ and stay written out: rounds
         # alike are made one loop, whose own count and test would be counted as the divide's.
         outs = Array.new(count, starts_as)
-        game_loop { count.times { |n| outs[n] = worked_out.call(a, b) } }
+        game_loop do
+          a += 1 if pressed(:a) # a write, so that a is a number the game keeps
+          b += 1 if pressed(:a) # a write, so that b is a number the game keeps
+          count.times { |n| outs[n] = worked_out.call(a, b) }
+        end
       end
       backend = GBA.new
       rom = ROM.assemble(backend.lower(program), title: "#{title}#{count}", built: backend.build_record(program))
@@ -344,11 +347,13 @@ class TestFractionDivision < Minitest::Test
   def test_a_whole_number_can_be_divided_by_one_holding_a_fraction
     state = interpret do
       screen :bitmap
-      # `var`: no loop to write it in, and plain numbers would be constants.
-      dist = var :dist, 2.5
-      height = var(:height, 0)
-      height = (160 / dist).to_i
-      halt
+      dist = 2.5
+      height = 0
+      game_loop do
+        dist += 1 if pressed(:a) # a write, so that dist is a number the game keeps
+        height = (160 / dist).to_i
+        halt
+      end
     end
 
     assert_equal 64, state[:height]
@@ -357,11 +362,13 @@ class TestFractionDivision < Minitest::Test
   def test_the_answer_of_a_whole_over_a_fraction_still_holds_a_fraction
     state = interpret do
       screen :bitmap
-      # `var`: no loop to write it in, and plain numbers would be constants.
-      dist = var :dist, 2.0
-      tenths = var(:tenths, 0)
-      tenths = ((90 / dist) * 10).to_i # 45.0 -> 450
-      halt
+      dist = 2.0
+      tenths = 0
+      game_loop do
+        dist += 1 if pressed(:a) # a write, so that dist is a number the game keeps
+        tenths = ((90 / dist) * 10).to_i # 45.0 -> 450
+        halt
+      end
     end
 
     assert_equal 450, state[:tenths]
@@ -378,19 +385,23 @@ class TestFractionDivision < Minitest::Test
   def test_a_program_that_never_divides_a_fraction_does_not_carry_the_routine
     without = emitted_bytes do
       screen :bitmap
-      # `var`: nothing writes these, and plain numbers would be constants.
-      dist = var :dist, 2.5
-      height = var(:height, 0)
-      height = (dist * 4).to_i
-      halt
+      dist = 2.5
+      height = 0
+      game_loop do
+        dist += 1 if pressed(:a) # a write, so that dist is a number the game keeps
+        height = (dist * 4).to_i
+        halt
+      end
     end
     with = emitted_bytes do
       screen :bitmap
-      # `var`: nothing writes these, and plain numbers would be constants.
-      dist = var :dist, 2.5
-      height = var(:height, 0)
-      height = (160 / dist).to_i
-      halt
+      dist = 2.5
+      height = 0
+      game_loop do
+        dist += 1 if pressed(:a) # a write, so that dist is a number the game keeps
+        height = (160 / dist).to_i
+        halt
+      end
     end
 
     assert_operator with - without, :>, 512,

@@ -39,18 +39,23 @@ class TestDrawNumberWideFont < Minitest::Test
     b.instance_eval do
       screen :bitmap, **screen_options
       font :big, glyphs: glyphs, spacing: 3
-      # `var`: read by its name, and nothing writes it.
-      var :score, 1987
+      score = 1987
       both = lambda do
         clear_screen :blue
         draw_number :score, 41, 20, :white, digits: 4, font: :big
         draw_number 1987, 41, 60, :white, digits: 4, font: :big
       end
       if screen_options[:tear_free]
-        game_loop { both.call }
+        game_loop do
+          score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+          both.call
+        end
       else
         both.call
-        halt
+        game_loop do
+          score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+          halt
+        end
       end
     end
     b.finalize_program
@@ -89,9 +94,11 @@ class TestDrawNumberWideFont < Minitest::Test
       b.instance_eval do
         screen :bitmap
         font :figures, glyphs: glyphs
-        # `var`: read by its name, and nothing writes it.
-        var :score, 1987
-        game_loop { draw_number :score, 40, 20, :white, digits: 4, font: :figures }
+        score = 1987
+        game_loop do
+          score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+          draw_number :score, 40, 20, :white, digits: 4, font: :figures
+        end
       end
       b.finalize_program
       GBA.new.lower(b.program).bytesize

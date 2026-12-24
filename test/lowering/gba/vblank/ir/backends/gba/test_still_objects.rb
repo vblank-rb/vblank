@@ -165,10 +165,12 @@ class TestStillObjects < Minitest::Test
     built do
       screen :tiled
       image :sign, width: 16, height: 16, data: Array.new(256, YELLOW)
-      # `var`: read by its name, and nothing writes it.
-      var :state, -1
+      state = -1
       scene(:title) { sprite(:sign, at: [40, 40]) }
-      game_loop { call({ -1 => :title }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ -1 => :title }, number: :state)
+      end
     end
   end
 

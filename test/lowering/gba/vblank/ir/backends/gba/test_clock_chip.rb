@@ -28,20 +28,27 @@ class TestClockChip < Minitest::Test
     VBlank.build("CLOCK", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap
       now = clock
-      # `var`: the names are made while the game is built.
-      kept = READINGS.to_h { |name| [name, var(name, -1)] }
+      hour = -1
+      minute = -1
+      second = -1
+      year = -1
+      month = -1
+      day = -1
+      weekday = -1
+      present = -1
+      set = -1
       game_loop do
-        kept[:hour] = now.hour
-        kept[:minute] = now.minute
-        kept[:second] = now.second
-        kept[:year] = now.year
-        kept[:month] = now.month
-        kept[:day] = now.day
-        kept[:weekday] = now.weekday
-        kept[:present] = 0
-        kept[:present] = 1 if now.present?
-        kept[:set] = 0
-        kept[:set] = 1 if now.set?
+        hour = now.hour
+        minute = now.minute
+        second = now.second
+        year = now.year
+        month = now.month
+        day = now.day
+        weekday = now.weekday
+        present = 0
+        present = 1 if now.present?
+        set = 0
+        set = 1 if now.set?
       end
     end
   end
@@ -107,26 +114,35 @@ class TestClockChip < Minitest::Test
     VBlank.build("SETCLOCK", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap
       now = clock
-      # `var`: read by their names, and nothing writes these.
+      # `var`: a starting value is read before the save is read back, which is what the power-off
+      # test asks of this one. A plain number is read after it.
       var :hour_at_power_on, now.hour
-      before_the_loop = var :hour_before_the_loop, -1
-      before_the_loop = now.hour
+      hour_before_the_loop = -1
+      hour_before_the_loop = now.hour
       passes = 0
-      # `var`: the names are made while the game is built.
-      kept = READINGS.to_h { |name| [name, var(name, -1)] }
+      hour = -1
+      minute = -1
+      second = -1
+      year = -1
+      month = -1
+      day = -1
+      weekday = -1
+      present = -1
+      set = -1
       game_loop do
+        hour_before_the_loop += 1 if pressed(:a) # a write, so that it is a number the game keeps
         now.set_to(**SATURDAY) if passes == set_on_pass
-        kept[:hour] = now.hour
-        kept[:minute] = now.minute
-        kept[:second] = now.second
-        kept[:year] = now.year
-        kept[:month] = now.month
-        kept[:day] = now.day
-        kept[:weekday] = now.weekday
-        kept[:present] = 0
-        kept[:present] = 1 if now.present?
-        kept[:set] = 0
-        kept[:set] = 1 if now.set?
+        hour = now.hour
+        minute = now.minute
+        second = now.second
+        year = now.year
+        month = now.month
+        day = now.day
+        weekday = now.weekday
+        present = 0
+        present = 1 if now.present?
+        set = 0
+        set = 1 if now.set?
         passes += 1
       end
     end

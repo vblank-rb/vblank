@@ -27,9 +27,11 @@ class TestLightCost < Minitest::Test
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
-      # `var`: nothing writes it, and a plain number would be a constant.
-      later = var :later, 0
-      game_loop { iris_out from: 150, by: 4 if later == 1 }
+      later = 0
+      game_loop do
+        later += 1 if pressed(:a) # a write, so that later is a number the game keeps
+        iris_out from: 150, by: 4 if later == 1
+      end
     end
   end
 
@@ -115,13 +117,15 @@ class TestLightCost < Minitest::Test
         image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
         tiles :set, "#" => :white_tile
         layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
-        # `var`: read by its name, and nothing writes it.
-        var :mode, 0
-        # `var`: nothing writes it, and a plain number would be a constant.
-        later = var :later, 0
+        mode = 0
+        later = 0
         scene(:title) { layer(:water, transparency: 50) { background :pond, tiles: :set, map: ["#" * 32] * 32 } }
         scene(:playing) { iris_out from: 150, by: 4 if iris && later == 1 }
-        game_loop { call({ 0 => :title, 1 => :playing }, number: :mode) }
+        game_loop do
+          mode += 1 if pressed(:a) # a write, so that mode is a number the game keeps
+          later += 1 if pressed(:a) # a write, so that later is a number the game keeps
+          call({ 0 => :title, 1 => :playing }, number: :mode)
+        end
       end
     end
 

@@ -78,7 +78,7 @@ class TestRoomyMemory < Minitest::Test
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
       end
       walked = Array.new(4) { |k| list(:"walked#{k}", capacity: capacity, full_of: k) }
-      # `var`: the names are made while the game is built.
+      # `var`: the test is about how many variables there are, and an Array of numbers is one list.
       counts = Array.new(variables) { |k| var(:"count#{k}", k) }
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
@@ -137,10 +137,12 @@ class TestRoomyMemory < Minitest::Test
       cold = list :cold, capacity: 5000
       hot = list :hot, capacity: 5000
       cold.push 1
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene(:playing) { hot.push 2 }
-      game_loop { call({ 0 => :playing }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :playing }, number: :state)
+      end
     end
 
     moved = roomy_of(rom).collections.keys

@@ -206,9 +206,11 @@ class TestVramLayout < Minitest::Test
         background :rock, tiles: { dry: :blue_set, wet: :white_set },
                           map: { dry: { tunnel: grid }, wet: { pool: grid } }
       end
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
-      game_loop { call({ 0 => :cave }, number: :state) }
+      state = 0
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :cave }, number: :state)
+      end
     end
     builder.finalize_program
 

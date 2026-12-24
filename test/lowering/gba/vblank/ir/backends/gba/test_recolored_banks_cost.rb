@@ -36,9 +36,8 @@ class TestRecoloredBanksCost < Minitest::Test
       ground = background :ground, tiles: { field: :field_tiles, house: :house_tiles },
                                    map: { field: { meadow: Array.new(20) { "g" * 30 } },
                                           house: { hall: Array.new(20) { keys.join * 5 } } }
-      # `var`: a plain number does not build the same cartridge here.
-      tick = var :tick, 0
-      room = var :room, 0
+      tick = 0
+      room = 0
       game_loop do
         tick += 1
         room = 1 if tick == 2

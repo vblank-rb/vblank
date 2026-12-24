@@ -56,9 +56,11 @@ class TestScreenLayout < Minitest::Test
     layout = tiled_game do |map|
       scene(:first) { 4.times { |i| background :"a#{i}", tiles: :set, map: map } }
       scene(:second) { 4.times { |i| background :"b#{i}", tiles: :set, map: map } }
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
-      game_loop { call({ 0 => :first, 1 => :second }, number: :state) }
+      state = 0
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :first, 1 => :second }, number: :state)
+      end
     end
 
     first = (0...4).map { |i| layout.hardware_layers.fetch(:"a#{i}") }
@@ -74,9 +76,11 @@ class TestScreenLayout < Minitest::Test
       background :sky, tiles: :set, map: map
       scene(:first) { background :hall, tiles: :set, map: map }
       scene(:second) { background :cave, tiles: :set, map: map }
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
-      game_loop { call({ 0 => :first, 1 => :second }, number: :state) }
+      state = 0
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :first, 1 => :second }, number: :state)
+      end
     end
 
     sky = layout.hardware_layers.fetch(:sky)

@@ -466,8 +466,7 @@ class TestFastCodePlacement < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       score = 0
       func(:tally) { score += 1 }
       scene(:title) { clear_screen :black }
@@ -479,6 +478,7 @@ class TestFastCodePlacement < Minitest::Test
       end
       scene(:over) { draw_number :score, 10, 30, :white, digits: 6 }
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :title, 1 => :playing, 2 => :over }, number: :state)
       end
     end
@@ -632,7 +632,7 @@ class TestFastCodePlacement < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      # `var`: the names are made while the game is built.
+      # `var`: the test is about how many variables there are, and an Array of numbers is one list.
       CROWD.times { |n| var :"v#{n}", 7 }
       last = 0
       func(:work, fast: true) { last += 1 }

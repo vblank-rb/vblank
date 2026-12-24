@@ -210,7 +210,8 @@ class TestGBASoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 121 if timer
       music = songs :music, [tune]
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
+      # `var`: nothing writes it, so a plain number would be a constant, and the write that would
+      # keep it adds instructions to the passes this test counts.
       on = var(:on, playing ? 1 : 0)
       game_loop { music.play 0 if on == 1 }
     end
@@ -220,8 +221,7 @@ class TestGBASoundDriverTimer < Minitest::Test
     VBlank.build("GBACOST", console: :gba, out: nil, err: nil) do
       screen :bitmap
       enable_sound
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      on = var(:on, 0)
+      on = 0
       game_loop { on = 0 if on == 1 }
     end
   end

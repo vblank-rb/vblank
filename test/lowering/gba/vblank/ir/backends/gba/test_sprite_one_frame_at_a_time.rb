@@ -269,11 +269,13 @@ class TestSpriteOneFrameAtATime < Minitest::Test
       end
       frames = (0...32).map { |n| :"hero_#{n}" }
       frames.each_with_index { |name, n| image name, width: 32, height: 32, data: t.frame_art(n) }
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene(:playing) { sprite :hero, at: [40, 40], frames: frames, rate: 1 }
       scene(:paused) {}
-      game_loop { call({ 0 => :playing, 1 => :paused }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :playing, 1 => :paused }, number: :state)
+      end
     end
     assert_operator sprite_memory_used(prog), :<=, SPRITE_MEMORY
   end

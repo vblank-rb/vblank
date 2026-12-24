@@ -97,8 +97,7 @@ class TestGBAWakeMoments < Minitest::Test
         end
       end
       count = 0
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      work = var(:work, 0)
+      work = 0
       game_loop do
         asked_on.each { |pass| sfx.play :hit, **stamp if count == pass }
         count = count + 1
@@ -515,8 +514,6 @@ class TestGBAWakeMoments < Minitest::Test
       sfx = sound_effects :sfx, { hit: hit }
       timer :clock0, per_second: 10
       count = 0
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      work = var(:work, 0)
       game_loop do
         asked_on.each { |pass| sfx.play :hit if count == pass }
         count = count + 1

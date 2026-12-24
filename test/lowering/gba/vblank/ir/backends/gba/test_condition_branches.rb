@@ -175,7 +175,8 @@ class TestConditionBranches < Minitest::Test
   def test_a_loop_stops_where_the_interpreter_stops
     assert_same_totals do
       total = 0
-      # `var`: compared above the game loop, where a plain number is a constant.
+      # `var`: compared above the game loop, where a plain number is a Ruby value even when the loop
+      # writes it.
       limit = var :limit, 3
       other = var :other, 100
       repeat(9, stop_when: total > limit) { total += 1 }

@@ -171,14 +171,16 @@ class TestSpritesShareRooms < Minitest::Test
     VBlank.build("ROOMS", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       POSES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene(:playing) do
         shards = pool :shard, x: 0, y: 0, look: 0, capacity: 3, facing: names.to_h { |name| [name, name] }
         shards.each { |shard| shard.face names, showing: shard.look }
       end
       scene(:menu) { statues.each_with_index { |name, n| sprite name, at: [n * 8, 40] } }
-      game_loop { call({ 0 => :playing, 1 => :menu }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :playing, 1 => :menu }, number: :state)
+      end
     end
   end
 

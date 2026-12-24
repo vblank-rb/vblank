@@ -182,7 +182,9 @@ class TestBufferedMode4 < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap, tear_free: true
-      # `var`: read by its name, and nothing writes it.
+      # `var`: a plain number needs a write in a loop, and from a loop the digits are not on the
+      # screen
+      # by the frame this test reads.
       var :score, 42
       clear_screen :blue
       draw_number :score, 40, 40, :white, digits: 2

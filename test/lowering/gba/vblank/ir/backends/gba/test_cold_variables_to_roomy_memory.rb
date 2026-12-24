@@ -25,16 +25,16 @@ class TestColdVariablesToRoomyMemory < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       clear_screen :black
-      # `var`: a plain number does not build the same cartridge here.
-      hot = var(:hot_total, 0)
-      # `var`: the names are made while the game is built.
+      hot_total = 0
+      # `var`: the test is about how many variables there are, and an Array of numbers is one list.
       hots = Array.new(hot_count) { |index| var(:"hot_#{index}", 0) }
       cold = Array.new(cold_count) { |index| var(:"cold_#{index}", 0) }
       func(:rarely) { cold.each_index { |at| cold[at] += 1 } }
       game_loop do
-        call :rarely if hot == 12_345
-        hot = cold[0] if name_one_cold_in_loop
-        hots.each_index { |at| hots[at] += hot }
+        hot_total += 1 if pressed(:a) # a write, so that hot_total is a number the game keeps
+        call :rarely if hot_total == 12_345
+        hot_total = cold[0] if name_one_cold_in_loop
+        hots.each_index { |at| hots[at] += hot_total }
       end
     end
     builder.finalize_program

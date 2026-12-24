@@ -18,7 +18,7 @@ class TestFillScratchWord < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      # `var`: the names are made while the game is built.
+      # `var`: the test is about how many variables there are, and an Array of numbers is one list.
       counters = Array.new(70) { |n| var :"counter_#{n}", n }
       game_loop do
         clear_screen :blue

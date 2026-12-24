@@ -100,12 +100,13 @@ class TestSaveDataFast < Minitest::Test
   def test_one_records_word_does_not_keep_another_records_routines
     game = VBlank.game("SAVETWO", consoles: %i[gba]) do
       screen :bitmap
-      # `var`: a plain number does not build the same cartridge here.
-      hearts = var :hearts, 3
-      volume = var :volume, 5
+      hearts = 3
+      volume = 5
       files = save_data(:file, fast: true) { keep hearts }
       settings = save_data(:settings) { keep volume }
       game_loop do
+        hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
+        volume += 1 if pressed(:a) # a write, so that volume is a number the game keeps
         files[0].save if pressed(:a)
         settings[0].save if pressed(:b)
       end
@@ -203,11 +204,11 @@ class TestSaveDataFast < Minitest::Test
   private def game_with_no_room
     VBlank.game("SAVEFULL", consoles: %i[gba]) do
       screen :bitmap
-      # `var`: a plain number does not build the same cartridge here.
-      hearts = var :hearts, 3
+      hearts = 3
       hoard = list :hoard, capacity: 7000, fast: true
       files = save_data(:file, fast: true) { keep hearts }
       game_loop do
+        hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
         hoard.push 1
         files[0].save if pressed(:a)
       end
@@ -241,9 +242,8 @@ class TestSaveDataFast < Minitest::Test
     VBlank.game("SAVELOOP", consoles: %i[gba]) do
       screen :bitmap
       enable_sound
-      # `var`: a plain number does not build the same cartridge here.
-      hearts = var :hearts, 3
-      spin = var :spin, 0
+      hearts = 3
+      spin = 0
       pile = list :pile, capacity: pile_size, fast: true
       files = save_data(:file, copies: 2, **said) { keep hearts }
       song(:tune) do
@@ -253,6 +253,7 @@ class TestSaveDataFast < Minitest::Test
       end
       play_song :tune
       game_loop do
+        hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
         files[0].save if pressed(:a)
         pile.push 1
         20.times { |m| 15.times { |n| spin += 1 + ((m + n).even? ? 5 : -5) } }

@@ -53,7 +53,8 @@ class TestPoolPicturesSentWhenShown < Minitest::Test
       # the pool is written over while it is up.
       banners = (0...8).map { |n| :"banner_#{n}" }
       banners.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(100 + n) }
-      # `var`: read by its name.
+      # `var`: this game is built on a bare Builder, where a plain number is a Ruby value and
+      # `number:` has no number to name.
       state = var :state, 0
       tick = 0
       scene(:playing) do
@@ -111,7 +112,8 @@ class TestPoolPicturesSentWhenShown < Minitest::Test
       image :small, width: 96, height: 48, data: t.corner_art(1, 32), transparent: true
       banners = (0...8).map { |n| :"banner_#{n}" }
       banners.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(100 + n) }
-      # `var`: read by its name.
+      # `var`: this game is built on a bare Builder, where a plain number is a Ruby value and
+      # `number:` has no number to name.
       state = var :state, 1
       tick = 0
       scene(:playing) do
@@ -149,7 +151,8 @@ class TestPoolPicturesSentWhenShown < Minitest::Test
     program do |t|
       screen :tiled
       poses.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }
-      # `var`: read by its name.
+      # `var`: this game is built on a bare Builder, where a plain number is a Ruby value and
+      # `number:` has no number to name.
       var :state, 0
       scene(:playing) do
         shards = pool :shard, x: 0, y: 0, look: 0, capacity: 3, facing: poses.to_h { |name| [name, name] }

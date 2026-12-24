@@ -38,10 +38,9 @@ class TestSeeThroughAmountsPlacement < Minitest::Test
       tiles :rays, "#" => :ray
       tiles :fields, "#" => :field
       full = Array.new(20) { "#" * 30 }
-      # `var`: a plain number does not build the same cartridge here.
-      t = var :t, 0
-      step = var :step, 0
-      where = var :where, 0
+      t = 0
+      step = 0
+      where = 0
       shows, behind = amounts.call(step)
       layers :back, :rays
       scene :title, fast: false do
@@ -117,10 +116,9 @@ class TestSeeThroughAmountsPlacement < Minitest::Test
       tiles :forests, "#" => :forest
       tiles :rays, "#" => :ray
       full = Array.new(20) { "#" * 30 }
-      # `var`: a plain number does not build the same cartridge here.
-      t = var :t, 0
-      glow = var :glow, 0
-      where = var :where, 0
+      t = 0
+      glow = 0
+      where = 0
       layers :back, :rays
       scene(:intro) do
         screen :bitmap
@@ -166,10 +164,9 @@ class TestSeeThroughAmountsPlacement < Minitest::Test
       tiles :rays, "#" => :ray
       tiles :fields, "#" => :field
       full = Array.new(20) { "#" * 30 }
-      # `var`: a plain number does not build the same cartridge here.
-      t = var :t, 0
-      step = var :step, 0
-      where = var :where, 0
+      t = 0
+      step = 0
+      where = 0
       layers :back, :rays
       scene :title, fast: false do
         layer(:back) { background :forest, tiles: :forests, map: full }
