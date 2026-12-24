@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# A part of a game, brought in by `VBlank.require_game_file` for
+# A part of a game, brought in by `require_relative` for
 # test/all/vblank/dsl/test_plain_file_structs.rb, whose method is handed an object a plain file made.
 
 # A tally that reads a point's field after it changes the number the point was made from.

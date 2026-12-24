@@ -4,8 +4,8 @@ require "test_helper"
 
 # An error a game on the plain Ruby compiler raises as it plays (Checks::StopFromPowerOn): on
 # every path from power-on it stops the build, and anywhere else it is a warning.
-VBlank.require_game_file "../../../../struct_array_parts"
-VBlank.require_game_file "room_dot_parts"
+require_relative "../../../../struct_array_parts"
+require_relative "room_dot_parts"
 
 class TestIRGuardrailStopFromPowerOn < Minitest::Test
   def test_an_error_on_every_path_from_power_on_stops_the_build

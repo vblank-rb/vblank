@@ -4,7 +4,7 @@ require "test_helper"
 require "tmpdir"
 require "pieced_original"
 require "unpacking_builders"
-VBlank.require_game_file "../../../pieced_original_parts"
+require_relative "../../../pieced_original_parts"
 
 # A part of the unpacking in pieces (`slots.fill_from_copy :music, pieces: n`, a slot's
 # `pieces:`): the pack is the same however the music is cut, and the routine split for several

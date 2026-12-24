@@ -22,12 +22,4 @@ class TestPlainRubySettingRemoved < Minitest::Test
 
     assert_match(/does not take .plain_ruby:./, error.message)
   end
-
-  def test_require_game_file_refuses_the_setting_naming_its_removal
-    error = assert_raises(ArgumentError) do
-      VBlank.require_game_file("no_such_part", plain_ruby: :compiled)
-    end
-
-    assert_match(/does not take .plain_ruby:./, error.message)
-  end
 end

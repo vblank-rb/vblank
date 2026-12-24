@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # A part a pieced unpacking block makes (test/all/vblank/builder/test_data_pack_pieces.rb),
-# brought in by `VBlank.require_game_file` so its methods are read as game code, as a port's
+# brought in by `require_relative` so its methods are read as game code, as a port's
 # part is. Its numbers change as it works, which is what a part made on every pass would refuse.
 
 # Works out a song's samples, keeping a running total of what it has written.

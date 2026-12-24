@@ -5,13 +5,13 @@ require "tmpdir"
 require "unpacking_builders"
 require "folder_original"
 
-VBlank.require_game_file "fixtures/record_walk/record_walk_part"
-VBlank.require_game_file "fixtures/name_search/name_search_part"
-VBlank.require_game_file "fixtures/stepped_count/stepped_count_part"
-VBlank.require_game_file "fixtures/stepped_count/stepped_cell_part"
-VBlank.require_game_file "plain_ruby_flagged_bytes_part"
-VBlank.require_game_file "pair_runs_format"
-VBlank.require_game_file "back_copies_format"
+require_relative "fixtures/record_walk/record_walk_part"
+require_relative "fixtures/name_search/name_search_part"
+require_relative "fixtures/stepped_count/stepped_count_part"
+require_relative "fixtures/stepped_count/stepped_cell_part"
+require_relative "plain_ruby_flagged_bytes_part"
+require_relative "pair_runs_format"
+require_relative "back_copies_format"
 
 # A port's unpacking routine, played (Original::CopyReader, Original::Unpacking): the routine a
 # port writes in `slots.fill_from_copy`, built as a program of its own and played by `game_player`.

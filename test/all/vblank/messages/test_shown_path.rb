@@ -11,7 +11,7 @@ class TestShownPath < Minitest::Test
   runs_on_the_main_ractor!
 
   GAME = <<~'RUBY'
-    VBlank.require_game_file "levels/shown_path_cave"
+    require_relative "levels/shown_path_cave"
     SHOWN_PATH_GAME = VBlank.game "CAVE", consoles: %i[gba gbc snes genesis ps1] do
       screen :bitmap
       lives = 3

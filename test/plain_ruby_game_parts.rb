@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Parts of a game as plain classes holding a builder, brought in by `VBlank.require_game_file` for
+# Parts of a game as plain classes holding a builder, brought in by `require_relative` for
 # test/all/vblank/dsl/test_plain_ruby_parts.rb. The first few have no `var` of their own; further
 # down, each part keeping its state in instance variables named by `game_variables` has a twin
 # keeping the same state in `var`, which is its answer key.

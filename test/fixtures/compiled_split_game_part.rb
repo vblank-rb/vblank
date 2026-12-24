@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # A part of CompiledSplitGame, in a file of its own that the game's file brings in with
-# `VBlank.require_game_file` before the game is declared.
+# `require_relative` before the game is declared.
 class CompiledSplitCounter
   game_variables :count
 

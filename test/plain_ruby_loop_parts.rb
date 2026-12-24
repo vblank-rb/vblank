@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Methods a game calls from its game loop, each counting in a name it sets to 0 on its first line,
-# brought in by `VBlank.require_game_file` for test/all/vblank/dsl/test_plain_ruby_parts.rb. Called
+# brought in by `require_relative` for test/all/vblank/dsl/test_plain_ruby_parts.rb. Called
 # on every pass, each answers the same count on every pass: the first line sets the name where it
 # runs, as Ruby's does. The part holds the game's builder and calls its verbs by name.
 class LoopCountPart

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # A made-up packed format, written as a port writes one of its own (Original::Packing::Format), in
-# normal Ruby: brought in by `VBlank.require_game_file` for test/copy_reader_tests.rb. Pairs of a
+# normal Ruby: brought in by `require_relative` for test/copy_reader_tests.rb. Pairs of a
 # count and a byte, the byte written that many times, each count multiplied by the `times:`
 # setting, until a count of 0.
 module PairRuns

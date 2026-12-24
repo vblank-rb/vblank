@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../struct_array_parts"
+require_relative "../../../struct_array_parts"
 require "struct_array_plain_parts"
 require "first_pass_presses"
 require "object_array_reading"

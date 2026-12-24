@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../fixtures/game_with_working_variables/late_screen_flash"
+require_relative "../../../fixtures/game_with_working_variables/late_screen_flash"
 
 # A `saved: false` mark in a class reopened while the game builds. The compiler makes the variable
 # of a field where per-frame code first uses it, so a mark added any time before then is in time,
@@ -14,7 +14,7 @@ class TestSavesKeepEverythingReopenedClass < Minitest::Test
   # its constants.
   runs_on_the_main_ractor!
 
-  # A game file reopening LateScreenFlash, read as VBlank.require_game_file reads one, but on
+  # A game file reopening LateScreenFlash, read as `require_relative` reads one, but on
   # every call: each test reopens the class in a build of its own. Public: the game block calls it.
   def reopen_late_screen_flash(name)
     path = VBlank.root.join("test", "fixtures", "game_with_working_variables", "#{name}.rb").to_s

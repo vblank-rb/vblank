@@ -5,10 +5,9 @@ module VBlank
     # The files a game's code is in, and what a read of each says: whether the game starts a scene
     # over, where a class variable is, and whether its setup can seed Ruby's generator.
     #
-    # A game's code is its block's file, the files loaded with `VBlank.require_game_file`, the files
-    # that define its scene classes, and every other file Ruby loaded that is not VBlank's, Ruby's
-    # or a gem's (GameFiles.code_of_game). What Ruby loaded is asked, not worked out: a file that
-    # only lies beside the game is not read.
+    # A game's code is its block's file, the files that define its scene classes, and every other
+    # file Ruby loaded that is not VBlank's, Ruby's or a gem's (GameFiles.code_of_game). What Ruby
+    # loaded is asked, not worked out: a file that only lies beside the game is not read.
     #
     # Each file is read as bytes, once while it does not change. One that cannot be read is passed
     # over.
@@ -35,14 +34,13 @@ module VBlank
       module_function
 
       # Every file that is code of the game the block in +block_file+ builds, wherever it is: the
-      # block's own file, the files loaded with `VBlank.require_game_file`, the files that define a
-      # scene class, and every other file Ruby loaded (`require_relative` from any folder). Not
-      # VBlank's own, Ruby's or a gem's, and not a test of the library, whose games are inline. Only
-      # the main Ractor can ask what Ruby loaded. A file
+      # block's own file, the files that define a scene class, and every other file Ruby loaded
+      # (`require_relative` from any folder). Not VBlank's own, Ruby's or a gem's, and not a test of
+      # the library, whose games are inline. Only the main Ractor can ask what Ruby loaded. A file
       # brought in with `load` is on no list, so it is not read: a `start_over` written only there
       # does not turn on the check of what a scene changes outside itself.
       def code_of_game(block_file)
-        found = [block_file, *RubyCompiler.compiled_game_files, *scene_class_files, *$LOADED_FEATURES]
+        found = [block_file, *scene_class_files, *$LOADED_FEATURES]
         found.uniq.select { |file| file == block_file || (library_test?(file) ? false : game_file?(file)) }
       end
 

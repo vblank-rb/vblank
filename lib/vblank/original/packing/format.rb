@@ -23,8 +23,8 @@ module VBlank
       #
       # A format with settings names each with its default (`unpacks :enigma, base: 0`), and the
       # copy's verb takes them (`copy.unpack_enigma at:, into:, base: 0x2000`); the routine reads
-      # each with `block.setting(:base)`. A routine's file is game code, as any part of a game is
-      # (VBlank.require_game_file), so an `if` on a test the routine makes is a branch in it.
+      # each with `block.setting(:base)`. A routine's file is game code, as any part of a game is,
+      # so an `if` on a test the routine makes is a branch in it.
       module Format
         # Names the format: +name+ gives the copy `unpack_<name>`, and +settings+ are the settings
         # that verb takes besides at:, into: and start:, each with its default.

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# A data pack whose unpacking routine today's front end reads, for a game on the compiler.
+# A data pack with an unpacking routine, for a game on the compiler.
 module BlockTakersUnpacking
   def self.declare(game, original)
     game.data_pack(from: original, version: "1") do |slots|

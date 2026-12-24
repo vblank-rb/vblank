@@ -4,7 +4,7 @@ require "test_helper"
 
 require "ruby_answers"
 
-VBlank.require_game_file "../../../fixtures/game_with_working_variables/screen_flash"
+require_relative "../../../fixtures/game_with_working_variables/screen_flash"
 
 # ScreenFlash for a game on the plain Ruby compiler, which reads a class's `game_variables` marks
 # however its file came in.

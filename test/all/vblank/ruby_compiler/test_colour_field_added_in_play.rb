@@ -6,7 +6,7 @@ require "stringio"
 # A thing with a colour, in an Array the game adds to as it plays, is drawn in its colour:
 # `draw_rect_at d.x, 10, 4, 4, d.color`. The colour of a thing the game added is one the game
 # works out, so the build draws it in whichever colour it holds when the line runs.
-VBlank.require_game_file "colour_dot_parts"
+require_relative "colour_dot_parts"
 
 class TestColourFieldAddedInPlay < Minitest::Test
   # A Struct the game's block names sets a constant of Object, which only the main Ractor may.

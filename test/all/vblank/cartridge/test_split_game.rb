@@ -3,6 +3,9 @@
 require "test_helper"
 require "ractor_workers"
 require "support/shareable_constants"
+require "fixtures/compiled_split_game"
+require "fixtures/compiled_relative_game"
+require "fixtures/compiled_front_door_game"
 require "tmpdir"
 require "fileutils"
 
@@ -80,6 +83,27 @@ end
 # The `srand` is in the file of the game's block.
 require SplitGameFiles.write("own/game.rb", SplitGameFiles.game("SplitOwnGame", above: SplitGameFiles.seeder("SplitOwnSeeder"),
                                                                                 body: "SplitOwnSeeder.seed"))
+
+# A part kept in another folder than the game's, and brought in two times.
+SplitGameFiles.write("twice/elsewhere/tally.rb", <<~RUBY)
+  class SplitTally
+    game_variables :count
+
+    attr_reader :count
+
+    def initialize
+      @count = 0
+    end
+
+    def step(by)
+      @count += by
+    end
+  end
+RUBY
+require SplitGameFiles.write("twice/port/game.rb",
+                             SplitGameFiles.game("SplitTwiceGame", above: "require_relative '../elsewhere/tally'\n" * 2,
+                                                                   body: "tally = SplitTally.new",
+                                                                   pass: "tally.step(5); m = tally.count"))
 
 # Two games one file loads. Only the second has a part with a class variable.
 SplitGameFiles.write("pair/counter.rb", <<~RUBY)
@@ -280,6 +304,30 @@ class TestSplitGame < Minitest::Test
   runs_on_the_main_ractor!
 
   include RactorWorkers
+
+  def test_a_part_the_game_s_file_loads_above_the_game_plays
+    played = game_player.run(CompiledSplitGame.game.program(console: game_console), frames: 3)
+
+    assert_equal 6, played[:m]
+  end
+
+  def test_a_part_with_game_variables_loaded_above_the_game_plays
+    played = game_player.run(CompiledRelativeGame.game.program(console: game_console), frames: 3)
+
+    assert_equal 9, played[:m]
+  end
+
+  def test_a_part_a_front_door_loads_before_the_file_declaring_the_game_plays
+    played = game_player.run(CompiledFrontDoorGame.game.program(console: game_console), frames: 3)
+
+    assert_equal 12, played[:m]
+  end
+
+  def test_a_part_from_another_folder_loaded_two_times_plays
+    played = game_player.run(SplitTwiceGame.game.program(console: game_console), frames: 3)
+
+    assert_equal 15, played[:m]
+  end
 
   def test_srand_in_a_required_part_is_refused_naming_the_line
     assert_match(/seeder\.rb:2: `Random\.srand`/, refusal_of(SplitSeededGame))

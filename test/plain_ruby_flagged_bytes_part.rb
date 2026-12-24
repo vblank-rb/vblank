@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Bytes unpacked by flags, written in normal Ruby in a file of a game's own, as a port writes the
-# original's unpacking: brought in by `VBlank.require_game_file` for
+# original's unpacking: brought in by `require_relative` for
 # test/all/vblank/dsl/test_plain_ruby_parts.rb, test/copy_reader_tests.rb and test/pack_games.rb.
 #
 # The packed bytes are groups of a byte of flags and the BYTES_PER_FLAGS bytes it rules, until an

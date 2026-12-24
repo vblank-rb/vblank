@@ -27,12 +27,12 @@
 #   ruby examples/shmup.rb
 
 require_relative "../lib/vblank"
-VBlank.require_game_file "shmup/player"
-VBlank.require_game_file "shmup/enemies"
-VBlank.require_game_file "shmup/boss"
-VBlank.require_game_file "shmup/hud"
-VBlank.require_game_file "shmup/blasts"
-VBlank.require_game_file "shmup/scenes"
+require_relative "shmup/player"
+require_relative "shmup/enemies"
+require_relative "shmup/boss"
+require_relative "shmup/hud"
+require_relative "shmup/blasts"
+require_relative "shmup/scenes"
 
 module Shmup
   PLAYING = 0

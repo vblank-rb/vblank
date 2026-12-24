@@ -28,7 +28,7 @@ require "pack_place_games"
 require "m4a_answers"
 require "brr_recordings"
 
-VBlank.require_game_file "plain_ruby_flagged_bytes_part"
+require_relative "plain_ruby_flagged_bytes_part"
 
 # Every small game that reads a data pack, registered once. A game's data is read from its pack two
 # ways: all-in-one, the pack read as the game is built, and with the pack left out

@@ -685,17 +685,6 @@ module VBlank
       File.dirname(format.singleton_class.instance_method(:routine).source_location.first)
     end
 
-    # The game files loaded as Ruby loads them, since the game is read by the compiler (Game#require_game_file), as a
-    # set of paths. Their code is not rewritten, so it works only where the compiler walks it. Files are loaded in the
-    # main Ractor, before any game is built, and every Ractor reads the same record.
-    def self.compiled_game_files = @compiled_game_files || Set.new.freeze
-
-    def self.record_compiled_game_file(path)
-      return if Ractor.current != Ractor.main || compiled_game_files.include?(path)
-
-      @compiled_game_files = Ractor.make_shareable(compiled_game_files | [path])
-    end
-
     # Is +format+'s routine written in a file of a game, not one of VBlank's own or a gem's?
     def compiled_game_format?(format)
       path = format.singleton_class.instance_method(:routine).source_location&.first

@@ -1,4 +1,4 @@
 # frozen_string_literal: true
 
-# Brings in the unpacking part as today's front end reads it.
-VBlank.require_game_file "block_takers_unpacking_part"
+# Loads the unpacking routine from a file of its own, as a game loads any part of itself.
+require_relative "block_takers_unpacking_part"

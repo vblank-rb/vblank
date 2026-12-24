@@ -3,7 +3,7 @@
 require "test_helper"
 require "ruby_answers"
 
-VBlank.require_game_file "../../../../ruby_answers_parts"
+require_relative "../../../../ruby_answers_parts"
 
 # Plain Ruby held to Ruby's own answers (see test_plain_ruby_answers.rb) where a scene calls a
 # routine that the game picks as it plays, so the routine can call itself again before it has

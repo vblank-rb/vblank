@@ -38,8 +38,6 @@ end
 #   ir needs audio, because a backend sizes its music player from what a tune is.
 #   dsl needs IR, because a handle a game holds is a way of building a node.
 #   effects needs builder, because an effect pack adds verbs to it.
-#   dsl, builder and effects need cartridge first, because each loads files of game code through
-#     VBlank.require_game_file, which cartridge defines.
 #   ruby_compiler needs builder and dsl, because it compiles per-frame code into a builder's verbs,
 #     called with the handles the DSL hands a game.
 #   playthroughs needs console and graphics, because a comparison takes the size of the screen

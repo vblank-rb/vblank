@@ -1878,7 +1878,7 @@ class TestCLI < Minitest::Test
       RUBY
       File.write(File.join(dir, "multi.rb"), <<~RUBY)
         require "vblank"
-        VBlank.require_game_file "extra_state"
+        require_relative "extra_state"
 
         Multi = VBlank.game "MULTI", consoles: %i[gba], code: "BMLT", maker: "01" do
           screen :bitmap

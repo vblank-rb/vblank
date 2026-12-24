@@ -2,7 +2,7 @@
 
 # Examples built and played in a Ruby of their own, for the test that each builds on the compiler
 # (test/interpreter/vblank/ruby_compiler/test_examples_on_the_compiler.rb). A Ruby of its own
-# because a game's files are loaded once a process (VBlank.require_game_file).
+# because a game's files are loaded once a process (require_relative).
 #
 #   ruby -Ilib test/support/examples_played_run.rb pong breakout
 #

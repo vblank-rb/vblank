@@ -13,8 +13,7 @@ module VBlank
     # was a large share of a fast runtime's unpacking. The screen is a plain one (`screen :bitmap`),
     # which keeps its one picture from frame to frame, so a bar left alone shows as it was painted.
     #
-    # This file is read as game code (VBlank.require_game_file), so its `if` is a branch in the
-    # routine.
+    # This file is read as game code, so its `if` is a branch in the routine.
     class UnpackingProgress
       # Where the bar is, in pixels from the screen's edges, and how tall it is.
       SIDE = 16

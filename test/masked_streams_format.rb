@@ -2,7 +2,7 @@
 
 # Made-up packed formats shaped like the real ones a port writes: two streams of masked groups, each ended by $81 $AA
 # and one byte skipped, and a routine that is a `limit:` setting tested in its first line and read again in the
-# shared stream routine. Brought in by `VBlank.require_game_file` for
+# shared stream routine. Brought in by `require_relative` for
 # test/all/vblank/ruby_compiler/test_unpacking_format_settings.rb.
 #
 # A stream is groups of a mask byte and up to eight bytes: a set bit, top bit first, reads a new byte, a clear one

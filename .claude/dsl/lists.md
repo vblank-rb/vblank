@@ -21,10 +21,13 @@ for a reader following a build; a game never needs it.
 | `queue = Array.new(4, 0, capacity: 8)` | `list :queue, capacity: 8`, then four pushes of 0 |
 | `board = Array.new(64, 0, width: :byte)` | `list :board, capacity: 64, width: :byte, full_of: 0` |
 
-- **The name is the local's**: `trail`, `trail_2` for a second local of that name in one block or
-  file, and the file's name first in a file loaded with `VBlank.require_game_file` (`walker_trail`
-  in `walker.rb`). A profile, a save and a test read it by that name. A `list` line given a name an
-  Array's list has (or the other way round) is a friendly error naming both lines.
+- **The name**: an Array made above the `game_loop` takes the name of the local the game block
+  gives it to (`trail`, `trail_2` for a second local of that name), also when a method in another
+  file makes it. An Array an object holds takes the object's local and the `@` variable
+  (`w_steps`). An Array made as the game plays takes its line (`array_on_line_12`, and
+  `array_on_line_12_2` for another at that line number); the name does not say which file. A
+  profile, a save and a test read it by that name. A `list` line given a name an Array's list has
+  (or the other way round) is a friendly error naming both lines.
 - **Settings `Array.new` takes**: `capacity:` (the most items, needed where game code adds items),
   `width:` and `fast:`, each told below. `list`'s `holds:` and `full_of:` have no Array form, since
   the Array says both itself: a start that fills every slot with one number is `full_of:`, and

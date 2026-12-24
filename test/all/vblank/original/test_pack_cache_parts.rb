@@ -3,7 +3,7 @@
 require "test_helper"
 require "tmpdir"
 require "made_up_original"
-VBlank.require_game_file "../../../plain_ruby_game_parts"
+require_relative "../../../plain_ruby_game_parts"
 
 # A routine in parts is cached a part at a time. A port's unpacking given as named parts
 # (`slots.fill_from_copy :music do ... end`) keeps each part's slots apart in the pack cache, so a

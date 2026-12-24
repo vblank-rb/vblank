@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # The Structs and parts of test/all/vblank/dsl/test_plain_ruby_answers.rb, brought in by
-# `VBlank.require_game_file`, so their methods are read as game code. Each is named for the
+# `require_relative`, so their methods are read as game code. Each is named for the
 # answers suite, apart from the other test files' Structs.
 
 # A point: where it is and how fast it falls.

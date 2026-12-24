@@ -3,7 +3,7 @@
 require "test_helper"
 require "ruby_answers"
 
-VBlank.require_game_file "../../../ruby_answers_parts"
+require_relative "../../../ruby_answers_parts"
 
 # A sorted Array drawn on the screen, row by row, matches the order Ruby sorts it in. Each item
 # is a bar as long as its number, so a bar's end shows which item stands in that row.

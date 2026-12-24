@@ -736,20 +736,6 @@ module VBlank
       handle.register
     end
 
-    # `require_relative` for a file of a game written in normal Ruby: a part the game splits out,
-    # which the block given to #game does not reach. Returns false for a file already brought in, as
-    # `require` does. The compiler reads the file as it was written, so this is Ruby's own `require`
-    # of it, with the file noted as the game's (RubyCompiler.record_compiled_game_file).
-    #
-    # `plain_ruby:` was removed and is refused (VBlank.refuse_plain_ruby_setting!).
-    def require_game_file(name, plain_ruby: nil)
-      VBlank.refuse_plain_ruby_setting!(plain_ruby)
-      from = caller_locations(1, 1).first.path
-      path = File.expand_path("#{name}.rb", File.dirname(from))
-      RubyCompiler.record_compiled_game_file(path)
-      require(path)
-    end
-
     private
 
     def refuse_unsaid_consoles!(title)

@@ -13,7 +13,7 @@ module VBlank
       #   copy.unpack_rle at: 0x380, into: pack[:heights], start: 16
       #
       # Written with Format and the BlockKit alone, as a port writes a format of its own. Read as
-      # game code (VBlank.require_game_file).
+      # game code.
       module GBA
         Packer = IR::Backends::GBA::BiosCompress
 

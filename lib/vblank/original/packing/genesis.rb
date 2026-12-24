@@ -13,8 +13,7 @@ module VBlank
       #   copy.unpack_enigma at: 0x5000, into: pack[:map], base: 0x2000
       #
       # Both read the copy as a stream of bits, the top bit of each byte first (Bits). Written with
-      # Format and the BlockKit alone, as a port writes a format of its own. Read as game code
-      # (VBlank.require_game_file).
+      # Format and the BlockKit alone, as a port writes a format of its own. Read as game code.
       module Genesis
         # The copy as a stream of bits, read a byte at a time from the variable :src as bits are
         # needed: at least +need+ (16 at most) not yet taken are kept at the bottom of the variable

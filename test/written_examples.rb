@@ -13,7 +13,7 @@ module WrittenExamples
   Example = Data.define(:code, :line, :lead, :quoted, :marker)
 
   # Examples that show a part of a game or a file of one, not a game block's body.
-  SHOWN_ONLY = [/^class /, /require_game_file/].freeze
+  SHOWN_ONLY = [/^class /, /require_relative/].freeze
 
   # Every example in +text+ that is a game block's body.
   private def game_examples(text) = ruby_examples(text).reject { |example| shown_only.any? { |shown| example.code.match?(shown) } }

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Two made-up packed formats whose routines test a setting of the format, written as a port writes one of its own
-# (Original::Packing::Format) in normal Ruby: brought in by `VBlank.require_game_file` for
+# (Original::Packing::Format) in normal Ruby: brought in by `require_relative` for
 # test/all/vblank/ruby_compiler/test_unpacking_format_settings.rb.
 #
 # The first faults where its `limit:` setting is over 100, then copies two bytes.

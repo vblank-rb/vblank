@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # The Structs of test/all/vblank/dsl/test_struct_array.rb, brought in by
-# `VBlank.require_game_file`, so their blocks are read as game code.
+# `require_relative`, so their blocks are read as game code.
 
 # A spark: where it is and how fast it falls.
 Spark = Struct.new(:x, :y, :vy)

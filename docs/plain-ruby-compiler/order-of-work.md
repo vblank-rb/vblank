@@ -31,8 +31,7 @@ where a step names them, it tells how the work went, not how the code is now.
    the example divides a number that can be negative; `rake emitted:check`, with growth reported.
 4. **The debug log** (fifth task), after the core: the `log` kind on every lowering.
 5. **Each game** (the remaining tasks), by that game's own session, in its own repository: turn the
-   setting on, remove the rewrite's workarounds (`VBlank.require_game_file` becomes
-   `require_relative`; `x = (@x ||= ...)` becomes `x = once { ... }`;
+   setting on, remove the rewrite's workarounds (`x = (@x ||= ...)` becomes `x = once { ... }`;
    `game_variables` lines kept only for names and saves; checks that test a value's class removed),
    and play the game's tapes on both. "Plays the same" compares the compiler on
    `division: :toward_zero`, since the rewrite rounds toward zero; a game that then moves to Ruby's

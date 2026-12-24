@@ -5,7 +5,7 @@ require "tmpdir"
 require "fileutils"
 require "made_up_original"
 
-VBlank.require_game_file "../../../limited_formats"
+require_relative "../../../limited_formats"
 
 # A game's test builds a data pack on a bare `VBlank::Builder.new`, with the formats of a game. A
 # game's files are loaded as Ruby loads them, so a routine's `if` on a setting is Ruby's own. Run as

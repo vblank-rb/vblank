@@ -4,8 +4,7 @@ require "test_helper"
 require "ruby_answers"
 require "forwardable"
 
-# Parts written in plain Ruby, loaded as Ruby loads them: what the compiler reads. (A file loaded
-# with VBlank.require_game_file holds methods today's front end made, which it refuses.)
+# Parts written in plain Ruby, loaded as Ruby loads them: what the compiler reads.
 # A part whose method is handed its own field and changes the field before it reads what it was
 # handed: the parameter keeps the number it was given.
 class CompiledArgumentChanger

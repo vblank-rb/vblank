@@ -4,7 +4,7 @@ require "test_helper"
 require "ruby_answers"
 require "fixtures/plain_file_structs"
 
-VBlank.require_game_file "../../../fixtures/plain_file_struct_parts"
+require_relative "../../../fixtures/plain_file_struct_parts"
 
 # Structs and Data classes written in a file loaded with plain `require`
 # (test/fixtures/plain_file_structs.rb), which no rewrite reads, held to Ruby's answers in game code
