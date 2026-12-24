@@ -19,6 +19,7 @@ require_relative "backends/interpreter_sound_questions" # What only the interpre
 require_relative "backends/sprite_names"
 require_relative "backends/loop_form"
 require_relative "backends/row_bends"
+require_relative "backends/painted_put_ups"
 require_relative "backends/lowering_plan"
 require_relative "backends/guarded_steps"
 require_relative "backends/number_ranges"

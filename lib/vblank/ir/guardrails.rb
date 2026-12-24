@@ -400,6 +400,7 @@ require_relative "guardrails/stop_from_power_on"
 require_relative "guardrails/border_not_made_yet"
 require_relative "guardrails/bigger_pixels_not_made_yet"
 require_relative "guardrails/black_shows_backdrop"
+require_relative "guardrails/background_hidden_by_painted_screen"
 require_relative "guardrails/web_portability" # not always on: the web build runs it, and a game may register it
 
 module VBlank
@@ -470,9 +471,11 @@ module VBlank
         Checks::BlackShowsBackdrop.new,
       ])
 
-      # The checks a build that makes a cartridge runs beside those: what a console's cartridge does not
-      # make yet, where the C, JavaScript and Ruby builds, which play the game as any console, make it.
-      CARTRIDGE_CHECKS = Ractor.make_shareable([Checks::SoundDriverNotMadeYet.new])
+      # The checks a build that makes a cartridge runs beside those: what a console's cartridge does
+      # not make yet, or shows wrong, where the C, JavaScript and Ruby builds, which play the game
+      # as any console, make it.
+      CARTRIDGE_CHECKS = Ractor.make_shareable([Checks::SoundDriverNotMadeYet.new,
+                                                Checks::BackgroundHiddenByPaintedScreen.new])
     end
   end
 end

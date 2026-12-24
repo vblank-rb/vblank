@@ -189,7 +189,9 @@ module VBlank
           background: works("With `first_color_solid: true`, a background from the data pack shows each bank's first colour where a tile has place 0, as the console's own background palette does, in place of the backdrop. `image ..., places:, colors: :list` takes it too, for a picture that a background or a status bar draws. Only cells of 8×8 pixels from tiles of four colours or fewer have it. Its tiles can take turns through pictures (`tile_pictures`). Also, `color_walk` keeps a list's first colour, so a fade of such a background is given lists of its own. Built as C, JavaScript or Ruby it is not made yet with a sprite behind the background or with `cells_in_front: true`. " \
                             "With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. " \
                             "one background at a time, scrolled and changed as on the Advance, and bent " \
-                            "row by row with `scroll_each_row`. `above_row:` is refused: this build does not " \
+                            "row by row with `scroll_each_row`. A `background` line that runs while a painted " \
+                            "screen is up shows nothing over that screen, even in a pass that then leaves it. " \
+                            "So the build warns about such a line. `above_row:` is refused: this build does not " \
                             "make it yet. `hide` and `show` are refused: this build does not make them yet. " \
                             "`show_only_inside` is refused: a Game Boy Color cannot hide its " \
                             "background outside a box. Its one window is a layer that covers the background " \
