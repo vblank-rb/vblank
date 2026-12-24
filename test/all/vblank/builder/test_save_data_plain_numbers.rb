@@ -283,7 +283,7 @@ class TestSaveDataPlainNumbers < Minitest::Test
 
   def test_a_peek_at_a_number_no_record_keeps_is_refused
     refused("peek(3)", /peek .*was given 3/, on: :compiled) do
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file) { keep hearts }
       shown = 0
       game_loop { shown = files[0].peek(3) }

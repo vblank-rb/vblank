@@ -14,11 +14,12 @@ class TestValuesWorkedOutOnce < Minitest::Test
 
   def test_a_sum_keeps_what_it_was_when_its_variable_changes
     run = played do
-      fact = var :fact, 97
-      first = var :first, 0
-      seen = var :seen, 0
-      once = var :once, 0
+      fact = 97
+      first = 0
+      seen = 0
+      once = 0
       game_loop do
+        fact += 1 if pressed(:a) # a write, so that fact is a number the game keeps
         if once == 0
           once = 1
           sum = fact + first
@@ -33,11 +34,12 @@ class TestValuesWorkedOutOnce < Minitest::Test
 
   def test_a_difference_keeps_what_it_was_when_its_variable_changes
     run = played do
-      fact = var :fact, 97
-      first = var :first, 0
-      seen = var :seen, 0
-      once = var :once, 0
+      fact = 97
+      first = 0
+      seen = 0
+      once = 0
       game_loop do
+        fact += 1 if pressed(:a) # a write, so that fact is a number the game keeps
         if once == 0
           once = 1
           difference = fact - first
@@ -54,12 +56,13 @@ class TestValuesWorkedOutOnce < Minitest::Test
   # inside an `if` with a test of several parts.
   def test_a_written_number_first_keeps_what_it_was
     run = played do
-      first = var :first, 0
-      column = var :column, 0
-      row = var :row, 0
-      tick = var :tick, 0
-      other = var :other, 0
+      first = 0
+      column = 0
+      row = 0
+      tick = 0
+      other = 0
       game_loop do
+        other += 1 if pressed(:a) # a write, so that the repeat's count is one the game works out
         tick += 1
         repeat(other) do |i|
           burnt = 97 + i
@@ -80,11 +83,11 @@ class TestValuesWorkedOutOnce < Minitest::Test
   # One name for two jobs, each in an `if` of its own, in a block the game runs every pass.
   def test_a_name_written_in_two_ifs_keeps_what_it_was_each_time
     run = played do
-      first = var :first, 0
-      second = var :second, 0
-      column = var :column, 0
-      column_two = var :column_two, 0
-      tick = var :tick, 0
+      first = 0
+      second = 0
+      column = 0
+      column_two = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick == 2
@@ -107,9 +110,9 @@ class TestValuesWorkedOutOnce < Minitest::Test
   def test_a_sum_with_a_hash_read_first_keeps_what_it_was
     run = played do
       facts = { cell: 97 }
-      first = var :first, 0
-      column = var :column, 0
-      tick = var :tick, 0
+      first = 0
+      column = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick == 2
@@ -133,8 +136,8 @@ class TestValuesWorkedOutOnce < Minitest::Test
       tiles :set, "." => :sky, "x" => :mark
       bar = background :bar, tiles: :set, map: Array.new(8) { "." * 32 }
       facts = { cell: 97 }
-      first = var :first, 0
-      tick = var :tick, 0
+      first = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick == 2 && first < 3
@@ -155,9 +158,9 @@ class TestValuesWorkedOutOnce < Minitest::Test
     run = played do
       facts = { cell: 97 }
       first = 0
-      column = var :column, 0
+      column = 0
       tick = 0
-      var :state, 0
+      state = 0
       scene(:stage) do
         repeat(first) do |i|
           burnt = facts[:cell] + i
@@ -172,7 +175,8 @@ class TestValuesWorkedOutOnce < Minitest::Test
         end
       end
       game_loop do
-        call({ 0 => :stage }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :stage }, number: state)
       end
     end
 
@@ -186,9 +190,9 @@ class TestValuesWorkedOutOnce < Minitest::Test
       facts = { cell: 97 }
       first = 0
       second = 0
-      column = var :column, 0
-      column_two = var :column_two, 0
-      tick = var :tick, 0
+      column = 0
+      column_two = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick % 2 == 0 && first < 3
@@ -213,9 +217,9 @@ class TestValuesWorkedOutOnce < Minitest::Test
       facts = { cell: 97 }
       first = 0
       second = 0
-      column = var :column, 0
-      column_two = var :column_two, 0
-      tick = var :tick, 0
+      column = 0
+      column_two = 0
+      tick = 0
       game_loop do
         tick += 1
         if tick >= 2
@@ -238,11 +242,12 @@ class TestValuesWorkedOutOnce < Minitest::Test
 
   def test_a_value_used_as_a_place_keeps_what_it_was
     run = played do
-      fact = var :fact, 97
-      first = var :first, 0
-      column = var :column, 0
-      once = var :once, 0
+      fact = 97
+      first = 0
+      column = 0
+      once = 0
       game_loop do
+        fact += 1 if pressed(:a) # a write, so that fact is a number the game keeps
         if once == 0
           once = 1
           burnt = fact + first

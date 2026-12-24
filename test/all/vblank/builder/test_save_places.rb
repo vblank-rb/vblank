@@ -182,7 +182,7 @@ class TestSavePlaces < Minitest::Test
   private def flash_game
     built(save_memory: 64) do
       screen :tiled
-      hearts = var :hearts, 0
+      hearts = 0
       files = save_data(:file, copies: 2) { keep hearts }
       files[1].load
       game_loop do
@@ -195,6 +195,4 @@ class TestSavePlaces < Minitest::Test
       end
     end
   end
-
-
 end

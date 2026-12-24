@@ -25,14 +25,15 @@ class TestTableGroups < Minitest::Test
       always = table :always, [7, 8], width: :byte
       tables = { forest: forest, cave: cave, sky: sky }
       levels = table_groups :levels, { 0 => %i[forest sky], 1 => %i[cave sky] }
-      at = var :level, level
-      passes = var :passes, 0
-      seen_forest = var :seen_forest, 0
-      seen_cave = var :seen_cave, 0
-      seen_sky = var :seen_sky, 0
-      kept = var :kept, 0
+      at = level
+      passes = 0
+      seen_forest = 0
+      seen_cave = 0
+      seen_sky = 0
+      kept = 0
       map = list :map, capacity: 6, width: :half
       game_loop do
+        at += 1 if pressed(:a) # a write, so that the group is a number worked out as the game runs
         passes += 1
         levels.load at
         seen_forest = forest[passes] if reads.include?(:forest)
@@ -113,9 +114,10 @@ class TestTableGroups < Minitest::Test
     b.instance_eval do
       cave = table :cave, CAVE
       levels = table_groups :levels, { 0 => [], 1 => %i[cave] }
-      level = var :level, 1.5
-      seen = var :seen, 0
+      level = 1.5
+      seen = 0
       game_loop do
+        level += 0.25 if pressed(:a) # a write, so that level is a number the game keeps
         levels.load level
         seen = cave[3]
         wait_vblank

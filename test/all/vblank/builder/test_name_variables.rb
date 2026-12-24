@@ -32,7 +32,7 @@ class TestNameVariables < Minitest::Test
   def test_the_name_a_variable_holds_says_which_routine_runs
     program = program_with do
       screen :bitmap
-      ran = var :ran, 0
+      ran = 0
       mode = var :mode, :title
       b = self
       b.func(:title) { ran = 1 }
@@ -46,7 +46,7 @@ class TestNameVariables < Minitest::Test
   def test_setting_a_name_changes_which_routine_runs
     program = program_with do
       screen :bitmap
-      ran = var :ran, 0
+      ran = 0
       mode = var :mode, :title
       b = self
       b.func(:title) { ran = 1 }
@@ -64,7 +64,7 @@ class TestNameVariables < Minitest::Test
   def test_a_name_can_be_compared_against
     program = program_with do
       screen :bitmap
-      saw = var :saw, 0
+      saw = 0
       mode = var :mode, :title
       b = self
       b.func(:title) { b.halt }
@@ -85,7 +85,7 @@ class TestNameVariables < Minitest::Test
   def test_a_name_first_used_inside_a_routine_is_still_one_of_them
     program = program_with do
       screen :bitmap
-      ran = var :ran, 0
+      ran = 0
       mode = var :mode, :title
       b = self
       b.func(:title) { mode = :playing }
@@ -105,8 +105,8 @@ class TestNameVariables < Minitest::Test
   def test_each_pooled_instance_keeps_its_own_state
     program = compiled_program do
       screen :bitmap
-      idled = var :idled, 0
-      chased = var :chased, 0
+      idled = 0
+      chased = 0
       guards = pool :guard, x: 0, state: :idle, capacity: 8
       func(:idle) { idled += 1 }
       func(:chase) { chased += 1 }
@@ -127,7 +127,7 @@ class TestNameVariables < Minitest::Test
   def test_an_instance_can_change_its_own_state
     program = compiled_program do
       screen :bitmap
-      chased = var :chased, 0
+      chased = 0
       guards = pool :guard, x: 0, state: :idle, capacity: 8
       func(:idle) { nil }
       func(:chase) { chased += 1 }
@@ -169,8 +169,11 @@ class TestNameVariables < Minitest::Test
     err = assert_raises(ArgumentError) do
       program_with do
         screen :bitmap
-        count = var :count, 0
-        game_loop { call count }
+        count = 0
+        game_loop do
+          count += 1
+          call count
+        end
       end
     end
 
@@ -182,7 +185,7 @@ class TestNameVariables < Minitest::Test
     program = program_with do
       screen :bitmap
       mode = :title
-      ran = var :ran, 0
+      ran = 0
       func(:title) { ran = 1 }
       game_loop do
         call mode
@@ -223,7 +226,7 @@ class TestNameVariables < Minitest::Test
     program = program_with do
       screen :bitmap
       mode = :title
-      ran_func = var :ran_func, 0
+      ran_func = 0
       scene(:title) { mode = :tick }
       func(:tick) { ran_func = 1 }
       game_loop { call mode }
@@ -237,7 +240,7 @@ class TestNameVariables < Minitest::Test
     program = program_with do
       screen :bitmap
       mode = :title
-      ran_func = var :ran_func, 0
+      ran_func = 0
       scene(:title) { halt }
       func(:tick) { ran_func = 1 }
       game_loop do
@@ -255,7 +258,7 @@ class TestNameVariables < Minitest::Test
     program = program_with do
       screen :bitmap
       mode = :tick
-      reached = var :reached, 0
+      reached = 0
       func(:tick) { mode = :title }
       scene(:title) { reached = 1 }
       game_loop { call mode }
@@ -312,7 +315,7 @@ class TestNameVariables < Minitest::Test
   def states_in_order(order)
     program_with do
       screen :bitmap
-      ran = var :ran, 0
+      ran = 0
       mode = var :mode, order.first
       b = self
       b.func(:title) { ran = 1 }

@@ -101,7 +101,7 @@ class TestSaveMemory < Minitest::Test
         save_var :best, 0 if with_save_var
         flags = list :flags, capacity: 6000, width: :byte
         save_data(:file, copies: 3) { keep flags }
-        mode = var :mode, 0
+        mode = 0
         save_data(:settings) { keep mode }
         game_loop {}
       end.buffer

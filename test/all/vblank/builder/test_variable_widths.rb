@@ -19,7 +19,7 @@ class TestVariableWidths < Minitest::Test
   def test_a_byte_wraps_with_its_sign_as_a_list_slot_does
     run = played do
       x = var :x, 100, width: :byte
-      copy_of = var :copy_of, 0
+      copy_of = 0
       y = var :y, 200 - 73, width: :byte
       x += 100
       y += 1
@@ -51,9 +51,10 @@ class TestVariableWidths < Minitest::Test
       lowest = var :lowest, -128, width: :byte
       other = var :other, -128, width: :byte
       taken = var :taken, -128, width: :byte
-      n = var :n, 1
+      n = 1
       summed = var :summed, 0, width: :byte
       game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
         lowest = -lowest
         other = other.abs
         if n == 1
@@ -78,7 +79,7 @@ class TestVariableWidths < Minitest::Test
     run = played do
       x = var :x, -3, width: :byte
       y = var :y, -300, width: :half
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         seen += 1 if x == -3
         seen += 2 if x < 0
@@ -104,7 +105,7 @@ class TestVariableWidths < Minitest::Test
       c = var :c, 0x1234, width: :half
       d = var :d, 0x1235, width: :half
       e = var :e, 0x2234, width: :half
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         seen += 1 if a == same
         seen += 2 if a != b
@@ -200,11 +201,11 @@ class TestVariableWidths < Minitest::Test
       8.times { |i| slots.push(i * 10) }
       first = var :first, 2, width: :half
       small = var :small, 5, width: :byte
-      high = var :high, 0
-      low = var :low, 0
-      plain = var :plain, 0
-      after = var :after, 0
-      start = var :start, 0
+      high = 0
+      low = 0
+      plain = 0
+      after = 0
+      start = 0
       game_loop do
         high = slots[first + 3]
         low = slots[small - 2]
@@ -232,7 +233,7 @@ class TestVariableWidths < Minitest::Test
           slots = list :slots, capacity: 6, width: :byte
           6.times { |i| slots.push(i) }
           first = var :first, at, width: :half
-          read = var :read, 0
+          read = 0
           game_loop do
             read = slots[first + added]
             halt
@@ -255,9 +256,9 @@ class TestVariableWidths < Minitest::Test
       slots.push(9)
       slots.push(10)
       slots.push(11)
-      read = var :read, 0
-      looked = var :looked, 0
-      total = var :total, 0
+      read = 0
+      looked = 0
+      total = 0
       game_loop do
         read = slots[at]
         looked = steps[at]

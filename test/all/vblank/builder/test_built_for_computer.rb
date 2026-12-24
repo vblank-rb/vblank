@@ -7,9 +7,11 @@ require "test_helper"
 class TestBuiltForComputer < Minitest::Test
   private def game
     VBlank.game "ASKS", consoles: %i[gba] do
-      var :music, built_for_computer? ? 1 : 0
-      var :seen, 0
-      game_loop {}
+      music = built_for_computer? ? 1 : 0
+      _seen = 0
+      game_loop do
+        music += 1 if pressed(:a) # a write, so that music is a number the game keeps
+      end
     end
   end
 

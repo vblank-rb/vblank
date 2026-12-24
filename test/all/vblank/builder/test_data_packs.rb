@@ -211,7 +211,7 @@ class TestDataPacks < Minitest::Test
           slots.fill_from_copy { |copy, filled| copy.unpack_enigma at: 0, into: filled[:map], base: 0x2000 }
         end
         cells = table :cells, pack[:map]
-        seen = var :seen, 0
+        seen = 0
         game_loop do
           wait_vblank
           seen = cells[2]
@@ -361,7 +361,7 @@ class TestDataPacks < Minitest::Test
           slots.fill_from_copy { |_copy, filled| repeat(3) { |at| filled[:homes][at] = (at * 1000) + 7 } }
         end
         homes = table :homes, pack[:homes]
-        last = var :last, 0
+        last = 0
         game_loop do
           wait_vblank
           last = homes[2]
@@ -489,8 +489,11 @@ class TestDataPacks < Minitest::Test
         Builder.new(options: READS_PACK_AT_START).instance_eval do
           pack = data_pack(from: from, version: "1") { |slots| slots.pixels :letters, at: 0, count: LETTER_BYTES.length }
           font :lettering, glyphs: { "A" => pack[:letters].pixels(0, 6) }, height: 2
-          score = var :score, 0
-          draw_number score, 10, 10, :red, font: :lettering
+          score = 0
+          game_loop do
+            score += 1 if pressed(:a)
+            draw_number score, 10, 10, :red, font: :lettering
+          end
         end
       end
 

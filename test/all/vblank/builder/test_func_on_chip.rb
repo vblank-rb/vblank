@@ -10,7 +10,7 @@ class TestFuncOnChip < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      total = var :total, 1
+      total = 1
       cells = list :cells, capacity: 4, full_of: 3
       func :work, on_chip: on_chip do
         total = (total * 3) + cells[1]

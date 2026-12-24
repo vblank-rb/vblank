@@ -42,9 +42,9 @@ module SaveDataGames
   private def one_save
     built do
       screen :tiled, backdrop: :black
-      hearts = var :hearts, 3
+      hearts = 3
       items = list :items, capacity: 4, width: :byte
-      was_good = var :was_good, 0
+      was_good = 0
       progress = save_data(:progress) { keep hearts, items }
       booted = 0
       game_loop do
@@ -72,17 +72,19 @@ module SaveDataGames
   # file `slot` names: A saves the hearts into it, B erases it, L loads it, R copies file 0
   # over it, SELECT (new_game_button) starts a new game (the kept things back as they were
   # declared), and UP and DOWN move the slot. What each file holds is read without loading it.
+  # `hearts` stays a `var` here and in the games that read these saves: a record is read across
+  # builds, so what each one keeps is declared alike.
   private def three_files
     new_game = new_game_button
     built do
       screen :tiled, backdrop: :black
       hearts = var :hearts, 3
       name = list :name, capacity: 3, width: :byte
-      slot = var :slot, 0
+      slot = 0
       files = save_data(:file, copies: 3) { keep hearts, name }
       shown = [0, 0, 0]
       states = [0, 0, 0]
-      stray = var :stray, 0
+      stray = 0
       game_loop do
         slot += 1 if pressed(:up)
         slot -= 1 if pressed(:down)
@@ -132,10 +134,10 @@ module SaveDataGames
       hearts = var :hearts, 3
       name = list :name, capacity: 3, width: :byte
       files = save_data(:file, copies: 3) { keep hearts, name }
-      first = var :first, 0
-      length = var :length, 0
-      none = var :none, 0
-      total = var :total, 0
+      first = 0
+      length = 0
+      none = 0
+      total = 0
       game_loop do
         total = (hearts * 2) + 1
         first = files[1].peek(name)[0]
@@ -155,9 +157,9 @@ module SaveDataGames
     new_game = new_game_button
     built do
       screen :tiled, backdrop: :black
-      hearts = var :hearts, 3
-      rolled = var :rolled, 0
-      first = var :first, 0
+      hearts = 3
+      rolled = 0
+      first = 0
       files = save_data(:file) { keep hearts, random_numbers }
       game_loop do
         roll :churned, 1..1000 if pressed(:up)
@@ -185,7 +187,7 @@ module SaveDataGames
     compiled_program do
       screen :tiled, backdrop: :black
       guards = pool :guard, x: 0, hp: 0, capacity: 4
-      signature = var :signature, 0
+      signature = 0
       files = save_data(:file)
       keeping == :pool ? files.keep(guards) : files.keep(guards.field(:hp))
       game_loop do
@@ -245,7 +247,7 @@ module SaveDataGames
     built do
       screen :tiled, backdrop: :black
       files = save_data :file, copies: 3
-      slot = var :slot, 0
+      slot = 0
       shown = [0, 0, 0]
       states = [0, 0, 0]
       lengths = [0, 0, 0]
@@ -294,11 +296,11 @@ module SaveDataGames
     built do
       screen :tiled, backdrop: :black
       flags = list :flags, capacity: 1196, width: :byte
-      hearts = var :hearts, 3
-      speed = var :speed, 1
+      hearts = 3
+      speed = 1
       files = save_data(:file, copies: 3) { keep hearts, flags }
       settings = save_data(:settings) { keep speed }
-      checked = var :checked, 0
+      checked = 0
       settings[0].load
       game_loop do
         if pressed(:a)
@@ -326,8 +328,8 @@ module SaveDataGames
       screen :bitmap
       flags = list :flags, capacity: 1196, width: :byte
       files = save_data(:file) { keep flags }
-      was_good = var :was_good, 0
-      saving_passes = var :saving_passes, 0
+      was_good = 0
+      saving_passes = 0
       booted = 0
       game_loop do
         if booted == 0
@@ -350,7 +352,7 @@ module SaveDataGames
     built do
       screen :bitmap
       flags = list :flags, capacity: 1196, width: :byte
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file) { keep hearts, flags }
       files[0].load
       game_loop do
@@ -373,10 +375,10 @@ module SaveDataGames
     built do
       screen :bitmap
       flags = list :flags, capacity: 1196, width: :byte
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file, when_busy: when_busy) { keep hearts, flags }
-      saving_passes = var :saving_passes, 0
-      refused = var :refused, 0
+      saving_passes = 0
+      refused = 0
       files[0].load
       game_loop do
         if pressed(:a)
@@ -404,6 +406,8 @@ module SaveDataGames
   #
   # Each build below keeps :settings and :file; A saves 42 and 43 into files 0 and 1 and 7
   # into the settings. What each build finds is read without loading.
+  # `var`: later builds read what earlier ones saved, and `keep` is handed these through a Hash
+  # and a splat, which plain numbers refuse.
   private def version(settings: %i[speed], order: %i[settings file], copies: 2, extra: {})
     built do
       screen :tiled, backdrop: :black
@@ -418,7 +422,7 @@ module SaveDataGames
       files = records.fetch(:file)
       settings_record = records.fetch(:settings)
       shown = [-1, -1, -1, -1]
-      kept_speed = var :kept_speed, -1
+      kept_speed = -1
       game_loop do
         if pressed(:a)
           state[:hearts] = 42
@@ -450,13 +454,16 @@ module SaveDataGames
   private def records_named_like_the_framework
     built do
       screen :tiled, backdrop: :black
-      kept_first = var :kept_first, 0
-      kept_places = var :kept_places, 0
-      kept_jobs = var :kept_jobs, 0
-      kept_table = var :kept_table, 0
-      kept_last = var :kept_last, 0
-      records = [save_data(:first) { keep kept_first }, save_data(:places) { keep kept_places },
-                 save_data(:jobs) { keep kept_jobs }, save_data(:table) { keep kept_table },
+      kept_first = 0
+      kept_places = 0
+      kept_jobs = 0
+      kept_table = 0
+      kept_last = 0
+      # A line each: two calls of `keep` on one line cannot keep two plain numbers.
+      records = [save_data(:first) { keep kept_first },
+                 save_data(:places) { keep kept_places },
+                 save_data(:jobs) { keep kept_jobs },
+                 save_data(:table) { keep kept_table },
                  save_data(:last) { keep kept_last }]
       records.each { |record| record[0].load }
       game_loop do
@@ -480,7 +487,8 @@ module SaveDataGames
 
   Layout = VBlank::IR::SaveLayout
 
-  # A record of a variable and a list of half-words, saved with A.
+  # A record of a variable and a list of half-words, saved with A. `var`: the tests below read the
+  # bytes at fixed places, so the order of what the record keeps is pinned.
   private def header_and_body
     built do
       screen :tiled, backdrop: :black
@@ -750,11 +758,11 @@ class TestSaveData < Minitest::Test
     run = files_after(SaveImage.new, :a)
     outcome = built do
       screen :tiled, backdrop: :black
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file) { keep hearts }
-      worked = var :worked, 0
-      busy_at_first = var :busy_at_first, 0
-      busy = var :busy, 0
+      worked = 0
+      busy_at_first = 0
+      busy = 0
       files[0].save
       first_pass = 1
       game_loop do
@@ -811,9 +819,9 @@ class TestSaveData < Minitest::Test
     program = built do
       screen :bitmap
       flags = list :flags, capacity: 1196, width: :byte
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file) { keep hearts, flags }
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         if pressed(:a)
           hearts = 12
@@ -844,8 +852,8 @@ class TestSaveData < Minitest::Test
       screen :bitmap
       flags = list :flags, capacity: 1196, width: :byte
       files = save_data(:file) { keep flags }
-      finished_passes = var :finished_passes, 0
-      overlap = var :overlap, 0
+      finished_passes = 0
+      overlap = 0
       game_loop do
         files[0].save if pressed(:a)
         if pressed(:b)
@@ -955,12 +963,18 @@ class TestSaveData < Minitest::Test
 
   # --- friendly errors ---
 
+  # `var`, where one is left below: the refusal names a `var`'s handle, or what was worked out
+  # from one, and a plain number there is its value.
   def test_what_a_record_cannot_keep_is_a_friendly_error
     assert_match(/a number worked out from other things/, refused { hearts = var :hearts, 3; save_data(:f) { keep hearts + 1 } })
     assert_match(/an Array the game changes/, refused { save_data(:f) { keep 5 } })
     assert_match(/is a `save_var`/, refused { best = save_var :best, 0; save_data(:f) { keep best } })
     assert_match(/save_data :g keeps it too|keeps it\s+too/,
-                 refused { h = var :h, 0; save_data(:f) { keep h }; save_data(:g) { keep h } })
+                 refused do
+                   h = 0
+                   save_data(:f) { keep h }
+                   save_data(:g) { keep h }
+                 end)
   end
 
   def test_a_record_that_does_not_fit_is_a_friendly_error
@@ -973,27 +987,27 @@ class TestSaveData < Minitest::Test
   # refused rather than quietly sharing a place with them.
   def test_a_name_that_cannot_name_a_record_is_a_friendly_error
     [:_hidden, :"two__words", :trailing_, :"has space", :"9lives"].each do |name|
-      message = refused { h = var :h, 0; save_data(name) { keep h } }
+      message = refused { h = 0; save_data(name) { keep h } }
       assert_match(/cannot name a record/, message, name.inspect)
       assert_match(/:high_scores/, message, "it shows a name that works")
     end
   end
 
   def test_an_unknown_when_busy_is_a_friendly_error
-    message = refused { h = var :h, 0; save_data(:f, when_busy: :queue) { keep h } }
+    message = refused { h = 0; save_data(:f, when_busy: :queue) { keep h } }
     assert_match(/`when_busy: :queue`/, message)
     assert_match(/:wait \(the default/, message)
   end
 
   def test_more_records_than_the_table_has_rows_for_is_a_friendly_error
-    message = refused { 17.times { |n| h = var :"h#{n}", 0; save_data(:"r#{n}") { keep h } } }
+    message = refused { 17.times { |n| h = 0; save_data(:"r#{n}") { keep h } } }
     assert_match(/is record 17, and a game can have 16/, message)
   end
 
   def test_a_copy_the_record_does_not_have_is_a_friendly_error
     assert_match(/has 3 copies, counted from 0, so it has no copy 3/,
-                 refused { h = var :h, 0; save_data(:f, copies: 3) { keep h }[3].save })
-    assert_match(/`copies: 0`/, refused { h = var :h, 0; save_data(:f, copies: 0) { keep h } })
+                 refused { h = 0; save_data(:f, copies: 3) { keep h }[3].save })
+    assert_match(/`copies: 0`/, refused { h = 0; save_data(:f, copies: 0) { keep h } })
     assert_match(/does not keep :lives/,
                  refused { h = var :h, 0; lives = var :lives, 3; save_data(:f) { keep h }[0].peek(lives) })
   end
@@ -1008,8 +1022,8 @@ class TestSaveData < Minitest::Test
   def test_a_peek_at_something_never_kept_is_a_friendly_error
     message = refused do
       files = save_data :file
-      shown = var :shown, 0
-      h = var :h, 0
+      shown = 0
+      h = 0
       files.keep h
       game_loop { shown = files[0].peek(:lives) }
     end
@@ -1020,7 +1034,7 @@ class TestSaveData < Minitest::Test
   def test_a_peek_read_the_wrong_way_for_what_is_kept_is_a_friendly_error
     as_number = refused do
       files = save_data :file
-      shown = var :shown, 0
+      shown = 0
       files.keep list(:name, capacity: 3)
       game_loop { shown = files[0].peek(:name) }
     end
@@ -1029,8 +1043,9 @@ class TestSaveData < Minitest::Test
 
     as_list = refused do
       files = save_data :file
-      shown = var :shown, 0
-      files.keep var(:hearts, 3)
+      shown = 0
+      hearts = 3
+      files.keep hearts
       game_loop { shown = files[0].peek(:hearts).length }
     end
     assert_match(/keeps :hearts as a variable/, as_list)
@@ -1041,7 +1056,7 @@ class TestSaveData < Minitest::Test
     files = nil
     builder.instance_eval do
       screen :tiled
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file) { keep hearts }
     end
     builder.finalize_program
@@ -1053,6 +1068,10 @@ class TestSaveData < Minitest::Test
   def test_what_a_record_cannot_keep_is_refused_when_kept_later_too
     assert_match(/is a `save_var`/, refused { files = save_data(:f); files.keep save_var(:best, 0) })
     assert_match(/keeps it\s+too/,
-                 refused { h = var :h, 0; save_data(:f).keep h; save_data(:g) { keep h } })
+                 refused do
+                   h = 0
+                   save_data(:f).keep h
+                   save_data(:g) { keep h }
+                 end)
   end
 end

@@ -25,7 +25,7 @@ class TestSavesKeepEverythingReopenedClass < Minitest::Test
     test = self
     builder = Builder.new
     builder.instance_eval do
-      hearts = var :hearts, 3
+      hearts = 3
       flash = LateScreenFlash.new
       test.reopen_late_screen_flash("late_bonus_mark")
       func(:start_bonus) { flash.start_bonus }
@@ -46,7 +46,7 @@ class TestSavesKeepEverythingReopenedClass < Minitest::Test
     test = self
     builder = Builder.new
     builder.instance_eval do
-      hearts = var :hearts, 3
+      hearts = 3
       flash = LateScreenFlash.new
       test.reopen_late_screen_flash("late_damage_mark")
       seen = 5

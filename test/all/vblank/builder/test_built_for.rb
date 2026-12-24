@@ -40,7 +40,7 @@ class TestBuiltFor < Minitest::Test
 
   def test_a_console_there_is_none_of_is_refused
     asks = VBlank.game("ASKS", consoles: %i[gba]) do
-      var :far, built_for?(:n64) ? 1 : 0
+      _far = built_for?(:n64) ? 1 : 0
       halt
     end
     error = assert_raises(ArgumentError) { asks.program(console: :gba) }
@@ -49,7 +49,7 @@ class TestBuiltFor < Minitest::Test
 
   def test_a_variant_the_console_does_not_have_is_refused
     asks = VBlank.game("ASKS", consoles: %i[gba snes]) do
-      var :chip, built_for?(:snes, variant: :turbo) ? 1 : 0
+      _chip = built_for?(:snes, variant: :turbo) ? 1 : 0
       halt
     end
     error = assert_raises(ArgumentError) { asks.program(console: :gba) }

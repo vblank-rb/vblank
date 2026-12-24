@@ -23,21 +23,21 @@ module PartGames
   private def game_that_starts_again
     built do
       screen :tiled, backdrop: :black
-      best = var :best, 0
+      best = 0
       part :play
-      score = var :score, 0
-      lives = var :lives, 3, width: :byte
-      speed = var :speed, 1.5
-      state = var :state, :playing
+      score = 0
+      lives = 3
+      speed = 1.5
+      state = :playing
       trail = list :trail, capacity: 4, width: :byte
       marks = list :marks, capacity: 3, full_of: 7
       sparks = pool :spark, x: 0, capacity: 3
       part :between_games
-      games = var :games, 1
-      first_roll = var :first_roll, 0
-      next_roll = var :next_roll, 0
+      games = 1
+      first_roll = 0
+      next_roll = 0
       # The list, the full list and the pool in one number, for a reader that sees variables only.
-      shape = var :shape, 0
+      shape = 0
       game_loop do
         shape = trail.length + (marks[0] * 10) + (sparks.count * 100)
         if pressed(:a)
@@ -107,7 +107,7 @@ class TestParts < Minitest::Test
       screen :tiled, backdrop: :black
       part :play
       best = save_var :best, 0
-      score = var :score, 0
+      score = 0
       game_loop do
         if pressed(:a)
           score += 50
@@ -142,8 +142,9 @@ class TestParts < Minitest::Test
   def test_a_part_given_a_block_ends_with_the_block
     run = played(built do
       screen :tiled, backdrop: :black
+      # var: a part holds what its block declares, and a plain number set there is the block's.
       part(:play) { var :score, 0 }
-      kept = var :kept, 0
+      kept = 0
       score = var :score, 0
       game_loop do
         if pressed(:a)
@@ -157,11 +158,12 @@ class TestParts < Minitest::Test
     assert_equal [0, 5], [run[:score], run[:kept]]
   end
 
-  # A scene names a part too: what its body declares.
+  # A scene names a part too: what its body declares. These bodies and routines keep `var`: it
+  # declares a number there, where a plain one is new on each pass.
   def test_start_over_takes_the_name_of_a_scene
     run = played(built do
       screen :tiled, backdrop: :black
-      mode = var :mode, :level
+      mode = :level
       scene :level do
         steps = var :steps, 4
         steps += 1 if pressed(:a)
@@ -177,7 +179,7 @@ class TestParts < Minitest::Test
   def test_a_func_and_a_scene_written_after_part_are_in_it
     run = played(built do
       screen :tiled, backdrop: :black
-      mode = var :mode, :level
+      mode = :level
       part :play
       func(:tally) do
         coins = var :coins, 0
@@ -201,7 +203,7 @@ class TestParts < Minitest::Test
   def test_a_func_written_inside_a_scene_is_in_the_scene
     run = played(built do
       screen :tiled, backdrop: :black
-      mode = var :mode, :level
+      mode = :level
       scene :level do
         func(:tally) do
           coins = var :coins, 0
@@ -220,7 +222,7 @@ class TestParts < Minitest::Test
   def test_after_fires_again_in_the_next_game
     run = played(built do
       screen :tiled, backdrop: :black
-      fired = var :fired, 0
+      fired = 0
       part :play
       game_loop do
         after(2) { fired += 1 }
@@ -235,7 +237,7 @@ class TestParts < Minitest::Test
   def test_a_running_each_pass_job_stops_in_the_next_game
     run = played(built do
       screen :tiled, backdrop: :black
-      ticks = var :ticks, 0
+      ticks = 0
       part :play
       each_pass(:count) { |_job| ticks += 1 }
       game_loop do
@@ -246,7 +248,7 @@ class TestParts < Minitest::Test
     stopped = run[:ticks]
     longer = played(built do
       screen :tiled, backdrop: :black
-      ticks = var :ticks, 0
+      ticks = 0
       part :play
       each_pass(:count) { |_job| ticks += 1 }
       game_loop do
@@ -263,8 +265,8 @@ class TestParts < Minitest::Test
     run = played(built do
       screen :tiled
       image(:ball, "#" => :white) { "########\n" * 8 }
-      at_x = var :at_x, 0
-      at_y = var :at_y, 0
+      at_x = 0
+      at_y = 0
       part :play
       ball = sprite :ball, at: [10, 20]
       game_loop do
@@ -304,8 +306,11 @@ class TestParts < Minitest::Test
   def test_an_unknown_part_is_a_friendly_error
     message = refused do
       part :play
-      var :score, 0
-      game_loop { start_over :ply }
+      score = 0
+      game_loop do
+        score += 1
+        start_over :ply
+      end
     end
     assert_match(/no part or scene :ply/, message)
     assert_match(/:play/, message)
@@ -314,8 +319,8 @@ class TestParts < Minitest::Test
   def test_a_part_named_like_a_scene_is_a_friendly_error
     message = refused do
       part :level
-      var :score, 0
-      scene(:level) { var :steps, 0 }
+      _x = 1
+      scene(:level) { _y = 1 }
     end
     assert_match(/part :level and scene :level/, message)
   end
@@ -333,6 +338,8 @@ class TestParts < Minitest::Test
     assert_match(/:best is a save_var/, message)
   end
 
+  # `var`: a plain number's part is not named when the block reaches the build through a second
+  # `instance_eval`, as it does through `refused`. The next test asks the same of a plain number.
   def test_naming_a_variable_is_a_friendly_error
     message = refused do
       part :play
@@ -341,6 +348,22 @@ class TestParts < Minitest::Test
     end
     assert_match(/:score is a variable/, message)
     assert_match(/part :play/, message)
+  end
+
+  def test_naming_a_plain_number_is_a_friendly_error
+    error = assert_raises(ArgumentError) do
+      built do
+        screen :tiled
+        part :play
+        score = 0
+        game_loop do
+          score += 1
+          start_over :score
+        end
+      end
+    end
+    assert_match(/:score is a variable/, error.message)
+    assert_match(/part :play/, error.message)
   end
 
   def test_start_over_with_no_name_is_a_friendly_error

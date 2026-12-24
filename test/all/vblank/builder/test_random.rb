@@ -19,7 +19,6 @@ module RandomGames
       screen :bitmap
       clear_screen :white
       done = 0
-      var :rx, 0
       game_loop do
         wait_vblank
         if done == 0
@@ -159,10 +158,13 @@ class TestRandom < Minitest::Test
   def test_rand_assigns_a_value_in_range
     i = interpret do
       seed 1
-      draws = Array.new(10) { |k| var :"v#{k}", 0 }
-      10.times { |k| draws[k].write_value(rand(1..6)) }
+      draws = Array.new(10, 0)
+      game_loop do
+        10.times { |k| draws[k] = rand(1..6) }
+        halt
+      end
     end
-    (0...10).each { |k| assert_includes 1..6, i[:"v#{k}"], "rand(1..6) out of range" }
+    (0...10).each { |k| assert_includes 1..6, i.list(:draws)[k], "rand(1..6) out of range" }
   end
 
   # `x = rand(1..6)` draws the numbers `roll :x, 1..6` does, from the same stream, and keeps no
@@ -170,17 +172,18 @@ class TestRandom < Minitest::Test
   def test_rand_assigned_to_a_variable_draws_what_roll_draws
     rolled = interpret do
       seed 7
-      var :x, 0
       game_loop { roll :x, 1..6 }
     end
     drawn = interpret do
       seed 7
-      x = var :x, 0
+      x = 0
       game_loop { x = rand(1..6) }
     end
     assert_equal rolled[:x], drawn[:x]
   end
 
+  # `var`: the two programs are held to one size, and `roll` takes a name, which only a `var` shares
+  # with the variable `x = rand(1..6)` writes.
   def test_rand_assigned_to_a_variable_is_as_small_as_roll
     program = lambda do |assigned|
       builder = VBlank::Builder.new
@@ -210,8 +213,8 @@ class TestRandom < Minitest::Test
       builder = VBlank::Builder.new
       builder.instance_eval do
         screen :bitmap
-        x = var :x, 0
-        seen = var :seen, 0
+        x = 0
+        seen = 0
         beat = timer :beat, per_second: 60
         beat.on_tick { seen = x } if handler_reads
         game_loop { x = rand(0..3) }
@@ -229,8 +232,11 @@ class TestRandom < Minitest::Test
     # rand(0..0) always draws 0, so the sum is a fixed, checkable number — this
     # exercises the whole draw pipeline feeding an expression, deterministically.
     i = interpret do
-      x = var :x, 0
-      x = rand(0..0) + 100
+      x = 0
+      game_loop do
+        x = rand(0..0) + 100
+        halt
+      end
     end
     assert_equal 100, i[:x]
   end
@@ -240,8 +246,11 @@ class TestRandom < Minitest::Test
     # halves of the product are separate draws (their own values), not the same one.
     i = interpret do
       seed 42
-      y = var :y, 0
-      y = rand(10..10) * rand(2..2) # fixed operands: 10 * 2, proves both draws ran
+      y = 0
+      game_loop do
+        y = rand(10..10) * rand(2..2) # fixed operands: 10 * 2, proves both draws ran
+        halt
+      end
     end
     assert_equal 20, i[:y]
   end
@@ -251,8 +260,8 @@ class TestRandom < Minitest::Test
   def test_chance_zero_never_fires_and_hundred_always_fires
     i = interpret do
       seed 1
-      never = var :never, 0
-      always = var :always, 0
+      never = 0
+      always = 0
       repeat 10 do
         never += 1 if chance(0)
         always += 1 if chance(100)
@@ -265,7 +274,7 @@ class TestRandom < Minitest::Test
   def test_chance_fifty_fires_about_half_the_time
     i = interpret do
       seed 777
-      hits = var :hits, 0
+      hits = 0
       repeat(100) { hits += 1 if chance(50) }
     end
     # Deterministic given the seed, but assert a band so the test states the intent
@@ -328,7 +337,10 @@ class TestRandom < Minitest::Test
   end
 
   def test_no_boot_seed_when_randomness_is_unused
-    program = tree { var :x, 1 }
+    program = tree do
+      x = 1
+      game_loop { x += 1 if pressed(:a) } # a write, so that x is a number the game keeps
+    end
     refute program.children.any? { |n| n.kind == :set && n.var == Builder::RNG_STATE },
            "a game that never draws shouldn't carry the random stream at all"
   end

@@ -44,8 +44,8 @@ class TestSilentSlice < Minitest::Test
       end
       # How many songs the list holds, read as the game is built: a silent build keeps the keys.
       listed = feature?(:sounds) ? music.count : 1
-      x = var :x, setting(:start, 0)
-      pass = var :pass, 0
+      x = setting(:start, 0)
+      pass = 0
       game_loop do
         pass += 1
         x += 2

@@ -10,20 +10,20 @@ class TestByteDividedByConstant < Minitest::Test
   private def folded_answers_game(last)
     VBlank.game("BYTE DIVIDES #{last}", consoles: %i[gbc]) do
       screen :bitmap
-      by3 = var :by3, 0
-      by7 = var :by7, 0
-      by10 = var :by10, 0
-      by20 = var :by20, 0
-      by100 = var :by100, 0
-      by255 = var :by255, 0
-      back = var :back, 0
-      left3 = var :left3, 0
-      left7 = var :left7, 0
-      left10 = var :left10, 0
-      left20 = var :left20, 0
-      left60 = var :left60, 0
-      left255 = var :left255, 0
-      leftback = var :leftback, 0
+      by3 = 0
+      by7 = 0
+      by10 = 0
+      by20 = 0
+      by100 = 0
+      by255 = 0
+      back = 0
+      left3 = 0
+      left7 = 0
+      left10 = 0
+      left20 = 0
+      left60 = 0
+      left255 = 0
+      leftback = 0
       game_loop do
         last.times do |n|
           by3 = (by3 * 31 + n / 3) & 0xFFFFF
