@@ -32,7 +32,7 @@
 # exactly as it was drawn. A game that remembers an opened door opens it again on the
 # way in, which is where it wants that decision anyway.
 #
-# Run it to build examples/tiles.gba:
+# Run it to build examples/build/tiles.gba:
 #   ruby examples/tiles.rb
 
 require_relative "../lib/vblank"

@@ -25,7 +25,7 @@
 #
 # Arrows walk.
 #
-# Run it to build examples/cave.gba:
+# Run it to build examples/build/cave.gba:
 #   ruby examples/cave.rb
 
 require_relative "../lib/vblank"

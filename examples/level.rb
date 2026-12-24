@@ -18,7 +18,7 @@
 # tile (number 1) is a brick; solid: [1] makes it a wall the hero can't cross.
 #
 # The art and the map are found next to this script, in assets/ (drawn/written by
-# tools/make_example_assets.rb). Run it to build examples/level.gba:
+# tools/make_example_assets.rb). Run it to build examples/build/level.gba:
 #   ruby examples/level.rb
 
 require_relative "../lib/vblank"

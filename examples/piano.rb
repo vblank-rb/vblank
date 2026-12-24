@@ -20,7 +20,7 @@
 #   - assets/piano_left_rest.png  + piano_left_chord.png   — the chord hand
 #   - assets/piano.wav                                     — the one note, a sound the tool computes
 #
-# Run it to build examples/piano.gba:
+# Run it to build examples/build/piano.gba:
 #   ruby examples/piano.rb
 
 require_relative "../lib/vblank"

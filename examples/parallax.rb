@@ -22,7 +22,7 @@
 # Its companions: examples/scroll.rb (one layer, the camera on its own) and
 # examples/hero.rb (a sprite over a scrolling world).
 #
-# Run it to build examples/parallax.gba:
+# Run it to build examples/build/parallax.gba:
 #   ruby examples/parallax.rb
 
 require_relative "../lib/vblank"

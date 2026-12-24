@@ -24,7 +24,7 @@
 # (This pans an empty world — the camera on its own. Put a sprite on top and follow
 # it and you have a follow-you camera: see examples/hero.rb.)
 #
-# Run it to build examples/scroll.gba:
+# Run it to build examples/build/scroll.gba:
 #   ruby examples/scroll.rb
 
 require_relative "../lib/vblank"

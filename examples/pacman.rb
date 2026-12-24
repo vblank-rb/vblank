@@ -31,7 +31,7 @@
 # mouth — bitten out on the side he faces. Turning to an arbitrary angle would need
 # the console's affine hardware, a different feature.
 #
-# Run it to build examples/pacman.gba:
+# Run it to build examples/build/pacman.gba:
 #   ruby examples/pacman.rb
 
 require_relative "../lib/vblank"

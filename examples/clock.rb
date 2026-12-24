@@ -18,7 +18,7 @@
 # for the retail games it knows, and its Game Overrides window cannot do it for a game of your
 # own. Its settings file can. With mGBA closed, add these two lines to the end of its config.ini
 # (~/.config/mgba/config.ini on a Mac or Linux), where HE6F is the game code `vblank inspect
-# clock.gba` prints and 1 means "this cartridge has a clock":
+# examples/build/clock.gba` prints and 1 means "this cartridge has a clock":
 #
 #   [override.HE6F]
 #   hardware=1
@@ -38,7 +38,7 @@
 # chip, and the bottom line shows it. `frames_since_power_on` counts every frame the screen has
 # shown since the power came on, setting up included, and about sixty of them make a second.
 #
-# Run it to build examples/clock.gba:
+# Run it to build examples/build/clock.gba:
 #   ruby examples/clock.rb
 
 require_relative "../lib/vblank"

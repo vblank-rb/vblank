@@ -24,7 +24,7 @@
 # The rules are unchanged: d-pad steers, eat the red food to grow and score, hit a
 # wall or yourself and it's game over, START to play.
 #
-# Run it to build examples/snake_buffered.gba:
+# Run it to build examples/build/snake_buffered.gba:
 #   ruby examples/snake_buffered.rb
 
 require_relative "../lib/vblank"

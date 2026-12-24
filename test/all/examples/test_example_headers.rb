@@ -62,6 +62,16 @@ class TestExampleHeaders < Minitest::Test
     MSG
   end
 
+  # A build writes an example's cartridges in examples/build/, so a comment that names one says so.
+  def test_a_comment_names_a_built_file_in_the_build_folder
+    named = %r{examples/[\w-]+\.(?:gba|gbc|sfc|gen|exe)\b|\bvblank \w+ [\w-]+\.(?:gba|gbc|sfc)\b}
+    wrong = EXAMPLES.flat_map do |file|
+      File.readlines(file).grep(/\A\s*#/).join.gsub(/\n\s*# ?/, " ").scan(named).map { "#{relative(file)}: #{it}" }
+    end
+
+    assert_empty wrong, "These comments name a built file outside examples/build/:\n  #{wrong.join("\n  ")}"
+  end
+
   def test_no_line_of_a_header_is_a_heading_above_the_third_level
     headings = EXAMPLES.flat_map { |file| big_heading_lines(relative(file), header_of(file).drop(1)) }
 

@@ -20,7 +20,7 @@
 # picture, which is the moment it is safe to start on the next one. Leave it out and the
 # game runs flat out, drawing over a screen that is still being shown.
 #
-# Run it to build examples/floating_digits.gba:
+# Run it to build examples/build/floating_digits.gba:
 #   ruby examples/floating_digits.rb
 
 require_relative "../lib/vblank"

@@ -73,7 +73,7 @@
 # Its companion, examples/scroll.rb, pans the same kind of world with no hero —
 # the camera on its own. This is that camera locked onto a character.
 #
-# Run it to build examples/hero.gba:
+# Run it to build examples/build/hero.gba:
 #   ruby examples/hero.rb
 
 require_relative "../lib/vblank"

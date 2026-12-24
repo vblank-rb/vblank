@@ -57,7 +57,7 @@
 # The hero walks over everything; walls are left out to keep this short (see
 # examples/hero.rb for a hero that trees stop).
 #
-# Run it to build examples/meadow.gba:
+# Run it to build examples/build/meadow.gba:
 #   ruby examples/meadow.rb
 
 require_relative "../lib/vblank"

@@ -41,7 +41,7 @@ Catch.write_if_main
 
 First add the gem, `gem "vblank"`, to your game's Gemfile. [Installing](https://vblank.app/docs/getting-started/installing/) gives the whole line, and what the window needs: SDL3. With a Gemfile, write `bundle exec` before `vblank`.
 
-Save it as `catch.rb` and type `vblank run catch.rb` to play it in a window. `ruby catch.rb` makes `catch.gba`, which plays on a Game Boy Advance or in an emulator. `held`, `draw_text` and the other drawing words come from VBlank. The rest is Ruby.
+Save it as `catch.rb` and type `vblank run catch.rb` to play it in a window. `ruby catch.rb` makes `build/catch.gba`, which plays on a Game Boy Advance or in an emulator. `held`, `draw_text` and the other drawing words come from VBlank. The rest is Ruby.
 
 ## Once, then every frame
 

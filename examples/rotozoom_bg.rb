@@ -21,7 +21,7 @@
 # `screen :tiled` scrolls on, and a plain scroll on this layer is a friendly error (see
 # Background#scroll_by) telling you to `rotate!`/`scale` here instead.
 #
-# Run it to build examples/rotozoom_bg.gba:
+# Run it to build examples/build/rotozoom_bg.gba:
 #   ruby examples/rotozoom_bg.rb
 
 require_relative "../lib/vblank"

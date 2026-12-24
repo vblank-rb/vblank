@@ -9,7 +9,7 @@
 # little glyph bitmaps, then picks them with draw_text font:. Register once, use
 # anywhere.
 #
-# Run it to build examples/font_styles.gba:
+# Run it to build examples/build/font_styles.gba:
 #   ruby examples/font_styles.rb
 
 require_relative "../lib/vblank"

@@ -56,7 +56,7 @@
 #      (`pitch_offset 2`), so the two beat against each other — a slow wobble neither has alone.
 #   3. The same notes again an octave down on the wave voice (`transpose(-12)`), a soft bass.
 #
-# Run it to build examples/chip_band.gba and examples/chip_band.gbc:
+# Run it to build examples/build/chip_band.gba and examples/build/chip_band.gbc:
 #   ruby examples/chip_band.rb
 
 require_relative "../lib/vblank"

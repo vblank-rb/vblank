@@ -11,7 +11,7 @@
 # There's no "* cell size" arithmetic and no whole-screen redraw — the same
 # incremental, tear-safe move a tile game like Snake makes, but spelled out plainly.
 #
-# Run it to build examples/grid_cursor.gba:
+# Run it to build examples/build/grid_cursor.gba:
 #   ruby examples/grid_cursor.rb
 
 require_relative "../lib/vblank"

@@ -13,7 +13,7 @@
 #   examples/dive/gauge.rb — the air, and the panel that shows how much is left
 #   examples/dive/scenes.rb — the three screens, each a scene class that holds its own parts
 #
-# Run it to build examples/dive.gba:
+# Run it to build examples/build/dive.gba:
 #   ruby examples/dive.rb
 
 require_relative "../lib/vblank"

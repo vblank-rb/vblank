@@ -13,7 +13,7 @@
 # Run it to build the game for each of those consoles:
 #   ruby examples/pixels.rb
 #
-# The files are named for the game's title: examples/rubygba.gba, rubygba.sfc, rubygba.gen,
+# The files are named for the game's title: examples/build/rubygba.gba, rubygba.sfc, rubygba.gen,
 # rubygba-ps1.exe, rubygba-dos.exe and rubygba.gbc.
 
 require_relative "../lib/vblank"

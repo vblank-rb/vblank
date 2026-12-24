@@ -17,7 +17,7 @@
 # assets/, drawn by tools/make_example_assets.rb). Nothing here mentions palettes,
 # VRAM, or how the console stores color — importing handles all of that.
 #
-# Run it to build examples/sheet.gba:
+# Run it to build examples/build/sheet.gba:
 #   ruby examples/sheet.rb
 
 require_relative "../lib/vblank"

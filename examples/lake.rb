@@ -46,7 +46,7 @@
 # position is settled in the same gap, so the water and the things floating on it are
 # always showing the same frame.
 #
-# Run it to build examples/lake.gba:
+# Run it to build examples/build/lake.gba:
 #   ruby examples/lake.rb
 
 require_relative "../lib/vblank"

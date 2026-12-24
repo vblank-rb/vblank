@@ -31,7 +31,7 @@
 # nothing lost. START plays a low hum under everything on the console's wave voice, a voice
 # none of these tunes uses, and START again stops it with `stop_wave`.
 #
-# Run it to build examples/jukebox.gba:
+# Run it to build examples/build/jukebox.gba:
 #   ruby examples/jukebox.rb
 
 require_relative "../lib/vblank"

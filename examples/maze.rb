@@ -17,7 +17,7 @@
 # What you never touch: the collision test, the wall rectangles, the bounding boxes.
 # You say which tiles are solid; the hero stops at them.
 #
-# Run it to build examples/maze.gba:
+# Run it to build examples/build/maze.gba:
 #   ruby examples/maze.rb
 
 require_relative "../lib/vblank"

@@ -43,7 +43,7 @@
 # straight through another. Two players may also be given the same colour, as two dice can
 # land the same way.
 #
-# Run it to build examples/wanderers.gba, .gbc, .sfc, .gen and .exe:
+# Run it to build examples/build/wanderers.gba, .gbc, .sfc, .gen and .exe:
 #   ruby examples/wanderers.rb
 # or play four on a computer, with a controller each (the first controller is player 1, the next
 # player 2, and so on), or two at one keyboard: player 1 on the arrows, player 2 on I J K L:

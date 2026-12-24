@@ -20,7 +20,7 @@
 # This is the modern art workflow: draw in your tool, point the game at the file. (An
 # Aseprite sheet exported to a PNG + JSON works the same way — pass that .json instead.)
 #
-# Run it to build examples/bird.gba:
+# Run it to build examples/build/bird.gba:
 #   ruby examples/bird.rb
 
 require_relative "../lib/vblank"

@@ -53,7 +53,7 @@ Before you give the game to anybody, make the cartridge, and play that too:
 bundle exec vblank build pong.rb
 ```
 
-This writes `pong.gba` and `pong.gbc` beside the game, one for each console that the game names. Open one in an emulator, or copy it to a flash cartridge.
+This writes `build/pong.gba` and `build/pong.gbc`, one for each console that the game names. Open one in an emulator, or copy it to a flash cartridge.
 
 ## When something is wrong
 

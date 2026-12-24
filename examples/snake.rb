@@ -35,7 +35,7 @@
 # `screen_height`), so it fills the Game Boy Advance's 240x160 and the Super
 # Nintendo's 256x224 alike: 30x20 cells on one, 32x28 on the other.
 #
-# Run it to build examples/snake.gba and examples/snake.sfc:
+# Run it to build examples/build/snake.gba and examples/build/snake.sfc:
 #   ruby examples/snake.rb
 
 require_relative "../lib/vblank"

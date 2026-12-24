@@ -18,7 +18,7 @@
 # the color table silently.
 #
 # Usage:   ruby examples/buffered_bounce.rb
-# Output:  examples/buffered_bounce.gba
+# Output:  examples/build/buffered_bounce.gba
 
 require_relative "../lib/vblank"
 

@@ -9,7 +9,7 @@
 # needs to pack numbers into a small corner. New fonts register the same way, and
 # each carries its own metrics, so the framework sizes and costs text per font.
 #
-# Run it to build examples/fonts.gba:
+# Run it to build examples/build/fonts.gba:
 #   ruby examples/fonts.rb
 
 require_relative "../lib/vblank"

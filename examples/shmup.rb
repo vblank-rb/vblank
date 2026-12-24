@@ -23,7 +23,7 @@
 #
 # A wave of enemies in, the boss turns up: a cruiser wider than any picture the console can
 # draw in one go, written as one `sprite` at the size it was drawn. Run it to build
-# examples/shmup.gba:
+# examples/build/shmup.gba:
 #   ruby examples/shmup.rb
 
 require_relative "../lib/vblank"

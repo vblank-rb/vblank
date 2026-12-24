@@ -48,7 +48,7 @@
 # paddle_x -= PADDLE_SPEED if held(:left). (README → "Choosing how to draw a
 # moving thing" lays out the whole choice.)
 #
-# Run it to build examples/breakout.gba:
+# Run it to build examples/build/breakout.gba:
 #   ruby examples/breakout.rb
 
 require_relative "../lib/vblank"

@@ -8,7 +8,7 @@
 # on the next frame, for the cost of one picture. Telling each cell a new tile would cost a write
 # for every flower.
 #
-# Run it to build examples/flowers.gba:
+# Run it to build examples/build/flowers.gba:
 #   ruby examples/flowers.rb
 
 require_relative "../lib/vblank"
