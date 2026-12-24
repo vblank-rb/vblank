@@ -35,13 +35,20 @@ class TestFading < Minitest::Test
       layers :deep, :glass, :ui
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(20) { "#" * 30 } }
       # :worked_out asks for an amount the game computes, which is the case nothing at
-      # build time can settle — a variable, the way fog that thickens is written.
-      amount = transparency == :worked_out ? var(:mist, 100) : transparency
-      layer(:glass, transparency: amount) do
-        background :pane, tiles: :frontset, map: Array.new(20) { "#" * 20 }
+      # build time can settle — a number the game changes, the way fog that thickens is written.
+      # The layer is handed the number itself: a copy of it would be a constant.
+      mist = 100
+      pane = -> { background :pane, tiles: :frontset, map: Array.new(20) { "#" * 20 } }
+      if transparency == :worked_out
+        layer(:glass, transparency: mist, &pane)
+      else
+        layer(:glass, transparency: transparency, &pane)
       end
       layer(:ui) { sprite :badge, at: [200, 8] }
-      game_loop { under ? fade(:black, 60, under: under) : fade(:black, 60) }
+      game_loop do
+        mist -= 1 if pressed(:a) # a write, so that mist is a number the game keeps
+        under ? fade(:black, 60, under: under) : fade(:black, 60)
+      end
     end
   end
 

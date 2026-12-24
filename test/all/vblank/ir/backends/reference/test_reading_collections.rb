@@ -46,7 +46,7 @@ class TestReadingCollections < Minitest::Test
   # A shifted list reads oldest first, which is the order the game reads it in.
   def test_a_list_reads_oldest_first
     run = ran(frames: 4) do
-      n = var :n, 0
+      n = 0
       queue = list :queue, capacity: 2
       game_loop do
         n += 1
@@ -137,12 +137,13 @@ class TestReadingCollections < Minitest::Test
     run = ran(frames: 2) do
       screen :tiled
       image :hero, width: 8, height: 8, data: [1] * 64
-      hearts = var :hearts, 3
+      hearts = 3
       trail = list :trail, capacity: 4
       guards = pool :guard, x: 0, hp: 3, capacity: 2
       guards.spawn(x: 10)
       hero = sprite :hero, at: [10, 10]
       game_loop do
+        hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
         trail.push hearts
         hero.move :left
         fade :black, 50
@@ -157,10 +158,13 @@ class TestReadingCollections < Minitest::Test
   def test_two_moments_compare_equal_only_when_every_part_matches
     moment = lambda do |pushes|
       ran(frames: 1) do
-        var :hearts, 3
+        hearts = 3
         trail = list :trail, capacity: 4
         pushes.times { trail.push 1 }
-        game_loop { wait_vblank }
+        game_loop do
+          hearts += 1 if pressed(:a) # a write, so that the state has a number too
+          wait_vblank
+        end
       end.game_state
     end
 

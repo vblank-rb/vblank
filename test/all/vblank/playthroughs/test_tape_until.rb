@@ -27,11 +27,11 @@ module TapeUntilGames
 
   private def declared_until_game(fade_step)
     VBlank.game("UNTIL", consoles: %i[gba]) do
-      screen = var :screen, TITLE
-      level = var :level, 0
-      tally = var :_tally_showing, 0
-      steps = var :steps, 0
-      x = var :x, 0
+      screen = TITLE
+      level = 0
+      _tally_showing = 0
+      steps = 0
+      x = 0
       game_loop do
         if screen == TITLE
           screen = FADING if pressed(:start)
@@ -40,15 +40,15 @@ module TapeUntilGames
           fade :black, level
           if level >= 100
             fade :black, 0
-            tally = TALLY_FRAMES
+            _tally_showing = TALLY_FRAMES
             screen = TALLY
           end
         elsif screen == TALLY
           once_a_frame do
-            tally -= 1 if tally.positive?
-            tally = 0 if pressed(:a)
+            _tally_showing -= 1 if _tally_showing.positive?
+            _tally_showing = 0 if pressed(:a)
           end
-          screen = PLAYING if tally.zero?
+          screen = PLAYING if _tally_showing.zero?
         else
           steps += 1
           x += 1 if held(:right)

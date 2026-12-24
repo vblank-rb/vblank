@@ -42,7 +42,7 @@ class TestKit < Minitest::Test
   def test_every_consoles_cartridge_answers_what_a_cartridge_is_asked
     Console.kits.each do |kit|
       rom = VBlank.build("KITCART", console: kit.name, out: nil, err: nil) do
-        score = var :score, 3
+        score = 3
         game_loop { score += 1 }
       end
       Dir.mktmpdir do |dir|

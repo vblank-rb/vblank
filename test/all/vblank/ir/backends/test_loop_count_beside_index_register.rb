@@ -16,17 +16,18 @@ class TestLoopCountBesideIndexRegister < Minitest::Test
   def test_a_counted_loop_reading_a_list_at_another_number_goes_round_like_ruby
     player = game_player.run(built do
       words = list :words, capacity: 8, full_of: 3
-      at = var :at, 2
-      sum = var :sum, 0
-      turns = var :turns, 0
+      at = 2
+      sum = 0
+      turns = 0
+      j = 0
       game_loop do
+        at += 1 if pressed(:a) # a write, so that the list is read at a number the game keeps
         sum = 0
         turns = 0
         5.times do
           sum += words[at]
           turns += 1
         end
-        j = var :j, 0
         j = 0
         while j < 6
           sum += words[at]

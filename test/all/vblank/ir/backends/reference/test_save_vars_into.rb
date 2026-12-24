@@ -51,7 +51,14 @@ class TestSaveVarsInto < Minitest::Test
   end
 
   def test_a_program_with_no_save_var
-    program = VBlank.game("NOSAVES", consoles: [game_console]) { screen :bitmap; var :best, 0; game_loop { wait_vblank } }.program
+    program = VBlank.game("NOSAVES", consoles: [game_console]) do
+      screen :bitmap
+      best = 0
+      game_loop do
+        best += 1 if pressed(:a) # a write, so that the program has a number named :best
+        wait_vblank
+      end
+    end.program
     err = assert_raises(ArgumentError) { Reference.save_vars_into(SaveImage.new, program, best: 5) }
     assert_match(/no save_var/, err.message)
   end

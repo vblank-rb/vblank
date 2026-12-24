@@ -33,8 +33,9 @@ class TestHiddenVariables < Minitest::Test
       image(:grass, "#" => :green) { Minitest::Test::SOLID_TILE }
       tiles :set, "#" => :wall, "g" => :grass
       room = background :room, tiles: :set, map: ["####", "####"]
-      left = var :left, 0
+      left = 0
       game_loop do
+        left += 1 if pressed(:a) # a write, so that the cells' place is worked out as the game runs
         room.fill_tiles left + 1, 0, 2, 1, "g"
         room.restore_cells 0, 0, 2, 2
       end
@@ -62,7 +63,7 @@ class TestHiddenVariables < Minitest::Test
   def test_a_value_handed_a_number_then_given_another_has_its_copy_told
     rom = VBlank.build("HANDED", console: :gba, out: StringIO.new, err: StringIO.new) do
       holder = LocalHolder.new(self)
-      n = var :n, 0
+      n = 0
       game_loop do
         holder.keep
         n = holder.held + holder.shown

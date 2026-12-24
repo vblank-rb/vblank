@@ -15,7 +15,7 @@ class TestRecording < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 440, duty: :half, decay: :none, volume: 15 if count == 2

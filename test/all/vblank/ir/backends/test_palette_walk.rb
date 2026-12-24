@@ -24,8 +24,8 @@ class TestPaletteWalk < Minitest::Test
       image(:brick, "#" => :red) { tile }
       tiles :wall, "#" => :brick
       background :wall, tiles: :wall, map: Array.new(20) { "#" * 30 }
-      level = var :level, first
-      pass = var :pass, 0
+      level = first
+      pass = 0
       game_loop do
         pass += 1
         level = last if pass > 1

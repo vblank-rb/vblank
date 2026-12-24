@@ -48,7 +48,7 @@ class TestSessionStates < Minitest::Test
   private def counting_program
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     builder.instance_eval do
-      n = var :n, 0
+      n = 0
       game_loop do
         clear_screen :black
         n += 1

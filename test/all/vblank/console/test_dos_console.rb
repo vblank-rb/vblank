@@ -8,15 +8,23 @@ class TestDOSConsole < Minitest::Test
   CHECK = VBlank::IR::Guardrails::Checks::ConsoleAnswers.new
 
   # A game that keeps the screen's size in two variables, which the interpreter then holds.
-  SIZE = VBlank.game("SIZE", consoles: %i[gba dos]) do
-    var :wide, screen_width
-    var :high, screen_height
-    var :here, built_for?(:dos) ? 1 : 0
-    halt
+  # A method: a game with game code in it cannot be shared between Ractors as a constant.
+  private def size_game
+    VBlank.game("SIZE", consoles: %i[gba dos]) do
+      wide = screen_width
+      high = screen_height
+      here = built_for?(:dos) ? 1 : 0
+      game_loop do
+        # Writes, so that the three are numbers the game keeps.
+        wide += 1 if pressed(:a)
+        high += 1 if pressed(:a)
+        here += 1 if pressed(:a)
+      end
+    end
   end
 
   private def size_of(**build)
-    played = VBlank::IR::Backends::Reference.new.run(SIZE.program(console: :dos, **build), frames: 1)
+    played = VBlank::IR::Backends::Reference.new.run(size_game.program(console: :dos, **build), frames: 1)
     [played[:wide], played[:high]]
   end
 
@@ -35,14 +43,14 @@ class TestDOSConsole < Minitest::Test
   end
 
   def test_built_for_answers_for_dos_and_for_a_variant
-    played = VBlank::IR::Backends::Reference.new.run(SIZE.program(console: :dos), frames: 1)
+    played = VBlank::IR::Backends::Reference.new.run(size_game.program(console: :dos), frames: 1)
 
     assert_equal 1, played[:here]
-    assert_equal 0, VBlank::IR::Backends::Reference.new.run(SIZE.program(console: :gba), frames: 1)[:here]
+    assert_equal 0, VBlank::IR::Backends::Reference.new.run(size_game.program(console: :gba), frames: 1)[:here]
   end
 
   def test_a_variant_dos_does_not_have_is_refused_naming_the_ones_it_has
-    error = assert_raises(ArgumentError) { SIZE.program(console: :dos, variant: :turbo) }
+    error = assert_raises(ArgumentError) { size_game.program(console: :dos, variant: :turbo) }
 
     assert_match(/no variant named :turbo/, error.message)
     assert_match(/mode_x/, error.message)
@@ -58,7 +66,7 @@ class TestDOSConsole < Minitest::Test
 
   def test_a_button_a_keyboard_does_not_stand_for_is_refused
     game = VBlank.game("XBUTTON", consoles: %i[gba dos]) do
-      count = var :count, 0
+      count = 0
       game_loop { count += 1 if held(:x) }
     end
     found = CHECK.detect(game.program(console: :dos))

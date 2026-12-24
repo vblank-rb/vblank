@@ -109,7 +109,13 @@ class TestSavedState < Minitest::Test
 
   def test_a_game_with_no_save_data_record_is_a_friendly_error
     builder = Builder.new
-    builder.instance_eval { var :hearts, 3; game_loop { wait_vblank } }
+    builder.instance_eval do
+      hearts = 3
+      game_loop do
+        hearts += 1 if pressed(:a) # a write, so that the game has a number and still no record
+        wait_vblank
+      end
+    end
     builder.finalize_program
     run = game_player.run(builder.program, frames: 1)
 

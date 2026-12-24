@@ -292,7 +292,7 @@ class TestSession < Minitest::Test
   def test_each_pass_hands_the_device_the_sound_of_its_frame
     program = game do
       enable_sound
-      x = var :x, 0
+      x = 0
       game_loop do
         beep 440, duty: :half, decay: :none, volume: 15 if x == 2
         x += 1
@@ -313,9 +313,9 @@ class TestSession < Minitest::Test
   def test_a_game_that_saves_to_flash_reads_its_save_back
     builder = Builder.new(options: VBlank::Cartridge::Options.new(save_memory: 128))
     builder.instance_eval do
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file, copies: 1) { keep hearts }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         files[0].save if pass == 0
         if pass == 2
@@ -401,12 +401,12 @@ class TestSession < Minitest::Test
   private def garbage_making_game
     game do
       enable_sound
-      x = var :x, 0
+      x = 0
       trail = list :trail, capacity: 8
       game_loop do
         beep 440, duty: :half, decay: :none, volume: 15 if x % 20 == 0
         clear_screen :black
-        draw_number :x, 8, 8, :white, digits: 4
+        draw_number x, 8, 8, :white, digits: 4
         draw_rect_at x % 200, 40, 3, 3, :red
         trail.shift if trail.length == 8
         trail.push x

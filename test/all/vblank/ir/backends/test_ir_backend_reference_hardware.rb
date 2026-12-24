@@ -277,7 +277,7 @@ class TestIRBackendReferenceHardware < Minitest::Test
       tiles :set, "#" => :brick, "." => :brick
       field = background :field, tiles: :set, map: Array.new(20) { |r| (r.even? ? "#." : ".#") * 15 }
       ghost = sprite :ghost, at: [10, 10]
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         field.scroll_by 3, 1
@@ -329,7 +329,7 @@ class TestIRBackendReferenceHardware < Minitest::Test
       tiles :set, "#" => :brick, "." => :brick
       tiles :glow, "#" => :light
       tick = var :tick, 0
-      state = var :state, 0
+      state = 0
       title = scene BendingTitleScene, tick, bends
       plain = scene ScrollingFieldScene
       game_loop do
@@ -401,7 +401,7 @@ class TestIRBackendReferenceHardware < Minitest::Test
       image(:brick, "#" => :red, "." => :blue) { tile }
       tiles :set, "#" => :brick
       grid = Array.new(20) { |r| (r.even? ? "# " : " #") * 15 }
-      tick = var :tick, 0
+      tick = 0
       field = layer(:back) { background :field, tiles: :set, map: grid }
       if see_through
         layer(:front, transparency: 40) { background :strip, tiles: :set, map: ["#" * 30] * 3 }
@@ -427,7 +427,7 @@ class TestIRBackendReferenceHardware < Minitest::Test
       image(:brick, "#" => :red, "." => :blue) { (["#." * 4, ".#" * 4] * 4).join("\n") }
       tiles :set, "#" => :brick
       grid = Array.new(20) { |r| (r.even? ? "# " : " #") * 15 }
-      tick = var :tick, 0
+      tick = 0
       field = layer(:back) { background :field, tiles: :set, map: grid }
       sword = layer(:back) { background :sword, tiles: :set, map: Array.new(16) { |r| (r < 8 ? "#" : " ") * 16 } }
       layer(:front) { background :strip, tiles: :set, map: ["#" * 30] * 3 }

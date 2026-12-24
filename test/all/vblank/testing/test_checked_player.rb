@@ -13,9 +13,12 @@ class TestCheckedPlayer < Minitest::Test
     b.instance_eval do
       screen :bitmap
       enable_sound
-      loudness = var :loudness, 10
-      beep 440, volume: loudness
-      game_loop { wait_vblank }
+      loudness = 10
+      game_loop do
+        loudness += 1 if pressed(:a) # a write, so that loudness is a number the game keeps
+        beep 440, volume: loudness
+        wait_vblank
+      end
     end
     b.finalize_program
 

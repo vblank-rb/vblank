@@ -157,7 +157,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
     VBlank.game("FLIPPED AT WALLS", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       pos = 100
-      speed = var :speed, 3
+      speed = 3
       game_loop do
         pos += speed
         speed = -speed if pos > 230 || pos < 10
@@ -225,7 +225,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
       speed_flipped_elsewhere: VBlank.game("SPEED FLIPPED ELSEWHERE", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
-        speed = var :speed, 3
+        speed = 3
         count = 0
         game_loop do
           count = (count + 1) & 7

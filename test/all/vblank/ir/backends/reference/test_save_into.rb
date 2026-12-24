@@ -26,12 +26,12 @@ module SaveIntoGames
   private def files_game(save_memory: nil)
     built(save_memory: save_memory) do
       screen :bitmap
-      hearts = var :hearts, 3
+      hearts = 3
       name = list :name, capacity: 6, width: :byte
-      volume = var :volume, 0.5
-      first_good = var :first_good, 0
-      second_good = var :second_good, 0
-      second_hearts = var :second_hearts, 0
+      volume = 0.5
+      first_good = 0
+      second_good = 0
+      second_hearts = 0
       file = save_data(:file, copies: 2) { keep hearts, name }
       options = save_data(:options) { keep volume }
       passes = 0
@@ -99,7 +99,7 @@ class TestSaveInto < Minitest::Test
   def test_what_the_test_leaves_out_is_not_taken_from_another_copy
     program = built do
       screen :bitmap
-      hearts = var :hearts, 3
+      hearts = 3
       name = list :name, capacity: 6, width: :byte
       file = save_data(:file, copies: 2) { keep hearts, name }
       file[0].load
@@ -172,7 +172,7 @@ class TestSaveInto < Minitest::Test
   def test_the_random_numbers_are_written_too
     program = built do
       screen :bitmap
-      roll = var :roll, 0
+      roll = 0
       run = save_data(:run) { keep roll, random_numbers }
       run[0].load
       game_loop {}
