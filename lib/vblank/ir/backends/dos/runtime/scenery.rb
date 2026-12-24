@@ -236,7 +236,7 @@ module VBlank
                      PY, MY, ROUND, SCROLL_SHOWN_X, SCROLL_SHOWN_Y, CLIP_LEFT, CLIP_TOP, CLIP_RIGHT, CLIP_BOTTOM,
                      SCENERY_ROWS, BAR_RECORD, ALONE_ROW, ALONE_RECORD, BAR_SHOWN, ALONE_SHOWN,
                      TOOK_DOWN, SCREEN_KIND, BEND_ROW,
-                     TURN_ACROSS, TURN_DOWN, TURN_ORIGIN_X, TURN_ORIGIN_Y, TURN_TILES].freeze
+                     TURN_ACROSS, TURN_DOWN, TURN_ORIGIN_X, TURN_ORIGIN_Y].freeze
 
             module_function
 
@@ -244,6 +244,7 @@ module VBlank
 
             def reserve(memory, backgrounds, held: false, runs: false, blocks: false)
               WORDS.each { |name| memory.reserve(name, 4) }
+              memory.reserve(TURN_TILES, 4) if memory.screen.flat?
               BLOCK_WORDS.each { |name| memory.reserve(name, 4) } if blocks
               RUN_WORDS.each { |name| memory.reserve(name, 4) } if runs
               memory.reserve(STATES, backgrounds * STATE_BYTES)
