@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "differential"
 
 # Small games with a status bar, shared by the tests of the `status_bar` verb
 # (test/all/vblank/builder/test_status_bar.rb) and of its handle (test/all/vblank/dsl/test_status_bar.rb).
@@ -284,6 +285,35 @@ module SpriteBehindFieldOverBarTests
 
     assert_equal WHITE, picture(prog, 2).pixel(44, screen_height - 12), "over the bar before it covers"
     assert_equal GREEN, picture(prog, 6).pixel(44, screen_height - 12), "hidden once it covers"
+  end
+end
+
+# A bar in a game with a painted screen too, played by each console that makes a painted screen
+# giving way to one of tiles and back, and holds a bar beside it: the Advance and the PC.
+module BarAsPaintedScreenTakesOverTests
+  include StatusBarGames
+  include Differential
+
+  # The bar's routine runs on the screen of tiles in the same pass that a painted screen takes over,
+  # which wipes the display: no bar shows on the painted screen.
+  def test_a_bar_put_up_in_the_pass_a_painted_screen_takes_over_does_not_show_on_it
+    prog = routine_bar_game do
+      state = var :state, 0
+      tick = var :tick, 0
+      scene(:play) { screen :tiled; background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
+      scene(:title) { screen :bitmap; fill_rect 10, 10, 30, 30, :blue }
+      game_loop do
+        tick += 1
+        state = 1 if tick == 4
+        call :put_up_bar if tick <= 4
+        call({ 0 => :play, 1 => :title }, number: :state)
+      end
+    end
+    shown = picture(prog, 6)
+
+    assert_equal BLUE, shown.pixel(20, 20), "the painted screen"
+    assert_equal BLACK, shown.pixel(8, screen_height - 4), "where the bar was"
+    assert_backends_agree(prog, frames: 6, console_frames: 9, name: "BARPAINT")
   end
 end
 

@@ -9,6 +9,7 @@ require "status_bar_games"
 class TestStatusBarOnTheAdvance < Minitest::Test
   include Differential
   include SpriteBehindFieldOverBarTests
+  include BarAsPaintedScreenTakesOverTests
 
   # A painted screen, then a tiled one with a bar moved to the top.
   def test_a_bar_beside_a_painted_screen

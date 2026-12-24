@@ -936,6 +936,8 @@ def rg_screen_set(new_kind, two_pages, new_backdrop)
     @rg_backdrop = new_backdrop unless new_backdrop.negative?
     rg_clear_to(@rg_backdrop)
     @rg_scenery_kept = false
+    @rg_rebuild_pending = @rg_rebuild_skipped = false # a rebuild owed to the old screen goes with it
+    rg_forget_kept_shares
   else
     rg_show_backdrop(new_backdrop)
   end

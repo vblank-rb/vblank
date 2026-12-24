@@ -2118,6 +2118,10 @@ module VBlank
         def reset_scenery_state
           @bg_shown = []
           @scene_fb = nil
+          # A rebuild owed for what the old screen changed is dropped with it. Built on a painted
+          # screen it would draw the shared scenery over what the game paints there.
+          @picture_owed = false
+          @owed_weights = nil
           # ...and where each sprite was drawn on the old screen: what was under it went with that
           # screen, so nothing is put back over the new one.
           @obj_prev.clear

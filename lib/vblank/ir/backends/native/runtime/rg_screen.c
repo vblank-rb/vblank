@@ -911,6 +911,8 @@ int32_t rg_screen_set(int32_t new_kind, int32_t two_pages, int32_t new_backdrop)
     if (new_backdrop >= 0) backdrop = new_backdrop;
     clear_to(backdrop);
     scenery_kept = 0;
+    owed = rebuild_skipped = 0; /* a rebuild owed to the old screen goes with it */
+    forget_kept_shares();
   } else {
     show_backdrop(new_backdrop);
   }
