@@ -2,11 +2,11 @@
 
 require "test_helper"
 
-# A verb that writes a number by a name it is given (`roll :hearts, 1..6`) writes the plain number
-# of that name (VBlank::RubyCompiler::NamedWrites). The forms held to Ruby's own answer are in
-# test_plain_ruby_answers.rb. Here are the shapes plain Ruby cannot run, and a test that every
-# public verb that writes a number by name is played by one of these games.
-class TestNumbersWrittenByName < Minitest::Test
+# A verb handed the name of a number (`roll :hearts, 1..6`, `draw_rect_at :left, 20, ...`) writes or
+# reads the plain number of that name (VBlank::RubyCompiler::NamedNumbers). The forms Ruby can
+# answer are in test_plain_ruby_answers.rb. Here are the shapes plain Ruby cannot run, and a test
+# that every public verb that writes a number by name is played by one of these games.
+class TestNumbersByName < Minitest::Test
   # Every public verb that writes the number it is given the name of, and the test that plays it.
   # A verb of this list that a game cannot call is refused, which its test asserts.
   PLAYED_BY = {
@@ -20,6 +20,9 @@ class TestNumbersWrittenByName < Minitest::Test
   }.freeze
 
   PROBE = :probed_number
+
+  WHITE = VBlank::Graphics::Color.resolve(:white)
+  BLACK = VBlank::Graphics::Color.resolve(:black)
 
   # What each place of a verb is tried with: the name, or what a verb often takes beside one.
   PROBE_ARGUMENTS = [PROBE, 1, (0..9).freeze, 9].freeze
@@ -81,7 +84,6 @@ class TestNumbersWrittenByName < Minitest::Test
       lives = 9
       seen = 0
       game_loop do
-        lives += 0
         copy_variable! :hearts, :lives
         seen = hearts
       end
@@ -124,6 +126,84 @@ class TestNumbersWrittenByName < Minitest::Test
     end
 
     assert_equal 9, player[:spare]
+  end
+
+  # --- a number read by its name ---
+
+  # A verb handed the name of a number of the game reads that number, as it writes it.
+  def test_a_number_read_by_its_name_is_the_number_of_that_name
+    player = play do
+      left = 40
+      game_loop do
+        clear_screen :black
+        draw_rect_at :left, 20, 8, 8, :white
+      end
+    end
+
+    assert_equal [WHITE, BLACK], [player.screen.pixel(40, 20), player.screen.pixel(0, 20)]
+  end
+
+  def test_a_number_read_by_its_name_follows_the_loop
+    player = play do
+      left = 40
+      game_loop do
+        clear_screen :black
+        draw_rect_at :left, 20, 8, 8, :white
+        left += 20
+      end
+    end
+
+    assert_equal 1, [40, 60, 80].count { |x| player.screen.pixel(x, 20) == WHITE }
+    assert_equal BLACK, player.screen.pixel(0, 20)
+  end
+
+  def test_a_local_of_the_pass_read_by_its_name
+    player = play do
+      game_loop do
+        left = 60
+        clear_screen :black
+        draw_rect_at :left, 20, 8, 8, :white
+      end
+    end
+
+    assert_equal WHITE, player.screen.pixel(60, 20)
+  end
+
+  def test_a_number_with_a_fraction_read_by_its_name_is_drawn_at_its_whole_part
+    player = play do
+      left = 40.5
+      game_loop do
+        clear_screen :black
+        draw_rect_at :left, 20, 8, 8, :white
+      end
+    end
+
+    assert_equal [WHITE, BLACK], [player.screen.pixel(40, 20), player.screen.pixel(39, 20)]
+  end
+
+  def test_a_number_read_by_its_name_in_a_method_of_the_game
+    player = play do
+      left = 40
+      painter = NamedPainter.new(self)
+      game_loop { painter.paint }
+    end
+
+    assert_equal WHITE, player.screen.pixel(40, 20)
+  end
+
+  # A local that holds a Symbol the game changes is refused read by its name, as read by itself.
+  def test_a_symbol_the_game_changes_read_by_name_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      program do
+        mode = :title
+        game_loop do
+          mode = :play if pressed(:a)
+          draw_rect_at :mode, 20, 8, 8, :white
+        end
+      end
+    end
+
+    assert_match(/`draw_rect_at` is given a name the game picks/, error.message)
   end
 
   # A Symbol Ruby takes for no local, such as a note's name, is left as it is.
@@ -203,5 +283,15 @@ class NamedRoller
     hearts = 3
     @game.roll(:hearts, 9..9)
     hearts
+  end
+end
+
+# A part that draws where a number of the game says, which it names.
+class NamedPainter
+  def initialize(game) = @game = game
+
+  def paint
+    @game.clear_screen(:black)
+    @game.draw_rect_at(:left, 20, 8, 8, :white)
   end
 end

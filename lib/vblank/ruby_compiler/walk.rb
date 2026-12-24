@@ -55,7 +55,7 @@ module VBlank
       include KeptPlaces
       include FixedPicks
       include PickedNameCalls
-      include NamedWrites
+      include NamedNumbers
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -727,8 +727,8 @@ module VBlank
           return assigned(scope[name].value, given)
         elsif slot && slot.depth < @played_depth
           raise IR::InvariantError, "#{place(node)}: `#{name}` was not made a variable before the branch that writes it"
-        elsif played?(given) || written_by_name?(name, given) || (@played_depth.positive? && !made_in_played_side?(slot, depth))
-          return keep_known_on_side(node, scope, name, given) if !written_by_name?(name, given) && known_on_side?(slot, given)
+        elsif played?(given) || taken_by_name?(name, given) || (@played_depth.positive? && !made_in_played_side?(slot, depth))
+          return keep_known_on_side(node, scope, name, given) if !taken_by_name?(name, given) && known_on_side?(slot, given)
           return keep_handle(scope, name, given) if unpacking_handle_first?(slot, given)
 
           scope[name] = Slot.new(value: Kinds::Variable.made(@builder, name, given, place(node)), depth: @played_depth)
@@ -2407,11 +2407,13 @@ module VBlank
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         booted = @builder.boot_count
         run = lambda do |given, words|
+          # A name of a number that holds a Symbol is handed on as the state it is.
+          refuse_picked_name!(node, receiver, name) if [*given, *words.values].any?(Kinds::State)
           applied = -> { @builder.noting_verb_error { naming_game_line(node, name, given + words.values) { Calls.apply(receiver, name, given, words) } } }
           @routine && receiver.equal?(@builder) && !library_walk? ? @builder.rehearsed_handle([@routine, @found.file, node.location.start_offset], &applied) : applied.call
         end
         answer = if receiver.equal?(@builder) && !library_walk?
-                   writing_numbers_by_name(node, name, arguments, keywords, &run)
+                   giving_numbers_by_name(node, name, arguments, keywords, &run)
                  else
                    run.call(arguments, keywords)
                  end

@@ -2404,11 +2404,11 @@ module VBlank
         @container_stack.first.children.delete_if { |statement| statement.kind == :func && gone.include?(statement.name) }
       end
 
-      # Runs the block, and gives back its answer and which of +names+ it writes by name: those a
-      # verb asked for the variable of (#ensure_var) and recorded a statement that changes
-      # (NamedWrites).
-      def noting_named_writes(names)
-        return [yield, []] if names.empty?
+      # Runs the block, and gives back its answer and the use it makes of each of +names+ it takes
+      # by name, :read or :write: those a verb asked for the variable of (#ensure_var) and recorded
+      # a statement that holds (NamedNumbers).
+      def noting_named_numbers(names)
+        return [yield, {}] if names.empty?
 
         mark = statement_mark
         outer = @ruby_compiler_names_asked
@@ -2418,14 +2418,21 @@ module VBlank
         ensure
           @ruby_compiler_names_asked = outer
         end
-        changed = (recorded_after(mark) || []).flat_map { |statement| statement.walk.to_a }.filter_map do |node|
-          operand = IR::Unchanging::VARIABLE_WRITERS[node.kind]
-          node.operand_named(operand) if operand
-        end
-        [answer, names & asked.to_a & changed]
+        [answer, named_uses(recorded_after(mark) || [], names & asked.to_a)]
       end
 
-      # A verb that writes a variable by name asks for it here, which #noting_named_writes notes.
+      private def named_uses(statements, names)
+        statements.each_with_object({}) do |statement, uses|
+          statement.walk do |node|
+            operand = IR::Unchanging::VARIABLE_WRITERS[node.kind]
+            written = operand && node.operand_named(operand)
+            node.attrs.each_value { |held| uses[held] ||= :read if names.include?(held) }
+            uses[written] = :write if names.include?(written)
+          end
+        end
+      end
+
+      # A verb that reads or writes a variable by name asks for it here, for #noting_named_numbers.
       def ensure_var(name)
         @ruby_compiler_names_asked&.add(name) if name.is_a?(Symbol)
         super

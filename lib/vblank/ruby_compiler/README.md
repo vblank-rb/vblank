@@ -136,7 +136,7 @@ faster way is" warning in the design is not built.
 | `source.rb` | Finds a block's Prism tree from the block |
 | `walk.rb` | Compiles per-frame code from that tree. Start reading here |
 | `places.rb` | Which places per-frame code writes |
-| `named_writes.rb` | A verb that writes a number by its name, such as `roll :hp, 1..6` |
+| `named_numbers.rb` | A verb handed a number by its name, such as `roll :hp, 1..6` |
 | `kinds.rb` | What kind of value a place holds, and the variable that holds it |
 | `branches.rb`, `loops.rb` | Tests and locals; loops, `break` and `next` |
 | `methods.rb` | Calls on the game's own objects, and their fields |

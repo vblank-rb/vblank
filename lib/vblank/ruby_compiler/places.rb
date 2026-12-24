@@ -35,18 +35,22 @@ module VBlank
       # starts in that file, and the local's name. The same from one build of the game to the next.
       Key = Data.define(:file, :scope_start, :name)
 
-      # The verb +verb+ writes the number of the name it is given, +name+, so the local of that name
-      # is a number the game keeps wherever the verb is handed it (NamedWrites).
-      NamedWriteKey = Data.define(:verb, :name)
+      # The verb +verb+ reads or writes (+use+) the number of the name it is given, +name+, so the
+      # local of that name is a number the game keeps wherever the verb is handed it (NamedNumbers).
+      NamedUseKey = Data.define(:verb, :name, :use)
 
-      def note_named_write(verb, name) = @written << NamedWriteKey.new(verb: verb, name: name)
-      def named_write?(verb, name) = @known.include?(NamedWriteKey.new(verb: verb, name: name))
+      def note_named_use(verb, name, use) = @written << NamedUseKey.new(verb: verb, name: name, use: use)
 
-      # Does any verb write the number of +name+, as far as the builds before found? A local of the
-      # pass of that name is kept in a variable from the line that sets it, so a test or a loop can
-      # write it.
-      def number_written_by_name?(name)
-        (@numbers_written_by_name ||= known_of(NamedWriteKey).to_set(&:name)).include?(name)
+      # :write or :read where the builds before found that +verb+ does so with the number of +name+,
+      # or nil.
+      def named_use(verb, name)
+        %i[write read].find { |use| @known.include?(NamedUseKey.new(verb: verb, name: name, use: use)) }
+      end
+
+      # Does any verb take the number of +name+, as far as the builds before found? A local of the
+      # pass of that name is kept in a variable from the line that sets it.
+      def number_taken_by_name?(name)
+        (@numbers_taken_by_name ||= known_of(NamedUseKey).to_set(&:name)).include?(name)
       end
 
       # A field of an object setup made, an instance variable (`:@lit`) or a Struct's member
@@ -286,7 +290,7 @@ module VBlank
 
       # The findings of a build that stand whatever it took a place for (Choices#found): those of choices, and which places
       # the game writes.
-      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey, NamedWriteKey].freeze
+      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey, NamedUseKey].freeze
 
       # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
       # for them: each [name, its kind], the class of what it holds where that is an object. For a
