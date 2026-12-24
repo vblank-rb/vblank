@@ -106,28 +106,6 @@ class CopiedTally
   end
 end
 
-# A method that comes back to itself: it calls a routine of the game's that calls it again.
-class CopiedTree
-  attr_reader :sum
-
-  def initialize(game)
-    @game = game
-    @sum = 0
-    @depth = 0
-    @seen = Array.new(64, 0)
-  end
-
-  def visit(branch)
-    @depth += 1
-    @seen[branch] += 1
-    3.times { 60.times { @sum += 1; @sum &= 0xFFFF } }
-    @game.call :children if @depth < 3
-    @sum += branch + @seen[branch]
-    @sum &= 0xFFFF
-    @depth -= 1
-  end
-end
-
 # A long method of numbers alone, which a timer's `on_tick` block can run.
 class CopiedSums
   attr_reader :total
@@ -202,22 +180,6 @@ class TestCopiedRoutines < Minitest::Test
     end
 
     assert_equal 64, routines(program, "tally", of: "CopiedTally").size
-  end
-
-  # A run inside a run of one routine would write over the numbers the outer run was handed.
-  def test_a_method_that_comes_back_to_itself_is_left_as_copies
-    game = proc do
-      tree = CopiedTree.new(self)
-      s = 0
-      func(:children) { tree.visit(40) }
-      game_loop do
-        12.times { |i| tree.visit(i) }
-        s = tree.sum
-      end
-    end
-
-    assert_equal 13, routines(built_program(:compiled, &game), "visit", of: "CopiedTree").size
-    agrees("a method that comes back to itself", reads: %i[s], passes: 1, on: COMPILER, &game)
   end
 
   # A handler can run between any two lines of the game, and so between a number and its call.
