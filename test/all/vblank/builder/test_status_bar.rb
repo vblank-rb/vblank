@@ -162,10 +162,9 @@ class TestStatusBar < Minitest::Test
   end
 
   # A bar put up by a routine the loop calls (the way a game's routine that draws the screen does)
-  # shows from the first frame the field does, before the loop has run its line. The interpreter
-  # builds the picture from the scenery every screen shows, the bar at its declared top among it,
-  # as soon as a background goes up (IR::SceneHandover#bar_shown_early). Frame 1 is shown before the
-  # loop has run.
+  # shows from the first frame the field does, before the loop has run its line: it is put up beside
+  # the first background put up, at its declared top (IR::SceneHandover#bar_shown_early). Frame 1 is
+  # shown before the loop has run.
   def test_a_bar_first_put_up_in_the_game_loop_shows_on_the_first_frame
     prog = routine_bar_game do
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }

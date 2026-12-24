@@ -121,7 +121,9 @@ module VBlank
       # A bar whose line is in a routine or the game loop is on the screen from the first background
       # put up, at the top the game last placed it at, or the one it was declared with. Played
       # before the game loop, that is the first frame, before the loop has run its line. It stays
-      # until screen of another kind wipes the display, through scenes with no scenery of their own.
+      # through scenes with no scenery of their own, until a screen of another kind wipes the
+      # display. A painted screen that takes over shows none of it: a rebuild of the view still
+      # owed to the screen of tiles is dropped with the wipe (Reference#reset_scenery_state).
       #
       # A backend puts this bar up beside each background it puts up until the bar has gone up once,
       # and its line then keeps the cells the bar holds when it runs
