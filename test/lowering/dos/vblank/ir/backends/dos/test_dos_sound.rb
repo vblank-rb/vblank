@@ -95,8 +95,11 @@ class TestDOSSound < Minitest::Test
     assert_equal [0xB0, (block << 2) | (fnum >> 8)], run.opl_writes.last.drop(1)
   end
 
-  # A fast fade steps once every 64th of a second, a little more than once a frame at the 60 frames a second
-  # of the taller screen, so the program takes every step a frame owes and the key goes up in the 15th frame.
+  # A fast fade steps once every 64th of a second, and a frame of the taller screen is a little
+  # longer than a 64th: its lines of dots, at the speed the card counts dots. The program counts a
+  # fade in whole frames from the frame the beep is struck in, and takes every step a frame owes at
+  # the retrace that ends it. So step n is at the first retrace by which n 64ths have gone by, and
+  # one frame in this fade owes two steps.
   def test_a_fast_fade_at_sixty_frames_a_second_takes_every_step_it_owes
     program = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :mode_x }) do
       screen :bitmap
@@ -113,7 +116,11 @@ class TestDOSSound < Minitest::Test
     fade = run.opl_writes.drop_while { |_, register, _| register != 0xA0 }.drop(2)
 
     assert_equal 15, fade.size, "fourteen lower levels and the key let go"
-    assert_equal (1..15).to_a, fade.map { |frame, _, _| frame - struck }
+    card = VBlank::Console::DOSHardware
+    frame_seconds = Rational(card::LINES_A_FRAME.fetch(:mode_x) * card::DOTS_A_LINE, card::DOT_CLOCK)
+    due = (1..15).map { |step| (Rational(step, 64) / frame_seconds).ceil }
+
+    assert_equal due, fade.map { |frame, _, _| frame - struck }
   end
 
   # Frames of the pass the beep is struck in that had gone by before it do not count toward its fade: struck at
