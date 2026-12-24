@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "open3"
-
 module VBlank
   module Messages
     # A program that VBlank runs and does not carry: what it is for, the version needed, how to
@@ -49,13 +47,16 @@ module VBlank
                else :linux
                end
 
+      # How long a program has to answer its version before it counts as one that does not run.
+      VERSION_SECONDS = 20
+
       # The program in the folders of +search_path+ (a PATH's), asked its version. Where one of
       # +commands+ does not run, the next is tried: the program is :broken only where none runs.
-      def find(search_path = ENV.fetch("PATH", ""))
+      def find(search_path = ENV.fetch("PATH", ""), seconds: VERSION_SECONDS)
         broken = nil
         commands.each do |command|
           path = path_in(search_path, command) or next
-          version = version_at(path)
+          version = version_at(path, seconds)
           return Found.new(self, path, version, (:wrong unless needed_version?(version))) if version
 
           broken ||= Found.new(self, path, nil, :broken)
@@ -98,11 +99,25 @@ module VBlank
         [command, *ENV.fetch("PATHEXT", ".EXE").split(";").map { |ending| command + ending.downcase }]
       end
 
-      # The first line the program at +path+ prints of its version, or nil where it does not run.
-      # What it prints when it fails is not shown: it can name the wrong thing to do.
-      private def version_at(path)
-        out, _, status = Open3.capture3(path, version_switch)
-        out.strip.lines.first&.strip if status.success?
+      # The first line the program at +path+ prints of its version, or nil where it does not run
+      # or has not answered in +seconds+, when the process started for it is stopped. What it
+      # prints when it fails is not shown: it can name the wrong thing to do.
+      private def version_at(path, seconds)
+        IO.pipe do |reader, writer|
+          pid = Process.spawn(path, version_switch, in: File::NULL, out: writer, err: File::NULL)
+          writer.close
+          printed = Thread.new { reader.read }
+          ended = Process.detach(pid)
+          if ended.join(seconds) && printed.join(seconds)
+            printed.value.strip.lines.first&.strip if ended.value.success?
+          else
+            # A program it started can still hold the pipe open, so the read is stopped too.
+            Process.kill(:KILL, pid) if ended.alive?
+            ended.join
+            printed.kill.join
+            nil
+          end
+        end
       rescue SystemCallError
         nil
       end
