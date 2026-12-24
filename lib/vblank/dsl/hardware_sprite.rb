@@ -122,6 +122,7 @@ module VBlank
       # end
       # ```
       def blocked_by(background)
+        Background.refuse_other_wall!(background)
         @solid_cells = background.solid_lookup
         @walls = @solid_cells ? [] : background.solid_boxes
         self

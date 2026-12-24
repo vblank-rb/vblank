@@ -728,6 +728,16 @@ module VBlank
         @solid_boxes ||= @walls.map { |x, y, w, h| @builder.box(x, y, w, h) }
       end
 
+      # Refuses +given+ as the walls of a `blocked_by` if it is not a background, which is
+      # what has the solid tiles.
+      def self.refuse_other_wall!(given) # :nodoc:
+        return if given.respond_to?(:solid_lookup)
+
+        raise ArgumentError, "`blocked_by` takes a background, whose solid tiles are the walls, and it was " \
+                             "given something else. To fix this, name the solid tiles with `solid:` on " \
+                             "`tiles`, and give their background, as in `hero.blocked_by ground`."
+      end
+
       # Where the walls are, as something a mover can ask rather than something it has to
       # test against piece by piece.
       #

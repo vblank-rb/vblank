@@ -428,6 +428,7 @@ module VBlank
       # round. A game with many movers is exactly the case that wants tile collision.
       #++
       def blocked_by(background)
+        Background.refuse_other_wall!(background)
         @solid_cells = background.solid_lookup
         self
       end

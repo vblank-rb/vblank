@@ -64,6 +64,21 @@ class TestSpriteMessages < Minitest::Test
     assert_match(/sprite :dot cannot change size.*over_picture/m, message)
   end
 
+  # The walls a sprite stops at are a background's solid tiles.
+  def test_a_sprite_blocked_by_something_else_says_to_give_a_background
+    { "sprite" => ->(wall) { sprite(:dot, at: [8, 8]).blocked_by wall },
+      "Array" => ->(wall) { pool(:dots, capacity: 2) { field :x, 0 }.blocked_by wall } }.each_value do |call|
+      message = message_of do
+        screen :tiled
+        image(:dot, "#" => :white) { DOT }
+        instance_exec(box(20, 0, 8, 160), &call)
+        game_loop {}
+      end
+
+      assert_match(/`blocked_by` takes a background.*`solid:`/m, message)
+    end
+  end
+
   def test_a_painted_sprite_blocked_by_a_background_says_what_to_use
     message = message_of do
       screen :bitmap
