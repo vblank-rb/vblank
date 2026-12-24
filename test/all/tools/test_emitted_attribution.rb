@@ -32,7 +32,7 @@ class TestEmittedAttribution < Minitest::Test
   def test_no_byte_is_charged_twice
     breakdown = measure do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         wait_vblank
         clear_screen :black
@@ -107,7 +107,7 @@ class TestEmittedAttribution < Minitest::Test
   def test_grouping_by_line_accounts_for_the_same_bytes_as_grouping_by_operation
     breakdown = measure do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         wait_vblank
         clear_screen :black
@@ -159,7 +159,7 @@ class TestEmittedAttribution < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         wait_vblank
         clear_screen :black

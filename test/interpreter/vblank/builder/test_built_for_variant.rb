@@ -7,9 +7,15 @@ require "test_helper"
 class TestBuiltForVariant < Minitest::Test
   private def chip_game
     VBlank.game "CHIP", consoles: %i[gba snes] do
-      var :chip, built_for?(:snes, variant: :superfx) ? 1 : 0
-      var :plain, built_for?(:snes, variant: :none) ? 1 : 0
-      game_loop {}
+      chip = built_for?(:snes, variant: :superfx) ? 1 : 0
+      plain = built_for?(:snes, variant: :none) ? 1 : 0
+      game_loop do
+        # Writes, so that both are numbers the game keeps and the test can read them.
+        if pressed(:a)
+          chip += 1
+          plain += 1
+        end
+      end
     end
   end
 

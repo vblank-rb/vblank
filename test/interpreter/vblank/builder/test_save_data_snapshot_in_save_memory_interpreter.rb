@@ -16,11 +16,11 @@ class TestSaveDataSnapshotInSaveMemoryInterpreter < Minitest::Test
   # B saves the number 5 and A saves 99 over it; the list goes along. +state+ and +shown+ are what the
   # record holds.
   GAME = VBlank.game("SNAPSHOT", consoles: %i[gba gbc]) do
-    hearts = var :hearts, 10
+    hearts = 10
     flags = list :flags, capacity: 40, width: :byte, full_of: 0
     files = save_data(:file) { keep hearts, flags }
-    shown = var :shown, 0
-    state = var :state, 0
+    shown = 0
+    state = 0
     files[0].load
     game_loop do
       if pressed(:b)

@@ -28,7 +28,7 @@ class TestSoundDriverEffectsAtOnceInterpreter < Minitest::Test
       enable_sound
       sound_driver(**driver)
       fx = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         asks.each { |pass, names| names.each { |name| fx.play name } if count == pass }
         count = count + 1

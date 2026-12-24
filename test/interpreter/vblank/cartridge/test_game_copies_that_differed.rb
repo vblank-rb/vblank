@@ -14,7 +14,7 @@ class TestGameCopiesThatDiffered < Minitest::Test
       game_variables :x
       @x = 5
       def bump = @x += 1
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         @x = 5
         kept = @x # changed_between's copy
@@ -31,7 +31,7 @@ class TestGameCopiesThatDiffered < Minitest::Test
       game_variables :x
       @x = 5
       def bump = @x += 1
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         kept = @x
         bump if seen > 100
@@ -48,7 +48,7 @@ class TestGameCopiesThatDiffered < Minitest::Test
       @now = 1
       @moved_on = 1
       def go_inside = @moved_on = 0
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         @moved_on = 1
         over = (@now == 1) && (@moved_on == 1) # joined_test_across_a_call's copy

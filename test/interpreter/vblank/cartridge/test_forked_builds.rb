@@ -13,7 +13,7 @@ class TestForkedBuilds < Minitest::Test
   def build_for(console)
     VBlank.build("FORKED", console: console, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      score = var :score, 0
+      score = 0
       game_loop do
         score += 1
         clear_screen :blue

@@ -43,7 +43,7 @@ class TestPreviewTool < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      x = var :x, 4
+      x = 4
       game_loop do
         wait_vblank
         x += 2 if held(:right)

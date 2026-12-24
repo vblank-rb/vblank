@@ -53,7 +53,7 @@ class TestSaveDataInterpreter < Minitest::Test
     resave = built do
       screen :bitmap
       flags = list :flags, capacity: 1196, width: :byte
-      hearts = var :hearts, 3
+      hearts = 3
       files = save_data(:file) { keep hearts, flags }
       files[0].load
       game_loop do

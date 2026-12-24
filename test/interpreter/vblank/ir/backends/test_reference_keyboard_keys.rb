@@ -9,7 +9,7 @@ class TestReferenceKeyboardKeys < Minitest::Test
   private def program_for(console)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     builder.instance_eval do
-      presses = var :presses, 0
+      presses = 0
       game_loop { presses += 1 if pressed(:any) }
     end
     builder.finalize_program

@@ -41,7 +41,7 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
       enable_sound
       sound_driver(**driver)
       played = lists.flat_map { |name, effects| (sound_effects name, effects).then { |list| effects.keys.map { |key| [list, key] } } }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         played.each_with_index { |(list, key), number| list.play key if pass == 2 + (number * 60) }
@@ -117,7 +117,7 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
       sound_driver(**driver)
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { a: one }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0

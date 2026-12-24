@@ -9,7 +9,7 @@ class TestReferenceClockAlwaysPresent < Minitest::Test
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     builder.instance_eval do
       now = clock
-      present = var :present, 0
+      present = 0
       game_loop { present = 1 if now.present? }
     end
     builder.finalize_program

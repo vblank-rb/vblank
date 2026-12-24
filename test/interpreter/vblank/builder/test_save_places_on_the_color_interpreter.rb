@@ -31,15 +31,15 @@ class TestSavePlacesOnTheColorInterpreter < Minitest::Test
 
   private def version(copies:)
     VBlank.game("MOVES", consoles: %i[gba gbc]) do
-      speed = var :speed, 1
-      hearts = var :hearts, 3
+      speed = 1
+      hearts = 3
       # The file record comes first, so the settings sit right after its copies and a record with more
       # copies has no room to grow where it is and moves.
       files = save_data(:file, copies: copies) { keep hearts }
       settings = save_data(:settings) { keep speed }
-      shown0 = var :shown0, -1
-      shown1 = var :shown1, -1
-      kept_speed = var :kept_speed, -1
+      shown0 = -1
+      shown1 = -1
+      kept_speed = -1
       game_loop do
         if pressed(:a)
           hearts = 42

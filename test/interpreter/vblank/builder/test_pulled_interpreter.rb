@@ -12,7 +12,7 @@ class TestPulledInterpreter < Minitest::Test
   def test_a_build_for_a_cartridge_reads_a_part_pull_all_or_nothing
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      left = var :left, 0
+      left = 0
       game_loop { left = pulled(:l2) }
     end
     builder.finalize_program

@@ -40,7 +40,7 @@ module MovingPictureGames
   private def boxes(console)
     VBlank.game("BOXES", consoles: [console]) do
       screen :bitmap
-      x = var :x, 8
+      x = 8
       game_loop do
         clear_screen :white
         draw_rect_at x, 8, 8, 8, :red

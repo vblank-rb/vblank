@@ -39,7 +39,7 @@ class TestSoundAtCallOnTheTimer < Minitest::Test
       sound_driver interrupts_per_second: rate, **driver
       music = songs :music, [tune]
       sfx = sound_effects :sfx, sounds
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music_volume 40 if asks.include?(:quieter_before) && count == ASKING_PASS - 1
         asks.each do |ask|
@@ -91,7 +91,7 @@ class TestSoundAtCallOnTheTimer < Minitest::Test
         enable_sound
         sound_driver interrupts_per_second: rate
         music = songs :music, [tune]
-        count = var(:count, 0)
+        count = 0
         game_loop do
           music.play 0 if count == 1
           if count == 8

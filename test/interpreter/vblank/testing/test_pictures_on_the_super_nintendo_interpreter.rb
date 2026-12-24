@@ -37,8 +37,8 @@ class TestPicturesOnTheSuperNintendoInterpreter < Minitest::Test
   def test_a_cartridge_too_slow_to_finish_the_pass_fails
     slow = VBlank.game("SLOW", consoles: [:snes]) do
       screen :bitmap
-      x = var :x, 8
-      work = var :work, 0
+      x = 8
+      work = 0
       game_loop do
         clear_screen :white
         draw_rect_at x, 8, 8, 8, :red
@@ -56,8 +56,8 @@ class TestPicturesOnTheSuperNintendoInterpreter < Minitest::Test
     turns = SlowPassGames.slow_pass_turns(:snes) # a pass that ends half way into its second frame
     slow = VBlank.game("TWO FRAMES", consoles: [:snes]) do
       screen :bitmap
-      x = var :x, 8
-      work = var :work, 0
+      x = 8
+      work = 0
       game_loop do
         clear_screen :white
         draw_rect_at x.clamp(0, 200), 8, 8, 8, :red

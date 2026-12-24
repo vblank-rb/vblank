@@ -27,9 +27,9 @@ class TestRulesOnly < Minitest::Test
       depths = list :depths, capacity: 4, width: :half, full_of: 0
       hero = sprite :hero, at: [10, 10], facing: { dot: :dot }
       wall = sprite :wall, at: [40, 10], facing: { dot: :dot }
-      score = var :score, 0
-      touches = var :touches, 0
-      luck = var :luck, 0
+      score = 0
+      touches = 0
+      luck = 0
       func(:walk) do
         repeat(4) do |column|
           depths[column] = (column * 3) + hero.x
