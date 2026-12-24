@@ -1260,6 +1260,8 @@ module VBlank
             emit_mark_rows(asm, memory, :cx, :bx, "rt_fill_rect")
             asm.sub(:edx, :eax)
             asm.sub(:ebx, :ecx)
+            return emit_rectangle_rows_wide(asm, width) if asm.flat? && !Rows.apart?(memory.screen)
+
             if Rows.apart?(memory.screen)
               asm.mov(:ebp, :eax)
               Rows.emit_row_start(asm, memory.screen, :ecx)
@@ -1278,6 +1280,27 @@ module VBlank
             asm.stos(8, rep: true)
             asm.pop(:di)
             Rows.emit_next_row(asm, memory.screen)
+            asm.dec(:ebx)
+            asm.jne("rt_fill_rect_row")
+            asm.label("rt_fill_rect_done")
+            asm.ret
+          end
+
+          # The rest of rt_fill_rect in 32-bit code, for a picture one segment holds: EAX and ECX
+          # the top left, EDX the width, EBX the rows and SI the colour. No instruction of a row
+          # carries a prefix.
+          def emit_rectangle_rows_wide(asm, width)
+            asm.mov(:ebp, width)
+            asm.imul(:ecx, :ebp)
+            asm.add(:ecx, :eax)
+            asm.mov(:edi, :ecx)
+            asm.mov(:ax, :si)
+            asm.label("rt_fill_rect_row")
+            asm.mov(:ecx, :edx)
+            asm.push(:edi)
+            asm.stos(8, rep: true, wide: true)
+            asm.pop(:edi)
+            asm.add(:edi, width)
             asm.dec(:ebx)
             asm.jne("rt_fill_rect_row")
             asm.label("rt_fill_rect_done")
@@ -1424,33 +1447,40 @@ module VBlank
           #
           # The numbers it keeps are on the stack, which is in the data segment (SS), since DS is the art
           # segment while it reads pixels: BP+0 the x of the picture's left edge, +4 the y of the row to
-          # draw, +8 the picture's width, +10 the rows left.
+          # draw, +8 the picture's width, then the rows left (+10, or +12 in a 32-bit program).
           #
-          # The loop over a row's pixels is where the time goes, so in a 32-bit program it names its
-          # pixels by whole registers (ESI, and EDI with EBX) and counts in ECX: the one prefix left
-          # in it names the picture's segment on the store.
+          # A row, and above all a row's pixels, is where the time goes, so a 32-bit program names
+          # them by whole registers and addresses: its pixels by ESI, and EDI with EBX, counted in
+          # ECX, and the numbers on the stack by EBP, each a 32-bit word. The one prefix left in the
+          # loop over pixels names the picture's segment on the store.
           def emit_blit_routine(asm, memory, edges, name: "rt_blit", marks: true, from_art: true)
-            frame = ->(offset) { X86.mem(:bp, offset) }
+            flat = asm.flat?
+            edges = wide_edges(edges) if flat
+            stack, base, source, count, rows = flat ? %i[esp ebp esi ecx edx] : %i[sp bp si cx dx]
+            frame = ->(offset) { X86.mem(base, offset) }
+            frame_bytes, rows_at = flat ? [16, 12] : [12, 10]
             width = memory.screen.width
             asm.label(name)
             asm.push(:ds)
-            asm.sub(:sp, 12)
-            asm.mov(:bp, :sp)
+            asm.sub(stack, frame_bytes)
+            flat ? asm.movzx(:ebp, :sp) : asm.mov(:bp, :sp)
             asm.mov(frame.call(0), :eax)
             asm.mov(frame.call(4), :ecx)
             if from_art
               asm.mov_segment(:bx, :art)
               asm.mov(:ds, :bx)
             end
-            asm.mov(:dx, X86.mem(:si, 0))
-            asm.mov(frame.call(8), :dx)
-            asm.mov(:dx, X86.mem(:si, 2))
-            asm.mov(frame.call(10), :dx)
-            asm.movzx(:esi, :si) if asm.flat? # the loop reads by ESI, and SI moves on in its low half
-            asm.add(:si, 4)
-            # The rows it can draw in, marked once: its own, held to the edges, if any are left.
+            asm.movzx(:esi, :si) if flat # the loops read by ESI, whose upper half is nought from here on
+            # The picture's width and height, each a word.
+            { 8 => 0, rows_at => 2 }.each do |kept_at, offset|
+              flat ? asm.movzx(rows, X86.mem(source, offset, size: 16)) : asm.mov(rows, X86.mem(source, offset))
+              asm.mov(frame.call(kept_at), rows)
+            end
+            asm.add(source, 4)
+            # The rows it can draw in, marked once: its own, held to the edges, if any are left. DX
+            # still holds the height (EDX, widened already, in a 32-bit program).
             asm.mov(:eax, frame.call(4))
-            asm.movzx(:edx, :dx)
+            asm.movzx(:edx, :dx) unless flat
             asm.add(:edx, :eax)
             asm.cmp(:eax, edges.top)
             asm.jge("#{name}_top_held")
@@ -1464,23 +1494,27 @@ module VBlank
             asm.jge("#{name}_row")
             emit_mark_rows(asm, memory, :ax, :dx, name, seg: :ss) if marks
             asm.label("#{name}_row")
-            asm.mov(:dx, frame.call(10))
-            asm.test(:dx, :dx)
+            asm.mov(rows, frame.call(rows_at))
+            asm.test(rows, rows)
             asm.je("#{name}_done")
-            asm.dec(:dx)
-            asm.mov(frame.call(10), :dx)
+            asm.dec(rows)
+            asm.mov(frame.call(rows_at), rows)
             asm.mov(:eax, frame.call(4))
             asm.mov(:edi, :eax)
             asm.inc(:eax)
             asm.mov(frame.call(4), :eax)
-            asm.xor(:ecx, :ecx)
-            asm.mov(:cx, frame.call(8))
+            if flat
+              asm.mov(:ecx, frame.call(8))
+            else
+              asm.xor(:ecx, :ecx)
+              asm.mov(:cx, frame.call(8))
+            end
             asm.cmp(:edi, edges.top)
             asm.jl("#{name}_skip_row")
             asm.cmp(:edi, edges.bottom)
             asm.jl("#{name}_draw_row")
             asm.label("#{name}_skip_row")
-            asm.add(:si, :cx)
+            asm.add(source, count)
             asm.jmp("#{name}_row")
             asm.label("#{name}_draw_row")
             if Rows.apart?(memory.screen)
@@ -1490,16 +1524,15 @@ module VBlank
               asm.imul(:edi, :eax)
             end
             asm.mov(:ebx, frame.call(0))
-            source, count, target = blit_pixel_operands(asm.flat?)
-            left, right = blit_side_edges(edges, asm.flat?)
+            target = flat ? X86.mem(:edi, 0, index: :ebx, seg: :es) : X86.mem(:bx, 0, index: :di, seg: :es)
             asm.label("#{name}_pixel")
             asm.mov(:dl, X86.mem(source, 0))
             asm.inc(source)
             asm.cmp(:dl, TRANSPARENT)
             asm.je("#{name}_next")
-            asm.cmp(:ebx, left)
+            asm.cmp(:ebx, edges.left)
             asm.jl("#{name}_next")
-            asm.cmp(:ebx, right)
+            asm.cmp(:ebx, edges.right)
             asm.jge("#{name}_next")
             asm.mov(target, :dl)
             asm.label("#{name}_next")
@@ -1508,24 +1541,15 @@ module VBlank
             asm.jne("#{name}_pixel")
             asm.jmp("#{name}_row")
             asm.label("#{name}_done")
-            asm.add(:sp, 12)
+            asm.add(stack, frame_bytes)
             asm.pop(:ds)
             asm.ret
           end
 
-          # The registers #emit_blit_routine's row loop reads a pixel by and counts in, and where it
-          # stores one.
-          def blit_pixel_operands(flat)
-            return [:esi, :ecx, X86.mem(:edi, 0, index: :ebx, seg: :es)] if flat
-
-            [:si, :cx, X86.mem(:bx, 0, index: :di, seg: :es)]
-          end
-
-          # The left and right edges #emit_blit_routine holds a row's pixels to, as its loop
-          # compares with them: an area's are numbers in memory, which a 32-bit loop names by a
-          # whole address.
-          def blit_side_edges(edges, flat)
-            [edges.left, edges.right].map { |edge| flat && edge.is_a?(X86::Mem) ? edge.with(wide: true) : edge }
+          # +edges+ as 32-bit code names them: an area's are numbers in memory, reached by a whole
+          # address.
+          def wide_edges(edges)
+            edges.with(**edges.to_h.transform_values { |edge| edge.is_a?(X86::Mem) ? edge.with(wide: true) : edge })
           end
 
           # Drawing in the game's picture, with ES at its segment (for a picture kept a row a segment, FS, and

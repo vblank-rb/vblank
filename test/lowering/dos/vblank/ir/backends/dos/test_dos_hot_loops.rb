@@ -72,36 +72,45 @@ class TestDOSHotLoops < Minitest::Test
   # turn. The one prefix left names the picture's segment on the pixel's store.
   BLIT_PIXEL = /\Art_(sprite_)?blit_(pixel|next)\z/
 
+  # What each row of a picture costs before its pixels, drawn or left out.
+  BLIT_ROW = /\Art_(sprite_)?blit_(row|skip_row|draw_row)\z/
+
   def test_a_pictures_pixel_has_no_operand_or_address_size_prefix
-    rom = VBlank.build("BLITPFX", console: :dos, out: StringIO.new, err: StringIO.new) do
-      screen :bitmap
-      image(:dots, "#" => :red, "." => :transparent) { "#.#.#.#.\n" * 8 }
-      walker = sprite :dots, at: [10, 40], over_picture: true
-      x = var :x, 0
-      game_loop do
-        x = (x + 1) & 63
-        walker.x = x
-        inside(0, 0, 40, 30) { blit :dots, x, 10 }
-      end
-    end
-
-    assert_empty prefixed_in(rom, BLIT_PIXEL, SIZE_PREFIXES)
+    assert_empty prefixed_in(drawing_pictures, BLIT_PIXEL, SIZE_PREFIXES)
   end
 
-  # A row of the picture made, in a game with a camera: the loop over the rows the pass changed.
-  PICTURE_ROW = /\Art_picture_row(_made|_past|_right|_done|_in_block)?\z/
-
-  def test_a_changed_row_is_copied_with_no_prefixed_instruction
-    assert_empty prefixed_in(moving_view, PICTURE_ROW)
+  def test_a_pictures_row_has_no_operand_or_address_size_prefix
+    assert_empty prefixed_in(drawing_pictures, BLIT_ROW, SIZE_PREFIXES)
   end
 
-  # The view moved past every side of the picture, so each way a row is made is taken, held to the
-  # interpreter.
-  def test_a_moved_view_shows_what_the_interpreter_shows
-    DOS::CheckedRun.new.run(moving_view.built.source_program, frames: 30)
+  def test_a_rectangles_row_has_no_prefixed_instruction
+    assert_empty prefixed_in(drawing_pictures, /\Art_fill_rect_row\z/)
+  end
+
+  # Pictures and rectangles cut by an area's edges, so rows are left out as well as drawn.
+  def test_pictures_cut_by_an_area_show_what_the_interpreter_shows
+    DOS::CheckedRun.new.run(drawing_pictures.built.source_program, frames: 40)
   end
 
   private
+
+  def drawing_pictures
+    VBlank.build("BLITPFX", console: :dos, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      image(:dots, "#" => :red, "." => :transparent) { "#.#.#.#.\n" * 8 }
+      walker = sprite :dots, at: [-4, -4], over_picture: true
+      x = var :x, 0
+      game_loop do
+        x = (x + 1) & 63
+        walker.x = x - 6
+        inside(0, 4, 40, 26) do
+          blit :dots, x - 4, 0
+          blit :dots, x, 26
+          fill_rect x, 20, 20, 12, :blue
+        end
+      end
+    end
+  end
 
   def moving_view
     VBlank.build("ROWPFX", console: :dos, out: StringIO.new, err: StringIO.new) do
