@@ -374,15 +374,23 @@
       "data": 8851
     },
     "sheet": {
-      "code": 3696,
+      "code": 3792,
       "data": 0
     },
     "sheet@gbc": {
-      "code": 8124,
-      "data": 7696
+      "code": 7116,
+      "data": 7808
+    },
+    "sheet@genesis": {
+      "code": 4498,
+      "data": 2804
+    },
+    "sheet@ps1": {
+      "code": 11880,
+      "data": 5616
     },
     "sheet@snes": {
-      "code": 8072,
+      "code": 8330,
       "data": 3977
     },
     "shmup": {

@@ -17,13 +17,19 @@
 # assets/, drawn by tools/make_example_assets.rb). Nothing here mentions palettes,
 # VRAM, or how the console stores color — importing handles all of that.
 #
-# Run it to build examples/build/sheet.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. The room is the size of the Advance's screen, so a
+# bigger screen shows it in the middle.
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/sheet.rb
 
 require_relative "../lib/vblank"
 
 module Sheet
   SPEED = 2
+  ROOM_WIDTH = 240 # the room's 30 tiles of 8 pixels
+  ROOM_HEIGHT = 160 # and its 20
 
   # The art files, imported at build time — found next to this script.
   TILES = "assets/tiles.png" # a 2-cell tile sheet (brick, then floor)
@@ -54,7 +60,7 @@ module Sheet
     "##############################",
   ]
 
-  GAME = VBlank.game("SHEET", consoles: %i[gba snes gbc]) do
+  GAME = VBlank.game("SHEET", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :tiled # tile mode: a background room + a hardware sprite over it
 
     # Import the tile sheet straight into the tileset: "#" is its first tile (the
@@ -67,6 +73,12 @@ module Sheet
     # the figure draws, not a box; blocked_by keeps the hero out of the walls.
     hero = sprite :hero, at: [16, 16], frames_from: HERO, tile: 16, rate: 8, transparent: true
     hero.blocked_by room
+
+    # On a screen bigger than the room, the camera starts left of it and above it, where there is
+    # nothing, so the room shows in the middle.
+    left = [(screen_width - ROOM_WIDTH) / 2, 0].max
+    top = [(screen_height - ROOM_HEIGHT) / 2, 0].max
+    camera(-left, -top)
 
     game_loop do
       hero.move :left,  by: SPEED if held(:left)
