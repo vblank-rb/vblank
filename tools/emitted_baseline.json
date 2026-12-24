@@ -265,6 +265,10 @@
       "code": 4190,
       "data": 44
     },
+    "pixels@ps1": {
+      "code": 8684,
+      "data": 12
+    },
     "pixels@snes": {
       "code": 14372,
       "data": 555

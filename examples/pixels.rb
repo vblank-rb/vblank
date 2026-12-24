@@ -5,23 +5,23 @@
 #
 # It draws a flag in the middle, three dots under it, and a marker in each corner.
 #
-# Everything is placed from the screen's own size (`screen_width`, `screen_height`), so the
-# same picture comes out right on the Game Boy Advance's 240x160 screen, the Super Nintendo's
-# 256x224 and the Genesis's 320x224: the flag stays in the middle and the markers stay in the
-# corners.
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. Everything is placed from the screen's own size
+# (`screen_width`, `screen_height`), so on each of those screens the flag stays in the middle
+# and the markers stay in the corners.
 #
-# Usage:
+# Run it to build the game for each of those consoles:
 #   ruby examples/pixels.rb
 #
-# Output:
-#   examples/pixels.gba, examples/pixels.sfc and examples/pixels.gen
+# The files are named for the game's title: examples/rubygba.gba, rubygba.sfc, rubygba.gen,
+# rubygba-ps1.exe, rubygba-dos.exe and rubygba.gbc.
 
 require_relative "../lib/vblank"
 
 # The game lives in a module, as every example's does, so its block belongs to the module
 # rather than to Ruby's own main object, which two cores may never share.
 module Pixels
-  GAME = VBlank.game("RUBYGBA", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("RUBYGBA", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :bitmap
 
     # Draw an Italian flag in the center of the screen
