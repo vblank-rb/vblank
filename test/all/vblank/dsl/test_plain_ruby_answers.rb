@@ -2632,6 +2632,17 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_number_whole_at_first_and_a_fraction_later_handed_to_a_drawing_verb
+    agrees("draw_rect_at x after x += 0.5", reads: %i[x], passes: 4) do
+      screen :bitmap
+      x = 1
+      game_loop do
+        draw_rect_at x, 2, 4, 4, :red
+        x += 0.5
+      end
+    end
+  end
+
   def test_a_number_asked_a_verb_a_game_number_does_not_answer_is_built
     agrees("a.gcd(4)", reads: %i[m], passes: 4) do
       a = 3
