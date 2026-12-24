@@ -15,7 +15,7 @@ class TestPassCountAfterAState < Minitest::Test
   private def counting
     VBlank.build("COUNTING", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      count = var :count, 0
+      count = 0
       game_loop { count += 1 }
     end
   end

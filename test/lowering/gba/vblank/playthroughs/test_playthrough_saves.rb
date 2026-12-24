@@ -152,6 +152,7 @@ class TestPlaythroughSaves < Minitest::Test
       tiles :frame, "#" => :wall
       background :box, tiles: :frame, map: ["##"]
       now = clock
+      # `var`: the names are made while the game is built.
       kept = %i[year month day hour minute second is_set].to_h { |name| [name, var(name, -1)] }
       passes = 0
       game_loop do

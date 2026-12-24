@@ -25,9 +25,9 @@ class TestComparisonStillFrames < Minitest::Test
   private def loading(loading_for: 0, speck_on: nil, ticking: false)
     VBlank.build("LOADING", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      ticks = var :ticks, 0
-      world = var :world, 0
-      x = var :x, 20
+      ticks = 0
+      world = 0
+      x = 20
       game_loop do
         ticks += 1
         if ticks < LOAD_AT || ticks >= LOAD_AT + loading_for
@@ -51,8 +51,8 @@ class TestComparisonStillFrames < Minitest::Test
   private def title
     VBlank.build("TITLE", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      started = var :started, 0
-      world = var :world, 0
+      started = 0
+      world = 0
       game_loop do
         if started == 1
           world += 1

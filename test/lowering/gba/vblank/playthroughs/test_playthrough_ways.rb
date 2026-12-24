@@ -13,7 +13,7 @@ class TestPlaythroughWays < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { (["#" * 8] * 8).join("\n") }
       sprite :dot, at: [8, 8]
-      x = var :x, 0
+      x = 0
       trail = list :trail, capacity: 8
       guards = pool :guards, step: 0, capacity: 2
       guards.spawn step: 5

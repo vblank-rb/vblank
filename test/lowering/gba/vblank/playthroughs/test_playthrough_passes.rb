@@ -14,11 +14,11 @@ class TestPlaythroughPasses < Minitest::Test
 
   private def game_for(console, frame_clock: false)
     VBlank.build("PASSES", console: console, out: StringIO.new, err: StringIO.new) do
-      pass = var :pass, 0
-      seen = var :seen, 0
-      spent = var :spent, 0
+      pass = 0
+      seen = 0
+      spent = 0
       read = list :read, capacity: KEPT
-      steps = var :steps, 0
+      steps = 0
       game_loop do
         pass += 1
         seen = 0
@@ -140,9 +140,9 @@ class TestPlaythroughPasses < Minitest::Test
 
   def test_a_counter_that_never_moves_stops_the_playing
     game = VBlank.build("STILL", console: :gba, out: StringIO.new, err: StringIO.new) do
-      still = var :still, 0
-      total = var :total, 0
-      game_loop { total += 1 if still == 1 }
+      still = 0
+      total = 0
+      game_loop { still += 1 if pressed(:select); total += 1 if still == 1 } # a write, so that still is a number the game keeps
     end
     error = assert_raises(VBlank::Playthroughs::PassesStopped) { script.play(game, in_passes: :still, on: "interpreter") }
 

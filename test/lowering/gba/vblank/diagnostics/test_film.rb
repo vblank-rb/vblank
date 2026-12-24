@@ -565,7 +565,7 @@ class TestFilm < Minitest::Test
   # +step_with+, only on the frames that button is down.
   private def game(cycle, step_with: nil)
     VBlank.build("FILMED", console: :gba, out: StringIO.new, err: StringIO.new) do
-      shade = var :shade, 0
+      shade = 0
       game_loop do
         if step_with
           shade += 1 if held(step_with)

@@ -28,9 +28,9 @@ class TestTapeExport < Minitest::Test
 
   private def cartridge(console: :gba)
     VBlank.build("EXPORT", console: console, out: StringIO.new, err: StringIO.new) do
-      pass = var :pass, 0
-      seen = var :seen, 0
-      spent = var :spent, 0
+      pass = 0
+      seen = 0
+      spent = 0
       read = list :read, capacity: 30
       game_loop do
         pass += 1

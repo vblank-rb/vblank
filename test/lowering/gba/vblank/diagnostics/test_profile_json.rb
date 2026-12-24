@@ -44,7 +44,7 @@ class TestProfileJson < Minitest::Test
   private def heavy
     build("HEAVY", "ZHVY") do
       screen :bitmap
-      c = var :c, 0
+      c = 0
       game_loop do
         c = 1 - c
         3.times { clear_screen :black }

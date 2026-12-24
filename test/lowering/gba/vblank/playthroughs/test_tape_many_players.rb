@@ -15,11 +15,11 @@ class TestTapeManyPlayers < Minitest::Test
   private def three_movers
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
-      first = var :first, 0
-      third = var :third, 0
-      second_presses = var :second_presses, 0
-      first_presses = var :first_presses, 0
-      connected = var :connected, 0
+      first = 0
+      third = 0
+      second_presses = 0
+      first_presses = 0
+      connected = 0
       game_loop do
         first += 1 if held(:right)
         third += 1 if held(:right, player: 3)

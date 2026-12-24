@@ -15,6 +15,7 @@ class TestSplitHints < Minitest::Test
   private def big_loop_with_a_busy_part
     builder = Builder.new
     builder.instance_eval do
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       x = var :x, 0
       y = 0
       game_loop do
@@ -64,6 +65,7 @@ class TestSplitHints < Minitest::Test
   def test_a_routine_that_missed_and_does_little_gets_no_hint
     builder = Builder.new
     builder.instance_eval do
+      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
       x = var :x, 0
       game_loop { 40.times { 60.times { |n| x += 1 + (n.even? ? 5 : -5) } } if x == 99_999 }
     end

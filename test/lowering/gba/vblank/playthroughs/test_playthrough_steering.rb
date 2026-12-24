@@ -13,10 +13,10 @@ class TestPlaythroughSteering < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { (["#" * 8] * 8).join("\n") }
       hero = sprite :dot, at: [0, 8]
-      ticks = var :ticks, 0
-      me = var :me, 0
-      prize = var :prize, 7
-      caught = var :caught, 0
+      ticks = 0
+      me = 0
+      prize = 7
+      caught = 0
       game_loop do
         ticks += 1
         me += 1 if held(:right)

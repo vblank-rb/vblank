@@ -14,8 +14,8 @@ class TestPlaythroughScriptReads < Minitest::Test
 
   private def cartridge
     VBlank.build("READS", console: :gba, out: StringIO.new, err: StringIO.new) do
-      done = var :done, 0
-      spent = var :spent, 0
+      done = 0
+      spent = 0
       game_loop do
         repeat(HEAVY_PASS_ADDITIONS) { spent += 1 } if (done & 3) == 3
         done += 1

@@ -173,7 +173,7 @@ class TestVerifier < Minitest::Test
     rom = VBlank.build("SAVER", console: :gba, code: "BSVR", maker: "01", out: nil, err: nil) do
       screen :bitmap
       high = save_var :high_score, 0
-      s = var :s, 0
+      s = 0
       game_loop do
         s = 7
         high = s if s > high
@@ -227,7 +227,7 @@ class TestVerifier < Minitest::Test
   private def a_walking_box
     reader_of(VBlank.build("WALKBOX", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      x = var :x, 20
+      x = 20
       game_loop do
         clear_screen :blue
         draw_rect_at x, 60, 8, 8, :white

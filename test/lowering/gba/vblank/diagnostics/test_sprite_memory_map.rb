@@ -39,6 +39,7 @@ class TestSpriteMemoryMap < Minitest::Test
       screen :tiled
       PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
       sprite :badge, facing: { still: :art_0 }, at: [0, 0]
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:playing) do
         pool :gull, x: 0, y: 0, capacity: 3, frames: PICTURES[1..4], rate: 2
@@ -162,6 +163,7 @@ class TestSpriteMemoryMap < Minitest::Test
         screen :tiled
         PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
         sprite :badge, facing: { still: :art_0 }, at: [0, 0]
+        # `var`: read by its name, and nothing writes it.
         var :state, 0
         scene(:gallery) do
           PICTURES[1..16].each_with_index { |name, n| sprite :"statue_#{n}", facing: { still: name }, at: [n * 8, 40] }

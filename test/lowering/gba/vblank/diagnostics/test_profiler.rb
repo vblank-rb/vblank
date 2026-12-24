@@ -105,7 +105,7 @@ class TestProfiler < Minitest::Test
     still = game.profile(out: StringIO.new, frames: 10)
     trigger = VBlank.build("TRIGGER", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap
-      shots = var :shots, 0
+      shots = 0
       func(:fire) { repeat(400) { shots += 1 } }
       game_loop { call :fire if pressed(:a) }
     end
@@ -291,7 +291,9 @@ class TestProfiler < Minitest::Test
       title = 0
       t = 0
       where = 0
+      # `var`: nothing writes it, and a plain number would be a constant.
       passes = var :passes, 0
+      # `var`: read by its name, and nothing writes it.
       var :spin, 0
       func(:title_work) { rounds.times { 60.times { |n| title += 1 + (n.even? ? 5 : -5) } } }
       func(:play_work) do
@@ -600,6 +602,7 @@ class TestProfiler < Minitest::Test
     VBlank.build("PSCN", console: :gba, code: "PSCN", maker: "01", out: nil, err: nil) do
       screen :bitmap
       clear_screen :black
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       x = 0
 
@@ -717,6 +720,7 @@ class TestProfiler < Minitest::Test
     VBlank.build("PSAV", console: :gba, code: "PSAV", maker: "01", out: nil, err: nil) do
       screen :bitmap
       clear_screen :black
+      # `var`: nothing writes it, and a plain number would be a constant.
       armed = var :armed, 0
       x = 0
       func(:the_work) { repeat(2000) { x += bump } }

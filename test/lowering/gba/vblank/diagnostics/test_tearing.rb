@@ -22,7 +22,7 @@ class TestTearing < Minitest::Test
   private def alternating_band(height)
     VBlank.build("TEAR", console: :gba, code: "BTER", maker: "01", err: StringIO.new) do
       screen :bitmap
-      c = var :c, 0
+      c = 0
       game_loop do
         c = 1 - c
         fill_rect 0, 0, 240, height, :red if c == 0
@@ -40,7 +40,7 @@ class TestTearing < Minitest::Test
   private def painted_after_clears(clears)
     VBlank.build("TEAR", console: :gba, code: "BTER", maker: "01", err: StringIO.new) do
       screen :bitmap
-      c = var :c, 0
+      c = 0
       game_loop do
         c = 1 - c
         clears.times { clear_screen :black }
@@ -79,7 +79,7 @@ class TestTearing < Minitest::Test
   def test_a_tear_free_screen_is_not_measured_rather_than_reported_clean
     rom = VBlank.build("TEARF", console: :gba, code: "BTRF", maker: "01", err: StringIO.new) do
       screen :bitmap, tear_free: true
-      c = var :c, 0
+      c = 0
       game_loop do
         c = 1 - c
         fill_rect 0, 0, 240, 90, :red if c == 0

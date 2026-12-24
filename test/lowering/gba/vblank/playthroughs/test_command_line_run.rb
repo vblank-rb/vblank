@@ -38,9 +38,9 @@ class TestCommandLineRun < Minitest::Test
     VBlank.game "HEAVY", consoles: %i[gba gbc] do
       screen :bitmap
       step = built_for_computer? ? 4 : 2
-      pass = var :pass, 0
-      spent = var :spent, 0
-      x = var :x, 20
+      pass = 0
+      spent = 0
+      x = 20
       game_loop do
         pass += 1
         x += step if held(:right)

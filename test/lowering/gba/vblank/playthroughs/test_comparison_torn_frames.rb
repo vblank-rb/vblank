@@ -28,7 +28,7 @@ class TestComparisonTornFrames < Minitest::Test
   private def turning(torn: false, late: 0, torn_frames: 1)
     VBlank.build("TURNING", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap, tear_free: true
-      ticks = var :ticks, 0
+      ticks = 0
       game_loop do
         ticks += 1
         if ticks < TURNS + late

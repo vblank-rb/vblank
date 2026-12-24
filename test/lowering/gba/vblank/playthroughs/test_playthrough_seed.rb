@@ -13,8 +13,8 @@ class TestPlaythroughSeed < Minitest::Test
   private def dice
     VBlank.game("DICE", consoles: %i[gba]) do
       seed 7
-      passes = var :passes, 0
-      drawn = var :drawn, 0
+      passes = 0
+      drawn = 0
       game_loop do
         drawn = rand(0..9999) if passes.positive?
         passes += 1

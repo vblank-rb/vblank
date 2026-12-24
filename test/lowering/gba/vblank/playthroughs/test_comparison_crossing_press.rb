@@ -19,8 +19,8 @@ class TestComparisonCrossingPress < Minitest::Test
   private def reading_each_frame(slow: false)
     VBlank.build("EACHFRAME", console: :gba, frame_sync: :manual, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      passes = var :passes, 0
-      a_seen = var :a_seen, 0
+      passes = 0
+      a_seen = 0
       game_loop do
         wait_vblank
         a_seen += 1 if held(:a)

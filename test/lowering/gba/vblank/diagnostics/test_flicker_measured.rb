@@ -32,7 +32,7 @@ class TestFlickerMeasured < Minitest::Test
     VBlank.build("FLICKLOSE", console: :gba, code: "FLKL", maker: "01", validate: false, out: nil, err: nil) do
       screen :bitmap, tear_free: true
       clear_screen :black
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         draw_rect_at n * STEP, 40, 6, 6, :red if n <= MARKS
@@ -48,7 +48,7 @@ class TestFlickerMeasured < Minitest::Test
     VBlank.build("FLICKKEEP", console: :gba, code: "FLKK", maker: "01", validate: false, out: nil, err: nil) do
       screen :bitmap, tear_free: true
       clear_screen :black
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         draw_rect_at n * STEP, 40, 6, 6, :red if n <= MARKS
@@ -70,7 +70,7 @@ class TestFlickerMeasured < Minitest::Test
   private def repainting_rom
     VBlank.build("FLICKFULL", console: :gba, code: "FLKF", maker: "01", validate: false, out: nil, err: nil) do
       screen :bitmap, tear_free: true
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         clear_screen :black
@@ -164,7 +164,7 @@ class TestFlickerMeasured < Minitest::Test
   def test_a_plain_bitmap_game_is_not_asked
     rom = VBlank.build("FLICKPLAIN", console: :gba, code: "FLKP", maker: "01", validate: false, out: nil, err: nil) do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         draw_rect_at (n * 8) % 200, 40, 6, 6, :red

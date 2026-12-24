@@ -44,7 +44,7 @@ module FilmProjects
       side(#{label.inspect}) do
         VBlank.build("HEARD", console: :gba, out: nil, err: nil) do
           enable_sound
-          passes = var :passes, 0
+          passes = 0
           game_loop do
             passes += 1
             beep 440, decay: :none if passes == #{beep_on}

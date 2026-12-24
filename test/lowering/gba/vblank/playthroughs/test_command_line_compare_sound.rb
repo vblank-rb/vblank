@@ -34,7 +34,7 @@ class TestCommandLineCompareSound < Minitest::Test
           8.times { rest :whole }
         end
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune if pass == starts

@@ -51,7 +51,7 @@ class TestVerifierOnEachConsole < Minitest::Test
   def test_a_color_cartridges_save_memory_is_read_without_its_clocks_bytes
     rom = VBlank.build("SAVED", console: :gbc, out: StringIO.new, err: StringIO.new) do
       now = clock
-      hour = var :hour, -1
+      hour = -1
       game_loop do
         now.set_to(year: 2030, month: 6, day: 15, hour: 12, minute: 0, second: 0) if pressed(:a)
         hour = now.hour

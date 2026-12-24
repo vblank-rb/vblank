@@ -25,6 +25,7 @@ class TestHandOvers < Minitest::Test
       pictures.times do |n|
         image(:"art#{n}", width: 64, height: 64, colors: colors, places: Array.new(64 * 64) { random.rand(16) })
       end
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       sum = 0
       scene(:title) {}

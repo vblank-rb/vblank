@@ -17,6 +17,7 @@ class TestVerifierMemory < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
+      # `var`: no loop to write it in, and plain numbers would be constants.
       answer = var :answer, ANSWER
       doubled = var :doubled, 0
       doubled += answer
@@ -77,8 +78,10 @@ class TestVerifierMemory < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
+      # `var`: no loop to write it in, and a plain number would be a constant.
       hurt = var :hurt, 2
       hurt -= 3
+      # `var`: no loop to write it in, and a plain number would be a constant.
       cold = var :cold, 0
       cold -= 40
       halt

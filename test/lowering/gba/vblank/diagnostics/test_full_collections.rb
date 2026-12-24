@@ -144,6 +144,7 @@ class TestFullCollections < Minitest::Test
       total = 0
       screen :bitmap
       walk = helper.heavy_list(self)
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:title) { total += 1 }
       scene(:playing) { walk.call }

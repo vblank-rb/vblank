@@ -40,8 +40,10 @@ class TestPictureGroupsMemoryMap < Minitest::Test
       screen :tiled
       PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
       sprite :badge, facing: { still: :art_0 }, at: [0, 0]
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:harbor) do
+        # `var`: declared inside a scene's or routine's body.
         room = var :room, 0
         rooms = picture_groups :rooms, { 0 => %i[art_1 art_2], 1 => %i[art_3], 2 => %i[art_4 art_5 art_6] },
                                up_together: [[0, 1], [1, 2]]
@@ -169,6 +171,7 @@ class TestPictureGroupsMemoryMap < Minitest::Test
       VBlank.build("CROWDED", console: :gba, out: StringIO.new, err: StringIO.new) do
         screen :tiled
         PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
+        # `var`: read by its name, and nothing writes it.
         var :state, 0
         instance_exec(&block)
         game_loop { call({ 0 => :gallery }, number: :state) }

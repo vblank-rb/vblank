@@ -14,8 +14,8 @@ class TestRoutineLines < Minitest::Test
   private def routine_with_one_heavy_line
     builder = Builder.new
     builder.instance_eval do
-      x = var :x, 0
-      y = var :y, 0
+      x = 0
+      y = 0
       func :spin, fast: false do
         x += 1
         repeat(300) { y += 1 } # heavy statement
@@ -63,7 +63,8 @@ class TestRoutineLines < Minitest::Test
   def test_the_game_loop_and_a_scene_are_asked_for_by_the_names_an_author_knows
     builder = Builder.new
     builder.instance_eval do
-      y = var :y, 0
+      y = 0
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:play) { repeat(50) { y += 1 } }
       game_loop { call({ 0 => :play }, number: :state) }

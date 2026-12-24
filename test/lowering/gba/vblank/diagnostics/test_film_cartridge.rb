@@ -186,7 +186,7 @@ class TestFilmCartridge < Minitest::Test
   # A square the game paints itself, walking right while right is down.
   private def painted_game
     VBlank.build("PAINTED", console: :gba, out: StringIO.new, err: StringIO.new) do
-      x = var :x, 16
+      x = 16
       game_loop do
         x += 1 if held(:right)
         clear_screen :blue

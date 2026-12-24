@@ -18,8 +18,8 @@ class TestPlaythroughWatching < Minitest::Test
   private def ticking_game
     VBlank.build("TICKING", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      ticks = var :ticks, 0
-      x = var :x, 0
+      ticks = 0
+      x = 0
       game_loop do
         ticks += 1
         x += 2 if held(:right)

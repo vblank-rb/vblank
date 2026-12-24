@@ -30,7 +30,7 @@ class TestGBASoundPhaseSteps < Minitest::Test
   private def beep_after_setup(spins, sound_on: nil)
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     builder.instance_eval do
-      count = var :count, 0
+      count = 0
       repeat(spins) { count += 1 } if spins.positive?
       enable_sound unless sound_on
       game_loop do

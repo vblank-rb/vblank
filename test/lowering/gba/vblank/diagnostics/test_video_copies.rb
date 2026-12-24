@@ -53,7 +53,7 @@ class TestVideoCopies < Minitest::Test
       image(:red_art, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :red_art, "." => :red_art
       rooms = background :rooms, tiles: :set, map: { hall: ["#."], cave: [".#"] }
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         rooms.show_map frame & 1
@@ -76,7 +76,7 @@ class TestVideoCopies < Minitest::Test
       tiles :clearing, "#" => :green_art
       rooms = background :rooms, tiles: { shrine: :shrine, clearing: :clearing },
                                  map: { shrine: { hall: ["##"] }, clearing: { glade: ["##"] } }
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         rooms.show_map frame & 1
@@ -97,7 +97,7 @@ class TestVideoCopies < Minitest::Test
       image(:red_art, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :red_art
       field = background :field, tiles: :set, map: ["#" * 120] * 30
-      x = var :x, 0
+      x = 0
       game_loop do
         x += 8
         field.scroll_to x, 0

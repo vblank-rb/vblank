@@ -24,9 +24,9 @@ class TestComparisonByPasses < Minitest::Test
   private def passing(late: false, speck_on: nil, stops_at: nil)
     VBlank.build("PASSING", console: :gba, frame_sync: :manual, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      passes = var :passes, 0
-      x = var :x, 20
-      frames_into = var :frames_into, 0 # which frame of its pass the game waits on: 0, or 1 on a slow pass's second
+      passes = 0
+      x = 20
+      frames_into = 0 # which frame of its pass the game waits on: 0, or 1 on a slow pass's second
       game_loop do
         wait_vblank
         if late
@@ -162,9 +162,9 @@ class TestComparisonByPasses < Minitest::Test
   private def tapping(late: false)
     VBlank.build("TAPPING", console: :gba, frame_sync: :manual, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      passes = var :passes, 0
-      caught = var :caught, 0
-      taps = var :taps, 0
+      passes = 0
+      caught = 0
+      taps = 0
       game_loop do
         wait_vblank
         caught = 1 if held(:a)
@@ -215,10 +215,10 @@ class TestComparisonByPasses < Minitest::Test
   private def reading_on_some_frames(still: false)
     VBlank.build("STILLREAD", console: :gba, frame_sync: :manual, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      passes = var :passes, 0
-      caught = var :caught, 0
-      taps = var :taps, 0
-      read = var :read, 0
+      passes = 0
+      caught = 0
+      taps = 0
+      read = 0
       game_loop do
         wait_vblank
         passes += 1

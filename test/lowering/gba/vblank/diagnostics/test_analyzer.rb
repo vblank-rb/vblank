@@ -28,7 +28,7 @@ class TestAnalyzer < Minitest::Test
   def test_a_uniform_frame_costs_its_typical_frame
     result = measure do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop { 200.times { n += 1 } }
     end
 
@@ -83,6 +83,7 @@ class TestAnalyzer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:title) { clear_screen :blue }
       scene(:play) { clear_screen :red }
@@ -103,11 +104,11 @@ class TestAnalyzer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      state = var :state, 0
+      state = 0
       state = 3 # a second boot-time set — must not undo the override
       scene(:a) { clear_screen :red }
       scene(:b) { clear_screen :blue }
-      game_loop { wait_vblank }
+      game_loop { state += 1 if pressed(:select); wait_vblank } # a write, so that state is a number the game keeps
     end
     b.finalize_program
     program = Analyzer.boot_into(b.program, :state, 1)
@@ -296,6 +297,7 @@ class TestAnalyzer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
+      # `var`: read by its name, and nothing writes it.
       var :state, 0
       scene(:title) { clear_screen :blue }
       scene(:play) { clear_screen :red }

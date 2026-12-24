@@ -22,10 +22,11 @@ class TestSurveySaves < Minitest::Test
   private def rom
     game = VBlank.game "SAVES", consoles: %i[gba] do
       screen :bitmap
-      score = var :score, 0
+      score = 0
       files = save_data :file, copies: 1 do
         keep score
       end
+      # `var`: read by its name, and nothing writes it.
       var :where, 0
       scene(:title) { clear_screen :black }
       scene(:play) do
