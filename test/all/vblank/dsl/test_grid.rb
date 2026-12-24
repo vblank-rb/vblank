@@ -58,9 +58,12 @@ class TestGrid < Minitest::Test
     # A cell coordinate held in a variable (a moving piece) is scaled the same way.
     scr = interpret_screen do
       screen :bitmap
-      grid(:board, cols: 30, rows: 20, cell: 8, over: :black).tap do |board|
-        cx = var :cx, 1
+      board = grid :board, cols: 30, rows: 20, cell: 8, over: :black
+      cx = 1
+      game_loop do
+        cx += 1 if pressed(:a) # a write, so that cx is a number the game keeps
         board.set_cell cx, 0, :red     # (1, 0) -> the 8x8 square at (8, 0)
+        halt
       end
     end
 

@@ -3,9 +3,10 @@
 require "test_helper"
 require "differential"
 
-# The expression DSL: `var` hands back a Value handle you compare with ordinary
-# Ruby operators to get a Condition, branch on with .then / .else, compose with
-# & / |, and change a variable with .write_value / .write_increase / .write_decrease.
+# The expression DSL: a game compares the numbers it keeps with ordinary Ruby
+# operators, branches with `if`, composes tests with && and ||, and changes a number
+# with = and +=. The tests of what only a `var` handle does (its words, its division,
+# its refusals) keep `var`.
 #
 # These tests assert behavior, not tree shape: a tiny program is built through
 # the DSL, run on the reference backend's fake screen, and checked by the pixels
@@ -52,8 +53,9 @@ class TestDSLExpression < Minitest::Test
 
   def test_a_true_comparison_draws_and_a_false_one_does_not
     i = interpret do
-      x = var :x, 5
+      x = 5
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         pixel 10, 10, :red if x > 3  # 5 > 3 — draws
         pixel 20, 20, :blue if x < 3 # 5 < 3 is false — skipped
       end
@@ -76,8 +78,9 @@ class TestDSLExpression < Minitest::Test
       compare = { :> => ->(l, r) { l > r }, :< => ->(l, r) { l < r }, :>= => ->(l, r) { l >= r },
                   :<= => ->(l, r) { l <= r }, :== => ->(l, r) { l == r }, :!= => ->(l, r) { l != r } }
       i = interpret do
-        x = var :x, a
+        x = a
         game_loop do
+          x += 1 if pressed(:a) # a write, so that x is a number the game keeps
           pixel 1, 1, :red if compare.fetch(op).call(x, b)
         end
       end
@@ -125,9 +128,11 @@ class TestDSLExpression < Minitest::Test
   def test_arithmetic_feeds_a_comparison
     draw = lambda do |y_start|
       interpret do
-        c = var :c, 5
-        y = var :y, y_start
+        c = 5
+        y = y_start
         game_loop do
+          c += 1 if pressed(:a) # a write, so that the threshold is worked out as the game runs
+          y += 1 if pressed(:a) # a write, so that y is a number the game keeps
           pixel 2, 2, :red if y > c + 10 # threshold is c + 10 = 15
         end
       end
@@ -141,12 +146,15 @@ class TestDSLExpression < Minitest::Test
   def test_value_mutators_change_the_variable
     # v walks 0 -> 5 -> 8 -> 7, then clamps down to 5; the marker's x reveals it.
     i = interpret do
-      v = var :v, 0
-      v = 5
-      v += 3
-      v -= 1
-      v = v.clamp(0, 5)
-      draw_rect_at :v, 20, 2, 2, :green # a variable position: x comes from v
+      v = 0
+      game_loop do
+        v = 5
+        v += 3
+        v -= 1
+        v = v.clamp(0, 5)
+        draw_rect_at :v, 20, 2, 2, :green # a variable position: x comes from v
+        halt
+      end
     end
     assert_equal Color.resolve(:green), pixel_at(i, 5, 20)
     assert_equal UNDRAWN, pixel_at(i, 8, 20), "the pre-clamp 8 is not where it landed"
@@ -176,10 +184,13 @@ class TestDSLExpression < Minitest::Test
   def test_unary_mutators_change_the_variable
     # d = -3; abs -> 3; +20 keeps the marker on-screen at x = 23.
     i = interpret do
-      d = var :d, -3
-      d = d.abs
-      d += 20
-      draw_rect_at :d, 30, 2, 2, :white
+      d = -3
+      game_loop do
+        d = d.abs
+        d += 20
+        draw_rect_at :d, 30, 2, 2, :white
+        halt
+      end
     end
     assert_equal Color.resolve(:white), pixel_at(i, 23, 30)
   end
@@ -188,8 +199,9 @@ class TestDSLExpression < Minitest::Test
   # way Integer#abs does. So the comparison holds, and d is still negative after it.
   def test_abs_inside_a_comparison_leaves_the_variable_alone
     i = interpret do
-      d = var :d, -3
+      d = -3
       game_loop do
+        d += 1 if pressed(:a) # a write, so that d is a number the game keeps
         pixel 1, 1, :red if d.abs <= 5
         pixel 2, 2, :blue if d < 0
       end
@@ -202,33 +214,41 @@ class TestDSLExpression < Minitest::Test
   # Each answer is drawn as a mark at x = 40 + answer on its own row, so a wrong one lands
   # in the wrong column. A bound and a step the game works out take a different path from
   # ones written down, so both are here.
-  NEW_NUMBERS = [
-    [3,   ->(d, _t, _s) { d.abs }],
-    [0,   ->(d, _t, _s) { d.clamp(0, 9) }],
-    [9,   ->(d, _t, _s) { (d + 20).clamp(0, 9) }],
-    [-3,  ->(d, t, _s) { d.clamp(t - 20, t) }],        # already inside bounds worked out
-    [1,   ->(d, t, _s) { d.approach(t, 4) }],
-    [-1,  ->(d, t, s) { d.approach(t, s) }],           # a step of -2 read as a distance
-    [-4,  ->(d, _t, _s) { d.approach(-4, 4) }],        # within a step: lands on it
-    [3,   ->(d, _t, _s) { d.flip }],
-    [-3,  ->(d, _t, _s) { d.negate_abs }],
-    [-7,  ->(d, _t, _s) { (d + 10).negate_abs }],
-    [-3,  ->(d, _t, _s) { d }],                        # and d itself, untouched
-  ].freeze
+  private def new_numbers
+    [
+      [3,   ->(d, _t, _s) { d.abs }],
+      [0,   ->(d, _t, _s) { d.clamp(0, 9) }],
+      [9,   ->(d, _t, _s) { (d + 20).clamp(0, 9) }],
+      [-3,  ->(d, t, _s) { d.clamp(t - 20, t) }],        # already inside bounds worked out
+      [1,   ->(d, t, _s) { d.approach(t, 4) }],
+      [-1,  ->(d, t, s) { d.approach(t, s) }],           # a step of -2 read as a distance
+      [-4,  ->(d, _t, _s) { d.approach(-4, 4) }],        # within a step: lands on it
+      [3,   ->(d, _t, _s) { d.flip }],
+      [-3,  ->(d, _t, _s) { d.negate_abs }],
+      [-7,  ->(d, _t, _s) { (d + 10).negate_abs }],
+      [-3,  ->(d, _t, _s) { d }],                        # and d itself, untouched
+    ]
+  end
 
   private def new_numbers_program(builder)
+    numbers = new_numbers
     builder.instance_eval do
       screen :bitmap
       clear_screen :black
-      d = var :d, -3
-      t = var :t, 10
-      s = var :s, -2
-      out = var :out, 0
-      NEW_NUMBERS.each_with_index do |(_, number), row|
-        out = number.call(d, t, s)
-        draw_rect_at out + 40, row * 4, 2, 2, :white
+      d = -3
+      t = 10
+      s = -2
+      out = 0
+      game_loop do
+        # Writes, so that the number, the bound and the step are each worked out as the game runs.
+        d += 1 if pressed(:a)
+        t += 1 if pressed(:a)
+        s += 1 if pressed(:a)
+        numbers.each_with_index do |(_, number), row|
+          out = number.call(d, t, s)
+          draw_rect_at out + 40, row * 4, 2, 2, :white
+        end
       end
-      halt
     end
     builder.finalize_program
     builder.program
@@ -238,7 +258,7 @@ class TestDSLExpression < Minitest::Test
     program = new_numbers_program(Builder.new)
     i = game_player.run(program)
 
-    NEW_NUMBERS.each_with_index do |(want, _), row|
+    new_numbers.each_with_index do |(want, _), row|
       assert_equal Color.resolve(:white), pixel_at(i, 40 + want, row * 4), "row #{row} is #{want}"
     end
     assert_backends_agree(program, frames: 2)
@@ -247,8 +267,9 @@ class TestDSLExpression < Minitest::Test
   # A number that holds a fraction keeps it: |-1.5| is 1.5, not 1 or 2.
   def test_a_new_number_keeps_the_fraction
     i = interpret do
-      d = var :d, -1.5
+      d = -1.5
       game_loop do
+        d += 1 if pressed(:a) # a write, so that d is a number the game keeps
         pixel 1, 1, :red if d.abs > 1.25
         pixel 2, 2, :red if d.abs < 1.75
         pixel 3, 3, :red if d.clamp(-1.0, 1.0) == -1.0
@@ -261,10 +282,13 @@ class TestDSLExpression < Minitest::Test
   def test_flip_reverses_the_sign
     # d = 5; flip -> -5; +25 brings the marker back on-screen at x = 20.
     i = interpret do
-      d = var :d, 5
-      d = -d
-      d += 25
-      draw_rect_at :d, 40, 2, 2, :white
+      d = 5
+      game_loop do
+        d = -d
+        d += 25
+        draw_rect_at :d, 40, 2, 2, :white
+        halt
+      end
     end
     assert_equal Color.resolve(:white), pixel_at(i, 20, 40)
   end
@@ -276,11 +300,15 @@ class TestDSLExpression < Minitest::Test
     # d stays 5; the marker's x is 25 + (-5) = 20, so reading the marker proves both that
     # the sign flipped and that d itself was left alone.
     i = interpret do
-      d = var :d, 5
-      m = var :m, 0
-      m = 25 + -d
-      draw_rect_at :m, 40, 2, 2, :white
-      draw_rect_at :d, 60, 2, 2, :green
+      d = 5
+      m = 0
+      game_loop do
+        d += 1 if pressed(:a) # a write, so that d is a number the game keeps
+        m = 25 + -d
+        draw_rect_at :m, 40, 2, 2, :white
+        draw_rect_at :d, 60, 2, 2, :green
+        halt
+      end
     end
     assert_equal Color.resolve(:white), pixel_at(i, 20, 40)
     assert_equal Color.resolve(:green), pixel_at(i, 5, 60), "d was not changed by reading -d"
@@ -314,6 +342,9 @@ class TestDSLExpression < Minitest::Test
     assert_equal UNDRAWN, pixel_at(i, 26, 20), "a floored -4 would land here"
   end
 
+  # A number the game keeps, one for each of the numbers divided.
+  Held = Struct.new(:number)
+
   # By a written power of two, either side of nought and on either side of a half's edge. Ruby's `/`
   # rounds down, as a shift does, so the negative numbers show a build that truncates instead.
   def test_dividing_by_a_written_power_of_two_rounds_down_as_ruby_does
@@ -322,12 +353,13 @@ class TestDSLExpression < Minitest::Test
     program = tree do
       screen :bitmap
       clear_screen :black
-      wrong = var :wrong, 0
-      held = numbers.map { |written| [written, var(:"number#{written.abs}#{written.negative? ? 'n' : 'p'}", written)] }
+      wrong = 0
+      held = numbers.map { |written| [written, Held.new(written)] }
       game_loop do
-        held.each do |written, number|
+        held.each do |written, kept|
+          kept.number += 1 if pressed(:a) # a write, so that each is a number the game keeps
           divisors.each do |divisor|
-            wrong += 1 if number / divisor != written.div(divisor)
+            wrong += 1 if kept.number / divisor != written.div(divisor)
           end
         end
         halt
@@ -379,8 +411,9 @@ class TestDSLExpression < Minitest::Test
 
   def test_then_draws_when_true
     i = interpret do
-      x = var :x, 9
+      x = 9
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         if x > 5
           pixel 10, 10, :red
         else
@@ -394,8 +427,9 @@ class TestDSLExpression < Minitest::Test
 
   def test_else_draws_when_false
     i = interpret do
-      x = var :x, 1
+      x = 1
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         if x > 5
           pixel 10, 10, :red
         else
@@ -411,8 +445,9 @@ class TestDSLExpression < Minitest::Test
 
   def test_and_needs_both_conditions
     i = interpret do
-      x = var :x, 5
+      x = 5
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         pixel 10, 10, :red if x > 1 && x < 9  # 5 is in range
         pixel 20, 20, :blue if x > 1 && x > 9 # 5 is not > 9
       end
@@ -423,8 +458,9 @@ class TestDSLExpression < Minitest::Test
 
   def test_or_needs_either_condition
     i = interpret do
-      x = var :x, 5
+      x = 5
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         pixel 10, 10, :red if x > 9 || x < 9  # 5 < 9
         pixel 20, 20, :blue if x > 9 || x < 0 # 5 is neither
       end
@@ -456,8 +492,8 @@ class TestDSLExpression < Minitest::Test
     # the counter reaches 1 and stays there. Red marks "n == 1"; blue marks
     # "n >= 2", which must never appear if holding isn't counted as repeats.
     i = interpret(each_frame: ->(_frame) { [:start] }) do
-      n = var :n, 0
-      f = var :f, 0
+      n = 0
+      f = 0
       game_loop do
         wait_vblank
         n += 1 if pressed(:start)

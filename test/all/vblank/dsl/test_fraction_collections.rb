@@ -26,7 +26,7 @@ class TestFractionCollections < Minitest::Test
   def test_a_list_hands_back_what_was_put_into_it_fraction_and_all
     run = run_program do
       speeds = list :speeds, capacity: 8, holds: 0.0
-      total = var :total, 0.0
+      total = 0.0
       game_loop do
         speeds << 1.5
         speeds << 0.25
@@ -43,7 +43,7 @@ class TestFractionCollections < Minitest::Test
   def test_a_value_from_a_list_meets_a_variable_that_holds_a_fraction
     run = run_program do
       speeds = list :speeds, capacity: 4, holds: 0.0
-      here = var :here, 10.0
+      here = 10.0
       game_loop do
         speeds << 0.5
         here += speeds[0]
@@ -58,7 +58,7 @@ class TestFractionCollections < Minitest::Test
   def test_the_length_of_a_list_of_fractions_is_still_a_plain_count
     run = run_program do
       speeds = list :speeds, capacity: 4, holds: 0.0
-      many = var :many, 0
+      many = 0
       game_loop do
         speeds << 1.5
         speeds << 2.5
@@ -88,8 +88,11 @@ class TestFractionCollections < Minitest::Test
     err = assert_raises(ArgumentError) do
       run_program do
         speeds = list :speeds, capacity: 4, holds: 0.0
-        n = var :n, 0
-        game_loop { speeds << n }
+        n = 0
+        game_loop do
+          n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+          speeds << n
+        end
       end
     end
 
@@ -110,7 +113,7 @@ class TestFractionCollections < Minitest::Test
   def test_a_pool_field_declared_with_a_fraction_keeps_one
     run = run_program do
       sparks = pool :spark, x: 0.0, vy: 0.0, capacity: 8
-      seen = var :seen, 0.0
+      seen = 0.0
       game_loop do
         sparks.spawn(x: 10.0, vy: 0.5)
         sparks.each do |s|
@@ -129,8 +132,8 @@ class TestFractionCollections < Minitest::Test
   def test_a_pools_whole_field_and_its_fraction_field_do_not_get_confused
     run = run_program do
       sparks = pool :spark, x: 0.0, life: 0, capacity: 8
-      left = var :left, 0
-      where = var :where, 0.0
+      left = 0
+      where = 0.0
       game_loop do
         sparks.spawn(x: 4.0, life: 3)
         sparks.each do |s|
@@ -164,7 +167,7 @@ class TestFractionCollections < Minitest::Test
   def test_a_fraction_field_still_holds_its_scale_through_clamp_and_approach
     run = run_program do
       movers = pool :mover, x: 0.0, capacity: 4
-      seen = var :seen, 0.0
+      seen = 0.0
       game_loop do
         movers.spawn(x: 9.0)
         movers.each do |m|

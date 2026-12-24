@@ -10,10 +10,10 @@ class TestValueNumberQuestions < Minitest::Test
   private def counting_game
     builder = Builder.new
     builder.instance_eval do
-      count = var :count, -2
-      zeros = var :zeros, 0
-      ups = var :ups, 0
-      downs = var :downs, 0
+      count = -2
+      zeros = 0
+      ups = 0
+      downs = 0
       game_loop do
         zeros += 1 if count.zero?
         ups += 1 if count.positive?
@@ -38,11 +38,11 @@ class TestValueNumberQuestions < Minitest::Test
   private def parity_game
     builder = Builder.new
     builder.instance_eval do
-      count = var :count, -3
-      evens = var :evens, 0
-      odds = var :odds, 0
-      inside = var :inside, 0
-      nonzeros = var :nonzeros, 0
+      count = -3
+      evens = 0
+      odds = 0
+      inside = 0
+      nonzeros = 0
       game_loop do
         evens += 1 if count.even?
         odds += 1 if count.odd?
@@ -71,8 +71,11 @@ class TestValueNumberQuestions < Minitest::Test
   def test_even_on_a_fraction_is_refused
     error = assert_raises(ArgumentError) do
       Builder.new.instance_eval do
-        speed = var :speed, 1.5
-        game_loop { halt if speed.even? }
+        speed = 1.5
+        game_loop do
+          speed += 1 if pressed(:a) # a write, so that speed is a number the game keeps
+          halt if speed.even?
+        end
       end
     end
 
@@ -128,9 +131,10 @@ class TestValueNumberQuestions < Minitest::Test
   def test_integer_question_is_true_of_a_game_number
     program = Builder.new.then do |builder|
       builder.instance_eval do
-        lives = var :lives, 3
-        asked = var :asked, 0
+        lives = 3
+        asked = 0
         game_loop do
+          lives += 1 if pressed(:a) # a write, so that lives is a number the game keeps
           asked += 1 if lives.integer?
         end
       end
@@ -144,8 +148,11 @@ class TestValueNumberQuestions < Minitest::Test
   def test_a_question_no_number_has_is_refused
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       Builder.new.instance_eval do
-        lives = var :lives, 3
-        game_loop { halt if lives.shiny? }
+        lives = 3
+        game_loop do
+          lives += 1 if pressed(:a) # a write, so that lives is a number the game keeps
+          halt if lives.shiny?
+        end
       end
     end
 

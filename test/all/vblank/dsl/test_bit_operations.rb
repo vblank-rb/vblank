@@ -37,8 +37,8 @@ module BitOperationsCases
     game = proc do
       screen :bitmap
       shape = table :shape, SHAPE, width: :half
-      solid = var :solid, 0
-      where = var :where, 0
+      solid = 0
+      where = 0
       repeat(256) do |i|
         row = shape[i >> 4]                      # which row of the shape — a shift by 4
         bit = (row >> (15 - (i & 15))) & 1       # ...and one pixel out of that row
@@ -64,19 +64,22 @@ module BitOperationsCases
 
     game = proc do
       screen :bitmap
-      cell = var :cell, CELL
-      tile = var :tile, 0
-      across = var :across, 0
-      down = var :down, 0
-      bank = var :bank, 0
-      rebuilt = var :rebuilt, 0
+      cell = CELL
+      tile = 0
+      across = 0
+      down = 0
+      bank = 0
+      rebuilt = 0
 
-      tile = cell & 0x3FF
-      across = (cell >> 10) & 1
-      down = (cell >> 11) & 1
-      bank = (cell >> 12) & 15
-      rebuilt = (bank << 12) | (down << 11) | (across << 10) | tile
-      halt
+      game_loop do
+        cell += 1 if pressed(:a) # a write, so that cell is a number the game keeps
+        tile = cell & 0x3FF
+        across = (cell >> 10) & 1
+        down = (cell >> 11) & 1
+        bank = (cell >> 12) & 15
+        rebuilt = (bank << 12) | (down << 11) | (across << 10) | tile
+        halt
+      end
     end
     [expected, game]
   end
@@ -93,19 +96,22 @@ module BitOperationsCases
 
     game = proc do
       screen :bitmap
-      flags = var :flags, 0
-      both = var :both, 0
-      cleared = var :cleared, 0
-      mask = var :mask, hurt
+      flags = 0
+      both = 0
+      cleared = 0
+      mask = hurt
 
-      flags = flags | hurt          # set a flag
-      flags = flags | armed         # and another
-      flags = flags | 0x01
-      both = flags & (hurt | armed) # two flags at once, not next to each other
-      cleared = flags & ~mask       # clear one through a mask the game works out
-      flags = flags & ~hurt          # clear it, the mask written down
-      flags = flags ^ 0x01           # turn one over
-      halt
+      game_loop do
+        mask += 1 if pressed(:a) # a write, so that mask is a number the game keeps
+        flags = flags | hurt          # set a flag
+        flags = flags | armed         # and another
+        flags = flags | 0x01
+        both = flags & (hurt | armed) # two flags at once, not next to each other
+        cleared = flags & ~mask       # clear one through a mask the game works out
+        flags = flags & ~hurt          # clear it, the mask written down
+        flags = flags ^ 0x01           # turn one over
+        halt
+      end
     end
     [expected, game]
   end
@@ -122,31 +128,40 @@ module BitOperationsCases
 
     game = proc do
       screen :bitmap
-      far = var :far, 40
-      back = var :back, -1
-      round = var :round, 256
-      one = var :one, 1
-      low = var :low, -256
+      far = 40
+      back = -1
+      round = 256
+      one = 1
+      low = -256
 
-      up_far = var :up_far, 0
-      down_far = var :down_far, 0
-      up_back = var :up_back, 0
-      down_back = var :down_back, 0
-      down_negative = var :down_negative, 0
-      up_round = var :up_round, 0
-      down_round = var :down_round, 0
+      up_far = 0
+      down_far = 0
+      up_back = 0
+      down_back = 0
+      down_negative = 0
+      up_round = 0
+      down_round = 0
 
-      up_far = one << far            # a count worked out, past the end
-      down_far = back >> far         # -1 shifted down stays -1: the sign fills in
-      up_back = one << back          # a negative count: off the end, not the other way
-      down_back = one >> back
-      down_negative = low >> 6       # -256 down six places is -4, keeping its sign
-      # A count of 256 is the one the chip would get wrong on its own: it reads only
-      # the low byte of a count, and 256's low byte is zero, so left alone it would
-      # shift by nothing at all instead of emptying the number.
-      up_round = one << round
-      down_round = low >> round
-      halt
+      game_loop do
+        # Writes, so that each count and shifted number is one the game keeps.
+        far += 1 if pressed(:a)
+        back += 1 if pressed(:a)
+        round += 1 if pressed(:a)
+        one += 1 if pressed(:a)
+        low += 1 if pressed(:a)
+
+        up_far = one << far            # a count worked out, past the end
+        down_far = back >> far         # -1 shifted down stays -1: the sign fills in
+        up_back = one << back          # a negative count: off the end, not the other way
+        down_back = one >> back
+        down_negative = low >> 6       # -256 down six places is -4, keeping its sign
+        # A count of 256 is the one the chip would get wrong on its own: it reads only
+        # the low byte of a count, and 256's low byte is zero, so left alone it would
+        # shift by nothing at all instead of emptying the number.
+        up_round = one << round
+        down_round = low >> round
+        halt
+      end
     end
     [expected, game]
   end
@@ -173,30 +188,31 @@ module BitOperationsCases
   EDGES = [0, 1, -1, 0x7F, 0x80, 0x7FFF, 0x8000, -0x8000, 0xFFFF, -0x10000, 0x12345678, -0x12345678,
            0x7FFFFFFF, -0x80000000].freeze
 
+  # One of EDGES, as a number the game keeps.
+  Edge = Struct.new(:number)
+
   # Every count from 0 to 31 written down, both ways, on each of EDGES: the count of numbers that
   # come out other than Ruby's, which must be none.
   private def every_written_count_case
-    wrong_left = 0
-    wrong_right = 0
     game = proc do
       screen :bitmap
-      left = var :wrong_left, 0
-      right = var :wrong_right, 0
-      numbers = EDGES.each_with_index.map { |written, i| var :"edge#{i}", written }
+      wrong_left = 0
+      wrong_right = 0
+      edges = EDGES.map { |written| Edge.new(written) }
       # Ruby's answers, worked out while building: the game only compares against them.
       lefts = EDGES.map { |written| Array.new(32) { |count| VBlank::IR::Int32.shift_left(written, count) } }
       rights = EDGES.map { |written| Array.new(32) { |count| VBlank::IR::Int32.shift_right(written, count) } }
       game_loop do
-        EDGES.each_with_index do |_written, i|
-          number = numbers[i]
+        edges.each_with_index do |edge, i|
+          edge.number += 1 if pressed(:a) # a write, so that each edge is a number the game keeps
           32.times do |count|
-            left += 1 if (number << count) != lefts[i][count]
-            right += 1 if (number >> count) != rights[i][count]
+            wrong_left += 1 if (edge.number << count) != lefts[i][count]
+            wrong_right += 1 if (edge.number >> count) != rights[i][count]
           end
         end
       end
     end
-    [{ wrong_left: wrong_left, wrong_right: wrong_right }, game]
+    [{ wrong_left: 0, wrong_right: 0 }, game]
   end
 
   # A written mask that keeps one half whole and decides the other whatever it held — `& 0xFFFF`
@@ -325,17 +341,19 @@ class TestBitOperations < Minitest::Test
     }
     assert_computes(expected) do
       screen :bitmap
-      left = var :left, a
-      right = var :right, b
-      less = var :less, 0
-      more = var :more, 0
-      masked = var :masked, 0
-      above = var :above, 0
-      below = var :below, 0
-      same = var :same, 0
-      grown = var :grown, a
-      shrunk = var :shrunk, a
+      left = a
+      right = b
+      less = 0
+      more = 0
+      masked = 0
+      above = 0
+      below = 0
+      same = 0
+      grown = a
+      shrunk = a
       game_loop do
+        left += 1 if pressed(:a)  # a write, so that left is a number the game keeps
+        right += 1 if pressed(:a) # a write, so that right is a number the game keeps
         less = left - (right >> 3)
         more = left + (right >> 3)
         masked = left & (right << 4)
@@ -361,8 +379,11 @@ class TestBitOperations < Minitest::Test
     err = assert_raises(ArgumentError) do
       build_program do
         screen :bitmap
-        flags = var :flags, 1
-        out = flags << 40
+        flags = 1
+        game_loop do
+          flags += 1 if pressed(:a) # a write, so that flags is a number the game keeps
+          out = flags << 40
+        end
       end
     end
 
@@ -374,8 +395,11 @@ class TestBitOperations < Minitest::Test
     err = assert_raises(ArgumentError) do
       build_program do
         screen :bitmap
-        flags = var :flags, 1
-        out = flags >> -2
+        flags = 1
+        game_loop do
+          flags += 1 if pressed(:a) # a write, so that flags is a number the game keeps
+          out = flags >> -2
+        end
       end
     end
 
@@ -390,14 +414,17 @@ class TestBitOperations < Minitest::Test
   def test_a_number_written_in_the_program_can_stand_on_the_left
     assert_computes(masked: 0x0F & 0x3C, ored: 0xF0 | 0x0C, xored: 0xFF ^ 0x3C) do
       screen :bitmap
-      value = var :value, 0x3C
-      masked = var :masked, 0
-      ored = var :ored, 0
-      xored = var :xored, 0
-      masked = 0x0F & value
-      ored = 0xF0 | value
-      xored = 0xFF ^ value
-      halt
+      value = 0x3C
+      masked = 0
+      ored = 0
+      xored = 0
+      game_loop do
+        value += 1 if pressed(:a) # a write, so that value is a number the game keeps
+        masked = 0x0F & value
+        ored = 0xF0 | value
+        xored = 0xFF ^ value
+        halt
+      end
     end
   end
 
@@ -440,8 +467,11 @@ class TestBitOperations < Minitest::Test
     err = assert_raises(ArgumentError) do
       build_program do
         screen :bitmap
-        px = var :px, 3.5
-        low = px & 15
+        px = 3.5
+        game_loop do
+          px += 1 if pressed(:a) # a write, so that px is a number the game keeps
+          low = px & 15
+        end
       end
     end
 

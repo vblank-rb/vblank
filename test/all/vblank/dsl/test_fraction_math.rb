@@ -19,13 +19,16 @@ module FractionMathGames
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      a = var :a, ONE_AND_A_HALF
-      product = var :product, 0
-      product = plain ? a * a : a.times_fraction(a, fraction_bits: 16)
-      x = var :x, 0
-      x = product / PER_UNIT
-      draw_rect_at x, MARKER_Y, 4, 4, Color.resolve(:white)
-      halt
+      a = ONE_AND_A_HALF
+      product = 0
+      x = 0
+      game_loop do
+        a += 1 if pressed(:a) # a write, so that a is a number the game keeps
+        product = plain ? a * a : a.times_fraction(a, fraction_bits: 16)
+        x = product / PER_UNIT
+        draw_rect_at x, MARKER_Y, 4, 4, :white
+        halt
+      end
     end
     b.finalize_program
     b.program

@@ -10,14 +10,15 @@ class TestValueBitTests < Minitest::Test
     played = game_player.run(
       Builder.new.then do |builder|
         builder.instance_eval do
-          flags = var :flags, 5
-          any_four = var :any_four, 0
-          all_four = var :all_four, 0
-          no_four = var :no_four, 0
-          any_two = var :any_two, 0
-          all_six = var :all_six, 0
-          no_two = var :no_two, 0
+          flags = 5
+          any_four = 0
+          all_four = 0
+          no_four = 0
+          any_two = 0
+          all_six = 0
+          no_two = 0
           game_loop do
+            flags += 1 if pressed(:a) # a write, so that flags is a number the game keeps
             any_four += 1 if flags.anybits?(4)
             all_four += 1 if flags.allbits?(4)
             no_four += 1 if flags.nobits?(4)
@@ -39,9 +40,12 @@ class TestValueBitTests < Minitest::Test
     played = game_player.run(
       Builder.new.then do |builder|
         builder.instance_eval do
-          flags = var :flags, 5
-          hits = var :hits, 0
-          game_loop { hits += 1 if (flags & 4) != 0 && (flags & 2) == 0 }
+          flags = 5
+          hits = 0
+          game_loop do
+            flags += 1 if pressed(:a) # a write, so that flags is a number the game keeps
+            hits += 1 if (flags & 4) != 0 && (flags & 2) == 0
+          end
         end
         builder.finalize_program
         builder.program

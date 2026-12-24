@@ -22,14 +22,12 @@ class TestFractionType < Minitest::Test
     b.program
   end
 
-  # Run a program that puts `answer` (a whole number of pixels) at the marker's x.
-  private def marker_x(&block)
+  # Run a game that draws a red marker at y 40, and answer where its left edge landed.
+  private def marker_x(&game)
     program = build do
       screen :bitmap
       clear_screen :blue
-      answer = instance_exec(&block)
-      draw_rect_at answer, 40, 2, 2, Color.resolve(:red)
-      halt
+      instance_exec(&game)
     end
     screen = game_player.run(program).screen
     (0...240).find { |x| screen.pixel(x, 40) == Color.resolve(:red) }
@@ -42,17 +40,19 @@ class TestFractionType < Minitest::Test
   def test_a_fraction_reads_back_as_the_games_number
     program = build do
       screen :bitmap
-      speed = var :speed, 0.0
-      count = var :count, 0
+      speed = 0.0
+      count = 0
       trail = list :trail, capacity: 3, holds: 0.0
       movers = pool :movers, at: 0.0, capacity: 2
-      speed = 12.5
-      speed -= 0.25
-      count = 3
-      trail.push 1.5
-      trail.push(-0.75)
-      movers.spawn(at: 2.25)
-      halt
+      game_loop do
+        speed = 12.5
+        speed -= 0.25
+        count = 3
+        trail.push 1.5
+        trail.push(-0.75)
+        movers.spawn(at: 2.25)
+        halt
+      end
     end
     played = game_player.run(program)
 
@@ -89,17 +89,46 @@ class TestFractionType < Minitest::Test
   # --- arithmetic that carries the fraction ---
 
   def test_adding_a_number_written_in_the_program_means_the_number
-    assert_equal 101, marker_x { (var(:x, 100.5) + 1).to_i } # 100.5 + 1 = 101.5, dropped to 101
+    at = marker_x do
+      x = 100.5
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        draw_rect_at (x + 1).to_i, 40, 2, 2, :red
+        halt
+      end
+    end
+
+    assert_equal 101, at # 100.5 + 1 = 101.5, dropped to 101
   end
 
   def test_multiplying_by_a_count_is_ordinary_multiplication
-    assert_equal 105, marker_x { (var(:x, 35.2) * 3).to_i } # 35.2 * 3 = 105.6
+    at = marker_x do
+      x = 35.2
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        draw_rect_at (x * 3).to_i, 40, 2, 2, :red
+        halt
+      end
+    end
+
+    assert_equal 105, at # 35.2 * 3 = 105.6
   end
 
   # The one that matters. 1.5 * 1.5 is 2.25 — but scaled up twice that is 9,663,676,416,
   # four times past where a variable wraps. Nothing in the program says so.
   def test_multiplying_two_fractions_does_not_overflow
-    assert_equal 90, marker_x { (var(:a, 60.0) * var(:b, 1.5)).to_i }
+    at = marker_x do
+      a = 60.0
+      b = 1.5
+      game_loop do
+        a += 1 if pressed(:a) # a write, so that a is a number the game keeps
+        b += 1 if pressed(:a) # a write, so that b is a number the game keeps
+        draw_rect_at (a * b).to_i, 40, 2, 2, :red
+        halt
+      end
+    end
+
+    assert_equal 90, at
   end
 
   # ...and the contrast: the same multiply written out by hand, on whole numbers scaled
@@ -107,21 +136,56 @@ class TestFractionType < Minitest::Test
   # bits are all zero — so the answer is not 90 but 0, and the marker sits at the far
   # left of the screen looking like a perfectly ordinary result.
   def test_the_same_multiply_on_plain_whole_numbers_wraps
-    assert_equal 0, marker_x { (var(:a, 60 * ONE) * var(:b, (1.5 * ONE).to_i)) / ONE }
+    at = marker_x do
+      a = 60 * ONE
+      b = (1.5 * ONE).to_i
+      game_loop do
+        a += 1 if pressed(:a) # a write, so that a is a number the game keeps
+        b += 1 if pressed(:a) # a write, so that b is a number the game keeps
+        draw_rect_at (a * b) / ONE, 40, 2, 2, :red
+        halt
+      end
+    end
+
+    assert_equal 0, at
   end
 
   def test_dividing_by_a_count_keeps_the_fraction
-    assert_equal 25, marker_x { (var(:x, 100.5) / 4).to_i } # 100.5 / 4 = 25.125
+    at = marker_x do
+      x = 100.5
+      game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
+        draw_rect_at (x / 4).to_i, 40, 2, 2, :red
+        halt
+      end
+    end
+
+    assert_equal 25, at # 100.5 / 4 = 25.125
   end
 
   # --- moving between a fraction and a whole number ---
 
   def test_to_i_drops_the_fraction_rounding_down
-    assert_equal 100, marker_x { var(:x, 100.75).to_i }
+    at = marker_x do
+      x = var :x, 100.75
+      draw_rect_at x.to_i, 40, 2, 2, Color.resolve(:red)
+      halt
+    end
+
+    assert_equal 100, at
   end
 
   def test_to_f_gives_a_whole_number_a_fraction_so_it_can_meet_one
-    assert_equal 12, marker_x { (var(:n, 10).to_f + 2.5).to_i }
+    at = marker_x do
+      n = 10
+      game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+        draw_rect_at (n.to_f + 2.5).to_i, 40, 2, 2, :red
+        halt
+      end
+    end
+
+    assert_equal 12, at
   end
 
   def test_to_i_on_a_whole_number_and_to_f_on_a_fraction_change_nothing
@@ -163,8 +227,29 @@ class TestFractionType < Minitest::Test
   # Dividing two of them keeps the fraction: 3.0 over 1.5 is 2.0, not 2, and 3.0 over 2.0
   # is 1.5 and not 1. The marker lands at the answer times ten so a fraction shows.
   def test_dividing_a_fraction_by_a_fraction_keeps_the_fraction
-    assert_equal 20, marker_x { ((var(:a, 3.0) / var(:b, 1.5)) * 10).to_i }
-    assert_equal 15, marker_x { ((var(:c, 3.0) / var(:d, 2.0)) * 10).to_i }
+    by_one_and_a_half = marker_x do
+      a = 3.0
+      b = 1.5
+      game_loop do
+        a += 1 if pressed(:a) # a write, so that a is a number the game keeps
+        b += 1 if pressed(:a) # a write, so that b is a number the game keeps
+        draw_rect_at ((a / b) * 10).to_i, 40, 2, 2, :red
+        halt
+      end
+    end
+    by_two = marker_x do
+      c = 3.0
+      d = 2.0
+      game_loop do
+        c += 1 if pressed(:a) # a write, so that c is a number the game keeps
+        d += 1 if pressed(:a) # a write, so that d is a number the game keeps
+        draw_rect_at ((c / d) * 10).to_i, 40, 2, 2, :red
+        halt
+      end
+    end
+
+    assert_equal 20, by_one_and_a_half
+    assert_equal 15, by_two
   end
 
   # Two that hold different amounts of fraction still cannot be divided, the same way
@@ -214,9 +299,16 @@ class TestFractionType < Minitest::Test
   # --- tables ---
 
   def test_a_table_of_floats_reads_back_as_a_fraction
-    assert_equal 30, marker_x {
+    at = marker_x do
       t = table :halves, [0.0, 1.5, 2.5]
-      (t[2] * var(:n, 12)).to_i # 2.5 * 12 = 30
-    }
+      n = 12
+      game_loop do
+        n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+        draw_rect_at (t[2] * n).to_i, 40, 2, 2, :red # 2.5 * 12 = 30
+        halt
+      end
+    end
+
+    assert_equal 30, at
   end
 end

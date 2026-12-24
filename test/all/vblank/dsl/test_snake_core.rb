@@ -18,15 +18,17 @@ module SnakeCoreGames
       xs = list :xs, capacity: 64
       ys = list :ys, capacity: 64
       [[2, 5], [3, 5], [4, 5]].each { |cx, cy| xs.push cx; ys.push cy }
-      # slide right once -> body [(3,5),(4,5),(5,5)]
-      hx = var :hx, 0
-      hx = xs.last + 1
-      xs.push hx
-      ys.push 5
-      xs.shift
-      ys.shift
-      repeat(xs.length) { |i| draw_rect_at xs[i] * grid, ys[i] * grid, grid, grid, :green }
-      halt
+      hx = 0
+      game_loop do
+        # slide right once -> body [(3,5),(4,5),(5,5)]
+        hx = xs.last + 1
+        xs.push hx
+        ys.push 5
+        xs.shift
+        ys.shift
+        repeat(xs.length) { |i| draw_rect_at xs[i] * grid, ys[i] * grid, grid, grid, :green }
+        halt
+      end
     end
     builder.finalize_program
     builder.program
@@ -62,25 +64,27 @@ class TestSnakeCore < Minitest::Test
       xs = list :xs, capacity: 64
       ys = list :ys, capacity: 64
       hit = 0
-      hx = var :hx, 0
-      hy = var :hy, 0
+      hx = 0
+      hy = 0
       start_cells.each do |cx, cy|
         xs.push cx
         ys.push cy
       end
-      moves.each do |dx, dy|
-        hx = xs.last + dx
-        hy = ys.last + dy
-        # Scan the current body: does the new head land on an existing cell?
-        repeat(xs.length) { |i| hit = 1 if xs[i] == hx && ys[i] == hy }
-        xs.push hx
-        ys.push hy
-        unless grow
-          xs.shift
-          ys.shift
+      game_loop do
+        moves.each do |dx, dy|
+          hx = xs.last + dx
+          hy = ys.last + dy
+          # Scan the current body: does the new head land on an existing cell?
+          repeat(xs.length) { |i| hit = 1 if xs[i] == hx && ys[i] == hy }
+          xs.push hx
+          ys.push hy
+          unless grow
+            xs.shift
+            ys.shift
+          end
         end
+        halt
       end
-      halt
     end
     builder.finalize_program
     game_player.run(builder.program)
@@ -131,21 +135,23 @@ class TestSnakeCore < Minitest::Test
       xs = list :xs, capacity: 64
       ys = list :ys, capacity: 64
       [[2, 5], [3, 5], [4, 5]].each { |cx, cy| xs.push cx; ys.push cy }
-      hx = var :hx, 0
-      2.times do
-        hx = xs.last + 1
-        xs.push hx
-        ys.push 5 # the body slides along row 5; only x changes here
-        xs.shift
-        ys.shift
+      hx = 0
+      tail_x = 0
+      head_x = 0
+      len = 0
+      game_loop do
+        2.times do
+          hx = xs.last + 1
+          xs.push hx
+          ys.push 5 # the body slides along row 5; only x changes here
+          xs.shift
+          ys.shift
+        end
+        tail_x = xs.first
+        head_x = xs.last
+        len = xs.length
+        halt
       end
-      tail_x = var :tail_x, 0
-      head_x = var :head_x, 0
-      len = var :len, 0
-      tail_x = xs.first
-      head_x = xs.last
-      len = xs.length
-      halt
     end
     builder.finalize_program
     result = game_player.run(builder.program)

@@ -58,10 +58,10 @@ class TestValueSmallNumbers < Minitest::Test
         hs[at] = edge
       end
       counts = rules.keys.to_h { |name| [name, var(name, 0)] }
-      passes = var :passes, 0
-      t = var :t, 15
-      v = var :v, 0
-      w = var :w, 0
+      passes = 0
+      t = 15
+      v = 0
+      w = 0
       game_loop do
         passes += 1
         t = (t + 1) & 15
