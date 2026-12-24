@@ -199,6 +199,8 @@ module VBlank
           raise RunComparison::AsksTheInterpreter, "to play the sound on through the pass it stops in (`play_sound_through_stopped_pass`)"
         end
         def fill_faces_with(*) = raise(RunComparison::AsksTheInterpreter, "to fill faces by a console chip's rules (`fill_faces_with`)")
+        def fill_columns_with(*) = raise(RunComparison::AsksTheInterpreter,
+                                         "to fill columns by a console chip's rules (`fill_columns_with`)")
         def mix_see_through_with(*) = raise(RunComparison::AsksTheInterpreter,
                                             "to mix a see-through layer by a console chip's rules (`mix_see_through_with`)")
 
