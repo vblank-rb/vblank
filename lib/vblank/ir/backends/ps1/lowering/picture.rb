@@ -99,7 +99,7 @@ module VBlank
               bars = @layers.select { |bg, _| bg.bar? }.values.uniq.sort
               Runtime::Tiles::Screen.new(places: @plane_places, depths: @plane_depths, opaque: @opaque_planes, bar_planes: bars,
                                          levels: @levels, crosses: @crosses, mixed_planes: @mixed_planes,
-                                         marked_planes: @marked_planes,
+                                         marked_planes: @marked_planes, narrow_planes: @narrow_planes,
                                          front_sprites: Picture.front_sprites?(@program))
             end
 
@@ -418,6 +418,9 @@ module VBlank
               end
               @plane_places = texture_memory.reserve_planes(Array.new(count) { |plane| plane_size(plane) }) or
                 refuse_unmade!(TILED_SCREEN, "has backgrounds whose maps together are bigger than the video memory kept for them")
+              @narrow_planes = (0...count).select do |plane|
+                backgrounds_on(plane).any? { |bg| copied_columns(bg, bg.map) < TileMap.grid(bg.map).first }
+              end
               make_plane_tables(count)
               # The planes every background that goes up on draws every pixel of (Runtime::Tiles::Screen#opaque): one
               # of those up hides the backdrop and every plane behind it. A status bar is drawn below the rows the
@@ -508,10 +511,28 @@ module VBlank
               @color_lists_declared.fetch(name) { raise LoweringError, "the list of colours #{name.inspect} is drawn with and never declared" }
             end
 
-            # How big plane +plane+ is, [width, height] in pixels: the biggest grid of the maps that go up on it.
+            # How big plane +plane+ is, [width, height] in pixels: the biggest grid of the maps
+            # that go up on it, across only as far as a tile can ever be (#columns_held).
             def plane_size(plane)
-              grids = backgrounds_on(plane).flat_map { |bg| bg.every_map.map { |map| TileMap.grid(map) } }
-              [grids.map(&:first).max || PLANE_CELLS, grids.map(&:last).max || PLANE_CELLS].map { |cells| cells * TILE_SIDE }
+              backgrounds = backgrounds_on(plane)
+              rows = backgrounds.flat_map { |bg| bg.every_map.map { |map| TileMap.grid(map).last } }
+              columns = backgrounds.map { |bg| columns_held(bg) }
+              [columns.max || PLANE_CELLS, rows.max || PLANE_CELLS].map { |cells| cells * TILE_SIDE }
+            end
+
+            # The columns of +bg+'s field a tile can ever be in: its field, but for a background
+            # given empty cells to cover a wider screen (Nodes::Background#written_size), those of
+            # the field its maps were written for.
+            def columns_held(bg)
+              return TileMap.grid_size_for(bg.written_size.first) if bg.written_size
+
+              bg.every_map.map { |map| TileMap.grid(map).first }.max
+            end
+
+            # The columns of +map+'s field copied onto the plane of its background +bg+: all of
+            # them, or as many as the plane holds, the rest being empty.
+            def copied_columns(bg, map)
+              [TileMap.grid(map).first, @plane_places.fetch(plane_of(bg)).width / TILE_SIDE].min
             end
 
             def plane_of(bg) = @layers.fetch(bg) { raise LoweringError, "the background #{bg.name.inspect} is on no plane" }
@@ -640,16 +661,27 @@ module VBlank
             # +which+ is the map whose cells go onto the plane, or nil to keep the cells the plane holds
             # (SceneryWrites#emit_put_up_keeping_cells), which are of a map the size of the first.
             def emit_put_up(bg, which, reset_view:)
-              columns, rows = TileMap.grid(bg.every_map.fetch(which || 0))
+              map = bg.every_map.fetch(which || 0)
+              field, rows = TileMap.grid(map)
+              columns = copied_columns(bg, map)
               cells = which ? LabelAddress.new(grid_label(bg, which)) : Build.int(0)
               runtime_call("rt_plane_put_up", [Build.int(plane_of(bg)), cells, Build.int(reset_view),
                                                Build.int(columns.bit_length - 1), Build.int(rows), Build.int(plane_table_word(bg)),
                                                Build.int(background_level(bg))])
+              emit_plane_comes_round(bg, field) if columns < field
               emit_plane_mix(bg)
               return if reset_view.zero?
 
               emit_bar_put_up(bg) if bg.bar?
               emit_writes_on_put_up(bg)
+            end
+
+            # +bg+'s plane comes round after +columns+ columns of cells, wider than the cells copied onto it,
+            # where rt_plane_put_up had it come round at their width.
+            def emit_plane_comes_round(bg, columns)
+              state = runtime_place(Runtime::Tiles::PLANES) + (plane_of(bg) * Runtime::Tiles::PLANE_BYTES)
+              @asm.li(:t0, (columns * TILE_SIDE) - 1)
+              emit_store_word(:t0, state + Runtime::Tiles::PLANE_WIDTH_MASK)
             end
 
             # How +bg+'s plane is drawn from now (Runtime::Tiles::PLANE_MIXES), on a plane a see-through background
@@ -713,6 +745,8 @@ module VBlank
 
             def emit_set_tile_of(bg, node)
               columns, rows = TileMap.size_of(bg.every_map.first)
+              # A cell past the columns the plane holds is one that stays empty (#copied_columns).
+              columns = [columns, @plane_places.fetch(plane_of(bg)).width / TILE_SIDE].min
               return emit_set_picked_tile_of(bg, node, columns, rows) if node.picked?
               return if node.tile && node.tile >= bg.tiles.length
 
@@ -1188,10 +1222,11 @@ module VBlank
               [asm.section]
             end
 
-            # The cells of +map+ as its table: its grid's columns a row, its grid's rows (TileMap.grid), each
-            # where its tile is.
+            # The cells of +map+ as its table: the columns copied to the plane a row
+            # (#copied_columns), its grid's rows (TileMap.grid), each where its tile is.
             def grid_words(bg, map)
-              columns, rows = TileMap.grid(map)
+              rows = TileMap.grid(map).last
+              columns = copied_columns(bg, map)
               Array.new(columns * rows) do |at|
                 row = map[at / columns]
                 cell_place(bg, row && Array(row)[at % columns])

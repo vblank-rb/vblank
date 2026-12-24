@@ -85,7 +85,7 @@ module VBlank
             # whose marked cells are drawn again after the sprites (PLANE_MARKS); +front_sprites+
             # for a game with sprites in front (FRONT_SPRITES_FROM).
             Screen = Data.define(:places, :depths, :opaque, :bar_planes, :levels, :crosses, :mixed_planes, :marked_planes,
-                                 :front_sprites)
+                                 :front_sprites, :narrow_planes)
 
             # ### Cells in front of the sprites
             #
@@ -206,7 +206,8 @@ module VBlank
               emit_bar(asm, at) unless screen.bar_planes.empty?
               emit_draw(asm, at, screen, faces, colors)
               emit_sprites_at_level(asm, at) if screen.levels
-              emit_plane_drawing(asm, at, bar: !screen.bar_planes.empty?, mixes: !screen.mixed_planes.empty?)
+              emit_plane_drawing(asm, at, bar: !screen.bar_planes.empty?, mixes: !screen.mixed_planes.empty?,
+                                          narrow: !screen.narrow_planes.empty?)
               emit_marked_cell_drawing(asm, at, bar: !screen.bar_planes.empty?) if marks
               emit_plane_tables(asm, screen.places, screen.depths)
             end
@@ -771,7 +772,7 @@ module VBlank
             # that is PLANE_NOT_DRAWN. +routine+ is another that takes the same arguments, and
             # +command+ says whether it reads a2 where no background is see-through; +passed_over+
             # names the label past the call.
-            def emit_plane_draw_call(asm, at, screen, state, plane, routine: "rt_plane_draw",
+            def emit_plane_draw_call(asm, at, screen, state, plane, routine: plane_draw_routine(screen, plane),
                                      command: !screen.mixed_planes.empty?, passed_over: "rt_tiles_draw_passed_over")
               h = Console::PS1Hardware
               mixed = screen.mixed_planes.include?(plane)
@@ -789,6 +790,11 @@ module VBlank
               end
               asm.jal("rt_draw_list_kick")
               asm.label(not_drawn) if mixed
+            end
+
+            # rt_plane_draw, or its entry for a plane narrower than the field it comes round in.
+            def plane_draw_routine(screen, plane)
+              screen.narrow_planes.include?(plane) ? "rt_plane_draw_narrow" : "rt_plane_draw"
             end
 
             # The marked cells of each plane that is up, drawn over the sprites, in the order the
@@ -1164,18 +1170,31 @@ module VBlank
             # In a game with a see-through background (+mixes+), a2 = the rectangles' command (#emit_plane_draw_call),
             # which no routine called here changes. Its low bits may hold the way the plane mixes, which land in the
             # command's colour, and a raw textured rectangle mixes no colour in.
-            def emit_plane_drawing(asm, at, bar:, mixes: false)
+            def emit_plane_drawing(asm, at, bar:, mixes: false, narrow: false)
               h = Console::PS1Hardware
               word = ->(index) { DrawList.word_offset_bytes(index) }
               rows = at.call(SCENERY_ROWS) if bar
+              # In a narrow plane's game, the columns past which the plane in hand holds nothing are
+              # kept above the registers kept.
+              held_at = 4 * (PLANE_DRAW_KEPT.length + 1)
+              frame = 4 * (PLANE_DRAW_KEPT.length + 1 + (narrow ? 1 : 0))
+              if narrow
+                asm.label("rt_plane_draw_narrow")
+                asm.b("rt_plane_draw_entry") { asm.li(:t9, PAGE_SIDE) }
+              end
               asm.label("rt_plane_draw")
+              if narrow
+                asm.li(:t9, 0x7FFF) # no plane comes round this far: all it comes round in is drawn
+                asm.label("rt_plane_draw_entry")
+              end
               if bar
                 asm.lw(:t0, rows, :gp)
                 asm.blez(:t0, "rt_plane_draw_none")
               end
-              asm.addiu(:sp, :sp, -4 * (PLANE_DRAW_KEPT.length + 1))
+              asm.addiu(:sp, :sp, -frame)
               asm.sw(:ra, 0, :sp)
               PLANE_DRAW_KEPT.each_with_index { |register, i| asm.sw(register, 4 + (i * 4), :sp) }
+              asm.sw(:t9, held_at, :sp) if narrow
               asm.move(:s0, :a0)
               asm.move(:s1, :a1)
               asm.lw(:t0, PLANE_SCROLL_Y, :s0)
@@ -1190,6 +1209,13 @@ module VBlank
               asm.move(:s5, :zero)
               asm.label("rt_plane_draw_piece")
               emit_run_to_page_edge(asm, :s7, :s6, h::SCREEN_WIDTH, :s5, "rt_plane_draw_piece_fits")
+              if narrow
+                # Past the page of a narrow plane nothing is drawn: the run to the next page is
+                # skipped.
+                asm.lw(:t0, held_at, :sp)
+                asm.slt(:t0, :s6, :t0)
+                asm.beq(:t0, :zero, "rt_plane_draw_piece_past")
+              end
               # The page: the corner's, then for each page across as many 64s of halfwords as 256 texels take
               # (four at 15 bits, two at 8, one at 4), and one down.
               asm.lw(:t4, PLANE_SHIFT, :s0)
@@ -1221,6 +1247,7 @@ module VBlank
               asm.sll(:t0, :s4, 16)
               asm.or(:t0, :t0, :s7)
               asm.sw(:t0, word.call(3), :t1)
+              asm.label("rt_plane_draw_piece_past") if narrow
               asm.addu(:s5, :s5, :s7)
               asm.addu(:s6, :s6, :s7)
               asm.lw(:t1, PLANE_WIDTH_MASK, :s0)
@@ -1240,7 +1267,7 @@ module VBlank
               asm.bne(:t0, :zero, "rt_plane_draw_band")
               asm.lw(:ra, 0, :sp)
               PLANE_DRAW_KEPT.each_with_index { |register, i| asm.lw(register, 4 + (i * 4), :sp) }
-              asm.jr(:ra) { asm.addiu(:sp, :sp, 4 * (PLANE_DRAW_KEPT.length + 1)) }
+              asm.jr(:ra) { asm.addiu(:sp, :sp, frame) }
               return unless bar
 
               asm.label("rt_plane_draw_none")

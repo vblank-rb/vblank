@@ -10,8 +10,6 @@ require "test_helper"
 # console; the columns it checks are those the console's screen has.
 class TestNarrowMapsOnWideScreens < Minitest::Test
   CONSOLES = %i[gba gbc snes genesis ps1 dos].freeze
-  # The Color shows one background at a time.
-  LAYERED_CONSOLES = (CONSOLES - %i[gbc]).freeze
 
   # An Advance's screen in cells and pixels: walls all round, empty inside.
   ROOM = Ractor.make_shareable([("#" * 30), *Array.new(18, "##{' ' * 28}#"), ("#" * 30)])
@@ -190,7 +188,7 @@ class TestNarrowMapsOnWideScreens < Minitest::Test
   def test_a_field_wide_sky_behind_a_narrow_room
     skip_on_gbc "the Color shows one background at a time"
     test = self.class
-    game = VBlank.game("SKYANDROOM", consoles: LAYERED_CONSOLES) do
+    game = VBlank.game("SKYANDROOM", consoles: CONSOLES) do
       screen :tiled
       test.night(self)
       sky = background :sky, tiles: :night, map: test.marked(32)
@@ -221,7 +219,7 @@ class TestNarrowMapsOnWideScreens < Minitest::Test
   def test_a_block_of_a_field_wide_sky_shows_everywhere_the_sky_does
     skip_on_gbc "the Color shows one background at a time"
     test = self.class
-    game = VBlank.game("SKYBLOCKS", consoles: LAYERED_CONSOLES) do
+    game = VBlank.game("SKYBLOCKS", consoles: CONSOLES) do
       screen :tiled
       test.night(self)
       sky = background :sky, tiles: :night, map: test.marked(32)
@@ -269,6 +267,77 @@ class TestNarrowMapsOnWideScreens < Minitest::Test
         assert_wall run, 0, 80
         assert_wall run, 256, 80 if run.screen.width > 256
         assert_blank run, 236, 80
+      else
+        assert_wall run, 236, 80
+        assert_empty_right_of run, ROOM_WIDTH, 80
+      end
+    end
+  end
+
+  # The field given to the room comes round at its own width, wider than the room and the screen.
+  # Every pass is held to the interpreter's picture, through one round and more, with cells
+  # changed as it goes.
+  def test_a_room_scrolled_comes_round_as_wide_as_the_field_it_was_given
+    test = self.class
+    [30, 40].each do |passes|
+      game = VBlank.game("ROUND", consoles: CONSOLES) do
+        screen :tiled
+        test.stone(self)
+        room = background :room, tiles: :stone, map: ROOM
+        x = 0
+        game_loop do
+          x += 16 if x < 528
+          room.set_tile 29, 10, "#"
+          room.set_tile x.clamp(0, 29), 12, "#"
+          room.scroll_to x, 0
+        end
+      end
+      run = played(game, frames: passes)
+      next unless run.screen.width > 256
+
+      if passes == 30
+        # Scrolled 400 or so: the room's left wall has come round to the middle of the screen.
+        left = 512 - run[:x]
+        assert_wall run, left + 4, 80
+        assert_blank run, left - 4, 80
+      else
+        # Scrolled 528: sixteen pixels into the second round.
+        assert_wall run, 220, 80
+        assert_blank run, 236, 80
+        assert_blank run, 300, 80
+      end
+    end
+  end
+
+  # A scene with a narrow room and a scene with a map that fills a wider field take turns on one
+  # layer.
+  def test_a_narrow_room_and_a_wider_map_take_turns
+    [6, 12].each do |frames|
+      test = self.class
+      wide = Ractor.make_shareable(test.marked(48))
+      game = VBlank.game("WIDETURNS", consoles: CONSOLES) do
+        screen :tiled
+        test.stone(self)
+        scene(:inside) { background :room, tiles: :stone, map: ROOM }
+        scene(:outside) { background :far, tiles: :stone, map: wide }
+        time = 0
+        state = :inside
+        game_loop do
+          time += 1
+          state = :outside if time == 4
+          state = :inside if time == 8
+          case state
+          when :inside then call :inside
+          when :outside then call :outside
+          end
+        end
+      end
+      run = played(game, frames: frames)
+
+      if frames == 6
+        assert_wall run, 0, 80
+        assert_blank run, 236, 80
+        assert_blank run, 260, 80
       else
         assert_wall run, 236, 80
         assert_empty_right_of run, ROOM_WIDTH, 80

@@ -92,6 +92,11 @@ module VBlank
         # holds whether it is held to one now. It goes back to 0, shown everywhere, as the scene the
         # background belongs to takes over, as +choice+ does. Absent on every other background.
         #
+        # +written_size+, on a background whose maps were given empty cells to cover a wider
+        # screen, is the columns and rows they were written with: no cell past them ever holds a
+        # tile. A console can keep its copy of the map that small, so long as it comes round where
+        # the padded map does. Absent on every other background.
+        #
         # +follows+, on a background drawn with a list of colours the game changes (ColorList),
         # names that list. Its +recolors+ are then the sets the list can hold, counted as the list
         # counts them, and its colours are what the list holds: a target whose backgrounds and
@@ -110,7 +115,7 @@ module VBlank
                  palette_names: :list, sets: :list, set_starts: :list, map_sets: :list, bar_top: :int,
                  above_row: :int, alone: :flag, hides_sprites: :flag, boxed: :name, follows: :name, follows_each: :list, from_file: :file_backgrounds,
                  in_front: :list, first_color_solid: :flag, shares_colors_with: :name, bar_moved: :flag,
-                 keeps_place_at_wait: :flag
+                 keeps_place_at_wait: :flag, written_size: :list
 
         # +in_front+, on a background some of whose cells are drawn in front of the sprites (a
         # background from the data pack told `cells_in_front: true`), lists the numbers of its

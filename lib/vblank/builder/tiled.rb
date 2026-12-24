@@ -684,7 +684,9 @@ module VBlank
                                         tile_w: set.tile_w, tile_h: set.tile_h,
                                         scene: declaring_scene, bar_top: bar_top, above_row: above_row,
                                         alone: alone != false, hides_sprites: alone == :without_sprites,
-                                        affine: @screen_mode == :rotozoom, **(sets || {})))
+                                        affine: @screen_mode == :rotozoom,
+                                        written_size: (IR::TileMap.size_of(grids.first) if declared.written_maps),
+                                        **(sets || {})))
         # Which scene this background belongs to, so that everything written for it each
         # frame is written only while that scene is the live one. Where a background sits
         # is a property of the console's layer rather than of the background, and scenes
@@ -816,6 +818,7 @@ module VBlank
         if (written = background.written_maps)
           background.node.map = written.first
           background.node.maps = written if written.size > 1
+          background.node.written_size = nil
         end
         angle_var = :"__bg_#{name}_angle"
         scale_var = :"__bg_#{name}_scale"
