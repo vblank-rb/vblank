@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A game with a painted scene and a tiled one still changes cells in the tiled one. The list of
 # cells to write in the blank (Runtime::Picture::CELLS) must hold as many as a pass keeps for it,
@@ -8,6 +9,7 @@ require "test_helper"
 # the usual limit wrote cells over the far list's own places, and a put-up that took the queued
 # cells out then walked a list that was not one and never came back.
 class TestGBCPaintedAndTiledCells < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   def test_cells_changed_in_a_tiled_scene_beside_a_painted_one_show_as_the_interpreter_shows_them
@@ -33,16 +35,15 @@ class TestGBCPaintedAndTiledCells < Minitest::Test
   end
 
   private def take_down_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:green_art, "#" => :green) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "g" => :green_art
       image(:dot, "#" => :white) { "##\n##" }
       sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      mode = var :mode, 0
-      at = var :at, 0
+      passes = 0
+      mode = 0
+      at = 0
       scene(:first_tiled) do
         screen :tiled
         field = background :field, tiles: :set, map: Array.new(18) { "#" * 20 }
@@ -70,22 +71,19 @@ class TestGBCPaintedAndTiledCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue, "." => :white) { "#.#.#.#.\n" * 8 }
       image(:green_art, "#" => :green, "." => :white) { "##..##..\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
       image(:dot, "#" => :white) { "##\n##" }
       sprite :dot, at: [100, 100]
-      which = var :which, 0
-      passes = var :passes, 0
-      at = var :at, 0
+      which = 0
+      passes = 0
+      at = 0
       scene(:tiled) do
         screen :tiled
         field = background :field, tiles: { main: :set },
@@ -104,11 +102,10 @@ class TestGBCPaintedAndTiledCells < Minitest::Test
         fill_rect 10, 10, 40, 40, :blue
       end
       game_loop do
+        which += 1 if pressed(:a) # a write, so that which is a number the game keeps
         passes += 1
         call({ 0 => :tiled, 1 => :painted }, number: :which)
       end
     end
-    b.finalize_program
-    b.program
   end
 end

@@ -20,6 +20,7 @@ class TestGBCClock < Minitest::Test
     b = Builder.new
     b.instance_eval do
       now = clock
+      # `var`: a name each, made from a list.
       readings = DATE.to_h { |name| [name, var(name, -1)] }
       present = -1
       set = -1

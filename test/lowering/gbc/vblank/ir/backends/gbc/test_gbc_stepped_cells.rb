@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A counted loop that changes the cells of a background at a column and a row it steps
 # (`360.times { |i| field.set_tile i % 20, i / 20, "." }`, IR::StepsBesideTurn) stores them straight
@@ -11,6 +12,7 @@ require "test_helper"
 # where its place is worked out instead, and the tests of those say so by the instruction the
 # stepped loop's stores are made of, SET 3,H (0xCB 0xDC: the colours are 0x800 on from the tiles).
 class TestGBCSteppedCells < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   # The colours of a cell are written after SET 3,H, and the pointer put back with RES 3,H.
@@ -101,8 +103,7 @@ class TestGBCSteppedCells < Minitest::Test
   # Every game: a map of tiles, a sprite moving, and each fourth pass a fill of one tile and then
   # the other (the first block of a game is its pictures).
   private def fill_game_90
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -111,8 +112,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -128,13 +129,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def fill_game_100
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -143,8 +141,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -160,13 +158,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def fill_game_130
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -175,8 +170,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -192,13 +187,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def whole_row_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -207,8 +199,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -224,13 +216,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def masked_row_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -239,8 +228,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -256,13 +245,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def fill_game_360
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -271,8 +257,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -288,20 +274,17 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def two_scenes_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       image(:green_art, "#" => :green) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
-      which = var :which, 0
-      passes = var :passes, 0
+      which = 0
+      passes = 0
       scene(:one) do
         field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
         if passes == 3
@@ -321,19 +304,16 @@ class TestGBCSteppedCells < Minitest::Test
         call({ 0 => :one, 1 => :two }, number: :which)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def stop_when_game(turns, width)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:green_art, "#" => :green) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "g" => :green_art
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         if passes < 4
@@ -343,13 +323,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def around_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -358,8 +335,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -377,13 +354,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def scroll_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -392,8 +366,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -411,13 +385,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def call_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -426,8 +397,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -445,13 +416,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def now_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -460,8 +428,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -477,13 +445,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def other_background_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -493,8 +458,8 @@ class TestGBCSteppedCells < Minitest::Test
       other = status_bar :bar, tiles: :set, map: Array.new(4) { "#" * 20 }, top: 128
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -512,13 +477,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def wide_wrap_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -527,8 +489,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 20 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -544,13 +506,10 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def short_map_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -559,8 +518,8 @@ class TestGBCSteppedCells < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(12) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dot = sprite :dot, at: [100, 100]
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       func(:busy) { work += 1 }
       game_loop do
         passes += 1
@@ -576,7 +535,5 @@ class TestGBCSteppedCells < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 end

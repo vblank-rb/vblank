@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # The quick ways a color cartridge takes with a BYTE written in the program — a comparison with
 # one, a number held between two of them, a number times one (Lowering#emit_compare_with_byte,
@@ -9,6 +10,7 @@ require "test_helper"
 # two bytes, which a read of a table longer than 256 entries is. Every answer is checked against
 # the interpreter's on every pass.
 class TestGBCBytePaths < Minitest::Test
+  include CompiledProgram
   STEP = 37
 
   # Each number a quick way can get wrong: either side of every end the game below writes, the
@@ -50,15 +52,15 @@ class TestGBCBytePaths < Minitest::Test
   # A number walking from far below nought to past a byte.
   private def walking_number
     test = self
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       # Four strides of 9001 from here land on -185, and steps of 37 then walk past 255.
-      n = var :n, -36_189
+      n = -36_189
+      # `var`: a name each, made from a list.
       answers = ANSWERS.to_h { |name| [name, var(name, 0)] }
       steps = table :steps, [3, 1, 4, 1, 5]
       long = table :long, TestGBCBytePaths::LONG, width: :half
-      picked = var :picked, 0
-      read_long = var :read_long, 0
+      picked = 0
+      read_long = 0
       game_loop do
         if n.abs < 400
           n += TestGBCBytePaths::STEP
@@ -70,20 +72,18 @@ class TestGBCBytePaths < Minitest::Test
         read_long = long[n]
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # Each of EDGES in turn, one a pass.
   private def edge_numbers
     test = self
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       edges = table :edges, TestGBCBytePaths::EDGES, width: :word
       long = table :long, TestGBCBytePaths::LONG, width: :half
-      at = var :at, 0
-      n = var :n, 0
-      read_long = var :read_long, 0
+      at = 0
+      n = 0
+      read_long = 0
+      # `var`: a name each, made from a list.
       answers = ANSWERS.to_h { |name| [name, var(name, 0)] }
       game_loop do
         n = edges[at]
@@ -92,8 +92,6 @@ class TestGBCBytePaths < Minitest::Test
         at += 1
       end
     end
-    b.finalize_program
-    b.program
   end
 
   def test_every_answer_is_the_interpreters_for_a_walking_number

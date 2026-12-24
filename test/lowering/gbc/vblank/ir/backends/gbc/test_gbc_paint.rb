@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A painted screen on a Game Boy Color is 360 tiles the runtime keeps in work memory and sends to
 # the console between passes (GBC::Runtime::Paint). Each test is a small painted program played as
 # a Color cartridge and checked against the interpreter after every pass (GBC::CheckedRun), so a
 # picture that differs anywhere fails it, besides what it asserts.
 class TestGBCPaint < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   # A clear in a new colour turns every cell not showing its own tile that colour, and a tile painted
@@ -28,7 +30,7 @@ class TestGBCPaint < Minitest::Test
   def test_a_clear_in_a_new_colour_every_pass_takes_a_frame_a_pass
     run = checked(frames: 6) do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         if n % 2 == 0
@@ -54,6 +56,7 @@ class TestGBCPaint < Minitest::Test
           ggr
         ART
       end
+      # `var`: no game loop writes it, so a plain number would be settled when the game is built.
       var :x, 6
       clear_screen :blue
       blit :flag, :x, 30
@@ -77,6 +80,7 @@ class TestGBCPaint < Minitest::Test
       image :tall, "." => :transparent, "g" => :green do
         "g.\ng.\n"
       end
+      # `var`: no game loop writes it, so a plain number would be settled when the game is built.
       var :which, 1
       clear_screen :blue
       blit %i[wide tall], 20, 20, showing: :which
@@ -113,6 +117,7 @@ class TestGBCPaint < Minitest::Test
       image :bar, "r" => :red do
         "#{'r' * 20}\n" * 3
       end
+      # `var`: no game loop writes it, so a plain number would be settled when the game is built.
       var :x, 2
       clear_screen :blue
       inside 9, 11, 5, 1 do
@@ -155,6 +160,7 @@ class TestGBCPaint < Minitest::Test
       image :wall, "." => :transparent, "r" => :red, "g" => :green do
         "gr\ngr\ng.\ngg\n"
       end
+      # `var`: no game loop writes it, so a plain number would be settled when the game is built.
       var :slice, 1
       var :tall, 16
       var :top, -2
@@ -192,10 +198,7 @@ class TestGBCPaint < Minitest::Test
   private
 
   def checked(frames:, &game)
-    builder = Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    program = builder.program
+    program = compiled_program(&game)
     program.console = :gbc
     GBC::CheckedRun.new.run(program, frames: frames)
   end

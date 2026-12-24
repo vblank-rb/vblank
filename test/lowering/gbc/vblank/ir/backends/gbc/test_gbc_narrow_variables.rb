@@ -56,6 +56,7 @@ class TestGBCNarrowVariables < Minitest::Test
   def test_a_variable_the_game_declared_narrow_is_left_as_declared
     builder = Builder.new
     builder.instance_eval do
+      # `var`: the test is about a kept width.
       small = var :small, 0, width: :half
       game_loop { small = 5 }
     end

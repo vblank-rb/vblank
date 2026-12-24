@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "effect_strikes_heard"
 
 # A sound effect on the sound driver's timer, played by the Color's sound program at the driver's
@@ -12,6 +13,7 @@ require "effect_strikes_heard"
 # one before it left, in frames from power-on: the frame whose sound holds it, and how far through
 # that frame's sample pairs it is.
 class TestGBCEffectStrikesInFrame < Minitest::Test
+  include CompiledProgram
   include EffectStrikesHeard
 
   Score = VBlank::Audio::Score
@@ -211,7 +213,7 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 100 # twice the effects' 50 ticks a second
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play count % TABLE_EFFECTS if count % 5 == 2
         list.play 0 if count % 7 == 3
@@ -223,10 +225,7 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
   def test_effects_kept_in_the_banks_start_and_move_on_as_the_interpreter_does
     code = table_game
     built = VBlank.build("TABLE", console: :gbc, out: nil, err: nil, &code)
-    builder = Builder.new
-    builder.instance_eval(&code)
-    builder.finalize_program
-    program = builder.program.copy.tap { |copy| copy.console = :gbc }
+    program = compiled_program(&code).copy.tap { |copy| copy.console = :gbc }
 
     assert built.built.code.key?("rt_sfx_started"), "the effects are played from their rows"
     VBlank::IR::Backends::GBC::CheckedRun.new.run(program, frames: 200) # raises where the two part

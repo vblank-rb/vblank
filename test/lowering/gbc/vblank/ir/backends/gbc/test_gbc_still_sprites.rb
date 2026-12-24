@@ -89,6 +89,7 @@ class TestGBCStillSprites < Minitest::Test
         columns = table :columns, [16, 64]
         # `var`: declared inside a scene's body, and set once at power-on.
         field = var :field, 0
+        # `var`: declared inside a scene's body, and set once at power-on.
         passes = var :passes, 0
         fade = var :fade, 0
         step = var :step, 0

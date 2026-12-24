@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "sound_moments_game"
 
 # A game on its sound driver's timer that plays a recording too. The Color has one timer and the
@@ -8,6 +9,7 @@ require "sound_moments_game"
 # (Runtime::LineWakes). Each game here keeps a recording sounding while the wakes come, and is held
 # to the interpreter: its sound and its picture pass by pass, and each note's moment.
 class TestGBCSoundDriverTimerRecording < Minitest::Test
+  include CompiledProgram
   Game = SoundMomentsGame
 
   # A square wave, sixteen samples up and sixteen down.
@@ -25,9 +27,9 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
-      count = var(:count, 0)
-      first = var(:first, 0)
-      busy = var(:busy, 0)
+      count = 0
+      first = 0
+      busy = 0
       repeat(setting_up_turns) { busy += 1 } if setting_up_turns.positive?
       game_loop do
         first = frames_since_power_on if reads_power_on && count == 0
@@ -41,10 +43,7 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
   end
 
   private def program_of(&)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&)
-    builder.finalize_program
-    builder.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &)
   end
 
   private def assert_plays_as_the_interpreter(program, frames: 120)
@@ -153,7 +152,7 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
       sfx = sound_effects :sfx, { chime: chime }
       hum = sample :hum, pcm: pcm
       hum.play(loop: true)
-      count = var(:count, 0)
+      count = 0
       game_loop do
         sfx.play :chime if count & 31 == 12
         count = count + 1
@@ -204,7 +203,7 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
         music.play 0
       end
       hum = sample :hum, pcm: pcm
-      count = var(:count, 0)
+      count = 0
       game_loop do
         hum.play if count == 30
         count = count + 1

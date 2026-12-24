@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # An interrupt that reads its own bank of the cartridge, taken in the middle of a copy from a banked
 # table (Runtime::Lists#emit_copy_from_bank): the music player at the blank, for songs' notes kept
@@ -9,6 +10,7 @@ require "test_helper"
 # another one. Each pass copies 3000 entries, more than a frame's work, so the interrupts come
 # inside the copy.
 class TestGBCBankInterrupts < Minitest::Test
+  include CompiledProgram
   # A note's pitch a sixteenth long, then the next: a tune that never repeats a bar.
   PITCHES = %i[C4 D4 E4 F4 G4 A4 B4 C5 D5 E5 F5 G5].freeze
   NOTES = 1800 # more than the part always in view holds for two voices, so they go to a bank
@@ -16,16 +18,13 @@ class TestGBCBankInterrupts < Minitest::Test
   FRAMES = 60
 
   private def program_of(&game)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       colors :dot_colors, [:transparent, :white]
       image :dot, width: 8, height: 8, colors: :dot_colors, places: Array.new(64, 1)
       sprite :dot, at: [0, 0]
       instance_eval(&game)
     end
-    builder.finalize_program
-    builder.program
   end
 
   # A song on two voices and a table longer than two banks, copied from a new place each pass. With
@@ -42,8 +41,8 @@ class TestGBCBankInterrupts < Minitest::Test
       entries = Array.new(40_000) { |i| (((i * 7) + (i / 8192 * 31)) % 201) - 100 }
       source = table :source, entries, width: :byte
       row = list :row, capacity: COPIED, width: :byte
-      pass = var :pass, 0
-      at = var :at, 0
+      pass = 0
+      at = 0
       play_song :tune
       game_loop do
         pass += 1
@@ -63,7 +62,7 @@ class TestGBCBankInterrupts < Minitest::Test
         table :"source#{n}", Array.new(8000) { |i| (((i * 7) + (n * 31)) % 201) - 100 }, width: :byte
       end
       row = list :row, capacity: COPIED, width: :byte
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         hum.play(loop: true) if pass == 1

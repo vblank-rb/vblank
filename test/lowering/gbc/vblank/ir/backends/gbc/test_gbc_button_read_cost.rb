@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "stringio"
 
 # A button named in the program, asked whether it is held or was pressed, is a byte read and a bit
@@ -8,6 +9,7 @@ require "stringio"
 # Input": the buttons are read once a frame into a byte, a bit each). The frame's one read of the
 # buttons stays where it is; what is measured is each test of a button after it.
 class TestGBCButtonReadCost < Minitest::Test
+  include CompiledProgram
   # A frame of the Color at double speed in the profiler's units, a quarter of an instruction cycle:
   # 154 lines of 228 instruction cycles.
   UNITS_A_FRAME = 154 * 228 * 4
@@ -51,10 +53,9 @@ class TestGBCButtonReadCost < Minitest::Test
   # +tests+ tests a pass of +read+ (:held or :pressed), each button in turn, each counting.
   private def buttons_game(read, tests)
     buttons = %i[a b select start right left up down] # the Color's eight
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
-      count = var :count, 0
+      count = 0
       game_loop do
         tests.times do |i|
           button = buttons[i % buttons.length]
@@ -62,7 +63,5 @@ class TestGBCButtonReadCost < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 end

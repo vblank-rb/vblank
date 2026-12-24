@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A list filled from a table kept in the cartridge's banks (Runtime::Lists#emit_copy_from_bank): the
 # values are the interpreter's, what a game that does not need it carries is nothing, and a copy
 # from a bank costs a fixed amount more than one from view, however many entries it copies.
 class TestGBCListCopyFromBanks < Minitest::Test
+  include CompiledProgram
   # A table past this is cut into parts of this size (Runtime::Calls::TABLE_PART_BYTES).
   PART = VBlank::IR::Backends::GBC::Runtime::Calls::TABLE_PART_BYTES
   COPY_ROUTINES = /\Art_list_/
@@ -18,10 +20,7 @@ class TestGBCListCopyFromBanks < Minitest::Test
   LONG_BYTES = 8000
 
   private def program_of(&game)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &game)
   end
 
   private def built(program) = VBlank::IR::Backends::GBC.new.build(program, title: "COPIES").built
@@ -50,8 +49,8 @@ class TestGBCListCopyFromBanks < Minitest::Test
       b = list :b, capacity: 40, width: :half
       c = list :c, capacity: 40
       d = list :d, capacity: 8, width: :byte
-      step = var :step, 0
-      at = var :at, 0
+      step = 0
+      at = 0
       game_loop do
         step += 1
         at = PART - 24 + (step * 3)
@@ -94,9 +93,9 @@ class TestGBCListCopyFromBanks < Minitest::Test
       row = list :row, capacity: PLAN_BYTES, width: :byte
       wide = list :wide, capacity: 8, width: :half
       wider = list :wider, capacity: 8
-      pass = var :pass, 0
-      total = var :total, 0
-      at = var :at, 0
+      pass = 0
+      total = 0
+      at = 0
       func :take do
         plans.each_with_index { |plan, n| row.copy_from plan, at: 0, count: PLAN_BYTES if (pass % PLANS) == n }
         at = pass % 16
@@ -149,8 +148,8 @@ class TestGBCListCopyFromBanks < Minitest::Test
       both = table :both, Array.new(1100) { |i| (i % 90) - 45 }, width: :byte
       a = list :a, capacity: 16, width: :byte
       b = list :b, capacity: 16, width: :byte
-      pass = var :pass, 0
-      total = var :total, 0
+      pass = 0
+      total = 0
       game_loop do
         pass += 1
         a.copy_from only, at: pass, count: 16

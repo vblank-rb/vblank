@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "stringio"
 
 # A pass that changes many cells of a background has them all written in the blank after it, so the
@@ -9,6 +10,7 @@ require "stringio"
 # has to wait for the display, or it would be lost, and the interpreter's picture, held on every
 # pass, would show it.
 class TestGBCCellsInTheBlank < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   # Cells on the top rows that land before the display reaches them. A pass keeps more than this
@@ -161,15 +163,14 @@ class TestGBCCellsInTheBlank < Minitest::Test
   # +cells+ cells a pass, each the other tile from the pass before, at places spread over the
   # screen, with +spread+ turns of a loop after each and up to +vary+ more, a number the pass counts.
   private def cells_written_now_game(cells, spread, vary, now:)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       game_loop do
         passes += 1
         cells.times do |i|
@@ -184,13 +185,10 @@ class TestGBCCellsInTheBlank < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def bar_cells_game(cells, top: 0)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -198,7 +196,7 @@ class TestGBCCellsInTheBlank < Minitest::Test
       board = status_bar :bar, tiles: :set, map: Array.new(18) { "#" * 20 }, top: top
       image(:dot, "#" => :white) { "##\n##" }
       dots = Array.new(40) { |i| sprite :dot, at: [(i % 8) * 8, 8 * (i / 8)] }
-      turn = var :turn, 0
+      turn = 0
       game_loop do
         turn = 1 - turn
         dots.each { |dot| dot.x += 1 }
@@ -209,19 +207,16 @@ class TestGBCCellsInTheBlank < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def cell_changed_twice_game(others, now: false)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         if passes == 3
@@ -231,20 +226,17 @@ class TestGBCCellsInTheBlank < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # Every cell of the screen changed one pass in four, the other way four passes later.
   private def screen_change_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         if (passes & 7) == 4
@@ -254,24 +246,21 @@ class TestGBCCellsInTheBlank < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # On pass 3 the corner cell changes, then 589 others, then the corner again, which lands in the far
   # list; on pass 4, 1240 changes that leave the corner alone, more than both lists hold.
   private def both_lists_after_far_pass_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       image(:green_art, "#" => :green) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
-      passes = var :passes, 0
-      col = var :col, 0
-      row = var :row, 0
+      passes = 0
+      col = 0
+      row = 0
       game_loop do
         passes += 1
         if passes == 3
@@ -302,15 +291,12 @@ class TestGBCCellsInTheBlank < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # On pass 3: a hundred changes of the bar's cells and a hundred of the background's, the bar's
   # other map shown, then five of the bar's and seventy of the background's.
   private def bar_map_over_many_cells_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -319,7 +305,7 @@ class TestGBCCellsInTheBlank < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       board = status_bar :bar, tiles: :set, map: { plain: Array.new(4) { "#" * 20 }, other: Array.new(4) { "." * 20 } },
                                top: 128
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         if passes == 3
@@ -331,13 +317,10 @@ class TestGBCCellsInTheBlank < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def cells_game(cells)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -345,7 +328,7 @@ class TestGBCCellsInTheBlank < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       image(:dot, "#" => :white) { "##\n##" }
       dots = Array.new(40) { |i| sprite :dot, at: [(i % 8) * 8, 8 * (i / 8)] }
-      turn = var :turn, 0
+      turn = 0
       game_loop do
         turn = 1 - turn
         dots.each { |dot| dot.x += 1 }
@@ -357,7 +340,5 @@ class TestGBCCellsInTheBlank < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 end

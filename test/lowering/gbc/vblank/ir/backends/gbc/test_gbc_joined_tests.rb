@@ -1,32 +1,32 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Two tests joined by `||` OR `&&` are a compare and a jump each, as on the console's own games, so
 # a game can ask them many times a frame. What they mean does not change: the right side is left
 # unasked only where the interpreter could not tell.
 class TestGBCJoinedTests < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   private def game_of(&game)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot, "#" => :white) { "##\n##" }
       sprite :dot, at: [8, 8]
       instance_eval(&game)
     end
-    b.finalize_program
-    b.program
   end
 
   # A pass of two hundred joined tests, on narrow variables, keeps a frame a pass.
   def test_many_joined_tests_keep_a_frame_a_pass
     program = game_of do
+      # `var`: the test is about a kept width.
       frames = var :frames, 0, width: :byte
       seconds = var :seconds, 3, width: :byte
-      hits = var :hits, 0
-      shown = var :shown, 0
+      hits = 0
+      shown = 0
       game_loop do
         200.times { hits += 1 if frames != 0 || seconds != 0 }
         frames += 1 unless frames == 100 || seconds < 0
@@ -45,17 +45,18 @@ class TestGBCJoinedTests < Minitest::Test
 
   private def shapes_game
     game_of do
+      # `var`: the test is about a kept width.
       a = var :a, 0, width: :byte
       b = var :b, 0, width: :half
-      c = var :c, 0
-      hit0 = var :hit0, 0
-      hit1 = var :hit1, 0
-      hit2 = var :hit2, 0
-      hit3 = var :hit3, 0
-      hit4 = var :hit4, 0
-      hit5 = var :hit5, 0
-      hit6 = var :hit6, 0
-      hit7 = var :hit7, 0
+      c = 0
+      hit0 = 0
+      hit1 = 0
+      hit2 = 0
+      hit3 = 0
+      hit4 = 0
+      hit5 = 0
+      hit6 = 0
+      hit7 = 0
       game_loop do
         a += 1
         b += 3
@@ -76,9 +77,10 @@ class TestGBCJoinedTests < Minitest::Test
   # A number drawn at random on the right is drawn whether or not it is asked, as the interpreter's.
   def test_a_chance_on_the_right_agrees_with_the_interpreter
     program = game_of do
+      # `var`: the test is about a kept width.
       a = var :a, 0, width: :byte
-      hits = var :hits, 0
-      other = var :other, 0
+      hits = 0
+      other = 0
       seed 7
       game_loop do
         a += 1
@@ -104,10 +106,14 @@ class TestGBCJoinedTests < Minitest::Test
     game_of do
       xs = list :xs, capacity: 4, width: :byte
       xs.push 1
-      n = var :n, 3
-      a = var :a, 1
-      hits = var :hits, 0
+      n = 3
+      a = 1
+      hits = 0
       game_loop do
+        if pressed(:a) # a write of each, so that they are numbers the game keeps
+          n += 1
+          a += 1
+        end
         if join == :or
           hits += 1 if (a == 1) | (xs[n] == 0)
         else

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "stringio"
 require "tmpdir"
 require "digest"
@@ -12,6 +13,7 @@ require "made_up_original_layouts"
 # 19 cells. The console's own games put a screen up in a blank without losing a frame, so the pass the
 # scene takes over on takes one frame, and a note the tune strikes then is struck on its frame.
 class TestGBCBigMapArrival < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   # The pass the map scene takes over, and how many different tiles the map is made of.
@@ -101,8 +103,7 @@ class TestGBCBigMapArrival < Minitest::Test
     places = CELL_PLACES
     palette = PALETTE
     spots = VIEW_SPOTS
-    b = VBlank::Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       colors :palette_0, palette
       pictures = cells.uniq.to_h do |cell|
@@ -111,14 +112,12 @@ class TestGBCBigMapArrival < Minitest::Test
       end
       tiles :island_tiles, pictures
       island = background :island, tiles: :island_tiles, map: cells.each_slice(ACROSS).map { |row| row.map { |cell| :"cell_#{cell}" } }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         spots.each_with_index { |(x, y), at| island.scroll_to(x, y) if pass == at + 1 }
       end
-    end
-    b.finalize_program
-    b.program.copy.tap { |program| program.console = :gbc }
+    end.copy.tap { |program| program.console = :gbc }
   end
 
   # A made-up Color original: its colours, its tiles, and the map, a cell three bytes: the tile's

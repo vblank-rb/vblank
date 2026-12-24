@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # What `fade ..., by:` costs the Color beside the percentage form, in the processor's cycles. The
 # budget is the percentage form's own, measured beside it: the walk of the colours is the same, and
 # `by:` fills its three tables of 32 values with no sum to start and no multiply.
 class TestGBCFadeByStepsCost < Minitest::Test
+  include CompiledProgram
   FRAMES_MEASURED = 120
   TINT_ROUTINES = /\Art_tint/
   # Eight amounts, each a different step of the walk from the one before it, for either form.
@@ -13,10 +15,7 @@ class TestGBCFadeByStepsCost < Minitest::Test
   STEPS = [4, 8, 11, 14, 17, 20, 23, 27].freeze
 
   private def program_of(&game)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &game)
   end
 
   # A game that says one fade a pass: the percentage form, or `by:` or `back_by:` when +word+
@@ -33,7 +32,7 @@ class TestGBCFadeByStepsCost < Minitest::Test
       tiles :ground, "#" => :stripes
       background :field, tiles: :ground, map: ["#" * 32] * 32
       amounts = table :amounts, values
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         level = amounts[pass & changes]

@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # `sound_driver effects_at_once:` in a Color cartridge: with effects played from their rows in the
 # banks, which the games on every Color run are too small to have, and what effects held back cost.
 class TestGBCEffectsAtOnce < Minitest::Test
+  include CompiledProgram
   Score = VBlank::Audio::Score
   WAKES = Rational(8000, 96)
 
@@ -14,10 +16,7 @@ class TestGBCEffectsAtOnce < Minitest::Test
   end
 
   private def program_of(&)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&)
-    builder.finalize_program
-    builder.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &)
   end
 
   # Too many effects for each to have routines of its own. Ten are asked for on one pass, one of a
@@ -31,7 +30,7 @@ class TestGBCEffectsAtOnce < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 2
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 10
           list.play 0
@@ -76,6 +75,7 @@ class TestGBCEffectsAtOnce < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       list = sound_effects :sfx, effects
+      # `var`: handed to the block that asks for the effects, which reads it.
       count_var = var(:count, 0)
       game_loop do
         list.play 0 if count_var == 3
@@ -116,7 +116,7 @@ class TestGBCEffectsAtOnce < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       fx = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         fx.play :sounding if count == 2
         asked.each { |name| fx.play name if count == 6 }

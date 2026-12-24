@@ -69,9 +69,10 @@ class TestGBCPowerOn < Minitest::Test
       scene(:busy) { background :busy, tiles: :many, map: [row] }
       count = 0
       repeat(setting_up) { count += 1 }
-      var :state, 0
+      state = 0
       game_loop do
-        call({ 0 => :title, 1 => :busy }, number: :state)
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :title, 1 => :busy }, number: state)
       end
     end
     b.finalize_program

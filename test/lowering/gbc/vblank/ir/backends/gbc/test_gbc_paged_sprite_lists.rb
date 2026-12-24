@@ -35,6 +35,7 @@ class TestGBCPagedSpriteLists < Minitest::Test
         end
         # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
+        # `var`: declared inside a scene's body, and set once at power-on.
         step = var :step, 0
         tick += 1
         step = 1 - step if tick > 3 # once those to be hidden have been gone a pass, no longer waited on
@@ -110,6 +111,7 @@ class TestGBCPagedSpriteLists < Minitest::Test
         end
         # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
+        # `var`: declared inside a scene's body, and set once at power-on.
         step = var :step, 0
         tick += 1
         step = 1 if tick == at

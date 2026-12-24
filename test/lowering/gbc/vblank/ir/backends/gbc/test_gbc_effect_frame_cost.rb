@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # What a frame of each sound effect still sounding costs the Color, in the processor's cycles, with
 # many effects (played from rows in the banks, Runtime::EffectTable) and with few (a routine of
 # each effect's own, Runtime::Effects).
 class TestGBCEffectFrameCost < Minitest::Test
+  include CompiledProgram
   Score = VBlank::Audio::Score
   WAKES = Rational(8000, 96)
   SOUNDING = 6
@@ -42,10 +44,7 @@ class TestGBCEffectFrameCost < Minitest::Test
                                     parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :A5, length: 1)])])
 
   private def program_of(&)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&)
-    builder.finalize_program
-    builder.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &)
   end
 
   private def game(count, asked:)
@@ -56,7 +55,7 @@ class TestGBCEffectFrameCost < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 8
       fx = sound_effects :sfx, effects
-      pass = var(:pass, 0)
+      pass = 0
       game_loop do
         names.each { |name| fx.play name if pass == 4 }
         pass = pass + 1
@@ -108,7 +107,7 @@ class TestGBCEffectFrameCost < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 8
       fx = sound_effects :sfx, effects
-      pass = var(:pass, 0)
+      pass = 0
       game_loop do
         fx.play :e3 if pass == 4
         fx.play :e17 if pass == 6
@@ -128,7 +127,7 @@ class TestGBCEffectFrameCost < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 8
       fx = sound_effects :sfx, effects
-      pass = var(:pass, 0)
+      pass = 0
       game_loop do
         asks.call(self, fx, pass)
         pass = pass + 1

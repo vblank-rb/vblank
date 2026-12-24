@@ -124,6 +124,7 @@ class TestGBCPictureGroups < Minitest::Test
       passes = 0
       things = sprites.map do |name, (pictures, later)|
         [sprite(name, facing: pictures.to_h { |picture| [picture, picture] }, at: [16, 40]), pictures, later,
+         # `var`: a name each, made from a list.
          var(:"#{name}_pose", 0)]
       end
       shelf.show 0

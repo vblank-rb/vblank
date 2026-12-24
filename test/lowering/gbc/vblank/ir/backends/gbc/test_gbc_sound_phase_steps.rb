@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "sound_comparison"
 require "tmpdir"
 
@@ -11,6 +12,7 @@ require "tmpdir"
 # time of each wave the volume falls on, counted from the note's first wave. A wave of 1760 Hz is
 # 0.57 ms, a third of a tick, so the step is placed to a third of a tick.
 class TestGBCSoundPhaseSteps < Minitest::Test
+  include CompiledProgram
   include SoundComparison
 
   PITCH = 1760
@@ -23,9 +25,8 @@ class TestGBCSoundPhaseSteps < Minitest::Test
   LEVELS = 15
 
   private def beep_after_setup(spins)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval do
-      count = var :count, 0
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
+      count = 0
       repeat(spins) { count += 1 } if spins.positive?
       enable_sound
       game_loop do
@@ -33,8 +34,6 @@ class TestGBCSoundPhaseSteps < Minitest::Test
         beep PITCH, duty: :quarter, decay: :medium, volume: 15 if count == 4 + spins
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   # Each wave of +samples+ as [seconds, height]: where its rising edge is and how far it jumps, over

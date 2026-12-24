@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Ten sprites on a line of the screen. The Color draws at most ten pieces of sprites on any one
 # line, the first ten its sprite table holds there, and leaves the rest of that line's out. The
@@ -8,14 +9,12 @@ require "test_helper"
 # that goes: here the one declared first, which every other is drawn over. Only the crowded lines
 # lose it; where it stands alone it is drawn.
 class TestSpritesOnALineOnTheColor < Minitest::Test
+  include CompiledProgram
   RED = Color.resolve(:red)
   GREEN = Color.resolve(:green)
 
   private def program(&block)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &block)
   end
 
   # A red square furthest back, standing four lines above a row of ten green squares beside it:
@@ -68,7 +67,7 @@ class TestSpritesOnALineOnTheColor < Minitest::Test
       image(:green_square, "g" => :green) { (["g" * 8] * 8).join("\n") }
       sprite :red_square, at: [0, 40]
       greens = Array.new(10) { |i| sprite :green_square, at: [16 + (i * 10), 40] }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         thin.call(greens) if pass == 3

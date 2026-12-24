@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "stringio"
 require "tmpdir"
 
@@ -8,6 +9,7 @@ require "tmpdir"
 # keeps while it sounds, in a bank of work memory of their own (GBC::Runtime::SoundBank), so they
 # take nothing from the 4K that is always in view.
 class TestGBCSoundBank < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
   Score = VBlank::Audio::Score
   CONSOLE = VBlank::Console.described(:gbc)
@@ -34,9 +36,9 @@ class TestGBCSoundBank < Minitest::Test
       sound_driver interrupts_per_second: rate, effects_at_once: 12
       fx = sound_effects :sfx, effects
       filler = list :filler, capacity: 1500, width: :half
-      count = var(:count, 0)
-      sum = var(:sum, 0)
-      busy = var(:busy, 0)
+      count = 0
+      sum = 0
+      busy = 0
       repeat(1500) { |i| filler.push(i * 3) }
       game_loop do
         asked.each { |n| fx.play n } if count == 10
@@ -71,8 +73,8 @@ class TestGBCSoundBank < Minitest::Test
       sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
       fx = sound_effects :sfx, effects
       music = songs :music, [tune]
-      count = var(:count, 0)
-      x = var(:x, 8)
+      count = 0
+      x = 8
       game_loop do
         music.play 0 if count == 1
         fx.play 4 if count % 10 == 5
@@ -182,8 +184,9 @@ class TestGBCSoundBank < Minitest::Test
         music = songs :music, [tune] if song
       end
       history = list(:history, capacity: list, width: :half) if list.positive?
-      count = var(:count, 0)
-      sum = var(:sum, 0)
+      count = 0
+      sum = 0
+      # `var`: a name each, made from a list.
       numbers = Array.new(variables) { |n| var(:"v#{n}", n) }
       water.scroll_each_row { |row| (row + count) & 7 } if bent
       repeat(list) { |i| history.push(i & 127) } if list.positive?
@@ -224,8 +227,8 @@ class TestGBCSoundBank < Minitest::Test
       image(:stripe, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       image(:other, "." => :white, "#" => :blue) { (["#.#.#.#."] * 8).join("\n") }
       tiles :set, "#" => :stripe, "o" => :other
-      count = var(:count, 0)
-      state = var(:state, 0)
+      count = 0
+      state = 0
       scene :menu do
         menu = background :menu, tiles: :set, map: Array.new(32) { "#" * 32 }
         menu.set_tile count % 20, 3, "o"
@@ -262,8 +265,8 @@ class TestGBCSoundBank < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
       fx = sound_effects :sfx, set
-      count = var(:count, 0)
-      state = var(:state, 0)
+      count = 0
+      state = 0
       scene :menu do
         screen :bitmap
         pixel count % 100, 40, :red
@@ -306,7 +309,7 @@ class TestGBCSoundBank < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
       fx = sound_effects :sfx, set
-      count = var(:count, 0)
+      count = 0
       game_loop do
         [0, 4, 9, 14, 3, 8, 13, 18, 23].each { |n| fx.play n } if count == 4
         fx.play 2 if count % 9 == 8
@@ -326,10 +329,7 @@ class TestGBCSoundBank < Minitest::Test
   end
 
   private def program_of(game)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &game)
   end
 
   private def built(game)

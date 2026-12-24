@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A press shows on the frame after it, as the Color's own games show it. The console reads the
 # buttons as a frame ends; the pass that runs next sees the press and moves a sprite, or scrolls a
@@ -9,6 +10,7 @@ require "test_helper"
 # copy, so the pass places them in it before its wait (IR::Frames.loop_in_console_order); placed after,
 # they would wait a pass in the copy and show a frame later.
 class TestGBCPressToPicture < Minitest::Test
+  include CompiledProgram
   PRESS = 40
   BAR_ROW = 140 # a row through the status bar of #bar_answering_a_press, on the Color's 144
 
@@ -48,14 +50,17 @@ class TestGBCPressToPicture < Minitest::Test
       image(:mark, "#" => :red) { "########\n" * 8 }
       ticks = 0
       once_a_frame { ticks += 1 }
-      var :state, 0
+      state = 0
       scene(:title) do
         cursor = sprite :ball, at: [40, 100]
         mark = sprite :mark, at: [100, 20]
         draw_in_order cursor, mark
         cursor.x += 16 if pressed(:down)
       end
-      game_loop { call({ 0 => :title }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:select) # a write, so that state is a number the game keeps
+        call({ 0 => :title }, number: state)
+      end
     end
     b.finalize_program
     b.program
@@ -63,15 +68,12 @@ class TestGBCPressToPicture < Minitest::Test
 
   # A white square sprite moved 16 pixels right on a press of Down, in a game loop the block writes.
   private def sprite_moved_in_a_loop(**options, &loop_written)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc, **options))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc, **options)) do
       screen :tiled
       image(:ball, "#" => :white) { "########\n" * 8 }
       ball = sprite :ball, at: [40, 100]
       instance_exec(ball, &loop_written)
     end
-    b.finalize_program
-    b.program
   end
 
   # A game that places its own wait, partway down the loop.
@@ -87,10 +89,14 @@ class TestGBCPressToPicture < Minitest::Test
   # A scene handed over from inside an `if`, which the sprite moves in.
   private def scene_dispatched_from_an_if
     sprite_moved_in_a_loop do |ball|
-      var :state, 0
-      on = var :on, 1
+      state = 0
+      on = 1
       scene(:title) { ball.x += 16 if pressed(:down) }
-      game_loop { call({ 0 => :title }, number: :state) if on == 1 }
+      game_loop do
+        on += 1 if pressed(:select) # a write, so that on is a number the game keeps
+        state += 1 if pressed(:select) # a write, so that state is a number the game keeps
+        call({ 0 => :title }, number: state) if on == 1
+      end
     end
   end
 

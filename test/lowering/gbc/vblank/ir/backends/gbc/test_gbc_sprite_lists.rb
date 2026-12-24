@@ -212,6 +212,7 @@ class TestGBCSpriteLists < Minitest::Test
         end
         # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
+        # `var`: declared inside a scene's body, and set once at power-on.
         showing = var :showing, 0
         tick += 1
         hidden.each do |i, passes|
@@ -367,6 +368,7 @@ class TestGBCSpriteLists < Minitest::Test
         end
         # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
+        # `var`: declared inside a scene's body, and set once at power-on.
         showing = var :showing, 0
         tick += 1
         showing = 37 if tick == 10
@@ -423,6 +425,7 @@ class TestGBCSpriteLists < Minitest::Test
         end
         # `var`: declared inside a scene's body, and set once at power-on.
         tick = var :tick, 0
+        # `var`: declared inside a scene's body, and set once at power-on.
         first = var :first, 0
         last = var :last, 37
         tick += 1

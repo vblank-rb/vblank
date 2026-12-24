@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "sound_moments_game"
 require "heavy_copies_game"
 
 # A game on its sound driver's timer, played by a Color cartridge's sound program in its timer
 # interrupt and held to the interpreter's sound, pass by pass (GBC::CheckedRun).
 class TestGBCSoundDriverTimer < Minitest::Test
+  include CompiledProgram
   Game = SoundMomentsGame
 
   private def assert_plays_as_the_interpreter(frames: 90, **settings)
@@ -153,7 +155,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         sfx.play :chime if count & 31 == 12
         count = count + 1
@@ -301,7 +303,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
     proc do
       enable_sound
       sfx = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         sfx.play :chime if count % 20 == 12
         count = count + 1
@@ -396,7 +398,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 10
           sfx.play :chime
@@ -441,9 +443,10 @@ class TestGBCSoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
-      turns = var(:turns, 300)
+      count = 0
+      turns = 300
       game_loop do
+        turns += 1 if pressed(:a) # a write, so that turns is a number the game keeps
         if count == 10
           repeat(turns) { sfx.play :chime }
         end
@@ -480,9 +483,10 @@ class TestGBCSoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
-      turns = var(:turns, 300)
+      count = 0
+      turns = 300
       game_loop do
+        turns += 1 if pressed(:a) # a write, so that turns is a number the game keeps
         music.play 0 if count == 2
         if count == 60
           repeat(turns) { sfx.play :chime }
@@ -509,10 +513,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
   end
 
   private def program_of(&)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&)
-    builder.finalize_program
-    builder.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &)
   end
 
   # The effect asked for on the game's sixth pass, before a loop of +turns+ that makes the pass a
@@ -526,8 +527,8 @@ class TestGBCSoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         if count == pass_asked
           sfx.play :chime
@@ -580,7 +581,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 100
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play count % total if count % 5 == 2
         list.play 0 if count % 7 == 3
@@ -663,7 +664,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0, now: true if count == 8
         hold_music if count == 45
@@ -687,10 +688,10 @@ class TestGBCSoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
-      busy = var(:busy, 0)
+      busy = 0
       repeat(turns) { busy += 1 }
-      count = var(:count, 0)
-      first = var(:first, 0)
+      count = 0
+      first = 0
       game_loop do
         first = frames_since_power_on if count == 0
         sfx.play :chime if count & 31 == 12

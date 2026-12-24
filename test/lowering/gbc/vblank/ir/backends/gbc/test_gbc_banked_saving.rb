@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Save memory's routines in a bank of the cartridge (Runtime.sections), where a game too big for the
 # part always in view keeps them. They read their numbers off the stack, further down after a far
 # call than after a CALL, and the interrupts that read a bank of their own (the music player for
 # banked notes, the timer for a recording) come in the middle of them.
 class TestGBCBankedSaving < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
   Linker = GBC::Linker
 
@@ -17,16 +19,13 @@ class TestGBCBankedSaving < Minitest::Test
   SAVING = %w[rt_save_read rt_save_write rt_save_sum rt_save_load_list rt_save_store_list].freeze
 
   private def program_of(&game)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       colors :dot_colors, [:transparent, :white]
       image :dot, width: 8, height: 8, colors: :dot_colors, places: Array.new(64, 1)
       sprite :dot, at: [0, 0]
       instance_eval(&game)
     end
-    builder.finalize_program
-    builder.program
   end
 
   # A record of a number and a long list, saved early and loaded on every pass after, from the game
@@ -52,10 +51,10 @@ class TestGBCBankedSaving < Minitest::Test
       copies = [amounts] * repeats
       source = table :source, Array.new(ROW + 64) { |i| (i * 7) % 100 }, width: :byte
       best = save_var :best, 5
-      score = var :score, 0
-      restored = var :restored, 0
-      total = var :total, 0
-      pass = var :pass, 0
+      score = 0
+      restored = 0
+      total = 0
+      pass = 0
       row = list :row, capacity: ROW, width: :byte
       files = save_data(:files, copies: 2) { keep score, row }
       func :keep_best do

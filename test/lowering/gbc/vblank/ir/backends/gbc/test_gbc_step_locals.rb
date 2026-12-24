@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A number the color's code keeps only while one line runs, such as which routine of a list a line
 # calls or which digit or picture it draws, is kept in work memory, four bytes. Every line of a
 # routine that keeps such a number shares the place (GBC::Lowering#keep_step_local), so a routine
 # of a few hundred such lines takes four bytes for them, not a few hundred times four.
 class TestGBCStepLocals < Minitest::Test
+  include CompiledProgram
   LINES = 200
 
   # Lists that leave a little more work memory than a few numbers need, and less than a number
@@ -16,12 +18,11 @@ class TestGBCStepLocals < Minitest::Test
 
   # A game whose loop calls one of two routines LINES times, each by a number it works out.
   private def many_calls_program
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       room = list :room, capacity: ROOM_BYTES, width: :byte, full_of: 0
       more = list :more, capacity: MORE_BYTES, width: :byte, full_of: 0
-      n = var :n, 0
-      calls = var :calls, 0
+      n = 0
+      calls = 0
       func(:one) { calls += 1 }
       func(:two) { calls += 2 }
       game_loop do
@@ -31,8 +32,6 @@ class TestGBCStepLocals < Minitest::Test
         LINES.times { |at| call %i[one two], number: (n + at) & 1 }
       end
     end
-    b.finalize_program
-    b.program
   end
 
   def test_many_lines_calling_a_worked_out_routine_fit_work_memory
@@ -43,12 +42,11 @@ class TestGBCStepLocals < Minitest::Test
 
   # Digits and pictures picked by a number, many to a routine, each drawn as its own line says.
   private def painted_program
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :bitmap
       image(:dot, "#" => :red) { "##\n##" }
       image(:box, "#" => :blue, "." => :transparent) { "##\n#." }
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         12.times do |at|
@@ -57,8 +55,6 @@ class TestGBCStepLocals < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # The run's player holds the cartridge's picture to the interpreter's after every pass.

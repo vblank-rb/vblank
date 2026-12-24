@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A background faded through many lists of colours keeps a table for every step it can show: what
 # each of its palettes holds there, for every screen that says `draw_with`. Screens of
@@ -9,13 +10,13 @@ require "test_helper"
 # tables in the cartridge's banks (GBC#roomier_view), read with their bank put in view, and
 # plays as it does on the interpreter.
 class TestGBCBankedColors < Minitest::Test
+  include CompiledProgram
   TILES = 8
   STEPS = 40
   PLACES = 6
 
   private def many_fades
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       steps = (0...TILES).to_h do |t|
         colors :"own#{t}", [:transparent, rgb(31, t * 3, 0), rgb(0, 31, t * 3), rgb(t * 3, 0, 31)]
@@ -27,8 +28,8 @@ class TestGBCBankedColors < Minitest::Test
         [:"own#{t}", lists]
       end
       tiles :set, (0...TILES).to_h { |t| [t.to_s, :"tile#{t}"] }
-      step = var :step, 0
-      state = var :state, 0
+      step = 0
+      state = 0
       PLACES.times do |place|
         scene(:"screen#{place}") do
           field = background :"field#{place}", tiles: :set, map: Array.new(18) { (0...TILES).map(&:to_s).join * 3 }
@@ -41,8 +42,6 @@ class TestGBCBankedColors < Minitest::Test
         call PLACES.times.to_h { |place| [place, :"screen#{place}"] }, number: :state
       end
     end
-    b.finalize_program
-    b.program
   end
 
   def test_the_colour_tables_go_in_the_banks_when_they_do_not_fit_in_view

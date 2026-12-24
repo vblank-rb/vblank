@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A sound driver that wakes once a frame is woken by the blank (IR::SoundTimeline#driver_on_blank?),
 # so its cartridge holds no timer's routines, and the checked run holds it to the interpreter.
 class TestGBCDriverOnTheBlank < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
   Score = VBlank::Audio::Score
 
@@ -98,7 +100,7 @@ class TestGBCDriverOnTheBlank < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: RATE, tick_count_at_song_start: 0
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play count % TABLE_EFFECTS if count % 5 == 2
         list.play 0 if count % 7 == 3
@@ -110,10 +112,7 @@ class TestGBCDriverOnTheBlank < Minitest::Test
   def test_effects_kept_in_the_banks_move_on_at_the_counted_ticks
     code = table_game
     built = VBlank.build("TABLE", console: :gbc, out: nil, err: nil, &code)
-    builder = VBlank::Builder.new
-    builder.instance_eval(&code)
-    builder.finalize_program
-    program = builder.program.copy.tap { |copy| copy.console = :gbc }
+    program = compiled_program(&code).copy.tap { |copy| copy.console = :gbc }
 
     assert built.built.code.key?("rt_sfx_started"), "the effects are played from their rows"
     assert built.built.code.key?("rt_timer_step_counts"), "the counts of the tempos"

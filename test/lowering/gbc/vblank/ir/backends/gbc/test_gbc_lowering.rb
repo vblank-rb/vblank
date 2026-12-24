@@ -86,7 +86,7 @@ class TestGBCLowering < Minitest::Test
   # of its list, a button held, and the sums and tests between them.
   def test_game_plays_as_the_interpreter_plays_it
     game = program do
-      state = var :state, 0
+      state = 0
       total = 0
       which = 0
       beats = 0
@@ -254,9 +254,6 @@ class TestGBCLowering < Minitest::Test
   private
 
   def program(&game)
-    builder = Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program.tap { |built| built.console = :gbc }
+    compiled_program(&game).tap { |built| built.console = :gbc }
   end
 end

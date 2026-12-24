@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "many_tiles"
 
 # Which Color games keep a shadow copy of their background map in work memory
@@ -9,6 +10,7 @@ require "many_tiles"
 # the grid, a screen that brings its own tiles in, a painted screen) is left on the far list of
 # cells, because a shadow that missed one of those writes would put an old tile back on the screen.
 class TestGBCShadowMapSwitch < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   def test_a_game_that_sets_cells_from_a_loop_keeps_a_shadow
@@ -46,10 +48,7 @@ class TestGBCShadowMapSwitch < Minitest::Test
   private def shadow_map?(program) = GBC::Lowering.new(program, memory: GBC::Memory.new).shadow_map?
 
   private def color_program(&block)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &block)
   end
 
   private def filling_game(map: Array.new(32) { "#" * 32 })
@@ -60,6 +59,7 @@ class TestGBCShadowMapSwitch < Minitest::Test
       tiles :set, "#" => :red_art, "." => :blue_art
       field = background :field, tiles: :set, map: map
       game_loop do
+        # `var`: declared inside a block's body, and set once at power-on.
         column = var :column, 0
         repeat(20) do
           field.set_tile column, 0, "."
@@ -85,7 +85,7 @@ class TestGBCShadowMapSwitch < Minitest::Test
   private def no_background_game
     color_program do
       screen :tiled
-      n = var :n, 0
+      n = 0
       game_loop do
         repeat(20) { n += 1 }
       end
@@ -99,15 +99,16 @@ class TestGBCShadowMapSwitch < Minitest::Test
       screen :tiled
       shrine = ManyTiles.declare(self, :shrine, 300, :red)
       clearing = ManyTiles.declare(self, :clearing, 300, :blue, from: 300)
-      state = var :state, 0
-      tick = var :tick, 0
-      where = var :room, 0
+      state = 0
+      tick = 0
+      room = 0
       %i[one two].each do |name|
         scene(name) do
           ground = background :ground, tiles: { shrine: :shrine, clearing: :clearing },
                                        map: { shrine: { hall: shrine }, clearing: { glade: clearing } }
-          ground.show_map where
+          ground.show_map room
           if name == :one
+            # `var`: declared inside a scene's body, and set once at power-on.
             column = var :column, 0
             repeat(20) do
               ground.set_tile column, 0, 1
@@ -131,10 +132,11 @@ class TestGBCShadowMapSwitch < Minitest::Test
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:tiled_one) do
         field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
+        # `var`: declared inside a scene's body, and set once at power-on.
         column = var :column, 0
         repeat(20) do
           field.set_tile column, 0, "."

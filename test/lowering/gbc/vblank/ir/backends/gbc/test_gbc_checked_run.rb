@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A game built as a Game Boy Color cartridge and played in the emulator does what the interpreter
 # does, pass for pass (GBC::CheckedRun): the game's numbers, its lists, its buttons and its routines,
@@ -8,6 +9,7 @@ require "test_helper"
 # Each test is a small game of its own that leans on one of those, read back where a test of the
 # game would read it; a disagreement anywhere along the run fails it.
 class TestGBCCheckedRun < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   def test_arithmetic_that_wraps_divides_and_shifts_agrees_with_the_interpreter
@@ -83,7 +85,7 @@ class TestGBCCheckedRun < Minitest::Test
 
   def test_scenes_picked_by_a_variable_agree_with_the_interpreter
     run = checked(frames: 20) do
-      state = var :state, 0
+      state = 0
       ticks = 0
       scene(:title) { ticks += 1; state = 1 if ticks > 3 }
       scene(:play) { ticks += 10; if ticks > 50 then state = 0; ticks = 0 end }
@@ -126,7 +128,7 @@ class TestGBCCheckedRun < Minitest::Test
 
   def test_a_game_that_never_waits_runs_to_its_end
     run = checked do
-      x = var :x, 5
+      x = var :x, 5 # `var`: with no game loop, a plain number is settled when the game is built
       x = x * x
     end
 
@@ -247,10 +249,7 @@ class TestGBCCheckedRun < Minitest::Test
   private
 
   def program_of(&game)
-    builder = Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program
+    compiled_program(&game)
   end
 
   def checked(frames: nil, &game)

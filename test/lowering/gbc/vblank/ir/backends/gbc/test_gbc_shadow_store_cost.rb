@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "stringio"
 
 # What storing each cell into the shadow costs a pass (GBC::Runtime::Picture#emit_shadow_store). The
@@ -14,6 +15,7 @@ require "stringio"
 # A 2, write to SVBK 3, load DE 3, add HL 2, store 2, load DE 3, add HL 2, store 2, load A 2, write
 # to SVBK 3, pop 3 = 31.
 class TestGBCShadowStoreCost < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   CELLS = 100
@@ -66,8 +68,7 @@ class TestGBCShadowStoreCost < Minitest::Test
   # Two scenes, each a map of +rows+ rows with a cell changed from a loop, taken in turn a pass
   # each, so every pass puts one up.
   private def put_up_game(rows, shadow:)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -79,14 +80,12 @@ class TestGBCShadowStoreCost < Minitest::Test
       scene(:two) { background :second, tiles: :set, map: Array.new(rows) { "." * 32 } }
       across = shadow ? 32 : 64
       scene(:never) { background :wide, tiles: :set, map: Array.new(across) { "#" * across } }
-      which = var :which, 0
+      which = 0
       game_loop do
         which = 1 - which
         call({ 0 => :one, 1 => :two }, number: :which)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # The units the game is awake for each pass ended, over sixty frames, as instruction cycles.
@@ -100,8 +99,7 @@ class TestGBCShadowStoreCost < Minitest::Test
 
   # CELLS cells a pass, each the other tile from the pass before, from a counted loop.
   private def cells_game(shadow:)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -109,8 +107,8 @@ class TestGBCShadowStoreCost < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       across = shadow ? 32 : 64
       scene(:never) { background :wide, tiles: :set, map: Array.new(across) { "#" * across } }
-      passes = var :passes, 0
-      at = var :at, 0
+      passes = 0
+      at = 0
       game_loop do
         passes += 1
         at = 0
@@ -124,7 +122,5 @@ class TestGBCShadowStoreCost < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 end

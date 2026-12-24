@@ -13,6 +13,7 @@ class TestColorMemoryCheck < Minitest::Test
   private def many_small_numbers(count, width: nil)
     VBlank.game("MANY NUMBERS", consoles: %i[gbc]) do
       screen :bitmap
+      # `var`: the test is about a kept width.
       numbers = Array.new(count) { |at| width ? var(:"n#{at}", 0, width: width) : var(:"n#{at}", 0) }
       game_loop do
         numbers.each_index { |at| numbers[at] += numbers[at].clamp(0, 3) - numbers[at] }
@@ -39,6 +40,7 @@ class TestColorMemoryCheck < Minitest::Test
   private def too_many_whole_numbers(count)
     VBlank.game("TOO MANY NUMBERS", consoles: %i[gbc]) do
       screen :bitmap
+      # `var`: a name each, made from a list.
       numbers = Array.new(count) { |at| var(:"n#{at}", 0) }
       game_loop do
         numbers.each_index { |at| numbers[at] += 1 }

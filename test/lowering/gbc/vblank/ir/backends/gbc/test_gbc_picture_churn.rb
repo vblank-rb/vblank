@@ -28,6 +28,7 @@ class TestGBCPictureChurn < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do
       screen :bitmap
+      # `var`: a script run in a child process, which builds its tree by hand.
       count = var(:count, 0)
       game_loop do
         clear_screen :blue

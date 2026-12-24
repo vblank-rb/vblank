@@ -17,6 +17,7 @@ class TestGBCSettingUp < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do
       screen :tiled, backdrop: :black
+      # `var`: a name each, made from a list.
       many = Array.new(vars) { |n| var :"v_#{n}", n + 1 }
       held = Array.new(lists) { |n| list :"l_#{n}", capacity: 16, full_of: n + 1 }
       spin = 0

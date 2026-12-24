@@ -1,19 +1,20 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A song played from a list by a number (Lowering::Sound#emit_play_from_list) reads the list's table
 # of song numbers in the part of the cartridge always in view, which holds it once however many
 # places in the game play from the list, and each list's apart from another's.
 class TestGBCSongList < Minitest::Test
+  include CompiledProgram
   Score = VBlank::Audio::Score
   Part = Score::Part
   Note = Score::Note
 
   # Two places playing from one list and one from another, each list of its own songs.
   private def three_places_playing
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       colors :dot_colors, [:transparent, :white]
       image :dot, width: 8, height: 8, colors: :dot_colors, places: Array.new(64, 1)
@@ -24,7 +25,7 @@ class TestGBCSongList < Minitest::Test
       low = Score.new(tempo: 150, parts: [Part.new(notes: [Note.new(at: 0, key: :F4), Note.new(at: 5, key: :A4)])])
       tunes = songs :tunes, [up, down]
       others = songs :others, [high, low]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         tunes.play pass % 2 if pass == 2
@@ -32,8 +33,6 @@ class TestGBCSongList < Minitest::Test
         tunes.play pass % 2 if pass == 24
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_each_list_keeps_one_table_of_its_own

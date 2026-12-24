@@ -61,8 +61,9 @@ class TestGBCPackCellShownNow < Minitest::Test
       field = background :field, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: COLS,
                                  set_cells: by_place ? pack[:changes] : [LIGHT]
       light = by_place ? 1 : LIGHT
-      worked = var :worked, light
+      worked = light
       game_loop do
+        worked += 1 if pressed(:a) # a write, so that worked is a number the game keeps
         if pressed(:down)
           flag = now.is_a?(Symbol) ? pressed(now) : now
           if verb == :set_cell

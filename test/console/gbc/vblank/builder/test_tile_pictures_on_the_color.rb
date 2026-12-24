@@ -1,18 +1,19 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A group of tile pictures on the color is held in the Color's own form, so showing a picture is a
 # copy, with no tile turned from one form to the other as the game plays. Two groups of 24 tiles,
 # each picture of a colour of its own, change together, and a cell changes beside them.
 class TestTilePicturesOnTheColor < Minitest::Test
+  include CompiledProgram
   TILES = 24
   PICTURES = 3
   ASKED_ON_PASS = 8
 
   private def billboard(work: 0)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       colors :warm, %i[transparent red yellow white]
       colors :cool, %i[transparent blue green white]
@@ -36,8 +37,8 @@ class TestTilePicturesOnTheColor < Minitest::Test
       end
       tiles :field, keys
       ground = background :ground, tiles: :field, map: ["abcdef", "ghijkl", "mnopqr", "stuvwx", "ABCDEF"]
-      pass = var :pass, 0
-      spent = var :spent, 0
+      pass = 0
+      spent = 0
       game_loop do
         pass += 1
         repeat(work) { spent += 1 }
@@ -51,14 +52,11 @@ class TestTilePicturesOnTheColor < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # More pictures than the part of the cartridge always in view holds: 2 × 24 × 21 tiles of 16 bytes.
   private def too_many_for_the_view
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       colors :warm, %i[transparent red yellow white]
       colors :cool, %i[transparent blue green white]
@@ -71,21 +69,18 @@ class TestTilePicturesOnTheColor < Minitest::Test
       cool = tile_pictures :cool_board, tiles: board[:cool], colors: :cool
       tiles :field, "a" => warm[0], "b" => cool[0]
       background :ground, tiles: :field, map: ["abab"]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         warm.show((pass / 2) % 21)
         cool.show((pass / 3) % 21)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # A cell moved and a picture shown on one pass, in colours that tell every state apart.
   private def picture_beside_moved_cell
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled, backdrop: :black
       colors :board, %i[transparent yellow orange cyan white]
       colors :field, %i[transparent white red green blue]
@@ -96,7 +91,7 @@ class TestTilePicturesOnTheColor < Minitest::Test
       group = tile_pictures :billboard, tiles: { a: %i[before after] }, colors: :board
       tiles :set, "." => :plain, "m" => :moved, "a" => group[:a]
       ground = background :ground, tiles: :set, map: ["a."]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if pass == ASKED_ON_PASS
@@ -105,8 +100,6 @@ class TestTilePicturesOnTheColor < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # What a pass says of the picture and of a cell, it says of one frame. The game was waiting on a

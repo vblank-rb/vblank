@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A short queue of two-byte numbers costs a few dozen cycles an operation, as a queue of bytes does
 # (TestGBCByteLists). Each pass here makes three hundred operations, which at the thousands of
 # cycles a push once cost would take many frames.
 class TestGBCHalfLists < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   def test_a_queue_of_halves_keeps_a_frame_a_pass
@@ -94,9 +96,12 @@ class TestGBCHalfLists < Minitest::Test
         xs.push 1
         xs.push 2
         xs.shift
-        n = var :n, 3
-        x = var :x, 0
-        game_loop { x = xs[n] }
+        n = 3
+        x = 0
+        game_loop do
+          n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+          x = xs[n]
+        end
       end
     end
 
@@ -108,22 +113,19 @@ class TestGBCHalfLists < Minitest::Test
   end
 
   private def game_of(&game)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot, "#" => :white) { "##\n##" }
       sprite :dot, at: [8, 8]
       instance_eval(&game)
     end
-    b.finalize_program
-    b.program
   end
 
   private def queue_game
     game_of do
       xs = list :xs, capacity: 32, width: :half
-      total = var :total, 0
-      shown = var :shown, 0
+      total = 0
+      shown = 0
       game_loop do
         # A number picked by a test on the round, so the pass is the queue's work alone.
         75.times do |n|
@@ -140,7 +142,7 @@ class TestGBCHalfLists < Minitest::Test
   private def byte_queue_game
     game_of do
       xs = list :xs, capacity: 4, width: :byte
-      total = var :total, 0
+      total = 0
       game_loop do
         xs.push 7
         total += xs[0]
@@ -153,8 +155,8 @@ class TestGBCHalfLists < Minitest::Test
     game_of do
       bytes = list :bytes, capacity: 3, width: :byte
       halves = list :halves, capacity: 5, width: :half
-      n = var :n, 0
-      total = var :total, 0
+      n = 0
+      total = 0
       game_loop do
         n += 1
         bytes.push (n * 37) - 100
@@ -171,8 +173,8 @@ class TestGBCHalfLists < Minitest::Test
   private def ring_game
     game_of do
       xs = list :xs, capacity: 5, width: :half
-      n = var :n, 0
-      total = var :total, 0
+      n = 0
+      total = 0
       game_loop do
         n += 1
         xs.push (n * 9001) - 100_000

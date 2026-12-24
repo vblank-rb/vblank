@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "sound_comparison"
 
 # The color cartridge's own sound for a recording: a sample at a time, a bit each, on the wave voice
@@ -9,6 +10,7 @@ require "sound_comparison"
 # note of 256Hz however the clip is played, and the voice falls quiet when the clip is over or the
 # game stops it.
 class TestGBCClips < Minitest::Test
+  include CompiledProgram
   include SoundComparison
 
   # A square wave of 256Hz, recorded at 8192 samples a second: +waves+ of them. Each half +half+
@@ -354,16 +356,15 @@ class TestGBCClips < Minitest::Test
   # next row has to come between two lines. Held off for longer than a line, a row is drawn as the
   # row before it. The picture is held to the interpreter's after every pass.
   def test_a_bent_screen_keeps_its_rows_while_a_recording_starts_and_stops
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     recording = square_recording(20)
-    b.instance_eval do
+    program = compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(18) { "#" * 20 }
       water.scroll_each_row { |row| row & 7 }
       hum = sample :hum, pcm: recording
-      count = var(:count, 0)
+      count = 0
       game_loop do
         hum.play if count & 7 == 3
         hum.stop if count & 7 == 6
@@ -371,9 +372,8 @@ class TestGBCClips < Minitest::Test
         wait_vblank
       end
     end
-    b.finalize_program
 
-    VBlank::IR::Backends::GBC::CheckedRun.new.run(b.program, frames: 60) # raises where the two part
+    VBlank::IR::Backends::GBC::CheckedRun.new.run(program, frames: 60) # raises where the two part
   end
 
   # A recording in a game whose own code is in the cartridge's banks: a routine of 2000 additions is
@@ -382,12 +382,11 @@ class TestGBCClips < Minitest::Test
   # game runs on as the interpreter does — the checked run holds every variable to it — and the
   # recording is heard at its own pitch.
   def test_a_recording_plays_beside_code_kept_in_the_cartridges_banks
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     recording = square_recording(200)
-    b.instance_eval do
+    program = compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled, backdrop: :black
       hum = sample :hum, pcm: recording
-      x = var :x, 0
+      x = 0
       count = 0
       func(:big) { 2000.times { x += 1 } }
       game_loop do
@@ -396,10 +395,9 @@ class TestGBCClips < Minitest::Test
         call :big
       end
     end
-    b.finalize_program
 
-    assert_equal 2000 * 10, game_player.run(b.program, frames: 10)[:x]
-    assert_in_delta 256, pitch_held_through(console_voice(b.program, :wave, frames: 30), 12..20), 4
+    assert_equal 2000 * 10, game_player.run(program, frames: 10)[:x]
+    assert_in_delta 256, pitch_held_through(console_voice(program, :wave, frames: 30), 12..20), 4
   end
 
   # A speech-like recording: quiet stretches between loud ones, which a sample's sign alone would

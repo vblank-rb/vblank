@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "sound_comparison"
 
 # Where the volume steps of a note fall depends on how long the cartridge takes to turn its sound
@@ -8,12 +9,12 @@ require "sound_comparison"
 # desktop build is handed the console's phase by the helper (Diagnostics::SoundPhase), and so a
 # note lasts as long on both whatever the setup.
 class TestGBCSoundPhase < Minitest::Test
+  include CompiledProgram
   include SoundComparison
 
   private def beep_after_setup(spins)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval do
-      count = var :count, 0
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
+      count = 0
       repeat(spins) { count += 1 } if spins.positive?
       enable_sound
       game_loop do
@@ -21,8 +22,6 @@ class TestGBCSoundPhase < Minitest::Test
         beep 440, duty: :quarter, decay: :medium, volume: 15 if count == 4 + spins
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   [150, 300, 450, 750, 900, 1050, 1500, 1800, 2000].each do |spins|

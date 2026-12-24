@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Each 8×8 square of a painted Game Boy Color screen is drawn from one list of four colours, chosen
 # when the cartridge is made (GBC::SquareColors). A program whose painting could put a fifth colour
@@ -8,6 +9,7 @@ require "test_helper"
 # is one that needs more than the console's eight lists, or whose colours cannot each keep one
 # place in every list. The games that fit are played in test/all/vblank/builder/test_painted_squares.rb.
 class TestGBCPaintedSquares < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   def test_five_colours_painted_into_one_square_are_refused_naming_the_square_and_the_lines
@@ -32,8 +34,9 @@ class TestGBCPaintedSquares < Minitest::Test
     error = assert_raises(GBC::LoweringError) do
       GBC.new.build(color_program do
         screen :bitmap
-        ball = var :ball, 40
+        ball = 40
         game_loop do
+          ball += 1 if pressed(:a) # a write, so that ball is a number the game keeps
           clear_screen :black
           %i[red green blue].each_with_index { |color, i| fill_rect 8 + (i * 2), 16, 2, 4, color }
           draw_rect_at ball, ball, 4, 4, :white
@@ -51,7 +54,7 @@ class TestGBCPaintedSquares < Minitest::Test
     error = assert_raises(GBC::LoweringError) do
       GBC.new.build(color_program do
         screen :bitmap
-        state = var :state, 0
+        state = 0
         scene :warm do
           clear_screen :black
           %i[red orange yellow].each_with_index { |color, i| fill_rect 8 + (i * 2), 16, 2, 8, color }
@@ -107,10 +110,7 @@ class TestGBCPaintedSquares < Minitest::Test
   private
 
   def color_program(&game)
-    builder = Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    program = builder.program
+    program = compiled_program(&game)
     program.console = :gbc
     program
   end

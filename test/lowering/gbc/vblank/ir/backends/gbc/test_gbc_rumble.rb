@@ -15,6 +15,7 @@ class TestGBCRumble < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do
       screen :tiled, backdrop: :black
+      # `var`: either a saved number or one the game keeps.
       hits = saving ? save_var(:hits, 0) : var(:hits, 0)
       game_loop do
         hits += 0 if with_clock && clock.present?

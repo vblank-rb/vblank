@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "stringio"
 
 # A Color game on the shadow (Lowering::Picture#shadow_map?) does not queue the cells a pass changes
@@ -9,6 +10,7 @@ require "stringio"
 # list holds (Runtime::Picture#emit_shadow_rows_copy). The next pass waits until every marked row
 # is copied, so the picture of each pass is the interpreter's.
 class TestGBCShadowRows < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
   Picture = GBC::Runtime::Picture
 
@@ -102,10 +104,10 @@ class TestGBCShadowRows < Minitest::Test
     fills_once = once
     program do
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
-      passes = var :passes, 0
-      column = var :column, 0
-      row = var :row, 0
-      wanted = var :wanted, 0
+      passes = 0
+      column = 0
+      row = 0
+      wanted = 0
       game_loop do
         passes += 1
         column = 0
@@ -138,9 +140,9 @@ class TestGBCShadowRows < Minitest::Test
   private def bar_filling_game
     program do
       board = status_bar :bar, tiles: :set, map: Array.new(18) { "#" * 20 }, top: 0
-      passes = var :passes, 0
-      column = var :column, 0
-      row = var :row, 0
+      passes = 0
+      column = 0
+      row = 0
       game_loop do
         passes += 1
         column = 0
@@ -162,8 +164,7 @@ class TestGBCShadowRows < Minitest::Test
   end
 
   private def program(&body)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
@@ -171,7 +172,5 @@ class TestGBCShadowRows < Minitest::Test
       tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
       instance_exec(&body)
     end
-    b.finalize_program
-    b.program
   end
 end

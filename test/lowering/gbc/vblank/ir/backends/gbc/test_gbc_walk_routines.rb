@@ -1,19 +1,18 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # What a game's fades leave in the part of a Color cartridge that is always in view
 # (Runtime::Picture#emit_tint): the tables of the walk it makes and no other, and, in a game too big
 # for that part, the walk kept in a bank.
 class TestGBCWalkRoutines < Minitest::Test
+  include CompiledProgram
   SHARE_ROUTINES = %w[rt_tint_add rt_tint_wanted rt_tint_tables_kept].freeze
   AMOUNTS = [4, 8, 11, 14, 17, 20, 23, 27].freeze
 
   private def program_of(&game)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &game)
   end
 
   # A background and a sprite faded by the words named, an amount moving every pass, and +filler+
@@ -29,8 +28,8 @@ class TestGBCWalkRoutines < Minitest::Test
       pads = (0...(filler + 999) / 1000).map do |n|
         table :"pad#{n}", Array.new([filler - (n * 1000), 1000].min) { |i| (i + n) % 100 }, width: :byte
       end
-      pass = var :pass, 0
-      total = var :total, 0
+      pass = 0
+      total = 0
       game_loop do
         pass += 1
         level = amounts[pass & 7]
@@ -73,7 +72,7 @@ class TestGBCWalkRoutines < Minitest::Test
       image :stripes, width: 8, height: 8, data: Array.new(64) { |i| %i[red green blue][i % 3] }
       tiles :ground, "#" => :stripes
       background :field, tiles: :ground, map: ["#" * 32] * 32
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         fade_out :white, frames: 12, by_channel: true if frame == 2

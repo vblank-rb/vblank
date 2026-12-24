@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A short queue of bytes costs a few dozen cycles an operation, as a hand-written one on the console
 # does. Each pass here makes three hundred operations, which at several hundred cycles each would
 # take two frames.
 class TestGBCByteLists < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   def test_a_queue_of_bytes_keeps_a_frame_a_pass
@@ -54,9 +56,12 @@ class TestGBCByteLists < Minitest::Test
         xs.push 1
         xs.push 2
         xs.shift
-        n = var :n, 3
-        x = var :x, 0
-        game_loop { x = xs[n] }
+        n = 3
+        x = 0
+        game_loop do
+          n += 1 if pressed(:a) # a write, so that n is a number the game keeps
+          x = xs[n]
+        end
       end
     end
 
@@ -68,22 +73,19 @@ class TestGBCByteLists < Minitest::Test
   end
 
   private def game_of(&game)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot, "#" => :white) { "##\n##" }
       sprite :dot, at: [8, 8]
       instance_eval(&game)
     end
-    b.finalize_program
-    b.program
   end
 
   private def queue_game
     game_of do
       xs = list :xs, capacity: 32, width: :byte
-      total = var :total, 0
-      shown = var :shown, 0
+      total = 0
+      shown = 0
       game_loop do
         75.times do
           xs.push 7
@@ -99,8 +101,8 @@ class TestGBCByteLists < Minitest::Test
   private def ring_game
     game_of do
       xs = list :xs, capacity: 5, width: :byte
-      n = var :n, 0
-      total = var :total, 0
+      n = 0
+      total = 0
       game_loop do
         n += 1
         xs.push (n * 37) - 100

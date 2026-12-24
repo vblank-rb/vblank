@@ -11,6 +11,7 @@ class TestGBCVariableWidths < Minitest::Test
     rom = VBlank.build("WIDTHS", console: :gbc, out: StringIO.new, err: StringIO.new) do
       # `var`: the test is about a kept width.
       flag = var :flag, 0, **kept
+      # `var`: the test is about a kept width.
       speed = var :speed, 3, **kept
       turns = var :turns, 0, **kept
       game_loop do
@@ -36,6 +37,7 @@ class TestGBCVariableWidths < Minitest::Test
       func(:sums) do
         # `var`: the test is about a kept width.
         a = var :a, 1, width: :byte
+        # `var`: the test is about a kept width.
         b = var :b, 2, width: :byte
         c = var :c, 3, width: :half
         d = var :d, 4, width: :half
@@ -78,6 +80,7 @@ class TestGBCVariableWidths < Minitest::Test
       func(:sums) do
         # `var`: the test is about a kept width.
         a = var :a, 1, width: :half
+        # `var`: the test is about a kept width.
         b = var :b, 2, width: :half
         a = (a & 0xff) * b
       end
@@ -97,6 +100,7 @@ class TestGBCVariableWidths < Minitest::Test
         slots = list :slots, capacity: 8, width: :byte
         # `var`: the test is about a kept width.
         first = var :first, 1, width: :half
+        # `var`: declared inside a routine's body, and set once at power-on.
         n = var :n, 0
         n = slots[first + 3]
         slots[first + 1] = 2
@@ -117,6 +121,7 @@ class TestGBCVariableWidths < Minitest::Test
     rom = VBlank.build("WIDTHS", console: :gbc, out: StringIO.new, err: StringIO.new) do
       # `var`: the test is about a kept width.
       x = var :x, -1408, width: :half
+      # `var`: the test is about a kept width.
       y = var :y, 0, width: :half
       small = var :small, -3, width: :byte
       big = -70_000

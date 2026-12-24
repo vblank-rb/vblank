@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "stringio"
 
 # A color game's songs in the cartridge's banks (GBC::Music). The part of a Color cartridge that is
@@ -9,6 +10,7 @@ require "stringio"
 # instead, and the player puts a song's bank in view as it reads it. The run checks the cartridge
 # against the interpreter after every pass, the sound log among what it compares.
 class TestGBCMusic < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   # A note's pitch a sixteenth long, then the next: a tune that never repeats a bar.
@@ -22,8 +24,7 @@ class TestGBCMusic < Minitest::Test
   # the frame count — after them.
   private def long_songs(songs: 3, notes: LONG, &game)
     pitches = PITCHES
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       enable_sound
       songs.times do |s|
         song :"tune#{s}" do
@@ -32,11 +33,8 @@ class TestGBCMusic < Minitest::Test
           voice(:harmony) { |v| notes.times { |n| v.note pitches[(n * 5) % pitches.length], :sixteenth } }
         end
       end
-      tick = var :tick, 0
-      instance_exec(tick, &game)
+      instance_exec(&game)
     end
-    b.finalize_program
-    b.program
   end
 
   # Where each song's lead notes went in the cartridge: [bank, address], by song number.
@@ -50,8 +48,9 @@ class TestGBCMusic < Minitest::Test
   # Two parts of a sixteenth a note at this tempo start ten notes each in forty frames, the second
   # song's and then the third's, which each start a bank.
   def test_songs_bigger_than_the_part_always_in_view_play_as_the_interpreter_plays_them
-    program = long_songs do |tick|
+    program = long_songs do
       play_song :tune1
+      tick = 0
       game_loop do
         tick += 1
         play_song :tune2 if tick == 20
@@ -67,12 +66,13 @@ class TestGBCMusic < Minitest::Test
   # A song that comes round, kept in a bank beside long ones: its notes are read again from its
   # bank once it has played to its end.
   def test_a_song_kept_in_a_bank_comes_round
-    program = long_songs do |tick|
+    program = long_songs do
       song :short do
         tempo 240
         voice(:lead) { |v| PITCHES.first(4).each { |pitch| v.note pitch, :sixteenth } }
       end
       play_song :short
+      tick = 0
       game_loop { tick += 1 }
     end
 
@@ -82,7 +82,8 @@ class TestGBCMusic < Minitest::Test
   # A tune started where it is named (`now: true`) takes its first frame there, its bank put
   # in view outside the frame's interrupt.
   def test_a_song_kept_in_a_bank_starts_on_the_frame_it_is_named
-    program = long_songs do |tick|
+    program = long_songs do
+      tick = 0
       game_loop do
         tick += 1
         play_song :tune1, now: true if tick == 5
@@ -97,9 +98,10 @@ class TestGBCMusic < Minitest::Test
   def test_a_sound_effect_plays_over_a_song_kept_in_a_bank
     score = VBlank::Audio::Score
     zap = score.new(tempo: 120, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :E5, length: 12)])])
-    program = long_songs do |tick|
+    program = long_songs do
       sfx = sound_effects :sfx, { zap: zap }
       play_song :tune0
+      tick = 0
       game_loop do
         tick += 1
         sfx.play :zap if tick == 10
@@ -124,24 +126,21 @@ class TestGBCMusic < Minitest::Test
   end
 
   private def many_effects_game(count, song: false, grouped: 4, priorities: {}, &loop_body)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     pitches = PITCHES
     effects = many_effects(count, grouped: grouped, priorities: priorities)
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       enable_sound
       sfx = sound_effects :sfx, effects
       if song
         song(:tune) { tempo(240) && voice(:lead) { |v| 16.times { |n| v.note pitches[n % 12], :sixteenth } } }
         play_song :tune
       end
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         instance_exec(sfx, tick, &loop_body)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # Sound effects by the dozen. Each effect written out in the part always in view takes more than

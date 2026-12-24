@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "many_tiles"
 
 # A Game Boy Color holds 512 background tiles at once. A game whose screens between them need more
@@ -11,13 +12,11 @@ require "many_tiles"
 # (test/all/vblank/builder/test_scene_backgrounds.rb, test/all/vblank/builder/test_background_tile_sets.rb),
 # on every lowering.
 class TestGBCTileRooms < Minitest::Test
+  include CompiledProgram
   GBC = VBlank::IR::Backends::GBC
 
   private def color_program(&block)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &block)
   end
 
   def test_one_screen_with_more_tiles_than_the_color_holds_is_refused_naming_it
@@ -27,8 +26,9 @@ class TestGBCTileRooms < Minitest::Test
       small = ManyTiles.declare(self, :small_tiles, 10, :blue, from: 520)
       scene(:vast) { background :vast, tiles: :big_tiles, map: big.first(26) }
       scene(:hut) { background :hut, tiles: :small_tiles, map: small }
-      state = var :state, 0
+      state = 0
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :vast, 1 => :hut }, number: :state)
       end
     end
@@ -53,9 +53,10 @@ class TestGBCTileRooms < Minitest::Test
         row = ManyTiles.declare_listed(self, :"#{name}_set", colored)
         scene(name) { background name, tiles: :"#{name}_set", map: [row] }
       end
-      var :state, 0
+      state = 0
       game_loop do
-        call({ 0 => :vast, 1 => :hut }, number: :state)
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :vast, 1 => :hut }, number: state)
       end
     end
     error = assert_raises(GBC::LoweringError) { GBC.new.build(program) }
@@ -95,15 +96,15 @@ class TestGBCTileRooms < Minitest::Test
     program = color_program do
       screen :tiled
       rows = lists.to_h { |name, colored| [name, ManyTiles.declare_listed(self, name, colored)] }
-      tick = var :tick, 0
-      where = var :room, 0
+      tick = 0
+      room = 0
       ground = background :ground, tiles: { shrine: :shrine, clearing: :clearing },
                                    map: { shrine: { hall: [rows[:shrine]] }, clearing: { glade: [rows[:clearing]] } }
       game_loop do
         tick += 1
-        where = 1 if tick == 3
-        where = 0 if tick == 7
-        ground.show_map where
+        room = 1 if tick == 3
+        room = 0 if tick == 7
+        ground.show_map room
       end
     end
 
@@ -119,8 +120,9 @@ class TestGBCTileRooms < Minitest::Test
       second = ManyTiles.declare(self, :second_tiles, 400, :blue, from: 600)
       scene(:one) { background :one, tiles: :first_tiles, map: first.first(15) }
       scene(:two) { background :two, tiles: :second_tiles, map: second }
-      state = var :state, 0
+      state = 0
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :one, 1 => :two }, number: :state)
       end
     end
@@ -138,19 +140,19 @@ class TestGBCTileRooms < Minitest::Test
       screen :tiled
       shrine = ManyTiles.declare(self, :shrine, 300, :red)
       clearing = ManyTiles.declare(self, :clearing, 300, :blue, from: 300)
-      state = var :state, 0
-      tick = var :tick, 0
-      where = var :room, 0
+      state = 0
+      tick = 0
+      room = 0
       %i[one two].each do |name|
         scene(name) do
           ground = background :ground, tiles: { shrine: :shrine, clearing: :clearing },
                                        map: { shrine: { hall: shrine }, clearing: { glade: clearing } }
-          ground.show_map where
+          ground.show_map room
         end
       end
       game_loop do
         tick += 1
-        where = 1 if tick == 3
+        room = 1 if tick == 3
         state = 1 if tick == 7
         call({ 0 => :one, 1 => :two }, number: :state)
       end

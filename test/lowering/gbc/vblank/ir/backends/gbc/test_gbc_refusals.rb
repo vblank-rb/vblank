@@ -63,7 +63,7 @@ class TestGBCRefusals < Minitest::Test
   def test_a_shoulder_button_is_refused_in_plain_words
     error = assert_raises(GBC::LoweringError) do
       GBC.new.build(color_program do
-        count = var :count, 0
+        count = 0
         game_loop { count += 1 if pressed(:l) }
       end)
     end
@@ -137,6 +137,7 @@ class TestGBCRefusals < Minitest::Test
       screen :tiled
       image(:ghost, "#" => :white) { "########\n" * 8 }
       layers :world, :ghosts
+      # `var`: declared only for the case that reads it.
       see = var(:see, 40) if worked_out
       layer(:ghosts, transparency: worked_out ? see : 40) { sprite :ghost, at: [40, 40] }
       game_loop { wait_vblank }
@@ -168,7 +169,7 @@ class TestGBCRefusals < Minitest::Test
         image(:dot, "#" => :red) { "#" }
         wide = sprite :wide, at: [0, 0]
         dot = sprite :dot, at: [4, 4]
-        hits = var :hits, 0
+        hits = 0
         game_loop { hits += 1 if wide.overlaps?(dot) }
       end)
     end
@@ -178,10 +179,7 @@ class TestGBCRefusals < Minitest::Test
   end
 
   def color_program(&game)
-    builder = Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    program = builder.program
+    program = compiled_program(&game)
     program.console = :gbc
     program
   end

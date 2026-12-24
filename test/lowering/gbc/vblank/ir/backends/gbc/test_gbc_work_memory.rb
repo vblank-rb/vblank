@@ -36,6 +36,7 @@ class TestGBCWorkMemory < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do
       screen :tiled, backdrop: :black
+      # `var`: a name each, made from a list.
       many = Array.new(900) { |n| var :"many_#{n}", 0 }
       spilled = 0
       game_loop do
