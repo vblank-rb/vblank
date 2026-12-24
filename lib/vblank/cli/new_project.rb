@@ -158,14 +158,22 @@ module VBlank
       def next_steps(folder, single_file:)
         if single_file
           written = File.join(folder, game_file).delete_prefix("./")
-          return "Wrote #{written}. Next:\n  vblank run #{written.shellescape}\n  vblank build #{written.shellescape}"
+          return "Wrote #{written}. Next:\n  vblank run #{shell_word(written)}\n  vblank build #{shell_word(written)}"
         end
 
         lines = ["Wrote #{written_folder(folder)}. Next:"]
-        lines << "  cd #{folder.shellescape}" unless File.expand_path(folder) == Dir.pwd
+        lines << "  cd #{shell_word(folder)}" unless File.expand_path(folder) == Dir.pwd
         lines.push("  bundle install", "  bundle exec vblank run #{game_file}",
                    "To make a video of the game: bundle exec vblank film #{game_file} --script #{script_file}")
         lines.join("\n")
+      end
+
+      # +word+ as a person types it in a shell. On Windows that is PowerShell, cmd or Git Bash: all
+      # three read double quotes, and only Git Bash reads a backslash as macOS and Linux shells do.
+      private def shell_word(word)
+        return word.shellescape unless Gem.win_platform?
+
+        word.match?(%r{\A[\w./:,-]+\z}) ? word : "\"#{word}\""
       end
 
       # Writes +files+ (path in +folder+ => text). A file that is there already is refused unless

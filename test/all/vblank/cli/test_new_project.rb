@@ -308,6 +308,22 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # What it prints is typed into a shell. A backslash before a space is how macOS and Linux read one
+  # word; PowerShell and cmd on Windows read double quotes and no such backslash.
+  def test_the_next_steps_quote_a_folder_with_a_space_for_this_systems_shell
+    project("checkers", "--in", "my games", folder: "my games") do |_folder, out, _dir|
+      typed = Gem.win_platform? ? '"my games"' : 'my\ games'
+      assert_includes out, "  cd #{typed}\n"
+    end
+  end
+
+  def test_the_next_steps_of_one_file_quote_it_the_same_way
+    project("checkers", "--single-file", "--in", "my games", folder: "my games") do |_folder, out, _dir|
+      typed = Gem.win_platform? ? '"my games/checkers.rb"' : 'my\ games/checkers.rb'
+      assert_includes out, "  vblank run #{typed}\n  vblank build #{typed}"
+    end
+  end
+
   def test_in_with_no_folder_is_refused
     Dir.mktmpdir do |dir|
       [["checkers", "--in", ""], ["checkers", "--single-file", "--in", ""]].each do |args|
