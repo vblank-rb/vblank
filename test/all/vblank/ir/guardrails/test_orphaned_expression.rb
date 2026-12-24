@@ -21,9 +21,12 @@ class TestOrphanedExpression < Minitest::Test
   def test_an_expression_nobody_kept_is_reported
     findings = findings_for do
       screen :bitmap
-      flags = var :flags, 0
-      flags | 4          # worked out and dropped: the game's variable does not change,
-      halt               # and Ruby itself says nothing about this one.
+      flags = 0
+      game_loop do
+        flags | 4          # worked out and dropped: the game's variable does not change,
+        halt               # and Ruby itself says nothing about this one.
+        flags += 1 if pressed(:a) # a write, so that the dropped line is about a number the game keeps
+      end
     end
 
     assert_equal 1, findings.length
@@ -35,9 +38,12 @@ class TestOrphanedExpression < Minitest::Test
   def test_the_message_warns_about_the_ruby_shorthand_too
     findings = findings_for do
       screen :bitmap
-      hp = var :hp, 10
-      hp + 1             # `hp += 1` was meant
-      halt
+      hp = 10
+      game_loop do
+        hp + 1             # `hp += 1` was meant
+        hp -= 1 if pressed(:a) # a write, so that the dropped line is about a number the game keeps
+        halt
+      end
     end
 
     assert_equal 1, findings.length
@@ -47,9 +53,12 @@ class TestOrphanedExpression < Minitest::Test
   def test_it_is_an_error_not_a_warning
     findings = findings_for do
       screen :bitmap
-      hp = var :hp, 10
-      hp * 2
-      halt
+      hp = 10
+      game_loop do
+        hp * 2
+        hp -= 1 if pressed(:a) # a write, so that the dropped line is about a number the game keeps
+        halt
+      end
     end
 
     assert_equal :error, findings.first.severity
@@ -60,10 +69,16 @@ class TestOrphanedExpression < Minitest::Test
   def test_a_nested_expression_is_reported_once
     findings = findings_for do
       screen :bitmap
-      a = var :a, 1
-      b = var :b, 2
-      _packed = (a + b) | a
-      halt
+      a = 1
+      b = 2
+      game_loop do
+        (a + b) | a
+        if pressed(:a) # a write of each, so that the dropped line is about numbers the game keeps
+          a += 1
+          b += 1
+        end
+        halt
+      end
     end
 
     assert_equal 1, findings.length
@@ -73,9 +88,12 @@ class TestOrphanedExpression < Minitest::Test
   def test_a_new_number_from_a_sum_gets_the_ordinary_message
     findings = findings_for do
       screen :bitmap
-      d = var :d, -3
-      (d + 10).abs
-      halt
+      d = -3
+      game_loop do
+        (d + 10).abs
+        d -= 1 if pressed(:a) # a write, so that the dropped line is about a number the game keeps
+        halt
+      end
     end
 
     assert_match(/did nothing with it/, findings.first.message)
@@ -86,11 +104,13 @@ class TestOrphanedExpression < Minitest::Test
   def test_the_same_thing_written_correctly_is_not_reported
     assert_nothing_reported {
       screen :bitmap
-      flags = var :flags, 0
-      hp = var :hp, 10
-      flags |= 4
-      hp += 1
-      game_loop { flags &= ~4 if hp > 5 }
+      flags = 0
+      hp = 10
+      game_loop do
+        flags |= 4
+        hp += 1
+        flags &= ~4 if hp > 5
+      end
     }
   end
 
@@ -99,9 +119,12 @@ class TestOrphanedExpression < Minitest::Test
   def test_naming_a_handle_is_not_reported
     assert_nothing_reported {
       screen :bitmap
-      hp = var :hp, 10
-      _named = hp
-      halt
+      hp = 10
+      game_loop do
+        _named = hp
+        hp -= 1 if pressed(:a) # a write, so that the dropped line is about a number the game keeps
+        halt
+      end
     }
   end
 
@@ -173,7 +196,7 @@ class TestOrphanedExpression < Minitest::Test
       image(:bar, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      drift = var :drift, 0
+      drift = 0
       water.scroll_each_row { |_row| drift }
       game_loop { drift += 1 }
     }
@@ -246,8 +269,11 @@ class TestOrphanedExpression < Minitest::Test
     ex = assert_raises(VBlank::ROMError) do
       VBlank.build("FLAGS", console: :gba, code: "BFLG", maker: "01", err: err) do
         screen :bitmap
-        flags = var :flags, 0
-        game_loop { flags | 4 }
+        flags = 0
+        game_loop do
+          flags | 4
+          flags += 1 if pressed(:a) # a write, so that the dropped line is about a number the game keeps
+        end
       end
     end
 
@@ -260,7 +286,7 @@ class TestOrphanedExpression < Minitest::Test
   def test_the_same_game_written_correctly_builds
     rom = VBlank.build("FLAGS", console: :gba, code: "BFLG", maker: "01", err: StringIO.new) do
       screen :bitmap
-      flags = var :flags, 0
+      flags = 0
       game_loop { flags |= 4 }
     end
 
@@ -271,9 +297,12 @@ class TestOrphanedExpression < Minitest::Test
   def test_a_finding_names_the_line_the_author_wrote
     findings = findings_for do
       screen :bitmap
-      hp = var :hp, 10
-      hp + 1
-      halt
+      hp = 10
+      game_loop do
+        hp + 1
+        hp -= 1 if pressed(:a) # a write, so that the dropped line is about a number the game keeps
+        halt
+      end
     end
 
     assert_match(/test_orphaned_expression\.rb:\d+/, findings.first.source)
@@ -287,9 +316,12 @@ class TestOrphanedExpression < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      hp = var :hp, 10
-      hp + 1
-      halt
+      hp = 10
+      game_loop do
+        hp + 1
+        hp -= 1 if pressed(:a) # a write, so that the dropped line is about a number the game keeps
+        halt
+      end
     end
     builder.finalize_program
     Checks::OrphanedExpression.new(builder.expressions).detect(builder.program)

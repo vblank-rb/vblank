@@ -22,7 +22,7 @@ module PerSceneModeGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap # default: direct-color Mode 3
-      state = var :state, 0
+      state = 0
       scene :title do
         clear_screen :red
         state = 1 if pressed(:start)
@@ -34,7 +34,7 @@ module PerSceneModeGames
       end
       game_loop do
         wait_vblank
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
     b.finalize_program
@@ -76,10 +76,14 @@ class TestPerSceneMode < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      var :state, 0
+      state = 0
       once_a_frame(:tick) { }
       scene(:a) { }
-      game_loop { wait_vblank; call({ 0 => :a }, number: :state) }
+      game_loop do
+        wait_vblank
+        call({ 0 => :a }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
     b.finalize_program
     modes = VBlank::IR::Modes.resolve(b.program)

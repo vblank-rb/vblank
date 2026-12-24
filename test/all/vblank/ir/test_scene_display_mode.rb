@@ -13,7 +13,7 @@ module SceneDisplayModeGames
     b.instance_eval do
       image(:hero, "#" => :green) { "########\n" * 8 }
       screen :bitmap # default: direct-color bitmap
-      state = var :state, 0
+      state = 0
       scene :title do
         clear_screen :red
         state = 1 if pressed(:start)
@@ -24,7 +24,7 @@ module SceneDisplayModeGames
       end
       game_loop do
         wait_vblank
-        call({ 0 => :title, 1 => :play }, number: :state)
+        call({ 0 => :title, 1 => :play }, number: state)
       end
     end
     b.finalize_program
@@ -79,7 +79,7 @@ class TestSceneDisplayMode < Minitest::Test
       image(:hero, "#" => :green) { "########\n" * 8 }
       image(:cursor, "#" => :white) { "########\n" * 8 }
       screen :bitmap # default: bitmap
-      var :state, 0
+      state = 0
       scene :play do
         screen :tiled # tiled, and built first
         sprite :hero, at: [100, 76]
@@ -90,7 +90,8 @@ class TestSceneDisplayMode < Minitest::Test
       end
       game_loop do
         wait_vblank
-        call({ 0 => :menu, 1 => :play }, number: :state)
+        call({ 0 => :menu, 1 => :play }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
       end
     end
     b.finalize_program

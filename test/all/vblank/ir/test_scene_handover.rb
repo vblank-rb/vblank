@@ -24,8 +24,11 @@ class TestSceneHandover < Minitest::Test
         layer(:back) { background :wall, tiles: :set, map: { plain: map, cracked: map } }
       end
       scene(:walk) { nil }
-      var :state, 0
-      game_loop { call({ 0 => :menu, 1 => :walk }, number: :state) }
+      state = 0
+      game_loop do
+        call({ 0 => :menu, 1 => :walk }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
     b.finalize_program
     b.program
@@ -53,8 +56,11 @@ class TestSceneHandover < Minitest::Test
         sprite :tag, at: [0, 0]
       end
       scene(:walk) { nil }
-      var :state, 0
-      game_loop { call({ 0 => :talk, 1 => :walk }, number: :state) }
+      state = 0
+      game_loop do
+        call({ 0 => :talk, 1 => :walk }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
     b.finalize_program
     b.program
@@ -104,8 +110,11 @@ class TestSceneHandover < Minitest::Test
       screen :tiled
       scene(:title) { screen :bitmap }
       scene(:play) { nil }
-      var :state, 0
-      game_loop { call({ 0 => :title, 1 => :play }, number: :state) }
+      state = 0
+      game_loop do
+        call({ 0 => :title, 1 => :play }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
     b.finalize_program
     handover = Handover.of(b.program)

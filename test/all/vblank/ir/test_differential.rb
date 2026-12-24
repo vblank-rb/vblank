@@ -126,7 +126,7 @@ class TestDifferential < Minitest::Test
     prog = build do
       screen :bitmap
       clear_screen :black
-      x = var :x, 10
+      x = 10
       game_loop do
         clear_screen :black
         x += 3
@@ -158,7 +158,7 @@ class TestDifferential < Minitest::Test
   def test_the_tear_free_screen_paints_the_same_picture
     prog = build do
       screen :bitmap, tear_free: true
-      x = var :x, 10
+      x = 10
       game_loop do
         clear_screen :black
         x += 3

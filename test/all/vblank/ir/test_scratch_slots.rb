@@ -19,7 +19,7 @@ class TestScratchSlots < Minitest::Test
 
   def test_two_loops_that_never_run_at_once_share_a_place
     built = program do
-      sum = var :sum, 0
+      sum = 0
       func(:one) { repeat(3) { sum += 1 } }
       func(:two) { repeat(3) { sum += 1 } }
       game_loop { call :one; call :two }
@@ -57,7 +57,7 @@ class TestScratchSlots < Minitest::Test
 
   def test_a_loop_running_while_another_is_keeps_a_place_of_its_own
     built = program do
-      sum = var :sum, 0
+      sum = 0
       func(:inner) { repeat(3) { sum += 1 } }
       func(:outer) { repeat(3) { call :inner } }
       game_loop do
@@ -74,7 +74,7 @@ class TestScratchSlots < Minitest::Test
 
   def test_a_loop_of_a_timers_handler_shares_no_place
     built = program do
-      sum = var :sum, 0
+      sum = 0
       clock = timer :clock, per_second: 10
       clock.on_tick { repeat(3) { sum += 1 } }
       game_loop { repeat(3) { sum += 1 } }
@@ -87,7 +87,7 @@ class TestScratchSlots < Minitest::Test
 
   def test_a_loop_of_a_routine_a_frame_boundary_runs_again_shares_no_place
     built = program do
-      sum = var :sum, 0
+      sum = 0
       func(:one) { repeat(3) { sum += 1 } }
       func(:two) { repeat(3) { sum += 1 } }
       game_loop { call :one; call :two }
@@ -118,12 +118,12 @@ class TestScratchSlots < Minitest::Test
   def test_loops_across_calls_and_a_scene_switch_play_as_the_interpreter_does
     game = VBlank.game("LOOPS", consoles: [game_console]) do
       screen :bitmap
-      total = var :total, 0
-      mode = var :mode, :first
-      two = var :two, 2
-      three = var :three, 3
-      five = var :five, 5
-      seven = var :seven, 7
+      total = 0
+      mode = :first
+      two = 2
+      three = 3
+      five = 5
+      seven = 7
       func(:leaf) { repeat(five) { |i| total += i } }
       func(:pair) { repeat(two) { |i| call :leaf; total += i * 100 } }
       scene(:first) do
@@ -136,6 +136,12 @@ class TestScratchSlots < Minitest::Test
       end
       game_loop do
         wait_vblank
+        if pressed(:a) # a write of each, so that the counts are numbers the game keeps
+          two += 1
+          three += 1
+          five += 1
+          seven += 1
+        end
         call mode
       end
     end
@@ -224,15 +230,19 @@ class TestScratchSlots < Minitest::Test
   def test_a_timers_handler_with_a_loop_leaves_the_games_loops_alone
     game = VBlank.game("TICKS", consoles: [game_console]) do
       screen :bitmap
-      ticked = var :ticked, 0
-      total = var :total, 0
-      three = var :three, 3
-      five = var :five, 5
-      nine = var :nine, 9
+      ticked = 0
+      total = 0
+      three = 3
+      five = 5
+      nine = 9
       clock = timer :clock, per_second: 60
       clock.on_tick { repeat(nine) { |i| ticked += i } }
       repeat(five) { |i| total += i; wait_vblank; total += i * 100 }
       game_loop do
+        if pressed(:a) # a write of each, so that the counts are numbers the game keeps
+          three += 1
+          nine += 1
+        end
         repeat(three) { |i| total += i }
         repeat(three) { |i| total += i * 10 }
       end

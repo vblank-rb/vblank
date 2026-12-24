@@ -514,10 +514,11 @@ class TestIRGuardrailIwramBudget < Minitest::Test
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       enemies = pool :enemy, x: 0, y: 0, hp: 3, capacity: 32, image: :ufo
-      var :score, 0
+      score = 0
       list :shots, capacity: 16
       game_loop do
         wait_vblank
+        score += 1 # a write, so that score is a number the game keeps
         enemies.each { |e| e.y += 1 }
       end
     end

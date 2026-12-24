@@ -206,10 +206,13 @@ class TestIRPalette < Minitest::Test
   def test_two_screens_given_different_colors_is_refused
     err = assert_raises(Palette::Conflict) do
       Palette.build(program do
-        var :state, 0
+        state = 0
         scene(:a) { screen :bitmap, tear_free: true, colors: %i[black red] }
         scene(:b) { screen :bitmap, tear_free: true, colors: %i[black blue green] }
-        game_loop { call({ 0 => :a, 1 => :b }, number: :state) }
+        game_loop do
+          call({ 0 => :a, 1 => :b }, number: state)
+          state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        end
       end)
     end
 
@@ -218,10 +221,13 @@ class TestIRPalette < Minitest::Test
 
   def test_the_same_colors_given_to_every_screen_is_fine
     pal = Palette.build(program do
-      var :state, 0
+      state = 0
       scene(:a) { screen :bitmap, tear_free: true, colors: %i[black red] }
       scene(:b) { screen :bitmap, tear_free: true, colors: %i[black red] }
-      game_loop { call({ 0 => :a, 1 => :b }, number: :state) }
+      game_loop do
+        call({ 0 => :a, 1 => :b }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end)
 
     assert_equal 2, pal.size

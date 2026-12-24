@@ -165,8 +165,11 @@ class TestFading < Minitest::Test
       else
         clear_screen :red
       end
-      level = var :level, 60.0
-      game_loop { fade :black, level, under: under }
+      level = 60.0
+      game_loop do
+        level += 0.5 if pressed(:a) # a write, so that level is a number the game keeps
+        fade :black, level, under: under
+      end
     end
   end
 

@@ -383,8 +383,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     # 2, which it is from frame +leave_on+.
     def across_a_bitmap_screen(tiled: -> {}, third: nil, each_pass: nil, leave_on: nil)
       instance_eval do
-        state = var :state, 0
-        tick = var :tick, 0
+        state = 0
+        tick = 0
         scene(:tiled_screen) do
           instance_exec(&tiled)
           state = 1 if tick == BITMAP_AWAY
@@ -400,7 +400,7 @@ class TestSceneHandoverScenarios < Minitest::Test
           state = 2 if leave_on && tick == leave_on
           screens = { 0 => :tiled_screen, 1 => :bitmap_screen }
           screens[2] = third if third
-          call screens, number: :state
+          call screens, number: state
         end
       end
     end
@@ -514,12 +514,15 @@ class TestSceneHandoverScenarios < Minitest::Test
       screen :bitmap
       red_and_blue_art
       tiles :set, "#" => :red_art
-      var :state, 0
+      state = 0
       scene(:field) do
         clear_screen :blue
         background :field, tiles: :set, map: Array.new(4) { "#" * 4 }
       end
-      game_loop { call({ 0 => :field }, number: :state) }
+      game_loop do
+        call({ 0 => :field }, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
     end
   end
 
@@ -529,8 +532,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     built do
       red_and_blue_art
       tiles :room_tiles, "#" => :red_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:paint) do
         screen :bitmap, **painted
         fill_rect 0, 40, 40, 8, :blue
@@ -543,7 +546,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       end
       game_loop do
         tick += 1
-        call({ 0 => :paint, 1 => :play }, number: :state)
+        call({ 0 => :paint, 1 => :play }, number: state)
       end
     end
   end
@@ -556,8 +559,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     built do
       red_and_blue_art
       tiles :room_tiles, "#" => :red_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:paint) do
         screen :bitmap, tear_free: true
         blit :blue_art, 40, 40
@@ -571,7 +574,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       end
       game_loop do
         tick += 1
-        call({ 0 => :paint, 1 => :play }, number: :state)
+        call({ 0 => :paint, 1 => :play }, number: state)
       end
     end
   end
@@ -583,8 +586,8 @@ class TestSceneHandoverScenarios < Minitest::Test
       screen :tiled
       red_and_blue_art
       sprite :red_box, at: [112, 72]
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:tiled_screen) { state = 1 if tick == BITMAP_AWAY }
       scene(:bitmap_screen) do
         screen :bitmap
@@ -592,7 +595,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       end
       game_loop do
         tick += 1
-        call({ 0 => :tiled_screen, 1 => :bitmap_screen }, number: :state)
+        call({ 0 => :tiled_screen, 1 => :bitmap_screen }, number: state)
       end
     end
   end

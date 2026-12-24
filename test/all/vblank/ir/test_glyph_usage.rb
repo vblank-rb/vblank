@@ -29,7 +29,14 @@ class TestGlyphUsage < Minitest::Test
   end
 
   def test_a_number_contributes_the_ten_digits
-    prog = program { screen(:bitmap); var(:s, 0); draw_number(:s, 0, 0, :white); halt }
+    prog = program do
+      screen(:bitmap)
+      s = 0
+      game_loop do
+        s += 1 if pressed(:a) # a write, so that s is a number the game keeps
+        draw_number(s, 0, 0, :white)
+      end
+    end
     assert_equal(("0".."9").to_a, Usage.glyphs_by_font(prog)[:default])
   end
 
@@ -48,7 +55,14 @@ class TestGlyphUsage < Minitest::Test
   def test_the_footprint_shows_tree_shaking
     # a 3-digit score in the big default font touches only the ten digit glyphs, far
     # fewer than the font's full set — the whole point of tree-shaking.
-    prog = program { screen(:bitmap); var(:s, 0); draw_number(:s, 8, 8, :white, digits: 3); halt }
+    prog = program do
+      screen(:bitmap)
+      s = 0
+      game_loop do
+        s += 1 if pressed(:a) # a write, so that s is a number the game keeps
+        draw_number(s, 8, 8, :white, digits: 3)
+      end
+    end
     fp = Usage.footprint(prog).find { |f| f.font == :default }
     assert_equal 10, fp.drawn
     assert_operator fp.total, :>, 30, "the default font has far more glyphs than are drawn"

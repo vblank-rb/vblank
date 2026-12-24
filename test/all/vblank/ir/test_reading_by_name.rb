@@ -44,8 +44,8 @@ class TestReadingByName < Minitest::Test
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
-      count = var(:count, 0)
-      cost = var(:cost, 0)
+      count = 0
+      cost = 0
       game_loop do
         count += 1
         cost += 2

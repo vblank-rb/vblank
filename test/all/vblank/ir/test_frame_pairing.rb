@@ -13,7 +13,7 @@ module FramePairingGames
   private def hand_drawn_marker
     proc do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         clear_screen :black
         n += 1
@@ -38,7 +38,7 @@ module FramePairingGames
           ########
         ART
       end
-      n = var :n, 0
+      n = 0
       hero = sprite :hero, at: [0, FramePairingGames::ROW]
       game_loop do
         n += 1

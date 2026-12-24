@@ -60,8 +60,11 @@ class TestGuardrailRegistry < Minitest::Test
     def build_error_message
       VBlank.build("BOOM", console: :gba, out: StringIO.new, err: StringIO.new) do
         screen :bitmap
-        var :boom, 1
-        halt
+        boom = 1
+        game_loop do
+          boom += 1 if pressed(:a) # a write, so that the program sets a number named boom
+          halt
+        end
       end
       nil
     rescue VBlank::ROMError => e
@@ -167,8 +170,11 @@ class TestGuardrailRegistry < Minitest::Test
     ex = assert_raises(VBlank::StoppedByChecks) do
       VBlank.build("BOOM", console: :gba, code: "BBOM", maker: "01", err: err) do
         screen :bitmap
-        var :boom, 1
-        halt
+        boom = 1
+        game_loop do
+          boom += 1 if pressed(:a) # a write, so that the program sets a number named boom
+          halt
+        end
       end
     end
 
@@ -194,9 +200,12 @@ class TestGuardrailRegistry < Minitest::Test
     # proving a check is active only while it's loaded.
     rom = VBlank.build("NOREG", console: :gba, code: "BNRG", maker: "01", err: StringIO.new) do
       screen :bitmap
-      var :boom, 1
+      boom = 1
       clear_screen :blue
-      halt
+      game_loop do
+        boom += 1 if pressed(:a) # a write, so that the program sets a number named boom
+        halt
+      end
     end
     assert_operator rom.size, :>, 0
   end
