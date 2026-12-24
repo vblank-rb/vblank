@@ -27,8 +27,9 @@ module VBlank
     #
     # What goes back:
     #
-    # * A variable is set to its starting value. A start that the game works out is worked out
-    #   again, so `x = rand(1..6)` rolls again.
+    # * A variable goes back to the number it started at. To start one from a number the game works
+    #   out then, set it again after `start_over`. A name set from `rand` while setting up is not
+    #   set back, so set it after `start_over` too.
     # * An Array is made again as declared.
     # * An Array of Structs is emptied.
     # * An `every` or `after` counts from 0 again, so an `after` fires again.

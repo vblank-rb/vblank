@@ -41,7 +41,8 @@ module VBlank
       # * `console.sprites` - how many sprites the console shows at once.
       # * `console.backgrounds` - how many backgrounds it shows at once.
       # * `console.blends` - true where a layer can be see-through by any amount.
-      # * `console.mixes_by_half` - true where a layer can be half see-through, and no other amount.
+      # * `console.mixes_by_half` - true where a layer can be half see-through. The console's own
+      #   page lists the few other amounts it takes.
       #
       # `screen_width` and `screen_height` give the size of the screen. Ask what the console can do
       # before you ask which console it is (`built_for?`): the answer is then right on a console
