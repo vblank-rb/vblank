@@ -106,8 +106,8 @@ module VBlank
       #   (Runtime::Rows). The 640 x 480 screen is not made yet.
       # - MODE X IS 60 HZ, NOT 70. The table said "about 70 Hz in 13h and Mode X". Mode 13h draws its 200 lines
       #   with the card's 400-line timing (each line twice, 449 lines of 800 dots). Mode X's 240 lines are
-      #   drawn with 480-line timing (525 lines of 800 dots), as the 640 x 480 mode is: more lines a frame
-      #   at the same dot clock, so fewer frames a second.
+      #   drawn with 480-line timing (527 lines of 800 dots), near the 640 x 480 mode's: more lines
+      #   a frame at the same dot clock, so fewer frames a second.
       #   Console::DOSHardware::LINES_A_FRAME has the numbers and the variants' descriptions use them.
       # - THE EMULATOR'S FRONTEND IS WRITTEN IN C INSIDE THE CORE (see ruby-dos-emulator): the keys must
       #   reach the keyboard at a moment in the machine's own time, which only the core can schedule. A

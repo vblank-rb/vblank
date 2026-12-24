@@ -32,8 +32,10 @@ module VBlank
     # A FRAME is one vertical retrace: bit 3 of the card's status port (3DAh) is 1 while the electron
     # beam returns from the bottom of the screen to the top, and a program waits for it to be 0 and
     # then 1 to start a frame on the first line of the retrace. A line is 800 dots of DOT_CLOCK. Mode 13h
-    # draws 449 lines a frame, about 70 frames a second; Mode X and the 640 × 480 mode draw 525, the
-    # 480-line timing, about 60 (LINES_A_FRAME).
+    # draws 449 lines a frame, about 70 frames a second. The 640 × 480 mode draws 525, the 480-line
+    # timing, about 60. Mode X draws 527: it sets the card's register for the lines of a frame to
+    # 525, and the card adds two to what that register holds (LINES_A_FRAME; the values are
+    # Runtime::ModeX::CRTC_VALUES).
     module DOSHardware
       # --- memory ---
       CONVENTIONAL_MEMORY = 640 * 1024
@@ -55,7 +57,7 @@ module VBlank
       # The dots and lines of one frame, and the speed the card counts dots at.
       DOT_CLOCK = 25_175_000
       DOTS_A_LINE = 800
-      LINES_A_FRAME = { mode_13h: 449, mode_x: 525, vesa_640x480: 525 }.freeze
+      LINES_A_FRAME = { mode_13h: 449, mode_x: 527, vesa_640x480: 525 }.freeze
       # The card keeps six bits of each colour.
       DAC_BITS = 6
 

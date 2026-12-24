@@ -120,10 +120,10 @@ class TestDOSHotLoops < Minitest::Test
   end
 
   # The 320 x 240 screen was a 16-bit program's, and this game's pass cost it about 194,000 of a
-  # 486's clocks. As a 32-bit program it is to cost no more. Counted as DOSBox's instructions, a
-  # clock for each prefix, and 8 more for each segment register load, which is 9 clocks in protected
-  # mode (Intel, i486 Programmer's Reference Manual).
-  CLOCKS_A_PASS_OF_PICTURES = 194_000
+  # 486's clocks. A 32-bit program is a tenth cheaper, and is to stay so. Counted as DOSBox's
+  # instructions, a clock for each prefix, and 8 more for each segment register load, which is 9
+  # clocks in protected mode (Intel, i486 Programmer's Reference Manual).
+  CLOCKS_A_PASS_OF_PICTURES = 180_000
 
   def test_a_pass_of_pictures_on_the_320_by_240_screen_costs_no_more_than_the_16_bit_program_did
     assert_operator clocks_a_pass(twelve_pictures), :<=, CLOCKS_A_PASS_OF_PICTURES

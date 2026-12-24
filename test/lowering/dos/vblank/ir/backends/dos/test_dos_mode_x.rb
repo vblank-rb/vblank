@@ -89,6 +89,33 @@ class TestDOSModeX < Minitest::Test
     end
   end
 
+  # The timer and every wait are worked out from the frame the console's description gives, so a
+  # frame a line or two short of the card's lets a tick slide against the retrace, and a game counts
+  # frames that were never shown.
+  def test_a_frame_is_as_long_as_the_card_draws_it
+    { mode_x: 320 * 240, none: 320 * 200 }.each do |variant, pixels|
+      game = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :mode_x }) do
+        screen :bitmap
+        clear_screen :blue
+        game_loop { pixel 1, 1, :white }
+      end
+      program = game.program(console: :dos, variant: variant)
+      Dir.mktmpdir("dos-frame") do |dir|
+        path = File.join(dir, "GAME.EXE")
+        DOS.new.build(program).write(path)
+        probe = VBlank::Diagnostics::DOSProbe.new(path, hold: false)
+        probe.step(10)
+
+        assert_equal pixels, probe.width * probe.height
+        console = VBlank::Console.described(:dos, variant: variant)
+        described = console.cycles_a_second.fdiv(console.cycles_a_frame)
+        assert_in_delta described, probe.frames_per_second, 0.01, variant.to_s
+      ensure
+        probe&.close
+      end
+    end
+  end
+
   # A game that names the variant, built with the name that asks for none, is the plain 200-row program.
   def test_the_variant_named_none_builds_the_plain_screen
     game = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :mode_x }) do

@@ -60,7 +60,7 @@ class TestDOSConsole < Minitest::Test
     hertz = ->(variant) { 1 / VBlank::Console.described(:dos, variant: variant).frame_seconds.to_f }
 
     assert_in_delta 70.087, hertz.call(nil), 0.001
-    assert_in_delta 59.94, hertz.call(:mode_x), 0.01
+    assert_in_delta 59.713, hertz.call(:mode_x), 0.001
     assert_in_delta 59.94, hertz.call(:vesa_640x480), 0.01
   end
 

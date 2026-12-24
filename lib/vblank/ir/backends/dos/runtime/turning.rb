@@ -123,7 +123,7 @@ module VBlank
             end
 
             # rt_sprite_turned_blit: the sprite whose row of the table BP is at, drawn turned into the picture
-            # ES (and FS, Rows) is set to. Changes every register but the segment ones.
+            # ES is set to (Rows). Changes every register but the segment ones.
             def emit_blit(asm, memory)
               screen = memory.screen
               entry = ->(part, size) { X86.mem(:bx, part, size: size) }

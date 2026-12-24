@@ -266,7 +266,8 @@ module VBlank
             It is a 32-bit program for a 486, and its pictures are held to 64K. `variants: { dos: :sixteen_bit }`
             makes a 16-bit one, for a 386, or for a machine that a memory manager or Windows already has in
             protected mode. Its code is held to 64K, and its pictures and tables together to another 64K.
-            `:mode_x`, the 320 × 240 screen, is a 32-bit program too.
+            `:mode_x`, the 320 × 240 screen, is a 32-bit program too, so a machine that needs the
+            16-bit program does not have that screen.
 
             `examples/everywhere.rb` is one game file built for the Advance and DOS among others: it lays
             itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)` to give DOS's

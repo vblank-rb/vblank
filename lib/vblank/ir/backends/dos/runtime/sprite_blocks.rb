@@ -81,9 +81,10 @@ module VBlank
               asm.label(upright)
             end
 
-            # rt_sprite_blocks_blit: the sprite of the table's row BP is at drawn in blocks of Scenery::BLOCK into the
-            # picture ES (and FS) name, with BX at its boxes in the art segment: each box from the back, each held to
-            # the screen. Changes every register but the segment ones.
+            # rt_sprite_blocks_blit: the sprite of the table's row BP is at, drawn in blocks of
+            # Scenery::BLOCK into the picture ES names. BX is at its boxes in the art segment: each
+            # box is drawn from the back, held to the screen. Changes every register but the
+            # segment ones.
             def emit(asm, memory)
               word = ->(name) { X86.mem(nil, memory[name], size: 32) }
               asm.label("rt_sprite_blocks_blit")

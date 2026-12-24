@@ -271,7 +271,7 @@ module VBlank
               asm.ret
             end
 
-            # One sprite of the table drawn into the picture ES (and FS) name, with BP at its row.
+            # One sprite of the table drawn into the picture ES names, with BP at its row.
             def emit_entry_drawn(asm, memory, tag)
               entry = ->(part, size) { X86.mem(:bp, part, size: size) }
               if turned?(memory)

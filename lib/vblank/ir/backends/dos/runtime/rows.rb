@@ -23,13 +23,13 @@ module VBlank
           # they move ES, and the picture drawing goes to is kept in a word of memory
           # (DRAWN_PICTURE), since ES no longer says where it starts.
           #
-          # LOADING A SELECTOR THE TABLE DOES NOT HAVE IS A FAULT, whether or not anything is then
+          # Loading a selector the table does not have is a fault, whether or not anything is then
           # read through it. So a row asked for off the picture, as a sprite far off the screen
           # asks, is given the first row's selector (#emit_row_selector), and each picture has one
           # spare descriptor after its last row, which a move down a row from there lands on.
           # Nothing is read or written for a row that is off the picture.
           #
-          # SO FOR SUCH A PICTURE ES IS NOBODY'S TO KEEP: every drawing routine leaves it at the
+          # So for such a picture no routine keeps ES: every drawing routine leaves it at the
           # last row it drew in, and each works its row out from DRAWN_PICTURE afresh. A routine
           # that points ES somewhere else has nothing to put back there; one that draws into another
           # picture keeps and puts back DRAWN_PICTURE (#emit_push_picture_segment).

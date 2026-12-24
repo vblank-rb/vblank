@@ -1532,8 +1532,8 @@ module VBlank
             edges.with(**edges.to_h.transform_values { |edge| edge.is_a?(X86::Mem) ? edge.with(wide: true) : edge })
           end
 
-          # Drawing in the game's picture, with ES at its segment (for a picture kept a row a segment, FS, and
-          # each of these leaves ES at a row of it: Rows).
+          # Drawing in the game's picture, with ES at its segment. For a picture with a selector for
+          # each row, each of these leaves ES at a row of it (Rows).
           def emit_drawing_routines(asm, memory, edges)
             width = memory.screen.width
 
