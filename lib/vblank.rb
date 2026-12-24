@@ -269,8 +269,8 @@ module VBlank
     # them that nothing was made. A game built for several consoles names this one, as the others
     # can still build.
     if stopped_by_checks
-      stopped_on = Console.described(options.console).title if cartridge && options.game_consoles.size > 1
-      err.puts Messages::BuildStopped.headline(title, console: stopped_on)
+      stopped_on = [Console.described(options.console)] if cartridge && options.game_consoles.size > 1
+      err.puts Messages::BuildStopped.headline(title, consoles: stopped_on)
       err.puts
     end
     findings&.print_findings(to: err)

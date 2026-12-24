@@ -99,6 +99,26 @@ class TestGameConsoles < Minitest::Test
     assert_match(/consoles: %i\[gba gbc\]/, error.message)
   end
 
+  # More than two consoles are listed with commas, and DOS takes no "the".
+  def test_a_console_a_game_is_not_for_is_refused_listing_the_consoles_it_is_for
+    many = VBlank.game("MANY", consoles: %i[gbc snes dos]) { _x = 1 }
+    two = VBlank.game("TWO", consoles: %i[gba gbc]) { _x = 1 }
+
+    of_many = assert_raises(ArgumentError) { many.program(console: :gba) }
+    of_two = assert_raises(ArgumentError) { two.program(console: :dos) }
+
+    assert_includes of_many.message, "written for the Game Boy Color, the Super Nintendo and DOS, not the Game Boy Advance."
+    assert_includes of_two.message, "written for the Game Boy Advance and the Game Boy Color, not DOS."
+  end
+
+  def test_a_setting_of_another_console_is_refused_listing_the_consoles_the_game_is_for
+    error = assert_raises(ArgumentError) { VBlank.game("MANY", consoles: %i[gbc snes dos], maker: "AB") { _x = 1 } }
+
+    assert_includes error.message, "Only the Game Boy Advance has this setting. MANY is for the Game Boy Color, " \
+                                   "the Super Nintendo and DOS."
+    assert_includes error.message, "Or name the Game Boy Advance in `consoles:`."
+  end
+
   def test_a_console_there_is_not_is_refused_naming_the_ones_there_are
     error = assert_raises(ArgumentError) { VBlank.game("X", consoles: %i[gba nes]) { _x = 1 } }
 

@@ -519,8 +519,9 @@ module VBlank
         return console if @consoles.include?(console)
 
         described = Console.described(console)
-        raise ArgumentError, "#{@title} is written for the #{@consoles.map { |name| Console.described(name).title }.join(' and ')}, " \
-                             "not the #{described.title}. A #{described.title} has a #{described.screen_width}×" \
+        written_for = Console::Description.listed(@consoles.map { |name| Console.described(name) })
+        raise ArgumentError, "#{@title} is written for #{written_for}, " \
+                             "not #{described.sentence_name}. A #{described.title} has a #{described.screen_width}×" \
                              "#{described.screen_height} screen. To build it for one, lay the game out from " \
                              "`screen_width` and `screen_height` rather than numbers for one screen, and say " \
                              "`consoles: %i[#{(@consoles + [console]).join(' ')}]` where the game is named." \

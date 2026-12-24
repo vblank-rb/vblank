@@ -786,11 +786,11 @@ module VBlank
       said.each_key do |setting|
         next if kits.any? { |kit| kit.console_setting?(setting) }
 
-        holders = self.kits.select { |kit| kit.console_setting?(setting) }.map(&:title)
-        raise ArgumentError, "`#{setting}:` is set for #{title}. Only the #{holders.join(' and the ')} " \
-                             "#{holders.size == 1 ? 'has' : 'have'} this setting. #{title} is for the " \
-                             "#{kits.map(&:title).join(' and the ')}. To fix this, remove `#{setting}:`. Or name " \
-                             "the #{holders.first} in `#{named_in}`."
+        holders = self.kits.select { |kit| kit.console_setting?(setting) }.map(&:description)
+        raise ArgumentError, "`#{setting}:` is set for #{title}. Only #{Description.listed(holders)} " \
+                             "#{holders.size == 1 ? 'has' : 'have'} this setting. #{title} is for " \
+                             "#{Description.listed(kits.map(&:description))}. To fix this, remove `#{setting}:`. Or name " \
+                             "#{holders.first.sentence_name} in `#{named_in}`."
       end
       kits.each { |kit| kit.refuse_unusable_settings!(said.slice(*kit.console_settings)) }
     end

@@ -465,6 +465,13 @@ module VBlank
       # that takes no "the" gives its own words.
       def sentence_name = own_sentence_name || "the #{title}"
 
+      # Several consoles as a sentence lists them, from their descriptions: "the Game Boy Advance,
+      # the Super Nintendo and DOS".
+      def self.listed(consoles)
+        *first, last = consoles.map(&:sentence_name)
+        first.empty? ? last : "#{first.join(', ')} and #{last}"
+      end
+
       def screen_size = [screen_width, screen_height]
 
       # This console with each of the game's pixels shown +size+ pixels across and down: its screen,

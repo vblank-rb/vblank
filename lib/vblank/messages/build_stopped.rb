@@ -12,16 +12,19 @@ module VBlank
     module BuildStopped
       # "Build stopped: WOLF3D has a problem to fix. Nothing was built, and nothing will play."
       #
-      # +console+ is the console's title, for a game built for several consoles one after the
-      # other: the others can still build, so the line says which one did not.
-      def self.headline(title, console: nil)
-        return "Build stopped: #{title} has a problem to fix. Nothing was built, and nothing will play." unless console
+      # +consoles+ are the descriptions of the consoles not built, for a game built for several
+      # consoles one after the other: the others can still build, so the line says which did not.
+      def self.headline(title, consoles: nil)
+        return "Build stopped: #{title} has a problem to fix. Nothing was built, and nothing will play." unless consoles
 
-        "Build stopped: #{title} for the #{console} has a problem to fix. Nothing was built for that console."
+        "Build stopped: #{title} for #{Console::Description.listed(consoles)} has a problem to fix. " \
+          "Nothing was built for that console."
       end
 
       # The headline, a blank line, then +explanation+ as it was.
-      def self.with_headline(explanation, title, console: nil) = "#{headline(title, console: console)}\n\n#{explanation}"
+      def self.with_headline(explanation, title, consoles: nil)
+        "#{headline(title, consoles: consoles)}\n\n#{explanation}"
+      end
 
       # The line a build the guardrails stopped ends with, under the findings it printed: the
       # findings are the explanation, so this says only what to do.

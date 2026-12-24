@@ -2294,8 +2294,8 @@ module VBlank
       # One headline for the command, over every console's reason, naming the consoles that did
       # not build when others did.
       stop = stops.find { |error| !error.is_a?(VBlank::StoppedByChecks) } || stops.first
-      unbuilt = failed.keys.map { |console| VBlank::Console.described(console).title }.join(" and the ") unless built.empty?
-      raise build_stopped(stop, message: not_built_message(game, failed, built.keys), console: unbuilt)
+      unbuilt = failed.keys.map { |console| VBlank::Console.described(console) } unless built.empty?
+      raise build_stopped(stop, message: not_built_message(game, failed, built.keys), consoles: unbuilt)
     end
 
     # Are the cartridges for +consoles+ built side by side? They are where there is more than one, the machine can
@@ -2398,11 +2398,9 @@ module VBlank
       "#{is_for} Say which cartridge to #{doing}: #{which}."
     end
 
-    # The consoles +game+ is for, as a sentence lists them: "the Game Boy Advance, the Super
-    # Nintendo and DOS".
+    # The consoles +game+ is for, as a sentence lists them.
     def consoles_named(game)
-      *first, last = game.consoles.map { |name| console_in_sentence(name) }
-      first.empty? ? last : "#{first.join(', ')} and #{last}"
+      VBlank::Console::Description.listed(game.consoles.map { |name| VBlank::Console.described(name) })
     end
 
     # The console +name+ as a sentence says it: "the Super Nintendo", "DOS".
@@ -2758,13 +2756,13 @@ module VBlank
     # no fault of the game's, and its message says it all. Anything else is not a build that
     # stopped, and its message goes out as it is. +console+ names the console that did not build,
     # for a game whose other consoles did.
-    def build_stopped(error, message: error.message, console: nil)
+    def build_stopped(error, message: error.message, consoles: nil)
       stopped = [error, error.cause].find { |raised| raised.is_a?(VBlank::BuildError) }
       as_it_is = [VBlank::StoppedByChecks, VBlank::Cartridge::BuildFolder::Unusable]
       return Thor::Error.new(message) if stopped.nil? || as_it_is.any? { |kind| stopped.is_a?(kind) }
 
       @build_progress&.done
-      Thor::Error.new(VBlank::Messages::BuildStopped.with_headline(message, @game_title || "The game", console: console))
+      Thor::Error.new(VBlank::Messages::BuildStopped.with_headline(message, @game_title || "The game", consoles: consoles))
     end
   end
 end
