@@ -654,6 +654,8 @@ module VBlank
       # own way (see #finalize_tiled_camera).
       #++
       def camera(x, y)
+        x = whole_part(x)
+        y = whole_part(y)
         record(Build.camera(x: DSL::Value.node_for(x), y: DSL::Value.node_for(y)))
         ensure_var(x)
         ensure_var(y)
@@ -1267,6 +1269,7 @@ module VBlank
                 "something the game works out as it runs."
         end
 
+        slice, x, top, height = [slice, x, top, height].map { |operand| whole_part(operand) }
         record(Build.draw_column_at(name, DSL::Value.node_for(slice), DSL::Value.node_for(x),
                                     DSL::Value.node_for(top), DSL::Value.node_for(height), width: width))
         [slice, x, top, height].each { |operand| ensure_var(operand) }

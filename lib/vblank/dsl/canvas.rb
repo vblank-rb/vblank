@@ -85,8 +85,10 @@ module VBlank
       # board.pixel dot_x, dot_y, :red
       # ```
       def pixel(x, y, color)
-        refuse_written_position_outside!(x, y)
-        paint_at(x, y, place_of(color))
+        column = whole_part(x)
+        line = whole_part(y)
+        refuse_written_position_outside!(column, line)
+        paint_at(column, line, place_of(color))
         changed
         nil
       end
@@ -125,16 +127,20 @@ module VBlank
       # in the list.
       #++
       def fill_rect(x, y, w, h, color)
-        refuse_written_position_outside!(x, y)
+        column = whole_part(x)
+        line = whole_part(y)
+        wide = whole_part(w)
+        tall = whole_part(h)
+        refuse_written_position_outside!(column, line)
         place = place_of(color)
         left = var(:left, 0)
         right = var(:right, 0)
         row_y = var(:row_y, 0)
-        left = value(x).clamp(0, @width)
-        right = plus(x, w).clamp(0, @width)
+        left = value(column).clamp(0, @width)
+        right = plus(column, wide).clamp(0, @width)
         @place.write_value place
-        @builder.repeat(h) do |row|
-          row_y = plus(y, row)
+        @builder.repeat(tall) do |row|
+          row_y = plus(line, row)
           @builder.call(fill_row_routine) if row_y >= 0 && row_y < @height && left < right
         end
         changed
@@ -150,12 +156,14 @@ module VBlank
       # board.blit :flag, 100, 8
       # ```
       def blit(image, x, y)
-        refuse_written_position_outside!(x, y)
+        column = whole_part(x)
+        line = whole_part(y)
+        refuse_written_position_outside!(column, line)
         table = picture_table(image)
         across = @builder.image_size(image).first
         @builder.repeat(table.length) do |i|
           place = table[i]
-          paint_at(plus(x, i % across), plus(y, i / across), place) if place != 0
+          paint_at(plus(column, i % across), plus(line, i / across), place) if place != 0
         end
         changed
         nil
@@ -173,7 +181,9 @@ module VBlank
       #
       # * `font:` - the font to draw it in.
       def draw_letter(code, x, y, color, font: :default)
-        refuse_written_position_outside!(x, y)
+        column = whole_part(x)
+        line = whole_part(y)
+        refuse_written_position_outside!(column, line)
         code = code.ord if code.is_a?(String)
         tables = @builder.canvas_font_tables(font)
         place = place_of(color)
@@ -185,7 +195,7 @@ module VBlank
           wide = widths[code]
           @builder.repeat(tables.widest) do |col|
             lit = ((bits >> (wide - 1 - col)) & 1) == 1
-            paint_at(plus(x, col), plus(y, row), place) if col < wide && lit
+            paint_at(plus(column, col), plus(line, row), place) if col < wide && lit
           end
         end
         changed
@@ -204,10 +214,12 @@ module VBlank
       #
       # * `font:` - the font to draw it in.
       def draw_text(text, x, y, color, font: :default)
+        column = whole_part(x)
+        line = whole_part(y)
         face = @builder.canvas_font(font)
         along = 0
         text.each_char do |char|
-          draw_letter(char.ord, plus(x, along), y, color, font: font) if face.glyph(char)
+          draw_letter(char.ord, plus(column, along), line, color, font: font) if face.glyph(char)
           along += (face.glyph_width(char) || face.width) + face.spacing
         end
         nil
@@ -225,17 +237,22 @@ module VBlank
       # * `digits:` - how many digits wide the field is.
       # * `font:` - the font to draw it in.
       def draw_number(number, x, y, color, digits:, font: :default)
+        column = whole_part(x)
+        line = whole_part(y)
         cell = @builder.canvas_font(font).cell_w
         digits.times do |from_right|
           power = 10**from_right
           digit = (value(number) / power) % 10
-          at = plus(x, (digits - 1 - from_right) * cell)
-          draw_letter(digit + 48, at, y, color, font: font) if from_right.zero? || value(number) >= power
+          at = plus(column, (digits - 1 - from_right) * cell)
+          draw_letter(digit + 48, at, line, color, font: font) if from_right.zero? || value(number) >= power
         end
         nil
       end
 
       private
+
+      # A place or a size as the canvas takes it: a fraction is the pixel it is in.
+      def whole_part(number) = number.is_a?(Value) ? number.to_i : number
 
       def part(what) = Messages::MadeNames.make(:canvas_part, canvas: @name, part: what)
 
