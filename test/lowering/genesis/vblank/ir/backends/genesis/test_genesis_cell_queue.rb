@@ -68,19 +68,26 @@ class TestGenesisCellQueue < Minitest::Test
   # A scene taking over puts its background up, and its first pass then changes more cells than
   # the queue holds: the map goes up before the cells written early, so they land on it and are
   # not covered by it in the blank.
+  #
+  # The cells are counted by numbers the game keeps, so they are written by loops as it plays. A
+  # full queue is written on whatever line it fills at, so a frame drawn meanwhile shows part of
+  # the change. Counts written in the program are unrolled into one write a cell, which is quick
+  # enough to end a pass on such a frame.
   def test_cells_written_early_land_on_a_map_put_up_before_them
     game = VBlank.game("CELL ORDER", consoles: %i[genesis]) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
+      down = var :down, 10
+      across = var :across, 40
       scene(:waiting) { nil }
       scene(:boxed) do
         room = background :room, tiles: :set, map: Array.new(28) { "." * 40 }
         row = 0
-        while row < 10
+        while row < down
           column = 0
-          while column < 40
+          while column < across
             room.set_tile column, row, "#"
             column += 1
           end
