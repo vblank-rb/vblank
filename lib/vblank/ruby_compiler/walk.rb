@@ -2362,10 +2362,11 @@ module VBlank
       def blit_of_state(node, arguments, keywords)
         refuse_not_built!(node, "`blit` of a Symbol the game works out, given `showing:`") unless keywords.empty?
         refuse_not_built!(node, "`blit` of a Symbol the game works out, given a Symbol or a list as a place") if arguments.size != 3 || arguments.drop(1).any? { |given| given.is_a?(Kinds::State) }
-        refuse_not_built!(node, "`blit` of a Symbol that no place of the game keeps") unless arguments.first.handle.handle?
+        state = kept_in_variable(arguments.first)
+        refuse_not_built!(node, "`blit` of a Symbol that no place of the game keeps") unless state.handle.handle?
 
         x, y = arguments.drop(1).map { |given| verb_argument(node, :blit, given) }
-        @builder.record_blit_by_name(arguments.first.handle, x, y, place(node))
+        @builder.record_blit_by_name(state.handle, x, y, place(node))
         nil
       end
 
@@ -2401,6 +2402,12 @@ module VBlank
         number.write_value(state.handle)
         @builder.note_state_unfollowed(number.name)
         Kinds::State.new(handle: number)
+      end
+
+      # +state+ in a variable where it is read straight from a table or an Array, as one read at a
+      # place proved to be in it is.
+      def kept_in_variable(state)
+        %i[table_get list_get].include?(state.handle.node.kind) ? state_in_variable(state, why: :picked_name) : state
       end
 
       def verb_call(node, receiver, name, arguments, keywords)
@@ -2548,9 +2555,7 @@ module VBlank
       # over every scene the game declares. The game stops where the Symbol names none, as Ruby
       # would.
       def call_scene_named(node, state)
-        # A Symbol read straight from a table or an Array, at a place proved to be in it, is in no
-        # variable yet.
-        state = state_in_variable(state, why: :picked_name) if %i[table_get list_get].include?(state.handle.node.kind)
+        state = kept_in_variable(state)
         refuse_not_built!(node, "`call` of a Symbol that no place of the game keeps") unless state.handle.handle?
         refuse_not_built!(node, "The answer of `call` of a Symbol the game works out") unless unused?(node)
 

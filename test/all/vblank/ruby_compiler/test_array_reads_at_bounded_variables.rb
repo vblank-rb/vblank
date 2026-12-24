@@ -149,4 +149,19 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
       assert_equal 32, game_player.run(built_program(:compiled, &game), frames: 8)[:total], "changed: #{changed}"
     end
   end
+  def test_a_blit_of_a_name_at_a_proved_place
+    game = proc do
+      screen :bitmap
+      image :a, width: 8, height: 8, data: [:red] * 64
+      image :b, width: 8, height: 8, data: [:green] * 64
+      steps = [:a, :b]
+      at = 0
+      game_loop do
+        at = (at + 1) % 2
+        blit steps[at], 0, 0
+      end
+    end
+
+    assert_equal VBlank::Graphics::Color.resolve(:green), game_player.run(built_program(:compiled, &game), frames: 3).screen.pixel(1, 1)
+  end
 end
