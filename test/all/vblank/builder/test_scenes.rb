@@ -288,6 +288,22 @@ class TestScenes < Minitest::Test
     assert_match(/game variable/, error.message)
   end
 
+  def test_a_hash_of_scenes_picked_by_an_item_or_from_two_keys_says_to_keep_it_in_a_variable
+    { item: [{ 1 => :title }, ->(at) { [1, at][at] }], two_keys: [{ 1 => :title, 2 => :play }, ->(at) { at + 1 }] }.each do |way, (routines, number)|
+      error = assert_raises(ArgumentError, way.to_s) do
+        VBlank.build("PICKED", console: :gba) do
+          screen :tiled
+          at = 0
+          scene(:title) { at = 1 }
+          scene(:play) { at = 0 }
+          game_loop { call(routines, number: number.call(at)) }
+        end
+      end
+
+      assert_match(/keep the number in a game variable/, error.message, way.to_s)
+    end
+  end
+
   def test_a_hash_of_scenes_and_funcs_together_is_a_friendly_error
     error = assert_raises(ArgumentError) do
       builder = Builder.new

@@ -52,8 +52,16 @@ module VBlank
         return false unless any_given?(arguments, keywords) { |given| picked_value_shape?(given) }
         return handle_method_takes_name?(receiver, name) unless receiver.equal?(@builder)
         return false unless receiver.respond_to?(name, true)
+        return false if name == :call && hash_may_pick_scenes?(arguments.first)
 
         Calls::VERB_MODULES.include?(Calls.behind_setup_walker(receiver.method(name)).owner)
+      end
+
+      # Is +given+ a Hash for `call` that names a scene, or a routine not declared yet, which may
+      # be one? Which scene is up is read from the number itself, so the line is never written
+      # out for each value: a working-out keeps `call`'s own refusal, which says what to do.
+      private def hash_may_pick_scenes?(given)
+        given.is_a?(Hash) && !given.values.all? { |name| @builder.declared_function_names.include?(name) }
       end
 
       # A verb given a value where only one written in the program goes, which the game picks from
