@@ -85,6 +85,21 @@ class TestGenesisScenery < Minitest::Test
     assert_match(/The scene :one shows 3 backgrounds at one time/, error.message)
   end
 
+  # The chip keeps one size for both planes, and a map of 32 rows on a taller plane would not come
+  # round where the interpreter's does.
+  def test_a_map_taller_than_32_rows_beside_a_shorter_one_is_refused_in_words
+    error = assert_raises(Genesis::Lowering::NotMadeYet) do
+      Genesis.new.build(program_of do
+        screen :tiled
+        background :far, tiles: :green_set, map: Array.new(20) { "#" * 30 }
+        background :tower, tiles: :red_set, map: Array.new(40) { "#" * 30 }
+        game_loop {}
+      end)
+    end
+
+    assert_match(/more than 32 rows on one screen with a shorter one/, error.message)
+  end
+
   def test_a_backdrop_named_in_the_game_loop_is_refused_in_words
     error = assert_raises(Genesis::Lowering::NotMadeYet) do
       Genesis.new.build(program_of do

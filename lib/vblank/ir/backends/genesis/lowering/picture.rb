@@ -139,10 +139,23 @@ module VBlank
                 end
                 refuse_unmade!("a background whose maps are of different sizes or too big to hold") if bg.streams?
               end
-              sizes = @backgrounds.map { |bg| TileMap.grid(bg.every_map.first) }.uniq
-              refuse_unmade!("backgrounds of different sizes on one screen") if sizes.length > 1
-              @plane_size = sizes.first
+              # The chip keeps one size for both planes. A map in a field 32 cells across shows the
+              # same on a plane of 64 when it is written there twice (#written_twice?), so only the
+              # heights must agree.
+              fields = @backgrounds.map { |bg| TileMap.grid(bg.every_map.first) }
+              tall = fields.map(&:last).uniq.length > 1
+              refuse_unmade!("a map of more than 32 rows on one screen with a shorter one") if tall
+              @plane_size = fields.transpose.map(&:max) unless fields.empty?
             end
+
+            # Whether +bg+'s maps are written twice, side by side, on a plane wider than the field
+            # they come round in. A view scrolled along the plane then sees the map come round at
+            # its own width, and a cell changed is changed in both copies (#copy_bytes).
+            def written_twice?(bg) = TileMap.grid(bg.every_map.first).first < plane_size.first
+
+            # Where each copy of a cell of +bg+ is, in bytes on from the cell's place in the plane's
+            # map: two bytes a cell.
+            def copy_bytes(bg) = written_twice?(bg) ? [0, TileMap.grid(bg.every_map.first).first * 2] : [0]
 
             # A sprite put in another layer (`put_in_layer`) in front of every background is at the depth it
             # was at (only scenery opens a depth, IR::Stacking), so it is placed where it always was. One
@@ -1107,6 +1120,10 @@ module VBlank
                 map = bg.every_map.fetch(which)
                 columns, rows = size_shared_with_scenes_on_plane(bg, map)
                 cells = map.map { |row| Array(row).map { |tile| placed_cell_of(bg, tile) } }
+                if written_twice?(bg)
+                  field = TileMap.grid(map).first
+                  cells = cells.map { |row| Array.new(field) { |column| row[column] } * 2 }
+                end
                 @art.grid(cells, columns, rows)
               end
             end
@@ -1114,14 +1131,13 @@ module VBlank
             # The columns and rows a put-up of +map+ writes. Scenes whose own scenery shares a plane
             # each put their map up over the last one's, so each map is written as large as the
             # biggest of them and what it does not cover goes empty, as it is for the interpreter.
-            # Any other map is written at its own size.
+            # Any other map is written at its own size. A map written twice covers the plane across.
             def size_shared_with_scenes_on_plane(bg, map)
-              own = TileMap.size_of(map)
               sharing = @layers.select { |_, plane| plane == layer_of(bg) }.keys
-              return own if sharing.length < 2
-
-              sizes = sharing.flat_map { |other| other.every_map.map { |other_map| TileMap.size_of(other_map) } }
-              [sizes.map(&:first).max, sizes.map(&:last).max]
+              maps = sharing.length < 2 ? [map] : sharing.flat_map { |other| other.every_map }
+              columns, rows = maps.map { |shared| TileMap.size_of(shared) }.transpose.map(&:max)
+              columns = plane_size.first if sharing.any? { |other| written_twice?(other) }
+              [columns, rows]
             end
 
             # The cell of +bg+'s map showing tile +tile+ (#cell_of), with its priority set where the tile is
@@ -1268,16 +1284,20 @@ module VBlank
               word, skipped = emit_block_cell_word(bg, node)
               return unless word
 
-              description =
-                if node.restore
-                  grid = grid_of(bg, 0)
-                  [columns, rows, base, grid.columns * 2, grid_label(grid.number)]
-                else
-                  [columns, rows, base, 0, 0]
+              grid = grid_of(bg, 0) if node.restore
+              # A map written twice takes the block in both places. A block put back reads the same
+              # cells of the cartridge for each, since its two copies there are alike.
+              copy_bytes(bg).each do |copy|
+                description =
+                  if node.restore
+                    [columns, rows, base + copy, grid.columns * 2, grid_label(grid.number)]
+                  else
+                    [columns, rows, base + copy, 0, 0]
+                  end
+                label = @cell_blocks[description] ||= "cell block #{@cell_blocks.length + 1}"
+                runtime_call("rt_note_block", [node.col, node.row, node.across, node.down, word]) do
+                  @asm.lea(@asm.abs_l(label), @asm.a(0))
                 end
-              label = @cell_blocks[description] ||= "cell block #{@cell_blocks.length + 1}"
-              runtime_call("rt_note_block", [node.col, node.row, node.across, node.down, word]) do
-                @asm.lea(@asm.abs_l(label), @asm.a(0))
               end
               @asm.label(skipped) if skipped
             end
@@ -1357,6 +1377,11 @@ module VBlank
               emit_jump_unless_below(row, rows, outside) unless row.is_a?(Integer)
               yield outside
               emit_cell_command_word(bg, column, row)
+              # D1 is moved on from each copy to the next; rt_note_cell keeps it, and D3.
+              copy_bytes(bg).each_cons(2) do |here, there|
+                call_routine("rt_note_cell")
+                @asm.add(:w, @asm.imm(there - here), @asm.d(1))
+              end
               call_routine("rt_note_cell")
               @asm.label(outside)
             end

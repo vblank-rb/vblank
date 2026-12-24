@@ -10,6 +10,8 @@ require "test_helper"
 # console; the columns it checks are those the console's screen has.
 class TestNarrowMapsOnWideScreens < Minitest::Test
   CONSOLES = %i[gba gbc snes genesis ps1 dos].freeze
+  # The Color shows one background at a time.
+  LAYERED_CONSOLES = (CONSOLES - %i[gbc]).freeze
 
   # An Advance's screen in cells and pixels: walls all round, empty inside.
   ROOM = Ractor.make_shareable([("#" * 30), *Array.new(18, "##{' ' * 28}#"), ("#" * 30)])
@@ -27,11 +29,32 @@ class TestNarrowMapsOnWideScreens < Minitest::Test
     end
   end
 
+  # Walls and white stars, for a sky behind a room.
+  def self.night(builder)
+    stone(builder)
+    builder.instance_eval do
+      image(:star, "#" => :white) { Array.new(8, "########").join("\n") }
+      tiles :night, "#" => :wall, "*" => :star
+    end
+  end
+
   private def played(game, frames: 4)
     game_player.run(game.program(console: game_console, variant: VBlank::Testing.variant), frames: frames)
   end
 
   private def assert_wall(run, x, y) = refute_equal(0, run.screen.pixel(x, y), "a wall at (#{x}, #{y})")
+
+  private def assert_star(run, x, y)
+    return if x >= run.screen.width
+
+    assert_equal VBlank::Graphics::Color.resolve(:white), run.screen.pixel(x, y), "a star at (#{x}, #{y})"
+  end
+
+  private def assert_blank(run, x, y)
+    return if x >= run.screen.width
+
+    assert_equal 0, run.screen.pixel(x, y), "empty at (#{x}, #{y})"
+  end
 
   # Every column from +first+ to the screen's right edge is empty on row +y+, and there is nothing
   # to check on a screen narrower than +first+.
@@ -159,6 +182,98 @@ class TestNarrowMapsOnWideScreens < Minitest::Test
     run = played(game, frames: 40)
 
     assert_operator run.sprites(:man).first.x, :>, 248
+  end
+
+  # A sky exactly a field wide beside a narrower room, which takes a wider field on a wide screen:
+  # the sky goes on coming round, and a change to one of its cells shows everywhere the sky does,
+  # written in the program, worked out as it runs or picked.
+  def test_a_field_wide_sky_behind_a_narrow_room
+    skip_on_gbc "the Color shows one background at a time"
+    test = self.class
+    game = VBlank.game("SKYANDROOM", consoles: LAYERED_CONSOLES) do
+      screen :tiled
+      test.night(self)
+      sky = background :sky, tiles: :night, map: test.marked(32)
+      background :room, tiles: :stone, map: [*Array.new(19, " " * 30), "#" * 30]
+      col = 3
+      scroll = 0
+      game_loop do
+        col += 1 if col < 30
+        scroll += 24 if scroll < 264
+        sky.set_tile 2, 2, "*"
+        sky.set_tile col, 4, "*"
+        sky.set_tile 5, 12, ["#", "*"][col.clamp(0, 1)]
+        sky.scroll_to scroll, 0
+      end
+    end
+    run = played(game, frames: 34)
+
+    # Scrolled once round the sky and eight pixels on: cell (2, 2) is at x 8, and 256 further on.
+    star = run.screen.pixel(12, 20)
+    wall = run.screen.pixel(250, 0) if run.screen.width > 250
+    assert_star run, 12, 20
+    [[268, 20], [44, 36], [284, 36], [36, 100], [292, 100]].each { |x, y| assert_star run, x, y }
+    refute_equal star, wall, "the sky's wall column comes round" if wall
+    assert_blank run, 244, 156
+  end
+
+  # A block of cells written at once, and one put back to the map, show the same way.
+  def test_a_block_of_a_field_wide_sky_shows_everywhere_the_sky_does
+    skip_on_gbc "the Color shows one background at a time"
+    test = self.class
+    game = VBlank.game("SKYBLOCKS", consoles: LAYERED_CONSOLES) do
+      screen :tiled
+      test.night(self)
+      sky = background :sky, tiles: :night, map: test.marked(32)
+      background :room, tiles: :stone, map: [*Array.new(19, " " * 30), "#" * 30]
+      time = 0
+      game_loop do
+        time += 1
+        sky.fill_tiles 1, 6, 3, 2, "*"
+        sky.fill_tiles 3, 10, 2, 1, "*" if time == 3
+        sky.restore_cells 3, 10, 1, 1 if time == 6
+      end
+    end
+    run = played(game, frames: 10)
+
+    [[12, 52], [268, 52], [36, 84], [292, 84]].each { |x, y| assert_star run, x, y }
+    [[28, 84], [284, 84]].each { |x, y| assert_blank run, x, y }
+  end
+
+  # A scene with a narrow room and a scene with a field-wide sky use the same layer in turn.
+  def test_a_narrow_room_and_a_field_wide_sky_take_turns
+    frames_shown = { 6 => :sky, 12 => :room }
+    frames_shown.each do |frames, shown|
+      test = self.class
+      sky_map = Ractor.make_shareable(test.marked(32))
+      game = VBlank.game("TAKETURNS", consoles: CONSOLES) do
+        screen :tiled
+        test.stone(self)
+        scene(:inside) { background :room, tiles: :stone, map: ROOM }
+        scene(:outside) { background :sky, tiles: :stone, map: sky_map }
+        time = 0
+        state = :inside
+        game_loop do
+          time += 1
+          state = :outside if time == 4
+          state = :inside if time == 8
+          case state
+          when :inside then call :inside
+          when :outside then call :outside
+          end
+        end
+      end
+      run = played(game, frames: frames)
+
+      if shown == :sky
+        assert_wall run, 0, 80
+        assert_wall run, 256, 80 if run.screen.width > 256
+        assert_blank run, 236, 80
+      else
+        assert_wall run, 236, 80
+        assert_empty_right_of run, ROOM_WIDTH, 80
+      end
+    end
   end
 
   def test_a_second_map_shows_once_too
