@@ -310,6 +310,29 @@ end
 
 An Array of numbers takes `width: :half` or `width: :byte` in the same way: `Array.new(capacity: 100, width: :byte)`.
 
+## A method of your own
+
+Where you write the same lines twice, give them a name with `def`, in the game's block. Call it like any word of the game.
+
+```ruby picture=loop frames=120
+screen :bitmap, tear_free: true
+
+def post(x, tall)
+  draw_rect_at x, 150 - tall, 8, tall, :green
+end
+
+beat = 0
+game_loop do
+  beat += 1
+  clear_screen :black
+  post 40, 30
+  post 100, beat % 100
+  post 160, 60
+end
+```
+
+Write `def`, not a lambda: a method reads plainly, and you call it by its name.
+
 ## A class of your own
 
 Split a bigger game into classes. The drawing words belong to the game, so hand your object the game, which is `self` inside the block, and call them on it.

@@ -96,6 +96,9 @@ draw_text here.title, :center, 8, :white
 - Game code is plain Ruby: variables, `if`, loops, Arrays, Structs and methods.
   Read `PLAIN_RUBY.md` (in the same folder) before you write much.
 - The game logic runs in one place, `game_loop`, once for each frame.
+- Where the game needs a helper, write a method with `def`, in the game block or
+  in a class. Do not write a lambda, and do not call one with `.()`.
+- Write one step on each line. Do not chain many steps into one line.
 - Do not estimate speed. Measure it with `vblank profile`.
 - Read all the output of a build. It tells you what it does not accept, and what
   to change.
