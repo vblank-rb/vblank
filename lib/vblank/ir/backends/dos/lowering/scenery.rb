@@ -500,15 +500,29 @@ module VBlank
               end
             end
 
-            # Reference#exec_background_colors: the copy of the tiles in the list of colours numbered +which+ shown from
-            # now on, or the colours they were drawn in where it names none of the background's lists.
-            def emit_background_colors(node) = for_background(node) { |number| emit_background_colors_of(node, number) }
+            # Reference#exec_background_colors: the copy of the tiles in the list of colours
+            # numbered +which+ shown from now on, or the colours they were drawn in where it names
+            # none of the background's lists. The number is kept by the background's name, so every
+            # scene's declaration of it takes the number: one put up later shows it, as a status bar
+            # does whose field is up in another scene.
+            def emit_background_colors(node)
+              numbers = (0...scenery_backgrounds.size).select { |at| scenery_backgrounds[at].name == node.name }
+              return if numbers.empty?
 
-            def emit_background_colors_of(node, number)
+              emit_value(node.which) # worked out once, however many declarations take it
+              numbers.each do |number|
+                @asm.push(:eax)
+                emit_background_colors_of(number)
+                @asm.pop(:eax)
+              end
+              @asm.call("rt_scenery_rebuild")
+            end
+
+            # Background number +number+ in the colours of its own that the number in EAX picks.
+            def emit_background_colors_of(number)
               sets = scenery_backgrounds[number].recolors.to_a.size
               drawn = fresh_label("colors_as_drawn")
               chosen = fresh_label("colors_chosen")
-              emit_value(node.which)
               @asm.cmp(:eax, sets)
               @asm.jae(drawn) # with no sign: a number below nought names none either
               @asm.inc(:eax)
@@ -523,7 +537,6 @@ module VBlank
               @asm.mov(:ds, :bx)
               @asm.mov(X86.mem(nil, @art_places.fetch([:background, number]) + Runtime::Scenery.field(:colors_offset), size: 16), :ax)
               @asm.pop(:ds)
-              @asm.call("rt_scenery_rebuild")
             end
 
             # Reference#exec_copy_tiles
