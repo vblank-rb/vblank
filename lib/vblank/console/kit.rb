@@ -309,6 +309,10 @@ module VBlank
       # How many bytes the variables +names+ of +program+ take in this console's build: a word each (4 bytes).
       def variable_bytes(_program, names) = names.size * 4
 
+      # The lists of +program+ that this console's build keeps in narrower slots than declared, each
+      # with its slot's width. None here.
+      def list_widths(_program) = {}
+
       # How many bytes one list of +capacity+ slots of +width+ takes in its build, for the same
       # check: its slots and two words of its own (where it starts and how full it is). +ring+
       # marks a list the game shifts from (#ring_lists), which a build may lay out its own way.
@@ -488,6 +492,9 @@ module VBlank
           width ? IR::KeptWidths::BYTES.fetch(width) : 4
         end
       end
+
+      # The lists whose every number the build shows to fit a byte or two.
+      def list_widths(program) = IR::Backends::NumberRanges.new(program).list_widths_with_unsigned
     end
 
     # The Super Nintendo's. Its cartridges play in bsnes rather than libmgba, through

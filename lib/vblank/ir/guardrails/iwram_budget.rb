@@ -208,7 +208,7 @@ module VBlank
                                            pinned = users.reject(&:movable).sum(&:bytes)
                                            total = users.sum(&:bytes)
                                          end
-                                         return list_placement_findings(program, console, kit, pinned, free) if total <= free + roomier
+                                         return list_placement_findings(program, console, kit, pinned, free, narrowed: narrowed) if total <= free + roomier
 
             # Blame the biggest user, which is the capacity to shrink. The plain
             # variable count and the sprites' save-buffers are sums over the whole
@@ -248,12 +248,22 @@ module VBlank
           # its build places them: the variables first, then each list in the order the game
           # declares them, in the first part with room for it (Backends::GBC::Memory#reserve). Each
           # list that fits in no part is blamed at its own line, after the total has been checked.
-          def list_placement_findings(program, console, kit, fixed_bytes, free)
+          #
+          # Counted as wide as the game declares each, and again as narrow as the console's build
+          # keeps each where one fits nowhere so.
+          def list_placement_findings(program, console, kit, fixed_bytes, free, narrowed:)
+            found = lists_in_no_part(program, console, kit, fixed_bytes, free, narrowed: narrowed)
+            return found if found.empty? || narrowed || !kit.narrows_variables?
+
+            lists_in_no_part(program, console, kit, fixed_bytes, free, narrowed: true)
+          end
+
+          def lists_in_no_part(program, console, kit, fixed_bytes, free, narrowed:)
             most = console.largest_list_bytes or return []
 
             rooms = [free - most - fixed_bytes, most]
             rooms = [0, rooms.sum] if rooms.first.negative?
-            list_declarations(program, kit).filter_map do |name, (bytes, node)|
+            list_declarations(program, kit, narrowed: narrowed).filter_map do |name, (bytes, node)|
               label = Messages::MadeNames.collection_words(name, @arrays)
               next list_finding(node, list_too_big_message(label, bytes, most, console)) if bytes > most
 
@@ -298,7 +308,7 @@ module VBlank
           # message can name the total and point at the biggest users, and the finding can send
           # the author to the biggest one's line.
           def contributors(program, console, kit, narrowed: false)
-            items = list_and_pool_items(program, kit)
+            items = list_and_pool_items(program, kit, narrowed: narrowed)
 
             var_count = variable_names(program).size
             if var_count.positive?
@@ -317,9 +327,9 @@ module VBlank
           # declared collapse into that thing ("pool :name", "save_data :name": the author
           # declared one pool, not five lists), while a standalone list stays "list :name". The
           # node kept under a label is its first declaration, which is the line the author wrote.
-          def list_and_pool_items(program, kit)
+          def list_and_pool_items(program, kit, narrowed:)
             grouped = {}
-            list_declarations(program, kit).each do |name, (bytes, node)|
+            list_declarations(program, kit, narrowed: narrowed).each do |name, (bytes, node)|
               label = Messages::MadeNames.collection_words(name, @arrays)
               item = grouped[label] || MemoryUser.new(label: label, bytes: 0, node: node, movable: true,
                                                       saved: Messages::MadeNames.save_list?(name))
@@ -333,14 +343,16 @@ module VBlank
           # list re-declared to reset it reserves its storage once). A list is its slots, at
           # its own element width, and its hidden bookkeeping words, as the console's build
           # lays it out (Console::Kit#list_bytes): a list the game shifts from can take more.
-          def list_declarations(program, kit)
+          # +narrowed+ counts a slot as narrow as the console's build keeps it (Kit#list_widths).
+          def list_declarations(program, kit, narrowed:)
+            widths = narrowed ? kit.list_widths(program) : {}
             rings = kit.ring_lists(program)
             not_made = kit.lists_not_laid_out(program)
             declarations = {}
             program.walk do |node|
               next unless node.kind == :list_new && !not_made.include?(node.name)
 
-              bytes = kit.list_bytes(node.capacity, node.width || :word, ring: rings.include?(node.name))
+              bytes = kit.list_bytes(node.capacity, widths[node.name] || node.width || :word, ring: rings.include?(node.name))
               declarations[node.name] = [bytes, node]
             end
             declarations

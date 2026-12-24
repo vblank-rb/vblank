@@ -203,6 +203,22 @@ class TestGBCMemory < Minitest::Test
     assert_operator passed, :>, COLOR.largest_list_bytes, "the two lists share both halves"
   end
 
+  # The Color's build keeps a list of small numbers in a byte each, whatever width the game gave it.
+  def test_the_check_counts_a_list_as_narrow_as_the_build_keeps_it
+    rom = VBlank.build("SMALL NUMBERS", console: :gbc, out: StringIO.new, err: StringIO.new) do
+      marks = Array.new(900, 0)
+      sums = Array.new(900, 0)
+      at = 0
+      game_loop do
+        at = (at + 1) & 511
+        marks[at] = at & 3
+        sums[at] = marks[at] + 1
+      end
+    end
+
+    refute_nil rom
+  end
+
   # A table read with its page in one register sits in one page: first, at the first place with
   # nothing lost; later, moved up to the next page rather than across one.
   def test_a_place_in_one_page_never_crosses_a_page

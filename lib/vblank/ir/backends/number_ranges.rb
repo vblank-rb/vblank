@@ -181,6 +181,10 @@ module VBlank
           end
         end
 
+        # The width of each narrower list, signed (#list_widths) and unsigned
+        # (#unsigned_half_lists).
+        def list_widths_with_unsigned = list_widths.merge(unsigned_half_lists.to_h { |name| [name, :half] })
+
         # The range the value +node+ stays in, or nil where nothing is known. +known+, given a
         # variable's name, may say more of it where the caller asks (a loop's variable is below its
         # count through the loop, ControlFlow#index_below), or nil.

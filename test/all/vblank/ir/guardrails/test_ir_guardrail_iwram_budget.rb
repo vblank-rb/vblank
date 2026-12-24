@@ -266,12 +266,17 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     VBlank.build("COLDQUIET", console: :gba, out: StringIO.new, err: StringIO.new, &cold_pools_game(sound: false))
   end
 
+  # A number no slot narrower than a word holds, put in the list +name+: the Color keeps a list
+  # that only ever holds small numbers in a byte each, and the check counts it so.
+  private def whole_number_in(name) = list_push(name, 1_000_000)
+
   # A game for the color is checked against the color's memory: 8K, every variable and list in
   # it, and no roomier memory beside it. A list the Advance would hold without a word is too big.
   def test_a_color_program_past_the_colors_memory_is_a_fatal_error
     prog = program(
       screen(:tiled),
       list_of_bytes(:trail, 9 * 1024),
+      whole_number_in(:trail),
       loop_(wait_vblank, halt),
       console: :gbc,
     )
@@ -292,6 +297,7 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     prog = program(
       screen(:tiled),
       list_of_bytes(:trail, 5 * 1024),
+      whole_number_in(:trail),
       loop_(wait_vblank, halt),
       console: :gbc,
     )
@@ -322,6 +328,8 @@ class TestIRGuardrailIwramBudget < Minitest::Test
       screen(:tiled),
       list_of_bytes(:trail, 3 * 1024),
       list_of_bytes(:tail, 3 * 1024),
+      whole_number_in(:trail),
+      whole_number_in(:tail),
       loop_(wait_vblank, halt),
       console: :gbc,
     )
@@ -343,6 +351,8 @@ class TestIRGuardrailIwramBudget < Minitest::Test
       screen(:tiled),
       list_of_bytes(:tail, always_there - bytes_free - (2 * Budget::WORD)),
       list_of_bytes(:trail, color.largest_list_bytes - (2 * Budget::WORD)),
+      whole_number_in(:tail),
+      whole_number_in(:trail),
       *extra,
       loop_(wait_vblank, halt),
       console: :gbc,
@@ -498,7 +508,8 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     assert_raises(VBlank::ROMError) do
       VBlank.build("BIGGBC", console: :gbc, out: StringIO.new, err: err) do
         screen :bitmap
-        list :trail, capacity: 4000 # about 16KB of slots, twice what the Color has
+        trail = list :trail, capacity: 4000 # about 16KB of slots, twice what the Color has
+        trail.push 1_000_000
         game_loop { pixel 0, 0, :red }
       end
     end
