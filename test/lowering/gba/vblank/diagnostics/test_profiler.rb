@@ -3,6 +3,7 @@
 require "test_helper"
 require "stringio"
 require "tmpdir"
+require "held_keys_profile_tests"
 
 # `rom.profile` — where a game's frames actually went, measured by running it.
 #
@@ -12,6 +13,10 @@ require "tmpdir"
 # it has to point at the work, and it must not invent any.
 class TestProfiler < Minitest::Test
   include EmulatorSupport
+  include HeldKeysProfileTests
+
+  private def held_keys_console = :gba
+  private def lacked_button = :x
 
   # One routine doing nearly all the work, one doing almost none, and one nothing calls.
   private def lopsided_game

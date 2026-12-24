@@ -208,6 +208,21 @@ module VBlank
                              "#{console.controllers == 1 ? 'player 1' : "players 1 to #{console.controllers}"}."
       end
 
+      # A plain refusal of what +console+ (its description) cannot be told to hold, in a list as
+      # `rom.profile(keys:)` takes it: a key where there is no keyboard, a button of a player past
+      # its controllers, or a name its pad has no button by. A number in the list is a mask of
+      # buttons already, and passes.
+      def refuse_unholdable_buttons!(held, console)
+        names = held_names(held).grep_v(Integer).map(&:to_sym)
+        refuse_keys_without_keyboard!(names, console)
+        refuse_players_past_controllers!(names, console)
+        lacked = (names - KEYBOARD_NAMES).find { |name| !console.buttons.include?(HELD_NAMES[name]&.first) }
+        return unless lacked
+
+        raise ArgumentError, "a #{console.title} controller has no #{lacked} button. To fix this, hold only the " \
+                             "buttons it has: #{console.buttons.join(', ')}."
+      end
+
       # The pad buttons among +held+, and the keys among +held+, each by name.
       def pad_names(held) = held_names(held).select { |name| HELD_NAMES.key?(name) }
       def key_names(held) = held_names(held).select { |name| KEYBOARD_SET.include?(name) }

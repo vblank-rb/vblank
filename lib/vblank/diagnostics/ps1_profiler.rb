@@ -108,6 +108,7 @@ module VBlank
       # +rom+ is a PS1EXE built with its record (PS1::Places). +keys+ are held from power-on, and
       # +settle+ passes run before the +frames+ passes measured.
       def self.run(rom, frames: FRAMES, settle: SETTLE, keys: [])
+        IR::Buttons.refuse_unholdable_buttons!(keys, Console::PLAYSTATION)
         built = rom.built or raise ArgumentError, "this program carries no record of its build to play it from"
         Emulator.load_ps1!
         headless = IR::Backends::PS1::HeadlessRun.new.hold(*keys).run(built.source_program, frames: settle + frames + 1)
@@ -152,6 +153,7 @@ module VBlank
         end
 
         def hold(core, buttons)
+          IR::Buttons.refuse_players_past_controllers!(buttons, Console::PLAYSTATION)
           IR::Backends::PS1::HeadlessRun.pad_buttons_by_port(buttons).each_with_index do |held, port|
             core.set_buttons(held, port: port)
           end

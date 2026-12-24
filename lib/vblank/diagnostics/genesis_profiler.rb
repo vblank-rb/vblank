@@ -52,6 +52,7 @@ module VBlank
       # +rom+ is a GenesisROM built with its record (Genesis::Places). +keys+ are held from power-on,
       # and +settle+ passes run before the +frames+ passes measured.
       def self.run(rom, frames: FRAMES, settle: SETTLE, keys: [])
+        IR::Buttons.refuse_unholdable_buttons!(keys, Console::GENESIS)
         built = rom.built or raise ArgumentError, "this cartridge carries no record of its build to play it from"
         run = IR::Backends::Genesis::HeadlessRun.new.hold(*keys).run(built.source_program, frames: settle + frames + 1)
         took = ((settle + 1)..(settle + frames)).to_h { |pass| [pass, run.frames_took(pass)] }

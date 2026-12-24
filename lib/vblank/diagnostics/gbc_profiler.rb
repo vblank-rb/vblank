@@ -45,6 +45,7 @@ module VBlank
 
       # +rom+ is a GBCROM built with its record (GBC::Places). +keys+ are held from power-on.
       def self.run(rom, frames: FRAMES, settle: SETTLE, keys: [])
+        IR::Buttons.refuse_unholdable_buttons!(keys, Console::COLOR)
         Emulator.load!
         new(rom).measure(frames: frames, settle: settle, keys: keys)
       end
@@ -66,8 +67,6 @@ module VBlank
 
       def measure(frames:, settle:, keys:)
         Emulator.with_cartridge(@rom, file_name: FILE_NAME) do |core|
-          IR::Buttons.refuse_keys_without_keyboard!(keys, Console::COLOR)
-          IR::Buttons.refuse_players_past_controllers!(keys, Console::COLOR)
           core.set_keys(IR::Buttons.mask(keys))
           settle.times { core.run_frame }
           # Measured from power-on, the counts start from nought. Read off the console, they would

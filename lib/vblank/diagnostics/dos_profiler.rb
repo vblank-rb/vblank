@@ -58,6 +58,7 @@ module VBlank
       # +rom+ is a DOSEXE built with its record (DOS::Places). +keys+ are held from power-on, and
       # +settle+ passes run before the +frames+ passes measured.
       def self.run(rom, frames: FRAMES, settle: SETTLE, keys: [])
+        IR::Buttons.refuse_unholdable_buttons!(keys, Console::DOS)
         built = rom.built or raise ArgumentError, "this program carries no record of its build to play it from"
         run = IR::Backends::DOS::HeadlessRun.new.hold(*keys).run(built.source_program, frames: settle + frames + 1)
         took = ((settle + 1)..(settle + frames)).to_h { |pass| [pass, run.frames_took(pass)] }
@@ -125,7 +126,10 @@ module VBlank
         # The program waits for its first frame at its start (DOSProfiler.start_program).
         def plug_in_controllers(core) = DOSProfiler.start_program(core, [])
 
-        def hold(core, buttons) = DOSProfiler.press(core, buttons)
+        def hold(core, buttons)
+          IR::Buttons.refuse_players_past_controllers!(buttons, Console::DOS)
+          DOSProfiler.press(core, buttons)
+        end
 
         def words(core) = [@passes_at, @shown_at].map { |place| DOSMemory.read32(core, place) }
 

@@ -4,6 +4,7 @@ require "test_helper"
 require "json"
 require "stringio"
 require "power_on_profile_tests"
+require "held_keys_profile_tests"
 
 # A Super Nintendo cartridge measured as it runs (Diagnostics::SNESProfiler): how many frames each
 # pass of the game loop took, read from the running cartridge.
@@ -11,6 +12,11 @@ class TestSNESProfile < Minitest::Test
   include PowerOnProfileTests
 
   private def power_on_console = :snes
+
+  include HeldKeysProfileTests
+
+  private def held_keys_console = :snes
+  private def lacked_button = :c
 
   LIGHT = VBlank.game("LIGHT", consoles: %i[snes]) do
     total = 0

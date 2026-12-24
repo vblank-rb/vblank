@@ -3,6 +3,7 @@
 require "test_helper"
 require "stringio"
 require "power_on_profile_tests"
+require "held_keys_profile_tests"
 
 # A Game Boy Color cartridge measured as it runs (Diagnostics::GBCProfiler): the frame rate it
 # played at, how much of the time it slept, and its frames by routine, its own by the game's names.
@@ -10,6 +11,11 @@ class TestGBCProfiler < Minitest::Test
   include PowerOnProfileTests
 
   private def power_on_console = :gbc
+
+  include HeldKeysProfileTests
+
+  private def held_keys_console = :gbc
+  private def lacked_button = :x
 
   GAME = VBlank.game("BUSY", consoles: %i[gba gbc]) do
     total = 0

@@ -218,6 +218,7 @@ module VBlank
       def self.run(rom, frames: FRAMES, settle: SETTLE, keys: [], scene: nil, from: nil,
                    picture: true, holding: nil, starting: [], clock: nil, split_hints: true, press: [], presses: nil,
                    lines: nil)
+        IR::Buttons.refuse_unholdable_buttons!(Array(keys) | Array(press), Console.described(rom.console))
         RoutineLines.refuse_unknown_routines!(rom, lines)
         routines = rom.built.routines
         loaded_sets = 0 # which scenes' own routines were in the quick memory; read as the run ends

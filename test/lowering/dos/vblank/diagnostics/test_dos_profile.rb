@@ -3,10 +3,16 @@
 require "test_helper"
 require "json"
 require "stringio"
+require "held_keys_profile_tests"
 
 # A DOS program measured as it runs (Diagnostics::DOSProfiler, `rom.profile`): how many frames each pass
 # took, which routines took the processor's time, and how much was left over.
 class TestDOSProfile < Minitest::Test
+  include HeldKeysProfileTests
+
+  private def held_keys_console = :dos
+  private def lacked_button = :x
+
   # A routine of the game's that does most of the work there is, and fits inside a frame.
   BUSY = VBlank.game("BUSY", consoles: %i[dos]) do
     total = 0
