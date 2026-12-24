@@ -128,7 +128,7 @@ module VBlank
       # A wait the game writes partway down its loop splits the pass there: what comes before it is
       # the pass that shows after it, so the boundary's writes go in just before it. A wait written
       # deeper than the loop's own statements, in a scene or an `if`, stays as written, and what it
-      # places shows a frame later (Console::ColorAnswers says so).
+      # places shows a frame later (Console::Answers::Color says so).
       #
       # A loop entered from inside another pass (+nested+) places before its first wait, which ends
       # that pass. A loop at the top of the program has nothing before it to place.

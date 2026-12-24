@@ -16,8 +16,8 @@ class TestPublishedReferences < Minitest::Test
   CHECK_CLASSES = PublishedComments.check_classes
 
   ANSWER_TABLES = [
-    VBlank::Console::AdvanceAnswers, VBlank::Console::ColorAnswers, VBlank::Console::SNESAnswers,
-    VBlank::Console::GenesisAnswers, VBlank::Console::PS1Answers
+    VBlank::Console::Answers::Advance, VBlank::Console::Answers::Color, VBlank::Console::Answers::SNES,
+    VBlank::Console::Answers::Genesis, VBlank::Console::Answers::PS1
   ].freeze
 
   CONSTANT = "[A-Z]\\w*(?:::[A-Z]\\w*)*"

@@ -35,7 +35,7 @@ class TestGBCKindCoverage < Minitest::Test
   # (Console::Answers#refusals) and refused with the layers that hold the layer, so it never comes
   # without them.
   private def refused
-    kinds = VBlank::Console::ColorAnswers.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:gbc))
+    kinds = VBlank::Console::Answers::Color.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:gbc))
                                          .map { |refusal| refusal.node.kind }.uniq
     kinds.include?(:layers) ? kinds | %i[see_through] : kinds
   end

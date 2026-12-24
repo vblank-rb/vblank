@@ -51,7 +51,7 @@ class TestAnswers < Minitest::Test
 
   # The verbs were written for the Advance first, and it does every one of them.
   def test_the_advance_refuses_no_verb
-    refused = VBlank::Console::AdvanceAnswers::ANSWERS.select { |_, answer| answer.refused? }
+    refused = VBlank::Console::Answers::Advance::ANSWERS.select { |_, answer| answer.refused? }
     assert_empty refused.keys
   end
 

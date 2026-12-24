@@ -76,8 +76,8 @@ class TestDOSConsole < Minitest::Test
   end
 
   def test_every_verb_a_game_can_write_has_an_answer
-    answered = VBlank::Console::DOSAnswers::ANSWERS.keys
-    advance = VBlank::Console::PS1Answers::ANSWERS.keys
+    answered = VBlank::Console::Answers::DOS::ANSWERS.keys
+    advance = VBlank::Console::Answers::PS1::ANSWERS.keys
 
     assert_empty advance - answered
     assert_empty answered - advance

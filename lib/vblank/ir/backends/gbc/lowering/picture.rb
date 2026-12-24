@@ -827,10 +827,10 @@ module VBlank
             # --- the screen ---
 
             # A screen drawn from tiles is what a Color has. A turning screen is shown as one that
-            # does not turn (Console::ColorAnswers), which the interpreter shows the same way when it
-            # plays the game for a Color. A painted screen is 360 tiles of the background's
-            # (Runtime::Paint). A change between the two replaces the display (rt_screen), and
-            # what every tiled screen shows is put up again then (Reference#put_up_always_up). A
+            # does not turn (Console::Answers::Color), which the interpreter shows the same way when
+            # it plays the game for a Color. A painted screen is 360 tiles of the background's
+            # (Runtime::Paint). A change between the two replaces the display (rt_screen), and what
+            # every tiled screen shows is put up again then (Reference#put_up_always_up). A
             # tear-free screen is the same one page: a Color only ever shows a picture whole, and
             # the interpreter keeps one page for it too (Console::Description's painted_pages).
             def emit_screen(node)

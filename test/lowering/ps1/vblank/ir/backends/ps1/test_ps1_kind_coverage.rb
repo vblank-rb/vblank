@@ -24,7 +24,7 @@ class TestPS1KindCoverage < Minitest::Test
   # The kinds a PlayStation cannot do at all, as its answers say of the conformance fixture,
   # which touches every kind: the build refuses them by those words, so the lowering never meets one.
   private def refused
-    VBlank::Console::PS1Answers.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:ps1))
+    VBlank::Console::Answers::PS1.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:ps1))
                                 .map { |refusal| refusal.node.kind }.uniq
   end
 
@@ -116,24 +116,24 @@ class TestPS1KindCoverage < Minitest::Test
   # The page names the verbs that wait on each part the lowering does not make yet, and each is a verb
   # the answers table answers.
   def test_the_page_names_verbs_for_every_part_not_made_yet
-    verbs = VBlank::Console::PS1Answers::VERBS_NOT_MADE_YET
+    verbs = VBlank::Console::Answers::PS1::VERBS_NOT_MADE_YET
 
     assert_equal Lowering::NOT_LOWERED_YET.keys.sort, verbs.keys.sort
-    assert_empty verbs.values.flatten - VBlank::Console::PS1Answers::ANSWERS.keys
+    assert_empty verbs.values.flatten - VBlank::Console::Answers::PS1::ANSWERS.keys
   end
 
   # A verb that waits on a part not made yet works on the console, so its answer is "works", and
   # the answer itself tells the reader the build does not make it yet.
   def test_every_verb_not_made_yet_says_so_in_its_answer
-    VBlank::Console::PS1Answers::VERBS_NOT_MADE_YET.values.flatten.each do |verb|
-      assert_match(/does not make/, VBlank::Console::PS1Answers.words_of(verb), "the answer for `#{verb}`")
+    VBlank::Console::Answers::PS1::VERBS_NOT_MADE_YET.values.flatten.each do |verb|
+      assert_match(/does not make/, VBlank::Console::Answers::PS1.words_of(verb), "the answer for `#{verb}`")
     end
   end
 
   # A one-line game of each verb the page says waits on a part is refused, naming that part, so the
   # page cannot keep a verb on the list after the build makes it, nor list a verb the build makes.
   def test_a_game_of_each_verb_not_made_yet_is_refused_naming_its_part
-    verbs = VBlank::Console::PS1Answers::VERBS_NOT_MADE_YET
+    verbs = VBlank::Console::Answers::PS1::VERBS_NOT_MADE_YET
 
     assert_empty verbs.values.flatten - not_made_yet_games.keys
     not_made_yet_games.each do |verb, game|

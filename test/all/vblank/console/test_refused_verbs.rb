@@ -116,7 +116,7 @@ class TestRefusedVerbs < Minitest::Test
 
   # An answer that only points at another verb's is refused in that verb's words.
   def test_an_answer_that_points_at_another_is_said_in_that_ones_words
-    answers = VBlank::Console::ColorAnswers
+    answers = VBlank::Console::Answers::Color
 
     assert_equal answers.answer(:pixelate).words, answers.words_of(:pixelate_in)
     assert_equal answers.answer(:iris_in).words, answers.words_of(:iris_shut?)

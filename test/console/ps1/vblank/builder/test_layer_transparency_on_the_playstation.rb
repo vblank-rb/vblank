@@ -3,12 +3,13 @@
 require "test_helper"
 require "see_through_scenery_tests"
 
-# A see-through layer of scenery on every run that plays games as the PlayStation. Its graphics chip mixes
-# a layer with what is behind it in three ways that are shares of the two: half of each, all of each added,
-# and a quarter of the layer added to all of what is behind (Console::PS1Hardware::SEMI_TRANSPARENCY_MODES).
-# A layer at one of those amounts is drawn see-through; any other amount, or one the game works out as it
-# runs, is refused while the game is built (Console::PS1Answers). Not in test/all/: the Advance mixes by
-# any sixteenth, so an amount refused here plays there.
+# A see-through layer of scenery on every run that plays games as the PlayStation. Its graphics chip
+# mixes a layer with what is behind it in three ways that are shares of the two: half of each, all
+# of each added, and a quarter of the layer added to all of what is behind
+# (Console::PS1Hardware::SEMI_TRANSPARENCY_MODES). A layer at one of those amounts is drawn
+# see-through; any other amount, or one the game works out as it runs, is refused while the game is
+# built (Console::Answers::PS1). Not in test/all/: the Advance mixes by any sixteenth, so an amount
+# refused here plays there.
 #
 # The colours are picked so the chip's five-bit mix and the interpreter's own come to the same pixel, so
 # the numbers below are the picture on every run that plays as the PlayStation. Where they would not, the

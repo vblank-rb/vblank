@@ -53,16 +53,17 @@ module VBlank
           # The statements that paint in a colour the game names, which the palette must hold.
           PAINTING_KINDS = %i[clear_screen pixel fill_rect draw_rect_at draw_text draw_digit].freeze
 
-          # EVERY KIND THIS LOWERING CANNOT MAKE YET: all the others, by the part of the build each waits on
-          # (Console::DOSAnswers::KINDS_OF_PARTS), so a skip names the part. A kind leaves the list the day it is made
-          # (the coverage test holds the list and the two above to every kind there is).
+          # EVERY KIND THIS LOWERING CANNOT MAKE YET: all the others, by the part of the build each
+          # waits on (Console::Answers::DOS::KINDS_OF_PARTS), so a skip names the part. A kind
+          # leaves the list the day it is made (the coverage test holds the list and the two above
+          # to every kind there is).
           NOT_LOWERED_YET = begin
             unmade = (Nodes.of_role(:statement) + Nodes.of_role(:value) + Nodes.of_role(:declaration))
                      .reject { |kind| Portability.hardware_only?(kind) }
                      .reject { |kind| STATEMENT_KINDS.include?(kind) || VALUE_KINDS.include?(kind) }.sort
-            named = Console::DOSAnswers::KINDS_OF_PARTS.transform_values { |kinds| kinds & unmade }.reject { |_, kinds| kinds.empty? }
+            named = Console::Answers::DOS::KINDS_OF_PARTS.transform_values { |kinds| kinds & unmade }.reject { |_, kinds| kinds.empty? }
             unnamed = unmade - named.values.flatten
-            Ractor.make_shareable(unnamed.empty? ? named : named.merge(Console::DOSAnswers::PART_UNNAMED => unnamed))
+            Ractor.make_shareable(unnamed.empty? ? named : named.merge(Console::Answers::DOS::PART_UNNAMED => unnamed))
           end
 
           # The label of the routine the program itself is, which the runtime calls at power-on.
@@ -902,8 +903,9 @@ module VBlank
           # The part of the build a game with such a fade waits for, for a test run to count skips by.
           PART_FADE = "a fade of part of the screen (`inside:`, `outside:`, `under:`)"
 
-          # A fade of part of the screen is not a walk of the palette, which changes every pixel there is: how
-          # the processor fades some of them is decided when it is made (Console::DOSAnswers, `fade`).
+          # A fade of part of the screen is not a walk of the palette, which changes every pixel
+          # there is: how the processor fades some of them is decided when it is made
+          # (Console::Answers::DOS, `fade`).
           def refuse_unmade_fades!
             return unless @program.walk.any? { |node| node.kind == :fade && (node.under || node.reaches || node.area) }
 
@@ -1116,7 +1118,7 @@ module VBlank
             when :timer_ticks then @asm.mov(:eax, number_at(timer_ticks_variable(node.name)))
             when :div_fix then emit_div_fix(node)
             when :clock then emit_clock_reading(node)
-            # A PC is played by one person, who is player 1 (Console::DOSAnswers).
+            # A PC is played by one person, who is player 1 (Console::Answers::DOS).
             when :local_player, :players_connected then @asm.mov(:eax, 1)
             when :pixels_overlap then emit_pixels_overlap(node)
             when :held then emit_button_down_flag(Runtime::Frame::HELD, node.button)
@@ -1274,10 +1276,11 @@ module VBlank
             @asm.call("rt_div_fix")
           end
 
-          # 1 where +button+ is in the set the runtime keeps at +which+ (held through the pass, or pressed
-          # in it), a bit each in IR::Buttons's order; any of the keyboard's for Buttons::ANY. One person
-          # plays at a keyboard, and a game that asks for a second player's is refused before it reaches
-          # here (Console::DOSAnswers, by #refuse_what_console_lacks!).
+          # 1 where +button+ is in the set the runtime keeps at +which+ (held through the pass, or
+          # pressed in it), a bit each in IR::Buttons's order; any of the keyboard's for
+          # Buttons::ANY. One person plays at a keyboard, and a game that asks for a second player's
+          # is refused before it reaches here (Console::Answers::DOS, by
+          # #refuse_what_console_lacks!).
           def emit_button_down_flag(which, button)
             mask = button == Buttons::ANY ? Buttons.mask(CONSOLE.buttons) : Buttons.mask(button)
             @asm.mov(:eax, runtime_at(which))

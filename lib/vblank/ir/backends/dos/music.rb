@@ -16,13 +16,15 @@ module VBlank
         # What this build refuses, naming the song, is what it does not make yet (PART): a part
         # that plays a recording (the Sound Blaster will play it), and a note that glides.
         #
-        # A note from one speaker plays from the card's one speaker (ChipWrites.heard_from_one_side), and a note's
-        # vibrato is a wobble of its pitch registers a frame at a time (Runtime::Music, "What a note can do while it
-        # holds"), and so is a slide of the first square part's, one group of writes for each frame of it
-        # (Runtime::Music's rt_music_slides). A note that steps its shape plays as one that holds it: the chip has no
-        # width of pulse, so the steps are only logged, as the interpreter does (DOSAnswers, `song`). A note that swells
-        # climbs by the player's count a loudness at a time (Runtime::Music's rt_music_swells), written as the carrier's
-        # level, and is held at the loudest the music volume lets a note be as on the Advance.
+        # A note from one speaker plays from the card's one speaker
+        # (ChipWrites.heard_from_one_side), and a note's vibrato is a wobble of its pitch registers
+        # a frame at a time (Runtime::Music, "What a note can do while it holds"), and so is a slide
+        # of the first square part's, one group of writes for each frame of it (Runtime::Music's
+        # rt_music_slides). A note that steps its shape plays as one that holds it: the chip has no
+        # width of pulse, so the steps are only logged, as the interpreter does (Answers::DOS,
+        # `song`). A note that swells climbs by the player's count a loudness at a time
+        # (Runtime::Music's rt_music_swells), written as the carrier's level, and is held at the
+        # loudest the music volume lets a note be as on the Advance.
         #
         # ### The music volume
         #

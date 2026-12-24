@@ -27,7 +27,7 @@ class TestQuestions < Minitest::Test
   # plain background's refusal is in words about that background and the reason; only a status
   # bar's is about a bar.
   def test_a_background_cell_written_now_is_refused_in_words_about_the_background
-    { snes: VBlank::Console::SNESAnswers, genesis: VBlank::Console::GenesisAnswers }.each do |console, answers|
+    { snes: VBlank::Console::Answers::SNES, genesis: VBlank::Console::Answers::Genesis }.each do |console, answers|
       refusals = answers.refusals(program_for(console).walk, VBlank::Console.described(console)).map(&:words)
       background = refusals.find { |words| words.include?("background :room") }
 
@@ -39,7 +39,7 @@ class TestQuestions < Minitest::Test
   end
 
   def test_a_status_bar_cell_written_now_is_still_refused_in_words_about_the_bar
-    { snes: VBlank::Console::SNESAnswers, genesis: VBlank::Console::GenesisAnswers }.each do |console, answers|
+    { snes: VBlank::Console::Answers::SNES, genesis: VBlank::Console::Answers::Genesis }.each do |console, answers|
       refusals = answers.refusals(program_for(console).walk, VBlank::Console.described(console)).map(&:words)
 
       assert(refusals.any? { |words| words.include?("a bar's cell") }, "#{console} refuses the bar's cell: #{refusals.inspect}")
@@ -49,7 +49,7 @@ class TestQuestions < Minitest::Test
   # A cell in front covers every sprite on the Color, so a sprite told `in_front: true` has nothing
   # to go over, and is told why.
   def test_a_sprite_in_front_on_the_color_is_refused_saying_why
-    words = sprite_in_front_refusal(:gbc, VBlank::Console::ColorAnswers)
+    words = sprite_in_front_refusal(:gbc, VBlank::Console::Answers::Color)
 
     assert_match(/in_front: true/, words)
     assert_match(/over every sprite/, words)
@@ -57,7 +57,7 @@ class TestQuestions < Minitest::Test
 
   # A Super Nintendo sprite has a priority over marked cells, which its build does not set yet.
   def test_a_sprite_in_front_on_the_super_nintendo_is_refused_as_not_made_yet
-    words = sprite_in_front_refusal(:snes, VBlank::Console::SNESAnswers)
+    words = sprite_in_front_refusal(:snes, VBlank::Console::Answers::SNES)
 
     assert_match(/in_front: true/, words)
     assert_match(/does not make that yet/, words)
@@ -91,7 +91,7 @@ class TestQuestions < Minitest::Test
     walked = 0
     trace = TracePoint.new(:call) { |point| walked += 1 if point.method_id == :walk_tree_afresh }
     trace.enable(target_thread: Thread.current) do
-      VBlank::Console::SNESAnswers.refusals(program.walk, VBlank::Console.described(:snes))
+      VBlank::Console::Answers::SNES.refusals(program.walk, VBlank::Console.described(:snes))
     end
     walked
   end

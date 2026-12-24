@@ -398,7 +398,7 @@ module VBlank
 
       def variants = ADVANCE_VARIANTS
 
-      def answers = AdvanceAnswers
+      def answers = Answers::Advance
       def answers_page = answers.reference
       # The settings only the Advance has, by the name each is set with; what each does is told
       # beside its build (Cartridge::AdvanceBuild). Kept here, not there, since the settings are
@@ -449,7 +449,7 @@ module VBlank
 
     # The Game Boy Color's.
     class ColorKit < CheckedKit
-      def answers = ColorAnswers
+      def answers = Answers::Color
       def answers_page = answers.reference(not_yet: IR::Backends::GBC::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends::GBC
       def cartridge = Cartridge::GBCROM
@@ -495,7 +495,7 @@ module VBlank
       # not that one.
       VOICE_NAMES = Ractor.make_shareable((0..7).map { |voice| :"voice#{voice}" })
 
-      def answers = SNESAnswers
+      def answers = Answers::SNES
 
       # One wake of its sound program must end inside the frame's budget
       # (IR::Backends::SNES::EffectWakeCost). A game whose effects fit as they are is left as it is;
@@ -573,7 +573,7 @@ module VBlank
     # which keeps no battery-backed RAM in a file of its own: a Genesis cartridge's save memory
     # is the emulator's save RAM, which the gem writes to a file as it shuts the core (SAVE_FILE).
     class GenesisKit < CheckedKit
-      def answers = GenesisAnswers
+      def answers = Answers::Genesis
       def answers_page = answers.reference(not_yet: IR::Backends::Genesis::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends::Genesis
       def cartridge = Cartridge::GenesisROM
@@ -623,7 +623,7 @@ module VBlank
     # The PlayStation's. Its programs play in Beetle PSX, through ruby-ps1-emulator. A program is a PS-X
     # EXE, and a game's saves will go on a memory card (the lowering does not make saves yet).
     class PS1Kit < CheckedKit
-      def answers = PS1Answers
+      def answers = Answers::PS1
       def answers_page = answers.reference(not_yet: IR::Backends::PS1::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends::PS1
       def cartridge = Cartridge::PS1EXE
@@ -674,7 +674,7 @@ module VBlank
       def memory_listed? = false
 
       def variants = DOS_VARIANTS
-      def answers = DOSAnswers
+      def answers = Answers::DOS
       def answers_page = answers.reference(not_yet: IR::Backends::DOS::Lowering::NOT_LOWERED_YET,
                                            parts_not_made: [IR::Backends::DOS::Lowering::VARIANT_PART,
                                                             IR::Backends::DOS::Lowering::Sprites::PART,

@@ -649,7 +649,7 @@ module VBlank
 
     # The Game Boy Color: a smaller screen, eight buttons, forty sprites and ten on a row, one
     # background, nothing that turns, lists of four colours, and a clock that counts days. What
-    # each verb does on it is Console::ColorAnswers's to say.
+    # each verb does on it is Console::Answers::Color's to say.
     COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144, narrow_list_slots: true,
                             sound_phase_read: :color,
                             # The pop of the Color's chip as a voice's sound is switched on,
@@ -750,7 +750,8 @@ module VBlank
     # the ten the Advance has), 128 sprites and 34 pieces of them on a row, backgrounds of tiles,
     # nothing that turns but one layer the build does not use, lists of sixteen colours. Four
     # controllers: the first port's, and three through a Super Multitap in the second
-    # (SNES::Runtime::Frame#emit_tap_bits). What each verb does on it is Console::SNESAnswers's to say.
+    # (SNES::Runtime::Frame#emit_tap_bits). What each verb does on it is Console::Answers::SNES's to
+    # say.
     SUPER_NINTENDO = Description.new(name: :snes, title: "Super Nintendo", screen_width: 256, screen_height: 224,
                                      buttons: %i[a b select start right left up down r l x y].freeze, controllers: 4,
                                      holds_background_above_row: true, background_box: :own_window, glides_recordings: true, sets_main_volume: true, sprites: 128,
@@ -871,12 +872,12 @@ module VBlank
                                      extension: ".sfc")
 
     # The Sega Genesis: a 320×224 screen, pads of seven buttons each (the D-pad, A, B, C and Start:
-    # no Select and no shoulder buttons; a six-button pad adds X and Y, which a game can read, and Z and
-    # Mode, which it cannot), 80 sprites and 20 of them on a row, two backgrounds of
-    # tiles, nothing that turns, four lists of sixteen colours, and colours of 9 bits, three to a
-    # channel. Five pads: the first port's, and four on a Team Player in the second
+    # no Select and no shoulder buttons; a six-button pad adds X and Y, which a game can read, and Z
+    # and Mode, which it cannot), 80 sprites and 20 of them on a row, two backgrounds of tiles,
+    # nothing that turns, four lists of sixteen colours, and colours of 9 bits, three to a channel.
+    # Five pads: the first port's, and four on a Team Player in the second
     # (Genesis::Runtime::Frame#emit_team_player_read). What each verb does on it is
-    # Console::GenesisAnswers's to say.
+    # Console::Answers::Genesis's to say.
     GENESIS = Description.new(name: :genesis, title: "Sega Genesis", screen_width: 320, screen_height: 224,
                               buttons: %i[a b c start right left up down x y].freeze, controllers: 5,
                               holds_background_above_row: false, background_box: nil, cells_in_front: true,
@@ -969,10 +970,10 @@ module VBlank
                               sprites_in_blocks: nil,
                               extension: ".gen")
 
-    # The PlayStation: a 320×240 screen, a pad whose buttons a game names by the shared names (Cross is
-    # :a, Circle :b, Triangle :x, Square :y, L1 and R1 :l and :r, and L2 and R2 :l2 and :r2), pictures drawn
-    # by a graphics chip with no limit of sprites on a row, colours of fifteen bits and lists of 256 of them.
-    # What each verb does on it is Console::PS1Answers's to say.
+    # The PlayStation: a 320×240 screen, a pad whose buttons a game names by the shared names (Cross
+    # is :a, Circle :b, Triangle :x, Square :y, L1 and R1 :l and :r, and L2 and R2 :l2 and :r2),
+    # pictures drawn by a graphics chip with no limit of sprites on a row, colours of fifteen bits
+    # and lists of 256 of them. What each verb does on it is Console::Answers::PS1's to say.
     PLAYSTATION = Description.new(name: :ps1, title: "PlayStation", screen_width: 320, screen_height: 240,
                                   # An NTSC frame is 263 lines (psx-spx, "GPU Timings").
                                   cycles_a_line: Rational(566_122, 263),
@@ -1074,13 +1075,13 @@ module VBlank
                                   face_fill_by_row_middles: false)
 
     # DOS: a PC with a VGA card, an AdLib and a Sound Blaster, running a program in real mode (an MZ
-    # EXE). The plain console is VGA mode 13h: 320 × 200 pixels of 256 colours, each colour six bits a
-    # channel through the card's palette. The card has no sprites and no tiles: the processor draws
-    # everything into memory, so a sprite is pixels the processor copies and the number of them is the
-    # framework's, not the hardware's. A frame is one vertical retrace, about 70 a second. The keyboard is
-    # the pad: the arrows, Ctrl and Alt for A and B, Enter and Right Shift for Start and Select, Z and X
-    # for L and R. What each verb does on it is Console::DOSAnswers's to say; the design is written atop
-    # Backends::DOS.
+    # EXE). The plain console is VGA mode 13h: 320 × 200 pixels of 256 colours, each colour six bits
+    # a channel through the card's palette. The card has no sprites and no tiles: the processor
+    # draws everything into memory, so a sprite is pixels the processor copies and the number of
+    # them is the framework's, not the hardware's. A frame is one vertical retrace, about 70 a
+    # second. The keyboard is the pad: the arrows, Ctrl and Alt for A and B, Enter and Right Shift
+    # for Start and Select, Z and X for L and R. What each verb does on it is
+    # Console::Answers::DOS's to say; the design is written atop Backends::DOS.
     DOS = Description.new(name: :dos, title: "DOS", own_build_name: "the DOS build",
                           own_sentence_name: "DOS",
                           screen_width: 320, screen_height: 200,

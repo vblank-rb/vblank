@@ -24,7 +24,7 @@ class TestDOSKindCoverage < Minitest::Test
   # The kinds DOS cannot do at all, as its answers say of the conformance fixture,
   # which touches every kind: the build refuses them by those words, so the lowering never meets one.
   private def refused
-    VBlank::Console::DOSAnswers.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:dos))
+    VBlank::Console::Answers::DOS.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:dos))
                                 .map { |refusal| refusal.node.kind }.uniq
   end
 
@@ -35,10 +35,10 @@ class TestDOSKindCoverage < Minitest::Test
   # The page names the verbs that wait on each part the lowering does not make yet, and each is a verb
   # the answers table answers.
   def test_the_page_names_verbs_for_every_part_not_made_yet
-    verbs = VBlank::Console::DOSAnswers::VERBS_NOT_MADE_YET
+    verbs = VBlank::Console::Answers::DOS::VERBS_NOT_MADE_YET
 
     assert_equal Lowering::NOT_LOWERED_YET.keys.sort, verbs.keys.sort
-    assert_empty verbs.values.flatten - VBlank::Console::DOSAnswers::ANSWERS.keys
+    assert_empty verbs.values.flatten - VBlank::Console::Answers::DOS::ANSWERS.keys
   end
 
   # A game of the use of each verb that the page says waits on a part, played on a DOS build.
@@ -75,7 +75,7 @@ class TestDOSKindCoverage < Minitest::Test
   # A game of each verb the page says waits on a part is refused, naming that part, so the page cannot
   # keep a verb on the list after the build makes it, and a verb that reaches a part is on the list.
   def test_a_game_of_each_verb_not_made_yet_is_refused_naming_its_part
-    verbs = VBlank::Console::DOSAnswers::VERBS_NOT_MADE_YET
+    verbs = VBlank::Console::Answers::DOS::VERBS_NOT_MADE_YET
 
     assert_empty verbs.values.flatten - not_made_yet_games.keys
     not_made_yet_games.each do |verb, game|

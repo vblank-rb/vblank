@@ -40,9 +40,10 @@ module VBlank
               when :background_colors then emit_background_colors(node)
               when :fade then emit_palette_walk(node)
               when :tint then emit_palette_walk(node)
-              # Reference#exec_see_through: a layer's amounts told again before the frame. Only a layer whose
-              # amounts are numbers comes here (Console::PS1Answers.refusals), and each background is drawn by
-              # its own layer's way as it goes up (#emit_plane_mix), so there is nothing to tell.
+              # Reference#exec_see_through: a layer's amounts told again before the frame. Only a
+              # layer whose amounts are numbers comes here (Console::Answers::PS1.refusals), and
+              # each background is drawn by its own layer's way as it goes up (#emit_plane_mix), so
+              # there is nothing to tell.
               when :see_through then nil
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
@@ -122,11 +123,12 @@ module VBlank
               { cells: marks_any_cells?(program), sprites: front_sprites?(program) }
             end
 
-            # The chip's way each see-through background of +program+ is mixed in (Console::PS1Hardware::
-            # SEMI_TRANSPARENCY_MODES), by background: those in a layer whose amounts are numbers the chip mixes,
-            # and HIDDEN for one in a layer that shows nothing of itself (`transparency: 100`), which is not drawn.
-            # A layer drawn whole (`transparency: 0`) is no mix, and an amount the chip cannot mix was refused
-            # before the build (Console::PS1Answers.see_through_refusals).
+            # The chip's way each see-through background of +program+ is mixed in
+            # (Console::PS1Hardware:: SEMI_TRANSPARENCY_MODES), by background: those in a layer
+            # whose amounts are numbers the chip mixes, and HIDDEN for one in a layer that shows
+            # nothing of itself (`transparency: 100`), which is not drawn. A layer drawn whole
+            # (`transparency: 0`) is no mix, and an amount the chip cannot mix was refused before
+            # the build (Console::Answers::PS1.see_through_refusals).
             def self.see_through_modes(program)
               layers = SeeThrough.layers(program).to_h { |layer| [layer.name, layer] }
               program.walk.each_with_object({}.compare_by_identity) do |bg, modes|
@@ -292,10 +294,11 @@ module VBlank
               refuse_unmade!(TILED_SCREEN, "draws a background with other lists of colours on a painted (bitmap) screen")
             end
 
-            # A fade of part of the screen, placed under a layer or held to a rectangle, is a blend, which the
-            # colour tables cannot give: every picture drawn through a table changes with it, wherever it is, a
-            # painted screen drawn by number (PS1::PaintedNumbers) as much as one drawn from tiles.
-            # How the graphics chip's own mixing does it is decided when it is made (Console::PS1Answers::UNMADE_VERBS).
+            # A fade of part of the screen, placed under a layer or held to a rectangle, is a blend,
+            # which the colour tables cannot give: every picture drawn through a table changes with
+            # it, wherever it is, a painted screen drawn by number (PS1::PaintedNumbers) as much as
+            # one drawn from tiles. How the graphics chip's own mixing does it is decided when it is
+            # made (Console::Answers::PS1::UNMADE_VERBS).
             def refuse_fades_of_part!
               return unless @program.walk.any? { |node| node.kind == :fade && (node.under || node.reaches) }
 

@@ -24,7 +24,7 @@ class TestGenesisKindCoverage < Minitest::Test
   # The kinds a Genesis cannot do at all, as its answers say of the conformance fixture,
   # which touches every kind: the build refuses them by those words, so the lowering never meets one.
   private def refused
-    VBlank::Console::GenesisAnswers.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:genesis))
+    VBlank::Console::Answers::Genesis.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:genesis))
                                 .map { |refusal| refusal.node.kind }.uniq
   end
 

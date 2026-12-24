@@ -167,7 +167,7 @@ class TestPS1CheckedRun < Minitest::Test
   end
 
   # What the console can do and this build does not make yet is refused as not made yet, naming the
-  # part, never in the words of hardware the console lacks (Console::PS1Answers).
+  # part, never in the words of hardware the console lacks (Console::Answers::PS1).
   def test_what_the_build_does_not_make_yet_is_refused_as_not_made_yet
     games = {
       "fades, lights and screen effects" => proc { game_loop { fade :black, 50, inside: [0, 0, 16, 16] } }

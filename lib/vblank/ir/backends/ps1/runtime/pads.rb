@@ -23,10 +23,11 @@ module VBlank
           # an analog one (73h) nine, its sticks after the buttons. The exchange is read to its end, so its
           # last byte is the one no pad acknowledges, and no acknowledge comes late into the next.
           #
-          # The two button bytes, bit by bit, turned into IR::Buttons's order: the first is Select, L3, R3,
-          # Start, Up, Right, Down, Left; the second L2, R2, L1, R1, Triangle, Circle, Cross, Square. A game
-          # names the PlayStation's buttons by the shared names (Console::PS1Answers): :a is Cross, :b
-          # Circle, :x Triangle, :y Square, :l L1, :r R1, and :l2 and :r2 are L2 and R2.
+          # The two button bytes, bit by bit, turned into IR::Buttons's order: the first is Select,
+          # L3, R3, Start, Up, Right, Down, Left; the second L2, R2, L1, R1, Triangle, Circle,
+          # Cross, Square. A game names the PlayStation's buttons by the shared names
+          # (Console::Answers::PS1): :a is Cross, :b Circle, :x Triangle, :y Square, :l L1, :r R1,
+          # and :l2 and :r2 are L2 and R2.
           #
           # ### More players: the second port, and the Multitap
           #

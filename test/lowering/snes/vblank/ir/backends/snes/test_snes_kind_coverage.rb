@@ -24,7 +24,7 @@ class TestSNESKindCoverage < Minitest::Test
   # The kinds a Super Nintendo cannot do at all, as its answers say of the conformance fixture,
   # which touches every kind: the build refuses them by those words, so the lowering never meets one.
   private def refused
-    VBlank::Console::SNESAnswers.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:snes))
+    VBlank::Console::Answers::SNES.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:snes))
                                 .map { |refusal| refusal.node.kind }.uniq
   end
 

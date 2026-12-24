@@ -21,10 +21,11 @@ module VBlank
 
           module_function
 
-          # +color+ (the layer's 15-bit colour) over +under+, at +near+ sixteenths of the one and +far+ of the
-          # other: only the shares the chip has a way for come here (Console::PS1Answers refuses the rest), and
-          # the two that need no mix: the layer whole, which the chip draws as any other, and the layer not
-          # seen, which the runtime does not draw.
+          # +color+ (the layer's 15-bit colour) over +under+, at +near+ sixteenths of the one and
+          # +far+ of the other: only the shares the chip has a way for come here
+          # (Console::Answers::PS1 refuses the rest), and the two that need no mix: the layer whole,
+          # which the chip draws as any other, and the layer not seen, which the runtime does not
+          # draw.
           def mix(color, under, near, far)
             return color if [near, far] == Console::PS1Hardware::SOLID_SHARES
             return under if [near, far] == Console::PS1Hardware::HIDDEN_SHARES

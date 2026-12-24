@@ -94,7 +94,7 @@ module VBlank
             # the cartridge holds every table in reach the whole time, in its banks or in view
             when :load_table_group then emit_nothing(node)
             # a pass's cell changes already wait for the gap between frames here, so a held
-            # background's need nothing more (Console::ColorAnswers, `background`)
+            # background's need nothing more (Console::Answers::Color, `background`)
             when :show_held_tiles then emit_nothing(node)
             when *Picture::STATEMENT_KINDS then emit_picture_statement(node)
             when *Sound::STATEMENT_KINDS then emit_sound_statement(node)

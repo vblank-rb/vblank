@@ -20,7 +20,7 @@ class TestSNESConformance < Minitest::Test
     snes = VBlank::Console.described(:snes)
     kept = ConformanceFixture.program.children.reject do |part|
       alone = Build.program(part).tap { |program| program.console = :snes }
-      refused = VBlank::Console::SNESAnswers.refusals(alone.walk.to_a, snes).any?
+      refused = VBlank::Console::Answers::SNES.refusals(alone.walk.to_a, snes).any?
       refused || part.walk.any? { |node| UNMADE.include?(node.kind) } || not_made_yet?(alone)
     end
     # ...and the parts that change a background or place its bar, place a sprite or play a song whose
