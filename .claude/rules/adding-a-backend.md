@@ -50,8 +50,8 @@ A console of its own needs, beyond a lowering:
   `IR::Fading`). What every backend must count alike, a fade's steps and a pixelate's biggest
   block (`Backends::FadeSteps`, `Backends::Blocks`), is written there once, and a console's
   lowering is checked against it.
-- **An answer for every verb** (`Console::ColorAnswers`; every console has one, the Advance's
-  `Console::AdvanceAnswers` included, and `Console::Answers` says what an answer is): it works, or
+- **An answer for every verb** (`Console::Answers::Color`; every console has one, the Advance's
+  `Console::Answers::Advance` included, and `Console::Answers` says what an answer is): it works, or
   it is refused in plain words naming the hardware the console lacks. Nothing is shown differently.
   The guardrail check (`Checks::ConsoleAnswers`) gives those answers at build time for whichever
   console the build is for, working out which part of a verb a line asks for from the console's
