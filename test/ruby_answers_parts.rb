@@ -841,6 +841,84 @@ class AnswerStartRoller < VBlank::Scene
   def update = nil
 end
 
+# Methods that give back what another gave, and one that takes an answer apart as its last line.
+class AnswerPassesOn
+  def initialize = @cells = [7, 8, 9]
+
+  def spot(at)
+    return @cells if at.odd?
+
+    @cells
+  end
+
+  def where(at) = spot(at)
+
+  def place(at)
+    return [at, at + 1] if at > 1
+
+    [at + 2, at + 3]
+  end
+
+  def at(number) = place(number)
+
+  def three(number)
+    return [number, number + 1, number + 2] if number.odd?
+
+    [number + 3, number + 4, number + 5]
+  end
+
+  def first_two(number)
+    left, right = three(number)
+  end
+
+  def none_or(number)
+    return nil if number.even?
+
+    [number, number + 1]
+  end
+
+  # A way out at each depth: inside two loops and a test, inside a block of its own, and last.
+  def deep(number)
+    2.times do |row|
+      3.times do |column|
+        return row, column if (row * 3) + column == number
+      end
+    end
+    [1, 2].each { |step| return [step, number] if number > 7 + step }
+    [9, number]
+  end
+
+  def turn(left, right)
+    return [right, left] if left > right
+
+    [left + 1, right]
+  end
+
+  def short(number)
+    return [number] if (number % 3).zero?
+
+    [number, number + 1]
+  end
+
+  def hit(number)
+    return nil unless number.odd?
+
+    [number, number + 1]
+  end
+
+  def bare(number)
+    return unless number.odd?
+
+    [number / 2.0, number * 1.5]
+  end
+
+  def half(number)
+    return 0, 0 if number.zero?
+
+    [number / 2.0, number * 1.5]
+  end
+end
+
 # A board whose methods give two values back.
 class AnswerPairs
   def initialize = @cells = [10, 11, 12, 13]
@@ -859,6 +937,39 @@ class AnswerPairs
   def from_block(at)
     given(at) { |found| return found, found + 20 }
     nil
+  end
+
+  def guarded(at)
+    return 0, 0 if at > 2
+    [at, @cells[at]]
+  end
+
+  def guarded_nil(at)
+    return [nil, at] if at > 2
+    [at, nil]
+  end
+
+  def named(at)
+    return [:red, at] if at > 2
+    [:blue, @cells[at]]
+  end
+
+  def sized(at)
+    return nil if at.zero?
+    return [at] if at > 2
+    return at if at == 1
+    [at, at]
+  end
+
+  def held(at) = guarded(at)
+
+  def sides(at)
+    if at > 1
+      return at, 1 if at > 2
+      [at, 2]
+    else
+      [at, 3]
+    end
   end
 
   def first_over(least)

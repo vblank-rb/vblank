@@ -261,8 +261,8 @@ class TestKnownCoreMethods < Minitest::Test
     agrees("one, *rest", reads: %i[m], passes: 2, on: COMPILER) { m = 0; xs = [1, 2]; game_loop { one, *rest = xs; m += one + rest.size } }
   end
 
-  def test_an_array_the_game_changes_taken_apart_is_refused
-    refused("a, b = changed", /`one, two = xs`/, on: :compiled) { m = 0; xs = [1, 2]; game_loop { m += 1; xs[0] = m; one, two = xs; m += one + two } }
+  def test_an_array_the_game_changes_is_taken_apart
+    agrees("a, b = changed", reads: %i[m], passes: 4, on: COMPILER) { m = 0; xs = [1, 2]; game_loop { m += 1; xs[0] = m; one, two = xs; m += one + two } }
   end
 
   # Each asks the part a question that its own method answers, with a number the game changes.

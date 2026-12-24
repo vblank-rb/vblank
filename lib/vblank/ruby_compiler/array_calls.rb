@@ -1278,8 +1278,16 @@ module VBlank
         holds = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"
         raise Refused.at(place(node), "An Array that #{holds}, then is given #{given},",
                          why: "The items of an Array the game changes are all of one kind.",
-                         fix: "To fix this, keep numbers: write `test ? 1 : 0` for the answer of a test, and compare it with 1 " \
-                              "where you read it.")
+                         fix: one_kind_fix([room.kind, kind]))
+      end
+
+      # What to write where an Array of one kind of item is given another, +kinds+ being the two.
+      def one_kind_fix(kinds)
+        if kinds.compact.sort == %i[fraction number]
+          return "To fix this, write each whole number as a fraction: `0.0` in place of `0`, as in `return 0.0, 0.0`."
+        end
+
+        "To fix this, keep numbers: write `test ? 1 : 0` for the answer of a test, and compare it with 1 where you read it."
       end
 
       # `pop` or `shift` at +node+: the item it gives, where the line uses it.

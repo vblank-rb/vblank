@@ -5298,6 +5298,235 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_two_values_of_a_return_from_inside_a_loop
+    agrees("return at, value from inside each", reads: %i[a b], passes: 6) do
+      board = AnswerPairs.new
+      n = a = b = 0
+      game_loop do
+        n += 1
+        a, b = board.first_over(9 + (n % 3))
+      end
+    end
+  end
+
+  def test_two_values_from_more_than_one_return
+    agrees("return 0, 0 if, then [at, value] last", reads: %i[a b c d e f g h], passes: 6) do
+      board = AnswerPairs.new
+      n = a = b = c = d = e = f = g = h = 0
+      game_loop do
+        n += 1
+        a, b = board.guarded(n % 4)
+        c, d = board.held((n + 1) % 4)
+        e, f = board.sides((n + 2) % 4)
+        g, h = board.guarded(a)
+        h, g = board.guarded(g % 4)
+      end
+    end
+  end
+
+  def test_two_values_from_returns_of_other_kinds
+    agrees("returns that put nil in one place of the two, or in the other", reads: %i[a b h], passes: 6) do
+      board = AnswerPairs.new
+      n = a = b = h = 0
+      game_loop do
+        n += 1
+        x, y = board.guarded_nil(n % 4)
+        a = x.nil? ? 9 : x
+        b = y.nil? ? 9 : y
+        pair = board.guarded(n % 4)
+        h = (pair[0] * 100) + pair[1]
+      end
+    end
+  end
+
+  # A name and a number cannot be kept in one Array that two places give, so the pair is refused.
+  def test_a_pair_of_a_name_and_a_number_from_two_returns_is_refused
+    refused("return [:red, at] and [:blue, cell]", /in a place that holds several Arrays, cannot run on the console yet/) do
+      board = AnswerPairs.new
+      n = c = d = 0
+      game_loop do
+        n += 1
+        color, d = board.named(n % 4)
+        c = color == :red ? 1 : 2
+      end
+    end
+  end
+
+  # A way out that gives no Array, where another gives one, is refused: nil or one number.
+  def test_a_way_out_that_gives_no_array_is_refused
+    refused("return nil, then [number, number + 1]", /can be nil.*`left, right = z.none_or\(n % 4\) \|\| \[0, 0\]`/m) do
+      z = AnswerPassesOn.new
+      n = a = 0
+      game_loop do
+        n += 1
+        if (left, right = z.none_or(n % 4))
+          a = left + right
+        end
+      end
+    end
+    refused("return at, then [at, at]", /holds an Array, then is given whole numbers/) do
+      board = AnswerPairs.new
+      n = e = 0
+      game_loop do
+        n += 1
+        one, = board.sized(n % 4)
+        e = one.nil? ? 9 : one
+      end
+    end
+  end
+
+  # A method that gives back another's answer gives the whole of it, to a call that takes it apart
+  # and to one that keeps it.
+  def test_an_answer_passed_on_is_whole_however_it_is_taken
+    agrees("where(n) = spot(n), taken apart and kept", reads: %i[a b c d e f], passes: 6) do
+      z = AnswerPassesOn.new
+      n = a = b = c = d = e = f = 0
+      game_loop do
+        n += 1
+        a, b = z.where(n)
+        t = z.where(n)
+        c = t.size
+        d, = z.at(n % 4)
+        e = z.at(n % 4).size
+        pair = z.at((n + 1) % 4)
+        f = pair[0] + pair[1]
+      end
+    end
+  end
+
+  # The refusal of an answer that can be nil writes out the forms that build, which do.
+  def test_two_values_of_an_answer_that_can_be_nil_are_refused_naming_what_builds
+    refused("return nil unless, then [number, number + 1]", /can be nil.*`answer = z.hit\(n % 4\)`.*`x, y = z.hit\(n % 4\) \|\| \[0, 0\]`/m) do
+      z = AnswerPassesOn.new
+      n = a = 0
+      game_loop do
+        n += 1
+        x, y = z.hit(n % 4)
+        a = x + y
+      end
+    end
+    refused("a bare return, of fractions", /can be nil.*`x, y = z.bare\(n % 4\) \|\| \[0.0, 0.0\]`/m) do
+      z = AnswerPassesOn.new
+      n = a = 0
+      game_loop do
+        n += 1
+        x, y = z.bare(n % 4)
+        a = (x + y).to_i
+      end
+    end
+    agrees("answer = then inside if, and || [0, 0]", reads: %i[a b c d], passes: 6) do
+      z = AnswerPassesOn.new
+      n = a = b = c = d = 0
+      game_loop do
+        n += 1
+        answer = z.hit(n % 4)
+        if answer
+          a, b = answer
+        end
+        c, d = z.hit(n % 4) || [0, 0]
+      end
+    end
+  end
+
+  def test_a_fraction_beside_whole_numbers_names_the_fraction_to_write
+    refused("return 0, 0 if, then [number / 2.0, number * 1.5]", /holds whole numbers, then is given a fraction.*`return 0.0, 0.0`/m) do
+      z = AnswerPassesOn.new
+      n = a = 0
+      game_loop do
+        n += 1
+        x, y = z.half(n % 4)
+        a = (x + y).to_i
+      end
+    end
+  end
+
+  # The items are all read before any is written, so an Array is taken apart into its own places.
+  def test_an_array_taken_apart_into_its_own_places
+    agrees("xs[1], xs[0] = xs, and t[1], t[0] = t for a picked t", reads: %i[a b c d e f g], passes: 6) do
+      n = a = b = c = d = e = f = g = 0
+      xs = [1, 2, 3]
+      ys = [4, 5]
+      zs = [7, 8]
+      game_loop do
+        n += 1
+        xs[1], xs[0] = xs
+        a = xs[0]
+        b = xs[1]
+        c = xs[2]
+        t = n.even? ? ys : zs
+        t[1], t[0] = t
+        d = ys[0]
+        e = ys[1]
+        f = zs[0]
+        g = zs[1]
+      end
+    end
+  end
+
+  # A way out with fewer items than the targets gives nil for the rest, as Ruby does.
+  def test_a_way_out_shorter_than_the_targets_gives_nil
+    agrees("return [n] if, then [n, n + 1], taken apart", reads: %i[a b], passes: 7) do
+      z = AnswerPassesOn.new
+      n = a = b = 0
+      game_loop do
+        n += 1
+        x, y = z.short(n % 4)
+        a = x
+        b = y.nil? ? -1 : y
+      end
+    end
+  end
+
+  # The value of a multiple assignment is its right side, all of it.
+  def test_the_value_of_a_multiple_assignment_is_the_whole_answer
+    agrees("t = (a, b = three(n)), and as a method's last line", reads: %i[a b c d e f g h], passes: 6) do
+      z = AnswerPassesOn.new
+      n = a = b = c = d = e = f = g = h = 0
+      game_loop do
+        n += 1
+        t = (a, b = z.three(n % 4))
+        c = t.size
+        d = t[2]
+        whole = z.first_two(n % 4)
+        e = whole.size
+        f = whole[2]
+        g, h = z.three(n % 4)
+      end
+    end
+  end
+
+  def test_two_values_of_returns_at_different_depths
+    agrees("return from two loops, a block and the last line, and a, b = turn(b, a)", reads: %i[a b c d], passes: 12) do
+      z = AnswerPassesOn.new
+      n = a = b = 0
+      c = 1
+      d = 5
+      game_loop do
+        n += 1
+        a, b = z.deep(n % 11)
+        c, d = z.turn(d, c)
+      end
+    end
+  end
+
+  def test_two_values_of_an_array_the_game_picks_or_changes
+    agrees("a, b = a ternary of Arrays, an if, a name for one, an Array game code changes", reads: %i[a b c d e f g h i], passes: 6) do
+      n = a = b = c = d = e = f = g = h = i = 0
+      spot = [1, 2]
+      game_loop do
+        n += 1
+        a, b = n > 3 ? [n, 2] : [2, n]
+        c, d = if n.odd? then [n, 4] else [4, n] end
+        pair = [n, 6]
+        pair = [6, n] if n > 2
+        e, f = pair
+        spot[0] += 1
+        g, = spot
+        h, i = spot
+      end
+    end
+  end
+
   # The EQUALITY_QUESTIONS cases on a Ruby Array of two Structs, one with a field game code changes:
   # Ruby compares Structs by their fields.
   private def struct_equality_question(name)

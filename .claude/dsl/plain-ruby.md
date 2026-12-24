@@ -18,8 +18,10 @@ A method of the game's, or of a class of its own, is compiled like any other lin
 
 - `return` with a value, early or last, from inside an `if`, a `case`, `times`, `each`, `while` or
   `loop`, and a bare `return`.
-- Two values back from a method with one way out: `return a, b` and `return [a, b]`, both taken
-  apart by `left, right = edges(at)`.
+- Two values back: `return a, b` and `return [a, b]`, taken apart by `left, right = edges(at)`.
+  Where a method has more than one way out, each writes its Array out, or gives a field's or
+  another method's, and all the items are of one kind: whole numbers, fractions, true or false,
+  or Symbols.
 - `next` and `break` in `times`, `each`, `while`, `until` and `loop`. A block given to a method of
   your own takes `next` with a value too.
 - `yield`, `block_given?`, default and keyword arguments, splats, `for` and `unless`.

@@ -881,7 +881,8 @@ module VBlank
       # `a, b = b, a` and its relatives: the receivers of the targets, then every value on the
       # right, each as it was when Ruby worked it out (Order), then each target written from the
       # left. Its answer is the right side's Array, as Ruby's is. The right side is a written-out
-      # list of values, or an Array the game does not change, with nil for an item it has not.
+      # list of values or an Array, with nil for an item it has not. Of an Array the game keeps or
+      # picks, the items are read by their place, where every target has one (#read_by_index?).
       #
       # A rest (`first, *middle, last = items`, `*, last = items`) takes the items the targets on
       # both sides leave, as an Array; an unnamed one takes them and writes them nowhere.
@@ -916,7 +917,8 @@ module VBlank
       # side is: an Array holding played items stays one), and for the targets right of it. An
       # item the right side lacks is nil, as in Ruby: the left targets are given theirs first.
       def split_items(node, array)
-        items = items_of_array(node, array)
+        refuse_maybe_nil_split!(node, array) if array.is_a?(Kinds::OrNil) && array.kind == :array
+        items = read_by_index?(node, array) ? items_by_index(node, array, node.lefts.size) : items_of_array(node, array)
         lefts = node.lefts.size
         rights = node.rights.size
         left_items = items.first(lefts)
@@ -928,6 +930,31 @@ module VBlank
         right_items = left_over.drop(rest_size)
         right_items += [nil] * (rights - right_items.size)
         [left_items, rest_items, right_items]
+      end
+
+      # Is +array+ one the game keeps, or one of several it picks among, and every target of +node+
+      # one with a place of its own in it (no `*rest`)?
+      def read_by_index?(node, array) = array.is_a?(ArrayRoom) && !node.rest.is_a?(Prism::SplatNode) && node.rights.empty?
+
+      # The first +count+ items of +array+, each nil where it has none, all read before any is
+      # written anywhere.
+      def items_by_index(node, array, count) = Array.new(count) { |at| taken(apply(node, array, :[], [at], {})) }
+
+      # What an item of each kind is written as where a game gives its own in place of nil.
+      ZERO_ITEMS = { number: "0", fraction: "0.0", flag: "false" }.freeze
+
+      # `x, y = answer` where the answer can be nil. Ruby makes each name nil then, which is not
+      # built, so the refusal writes out the forms that are.
+      def refuse_maybe_nil_split!(node, array)
+        rest = node.rest if node.rest.is_a?(Prism::SplatNode)
+        targets = [*node.lefts, *rest, *node.rights].map(&:slice).join(", ")
+        given = node.value.slice
+        zero = ZERO_ITEMS[array.array&.kind]
+        given_or = node.value.is_a?(Prism::CallNode) || node.value.is_a?(Prism::LocalVariableReadNode) ? given : "(#{given})"
+        otherwise = ", or write `#{targets} = #{given_or} || [#{([zero] * (node.lefts.size + node.rights.size)).join(", ")}]`" if zero && !rest
+        raise Refused.at(place(node), "`#{node.slice}` takes apart an answer that can be nil,",
+                         why: "Ruby then makes each name nil, and the compiler does not build that yet.",
+                         fix: "To fix this, write `answer = #{given}`, then `#{targets} = answer` inside `if answer`#{otherwise}.")
       end
 
       # The right side `a, b = 1, 2, 3` or `a, b = *pair, 3` writes out: every value is worked out,
