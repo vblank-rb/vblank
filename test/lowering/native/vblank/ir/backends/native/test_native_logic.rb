@@ -47,6 +47,7 @@ class TestNativeLogic < Minitest::Test
       fast = timer :fast, per_second: 250
       restarted = timer :restarted, per_second: 60
       once = timer :once, per_second: 90
+      never_started = VBlank::DSL::Timer.new(self, :never_started)
       uneven_hits = 0
       fast_hits = 0
       replaced = 0
@@ -64,8 +65,7 @@ class TestNativeLogic < Minitest::Test
         n += 1
         restarted.stop if n == 5
         timer :restarted, per_second: 60 if n == 8
-        reads = uneven.ticks + (fast.ticks * 100) + (restarted.ticks * 10_000) +
-                     VBlank::DSL::Timer.new(self, :never_started).ticks
+        reads = uneven.ticks + (fast.ticks * 100) + (restarted.ticks * 10_000) + never_started.ticks
       end
     end
 
