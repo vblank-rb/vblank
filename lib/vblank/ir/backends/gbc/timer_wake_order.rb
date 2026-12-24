@@ -433,7 +433,7 @@ module VBlank
             position = @arrivals.index(waiting)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
             renamed = (began...position).reverse_each.find { |at| @arrivals[at].kind == :pass_renamed }
-            return false if ((renamed || began)...position).any? { |at| @arrivals[at].kind == :waiting_run && !run_of_a_share?(at) }
+            return false if ((renamed || began)...position).any? { |at| @arrivals[at].kind == :waiting_run && !run_ends_share?(at) }
             shared = (began...position).reverse_each.find { |at| @arrivals[at].kind == :share_over }
             return due <= @arrivals[shared].cycle || blank_after(@arrivals[shared].cycle + 1) < due if shared
             return named_end(end_named_at(began, position)) < due if renamed
@@ -452,7 +452,7 @@ module VBlank
 
           # Whether the run of the waiting wakes at place +at+ is the one that ends a blank's share
           # of the copies (rt_timer_share_over), and not the one as the wait is over.
-          def run_of_a_share?(at)
+          def run_ends_share?(at)
             last = (0...at).reverse_each.find { |before| %i[share_over wait_over wait_begins].include?(@arrivals[before].kind) }
             !!last && @arrivals[last].kind == :share_over
           end
