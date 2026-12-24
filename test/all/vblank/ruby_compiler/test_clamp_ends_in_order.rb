@@ -104,6 +104,27 @@ class TestClampEndsInOrder < Minitest::Test
     refute_empty ends_stops(program), "0.5 is above -0.5"
   end
 
+  # Fraction ends that cross by half a unit on a later pass: whole numbers of them are still in
+  # order, so a proof that rounded would leave the stop out.
+  def test_fraction_ends_that_cross_by_half_a_unit_keep_their_stop
+    program = compiled_program do
+      screen :bitmap
+      top = 1.5
+      y = 68.0
+      x = 0
+      game_loop do
+        x += 3
+        top = 0.0 if x > 9
+        y += (x.to_f - y).clamp(0.5, top)
+        fill_rect y.to_i, 0, 4, 4, :white
+      end
+    end
+
+    refute_empty ends_stops(program), "0.0 is below 0.5"
+    error = assert_raises(VBlank::IR::ProgramError) { game_player.run(program, frames: 8) }
+    assert_match(/min argument must be less than or equal to max argument/, error.message)
+  end
+
   private
 
   def ends_stops(program)

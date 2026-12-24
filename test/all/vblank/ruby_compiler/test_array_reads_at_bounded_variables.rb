@@ -198,6 +198,25 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
 
     assert_match(/`held` can be given nil/, warnings_of(&game).join)
   end
+  # The build's first round reads the divisor as the 4 setup left, and finds `at` below 4. A round
+  # that knows the line below changes it does not, so the bound is asked again and given up.
+  def test_a_bound_a_later_round_of_the_build_does_not_find_again_is_given_up
+    game = proc do
+      screen :bitmap
+      n = 0
+      of = 4
+      at = 0
+      game_loop do
+        n += 1
+        at = n % of
+        draw_rect_at 0, 48, 1, 1, :white if held(%i[a b right left][at])
+        of = 8 if pressed(:start)
+      end
+    end
+
+    assert_match(/`held` can be given nil/, warnings_of(&game).join)
+  end
+
   # A scene's or a routine's name read at a proved place is in no variable until `call` keeps it.
   def test_a_call_of_a_name_at_a_proved_place
     [false, true].each do |changed|
