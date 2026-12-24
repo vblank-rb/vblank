@@ -287,7 +287,6 @@ class TestNewProject < Minitest::Test
     end
   end
 
-  # With no folder named, each file's path would start at the top of the disk.
   # A drive letter with no drive: no folder above the one named exists, not even the first. Only
   # Windows has such a path. The command is stopped here if it does not end by itself.
   if Gem.win_platform?
@@ -341,6 +340,7 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # With no folder named, each file's path would start at the top of the disk.
   def test_in_with_no_folder_is_refused
     Dir.mktmpdir do |dir|
       [["checkers", "--in", ""], ["checkers", "--single-file", "--in", ""]].each do |args|
