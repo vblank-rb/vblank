@@ -8,10 +8,12 @@ require "test_helper"
 class TestGemFiles < Minitest::Test
   runs_on_the_main_ractor! # the gemspec lists files relative to the working folder of the process
 
-  def test_the_gem_holds_the_reference_pages_and_the_plain_ruby_guide
+  def test_the_gem_holds_the_reference_pages_and_the_guides
     pages = Dir.glob(".claude/dsl/*.md", base: VBlank.root.to_s)
+    guides = Dir.glob("guides/*.md", base: VBlank.root.to_s)
     refute_empty pages
-    wanted = [".claude/rules/dsl-reference.md", "PLAIN_RUBY.md", *pages]
+    refute_empty guides
+    wanted = [".claude/rules/dsl-reference.md", "PLAIN_RUBY.md", *pages, *guides]
 
     assert_empty wanted - gemspec_files, "the gemspec leaves these out of the gem"
   end
