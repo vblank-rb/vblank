@@ -826,6 +826,17 @@ class TestStructArray < Minitest::Test
     assert_match(/has no `x` or `y`/, error.message)
   end
 
+  # A drawn thing moves as the game plays, and a Data never changes, so it was never drawn.
+  def test_drawn_as_on_a_data_is_refused_saying_to_write_a_struct
+    error = assert_raises(VBlank::BuildError) do
+      played(frames: 1) do
+        Data.define(:x, :y) { drawn_as :drop }
+      end
+    end
+
+    assert_match(/a Data never changes.*`Struct\.new`/m, error.message)
+  end
+
   # An Array of Structs blocked by a background stops each thing at its walls, as a pool's
   # `blocked_by` does: a drop stepping right a pixel a pass stops against the wall at x 16.
   def test_an_array_of_structs_blocked_by_a_background_stops_at_its_walls

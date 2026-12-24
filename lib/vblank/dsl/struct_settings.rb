@@ -92,6 +92,7 @@ module VBlank
 
       # What `drawn_as` keeps on +owner+, as `pool`'s keywords.
       def drawing(owner, image, settings)
+        refuse_drawn_data!(owner)
         refuse_unknown_drawing!(settings)
         refuse_no_place!(owner) unless (%i[x y] - owner.members).empty?
         settings.merge(image.nil? ? {} : { image: image })
@@ -161,6 +162,16 @@ module VBlank
 
         refuse_game_code!("`drawn_as` does not take `#{unknown.first}:`. It takes a picture's name, and " \
                                 "`facing:`, `frames:`, `rate:` and `layer:`.")
+      end
+
+      # A drawn thing's `x` and `y` change as the game plays, and a Data's never do: taken, it was
+      # never shown.
+      def refuse_drawn_data!(owner)
+        return unless owner <= Data
+
+        refuse_game_code!("`drawn_as` does not take a Data. A drawn thing moves and changes as the game " \
+                                "plays, and a Data never changes. To fix this, write `Struct.new` in place of " \
+                                "`Data.define`.")
       end
 
       def refuse_no_place!(owner)
