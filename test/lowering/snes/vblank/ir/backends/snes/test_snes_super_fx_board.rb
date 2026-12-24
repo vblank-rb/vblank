@@ -21,8 +21,8 @@ class TestSNESSuperFXBoard < Minitest::Test
   # cartridges records new digests here, in the same commit.
   PLAIN_DIGESTS = {
     Tiles => "e7bcf3982b29b899f7f4eb13ae70bc523c44497fe9ff77e474a4370b07365eab",
-    BufferedBounce => "0cf28ba67f61d40495de00982668544c874308692ed0ff4db60a261c4ac83497",
-    PaintedSparks => "e742098a83f4ecf637f989de6326056839dae05184904a833764f3ec528be24d"
+    BufferedBounce => "df5d511cb27711af453e312e454185647c390bb47dad3f3f1ea96487afd51800",
+    PaintedSparks => "8983bb16e2ac97df7cb40e48b9e4117464381a10813797e95d969d20e2bd9605"
   }.freeze
 
   def test_a_plain_cartridge_is_byte_for_byte_what_it_was

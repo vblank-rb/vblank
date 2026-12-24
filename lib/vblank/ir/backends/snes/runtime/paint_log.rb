@@ -1026,7 +1026,8 @@ module VBlank
               asm.label("rt_paint_flush_keeping")
               # With nothing written down nothing is painted, and the flush itself changes only
               # these of the direct page, which are kept on the stack instead: far quicker.
-              own = [s.pointer, s.pointer + 2, s.tile, s.last, s.count, s.row] + Array.new(4) { |i| s.planes + (i * 2) }
+              own = [s.pointer, s.pointer + 2, s.tile, s.last, s.chunk, s.count, s.row] +
+                    Array.new(4) { |i| s.planes + (i * 2) }
               asm.stz(asm.abs(memory[LOG_WHOLE])) # painted mid-pass: the log is no longer the pass's
               asm.lda(asm.abs(memory[LOG_END]))
               asm.cmp(asm.abs(memory[PaintTurns::LOG_BASE]))

@@ -192,6 +192,10 @@ module VBlank
             CLEAR_TILE_COPY = "rt paint clear tile"
             # The map as the pass leaves it: a word for each of the screen's cells.
             MAP_COPY = "rt paint map"
+            # A tile's rows of one plane pair take sixteen bytes; past the eighth row, a row further
+            # down is at the start of the tile a row of tiles (32 tiles of 64 bytes) on.
+            TILE_ROWS_BYTES = 16
+            TILE_ROW_STEP = (32 * 64) - TILE_ROWS_BYTES
             # 1 while the picture is what a repaint of every sprite on it would leave.
             SPRITES_AS_DRAWN = "rt paint sprites as drawn"
             # Whether the map, or the clear tile, changed since the last blank sent them.
@@ -1881,15 +1885,15 @@ module VBlank
               asm.lda(asm.direct(s.y))
               asm.clc
               asm.adc(asm.direct(s.height))
-              asm.bmi("rt_paint_save_marked")
+              asm.branch_long(:bmi, "rt_paint_save_none")
               asm.cmp(HEIGHT)
               asm.bcc("rt_paint_save_bottom")
               asm.lda(HEIGHT)
               asm.label("rt_paint_save_bottom")
               asm.sta(asm.direct(s.bottom))
               asm.cmp(asm.direct(s.top))
-              asm.beq("rt_paint_save_marked")
-              asm.bcc("rt_paint_save_marked")
+              asm.branch_long(:beq, "rt_paint_save_none")
+              asm.branch_long(:bcc, "rt_paint_save_none")
               asm.lda(asm.direct(s.first_x))
               asm.bpl("rt_paint_save_first")
               asm.lda(0)
@@ -1899,14 +1903,14 @@ module VBlank
               asm.clc
               asm.adc(asm.direct(s.across))
               asm.dec
-              asm.bmi("rt_paint_save_marked")
+              asm.branch_long(:bmi, "rt_paint_save_none")
               asm.cmp(COLUMNS)
               asm.bcc("rt_paint_save_last")
               asm.lda(COLUMNS - 1)
               asm.label("rt_paint_save_last")
               asm.sta(asm.direct(s.last))
               asm.cmp(asm.direct(s.chunk))
-              asm.bcc("rt_paint_save_marked")
+              asm.branch_long(:bcc, "rt_paint_save_none")
               if logged # keeping a patch paints nothing, so its tiles' keys stay (PaintLog)
                 asm.stz(asm.abs(memory[PaintLog::OP_HASH]))
                 asm.stz(asm.abs(memory[PaintLog::OP_HASH] + 2))
@@ -1915,52 +1919,8 @@ module VBlank
               asm.jsr(asm.abs(ready ? "rt_paint_ready_to_read" : (logged ? "rt_paint_mark_any" : "rt_paint_mark")))
               asm.label("rt_paint_save_marked")
               asm.jsr(asm.abs("rt_paint_flush_logged")) if logged # the copy as the screen is now
-              emit_into_copy(asm, bank)
-              asm.ldy(2)
-              asm.label("rt_paint_save_row")
-              asm.lda(asm.direct(s.y))
-              asm.cmp(HEIGHT) # nought to the screen's height, unsigned
-              asm.branch_long(:bcs, "rt_paint_save_row_off")
-              asm.jsr(asm.abs("rt_paint_row_start"))
-              asm.lda(asm.direct(s.first_x))
-              asm.sta(asm.direct(s.chunk))
-              asm.lda(asm.direct(s.across))
-              asm.sta(asm.direct(s.count))
-              asm.label("rt_paint_save_tile")
-              asm.lda(asm.direct(s.chunk))
-              asm.cmp(COLUMNS)
-              asm.branch_long(:bcs, "rt_paint_save_tile_off")
-              6.times { asm.asl }
-              asm.clc
-              asm.adc(asm.direct(s.row))
-              asm.tax
-              4.times do |pair|
-                asm.lda(asm.abs_x(pair * 16))
-                asm.sta(asm.ind_long_y(s.pointer))
-                asm.iny
-                asm.iny
-              end
-              asm.bra("rt_paint_save_tile_next")
-              asm.label("rt_paint_save_tile_off")
-              4.times do
-                asm.iny
-                asm.iny
-              end
-              asm.label("rt_paint_save_tile_next")
-              asm.inc(asm.direct(s.chunk))
-              asm.dec(asm.direct(s.count))
-              asm.branch_long(:bne, "rt_paint_save_tile")
-              asm.bra("rt_paint_save_row_next")
-              asm.label("rt_paint_save_row_off")
-              asm.tya
-              asm.clc
-              asm.adc(asm.direct(s.temp + 2)) # a row of the patch's bytes
-              asm.tay
-              asm.label("rt_paint_save_row_next")
-              asm.inc(asm.direct(s.y))
-              asm.dec(asm.direct(s.height))
-              asm.branch_long(:bne, "rt_paint_save_row")
-              asm.plb
+              emit_save_rows(asm, s, bank)
+              asm.label("rt_paint_save_none")
               asm.rtl
 
               asm.label("rt_paint_restore")
@@ -2055,67 +2015,7 @@ module VBlank
               asm.label("rt_paint_restore_masks_to")
               asm.sta(asm.direct(s.mark_count))
               asm.jsr(asm.abs("rt_paint_column_masks"))
-              emit_into_copy(asm, bank)
-              # Each row of the patch, from its first; the ones outside the area are passed over.
-              asm.ldy(2)
-              asm.label("rt_paint_restore_row")
-              asm.lda(asm.direct(s.y))
-              asm.cmp(asm.direct(s.top))
-              asm.branch_long(:bmi, "rt_paint_restore_row_off")
-              asm.cmp(asm.direct(s.bottom))
-              asm.branch_long(:bpl, "rt_paint_restore_row_off")
-              asm.jsr(asm.abs("rt_paint_row_start"))
-              asm.lda(asm.direct(s.first_x))
-              asm.sta(asm.direct(s.chunk))
-              asm.lda(asm.direct(s.across))
-              asm.sta(asm.direct(s.count))
-              asm.label("rt_paint_restore_tile")
-              asm.lda(asm.direct(s.chunk))
-              asm.cmp(COLUMNS)
-              asm.branch_long(:bcs, "rt_paint_restore_tile_off")
-              asm.asl
-              asm.tax
-              asm.lda(asm.long_x(memory[COLUMN_MASKS]))
-              asm.sta(asm.direct(s.mask))
-              asm.eor(0xFFFF)
-              asm.sta(asm.direct(s.not_mask))
-              asm.lda(asm.direct(s.chunk))
-              6.times { asm.asl }
-              asm.clc
-              asm.adc(asm.direct(s.row))
-              asm.tax
-              4.times do |pair|
-                asm.lda(asm.ind_long_y(s.pointer))
-                asm.and_a(asm.direct(s.mask))
-                asm.sta(asm.direct(s.left_planes))
-                asm.lda(asm.abs_x(pair * 16))
-                asm.and_a(asm.direct(s.not_mask))
-                asm.ora(asm.direct(s.left_planes))
-                asm.sta(asm.abs_x(pair * 16))
-                asm.iny
-                asm.iny
-              end
-              asm.bra("rt_paint_restore_tile_next")
-              asm.label("rt_paint_restore_tile_off")
-              4.times do
-                asm.iny
-                asm.iny
-              end
-              asm.label("rt_paint_restore_tile_next")
-              asm.inc(asm.direct(s.chunk))
-              asm.dec(asm.direct(s.count))
-              asm.branch_long(:bne, "rt_paint_restore_tile")
-              asm.bra("rt_paint_restore_row_next")
-              asm.label("rt_paint_restore_row_off")
-              asm.tya
-              asm.clc
-              asm.adc(asm.direct(s.temp + 2))
-              asm.tay
-              asm.label("rt_paint_restore_row_next")
-              asm.inc(asm.direct(s.y))
-              asm.dec(asm.direct(s.height))
-              asm.branch_long(:bne, "rt_paint_restore_row")
-              asm.plb
+              emit_restore_columns(asm, memory, s, bank)
               asm.rtl
 
               emit_ready_to_read(asm, memory, s) if logged && memory.reserved?(SPRITES_AS_DRAWN) && !TextLayer.kept?(memory)
@@ -2224,6 +2124,191 @@ module VBlank
               asm.jmp(asm.abs("rt_paint_mark_any"))
               asm.label("rt_paint_ready_to_read_done")
               asm.rts
+            end
+
+            # The patch's rows that are on the screen, copied a row at a time: each tile's eight
+            # bytes of it side by side in the patch, the tiles 64 bytes apart in the copy. A row
+            # further down is two bytes on in its tiles, and past the eighth it is a row of tiles
+            # on, so the place a row starts is stepped rather than worked out (as
+            # rt_paint_blit_whole does). +top+ and +bottom+ are the rows on the screen, +chunk+
+            # and +last+ the tiles.
+            def emit_save_rows(asm, s, bank)
+              asm.lda(asm.direct(s.bottom))
+              asm.sec
+              asm.sbc(asm.direct(s.top))
+              asm.sta(asm.direct(s.height))
+              emit_patch_offset(asm, s, "rt_paint_save")
+              # The bytes of a row of the patch that are off the screen's sides.
+              asm.lda(asm.direct(s.last))
+              asm.sec
+              asm.sbc(asm.direct(s.chunk))
+              asm.inc
+              asm.sta(asm.direct(s.mark_count)) # tiles across on the screen
+              3.times { asm.asl }
+              asm.eor(0xFFFF)
+              asm.sec
+              asm.adc(asm.direct(s.temp + 2))
+              asm.sta(asm.direct(s.column))
+              emit_patch_row_start(asm, s)
+              emit_into_copy(asm, bank)
+              asm.label("rt_paint_save_row")
+              asm.ldx(asm.direct(s.row))
+              asm.lda(asm.direct(s.mark_count))
+              asm.sta(asm.direct(s.count))
+              asm.label("rt_paint_save_tile")
+              4.times do |pair|
+                asm.lda(asm.abs_x(pair * 16))
+                asm.sta(asm.ind_long_y(s.pointer))
+                asm.iny
+                asm.iny
+              end
+              asm.txa
+              asm.clc
+              asm.adc(TILE_BYTES)
+              asm.tax
+              asm.dec(asm.direct(s.count))
+              asm.bne("rt_paint_save_tile")
+              asm.tya
+              asm.clc
+              asm.adc(asm.direct(s.column))
+              asm.tay
+              emit_next_patch_row(asm, s.row, "rt_paint_save_next")
+              asm.dec(asm.direct(s.height))
+              asm.bne("rt_paint_save_row")
+              asm.plb
+            end
+
+            # The patch put back a column of tiles at a time, the rows inside each: the mask of a
+            # column's pixels is read once for all its rows. A tile's row is merged as
+            # screen ^ ((patch ^ screen) & mask), which takes the patch's bits where the mask has
+            # them with one working number. +left+ and +right+ are the pixels put back, +top+ and
+            # +bottom+ the rows.
+            def emit_restore_columns(asm, memory, s, bank)
+              # The tiles across that hold a pixel put back.
+              asm.lda(asm.direct(s.left))
+              3.times { asm.lsr }
+              asm.sta(asm.direct(s.chunk))
+              asm.lda(asm.direct(s.right))
+              asm.dec
+              3.times { asm.lsr }
+              asm.sta(asm.direct(s.last))
+              asm.lda(asm.direct(s.bottom))
+              asm.sec
+              asm.sbc(asm.direct(s.top))
+              asm.sta(asm.direct(s.height))
+              emit_patch_offset(asm, s, "rt_paint_restore")
+              asm.sty(asm.direct(s.column)) # where the column's first row is in the patch
+              # The bytes from the last pair of a tile's eight to the next row's.
+              asm.lda(asm.direct(s.temp + 2))
+              asm.sec
+              asm.sbc(6)
+              asm.sta(asm.direct(s.tile))
+              emit_patch_row_start(asm, s)
+              emit_into_copy(asm, bank)
+              asm.label("rt_paint_restore_column")
+              asm.lda(asm.direct(s.chunk))
+              asm.asl
+              asm.tax
+              asm.lda(asm.long_x(memory[COLUMN_MASKS]))
+              asm.sta(asm.direct(s.mask))
+              asm.lda(asm.direct(s.height))
+              asm.sta(asm.direct(s.count))
+              asm.ldx(asm.direct(s.row))
+              asm.ldy(asm.direct(s.column))
+              asm.label("rt_paint_restore_row")
+              4.times do |pair|
+                asm.lda(asm.abs_x(pair * 16))
+                asm.eor(asm.ind_long_y(s.pointer))
+                asm.and_a(asm.direct(s.mask))
+                asm.eor(asm.abs_x(pair * 16))
+                asm.sta(asm.abs_x(pair * 16))
+                next if pair == 3 # the row's step takes Y past the last pair
+
+                asm.iny
+                asm.iny
+              end
+              asm.tya
+              asm.clc
+              asm.adc(asm.direct(s.tile))
+              asm.tay
+              asm.inx
+              asm.inx
+              asm.txa
+              asm.and_a(TILE_ROWS_BYTES - 1)
+              asm.bne("rt_paint_restore_same_tile")
+              asm.txa
+              asm.clc
+              asm.adc(TILE_ROW_STEP)
+              asm.tax
+              asm.label("rt_paint_restore_same_tile")
+              asm.dec(asm.direct(s.count))
+              asm.bne("rt_paint_restore_row")
+              asm.lda(asm.direct(s.row))
+              asm.clc
+              asm.adc(TILE_BYTES)
+              asm.sta(asm.direct(s.row))
+              asm.lda(asm.direct(s.column))
+              asm.clc
+              asm.adc(8)
+              asm.sta(asm.direct(s.column))
+              asm.lda(asm.direct(s.chunk))
+              asm.inc
+              asm.sta(asm.direct(s.chunk))
+              asm.cmp(asm.direct(s.last))
+              asm.branch_long(:bcc, "rt_paint_restore_column")
+              asm.branch_long(:beq, "rt_paint_restore_column")
+              asm.plb
+            end
+
+            # Y = where row +top+, tile +chunk+ is in the patch: past the header word, the rows
+            # above the screen's and the tiles left of it.
+            def emit_patch_offset(asm, s, tag)
+              asm.lda(asm.direct(s.chunk))
+              asm.sec
+              asm.sbc(asm.direct(s.first_x))
+              3.times { asm.asl }
+              asm.clc
+              asm.adc(2)
+              asm.tay
+              asm.lda(asm.direct(s.top))
+              asm.sec
+              asm.sbc(asm.direct(s.y))
+              asm.beq("#{tag}_offset_known")
+              asm.tax
+              asm.label("#{tag}_offset_rows")
+              asm.tya
+              asm.clc
+              asm.adc(asm.direct(s.temp + 2)) # a row of the patch's bytes
+              asm.tay
+              asm.dex
+              asm.bne("#{tag}_offset_rows")
+              asm.label("#{tag}_offset_known")
+            end
+
+            # +row+ = where row +top+, tile +chunk+ starts in the copy. Keeps Y.
+            def emit_patch_row_start(asm, s)
+              asm.lda(asm.direct(s.top))
+              asm.sta(asm.direct(s.y))
+              asm.jsr(asm.abs("rt_paint_row_start"))
+              asm.lda(asm.direct(s.chunk))
+              6.times { asm.asl }
+              asm.clc
+              asm.adc(asm.direct(s.row))
+              asm.sta(asm.direct(s.row))
+            end
+
+            # The place at +row+ stepped a row of pixels down.
+            def emit_next_patch_row(asm, row, tag)
+              asm.inc(asm.direct(row))
+              asm.inc(asm.direct(row))
+              asm.lda(asm.direct(row))
+              asm.and_a(TILE_ROWS_BYTES - 1)
+              asm.bne(tag)
+              asm.lda(asm.direct(row))
+              asm.clc
+              asm.adc(TILE_ROW_STEP)
+              asm.sta(asm.direct(row))
+              asm.label(tag)
             end
 
             # The bytes a patch of +width+ by +height+ keeps: the word saying it was kept, and eight

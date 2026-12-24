@@ -76,6 +76,34 @@ class TestSpriteRepaint < Minitest::Test
     assert_equal color(:blue), s.pixel(42, 30), "under the sprite's patch it is taken off again"
   end
 
+  # Wide sprites walking across each edge of the screen, over stripes, meeting in the middle and
+  # each other at the corners, then standing where they stop.
+  private def crossing_every_edge
+    program_of do
+      screen :bitmap
+      image(:block, "#" => :red, "." => :transparent) { (["##..########..##"] * 11).join("\n") }
+      clear_screen :blue
+      28.times { |i| fill_rect i * 9, 0, 4, screen_height, :white }
+      right = sprite :block, at: [-13, 97]
+      down = sprite :block, at: [117, -9]
+      across = sprite :block, at: [-15, -10]
+      t = var :t, 0
+      game_loop do
+        t += 1
+        right.x += 9 if t < 30
+        down.y += 8 if t < 30
+        across.x += 9 if t < 30
+        across.y += 8 if t < 30
+      end
+    end
+  end
+
+  def test_the_picture_is_the_interpreters_as_sprites_cross_every_edge
+    s = screen_after(crossing_every_edge, 36)
+
+    assert_equal color(:white), s.pixel(0, 98), "the sprite that left the screen left the stripes"
+  end
+
   # A sprite declared above two scenes keeps its place as the game changes scene. One scene paints
   # over it each pass, the other paints nothing.
   private def scenes_around_a_sprite

@@ -83,8 +83,8 @@ class TestSNESPaintedSpriteCost < Minitest::Test
   # over, so that making it dearer fails; it is far from the least possible (about 20,000 clocks
   # for one sprite and 50,000 for three), which would take painting the pictures by code made for
   # each.
-  MOST_CLOCKS_ONE_MOVING = 75_000
-  MOST_CLOCKS_THREE_MOVING = 235_000
+  MOST_CLOCKS_ONE_MOVING = 68_000
+  MOST_CLOCKS_THREE_MOVING = 212_000
 
   def test_a_sprite_that_moves_costs_what_its_patch_of_the_screen_takes
     cost = sprite_clocks(1, moving: true)
