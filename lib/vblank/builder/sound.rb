@@ -156,6 +156,8 @@ module VBlank
       #
       # Returns the name.
       def define_sound(name, frequency:, duty: :half, decay: :fast, volume: 15)
+        refuse_no_pitch!(:define_sound, frequency)
+        refuse_part_volume!(:define_sound, volume)
         record(Build.define_sound(name, frequency: frequency, duty: duty, decay: decay, volume: volume))
         name
       end
@@ -185,6 +187,8 @@ module VBlank
       def beep(tone, duty: nil, decay: nil, volume: nil)
         raise ArgumentError, "Sound is off. Call enable_sound before beep." unless @sound_enabled
 
+        refuse_no_pitch!(:beep, tone)
+        refuse_part_volume!(:beep, volume)
         use_default_sound_driver
         record(Build.beep(tone, duty: duty, decay: decay, volume: volume))
       end
@@ -212,6 +216,8 @@ module VBlank
       #++
       def noise(preset = nil, pitch: nil, decay: nil, volume: nil, metallic: nil)
         raise ArgumentError, "Sound is off. Call enable_sound before noise." unless @sound_enabled
+
+        refuse_part_volume!(:noise, volume)
 
         use_default_sound_driver
         record(Build.noise(preset, pitch: pitch, decay: decay, volume: volume, metallic: metallic))
@@ -256,6 +262,20 @@ module VBlank
       end
 
       private
+
+      # A pitch written as a number is a whole number above 0: no wave lasts for ever, or less
+      # than no time.
+      def refuse_no_pitch!(verb, hz)
+        return unless hz.is_a?(Numeric) && !(hz.is_a?(Integer) && hz.positive?)
+
+        raise ArgumentError, "`#{verb}` needs a pitch that is a whole number of hertz above 0. You gave #{hz}."
+      end
+
+      def refuse_part_volume!(verb, volume)
+        return unless volume.is_a?(Float)
+
+        raise ArgumentError, "`#{verb}` needs a `volume:` that is a whole number from 0 to 15. You gave #{volume}."
+      end
 
       # A note name (:C4) or a raw frequency in Hz to a positive frequency.
       def note_frequency(pitch)

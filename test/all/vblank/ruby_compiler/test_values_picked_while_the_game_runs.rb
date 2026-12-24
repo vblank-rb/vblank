@@ -261,4 +261,112 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     error = assert_raises(VBlank::BuildError) { built_program(:compiled, &game) }
     assert_match(/`flash_screen` can be given 0, which it does not take/, error.message)
   end
+
+  # A sound's numbers that no console can play are refused at the line, not as the cartridge is
+  # built from it.
+  def test_a_sound_of_no_pitch_is_refused_at_its_line
+    lines = {
+      /`beep` needs a pitch/ => -> { beep 0 },
+      /`define_sound` needs a pitch/ => -> { define_sound :click, frequency: 0 },
+      /`beep` needs a `volume:`/ => -> { beep 440, volume: 7.5 },
+      /`noise` needs a `volume:`/ => -> { noise volume: 7.5 },
+    }
+
+    lines.each do |phrase, line|
+      game = proc do
+        screen :bitmap
+        enable_sound
+        game_loop { instance_exec(&line) }
+      end
+
+      error = assert_raises(StandardError) { built_program(:compiled, &game) }
+      assert_match phrase, error.message
+    end
+  end
+
+  # A pitch picked as nought stops the game, as written it would be refused.
+  def test_a_pitch_picked_as_nought_stops_the_game
+    stops("a pitch of nought", "`beep`", passes: 3) do
+      screen :bitmap
+      enable_sound
+      n = 0
+      game_loop do
+        n += 1
+        hz = n % 3 == 0 ? 440 : 0
+        beep hz if n > 1
+      end
+    end
+  end
+
+  # A place that holds nil until it is given a number holds no number before that, so nought is
+  # not one it can be.
+  def test_a_pitch_that_is_nil_until_it_is_given
+    written, picked = [false, true].map do |how|
+      seen_and_heard(proc do
+        screen :bitmap
+        enable_sound
+        n = 0
+        hz = nil
+        game_loop do
+          n += 1
+          hz = 440 if n == 2
+          if how
+            beep hz if hz && (n == 3 || n == 12)
+            every(hz ? 4 : 5) { draw_rect_at n, 30, 2, 2, :white }
+          else
+            beep 440 if hz && (n == 3 || n == 12)
+            if hz
+              every(4) { draw_rect_at n, 30, 2, 2, :white }
+            else
+              every(5) { draw_rect_at n, 30, 2, 2, :white }
+            end
+          end
+        end
+      end)
+    end
+
+    assert_equal written, picked
+  end
+
+  def test_a_picked_nil_stops_the_game
+    ["a pitch", "a count of frames"].each_with_index do |name, which|
+      stops(name, "given nil", passes: 5) do
+        screen :bitmap
+        enable_sound
+        n = 0
+        game_loop do
+          n += 1
+          if which == 0
+            beep(n > 3 ? nil : 440)
+          else
+            every(n > 3 ? nil : 5) { beep 440 }
+          end
+        end
+      end
+    end
+  end
+
+  # The game tests the value before the line, so nought never reaches it.
+  def test_a_tested_value_is_not_warned_of
+    game = proc do
+      screen :bitmap
+      enable_sound
+      n = 0
+      game_loop do
+        n += 1
+        hz = n % 3 == 0 ? 440 : 0
+        beep hz if hz > 0
+        frames = n % 3 == 0 ? 4 : 0
+        flash_screen :red, frames: frames if frames > 0
+      end
+    end
+
+    assert_equal [], warnings_of(&game)
+  end
+
+  private def warnings_of(&game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game, rooms: {}))
+    findings = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks)
+    findings.warnings.select { |each| each.check == VBlank::IR::Guardrails::Checks::NameNoVerbTakes::NAME }.map(&:message)
+  end
 end

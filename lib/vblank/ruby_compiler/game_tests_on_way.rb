@@ -51,6 +51,9 @@ module VBlank
     # A jump is proof only where it always runs once its test holds. In every doubt the name is
     # let through, as a warning too many is better than a game that stops without one.
     class GameTestsOnWay
+      include IR::PureValues
+
+      COMPARISONS = %i[== != < > <= >=].freeze
       JUMPS = %i[break_repeat next_repeat stop].freeze
       LOOPS = %i[loop repeat].freeze
 
@@ -194,8 +197,7 @@ module VBlank
 
       def joined(op, left, right)
         case op
-        when :== then left && right && (left == right ? 1 : 0)
-        when :!= then left && right && (left == right ? 0 : 1)
+        when *COMPARISONS then left && right && eval_binop(op, left, right)
         when :and then joined_and(left, right)
         when :or then joined_or(left, right)
         end
