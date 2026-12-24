@@ -68,18 +68,39 @@ module VBlank
           answer = yield(arguments, keywords)
           unwritten = unwritten_since(node, name, before)
           return answer unless unwritten
+        rescue PickedNames::TooManyLines
+          raise
         rescue ArgumentError, TypeError, BuildError => e
           refusal = e
         end
-        at, part, values = refused_pick(node, name, arguments, keywords, &build)
-        if values.nil?
+        picks = refused_picks(node, name, arguments, keywords, &build)
+        if picks.empty?
           raise refusal if refusal
 
           return answer
         end
 
         @builder.undo_to(mark)
-        value_lines(node, receiver, name, arguments, keywords, at, part, values, refusal || unwritten, &build)
+        at, part, values = picks.first
+        building_picked_lines(node, name, -> { picks.map { |pick| pick.last.size } }) do
+          value_lines(node, receiver, name, arguments, keywords, at, part, values, refusal || unwritten, &build)
+        end
+      end
+
+      # Runs the block, which builds the lines of +node+, after it refuses more of them than
+      # MOST_PICKED_LINES. +counts+ gives how many values each thing picked on the line has; it is
+      # asked once, for the whole line, and not again for the lines inside it.
+      private def building_picked_lines(node, name, counts)
+        open = (@ruby_compiler_picked_lines_open ||= {}.compare_by_identity)
+        return yield if open.key?(node)
+
+        open[node] = true
+        begin
+          PickedNames.refuse_too_many_lines!(place(node), name, counts.call)
+          yield
+        ensure
+          open.delete(node)
+        end
       end
 
       # What is said of the lines recorded since +before+ where they hand the game's number to a
@@ -108,25 +129,42 @@ module VBlank
 
       private def range_end(each) = each.is_a?(Order::Taken) ? each.value : each
 
-      # Where the argument a line is built once for each value of is, the end of a Range it is at
-      # where it is in one, and those values: of the arguments the game picks from known values,
-      # the one the verb refuses. A number the verb takes as the game works it out is left as it
-      # is, such as the number of `draw_number n, ..., digits: up ? 2 : 4`. Nil where no argument
-      # is picked from known values.
-      private def refused_pick(node, name, arguments, keywords, &build)
-        picks = pickable_values(node, arguments, keywords)
-        return picks.first if picks.size < 2
+      # Each argument a line is built once for each value of: where it is, the end of a Range it
+      # is at where it is in one, and those values. Of the arguments the game picks from known
+      # values, the ones the verb refuses. A number the verb takes as the game works it out is
+      # left as it is, such as the number of `draw_number n, ..., digits: up ? 2 : 4`. None where
+      # no argument is picked from known values.
+      private def refused_picks(node, name, arguments, keywords, &build)
+        many, picks = pickable_values(node, arguments, keywords).partition { |pick| pick.last.size > PickedNames::MOST_LINES }
+        many.each { |pick| refuse_too_many_values!(node, name, arguments, keywords, pick, picks + many, &build) }
+        return picks if picks.size < 2
 
-        picks.find { |pick| refused_alone?(node, name, arguments, keywords, pick, picks, &build) } || picks.first
+        refused = picks.select { |pick| refused_alone?(node, name, arguments, keywords, pick, picks, &build) }
+        refused.empty? ? picks.first(1) : refused
       end
 
-      # Each argument the game picks from known values, as #refused_pick gives one.
+      # +pick+ can be more values than a line is built for. Where the verb refuses it, and takes
+      # the line with each of +picks+ written out, the refusal says how many there are. A number
+      # the verb takes as the game works it out is not refused.
+      private def refuse_too_many_values!(node, name, arguments, keywords, pick, picks, &build)
+        return unless refused_alone?(node, name, arguments, keywords, pick, picks, &build)
+        return if refused_alone?(node, name, arguments, keywords, nil, picks, &build)
+
+        PickedNames.refuse_too_many_values!(place(node), name, pick.last.size)
+      end
+
+      # Each argument the game picks from known values, as #refused_picks gives one. Where two
+      # read the same variable, the first stands for both.
       private def pickable_values(node, arguments, keywords)
         places = arguments.each_with_index.map { |given, at| [at, given] } + keywords.to_a
+        read = {}
         places.flat_map do |at, given|
           parts = given.is_a?(Walk::PlayedRange) ? { low: range_end(given.low), high: range_end(given.high) } : { nil => given }
           parts.filter_map do |part, each|
             next unless picked_value_shape?(each)
+            next if each.is_a?(DSL::Value) && each.node.kind == :var_ref && !read[each.node.name].nil?
+
+            read[each.node.name] = true if each.is_a?(DSL::Value) && each.node.kind == :var_ref
 
             values = each.is_a?(DSL::Condition) ? [1, 0] : @builder.picked_numbers(value_site(node, at, part), each)
             [at, part, values] if values
@@ -144,6 +182,8 @@ module VBlank
         end
         yield(given, words)
         !unwritten_since(node, name, before).nil?
+      rescue PickedNames::TooManyLines
+        raise
       rescue ArgumentError, TypeError, BuildError
         true
       ensure
@@ -254,8 +294,10 @@ module VBlank
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         names = @builder.picked_names(line.site, read.handle)
         names += [nil] if read.nilable
-        names.each do |each|
-          picked_arm(node, line, each) { apply(node, receiver, name, *arguments_with(arguments, keywords, at, each)) }
+        building_picked_lines(node, name, -> { picked_counts(node, receiver, name, arguments, keywords) }) do
+          names.each do |each|
+            picked_arm(node, line, each) { apply(node, receiver, name, *arguments_with(arguments, keywords, at, each)) }
+          end
         end
         # Under another pick of the same line, a line that takes no name is that pick's fault: its
         # name is the one refused.
@@ -268,6 +310,56 @@ module VBlank
         return pick if name == :color
 
         line.gives_name ? pick : line.answer&.read
+      end
+
+      # How many names or values each thing picked on a line has, where two or more are picked:
+      # of a name, the ones the verb takes.
+      private def picked_counts(node, receiver, name, arguments, keywords)
+        named = arguments.each_with_index.map { |each, at| [at, each] } + keywords.to_a
+        named = named.select { |_, each| picked_value?(each) }.map { |at, each| [at, picked_names_of(node, at, each)] }
+        others = named.reduce([arguments, keywords]) { |(given, words), (at, _)| arguments_with(given, words, at, nil) }
+        values = pickable_values(node, *others)
+        return [] if named.size + values.size < 2
+
+        written, words = values.reduce(others) do |(given, kept), (at, part, each)|
+          arguments_with(given, kept, at, written_at(node, at.is_a?(Integer) ? given[at] : kept[at], part, each.first))
+        end
+        taken = named.map { |at, names| names_built(node, receiver, name, written, words, named, at, names) }
+        taken.map(&:size) + values.map { |pick| pick.last.size }
+      end
+
+      private def picked_names_of(node, at, given)
+        handle = given.handle
+        site = [@found.file, node.location.start_offset, at].freeze
+        handle.handle? ? @builder.picked_names(site, handle) : @builder.all_state_names
+      end
+
+      # The names of +names+ at +at+ that the line builds with, each other name of +named+ tried
+      # as each of its own until the verb takes one. The lines are built to find out, and taken
+      # back.
+      private def names_built(node, receiver, name, arguments, keywords, named, at, names)
+        others = named.reject { |each, _| each == at }.map { |each, found| found.map { |one| [each, one] } }
+        mixes = others.empty? ? [[]] : others.first.product(*others.drop(1))
+        names.select do |one|
+          mixes.any? do |mix|
+            given, words = [[at, one], *mix].reduce([arguments, keywords]) do |(each, kept), (where, value)|
+              arguments_with(each, kept, where, value)
+            end
+            built?(node, receiver, name, given, words)
+          end
+        end
+      end
+
+      private def built?(node, receiver, name, arguments, keywords)
+        mark = @builder.undo_mark
+        apply(node, receiver, name, arguments, keywords)
+        true
+      rescue PickedNames::TooManyLines
+        raise
+      rescue ArgumentError, TypeError, BuildError
+        false
+      ensure
+        @builder.undo_to(mark)
       end
 
       private def arguments_with(arguments, keywords, at, name)
@@ -291,6 +383,8 @@ module VBlank
           @picked_arm_open = true
           begin
             answer = line.value_refusal ? yield : name_picked_answer(line, name) { yield }
+          rescue PickedNames::TooManyLines
+            raise
           rescue ArgumentError, TypeError, BuildError => e
             refusal = e
           ensure
@@ -443,11 +537,33 @@ module VBlank
       # The kinds where nil is the verb's own default.
       NIL_IS_DEFAULT = %i[duty decay noise noise_pitch sample_pitch].freeze
 
-      # The most numbers a line is built once for each of.
-      MOST_PICKED_NUMBERS = 32
-
       # The most names a message lists.
       MOST_LISTED_NAMES = 12
+
+      # A line refused for the number of lines it would be built as. It is never taken for a verb's
+      # refusal of a value or a name, which a line is built once for each to get past.
+      class TooManyLines < Refused; end
+
+      # The most lines one line of the game is built as, one for each mix of what is picked on it.
+      MOST_LINES = 64
+
+      # Refuses the line at +place+ where the +counts+ of what is picked on it make more than
+      # MOST_LINES lines. One thing picked alone is no mix: the names or numbers it can be bound
+      # its lines.
+      def self.refuse_too_many_lines!(place, verb, counts)
+        lines = counts.reduce(1, :*)
+        return if counts.size < 2 || lines <= MOST_LINES
+
+        raise TooManyLines, "#{place}: `#{verb}` would be built as #{lines} lines, one for each mix of what the game " \
+                            "picks on it (#{counts.join(" x ")}), and the most is #{MOST_LINES}. To fix this, pick less " \
+                            "on this line: put an `if` or a `case` round it, and write one of the values out in each branch."
+      end
+
+      def self.refuse_too_many_values!(place, verb, values)
+        raise TooManyLines, "#{place}: `#{verb}` would be built as #{values} lines, one for each value the game can pick " \
+                            "here, and the most is #{MOST_LINES}. To fix this, pick from fewer values: put an `if` or a " \
+                            "`case` round this line, and write one of the values out in each branch."
+      end
 
       # What the game says as it stops on a name that +verb+ does not take.
       def self.name_not_taken_message(place, verb, name)
@@ -491,9 +607,22 @@ module VBlank
           writes ||= NameWrites.new(@program)
           others = call.picks.to_h { |pick| [pick, other_names_reaching_line(call, pick, flow, writes)] }
           others.each { |pick, names| names.each { |name| warn_of_name_not_taken(call, pick, name) } }
+          refuse_too_many_name_arms!(call)
           record_in_place_of(call.body) { at_source(call.place) { record_name_arms(call, call.arguments, call.keywords, call.picks, tested, others) } }
         end
       end
+
+      # A list plays an entry by its number (#play_picked_entry), so its pick is one line.
+      private def refuse_too_many_name_arms!(call)
+        counts = call.picks.reject { |pick| pick.kind == :list_entry }.map do |pick|
+          held = @state_names.held_by(pick.handle.name)&.to_a&.compact
+          names = (held || @ruby_compiler_states.keys.compact) & names_taken(call.receiver, pick.kind)
+          names.size + (pick.nilable && NIL_IS_DEFAULT.include?(pick.kind) ? 1 : 0)
+        end
+        PickedNames.refuse_too_many_lines!(call.place, call.verb, counts)
+      end
+
+      def all_state_names = @ruby_compiler_states.keys.compact # :nodoc:
 
       # The names a pick held in +handle+, on the line known by +site+, can be, as far as the build
       # has seen.
@@ -503,11 +632,11 @@ module VBlank
       end
 
       # The numbers the value +given+ can be, on the line known by +site+, or nil where the game
-      # works it out (or it can be more than MOST_PICKED_NUMBERS).
+      # works it out.
       def picked_numbers(site, given) # :nodoc:
         found = state_flow.numbers_of(given.node) or return
         numbers = (found.to_a | @ruby_compiler_places.picked_names_known(site)).sort
-        numbers unless numbers.empty? || numbers.size > MOST_PICKED_NUMBERS
+        numbers unless numbers.empty?
       end
 
       # The number the pick of +line+ holds where it is +value+, a name, nil or a number.

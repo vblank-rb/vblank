@@ -266,6 +266,100 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     assert_match(/`flash_screen` can be given 0, which it does not take/, error.message)
   end
 
+  # One line of the game is built as one line for each mix of what it picks, so the mixes are
+  # held to 64: a picked name counts as a picked value does.
+  def test_a_line_of_too_many_mixes_is_refused
+    nine = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    eight = [1, 2, 3, 4, 5, 6, 7, 8]
+    lines = {
+      /`rgb` would be built as 72 lines.*\(9 x 8\), and the most is 64/ => lambda do |n|
+        draw_rect_at 0, 0, 8, 8, rgb(nine[n % 9], eight[n % 8], 0)
+      end,
+      /`draw_number` would be built as 180 lines.*\(10 x 9 x 2\)/ => lambda do |n|
+        colors = %i[red green blue white yellow cyan magenta black gray orange]
+        draw_number n, 0, 0, colors[n % 10], digits: nine[n % 9], leading_zeros: n > 3
+      end,
+      /`beep` would be built as 80 lines.*\(5 x 4 x 4\)/ => lambda do |n|
+        sounds = %i[high low blip thud score]
+        duties = %i[eighth quarter half three_quarter]
+        decays = %i[fast medium slow none]
+        beep sounds[n % 5], duty: duties[n % 4], decay: decays[n % 4]
+      end,
+    }
+
+    lines.each do |phrase, line|
+      game = proc do
+        screen :bitmap
+        enable_sound
+        n = 0
+        game_loop do
+          n += 1
+          instance_exec(n, &line)
+        end
+      end
+
+      error = assert_raises(VBlank::BuildError) { built_program(:compiled, &game) }
+      assert_match phrase, error.message
+    end
+  end
+
+  # 8 reds by 8 greens is 64 lines, and the line that takes the colour is built 64 times more.
+  def test_a_line_of_as_many_mixes_as_the_most
+    written, picked = [false, true].map do |how|
+      seen_and_heard(proc do
+        screen :bitmap
+        amounts = [3, 5, 7, 9, 11, 13, 15, 31]
+        n = 0
+        game_loop do
+          n += 1
+          red = n % 8
+          green = (n / 2) % 8
+          if how
+            draw_rect_at 30, 30, 8, 8, rgb(amounts[red], amounts[green], 0)
+          else
+            draw_rect_at 30, 30, 8, 8, rgb(3, 3, 0) if n % 16 == 0
+            draw_rect_at 30, 30, 8, 8, rgb(5, 3, 0) if n % 16 == 1
+            draw_rect_at 30, 30, 8, 8, rgb(7, 5, 0) if n % 16 == 2
+            draw_rect_at 30, 30, 8, 8, rgb(9, 5, 0) if n % 16 == 3
+            draw_rect_at 30, 30, 8, 8, rgb(11, 7, 0) if n % 16 == 4
+            draw_rect_at 30, 30, 8, 8, rgb(13, 7, 0) if n % 16 == 5
+            draw_rect_at 30, 30, 8, 8, rgb(15, 9, 0) if n % 16 == 6
+            draw_rect_at 30, 30, 8, 8, rgb(31, 9, 0) if n % 16 == 7
+            draw_rect_at 30, 30, 8, 8, rgb(3, 11, 0) if n % 16 == 8
+            draw_rect_at 30, 30, 8, 8, rgb(5, 11, 0) if n % 16 == 9
+            draw_rect_at 30, 30, 8, 8, rgb(7, 13, 0) if n % 16 == 10
+            draw_rect_at 30, 30, 8, 8, rgb(9, 13, 0) if n % 16 == 11
+            draw_rect_at 30, 30, 8, 8, rgb(11, 15, 0) if n % 16 == 12
+            draw_rect_at 30, 30, 8, 8, rgb(13, 15, 0) if n % 16 == 13
+            draw_rect_at 30, 30, 8, 8, rgb(15, 31, 0) if n % 16 == 14
+            draw_rect_at 30, 30, 8, 8, rgb(31, 31, 0) if n % 16 == 15
+          end
+        end
+      end)
+    end
+
+    assert_equal written, picked
+  end
+
+  # More values than a line is built for are refused, saying how many. A number the verb takes as
+  # the game works it out is not.
+  def test_a_value_of_too_many_values_is_refused
+    game = proc do
+      screen :bitmap
+      enable_sound
+      pitches = (1..65).map { |each| each * 10 }
+      n = 0
+      game_loop do
+        n += 1
+        beep pitches[n % 65]
+      end
+    end
+
+    error = assert_raises(VBlank::BuildError) { built_program(:compiled, &game) }
+    assert_match(/`beep` would be built as 65 lines, one for each value the game can pick here, and the most is 64/,
+                 error.message)
+  end
+
   # A sound's numbers that no console can play are refused at the line, not as the cartridge is
   # built from it.
   def test_a_sound_of_no_pitch_is_refused_at_its_line
