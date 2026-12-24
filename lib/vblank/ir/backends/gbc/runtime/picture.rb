@@ -1975,12 +1975,14 @@ module VBlank
               # wait copies them in the blanks after, and the pass is shown once all of it is in, as
               # a pass that runs late is.
               asm.label("rt_picture_cells_next")
-              emit_cells_in_fours(asm)
+              emit_cells_in_fours(asm, memory)
+              emit_blank_write_begins(asm, memory)
               asm.load_high(:a, h::LY)
               asm.cp_a(h::SCREEN_HEIGHT)
               asm.jump_relative(:nc, "rt_picture_cells_in_blank")
               asm.load_high(:a, h::LCDC)
               asm.bit(7, :a)
+              emit_blank_write_ends(asm, memory) # the late writes hold interrupts off their own way
               asm.jump(:nz, "rt_picture_cells_late")
               asm.label("rt_picture_cells_in_blank")
               asm.load(:a, [:hli])
@@ -1993,6 +1995,7 @@ module VBlank
                 asm.load(:a, [:hli])
                 asm.load([:de], :a)
               end
+              emit_blank_write_ends(asm, memory)
               asm.dec(:b)
               asm.jump_relative(:nz, "rt_picture_cells_next")
               asm.label("rt_picture_cells_done")
@@ -2527,16 +2530,16 @@ module VBlank
             #
             # ### Why four, and why only above the last two lines
             # The blank is ten lines of 456 dots (Pan Docs, "LCD Status": mode 1), 2280 instruction
-            # cycles at double speed, and video memory can be written all through it. A cell written on
-            # its own reads the line (LY) first, so it never starts after the blank ends, and switches
-            # the video memory bank (VBK) twice, to put its tile in bank 0 and its colours in bank 1:
-            # 35 cycles. Interrupts stay on while cells are written, so a recording's samples are not
-            # held back, and the timer's tick that ends a recording's note can take 150 cycles or more
-            # (rt_clip_tick). A line two or more above the last (LY 151 or less) leaves at least the
-            # last two whole lines, 456 cycles, which four cells and such a tick fit in with room to
-            # spare, so four are written with one look at the line. From LY 152 only the last line is
-            # sure, 228 cycles, which the tick and four cells together can pass, and the last cell
-            # would land in line 0, where the display reads video memory and the write is lost.
+            # cycles at double speed, and video memory can be written all through it. A cell written
+            # on its own reads the line (LY) first, so it never starts after the blank ends, and
+            # switches the video memory bank (VBK) twice, to put its tile in bank 0 and its colours
+            # in bank 1: 35 cycles. A line two or more above the last (LY 151 or less) leaves at
+            # least the last two whole lines, 456 cycles, which four cells and an interrupt or two
+            # fit in with room to spare, so four are written with one look at the line. From LY 152
+            # only the last line is sure, 228 cycles, and a cell that lands in line 0, where the
+            # display reads video memory, is lost. A recording's interrupts can take more than that
+            # room, so in a game that plays one they are held off from the look to the writes' end
+            # (#emit_blank_write_begins).
             #
             # And the bank is switched once a cell: the first of each pair starts in bank 1 with its
             # colours and ends in bank 0 with its tile, the second the other way round, so the four
@@ -2545,11 +2548,12 @@ module VBlank
             # a cell.
             #
             # On the last two lines, or while the display draws or is off, cells go one at a time below.
-            def emit_cells_in_fours(asm)
+            def emit_cells_in_fours(asm, memory)
               h = Console::GBCHardware
               asm.load(:a, :b)
               asm.cp_a(4)
               asm.jump_relative(:c, "rt_picture_cells_one")
+              emit_blank_write_begins(asm, memory)
               asm.load_high(:a, h::LY)
               asm.sub_a(h::SCREEN_HEIGHT)
               asm.cp_a(h::LINES - h::SCREEN_HEIGHT - 2) # 144 to 151: the last two lines still to come
@@ -2561,9 +2565,21 @@ module VBlank
               asm.load(:a, :b)
               asm.sub_a(4)
               asm.load(:b, :a)
+              emit_blank_write_ends(asm, memory)
               asm.jump_relative(:nz, "rt_picture_cells_next")
               asm.jump_relative("rt_picture_cells_done")
               asm.label("rt_picture_cells_one")
+            end
+
+            # Interrupts held off from the look at the line to the last write it allows for, in a
+            # game that plays a recording: its samples come by interrupt, and one taken in between,
+            # with what else waits, makes the writes late, past the blank, where they are lost.
+            def emit_blank_write_begins(asm, memory)
+              asm.di if Clips.any?(memory)
+            end
+
+            def emit_blank_write_ends(asm, memory)
+              asm.ei if Clips.any?(memory)
             end
 
             # The cell at HL written from the colours' bank (VBK 1): its colours, then its tile in bank 0.
@@ -2880,14 +2896,17 @@ module VBlank
               asm.load(:a, [:hl])
               asm.and_a(:d)
               asm.jump_relative(:z, "rt_shadow_rows_next")
+              emit_blank_write_begins(asm, memory)
               asm.load_high(:a, h::LCDC)
               asm.bit(7, :a)
               asm.jump_relative(:z, "rt_shadow_rows_go")
               asm.load_high(:a, h::LY)
               asm.cp_a(h::SCREEN_HEIGHT)
-              asm.ret(:c) # the blank's last line, read as nought, or the display drawing
+              # The blank's last line, read as nought, or the display drawing; then too near the
+              # blank's end to start one.
+              Clips.any?(memory) ? asm.jump_relative(:c, "rt_shadow_rows_wait") : asm.ret(:c)
               asm.cp_a(LAST_COPY_LINE)
-              asm.ret(:nc) # too near the blank's end to start one
+              Clips.any?(memory) ? asm.jump_relative(:nc, "rt_shadow_rows_wait") : asm.ret(:nc)
               asm.label("rt_shadow_rows_go")
               asm.push(:hl)
               asm.push(:bc)
@@ -2896,6 +2915,7 @@ module VBlank
               asm.pop(:de)
               asm.pop(:bc)
               asm.pop(:hl)
+              emit_blank_write_ends(asm, memory)
               asm.load(:a, [:hl])
               asm.xor_a(:d)
               asm.load([:hl], :a)
@@ -2913,6 +2933,11 @@ module VBlank
               asm.xor_a(:a)
               asm.load([:hl], :a) # HL is the any-byte: none are left
               asm.ret
+              if Clips.any?(memory)
+                asm.label("rt_shadow_rows_wait") # the rows wait, with interrupts let on again
+                asm.ei
+                asm.ret
+              end
 
               # Half row E: its tiles, then its colours.
               asm.label("rt_shadow_half_row")
@@ -3077,7 +3102,7 @@ module VBlank
               asm.or_a(FAR_CELLS_IN_USE)
               asm.load([memory[CELLS]], :a)
               asm.ret
-              emit_cells_far_written(asm)
+              emit_cells_far_written(asm, memory)
             end
 
             # rt_cells_far_to_near: the far list's first cells moved to CELLS's end while it has room,
@@ -3132,7 +3157,7 @@ module VBlank
             end
 
             # The far list written: in the blank, and while the display draws once it is full.
-            def emit_cells_far_written(asm)
+            def emit_cells_far_written(asm, memory)
               h = Console::GBCHardware
               # rt_picture_cells_far: the far list in the blank, after CELLS, as many as the blank
               # holds, or all of them with the display off. Unlike CELLS, a cell the blank does not
@@ -3144,11 +3169,13 @@ module VBlank
               asm.load(:a, FAR_CELLS_BANK)
               asm.load_high(h::SVBK, :a)
               asm.label("rt_picture_cells_far_next")
+              emit_blank_write_begins(asm, memory)
               asm.load_high(:a, h::LY)
               asm.cp_a(h::SCREEN_HEIGHT)
               asm.jump_relative(:nc, "rt_picture_cells_far_in_blank")
               asm.load_high(:a, h::LCDC)
               asm.bit(7, :a)
+              emit_blank_write_ends(asm, memory)
               asm.jump_relative(:nz, "rt_picture_cells_far_left")
               asm.label("rt_picture_cells_far_in_blank")
               asm.load(:a, [:hli])
@@ -3161,6 +3188,7 @@ module VBlank
                 asm.load(:a, [:hli])
                 asm.load([:de], :a)
               end
+              emit_blank_write_ends(asm, memory)
               asm.load(:a, :l)
               asm.cp_a(:c)
               asm.jump_relative(:nz, "rt_picture_cells_far_next")

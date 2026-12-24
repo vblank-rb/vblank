@@ -491,6 +491,39 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     played(copying_game(recording: true, driver: { interrupts_per_second: 200 }), frames: 70)
   end
 
+  # A tiled screen whose top rows change every third pass, beside a song, a chime and a looping
+  # recording.
+  private def changing_tiles_game(rows:, driver:)
+    tune = Game.tune
+    chime = Game.chime
+    pcm = ([80] * 16 + [-80] * 16) * 40
+    VBlank.game("CHANGING", consoles: %i[gbc]) do
+      screen :tiled
+      image(:on, "." => :transparent, "#" => :red) { (["########"] * 8).join("\n") }
+      image(:off, "." => :transparent, "#" => :blue) { (["##..##.."] * 8).join("\n") }
+      tiles :blocks, "#" => :on, "o" => :off
+      wall = background :wall, tiles: :blocks, map: Array.new(18) { "o" * 20 }
+      sound_driver(**driver)
+      enable_sound
+      effects = sound_effects :sfx, { chime: chime }
+      music = songs :music, [tune]
+      hum = sample :hum, pcm: pcm
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 1
+        hum.play(loop: true) if count == 2
+        if count % 6 == 3
+          repeat(rows) { |row| repeat(20) { |column| wall.set_tile column, row, "#" } }
+        elsif count % 6 == 0
+          repeat(rows) { |row| repeat(20) { |column| wall.set_tile column, row, "o" } }
+        end
+        effects.play :chime
+        count += 1
+        wait_vblank
+      end
+    end.program(console: :gbc)
+  end
+
   # A wake is held for the copies of the blank it comes due at, and played as that blank's share of
   # them ends: held until the last copy, the wakes behind it wait too, and the music stops.
   def test_wakes_are_played_between_the_blanks_of_a_long_copy
@@ -505,6 +538,22 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
   # and another waits in a later blank of the same wait.
   def test_a_wake_waits_again_in_a_later_blank_of_a_long_copy
     played(copying_game(recording: false, driver: { interrupts_per_second: 200 }), frames: 40)
+  end
+
+  # A recording's samples and wakes can fall between the cells of a tiled screen too: a few,
+  # written one by one and four at a time, and many, copied a half row at a time.
+  def test_a_few_cells_changed_beside_a_recording_are_all_written
+    played(changing_tiles_game(rows: 6, driver: { interrupts_per_second: 160 }), frames: 45)
+  end
+
+  def test_half_rows_of_cells_copied_beside_a_recording_are_all_written
+    played(changing_tiles_game(rows: 14, driver: { interrupts_per_second: 200 }), frames: 70)
+  end
+
+  # A pass copied in shares ends on a later blank, and the check reads a wake due after the last
+  # one as the next pass's. This game holds such a wake behind one still to be played.
+  def test_a_wake_due_after_the_blank_the_last_cells_are_written_at_is_the_next_passs
+    played(changing_tiles_game(rows: 6, driver: { interrupts_per_second: 200 }), frames: 200)
   end
 
   # Rows flat, and a status bar that covers sprites, whose line has an interrupt of its own that
