@@ -119,6 +119,53 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
     end
   end
 
+  # Counts the pieces that can jump, on a board where no place is a nil.
+  class Board
+    NEXT = Array.new(36) { |n| (n % 5).zero? ? 8 : (n * 3) % 8 }.freeze
+    GOES = [0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1].freeze
+    SIDE = [0, 1, 2, 3].freeze
+
+    def initialize
+      @board = Array.new(8, 0) << 3
+      @turns = 0
+    end
+
+    def turn
+      @turns += 1
+      @board[@turns & 7] = @turns % 3
+    end
+
+    def jump?(square, way)
+      piece = @board[square]
+      return false if GOES[(piece * 4) + way] == 0 # rubocop:disable Style/NumericPredicate
+
+      over = NEXT[(square * 4) + way]
+      return false if SIDE[@board[over]] != 3 - SIDE[piece]
+
+      @board[NEXT[(over * 4) + way]] == 0 # rubocop:disable Style/NumericPredicate
+    end
+
+    def jump_from?(square) = jump?(square, 0) || jump?(square, 1) || jump?(square, 2) || jump?(square, 3)
+  end
+
+  # A bound leaves a check out of the next build, with the variables the check used. The bounds of
+  # the variables after it are still known by then, so they are not found again one build at a time.
+  def test_a_check_left_out_keeps_the_bounds_of_the_variables_after_it
+    Thread.current[:builds] = 0
+    warnings_of do
+      Thread.current[:builds] += 1
+      screen :bitmap
+      board = Board.new
+      game_loop do
+        clear_screen :black
+        board.turn
+        8.times { |square| draw_rect_at square, 8, 1, 1, :white if board.jump_from?(square) }
+      end
+    end
+
+    assert_operator Thread.current[:builds], :<=, 3
+  end
+
   def test_a_remainder_and_a_field_that_wraps_are_inside_their_array
     game = proc do
       screen :bitmap

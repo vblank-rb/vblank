@@ -15,15 +15,43 @@ module VBlank
     # The lines are read twice. The passes that finish a build take some copies out, and the writes
     # go with them, so they are read once before those passes; and again after the last pass that
     # adds lines.
+    #
+    # A variable the build makes for itself is named by its number, and a bound that leaves one
+    # check out of the next build gives every variable after it another number. So such a variable
+    # is known from build to build by where it was made (#name_across_builds).
     module BoundedNames
       # The number the variable +name+ is known to be below, or nil.
       def var_below(name) # :nodoc:
         return @ruby_compiler_bound_of_writes.call(name) if @ruby_compiler_bound_of_writes
 
-        below = @ruby_compiler_places.bound_of(name)
+        below = @ruby_compiler_places.bound_of(name_across_builds(name))
         (@ruby_compiler_bounds_asked ||= Set.new) << name unless below
         below
       end
+
+      # Runs the block, the walk of the call +node+, with the variables it makes noted as made
+      # there.
+      def making_variables_at(node) # :nodoc:
+        before = @ruby_compiler_making_at
+        @ruby_compiler_making_at = [node.start_offset, node.end_offset].freeze
+        yield
+      ensure
+        @ruby_compiler_making_at = before
+      end
+
+      # A variable of the build's own, noted by where it is made: what it is for, the line and the
+      # call of the game being walked, the calls the walk is in, and which of those alike it is.
+      def hidden_variable(why, like: nil) # :nodoc:
+        super.tap do |made|
+          site = [why, @walked_source, @ruby_compiler_making_at, @ruby_compiler_calls]
+          @ruby_compiler_hidden_sites ||= {}
+          @ruby_compiler_hidden_made ||= Hash.new(0)
+          @ruby_compiler_hidden_sites[made.name] = [*site, @ruby_compiler_hidden_made[site] += 1].freeze
+        end
+      end
+
+      # What the variable +name+ is known by from one build of the game to the next.
+      def name_across_builds(name) = @ruby_compiler_hidden_sites&.fetch(name, name) || name # :nodoc:
 
       # Keeps each variable's writes as the game's lines were built, for #complete_bounded_names.
       def note_built_writes # :nodoc:
@@ -34,7 +62,9 @@ module VBlank
       # Asks each bound this build was given and each it wanted of the lines that write the
       # variable.
       def complete_bounded_names # :nodoc:
-        given = @ruby_compiler_places.bounded_names
+        names = (@ruby_compiler_hidden_sites || {}).invert
+        # A bound given for a variable that this build did not make was used by nothing.
+        given = @ruby_compiler_places.bounded_names.transform_keys { |known| known.is_a?(Array) ? names[known] : known }.except(nil)
         asked = @ruby_compiler_bounds_asked || []
         @ruby_compiler_bounds_asked = nil
         return if given.empty? && asked.empty?
@@ -46,18 +76,20 @@ module VBlank
         given.each do |name, below|
           now = bounds[name]
           holds = now && now <= below
-          fact = holds ? Places::BoundedName.new(name: name, below: below) : Places::UnprovenLoop.new(index: name, proof: :set)
+          fact = holds ? Places::BoundedName.new(name: name_across_builds(name), below: below) : unproven_bound(name)
           @ruby_compiler_places.note_found(fact)
         end
         asked.each do |name|
-          next if given.key?(name) || @ruby_compiler_places.known?(Places::UnprovenLoop.new(index: name, proof: :set))
+          next if given.key?(name) || @ruby_compiler_places.known?(unproven_bound(name))
 
           below = bounds[name]
-          @ruby_compiler_places.note_found(Places::BoundedName.new(name: name, below: below)) if below
+          @ruby_compiler_places.note_found(Places::BoundedName.new(name: name_across_builds(name), below: below)) if below
         end
       end
 
       private
+
+      def unproven_bound(name) = Places::UnprovenLoop.new(index: name_across_builds(name), proof: :set)
 
       # Each variable's name, and the statements that write it or may: the game's lines and those
       # that set it up at power-on, where a saved variable is loaded with whatever number the

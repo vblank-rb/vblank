@@ -414,6 +414,11 @@ module VBlank
         return builder.refuse_changed_tables!
       end
 
+      # Bounds alone are left to find, and a read whose place one proves gives no nil whatever is
+      # known of its answer (Walk#read_array_item), so both are asked of the same walk.
+      if (written - block.known).all?(Places::BoundedName) && builder.compared_nil_answers_found?
+        written |= builder.compiled_places.written
+      end
       block.rebuilt_with(known: block.known | written)
     end
 
