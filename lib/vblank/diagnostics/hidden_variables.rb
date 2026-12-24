@@ -58,6 +58,7 @@ module VBlank
         scene_pick: ["keeps the name or number that picks a scene, as no line of the game changes it.", nil],
         scene_up: ["keeps which scene shows its parts: the one that ran its `update` last.", nil],
         scene_ran: ["keeps which scene ran its `update` in this pass, so that a second one stops the game.", nil],
+        named_write: ["keeps the number that a verb writes by name, before VBlank gives it to that name.", nil],
         truth: ["keeps a second hidden variable for nil, or for false beside a number.",
                 "Unneeded if it starts with false, or a number such as -1."]
       })

@@ -22,6 +22,217 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- a number written by its name ---
+
+  # `roll :hearts` writes the number of that name, as `hearts = rand` does, in each place game code
+  # writes. A range of one number makes the answer known.
+  def test_roll_writes_the_number_of_that_name_in_the_loop
+    agrees("roll in the loop", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      game_loop do
+        roll :hearts, 9..9
+        seen = hearts
+      end
+    end
+  end
+
+  def test_roll_writes_the_number_of_that_name_in_a_routine
+    agrees("roll in a func", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      func(:heal) { roll :hearts, 9..9 }
+      game_loop do
+        call :heal
+        seen = hearts
+      end
+    end
+  end
+
+  def test_roll_writes_the_number_of_that_name_in_a_scene
+    agrees("roll in a scene", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      mode = :play
+      scene(:play) do
+        roll :hearts, 9..9
+        seen = hearts
+      end
+      game_loop { call mode }
+    end
+  end
+
+  def test_roll_writes_the_number_of_that_name_in_a_repeat
+    agrees("roll in a repeat", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      game_loop do
+        repeat(2) { roll :hearts, 9..9 }
+        seen = hearts
+      end
+    end
+  end
+
+  def test_roll_writes_the_number_of_that_name_in_a_timer_block
+    agrees("roll in every and after", reads: %i[hearts lives seen], passes: 4) do
+      hearts = 3
+      lives = 3
+      seen = 0
+      game_loop do
+        every(2) { roll :hearts, 9..9 }
+        after(3) { roll :lives, 7..7 }
+        seen = hearts + lives
+      end
+    end
+  end
+
+  def test_roll_writes_the_number_of_that_name_in_a_method_of_the_game
+    agrees("roll in a method", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      roller = AnswerRoller.new(self)
+      game_loop do
+        roller.heal
+        seen = hearts
+      end
+    end
+  end
+
+  def test_a_read_before_the_roll_of_a_pass_sees_the_number_before
+    agrees("read, roll, read", reads: %i[hearts before seen], passes: 3) do
+      hearts = 3
+      before = 0
+      seen = 0
+      game_loop do
+        before = hearts
+        roll :hearts, 9..9
+        seen = hearts
+      end
+    end
+  end
+
+  def test_a_local_of_the_pass_set_to_the_number_keeps_it_across_the_roll
+    agrees("b = hearts, roll, seen = b", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      game_loop do
+        held = hearts
+        roll :hearts, 9..9
+        seen = held
+        hearts = 3
+      end
+    end
+  end
+
+  def test_a_number_read_before_the_roll_on_one_line_is_the_one_before
+    agrees("hearts + roll(:hearts)", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      game_loop do
+        seen = hearts + roll(:hearts, 9..9)
+        hearts = 3
+      end
+    end
+  end
+
+  def test_what_roll_answers_is_the_number_it_wrote
+    agrees("seen = roll(:half)", reads: %i[half seen], passes: 3) do
+      half = 1.5
+      seen = 0
+      game_loop do
+        seen = roll(:half, 9..9)
+      end
+    end
+  end
+
+  def test_roll_in_a_routine_declared_before_the_loop_adds_to_the_same_number
+    agrees("roll in a routine, += in the loop", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      func(:heal) { roll :hearts, 9..9 }
+      game_loop do
+        call :heal
+        hearts += 1
+        seen = hearts
+      end
+    end
+  end
+
+  def test_roll_writes_only_where_the_test_holds
+    agrees("roll under a test", reads: %i[hearts lives seen], passes: 3) do
+      hearts = 3
+      lives = 3
+      seen = 0
+      game_loop do
+        roll :hearts, 9..9 if seen == 0
+        roll :lives, 7..7 if pressed(:a)
+        seen = hearts + lives
+      end
+    end
+  end
+
+  def test_roll_writes_the_number_a_local_names
+    agrees("which = :hearts; roll which", reads: %i[hearts seen], passes: 3) do
+      hearts = 3
+      seen = 0
+      which = :hearts
+      game_loop do
+        roll which, 9..9
+        seen = hearts
+      end
+    end
+  end
+
+  def test_roll_writes_a_number_that_started_as_a_fraction_nil_or_a_symbol
+    # A place that starts as nil is named apart from its local, so `seen` is what reads it.
+    agrees("roll into a fraction, a nil and a Symbol", reads: %i[half mode seen], passes: 3) do
+      half = 1.5
+      none = nil
+      mode = :title
+      seen = 0
+      game_loop do
+        roll :half, 9..9
+        roll :none, 8..8
+        roll :mode, 7..7
+        seen = half + none + mode
+      end
+    end
+  end
+
+  # A Symbol that names something else is no write of the number of that name.
+  def test_a_scene_picked_by_name_leaves_the_number_of_that_name
+    agrees("call mode with play = 2", reads: %i[play seen], passes: 3) do
+      play = 2
+      seen = 0
+      mode = :play
+      scene(:play) { seen = play }
+      game_loop { call mode }
+    end
+  end
+
+  def test_roll_of_a_name_that_the_game_changes_is_refused
+    refused("roll which", /`roll` is given a name the game picks.*one `roll` line for each name/m) do
+      hearts = 3
+      which = :hearts
+      game_loop do
+        which = :lives if pressed(:a)
+        roll which, 9..9
+        hearts += 0
+      end
+    end
+  end
+
+  def test_roll_of_a_name_picked_by_a_test_is_refused
+    refused("roll of a ternary", /`roll` is given a name the game picks.*one `roll` line for each name/m) do
+      hearts = 3
+      lives = 3
+      game_loop do
+        roll pressed(:a) ? :hearts : :lives, 9..9
+        hearts += lives
+      end
+    end
+  end
+
   # --- blocks ---
 
   # A block that reads its argument as `it` or `_1` is game code like any other.

@@ -95,6 +95,9 @@ module RubyAnswers
     def feature?(name) = @features_built.include?(name)
     def pressed(*) = false
     def held(*) = false
+    # `roll` of a range of one number sets the game block's local of that name, as the game's
+    # `roll` does.
+    def roll(name, range) = @body.binding.local_variable_set(name, range.begin)
     def screen(*, **) = nil
     def clear_screen(*) = nil
     # What a game that draws sprites sets up, which plain Ruby has no picture for.

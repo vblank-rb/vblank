@@ -815,3 +815,10 @@ AnswerScaled = Struct.new(:hp, :x) do
     self.x = value * 100
   end
 end
+
+# A part of the game whose method rolls into a number the game block keeps.
+class AnswerRoller
+  def initialize(game) = @game = game
+
+  def heal = @game.roll(:hearts, 9..9)
+end

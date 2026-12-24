@@ -2404,6 +2404,33 @@ module VBlank
         @container_stack.first.children.delete_if { |statement| statement.kind == :func && gone.include?(statement.name) }
       end
 
+      # Runs the block, and gives back its answer and which of +names+ it writes by name: those a
+      # verb asked for the variable of (#ensure_var) and recorded a statement that changes
+      # (NamedWrites).
+      def noting_named_writes(names)
+        return [yield, []] if names.empty?
+
+        mark = statement_mark
+        outer = @ruby_compiler_names_asked
+        asked = @ruby_compiler_names_asked = Set.new
+        begin
+          answer = yield
+        ensure
+          @ruby_compiler_names_asked = outer
+        end
+        changed = (recorded_after(mark) || []).flat_map { |statement| statement.walk.to_a }.filter_map do |node|
+          operand = IR::Unchanging::VARIABLE_WRITERS[node.kind]
+          node.operand_named(operand) if operand
+        end
+        [answer, names & asked.to_a & changed]
+      end
+
+      # A verb that writes a variable by name asks for it here, which #noting_named_writes notes.
+      def ensure_var(name)
+        @ruby_compiler_names_asked&.add(name) if name.is_a?(Symbol)
+        super
+      end
+
       # The statements recorded since +mark+ (Builder#statement_mark), those still open around the
       # walk among them, or nil where the mark's container is no longer open: a side of a branch
       # closed since, whose statements after it the walk cannot see from here (Order).

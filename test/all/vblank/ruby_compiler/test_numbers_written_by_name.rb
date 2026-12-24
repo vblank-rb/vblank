@@ -1,0 +1,207 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A verb that writes a number by a name it is given (`roll :hearts, 1..6`) writes the plain number
+# of that name (VBlank::RubyCompiler::NamedWrites). The forms held to Ruby's own answer are in
+# test_plain_ruby_answers.rb. Here are the shapes plain Ruby cannot run, and a test that every
+# public verb that writes a number by name is played by one of these games.
+class TestNumbersWrittenByName < Minitest::Test
+  # Every public verb that writes the number it is given the name of, and the test that plays it.
+  # A verb of this list that a game cannot call is refused, which its test asserts.
+  PLAYED_BY = {
+    clamp_variable!: :test_clamp_variable_holds_the_number_of_that_name,
+    copy_variable!: :test_copy_variable_writes_the_number_of_that_name,
+    repeat_counting_in: :test_verbs_the_walk_refuses_are_refused,
+    roll: :test_roll_writes_a_local_first_set_in_the_loop,
+    write_decrease: :test_verbs_the_walk_refuses_are_refused,
+    write_increase: :test_verbs_the_walk_refuses_are_refused,
+    write_value: :test_verbs_the_walk_refuses_are_refused
+  }.freeze
+
+  PROBE = :probed_number
+
+  # What each place of a verb is tried with: the name, or what a verb often takes beside one.
+  PROBE_ARGUMENTS = [PROBE, 1, (0..9).freeze, 9].freeze
+
+  # A verb added later that writes a name it is given is found here, and fails until a game plays
+  # it: nothing else says the compiler has seen it.
+  def test_every_public_verb_that_writes_a_number_by_name_is_played_here
+    found = public_verbs.select { |verb| writes_name_given?(verb) }
+
+    assert_equal PLAYED_BY.keys.sort, found.sort,
+                 "a public verb writes the number it is given the name of. Play it in a game here, " \
+                 "where a plain number of that name must read what the verb wrote, and add it to PLAYED_BY."
+    PLAYED_BY.each_value { |test| assert_respond_to self, test }
+  end
+
+  def test_roll_writes_a_local_first_set_in_the_loop
+    player = play do
+      seen = 0
+      other = 0
+      game_loop do
+        hearts = 3
+        roll :hearts, 9..9
+        seen = hearts
+        lives = 3
+        roll :lives, 7..7 if seen > 0
+        other = lives
+      end
+    end
+
+    assert_equal [9, 7], [player[:seen], player[:other]]
+  end
+
+  def test_roll_writes_a_local_of_a_method_of_the_game
+    player = play do
+      seen = 0
+      roller = NamedRoller.new(self)
+      game_loop { seen = roller.drawn }
+    end
+
+    assert_equal 9, player[:seen]
+  end
+
+  def test_clamp_variable_holds_the_number_of_that_name
+    player = play do
+      hearts = 3
+      seen = 0
+      game_loop do
+        clamp_variable! :hearts, 0, 2
+        seen = hearts
+      end
+    end
+
+    assert_equal 2, player[:seen]
+  end
+
+  def test_copy_variable_writes_the_number_of_that_name
+    player = play do
+      hearts = 3
+      lives = 9
+      seen = 0
+      game_loop do
+        lives += 0
+        copy_variable! :hearts, :lives
+        seen = hearts
+      end
+    end
+
+    assert_equal 9, player[:seen]
+  end
+
+  def test_verbs_the_walk_refuses_are_refused
+    assert_refused do
+      game_loop do
+        write_value :hearts, 9
+      end
+    end
+    assert_refused do
+      game_loop do
+        write_increase :hearts, 1
+      end
+    end
+    assert_refused do
+      game_loop do
+        write_decrease :hearts, 1
+      end
+    end
+    assert_refused do
+      game_loop do
+        repeat_counting_in(2, :hearts) { wait_vblank }
+      end
+    end
+  end
+
+  # A game that rolls into no plain number of that name is built as it was.
+  def test_a_name_no_plain_number_has_keeps_the_variable_of_that_name
+    player = play do
+      seen = 0
+      game_loop do
+        roll :spare, 9..9
+        seen += 1
+      end
+    end
+
+    assert_equal 9, player[:spare]
+  end
+
+  # A Symbol Ruby takes for no local, such as a note's name, is left as it is.
+  def test_a_name_that_no_local_can_have_is_left_as_it_is
+    player = play do
+      seen = 0
+      game_loop do
+        roll :C3, 9..9
+        seen += 1
+      end
+    end
+
+    assert_equal 9, player[:C3]
+  end
+
+  private def play(&game)
+    player = game_player
+    player.run(program(&game), frames: 3)
+    player
+  end
+
+  private def program(&game)
+    builder = VBlank::Builder.new
+    builder.instance_eval(&game)
+    builder.finalize_program
+    builder.program
+  end
+
+  private def assert_refused(&game)
+    error = assert_raises(VBlank::RubyCompiler::Refused) { program(&game) }
+    assert_match(/cannot run on the console/, error.message)
+  end
+
+  private def public_verbs
+    VBlank::RubyCompiler::Calls::VERB_MODULES.flat_map { |each| each.public_instance_methods(false) }.uniq -
+      VBlank::RubyCompiler::Calls::COMPILER_METHODS
+  end
+
+  # Does +verb+, given the probe's name among its arguments, record a statement that changes the
+  # variable of that name? Each place it takes an argument in is tried with each of PROBE_ARGUMENTS.
+  private def writes_name_given?(verb)
+    return false unless VBlank::Builder.method_defined?(verb)
+
+    parameters = VBlank::Builder.instance_method(verb).parameters
+    fewest = parameters.count { |kind, _| kind == :req }
+    most = [fewest + parameters.count { |kind, _| kind == :opt }, 3].min
+    (fewest..most).any? do |count|
+      PROBE_ARGUMENTS.repeated_permutation(count).any? { |given| given.include?(PROBE) && records_write?(verb, given) }
+    end
+  end
+
+  private def records_write?(verb, given)
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+    block = (proc {} if VBlank::Builder.instance_method(verb).parameters.any? { |kind, _| kind == :block })
+    begin
+      builder.public_send(verb, *given, &block) # rubocop:disable VBlank/ReachAround -- each verb is asked by name
+    rescue LocalJumpError
+      return false if block
+
+      block = proc {} # a verb that yields, with no block parameter
+      retry
+    rescue StandardError
+      return false # these arguments are not what the verb takes
+    end
+    builder.program.walk.any? do |node|
+      operand = VBlank::IR::Unchanging::VARIABLE_WRITERS[node.kind]
+      operand && node.operand_named(operand) == PROBE
+    end
+  end
+end
+
+# A part whose method rolls into a local of its own.
+class NamedRoller
+  def initialize(game) = @game = game
+
+  def drawn
+    hearts = 3
+    @game.roll(:hearts, 9..9)
+    hearts
+  end
+end
