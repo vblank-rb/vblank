@@ -141,6 +141,7 @@ put the lines.
 | Where `puts` goes | [The debug log](plain-ruby-compiler/debug-log.md) |
 | Turning each shortcut off | [The shortcuts](plain-ruby-compiler/shortcuts.md) |
 | Which Prism nodes are refused | [Every Prism node is decided](plain-ruby-compiler/prism-nodes.md) |
+| How setup is watched, and what that costs a build | [Watching setup](plain-ruby-compiler/watching-setup.md) |
 | The files, and how fast a build is | [Where it sits and how fast it builds](plain-ruby-compiler/where-it-sits-and-build-speed.md) |
 | The order the work is done in | [The order of the work](plain-ruby-compiler/order-of-work.md) |
 | What each of the 94 "Don't" cases does now | [The 94 cases](plain-ruby-compiler/appendix-94-cases.md) |

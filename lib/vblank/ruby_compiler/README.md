@@ -153,6 +153,10 @@ How it is tested is in `.claude/rules/ruby-compiler.md`. What an author can writ
 `PLAIN_RUBY.md`. A worked build and the design, rule by rule, start at
 `docs/plain-ruby-compiler.md`.
 
+**Before you set a trace** (`TracePoint`), read `docs/plain-ruby-compiler/watching-setup.md`. One
+over the whole process slows every build that follows in it, so a trace on the game's own code goes
+through `KeptTraces`.
+
 **Before you write a new analysis**, look its problem up in
 `docs/research/ruby-compiler-prior-art.md`. It names each hard problem here as the research and
 other compilers name it, says how they solve it, and says which file already answers the same
