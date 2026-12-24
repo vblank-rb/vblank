@@ -155,7 +155,7 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
                     "the source points at the author's file, not the library"
     assert finding.error?, "an unused Condition is a definite bug, not advisory"
     assert_equal :orphaned_condition, finding.check
-    assert_match(/require_game_file/, finding.message, "the message names the fix")
+    assert_match(/move the line into your `VBlank\.game` block\.\z/, finding.message, "the message names the fix")
     assert_match(/test_ir_guardrail_orphaned_condition\.rb:\d+/, finding.full_message,
                  "it sends the reader to the line that built the comparison")
     refute_includes finding.message, finding.source,

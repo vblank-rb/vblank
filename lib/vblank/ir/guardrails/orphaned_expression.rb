@@ -11,8 +11,7 @@ module VBlank
         # > the work is thrown away. `flags | 4` gives you a NEW number and leaves `flags` as it
         # > was. To change the variable, write `flags |= 4`, and `hp += 1` for `hp + 1`. If you
         # > wrote that already, this line is in code that VBlank does not read as a game. To fix
-        # > this, move the line into your `VBlank.game` block. If the line is in a file of its
-        # > own, load that file with `VBlank.require_game_file`, not `require_relative`.
+        # > this, move the line into your `VBlank.game` block.
         #
         # The line does nothing at all, so the game quietly does not do what it reads as doing.
         # Write the form that changes the variable (`+=`, `|=`, or `=` with the new number). Inside
@@ -82,8 +81,7 @@ module VBlank
               "leaves `flags` as it was. To change the variable, write `flags |= 4`, and " \
               "`hp += 1` for `hp + 1`. If you wrote that already, this line is in code that " \
               "VBlank does not read as a game. To fix this, move the line into your " \
-              "`VBlank.game` block. If the line is in a file of its own, load that file with " \
-              "`VBlank.require_game_file`, not `require_relative`."
+              "`VBlank.game` block."
             Finding.new(check: NAME, severity: :error, message: message, node: value)
           end
         end

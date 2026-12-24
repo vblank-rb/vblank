@@ -8,14 +8,13 @@ module VBlank
         #
         # > You made a test like `x > 5`, but the game does not use it. This line is in code that
         # > VBlank does not read as a game, so Ruby takes the test as always true. To fix this, move
-        # > the line into your `VBlank.game` block. If the line is in a file of its own, load that
-        # > file with `VBlank.require_game_file`, not `require_relative`.
+        # > the line into your `VBlank.game` block.
         #
         # A test on the game's numbers is not true or false while the game is built: it is a
         # question the game asks each time it runs. Inside the `VBlank.game` block, a plain Ruby
         # `if x > 5` is turned into that question. Outside it, Ruby sees only an object, takes it
         # as true, and the branch always runs with the test ignored. Move the line into the game's
-        # block, or load the file it is in with `VBlank.require_game_file`.
+        # block.
         #
         #--
         # The native-`if` slip. A comparison in this DSL is a Condition object, and
@@ -72,8 +71,7 @@ module VBlank
             message =
               "You made a test like `x > 5`, but the game does not use it. This line is in code " \
               "that VBlank does not read as a game, so Ruby takes the test as always true. To " \
-              "fix this, move the line into your `VBlank.game` block. If the line is in a file " \
-              "of its own, load that file with `VBlank.require_game_file`, not `require_relative`."
+              "fix this, move the line into your `VBlank.game` block."
             Finding.new(check: NAME, severity: :error, message: message, node: condition)
           end
         end

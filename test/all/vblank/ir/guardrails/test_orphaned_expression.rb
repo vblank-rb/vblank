@@ -32,7 +32,7 @@ class TestOrphanedExpression < Minitest::Test
     assert_equal 1, findings.length
     assert_match(/did nothing with it/, findings.first.message)
     assert_match(/flags \|= 4/, findings.first.message)
-    assert_match(/require_game_file/, findings.first.message)
+    assert_match(/move the line into your `VBlank\.game` block\.\z/, findings.first.message)
   end
 
   def test_the_message_warns_about_the_ruby_shorthand_too

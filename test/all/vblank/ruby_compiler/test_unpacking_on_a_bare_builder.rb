@@ -7,23 +7,22 @@ require "made_up_original"
 
 VBlank.require_game_file "../../../limited_formats"
 
-# A game's test builds a data pack on a bare `VBlank::Builder.new`, with the formats of a game that is on the plain Ruby
-# compiler. That game's files are loaded as Ruby loads them (`VBlank.require_game_file` is a plain `require` there), so a
-# routine's `if` on a setting is Ruby's own. Run as it stands, a setting answers true each time, and the routine would
-# fault where its test is false. The pack must be the one the game's own build makes: the unpacking is built on the
-# compiler where a format is such a file's.
+# A game's test builds a data pack on a bare `VBlank::Builder.new`, with the formats of a game. A
+# game's files are loaded as Ruby loads them, so a routine's `if` on a setting is Ruby's own. Run as
+# it stands, a setting answers true each time, and the routine would fault where its test is false.
+# The pack must be the one the game's own build makes: the unpacking is built on the compiler where
+# a format is written in a file of a game.
 class TestUnpackingOnABareBuilder < Minitest::Test
   include MadeUpOriginal
 
-  # The same file as Ruby loads it, at a path of its own and with its modules named Plain..., recorded as a file of a
-  # game on the compiler (Game#require_game_file does that). Loaded when this file loads: a Ractor cannot declare a module.
+  # The same file outside the tests' folder, at a path of its own and with its modules named
+  # Plain..., as a game's own file is. Loaded when this file loads: a Ractor cannot declare one.
   PLAIN_PATH = begin
     folder = Dir.mktmpdir("plain_limited")
     copy = File.join(folder, "limited_formats.rb")
     text = File.read(File.expand_path("../../../limited_formats.rb", __dir__))
     File.write(copy, text.gsub(/\b(LimitedCopy|LimitedStream)\b/) { "Plain#{Regexp.last_match(1)}" })
-    load copy
-    VBlank::RubyCompiler.record_compiled_game_file(copy)
+    require copy
     copy
   end
 

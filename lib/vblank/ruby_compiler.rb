@@ -308,9 +308,9 @@ module VBlank
     # built on the compiler? It is wherever the game is.
     #
     # A builder that is not on the compiler (a game's test makes one with `Builder.new`) builds the
-    # unpacking on the compiler where a format given to it (+formats+) has its routine in a game
-    # file loaded as Ruby loads it (#compiled_game_format?). Run unwalked, such a routine tests a
-    # value with Ruby's `if`, which a value answers as true each time.
+    # unpacking on the compiler where a format given to it (+formats+) has its routine in a file of
+    # a game (#compiled_game_format?). Run unwalked, such a routine tests a value with Ruby's `if`,
+    # which a value answers as true each time.
     def unpacking_compiled?(builder, routines, formats)
       return true if compiling?(builder)
 
@@ -696,10 +696,10 @@ module VBlank
       @compiled_game_files = Ractor.make_shareable(compiled_game_files | [path])
     end
 
-    # Is +format+'s routine in a game file that was loaded as Ruby loads it, since its game is read by the compiler?
+    # Is +format+'s routine written in a file of a game, not one of VBlank's own or a gem's?
     def compiled_game_format?(format)
       path = format.singleton_class.instance_method(:routine).source_location&.first
-      !path.nil? && compiled_game_files.include?(path)
+      !path.nil? && GameFiles.game_file?(path)
     end
 
     # Is +method+, a format's routine (Original::Packing::Format), walked from its tree in an
