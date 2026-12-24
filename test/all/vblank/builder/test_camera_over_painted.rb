@@ -145,6 +145,38 @@ module CameraOverPaintedGames
     end
   end
 
+  # A game whose title has no screen line and paints once, on the screen the game starts on, with a
+  # field of tiles that shows a sprite and has not come up yet. The camera is at (5, 3).
+  private def painted_once_game
+    program do
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      mode = var :mode, 0
+      pass = var :pass, 0
+      scene :title do
+        if pass == 0
+          clear_screen :green
+          fill_rect 40, 40, 20, 20, :red
+        end
+      end
+      scene :field do
+        screen :tiled
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+        sprite :hero, at: [80, 60]
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        camera 5, 3
+        pass += 1
+        halt if pass >= 4
+      end
+    end
+  end
+
   # A game whose title is empty and names no screen, beside a field drawn from tiles, with the
   # camera moved across a pixel more each pass. Nothing is painted, so its screens are all tiled.
   private def empty_title_game
@@ -585,6 +617,13 @@ class TestCameraOverPainted < Minitest::Test
     assert_equal GREEN, i.screen.pixel(31, 36)
     assert_equal RED, i.screen.pixel(32, 36)
     assert_equal GREEN, i.screen.pixel(52, 55)
+  end
+
+  def test_a_title_with_no_screen_line_painted_once_stays_as_the_camera_moves
+    i = game_player.run(painted_once_game)
+
+    assert_equal RED, i.screen.pixel(35, 37), "the square at (40, 40), from a camera at (5, 3)"
+    assert_equal GREEN, i.screen.pixel(34, 37)
   end
 
   # The camera shown is the halting pass's, 4, or the pass's before it where the console places the

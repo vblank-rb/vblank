@@ -40,6 +40,24 @@ class TestSpriteOverPicture < Minitest::Test
     assert_equal [Color.resolve(:red)] * seen.length, seen, "the sprite on every frame, whichever page is up"
   end
 
+  # With no `screen` line the game is on the painted screen it starts on, and the sprite is over
+  # that picture too: what is painted where it stands afterwards does not cover it.
+  def test_the_sprite_is_over_the_picture_of_a_game_with_no_screen_line
+    program = VBlank.game("NOLINE", consoles: [game_console]) do
+      image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+      clear_screen :blue
+      sprite :hero, at: [80, 60], over_picture: true
+      pass = var :pass, 0
+      game_loop do
+        fill_rect 80, 60, 8, 8, :red if pass == 2
+        pass += 1
+        halt if pass >= 4
+      end
+    end.program(console: game_console)
+
+    assert_equal Color.resolve(:green), game_player.run(program).screen.pixel(80, 60)
+  end
+
   def test_a_sprite_over_the_picture_draws_with_another_list_of_colors
     screen = game_player.run(recolored_program, frames: 4).screen
 

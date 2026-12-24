@@ -593,6 +593,11 @@ static uint8_t *places_of(int32_t run) {
   return painted_places + run_fields(run)[RG_RUN_PLACES];
 }
 
+/* Reference#painted_screen?: is the screen that is up one the game paints? To the display that
+ * is a single background, whatever was painted on it, so it goes into blocks whole, as it is
+ * read. A screen drawn from tiles is built a thing at a time. */
+static int32_t painted_screen(void) { return kind < 0 || kind == RG_BITMAP; }
+
 /* Reference#request_repaint: a rebuild of the whole view is owed, and painted when something
  * needs the picture. Painting reads no variable of the game's, so it can wait: what a feature
  * works out from them (a bent background's lines) it works out once a pass and keeps.
@@ -602,25 +607,20 @@ static uint8_t *places_of(int32_t run) {
  * What asks while one is up is the machinery of the game's other screens, which runs every frame
  * whichever is showing. */
 static void request_repaint(void) {
-  if (kind == RG_BITMAP && rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE]) return;
+  if (painted_screen() && rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE]) return;
   owed = 1;
   keep_shares_for_owed_rebuild();
 }
 
 /* A rebuild that request_repaint would have owed, left out because nothing moved. */
 static FEATURE_ONLY void skip_repaint(void) {
-  if (kind == RG_BITMAP && rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE]) return;
+  if (painted_screen() && rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE]) return;
   rebuild_skipped = 1;
 }
 
 /* Reference#exec_scroll_rows, and anything else that changes the picture without painting it:
  * all only ask. */
 void rg_screen_request_rebuild(void) { request_repaint(); }
-
-/* Reference#painted_screen?: is the screen that is up one the game paints? To the display that
- * is a single background, whatever was painted on it, so it goes into blocks whole, as it is
- * read. A screen drawn from tiles is built a thing at a time. */
-FEATURE_ONLY static int32_t painted_screen(void) { return kind < 0 || kind == RG_BITMAP; }
 
 /* Reference#exec_see_through: the amounts have been worked out again for the frame about to be
  * drawn. The painting reads them itself; what this owes is the picture, since one that neither

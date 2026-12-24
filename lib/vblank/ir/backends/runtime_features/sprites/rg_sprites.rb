@@ -519,7 +519,7 @@ def rg_objects_end
   kept = @rg_sprite_layer
   @rg_sprite_layer = @rg_drawing.dup
   # Reference#show_objects_over_picture: in the layer in front of a painted picture, never into it.
-  if @rg_kind == RG_BITMAP && @rg_game_picture_sizes[RG_SIZE_SPRITES_OVER_PICTURE] != 0
+  if rg_painted_screen? && @rg_game_picture_sizes[RG_SIZE_SPRITES_OVER_PICTURE] != 0
     @rg_over_picture = Array.new(RG_SCREEN_CELLS)
     rg_paint_onto_plain_layer(@rg_over_picture)
     @rg_drawing.each { |placed| rg_draw_placed(placed) }
@@ -533,7 +533,7 @@ def rg_objects_end
     return rg_request_repaint
   end
   # The sprite layer is off while a painted screen is up in a game with screens drawn from tiles.
-  return if @rg_kind == RG_BITMAP && @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
+  return if rg_painted_screen? && @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
 
   @rg_drawing.each do |placed|
     rg_mix_as_sprite(placed)

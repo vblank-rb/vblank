@@ -139,7 +139,9 @@ module VBlank
             Music.emit(asm, memory, level_at: (memory[SoundClock::LEVEL] if music_level_at), effects: effects) if songs
             EffectsAtOnce.emit(asm, ->(name) { at(memory, name) }, effects, timer.effects_at_once) if EffectsAtOnce.any?(memory)
             Disc.emit(asm) if disc
-            emit_start(asm, sound: sound, tiles: !tiled.nil?)
+            # A game that shows a painted screen too starts on one page, which is what the painted
+            # screen it starts on keeps. Its `screen` lines and scenes ask for two as tiles come up.
+            emit_start(asm, sound: sound, tiles: !tiled.nil? && !tiled.crosses)
             emit_frame_begins(asm, frame_begins)
             [asm.section, *(faces ? [Faces.reciprocals_section(Lowering::TABLES_HOLDING), Faces.section(memory)] : [])]
           end

@@ -607,7 +607,7 @@ end
 # tiles: its picture is whatever the game painted there, and building the view from scenery would
 # wipe it.
 def rg_request_repaint
-  return if @rg_kind == RG_BITMAP && @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
+  return if rg_painted_screen? && @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
 
   @rg_rebuild_pending = true
   rg_keep_shares_for_pending_rebuild
@@ -632,7 +632,7 @@ end
 
 # A rebuild that rg_request_repaint would have owed, left out because nothing moved.
 def rg_skip_repaint
-  return if @rg_kind == RG_BITMAP && @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
+  return if rg_painted_screen? && @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
 
   @rg_rebuild_skipped = true
 end

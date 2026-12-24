@@ -431,7 +431,7 @@ void rg_objects_end(void) {
   sprite_layer_count = drawing_count;
   /* Reference#show_objects_over_picture: on a painted screen of a game whose sprites are shown over
    * the picture, they go in the layer in front of it, and never into it. */
-  if (kind == RG_BITMAP && rg_game_picture_sizes[RG_SIZE_SPRITES_OVER_PICTURE]) {
+  if (painted_screen() && rg_game_picture_sizes[RG_SIZE_SPRITES_OVER_PICTURE]) {
     for (int32_t at = 0; at < RG_SCREEN_WIDTH * RG_SCREEN_HEIGHT; at++) over_picture[at] = RG_NOTHING_IN_FRONT;
     paint_onto_plain_layer(over_picture);
     for (int32_t i = 0; i < drawing_count; i++) draw_placed(&drawing[i]);
@@ -445,7 +445,7 @@ void rg_objects_end(void) {
     return;
   }
   /* The sprite layer is off while a painted screen is up in a game with screens drawn from tiles. */
-  if (kind == RG_BITMAP && rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE]) return;
+  if (painted_screen() && rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE]) return;
   for (int32_t i = 0; i < drawing_count; i++) {
     mix_as_sprite(&drawing[i]);
     draw_placed(&drawing[i]);

@@ -2886,7 +2886,7 @@ module VBlank
         # is up is the machinery of the game's other screens, which runs every frame whichever
         # is showing. The scenery of the screen that follows is put up as that screen arrives.
         def request_repaint
-          return if @screen_mode == :bitmap && @changes_screen_kind
+          return if painted_screen? && @changes_screen_kind
 
           @picture_owed = true
           @owed_weights = capture_see_through_weights
@@ -3623,7 +3623,7 @@ module VBlank
           # The console's sprite layer is off while a painted screen is up, in a game that also
           # has screens drawn from tiles, so they are counted as drawn and paint nothing here. A
           # game with no such screens has sprites painted onto its picture, which this leaves.
-          return if @screen_mode == :bitmap && @changes_screen_kind
+          return if painted_screen? && @changes_screen_kind
 
           scene = scene_framebuffer
           node.names.each do |name|
