@@ -27,19 +27,22 @@ module SpriteAnimationGames
       end
       image(:on,  "#" => :red)  { SOLID_TILE }
       image(:off, "#" => :blue) { SOLID_TILE }
-      f = var :f, 0
+      f = 0
       declare = -> { sprite :blink, at: [40, 40], frames: %i[on off], rate: rate }
       count = lambda do
         f += 1
         halt if f >= run
       end
       if inside_scene
-        var :state, 0
+        state = 0
         scene :play do
           declare.call
           count.call
         end
-        game_loop { call({ 0 => :play }, number: :state) }
+        game_loop do
+          state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+          call({ 0 => :play }, number: state)
+        end
       else
         declare.call
         game_loop do

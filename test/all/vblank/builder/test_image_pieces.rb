@@ -121,8 +121,8 @@ class TestImagePieces < Minitest::Test
                     pieces: [[0, 0, TestImagePieces.solid(2)], [8, 0, TestImagePieces.solid(2)], [16, 8, TestImagePieces.solid(2)]]
       image :small, colors: %i[transparent red blue], pieces: [[0, 0, TestImagePieces.solid(1)]]
       shape = sprite :shape, at: [40, 40], facing: { medium: :medium, large: :large, small: :small }
-      ticks = var :ticks, 0
-      pick = var :pick, from
+      ticks = 0
+      pick = from
       game_loop do
         ticks += 1
         pick = to if ticks == 3
@@ -173,9 +173,9 @@ class TestImagePieces < Minitest::Test
       image :block, colors: %i[transparent red blue], pieces: [[0, 0, TestImagePieces.solid(1)]]
       shape = sprite :shape, at: [40, 40], facing: { large: :large, small: :small }
       block = sprite :block, at: [58, 50]
-      ticks = var :ticks, 0
-      touched_large = var :touched_large, 0
-      touched_small = var :touched_small, 0
+      ticks = 0
+      touched_large = 0
+      touched_small = 0
       game_loop do
         ticks += 1
         if ticks == 2

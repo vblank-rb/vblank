@@ -14,8 +14,8 @@ class TestTurnReadAsColumnAndRow < Minitest::Test
   def test_a_grid_walked_in_one_loop_reads_each_turns_column_and_row
     game = VBlank.game("GRID", consoles: [game_console]) do
       screen :bitmap
-      cols = var :cols, 0
-      rows = var :rows, 0
+      cols = 0
+      rows = 0
       game_loop do
         cols = 0
         rows = 0
@@ -35,8 +35,8 @@ class TestTurnReadAsColumnAndRow < Minitest::Test
   def test_a_loop_that_skips_a_turn_with_next_still_reads_each_turns_column_and_row
     game = VBlank.game("GRID NEXT", consoles: [game_console]) do
       screen :bitmap
-      cols = var :cols, 0
-      rows = var :rows, 0
+      cols = 0
+      rows = 0
       game_loop do
         cols = 0
         rows = 0
@@ -58,8 +58,8 @@ class TestTurnReadAsColumnAndRow < Minitest::Test
   def test_a_loop_that_divides_by_two_different_numbers_reads_each_turns_answers
     game = VBlank.game("GRID TWO", consoles: [game_console]) do
       screen :bitmap
-      cols = var :cols, 0
-      rows = var :rows, 0
+      cols = 0
+      rows = 0
       game_loop do
         cols = 0
         rows = 0
@@ -79,8 +79,8 @@ class TestTurnReadAsColumnAndRow < Minitest::Test
   def test_a_loop_inside_a_loop_reads_each_loops_own_column_and_row
     game = VBlank.game("GRID NESTED", consoles: [game_console]) do
       screen :bitmap
-      cols = var :cols, 0
-      rows = var :rows, 0
+      cols = 0
+      rows = 0
       game_loop do
         cols = 0
         rows = 0
@@ -112,8 +112,8 @@ class TestTurnReadAsColumnAndRow < Minitest::Test
   def test_a_loop_that_divides_by_a_power_of_two_is_left_alone
     game = VBlank.game("GRID EIGHT", consoles: [game_console]) do
       screen :bitmap
-      cols = var :cols, 0
-      rows = var :rows, 0
+      cols = 0
+      rows = 0
       game_loop do
         cols = 0
         rows = 0
@@ -136,8 +136,8 @@ class TestTurnReadAsColumnAndRow < Minitest::Test
   def test_a_loop_given_a_column_and_a_row_says_which_they_are
     program = VBlank.game("STEPPED", consoles: [game_console]) do
       screen :bitmap
-      cols = var :cols, 0
-      rows = var :rows, 0
+      cols = 0
+      rows = 0
       game_loop do
         360.times do |i|
           cols = i % 20
@@ -155,7 +155,7 @@ class TestTurnReadAsColumnAndRow < Minitest::Test
   def test_a_loop_reading_only_a_remainder_has_no_stepped_pair
     program = VBlank.game("COLUMN ONLY", consoles: [game_console]) do
       screen :bitmap
-      cols = var :cols, 0
+      cols = 0
       game_loop do
         360.times { |i| cols = i % 20 }
       end

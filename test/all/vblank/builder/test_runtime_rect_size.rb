@@ -30,9 +30,13 @@ class TestRuntimeRectSize < Minitest::Test
   private def bar(height, tear_free: false, x: 40)
     build do
       screen :bitmap, tear_free: tear_free
-      var :h, height
-      clear_screen :blue
-      draw_rect_at x, 20, 20, :h, :red
+      h = height
+      func :draw_bar do
+        h += 0 # a write in a routine, so that h is a number the game keeps
+        clear_screen :blue
+        draw_rect_at x, 20, 20, h, :red
+      end
+      call :draw_bar
       wait_vblank if tear_free
       halt
     end
@@ -98,10 +102,15 @@ class TestRuntimeRectSize < Minitest::Test
   private def grid_bar(times, offset)
     build do
       screen :bitmap, tear_free: true
-      cell = var :cell, 5
-      var :h, 12
-      clear_screen :blue
-      draw_rect_at (cell * times) + offset, 20, 20, :h, :red
+      cell = 5
+      h = 12
+      func :draw_bar do
+        cell += 0 # a write in a routine, so that cell is a number the game keeps
+        h += 0 # a write in a routine, so that h is a number the game keeps
+        clear_screen :blue
+        draw_rect_at (cell * times) + offset, 20, 20, h, :red
+      end
+      call :draw_bar
       wait_vblank
       halt
     end
@@ -133,9 +142,13 @@ class TestRuntimeRectSize < Minitest::Test
   private def columns(width, x)
     build do
       screen :bitmap, tear_free: true
-      var :h, 40
-      clear_screen :blue
-      draw_rect_at x, 20, width, :h, :red
+      h = 40
+      func :draw_column do
+        h += 0 # a write in a routine, so that h is a number the game keeps
+        clear_screen :blue
+        draw_rect_at x, 20, width, h, :red
+      end
+      call :draw_column
       wait_vblank
       halt
     end
@@ -170,11 +183,11 @@ class TestRuntimeRectSize < Minitest::Test
     program = build do
       screen :bitmap
       clear_screen :blue
-      h = var :h, 40
+      h = 40
       game_loop do
         clear_screen :blue
         h -= 1
-        draw_rect_at 40, 20, 20, :h, :red
+        draw_rect_at 40, 20, 20, h, :red
       end
     end
 
@@ -187,11 +200,11 @@ class TestRuntimeRectSize < Minitest::Test
     program = build do
       screen :bitmap
       clear_screen :blue
-      h = var :h, 40
+      h = 40
       game_loop do
         clear_screen :blue
         h -= 1
-        draw_rect_at 40, 20, 20, :h, :red
+        draw_rect_at 40, 20, 20, h, :red
       end
     end
 
@@ -203,10 +216,15 @@ class TestRuntimeRectSize < Minitest::Test
   def test_the_height_can_be_an_expression_worked_out_alongside_the_position
     program = build do
       screen :bitmap
-      base = var :base, 10
-      top = var :top, 20
-      clear_screen :blue
-      draw_rect_at base * 4, top + 5, 20, base * 3, :red
+      base = 10
+      top = 20
+      func :draw_bar do
+        base += 0 # a write in a routine, so that base is a number the game keeps
+        top += 0 # a write in a routine, so that top is a number the game keeps
+        clear_screen :blue
+        draw_rect_at base * 4, top + 5, 20, base * 3, :red
+      end
+      call :draw_bar
       halt
     end
 
@@ -226,14 +244,21 @@ class TestRuntimeRectSize < Minitest::Test
     program = build do
       screen :bitmap
       clear_screen :blue
-      x = var :x, 60
-      half = var :half, one / 2 # 0.5, with 16 fraction bits
-      forty = var :forty, 40 * one
-      # y and the height are each a fraction multiply: 40 * 0.5 = 20, brought back to a
-      # whole number of pixels.
-      draw_rect_at x, forty.times_fraction(half, fraction_bits: 16) / one,
-                   20, forty.times_fraction(half, fraction_bits: 16) / one,
-                   Color.resolve(:red)
+      x = 60
+      half = one / 2 # 0.5, with 16 fraction bits
+      forty = 40 * one
+      red = Color.resolve(:red)
+      func :draw_square do
+        x += 0 # a write in a routine, so that x is a number the game keeps
+        half += 0 # a write in a routine, so that half is a number the game keeps
+        forty += 0 # a write in a routine, so that forty is a number the game keeps
+        # y and the height are each a fraction multiply: 40 * 0.5 = 20, brought back to a
+        # whole number of pixels.
+        draw_rect_at x, forty.times_fraction(half, fraction_bits: 16) / one,
+                     20, forty.times_fraction(half, fraction_bits: 16) / one,
+                     red
+      end
+      call :draw_square
       halt
     end
 
@@ -250,9 +275,13 @@ class TestRuntimeRectSize < Minitest::Test
   private def sideways_bar(width, tear_free: false, x: 40)
     build do
       screen :bitmap, tear_free: tear_free
-      var :w, width
-      clear_screen :blue
-      draw_rect_at x, 20, :w, 6, :red
+      w = width
+      func :draw_bar do
+        w += 0 # a write in a routine, so that w is a number the game keeps
+        clear_screen :blue
+        draw_rect_at x, 20, w, 6, :red
+      end
+      call :draw_bar
       wait_vblank if tear_free
       halt
     end
@@ -334,11 +363,11 @@ class TestRuntimeRectSize < Minitest::Test
     program = build do
       screen :bitmap
       clear_screen :blue
-      w = var :w, 8
+      w = 8
       game_loop do
         clear_screen :blue
         w -= 1
-        draw_rect_at 41, 20, :w, 6, :red
+        draw_rect_at 41, 20, w, 6, :red
       end
     end
 
@@ -351,9 +380,14 @@ class TestRuntimeRectSize < Minitest::Test
     program = build do
       screen :bitmap
       clear_screen :blue
-      w = var :w, 3
-      h = var :h, 5
-      draw_rect_at 41, 20, w * 3, h + 2, :red
+      w = 3
+      h = 5
+      func :draw_square do
+        w += 0 # a write in a routine, so that w is a number the game keeps
+        h += 0 # a write in a routine, so that h is a number the game keeps
+        draw_rect_at 41, 20, w * 3, h + 2, :red
+      end
+      call :draw_square
       halt
     end
 

@@ -95,7 +95,7 @@ class TestSpriteOverPicture < Minitest::Test
       fill_rect 0, 44, screen_width, 12, :yellow
       red = sprite :red_block, at: red_at, over_picture: true
       green = sprite :green_block, at: green_at, over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         instance_exec(red, green, passes, &each_pass) if each_pass
         passes += 1

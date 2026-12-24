@@ -16,7 +16,7 @@ module DrawColumnAtTearFreeGames
       screen :bitmap, tear_free: tear_free
       image :bars, width: 2, height: 4, data: BARS
       image(:ghost, "." => :transparent, "W" => :white) { "W\n.\n.\nW\n" }
-      at = var :at, 0
+      at = 0
       game_loop do
         # Repainted every pass, because this screen has two pages and the loop draws on
         # whichever one is hidden — a clear above the loop would paint only one of them.
@@ -72,9 +72,11 @@ module DrawColumnPlacingGames
     VBlank.game("COLUMNS", consoles: [game_console]) do
       screen :bitmap, tear_free: tear_free
       image :steps, width: 2, height: 16, data: art
-      above = var :above, -5
-      over = var :over, 7
+      above = -5
+      over = 7
       game_loop do
+        above += 1 if pressed(:a) # a write, so that above is a number the game keeps
+        over += 1 if pressed(:a) # a write, so that over is a number the game keeps
         clear_screen :gray
         draw_column_at :steps, slice: 0, x: 10, top: 20, height: 16
         draw_column_at :steps, slice: 1, x: 12, top: above, height: 32, width: 3
@@ -102,7 +104,7 @@ module DrawColumnPlacingGames
       screen :bitmap, tear_free: true
       image :one, width: 2, height: 1, data: %i[red green]
       image :two, width: 1, height: 2, data: %i[blue yellow]
-      tall = var :tall, 0
+      tall = 0
       game_loop do
         clear_screen :gray
         TALL_HEIGHTS.each_with_index do |height, n|
@@ -305,7 +307,7 @@ class TestDrawColumnAtSeeThrough < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: tear_free
       image(:lamp, "." => :transparent, "#" => :white) { art }
-      tall = var :tall, 0
+      tall = 0
       # The direct screen is one page, cleared once: every pass then paints the same pixels
       # over the same picture, so the console read part way through a pass still shows all
       # of it. Cleared at the top of each pass instead, a pass that only just fits in a frame
@@ -367,7 +369,7 @@ class TestDrawColumnAtSeeThrough < Minitest::Test
     b.instance_eval do
       screen :bitmap
       image :tall, width: 2, height: TALL_ROWS, data: data, transparent: true
-      tall = var :tall, 0
+      tall = 0
       game_loop do
         clear_screen :gray
         tall = TALL_ROWS

@@ -63,6 +63,24 @@ class TestPictureFont < Minitest::Test
     b.program
   end
 
+  # A game whose loop draws a number it keeps, which starts at +start+ and is given to +draw+.
+  private def bitmap_game_drawing(start, space: false, spacing: 0, &draw)
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      clear_screen :black
+      TestPictureFont.declare_numerals(self, space: space, spacing: spacing)
+      score = start
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        instance_exec(score, &draw)
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
   private def tiled_game(space: false, &declare)
     b = Builder.new
     b.instance_eval do
@@ -91,7 +109,7 @@ class TestPictureFont < Minitest::Test
   # --- a bitmap screen ---
 
   def test_a_live_number_draws_each_digit_as_its_numeral
-    prog = bitmap_game { draw_number var(:score, 407), 20, 30, digits: 4, font: :numerals }
+    prog = bitmap_game_drawing(407) { |score| draw_number score, 20, 30, digits: 4, font: :numerals }
     s = game_player.run(prog, frames: 2).screen
     assert_no_numeral(s, 20, 30, BLACK) # the thousands: a leading nought, dropped
     assert_numeral(s, "4", 24, 30)
@@ -104,7 +122,7 @@ class TestPictureFont < Minitest::Test
     b.instance_eval do
       screen :bitmap
       TestPictureFont.declare_numerals(self)
-      score = var :score, 8
+      score = 8
       game_loop do
         clear_screen :black
         draw_number score, 20, 30, digits: 2, font: :numerals
@@ -119,7 +137,7 @@ class TestPictureFont < Minitest::Test
   end
 
   def test_a_font_with_a_space_draws_it_for_each_leading_nought
-    prog = bitmap_game(space: true) { draw_number var(:score, 5), 20, 30, digits: 3, font: :numerals }
+    prog = bitmap_game_drawing(5, space: true) { |score| draw_number score, 20, 30, digits: 3, font: :numerals }
     s = game_player.run(prog, frames: 2).screen
     assert_numeral(s, " ", 20, 30)
     assert_numeral(s, " ", 24, 30)
@@ -127,14 +145,16 @@ class TestPictureFont < Minitest::Test
   end
 
   def test_nought_shows_as_a_nought
-    prog = bitmap_game { draw_number var(:score, 0), 20, 30, digits: 2, font: :numerals }
+    prog = bitmap_game_drawing(0) { |score| draw_number score, 20, 30, digits: 2, font: :numerals }
     s = game_player.run(prog, frames: 2).screen
     assert_no_numeral(s, 20, 30, BLACK)
     assert_numeral(s, "0", 24, 30)
   end
 
   def test_the_field_is_placed_by_name_and_spaced_by_spacing
-    prog = bitmap_game(spacing: 2) { draw_number var(:score, 36), :right, 30, digits: 3, within: 0...40, font: :numerals }
+    prog = bitmap_game_drawing(36, spacing: 2) do |score|
+      draw_number score, :right, 30, digits: 3, within: 0...40, font: :numerals
+    end
     s = game_player.run(prog, frames: 2).screen
     # Three columns of 4 and two gaps of 2 make 16, so the field starts at 24.
     assert_numeral(s, "3", 30, 30)
@@ -168,8 +188,12 @@ class TestPictureFont < Minitest::Test
     b.instance_eval do
       screen :tiled
       TestPictureFont.declare_numerals(self)
-      draw_number var(:score, 407), 20, 30, digits: 4, font: :numerals
-      game_loop { wait_vblank }
+      score = 407
+      draw_number score, 20, 30, digits: 4, font: :numerals
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        wait_vblank
+      end
     end
     b.finalize_program
     prog = b.program
@@ -186,9 +210,13 @@ class TestPictureFont < Minitest::Test
     b.instance_eval do
       screen :tiled
       TestPictureFont.declare_numerals(self, space: true)
-      draw_number var(:score, 6), 20, 30, digits: 2, font: :numerals
+      score = 6
+      draw_number score, 20, 30, digits: 2, font: :numerals
       draw_text "38", 20, 40, font: :numerals
-      game_loop { wait_vblank }
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        wait_vblank
+      end
     end
     b.finalize_program
     prog = b.program
@@ -235,7 +263,7 @@ class TestPictureFont < Minitest::Test
   end
 
   # A game whose pack holds the ten numeral tiles, built on +mode+'s screen. The block is given
-  # the pack and draws with it.
+  # the pack and declares the font :pack_digits, in which the loop draws a number it keeps.
   private def digit_pack_game(folder, mode, &draw)
     game = digit_copy_game(folder)
     b = Builder.new
@@ -247,7 +275,12 @@ class TestPictureFont < Minitest::Test
       end
       clear_screen :black if mode == :bitmap
       instance_exec(pack, &draw)
-      game_loop { wait_vblank }
+      shown = 1_234_567_890
+      game_loop do
+        shown += 1 if pressed(:a) # a write, so that shown is a number the game keeps
+        draw_number shown, 24, 32, digits: 10, font: :pack_digits
+        wait_vblank
+      end
     end
     b.finalize_program
     game_player.run(b.program, frames: 3).screen
@@ -265,7 +298,6 @@ class TestPictureFont < Minitest::Test
       s = digit_pack_game(folder, :bitmap) do |pack|
         image :digit_strip, width: 80, height: 8, colors: pack[:palette], places: pack[:digits].tiles(0, across: 10)
         font :pack_digits, strip: :digit_strip, characters: "0123456789"
-        draw_number var(:shown, 1_234_567_890), 24, 32, digits: 10, font: :pack_digits
       end
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].each_with_index { |digit, at| assert_digit_tile(s, digit, 24 + (at * 8), 32) }
     end
@@ -286,8 +318,12 @@ class TestPictureFont < Minitest::Test
           [digit, :"pack_#{digit}"]
         end
         font :pack_digits, pictures: pictures
-        draw_number var(:shown, 1_234_567_890), 24, 32, digits: 10, font: :pack_digits
-        game_loop { wait_vblank }
+        shown = 1_234_567_890
+        draw_number shown, 24, 32, digits: 10, font: :pack_digits
+        game_loop do
+          shown += 1 if pressed(:a) # a write, so that shown is a number the game keeps
+          wait_vblank
+        end
       end
       b.finalize_program
       s = game_player.run(b.program, frames: 3).screen
@@ -303,8 +339,12 @@ class TestPictureFont < Minitest::Test
       screen :bitmap
       clear_screen :black
       TestPictureFont.declare_numeral_strip(self)
-      draw_number var(:score, 407), 20, 30, digits: 4, font: :numerals
-      game_loop { wait_vblank }
+      score = 407
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        draw_number score, 20, 30, digits: 4, font: :numerals
+        wait_vblank
+      end
     end
     b.finalize_program
     s = game_player.run(b.program, frames: 2).screen
@@ -323,8 +363,8 @@ class TestPictureFont < Minitest::Test
   end
 
   def test_leading_zeros_draw_the_nought_picture_in_every_place
-    prog = bitmap_game(space: true) do
-      draw_number var(:minutes, 7), 20, 30, digits: 3, font: :numerals, leading_zeros: true
+    prog = bitmap_game_drawing(7, space: true) do |minutes|
+      draw_number minutes, 20, 30, digits: 3, font: :numerals, leading_zeros: true
       draw_number 5, 20, 40, digits: 2, font: :numerals, leading_zeros: true
     end
     s = game_player.run(prog, frames: 2).screen
@@ -340,8 +380,12 @@ class TestPictureFont < Minitest::Test
     b.instance_eval do
       screen :tiled
       TestPictureFont.declare_numerals(self)
-      draw_number var(:minutes, 7), 20, 30, digits: 3, font: :numerals, leading_zeros: true
-      game_loop { wait_vblank }
+      minutes = 7
+      draw_number minutes, 20, 30, digits: 3, font: :numerals, leading_zeros: true
+      game_loop do
+        minutes += 1 if pressed(:a) # a write, so that minutes is a number the game keeps
+        wait_vblank
+      end
     end
     b.finalize_program
     prog = b.program
@@ -356,9 +400,13 @@ class TestPictureFont < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      draw_number var(:minutes, 7), 40, 20, :white, digits: 3, leading_zeros: true
+      minutes = 7
       draw_text "007", 40, 40, :white
-      game_loop { wait_vblank }
+      game_loop do
+        minutes += 1 if pressed(:a) # a write, so that minutes is a number the game keeps
+        draw_number minutes, 40, 20, :white, digits: 3, leading_zeros: true
+        wait_vblank
+      end
     end
     b.finalize_program
     s = game_player.run(b.program, frames: 2).screen
@@ -369,7 +417,7 @@ class TestPictureFont < Minitest::Test
   end
 
   def test_leading_zeros_must_be_true_or_false
-    err = refusal { draw_number var(:score, 1), 20, 30, font: :numerals, leading_zeros: 2 }
+    err = refusal_drawing(1) { |score| draw_number score, 20, 30, font: :numerals, leading_zeros: 2 }
     assert_match(/true or false/, err.message)
   end
 
@@ -379,13 +427,17 @@ class TestPictureFont < Minitest::Test
     assert_raises(ArgumentError) { bitmap_game(&game) }
   end
 
+  private def refusal_drawing(start, &draw)
+    assert_raises(ArgumentError) { bitmap_game_drawing(start, &draw) }
+  end
+
   def test_a_character_the_font_lacks_is_refused
     err = refusal { draw_text "1A", 20, 30, font: :numerals }
     assert_match(/font :numerals has no "A"/, err.message)
   end
 
   def test_a_colour_with_a_picture_font_is_refused
-    err = refusal { draw_number var(:score, 1), 20, 30, :white, font: :numerals }
+    err = refusal_drawing(1) { |score| draw_number score, 20, 30, :white, font: :numerals }
     assert_match(/takes no colour/, err.message)
   end
 
@@ -403,9 +455,9 @@ class TestPictureFont < Minitest::Test
   end
 
   def test_a_number_in_a_font_without_every_digit_is_refused
-    err = refusal do
+    err = refusal_drawing(1) do |score|
       font :few, pictures: { "0" => :numeral_0, "1" => :numeral_1 }
-      draw_number var(:score, 1), 20, 30, font: :few
+      draw_number score, 20, 30, font: :few
     end
     assert_match(/"2"/, err.message)
   end
@@ -423,8 +475,9 @@ class TestPictureFont < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: tear_free
       TestPictureFont.declare_numerals(self, space: space)
-      pan = var :pan, 3
+      pan = 3
       game_loop do
+        pan += 1 if pressed(:a) # a write, so that pan is a number the game keeps
         clear_screen :black
         draw_number 42, instance_exec(pan, &column), 20, digits: 3, font: :numerals, leading_zeros: true
         wait_vblank
@@ -455,9 +508,11 @@ class TestPictureFont < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: true
       TestPictureFont.declare_numerals(self)
-      pan = var :pan, 3
-      score = var :score, 407
+      pan = 3
+      score = 407
       game_loop do
+        pan += 1 if pressed(:a) # a write, so that pan is a number the game keeps
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         clear_screen :black
         draw_number score, 100 - (pan * 2), 20, digits: 3, font: :numerals
         wait_vblank
@@ -478,6 +533,7 @@ class TestPictureFont < Minitest::Test
 
   def test_a_column_the_game_works_out_on_a_tiled_screen_is_refused_in_plain_words
     err = assert_raises(ArgumentError) do
+      # var: a refusal above the game loop, where a plain number in the column is a constant.
       tiled_game { draw_number var(:score, 1), 100 - (var(:pan, 3) * 2), 30, digits: 2, font: :numerals }
     end
     assert_match(/left edge/, err.message)
@@ -490,9 +546,11 @@ class TestPictureFont < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: true
       TestPictureFont.declare_numerals(self)
-      pan = var :pan, 3
-      score = var :score, digits_shown_from
+      pan = 3
+      score = digits_shown_from
       game_loop do
+        pan += 1 if pressed(:a) # a write, so that pan is a number the game keeps
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         clear_screen :black
         inside 0, 0, 240, 122 do
           draw_number score, 100 - (pan * 2), 120, digits: 2, font: :numerals
@@ -518,9 +576,11 @@ class TestPictureFont < Minitest::Test
     rom = VBlank.build("DIGITSIN", console: :gba, out: out, err: err) do
       screen :bitmap, tear_free: true
       TestPictureFont.declare_numerals(self)
-      pan = var :pan, 3
-      score = var :score, 42
+      pan = 3
+      score = 42
       game_loop do
+        pan += 1 if pressed(:a) # a write, so that pan is a number the game keeps
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         clear_screen :black
         inside 0, 0, 240, 122 do
           draw_number score, 100 - (pan * 2), 120, digits: 2, font: :numerals

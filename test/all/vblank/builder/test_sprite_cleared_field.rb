@@ -208,7 +208,7 @@ class TestSpriteClearedField < Minitest::Test
       screen :bitmap
       image(:block, "#" => :red) { BLOCK }
       clear_screen :white
-      state = var :state, PLAY
+      state = PLAY
       step = 0
       scene(:play) do
         sprite(:block, at: START)
@@ -219,7 +219,7 @@ class TestSpriteClearedField < Minitest::Test
       end
       scene(:rest) {}
       game_loop do
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end
@@ -234,7 +234,7 @@ class TestSpriteClearedField < Minitest::Test
       screen :bitmap
       image(:block, "#" => :red) { BLOCK }
       clear_screen :white
-      var :state, PLAY
+      state = PLAY
       step = 0
       scene(:play) do
         hero = sprite(:block, at: START)
@@ -243,7 +243,8 @@ class TestSpriteClearedField < Minitest::Test
       end
       scene(:rest) {}
       game_loop do
-        call({ PLAY => :play, REST => :rest }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ PLAY => :play, REST => :rest }, number: state)
         step += 1
       end
     end

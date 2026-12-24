@@ -11,8 +11,8 @@ class TestPulled < Minitest::Test
   private def adding_up_a
     builder = VBlank::Builder.new
     builder.instance_eval do
-      total = var :total, 0
-      last = var :last, 0
+      total = 0
+      last = 0
       game_loop do
         last = pulled(:a)
         total += last

@@ -26,7 +26,7 @@ class TestFixedSprite < Minitest::Test
       image(:clock, "#" => :white) { (["########"] * 8).join("\n") }
       sprite :mover, at: [100, 60]
       sprite :clock, at: [100, 100], fixed: fixed
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         camera 3, 0 if movement == :camera

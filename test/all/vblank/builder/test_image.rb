@@ -167,9 +167,14 @@ class TestImage < Minitest::Test
     fb = screen_after do
       screen :bitmap
       image :dot, width: 1, height: 1, data: [:red]
-      var :px, 100
-      var :py, 50
-      blit :dot, :px, :py
+      px = 100
+      py = 50
+      game_loop do
+        px += 1 if pressed(:a) # a write, so that px is a number the game keeps
+        py += 1 if pressed(:a) # a write, so that py is a number the game keeps
+        blit :dot, px, py
+        halt
+      end
     end
 
     assert_equal Color.resolve(:red), fb.pixel(100, 50)
@@ -183,9 +188,11 @@ class TestImage < Minitest::Test
     prog = build do
       screen :bitmap
       image :band, width: 200, height: 2, data: Array.new(400, :red)
-      far_right = var :far_right, 0x7FFF_FFF0
-      far_left = var :far_left, -0x8000_0000
+      far_right = 0x7FFF_FFF0
+      far_left = -0x8000_0000
       game_loop do
+        far_right += 1 if pressed(:a) # a write, so that far_right is a number the game keeps
+        far_left += 1 if pressed(:a) # a write, so that far_left is a number the game keeps
         clear_screen :blue
         blit :band, far_right, 10
         blit :band, 10, far_right

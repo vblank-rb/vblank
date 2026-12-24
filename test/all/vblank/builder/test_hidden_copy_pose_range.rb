@@ -16,7 +16,7 @@ class TestHiddenCopyPoseRange < Minitest::Test
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       image(:bar, "#" => :white) { "#{'#' * 8}\n" * 8 }
       blink = table :blink, [1, 1, 1]
-      passes = var :passes, 0
+      passes = 0
       piece = sprite :piece, at: [16, 16], facing: { first: :dot, second: :bar }
       game_loop do
         pick = blink[passes % 3]
@@ -37,7 +37,7 @@ class TestHiddenCopyPoseRange < Minitest::Test
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       image(:bar, "#" => :white) { "#{'#' * 8}\n" * 8 }
       blink = table :blink, entries
-      step = var :step, 0
+      step = 0
       pieces = (0...6).map { |n| sprite :"p#{n}", at: [8 + (n * 8), 16], facing: { first: :dot, second: :bar } }
       game_loop do
         pieces.each { |piece| piece.face %i[first second], showing: blink[step] }
@@ -108,7 +108,7 @@ class TestHiddenCopyPoseRange < Minitest::Test
         image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
         image(:bar, "#" => :white) { "#{'#' * 8}\n" * 8 }
         blink = table :blink, [0, 1, 0, 1]
-        step = var :step, 0
+        step = 0
         pieces = (0...sprites).map { |n| sprite :"p#{n}", at: [8 + n, 16], facing: { first: :dot, second: :bar } }
         game_loop do
           pieces.each { |piece| piece.face %i[first second], showing: blink[step] }

@@ -20,7 +20,7 @@ class TestPoolDrawnByScene < Minitest::Test
       screen :tiled
       image(:dot, "#" => :yellow) { "########\n" * 8 }
       t = 0
-      where = var :where, 0
+      where = 0
       scene(:title) { draw_text "TITLE", 10, 10, :white }
       scene :playing do
         sparks = pool :spark, x: 0, y: 0, capacity: 8, image: :dot
@@ -33,7 +33,7 @@ class TestPoolDrawnByScene < Minitest::Test
         t += 1
         where = 1 if t == 6
         where = 0 if t == 12
-        call({ 0 => :title, 1 => :playing }, number: :where)
+        call({ 0 => :title, 1 => :playing }, number: where)
       end
     end
     builder.finalize_program

@@ -180,7 +180,7 @@ class TestSpriteTiles < Minitest::Test
       set = sprite_tiles :ball_tiles, count: 4, colors: :ball
       image :a, tiles_from: :ball_tiles, pieces: [[0, 0, 0], [8, 0, 1]]
       sprite :a, at: [40, 20]
-      read = var :read, 0
+      read = 0
       game_loop do
         set.copy_from bytes, at: 2, count: 2, to: 0
         # The index is worked out as the game runs, so the read is the console's, not the build's.

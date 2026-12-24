@@ -94,6 +94,7 @@ class TestStatusBar < Minitest::Test
       "needs a `screen :tiled`" => -> { screen :bitmap },
       "takes no layer" => -> { layers(:ui) && layer(:ui) { status_bar :score, tiles: :bar_tiles, map: ["#"], top: 0 } },
       "holds 32 by 32 cells" => -> { status_bar :score, tiles: :bar_tiles, map: ["#" * 33], top: 0 },
+      # var: a refusal above the game loop, where a plain number is a constant.
       "must be a whole number" => -> { status_bar :score, tiles: :bar_tiles, map: ["#"], top: var(:row, 3) }
     }.each do |phrase, misuse|
       error = assert_raises(ArgumentError, phrase) do
@@ -109,6 +110,23 @@ class TestStatusBar < Minitest::Test
     end
   end
 
+  def test_a_bar_at_a_row_the_game_changes_is_a_friendly_error
+    error = assert_raises(ArgumentError) do
+      program do
+        screen :tiled
+        image(:green_art, "#" => :green) { SOLID_TILE }
+        tiles :bar_tiles, "#" => :green_art
+        row = 3
+        game_loop do
+          row += 1 if pressed(:a) # a write, so that row is a number the game keeps
+          status_bar :score, tiles: :bar_tiles, map: ["#"], top: row
+        end
+      end
+    end
+
+    assert_includes error.message, "must be a whole number"
+  end
+
   # A game that runs +bar_scene+ from its first pass, a scene with nothing of its own from pass
   # 5, and +bar_scene+ again from pass 8, over a red field every screen shows.
   private def scene_leaves_and_comes_back(&bar_scene)
@@ -120,15 +138,15 @@ class TestStatusBar < Minitest::Test
       tiles :field_tiles, "#" => :red_art
       tiles :bar_tiles, "#" => :green_art, "o" => :blue_art
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:play) { instance_exec(tick, &bar_scene) }
       scene(:pause) {}
       game_loop do
         tick += 1
         state = 1 if tick == 5
         state = 0 if tick == 8
-        call({ 0 => :play, 1 => :pause }, number: :state)
+        call({ 0 => :play, 1 => :pause }, number: state)
       end
     end
   end
@@ -145,14 +163,14 @@ class TestStatusBar < Minitest::Test
       tiles :blue_tiles, "#" => :blue_art
       tiles :bar_tiles, "#" => :green_art
       status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :one, tiles: :red_tiles, map: Array.new(32) { "#" * 32 } }
       scene(:two) { background :two, tiles: :blue_tiles, map: Array.new(32) { "#" * 32 } }
       game_loop do
         tick += 1
         state = 1 if tick == 4
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
       end
     end
 
@@ -200,7 +218,7 @@ class TestStatusBar < Minitest::Test
   def test_a_bar_put_up_later_in_the_game_loop_shows_from_the_first_frame
     prog = routine_bar_game do
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
-      step = var :step, 0
+      step = 0
       game_loop do
         call :put_up_bar if step >= 4
         step += 1
@@ -231,15 +249,15 @@ class TestStatusBar < Minitest::Test
   private def early_bar_across_scenes(sprite:)
     routine_bar_game do
       image(:ball, "#" => :white) { (["########"] * 8).join("\n") }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
       scene(:two) { state = 1 }
       self.sprite :ball, at: [8, 8] if sprite
       game_loop do
         tick += 1
         state = 1 if tick == 4
-        call({ 0 => :one, 1 => :two }, number: :state)
+        call({ 0 => :one, 1 => :two }, number: state)
         call :put_up_bar if tick > 20
       end
     end
@@ -248,7 +266,7 @@ class TestStatusBar < Minitest::Test
   # ...with the field put up by a routine called before the loop,
   def test_a_bar_shows_with_a_field_put_up_by_a_routine_before_the_loop
     prog = routine_bar_game do
-      step = var :step, 0
+      step = 0
       func(:put_up_field) { background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
       call :put_up_field
       game_loop do
@@ -264,11 +282,12 @@ class TestStatusBar < Minitest::Test
   # ...or inside a test before the loop,
   def test_a_bar_shows_with_a_field_put_up_inside_a_test_before_the_loop
     prog = routine_bar_game do
-      step = var :step, 0
-      wanted = var :wanted, 1
+      step = 0
+      wanted = 1
       func(:maybe_put_up_field) { background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } if wanted == 1 }
       call :maybe_put_up_field
       game_loop do
+        wanted += 1 if pressed(:a) # a write, so that wanted is a number the game keeps
         call :put_up_bar if step >= 2
         step += 1
       end
@@ -281,7 +300,7 @@ class TestStatusBar < Minitest::Test
   # ...or first in the loop, where the frame after the pass that puts the field up shows the bar,
   def test_a_bar_shows_with_a_field_first_put_up_in_the_loop
     prog = routine_bar_game do
-      step = var :step, 0
+      step = 0
       func(:put_up_field) { background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
       game_loop do
         call :put_up_field
@@ -297,11 +316,12 @@ class TestStatusBar < Minitest::Test
   # ...or as a scene's own field comes up.
   def test_a_bar_shows_with_a_scenes_field
     prog = routine_bar_game do
-      step = var :step, 0
-      state = var :state, 0
+      step = 0
+      state = 0
       scene(:play) { background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
       game_loop do
-        call({ 0 => :play }, number: :state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :play }, number: state)
         call :put_up_bar if step >= 3
         step += 1
       end

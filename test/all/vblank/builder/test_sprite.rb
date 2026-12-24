@@ -255,7 +255,7 @@ class TestSprite < Minitest::Test
       sprite :walker1, at: [10, 20], facing: { left: :left, right: :right }
       second = sprite :walker2, at: [40, 50], facing: { left: :left, right: :right }
       sprite :banner, image: :flag, at: [90, 30]
-      steps = var :steps, 0
+      steps = 0
       game_loop do
         if steps < 3
           steps += 1

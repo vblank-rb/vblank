@@ -79,7 +79,7 @@ module FacingSheetGames
                  sprite :hero, at: [40, 40], facing_from: "/walk.png", tile: 8, dirs: DIRS
                end
         hero.face face
-        f = var :f, 0
+        f = 0
         game_loop do
           wait_vblank
           f += 1

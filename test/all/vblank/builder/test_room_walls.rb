@@ -36,7 +36,7 @@ module RoomWallsGames
       room = background(:room, tiles: :dungeon, map: maps, walls: walls)
       hero = sprite :hero_t, at: start
       hero.blocked_by room
-      moved = var :moved, 0
+      moved = 0
       game_loop do
         wait_vblank
         room.show_map 1 if pressed(:a)
