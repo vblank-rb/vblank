@@ -124,6 +124,22 @@ module ClockSetToTests
     assert_equal [1, 2031], [after[:set], after[:year]]
   end
 
+  # A reading noted above the loop, which the game changes later, is the reading of its line: here
+  # the hour just set, not the one the clock showed at power-on.
+  def test_a_reading_noted_above_the_loop_is_the_reading_of_its_line
+    saturday = SATURDAY
+    game = VBlank.build("NOTED", console: game_console, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      now = clock
+      noted = 0
+      now.set_to(**saturday)
+      noted = now.hour
+      game_loop { noted += 1 if pressed(:a) }
+    end
+
+    assert_equal 8, game_player.clock_at(THURSDAY).run(game.source_program, frames: 3)[:noted]
+  end
+
   # On a cartridge with no clock, setting it does nothing: it reads zeros still.
   def test_setting_a_missing_clock_does_nothing
     player = game_player.run(setting_program, frames: 4)

@@ -161,14 +161,62 @@ class TestFrameSync < Minitest::Test
   def test_a_sync_in_a_func_called_before_the_loop_is_honoured
     program, = build do
       screen :bitmap
-      seen = var :seen, 0
+      seen = 0
       func(:pause) { wait_vblank }
       repeat(5) { call :pause }
       seen = frames_since_power_on
-      game_loop {}
+      game_loop { seen += 1 if pressed(:a) }
     end
 
     assert_operator game_player.run(program, frames: LONG_RUN)[:seen], :>=, 5
+  end
+
+  # A number the game changes later keeps the count of the line that sets it, not the count at
+  # power-on, when nothing had been shown.
+  def test_a_frame_count_noted_above_the_loop_is_the_count_of_its_line
+    program, = build do
+      screen :bitmap
+      seen = 0
+      repeat(5) { wait_vblank }
+      seen = frames_since_power_on
+      later = frames_since_power_on + 100
+      game_loop do
+        seen += 1 if pressed(:a)
+        later += 1 if pressed(:a)
+      end
+    end
+    run = game_player.run(program, frames: LONG_RUN)
+
+    assert_operator run[:seen], :>=, 5
+    assert_equal run[:seen] + 100, run[:later]
+  end
+
+  def test_a_frame_count_noted_in_an_instance_variable_is_the_count_of_its_line
+    program, = build do
+      screen :bitmap
+      repeat(5) { wait_vblank }
+      @started = frames_since_power_on
+      seen = 0
+      game_loop do
+        @started += 1 if pressed(:a)
+        seen = @started
+      end
+    end
+
+    assert_operator game_player.run(program, frames: LONG_RUN)[:seen], :>=, 5
+  end
+
+  def test_a_timer_s_ticks_noted_above_the_loop_are_the_ticks_of_its_line
+    program, = build do
+      screen :bitmap
+      beat = timer :beat, per_second: 60
+      ticked = 0
+      repeat(10) { wait_vblank }
+      ticked = beat.ticks
+      game_loop { ticked += 1 if pressed(:a) }
+    end
+
+    assert_operator game_player.run(program, frames: LONG_RUN * 2)[:ticked], :>=, 8
   end
 
   # A scene's body runs once a pass, as the loop's does, so a wait written straight in it is

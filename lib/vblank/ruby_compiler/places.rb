@@ -1342,6 +1342,12 @@ module VBlank
         write(target.key, target.binding, target.place)
       end
 
+      # Did the last build give the local of +key+ a variable? Asked above the line that writes it.
+      def written_last_build?(key) = @known.include?(key)
+
+      # Did a line of the last build write the game block's own instance variable +name+?
+      def field_written_last_build?(name) = known_of(WriteLineKey).any? { |line| line.path == [:self] && line.name == name }
+
       # The game variable a write of the local +key+ goes into.
       def write(key, binding, place)
         @written << key

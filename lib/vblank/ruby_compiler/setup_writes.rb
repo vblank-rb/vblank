@@ -163,7 +163,8 @@ module VBlank
         return if variable&.handle.equal?(held)
         # A draw is the name's own number, unless the console writes the name's variable too.
         return if own_draw?(held) && !@ruby_compiler_handed&.key?(variable&.handle&.name)
-        return unless reads_number_that_changes?(held.node)
+        # A count or a clock moves on by itself. A name the game never changes is left reading it.
+        return unless reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
 
         keeping_numbers_from_writes do
           # The variable starts at 0, and the line stores the number where it stands.
@@ -183,6 +184,18 @@ module VBlank
         node.walk.any? do |each|
           each.attrs.values.grep(Symbol).any? do |name|
             @ruby_compiler_handed&.key?(name) || @ruby_compiler_copies&.include?(name) || name.start_with?("__rand_")
+          end
+        end
+      end
+
+      # Does the expression +node+ read what moves on as the game runs with no line that writes it:
+      # the count of frames, the clock, or a timer's ticks?
+      def reads_counter?(node)
+        node.walk.any? do |each|
+          case each.kind
+          when :clock, :timer_ticks then true
+          when :var_ref then each.name == IR::Frames::COUNT
+          else false
           end
         end
       end
@@ -230,7 +243,8 @@ module VBlank
         host = binding.receiver
         # The setting up's own instance variable, which no method of the host reads.
         held = host.instance_variable_get(name) # rubocop:disable VBlank/ReachAround
-        return unless held.is_a?(DSL::Value) && !own_draw?(held) && reads_number_that_changes?(held.node)
+        return unless held.is_a?(DSL::Value) && !own_draw?(held)
+        return unless reads_number_that_changes?(held.node) || (@ruby_compiler_places.field_written_last_build?(name) && reads_counter?(held.node))
 
         keeping_numbers_from_writes do
           copy = Kinds::Variable.lasting_copy(self, name.to_s.delete_prefix("@").to_sym, held)
