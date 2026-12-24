@@ -17,13 +17,19 @@
 # What you never touch: the collision test, the wall rectangles, the bounding boxes.
 # You say which tiles are solid; the hero stops at them.
 #
-# Run it to build examples/build/maze.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. The room is the size of the Advance's screen, so a
+# bigger screen shows it in the middle.
+#
+# Run it to build the game for each of those consoles, in examples/build/:
 #   ruby examples/maze.rb
 
 require_relative "../lib/vblank"
 
 module Maze
   SPEED = 2
+  ROOM_WIDTH = 240 # the room's 30 tiles of 8 pixels
+  ROOM_HEIGHT = 160 # and its 20
 
   # A 30x20-tile room (240x160, the whole screen): a wall border with a grid of thick
   # pillars, leaving wide corridors between them. "#" is a wall, "." is floor.
@@ -50,7 +56,7 @@ module Maze
     "##############################",
   ]
 
-  GAME = VBlank.game("MAZE", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("MAZE", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :tiled # tile mode: a background room + a hardware sprite over it
 
     # Two 8x8 tiles: a brick wall and a dark floor. A little texture in each so a run
@@ -100,6 +106,12 @@ module Maze
 
     hero = sprite :guy, at: [8, 16] # start in the corridor along the left wall
     hero.blocked_by room            # <- walls now stop it, automatically
+
+    # On a screen bigger than the room, the camera starts left of it and above it, where there is
+    # nothing, so the room shows in the middle.
+    left = [(screen_width - ROOM_WIDTH) / 2, 0].max
+    top = [(screen_height - ROOM_HEIGHT) / 2, 0].max
+    camera(-left, -top)
 
     game_loop do
       # Hold a direction to walk. Each `move` is checked against the walls for you, so

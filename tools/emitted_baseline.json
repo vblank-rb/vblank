@@ -242,19 +242,23 @@
       "data": 6316
     },
     "maze": {
-      "code": 3068,
+      "code": 3164,
       "data": 0
     },
     "maze@gbc": {
-      "code": 8058,
-      "data": 6272
+      "code": 7080,
+      "data": 6240
     },
     "maze@genesis": {
-      "code": 4002,
+      "code": 4106,
       "data": 2508
     },
+    "maze@ps1": {
+      "code": 11244,
+      "data": 5292
+    },
     "maze@snes": {
-      "code": 6666,
+      "code": 6924,
       "data": 3322
     },
     "meadow": {

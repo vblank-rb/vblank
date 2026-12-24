@@ -54,6 +54,8 @@ class TestEveryExamplePlays < Minitest::Test
     }),
     # The hero walked right along the top of the room, then down, then left into the wall.
     "level" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
+    # The hero walked right into a pillar, down beside it, then left to the wall.
+    "maze" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
     # A spark a frame until every slot is taken, then past it, the oldest given up for each new one.
