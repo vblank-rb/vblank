@@ -28,7 +28,9 @@ class TestEveryExamplePlays < Minitest::Test
   # `consoles:` and give it a line here, long enough to see what it animates go round.
   FIVE_CONSOLE_EXAMPLES = {
     # Two turns of the coin, walked up and left and then down and right.
-    "animate" => Watch.new(frames: 48, held: { 7..20 => %i[left up], 27..44 => %i[right down] })
+    "animate" => Watch.new(frames: 48, held: { 7..20 => %i[left up], 27..44 => %i[right down] }),
+    # The heart walked left over one post and past it, then right over both and past the other.
+    "sprite_mover" => Watch.new(frames: 80, held: { 5..27 => %i[left], 31..76 => %i[right] })
   }.freeze
 
   # Each example's games, by the file's name: a file declares them as it is loaded.

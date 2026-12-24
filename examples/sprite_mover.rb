@@ -6,11 +6,11 @@
 # The heart is a `sprite`: a named image that owns its position and moves around
 # leaving no trail. That's the whole point of this example. A sprite remembers the
 # pixels underneath itself and paints them back when it moves, and the framework
-# redraws it for you each frame during the vertical blank (the safe window to touch
-# the screen). So there's no `clear_screen` in the loop and no `blit` — the field is
-# painted once up front, and moving the heart is just changing `hero.x`/`hero.y`.
-# Compare the redraw-everything way (clear the whole screen and re-blit every
-# frame): that does more work each frame and tears once there's enough on screen.
+# redraws it for you each frame, between one picture and the next. So there's no
+# `clear_screen` in the loop and no `blit` — the field is painted once up front, and
+# moving the heart is just changing `hero.x`/`hero.y`. Compare the redraw-everything
+# way (clear the whole screen and re-blit every frame): that does more work each frame
+# and can tear once there's enough on screen.
 #
 # It also shows what a LAYER is for. There are two posts, and `layers` names the
 # depths back to front in one line: the left post is in :backdrop, the heart is in
@@ -19,7 +19,11 @@
 # written after the heart, so declaration order alone would put both on top — the stack
 # is the only thing deciding it, and you can see both halves of that at once.
 #
-# Run it to build examples/sprite_mover.gba:
+# The one file plays on the Game Boy Advance, the Super Nintendo, the Sega Genesis, the
+# PlayStation, DOS and the Game Boy Color. The heart and the posts are placed from
+# `screen_width` and `screen_height`, so they sit in the middle of any of those screens.
+#
+# Run it to build the game for each of those consoles:
 #   ruby examples/sprite_mover.rb
 
 require_relative "../lib/vblank"
@@ -41,7 +45,7 @@ module SpriteMover
 
   # The game as a block the builder runs, so a test can drive the exact program
   # that ships — the headless interpreter runs THIS, the console runs the ROM.
-  GAME = VBlank.game("SPRITEMV", consoles: %i[gba snes genesis gbc]) do
+  GAME = VBlank.game("SPRITEMV", consoles: %i[gba snes genesis ps1 dos gbc]) do
     screen :bitmap
     places = SpriteMover.layout(screen_width, screen_height)
 

@@ -373,6 +373,10 @@
       "code": 4958,
       "data": 134
     },
+    "sprite_mover@ps1": {
+      "code": 9496,
+      "data": 164
+    },
     "sprite_mover@snes": {
       "code": 15423,
       "data": 2407
