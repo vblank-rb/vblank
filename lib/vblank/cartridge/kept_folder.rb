@@ -9,7 +9,7 @@ module VBlank
     #
     #   CORES = VBlank::Cartridge::KeptFolder.for("genesis_core", entries: :folders)
     #   CORES.entry(digest) { |into| build_the_core_into(into) }   # built once, found after
-    #   VBlank::Cartridge::KeptFolder.for("films", matching: "*.mp4").path
+    #   VBlank::Cartridge::KeptFolder.for("levels", matching: "*.bin").path
     #
     # A game that names nothing else gets its own folder in the repository's cache (CacheFolder),
     # entries that nothing has used for 14 days removed, and the least recently used removed past

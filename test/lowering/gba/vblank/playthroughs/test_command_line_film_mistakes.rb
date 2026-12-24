@@ -73,9 +73,9 @@ class TestCommandLineFilmMistakes < Minitest::Test
       assert_film(File.join(dir, "elsewhere"), "../with/films/walk.rb")
       assert_film(File.join(dir, "elsewhere"), File.join(dir, "without/films/walk.rb"))
 
-      assert_path_exists File.join(dir, "with/.cache/films/walk.mp4")
-      assert_path_exists File.join(dir, "without/.cache/films/walk.mp4")
-      refute_path_exists File.join(dir, "elsewhere/.cache")
+      assert_path_exists File.join(dir, "with/build/films/walk.mp4")
+      assert_path_exists File.join(dir, "without/build/films/walk.mp4")
+      refute_path_exists File.join(dir, "elsewhere/build")
     end
   end
 
@@ -170,7 +170,7 @@ class TestCommandLineFilmMistakes < Minitest::Test
     end
   end
 
-  # Both folders write to the one kept folder, so each video has its folder's name in front.
+  # Both folders write to the one build folder, so each video has its folder's name in front.
   def test_two_folders_with_a_film_of_one_name_keep_both_videos
     film_project do |dir|
       write_dot_cartridge(dir)
@@ -181,7 +181,7 @@ class TestCommandLineFilmMistakes < Minitest::Test
       assert_film(dir, "a/films/start.rb")
       assert_film(dir, "b/films/start.rb")
 
-      made = File.join(dir, ".cache/films")
+      made = File.join(dir, "build/films")
       assert_equal [2 * 240, (2 * 160) + STRIP], video_size(File.join(made, "a-films-start.mp4"))
       assert_equal [3 * 240, (3 * 160) + STRIP], video_size(File.join(made, "b-films-start.mp4"))
     end
@@ -196,7 +196,7 @@ class TestCommandLineFilmMistakes < Minitest::Test
       assert_includes listed, "vblank film walk.v2"
       assert_film(dir, "walk.v2")
 
-      assert_path_exists File.join(dir, ".cache/films/walk.v2.mp4")
+      assert_path_exists File.join(dir, "build/films/walk.v2.mp4")
     end
   end
 

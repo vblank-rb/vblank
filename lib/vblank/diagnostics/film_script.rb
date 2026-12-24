@@ -29,7 +29,7 @@ module VBlank
     #                                   each side starts from a state an emulator saved of it
     #   start_from :game                the settings' `shell` is filmed from its game's
     #                                   first frame, with its menu and unpacking played first, unfilmed
-    #   side "old", "builds/old.gba"    a side of this film's own: a cartridge's path, a built one, a
+    #   side "old", "build/old.gba"    a side of this film's own: a cartridge's path, a built one, a
     #   side("ours") { ... }            game to build, or a block answering any of them, or a running
     #                                   cartridge (see Film)
     #   side "ps1", GAME, console: :ps1, lowering: "ruby"
@@ -325,7 +325,7 @@ module VBlank
         return if (label.is_a?(String) || label.is_a?(Symbol)) && (cartridge.nil? ^ block.nil?)
 
         raise ArgumentError, "`side #{label.inspect}` in #{@path} must have a label and a cartridge, or a label and a " \
-                             "block: `side \"old\", \"builds/old.gba\"`."
+                             "block: `side \"old\", \"build/old.gba\"`."
       end
     end
   end

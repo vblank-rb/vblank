@@ -57,14 +57,14 @@ class TestProfileBuiltCartridge < Minitest::Test
 
   def test_build_writes_the_routine_names_beside_the_cartridge
     built_directory do |dir|
-      assert File.file?(File.join(dir, "spinner.gba"))
-      assert_match(/spin/, File.read(File.join(dir, "spinner.routines")))
+      assert File.file?(File.join(dir, "build", "spinner.gba"))
+      assert_match(/spin/, File.read(File.join(dir, "build", "spinner.routines")))
     end
   end
 
   def test_profile_of_a_cartridge_names_where_the_frames_of_a_tape_went
     built_directory do |dir|
-      out, status = cli("profile", "spinner.gba", "--tape", "a.tape", "--frames", "29..32", dir: dir)
+      out, status = cli("profile", "build/spinner.gba", "--tape", "a.tape", "--frames", "29..32", dir: dir)
 
       assert status.success?, out
       assert_match(/Frame 30 \(holding A\)/, out)
@@ -75,8 +75,8 @@ class TestProfileBuiltCartridge < Minitest::Test
 
   def test_profile_of_a_cartridge_without_its_routine_names_says_so
     built_directory do |dir|
-      File.delete(File.join(dir, "spinner.routines"))
-      out, status = cli("profile", "spinner.gba", "--tape", "a.tape", "--frames", "29..32", dir: dir)
+      File.delete(File.join(dir, "build", "spinner.routines"))
+      out, status = cli("profile", "build/spinner.gba", "--tape", "a.tape", "--frames", "29..32", dir: dir)
 
       assert status.success?, out
       assert_match(/Frame 30 \(holding A\)/, out)
@@ -86,7 +86,7 @@ class TestProfileBuiltCartridge < Minitest::Test
 
   def test_profile_of_a_cartridge_needs_a_tape
     built_directory do |dir|
-      out, status = cli("profile", "spinner.gba", dir: dir)
+      out, status = cli("profile", "build/spinner.gba", dir: dir)
 
       refute status.success?, out
       assert_match(/--tape/, out)

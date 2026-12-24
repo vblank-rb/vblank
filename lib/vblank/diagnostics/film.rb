@@ -131,7 +131,7 @@ module VBlank
         shown = @parts.flat_map(&:to_a)
         holds = hold_lengths(shown)
         film_sound = FilmSound.new(@sound, parts: @parts, holds: holds, frame_rate: @frame_rate) unless @heard.empty?
-        FileUtils.mkdir_p(File.dirname(File.expand_path(path)))
+        Cartridge::BuildFolder.mkdir_p(File.dirname(File.expand_path(path)))
         Dir.mktmpdir("film-") do |dir|
           pictures = film_sound ? File.join(dir, "pictures.mp4") : path
           reel = Reel.new(commands: @commands, labels: @sides.keys, scale: @scale, holds: holds, frame_rate: @frame_rate,

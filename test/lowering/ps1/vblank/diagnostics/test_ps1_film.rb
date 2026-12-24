@@ -119,7 +119,7 @@ class TestPS1Film < Minitest::Test
     out, status = cli("film", "walk", dir: scratch)
 
     assert status.success?, out
-    assert_equal [2 * 2 * 320, (2 * 240) + STRIP], video_size(File.join(scratch, ".cache/films/walk.mp4"))
+    assert_equal [2 * 2 * 320, (2 * 240) + STRIP], video_size(File.join(scratch, "build/films/walk.mp4"))
   end
 
   # A side that is a game to build is built for the console the side names: a game for the Advance
@@ -148,7 +148,7 @@ class TestPS1Film < Minitest::Test
     out, status = cli("film", "walk", "--console", "ps1", dir: scratch)
 
     assert status.success?, out
-    assert_equal [2 * 320, (2 * 240) + STRIP], video_size(File.join(scratch, ".cache/films/walk.mp4"))
+    assert_equal [2 * 320, (2 * 240) + STRIP], video_size(File.join(scratch, "build/films/walk.mp4"))
   end
 
   # A finished program opens in its own console's emulator: a side that names another console is

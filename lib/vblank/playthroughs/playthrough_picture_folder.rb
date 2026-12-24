@@ -62,7 +62,7 @@ module VBlank
         def make_folder!
           raise_cannot_make_folder!("That is a file, and the pictures need a folder.") if File.file?(@path)
 
-          FileUtils.mkdir_p(@path)
+          Cartridge::BuildFolder.mkdir_p(@path)
           raise_cannot_make_folder!("The folder cannot be written to.") unless File.writable?(@path)
         rescue SystemCallError => e
           raise_cannot_make_folder!("The folder could not be made: #{e.message}.")

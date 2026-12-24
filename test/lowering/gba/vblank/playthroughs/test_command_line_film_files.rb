@@ -104,7 +104,7 @@ class TestCommandLineFilmFiles < Minitest::Test
   include FilmProjects
 
   # One side a game's own file and the other a block, as the settings name them: two sides, twice
-  # the Advance's screen each, written under the film's name in a kept folder of the project.
+  # the Advance's screen each, written under the film's name in the project's build folder.
   def test_a_film_is_made_by_name_from_the_sides_the_settings_name
     film_project do |dir|
       write_dot_cartridge(dir)
@@ -113,10 +113,25 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       out = assert_film(dir, "walk")
 
-      made = File.join(dir, ".cache/films/walk.mp4")
-      assert_includes out, "Wrote the film to #{made}."
+      made = File.join(dir, "build/films/walk.mp4")
+      assert_includes out, "Wrote the film to build/films/walk.mp4."
       assert_equal [2 * 2 * 240, (2 * 160) + STRIP], video_size(made)
-      assert_path_exists File.join(dir, ".cache/films", VBlank::Cartridge::KeptFolder::MARKER)
+      assert_path_exists File.join(dir, "build", ".gitignore")
+    end
+  end
+
+  # The settings name a folder in a build folder that is not there yet: it is made out of git, as a
+  # build makes it.
+  def test_a_settings_folder_in_build_leaves_it_out_of_git
+    film_project do |dir|
+      write_dot_cartridge(dir)
+      write(dir, "film_settings.rb", "out \"build/videos\"\n")
+      write(dir, "films/walk.rb", "parts 1..2\nside \"dot\", \"dot.gba\"\n")
+
+      assert_film(dir, "walk")
+
+      assert_path_exists File.join(dir, "build", "videos", "walk.mp4")
+      assert_equal "*\n", File.read(File.join(dir, "build", ".gitignore"))
     end
   end
 
@@ -129,12 +144,12 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       assert_film(dir, "color")
 
-      assert_equal [3 * 160, (3 * 144) + STRIP], video_size(File.join(dir, ".cache/films/color.mp4"))
+      assert_equal [3 * 160, (3 * 144) + STRIP], video_size(File.join(dir, "build/films/color.mp4"))
     end
   end
 
   # The settings are found from a folder below the project, and the folder they name for the films
-  # is the person's own, so it is not made into a cache.
+  # is the person's own, so it holds the video and no build folder is made.
   def test_the_settings_are_found_from_a_folder_below_and_out_is_the_persons_own
     film_project do |dir|
       write_dot_cartridge(dir)
@@ -145,35 +160,23 @@ class TestCommandLineFilmFiles < Minitest::Test
       assert_film(File.join(dir, "sub"), "walk")
 
       assert_path_exists File.join(dir, "mine/walk.mp4")
-      refute_path_exists File.join(dir, ".cache")
+      refute_path_exists File.join(dir, "build")
     end
   end
 
-  def test_a_persons_variable_moves_the_films
+  # A film is made to be watched, so it stays: nothing in the build folder is cleared, however old.
+  def test_an_old_film_in_the_build_folder_is_kept
     film_project do |dir|
       write_dot_cartridge(dir)
       write(dir, "films/walk.rb", "parts 1..2\nside \"ours\", \"dot.gba\"\n")
-
-      assert_film(dir, "walk", env: { "VBLANK_CACHE_FILMS_PATH" => File.join(dir, "elsewhere") })
-
-      assert_path_exists File.join(dir, "elsewhere/walk.mp4")
-    end
-  end
-
-  # A films folder a game already has is taken as it stands, and only its old films go.
-  def test_only_old_films_are_cleared_from_a_films_folder_that_is_there
-    film_project do |dir|
-      write_dot_cartridge(dir)
-      write(dir, "films/walk.rb", "parts 1..2\nside \"ours\", \"dot.gba\"\n")
-      kept = File.join(dir, ".cache/films")
-      write(dir, ".cache/films/old.mp4", "x")
-      write(dir, ".cache/films/notes.txt", "keep")
+      kept = File.join(dir, "build", "films")
+      write(dir, "build/films/old.mp4", "x")
       long_ago = Time.now - (200 * 86_400)
-      File.utime(long_ago, long_ago, File.join(kept, "old.mp4"), File.join(kept, "notes.txt"))
+      File.utime(long_ago, long_ago, File.join(kept, "old.mp4"))
 
       assert_film(dir, "walk")
 
-      assert_equal %w[notes.txt walk.mp4], Dir.children(kept).reject { it.start_with?(".") }.sort
+      assert_equal %w[old.mp4 walk.mp4], Dir.children(kept).sort
     end
   end
 
@@ -189,7 +192,7 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       assert_includes out, "Films in films/:\n  door\n  walk\n"
       assert_includes out, "vblank film door"
-      refute_path_exists File.join(dir, ".cache")
+      refute_path_exists File.join(dir, "build")
     end
   end
 
@@ -237,7 +240,7 @@ class TestCommandLineFilmFiles < Minitest::Test
       out = assert_film(dir, "films/walk.rb")
 
       assert_includes out, "films/walk.rb is a film file in films/"
-      assert_path_exists File.join(dir, ".cache/films/walk.mp4")
+      assert_path_exists File.join(dir, "build/films/walk.mp4")
     end
   end
 
@@ -309,7 +312,7 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       assert_film(dir, "walk", "--on", "ruby")
 
-      assert_equal [2 * 2 * 240, (2 * 160) + STRIP], video_size(File.join(dir, ".cache/films/walk.mp4"))
+      assert_equal [2 * 2 * 240, (2 * 160) + STRIP], video_size(File.join(dir, "build/films/walk.mp4"))
     end
   end
 
@@ -356,7 +359,7 @@ class TestCommandLineFilmFiles < Minitest::Test
     film_project do |dir|
       write(dir, "film_settings.rb", beeping_side("ours", 6) + beeping_side("theirs", 20))
       write(dir, "films/heard.rb", "parts 1..30\nsound \"ours\"\n")
-      made = File.join(dir, ".cache/films/heard.mp4")
+      made = File.join(dir, "build/films/heard.mp4")
 
       assert_film(dir, "heard")
       left, right = film_sound(made)
@@ -382,7 +385,7 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       assert_film(dir, "heard")
 
-      left, right = film_sound(File.join(dir, ".cache/films/heard.mp4"))
+      left, right = film_sound(File.join(dir, "build/films/heard.mp4"))
       assert_in_delta 20, onset(left), 2
       assert_equal onset(left), onset(right)
     end
@@ -397,7 +400,7 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       assert_film(dir, "heard", "--sound", "theirs")
 
-      made = File.join(dir, ".cache/films/heard.mp4")
+      made = File.join(dir, "build/films/heard.mp4")
       assert_equal 200 + 47, frame_count(made)
       left, = film_sound(made)
       assert_in_delta 20, onset(left), 2
@@ -412,7 +415,7 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       assert_film(dir, "heard", "--sound")
 
-      made = File.join(dir, ".cache/films/heard.mp4")
+      made = File.join(dir, "build/films/heard.mp4")
       assert_equal 3 * (200 + 47), frame_count(made)
       left, = film_sound(made)
       [6, 20, 12].each_with_index do |beep_on, showing|
@@ -428,7 +431,7 @@ class TestCommandLineFilmFiles < Minitest::Test
       write(dir, "films/three.rb", "parts 1..30\n" + beeping_side("c", 12))
 
       assert_film(dir, "three", "--sound", "c")
-      left, = film_sound(File.join(dir, ".cache/films/three.mp4"))
+      left, = film_sound(File.join(dir, "build/films/three.mp4"))
       assert_in_delta 12, onset(left), 2
 
       assert_film(dir, "three", "--sound", "in_turn")
@@ -455,7 +458,7 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       assert_film(dir, "walk")
 
-      assert_equal [2 * 2 * 240, (2 * 160) + STRIP], video_size(File.join(dir, ".cache/films/walk.mp4"))
+      assert_equal [2 * 2 * 240, (2 * 160) + STRIP], video_size(File.join(dir, "build/films/walk.mp4"))
     end
   end
 
@@ -506,7 +509,7 @@ class TestCommandLineFilmFiles < Minitest::Test
 
       assert_film(dir, "pair")
 
-      left, right = film_sound(File.join(dir, ".cache/films/pair.mp4"))
+      left, right = film_sound(File.join(dir, "build/films/pair.mp4"))
       assert_in_delta onset(left), onset(right), 1
     end
   end

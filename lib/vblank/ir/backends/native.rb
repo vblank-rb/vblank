@@ -151,7 +151,7 @@ module VBlank
           end
 
           shell = Original::Shell.build(game, console: console || game.consoles.first, settings: settings, err: err, progress: progress)
-          FileUtils.mkdir_p(File.join(path, ShellData::PARTS_FOLDER))
+          Cartridge::BuildFolder.mkdir_p(File.join(path, ShellData::PARTS_FOLDER))
           ending = target == :windows || (target.nil? && Gem.win_platform?) ? ".exe" : ""
           shell.parts.each do |part|
             game_part = part.role == :game

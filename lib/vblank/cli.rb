@@ -399,9 +399,13 @@ module VBlank
         end
 
       consoles: names the consoles the game is for. The build makes a cartridge
-      for each, beside GAME_FILE and named from the game's title:
+      for each, named from the game's title:
 
       #{CONSOLE_LINES}
+
+      The build writes what it makes in a folder called build, beside GAME_FILE.
+      VBlank never deletes anything there, because an emulator keeps a game's
+      save beside its cartridge.
 
       If one console's cartridge cannot be built, the build still writes the
       others, says why, and ends as a failure.
@@ -423,8 +427,9 @@ module VBlank
       Put GAME_FILE before --set and --keys: they take every word after them.
 
       Options:
-        -o, --output PATH        Where to write what is built. PATH is one file,
-                                 so a game for two consoles needs --console too.
+        -o, --output PATH        Where to write what is built, in place of the
+                                 build folder. PATH is one file, so a game for
+                                 two consoles needs --console too.
         --format FORMAT          game, ir, native, ruby or web. Default: game.
         --console NAME           #{CONSOLE_CHOICES}:
                                  build that console's cartridge alone.
@@ -580,10 +585,10 @@ module VBlank
         vblank profile game.rb --console gbc      its Game Boy Color cartridge
         vblank profile game.rb --tape t.tape --frames 590..610
                                                   each frame of a tape by itself
-        vblank profile game.gba --tape t.tape --frames 590..610
+        vblank profile build/game.gba --tape t.tape --frames 590..610
                                                   the same on a built Advance
                                                   cartridge, with no build
-                                                  (names: game.routines)
+                                                  (names: build/game.routines)
 
       Options:
         --console NAME           #{CONSOLE_CHOICES}:
@@ -675,7 +680,7 @@ module VBlank
       there, a script that gave up).
 
       Examples:
-        vblank compare old.gba new.gba --tape walk.tape
+        vblank compare build/old.gba build/pong.gba --tape walk.tape
         vblank compare game.rb theirs.gba --script walk.rb --carrying-on
         vblank compare a.gba b.gba --tape walk.tape --ignoring-frames 1..120
 
@@ -839,16 +844,17 @@ module VBlank
 
         vblank film pong.rb --script play.rb
 
-      This writes pong.mp4, next to pong.rb. GAME is a game file (a .rb) or a
-      cartridge file. The command builds a game file first. The video shows the
-      game on its console, in an emulator, from the time the console starts.
+      This writes build/pong.mp4, in the build folder beside pong.rb. GAME is a
+      game file (a .rb) or a cartridge file. The video of a cartridge file goes
+      beside that file. The command builds a game file first. The video shows
+      the game on its console, in an emulator, from the time the console starts.
       With --script or --tape, the game gets those button presses. With neither,
       the game gets no button presses.
 
       More examples:
         vblank film pong.rb --frames 300           five seconds, no buttons
         vblank film pong.rb --tape walk.tape --sound
-        vblank film pong.rb --beside old.gba --script play.rb --out both.mp4
+        vblank film pong.rb --beside build/old.gba --script play.rb --out both.mp4
 
       Two other programs make the video, ImageMagick and ffmpeg. Install them
       one time:
@@ -906,7 +912,7 @@ module VBlank
       a cartridge file. A word that is not a file is the name of a film.
 
         # films/door.rb
-        side "new", "game.gba"
+        side "new", "build/game.gba"
         parts 1..90, 200..240    # the frames to show
         hold :right, on: 10..80  # a button held on those frames
         keys { |frame| :a if frame == 30 }     # or buttons worked out in Ruby
@@ -916,7 +922,7 @@ module VBlank
       Put what every film needs in film_settings.rb, in the folder of the project:
 
         folder "films"           # where the film files are
-        out "videos"             # where the videos go (default .cache/films)
+        out "videos"             # where the videos go (default build/films)
         libs "lib"               # folders a film can require files from
         requires "my_game"       # files to load before a film is made
         side("ours") { MyGame.build_rom }
@@ -1106,7 +1112,7 @@ module VBlank
                                                  how fast this computer can play
                                                  600 pictures of the game
         vblank run game.rb --script walk.rb      a script holds the buttons
-        vblank run game.rb --tape walk.tape --no-window --pictures-in shots
+        vblank run game.rb --tape walk.tape --no-window --pictures-in build/shots
                                                  a tape, as fast as it can go
         vblank run game.rb --script walk.rb --on native
                                                  the game built as C
@@ -2236,6 +2242,7 @@ module VBlank
       game = load_game(game_file)
       consoles = options[:console] ? [options[:console].to_sym] : game.consoles
       refuse_one_output_for_two_consoles!(game) if options[:output] && consoles.size > 1
+      VBlank::Cartridge::BuildFolder.refuse_unusable!(File.dirname(game_file), instead: "--output") unless options[:output]
       if options[:variant] && consoles.size > 1
         raise Thor::Error, "--variant names the chip for one console. " \
                            "#{consoles_choice_message(game, 'build', game.consoles)}"
@@ -2285,19 +2292,19 @@ module VBlank
         !(options[:profile] || options[:scene] || options[:keys].any?)
     end
 
-    # One console's cartridge, written beside the game file or to --output, and handed back.
+    # One console's cartridge, written in the build folder or to --output, and handed back.
     def write_cartridge_for(game, game_file, console)
       # Somebody is sitting there waiting for this, so it says what it is doing.
       variant = options[:variant] || game.variant_for(console)
       rom = game.build_rom(progress: build_progress, settings: given_settings, console: console,
                            variant: variant)
-      path = options[:output] || File.join(File.dirname(File.expand_path(game_file)), game.default_filename(console: console))
+      path = options[:output] || path_in_build_folder(game_file, game.default_filename(console: console))
       rom.write(path)
       # The Advance's cartridge keeps no names of its routines, so the build leaves them beside it for `profile`.
       VBlank::Diagnostics::RoutineMap.write(rom, path) if VBlank::Console.for(console).routine_map_beside_cartridge?
       # A PlayStation game that reads a disc as it runs is written as the disc, its cue sheet the file to open.
       played = VBlank::Console.for(console).played_path(rom, path)
-      say "Built #{File.basename(played)} (#{rom.size} bytes#{' of program, on a disc' unless played == path})"
+      say "Built #{shown_path(played)} (#{rom.size} bytes#{' of program, on a disc' unless played == path})"
       # A sound chip with a memory of its own that the game fills: how full it is.
       say rom.sound_memory.line if rom.respond_to?(:sound_memory) && rom.sound_memory
       # What asset packing and the quick memory did is said for a console whose build does them:
@@ -2375,13 +2382,20 @@ module VBlank
     # The consoles +game+ is for, as a person names them: "Game Boy Advance and the Game Boy Color".
     def consoles_named(game) = game.consoles.map { |name| VBlank::Console.described(name).title }.join(" and the ")
 
-    # The file a build that is not a cartridge writes, beside the game file: the cartridge's name
-    # for +console+ with +ending+ in place of the cartridge's.
-    def file_beside(game, game_file, console, ending)
+    # The file a build that is not a cartridge writes: the cartridge's name for +console+ with
+    # +ending+ in place of the cartridge's ending, in the build folder.
+    def program_path(game, game_file, console, ending)
       cartridge = game.default_filename(console: console)
-      File.join(File.dirname(File.expand_path(game_file)),
-                cartridge.delete_suffix(VBlank::Console.described(console).extension) + ending)
+      path_in_build_folder(game_file, cartridge.delete_suffix(VBlank::Console.described(console).extension) + ending)
     end
+
+    # The file +name+ in the build folder beside +game_file+, the folder made.
+    def path_in_build_folder(game_file, name)
+      VBlank::Cartridge::BuildFolder.make_path(File.dirname(game_file), name, instead: "--output")
+    end
+
+    # +path+ as the person in this folder types it, which is as it stands where --output gave it.
+    def shown_path(path) = options[:output] ? path : VBlank::Messages::ShownPath.typed_from(path, Dir.pwd)
 
     # The "ir" format (--format=ir): the game's IR as a standalone Ruby class, instead
     # of a cartridge. Built through the same full pipeline as --format=game (so a
@@ -2418,9 +2432,8 @@ module VBlank
                          "the Game Boy Advance only. To write the IR, add :gba to the game's consoles:."
     end
 
-    # The "native" format: the game as a program for this computer, with a window. Written
-    # beside the game file, named like the cartridge with no extension — or with "-desktop" on
-    # the end where that name is already a folder, as a game split across files often has.
+    # The "native" format: the game as a program for this computer, with a window. Written in the
+    # build folder, named like the cartridge with no extension.
     def build_native(game_file)
       game = load_game(game_file)
       console = console_to_play(game)
@@ -2430,19 +2443,13 @@ module VBlank
         raise Thor::Error, "There is no build for #{options[:target]}. A game can be built for " \
                            "#{names.join(', ')}. To build for this computer, leave out --target."
       end
-      path = options[:output] || begin
-        plain = file_beside(game, game_file, console, "")
-        plain = "#{plain}-#{options[:target]}" if target
-        plain = "#{plain}-shell" if options[:shell]
-        plain = "#{plain}-desktop" if File.directory?(plain) && !options[:shell]
-        target == :windows && !options[:shell] ? "#{plain}.exe" : plain
-      end
+      path = options[:output] || native_program_path(game, game_file, console, target)
       if options[:shell]
         say "Building #{File.basename(path)} as a shell for #{target ? options[:target] : 'this computer'} - Please wait."
         VBlank::IR::Backends::Native.new.build_desktop_shell(game, path, console: console, settings: given_settings, target: target,
                                                                          strip: options[:strip],
                                                                          progress: build_progress)
-        say "Built #{path}, a folder. Run the program in it called #{File.basename(path)}."
+        say "Built #{shown_path(path)}, a folder. Run the program in it called #{File.basename(path)}."
         return
       end
       say "Building #{File.basename(path)} for #{target ? options[:target] : 'this computer'} - Please wait."
@@ -2450,24 +2457,35 @@ module VBlank
                                                                  strip: options[:strip], pack_at_start: options[:pack_at_start],
                                                                  bios: options[:bios],
                                                                  progress: build_progress)
-      say "Built #{path}"
+      say "Built #{shown_path(path)}"
     rescue VBlank::BuildError, VBlank::IR::Backends::Computer::Error => e
       raise build_stopped(e)
     end
 
+    # Where the desktop program for +console+ goes where --output does not say. A program whose name
+    # is a folder in the build folder, as a game called SHOTS is beside build/shots, ends in
+    # "-desktop". A shell build writes a folder, so it keeps its name.
+    def native_program_path(game, game_file, console, target)
+      ending = [("-#{options[:target]}" if target), ("-shell" if options[:shell])].join
+      path = program_path(game, game_file, console, ending)
+      path = "#{path}-desktop" if File.directory?(path) && !options[:shell]
+      target == :windows && !options[:shell] ? "#{path}.exe" : path
+    end
+
     # The "ruby" format: the game as one Ruby file that plays in a window with Ruby, fiddle and SDL3
-    # alone (IR::Backends::Ruby#script), written beside the game file and named like its cartridge
+    # alone (IR::Backends::Ruby#script), written in the build folder and named like its cartridge
     # with "-ruby.rb" in place of the cartridge's ending. It is played as the console --console
     # names, or the first the game names, as vblank run plays it.
     def build_ruby(game_file)
       game = load_game(game_file)
       console = console_to_play(game)
-      path = options[:output] || file_beside(game, game_file, console, "-ruby.rb")
+      path = options[:output] || program_path(game, game_file, console, "-ruby.rb")
       say "Building #{File.basename(path)} - Please wait."
       VBlank::IR::Backends::Ruby.new.build_script(game, path, console: console, settings: given_settings,
                                                   pack_at_start: options[:pack_at_start], shell: options[:shell],
                                                   progress: build_progress)
-      say "Built #{path}. To play it, run: ruby #{File.basename(path)}"
+      shown = shown_path(path)
+      say "Built #{shown}. To play it, run: ruby #{shown.include?(' ') ? "\"#{shown}\"" : shown}"
     rescue VBlank::IR::Backends::Ruby::RuntimeGap => e
       raise Thor::Error, "VBlank cannot write #{game.title} as Ruby yet. The game needs a part of VBlank " \
                          "that does not work in Ruby yet: #{e.part}."
@@ -2515,13 +2533,13 @@ module VBlank
     WEB_OUTPUTS = { "page" => ".html", "module" => ".mjs", "script" => ".js" }.freeze
 
     # The "web" format: the game as one web page that plays it in a browser, or with --js the game
-    # alone as JavaScript for a page of the author's own. Written beside the game file, named like
+    # alone as JavaScript for a page of the author's own. Written in the build folder, named like
     # the cartridge with the output's ending in place of .gba.
     def build_web(game_file)
       game = load_game(game_file)
       console = console_to_play(game)
       js = options[:js]
-      path = options[:output] || file_beside(game, game_file, console, WEB_OUTPUTS.fetch(js))
+      path = options[:output] || program_path(game, game_file, console, WEB_OUTPUTS.fetch(js))
       web = VBlank::IR::Backends::JS.new
       data = options[:data].to_sym
       progress = build_progress
@@ -2529,7 +2547,7 @@ module VBlank
         template = options[:template] ? File.expand_path(options[:template]) : VBlank::IR::Backends::JS::Page::DEFAULT
         web.build_shell_page(game, path, console: console, settings: given_settings, template: template, progress: progress,
                                          unpack_workers: options[:unpack_workers])
-        say "Built #{path}"
+        say "Built #{shown_path(path)}"
         return
       end
       case js
@@ -2543,7 +2561,7 @@ module VBlank
         web.build_page(game, path, console: console, settings: given_settings, template: template, data: data, progress: progress,
                                    pack_at_start: options[:pack_at_start])
       end
-      say "Built #{path}"
+      say "Built #{shown_path(path)}"
     rescue VBlank::BuildError => e
       raise build_stopped(e)
     end
@@ -2691,12 +2709,14 @@ module VBlank
     # alone does not say that nothing was made. This is the one place the command line adds that
     # line: every rescue of a build hands its error here. The error is a VBlank::BuildError, or one
     # the playthroughs made from one (its cause). A build the guardrails stopped printed the line
-    # itself, above its findings, so it gets no second one; anything else is not a build that
+    # itself, above its findings, so it gets no second one. A build folder that cannot be made is
+    # no fault of the game's, and its message says it all. Anything else is not a build that
     # stopped, and its message goes out as it is. +console+ names the console that did not build,
     # for a game whose other consoles did.
     def build_stopped(error, message: error.message, console: nil)
       stopped = [error, error.cause].find { |raised| raised.is_a?(VBlank::BuildError) }
-      return Thor::Error.new(message) if stopped.nil? || stopped.is_a?(VBlank::StoppedByChecks)
+      as_it_is = [VBlank::StoppedByChecks, VBlank::Cartridge::BuildFolder::Unusable]
+      return Thor::Error.new(message) if stopped.nil? || as_it_is.any? { |kind| stopped.is_a?(kind) }
 
       @build_progress&.done
       Thor::Error.new(VBlank::Messages::BuildStopped.with_headline(message, @game_title || "The game", console: console))

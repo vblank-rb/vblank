@@ -87,7 +87,7 @@ class TestGenesisFilm < Minitest::Test
     out, status = cli("film", "walk", dir: scratch)
 
     assert status.success?, out
-    assert_equal [2 * 2 * 320, (2 * 224) + STRIP], video_size(File.join(scratch, ".cache/films/walk.mp4"))
+    assert_equal [2 * 2 * 320, (2 * 224) + STRIP], video_size(File.join(scratch, "build/films/walk.mp4"))
   end
 
   # A Genesis cartridge heard in a film: its tone is on the film frames that show the frames it put

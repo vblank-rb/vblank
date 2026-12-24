@@ -59,8 +59,8 @@ class TestCommandLineFilm < Minitest::Test
       out, status = cli("film", "walker.rb", "--script", "walk.rb", dir: dir)
 
       assert status.success?, out
-      assert_includes out, "Wrote the film to walker.mp4."
-      film = File.join(dir, "walker.mp4")
+      assert_includes out, "Wrote the film to build/walker.mp4."
+      film = File.join(dir, "build", "walker.mp4")
       assert_equal [2 * 240, (2 * 160) + STRIP], video_size(film)
       assert_equal 180, frame_count(film), "the script's sixty frames, held to three seconds"
       assert_box_at film, frame: 8, x: 20
@@ -73,7 +73,7 @@ class TestCommandLineFilm < Minitest::Test
       out, status = cli("film", "walker.rb", dir: dir)
 
       assert status.success?, out
-      film = File.join(dir, "walker.mp4")
+      film = File.join(dir, "build", "walker.mp4")
       assert_equal 600 + 47, frame_count(film)
       assert_box_at film, frame: 599, x: 20
     end
@@ -122,7 +122,7 @@ class TestCommandLineFilm < Minitest::Test
       out, status = cli("film", "walker.rb", "--tape", "passes.tape", dir: dir)
 
       assert status.success?, out
-      assert_box_at File.join(dir, "walker.mp4"), frame: 179, x: 60
+      assert_box_at File.join(dir, "build", "walker.mp4"), frame: 179, x: 60
     end
   end
 
@@ -136,7 +136,32 @@ class TestCommandLineFilm < Minitest::Test
       assert status.success?, out
       assert_equal 1, out.scan("Building WALKER").size, out
       refute_includes out, "already initialized constant"
-      assert_equal [2 * 2 * 240, (2 * 160) + STRIP], video_size(File.join(dir, "walker.mp4"))
+      assert_equal [2 * 2 * 240, (2 * 160) + STRIP], video_size(File.join(dir, "build", "walker.mp4"))
+    end
+  end
+
+  # A cartridge's video goes beside it, so one in the build folder does not make a second.
+  def test_a_whole_path_given_to_out_is_printed_as_typed
+    with_game_and_scripts do |dir|
+      film = File.join(File.realpath(dir), "whole.mp4")
+      out, status = cli("film", "walker.rb", "--frames", "10", "--out", film, dir: dir)
+
+      assert status.success?, out
+      assert_includes out, "Wrote the film to #{film}."
+    end
+  end
+
+  def test_a_cartridge_in_the_build_folder_is_filmed_beside_itself
+    with_game_and_scripts do |dir|
+      out, status = cli("build", "walker.rb", dir: dir)
+      assert status.success?, out
+
+      out, status = cli("film", "build/walker.gba", "--frames", "10", dir: dir)
+
+      assert status.success?, out
+      assert_includes out, "Wrote the film to build/walker.mp4."
+      assert_path_exists File.join(dir, "build", "walker.mp4")
+      refute_path_exists File.join(dir, "build", "build")
     end
   end
 
@@ -161,7 +186,7 @@ class TestCommandLineFilm < Minitest::Test
       out, status = cli("film", "tint.rb", "--console", "gbc", "--frames", "10", dir: dir)
 
       assert status.success?, out
-      assert_equal [2 * 160, (2 * 144) + STRIP], video_size(File.join(dir, "tint.mp4"))
+      assert_equal [2 * 160, (2 * 144) + STRIP], video_size(File.join(dir, "build", "tint.mp4"))
     end
   end
 
@@ -172,7 +197,7 @@ class TestCommandLineFilm < Minitest::Test
       out, status = cli("film", "beep.rb", "--frames", "60", "--sound", dir: dir)
 
       assert status.success?, out
-      film = File.join(dir, "beep.mp4")
+      film = File.join(dir, "build", "beep.mp4")
       assert_equal [2], audio_streams(film).map { |stream| stream["channels"] }
       left, = film_sound(film)
       assert_operator onset(left), :>=, 15, "silent until the tone starts"
@@ -188,7 +213,7 @@ class TestCommandLineFilm < Minitest::Test
 
       out, status = cli("film", *both, "side_by_side", dir: dir)
       assert status.success?, out
-      film = File.join(dir, "beep.mp4")
+      film = File.join(dir, "build", "beep.mp4")
       assert_equal 200 + 47, frame_count(film)
       left, right = film_sound(film)
       assert_in_delta 20, onset(right) - onset(left), 2, "the second on the right"
@@ -214,7 +239,7 @@ class TestCommandLineFilm < Minitest::Test
       assert_includes out, "brew install ffmpeg"
       assert_includes out, "apt install imagemagick"
       refute_includes out, "THE GAME WAS BUILT"
-      refute File.exist?(File.join(dir, "shout.mp4"))
+      refute_path_exists File.join(dir, "build")
     end
   end
 

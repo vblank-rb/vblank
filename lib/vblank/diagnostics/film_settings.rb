@@ -7,7 +7,7 @@ module VBlank
     #
     #   # film_settings.rb, at the top of the project
     #   folder "games/door/films"            # where the film files are; films/ if none is named
-    #   out "films-out"                      # where the videos go; .cache/films if none
+    #   out "films-out"                      # where the videos go; build/films if none
     #   libs "lib", "test/support"           # folders a film can require from by bare name
     #   requires "my_game"                   # loaded before a film is made, not to list them
     #   side("ours") { MyGame.build_rom }    # a side of every film: a block, or

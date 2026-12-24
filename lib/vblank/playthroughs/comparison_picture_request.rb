@@ -60,7 +60,7 @@ module VBlank
         # Write the picture of +screens+, a ScreenPair, making the folder it goes in when
         # that is not there. The path of the file is handed back.
         def write(screens)
-          FileUtils.mkdir_p(File.dirname(@path))
+          Cartridge::BuildFolder.mkdir_p(File.dirname(@path))
           screens.write_side_by_side(@path, with_difference: @difference)
         end
 

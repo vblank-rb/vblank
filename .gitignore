@@ -1,7 +1,7 @@
 *.gba
 *.gbc
 *.sfc
-# The Genesis cartridge, and the PlayStation and DOS programs a build writes beside its game
+# The Genesis cartridge, and the PlayStation and DOS programs, in any folder
 *.gen
 *.exe
 *.srm
@@ -25,7 +25,8 @@ coverage/
 zig-pkg/
 zig-out/
 
-# Desktop programs built by hand (vblank build game.rb --format=native -o build/game).
+# What a build writes for a game file at the top of the tree. A build folder anywhere else holds a
+# .gitignore of its own (Cartridge::BuildFolder).
 /build/
 
 # How the native runtime is built, for an editor's C checker. Every native build keeps it

@@ -142,16 +142,18 @@ module VBlank
       end
 
       # Make a film (Diagnostics::Film) of the game at +game_file+, and of the one --beside names
-      # next to it on the same presses, and write it to --out. Each is a game file or a cartridge
-      # file, and a game file is built (`build`, given to #initialize) once what was written has
-      # been found good and ImageMagick and ffmpeg are found, since building takes a while.
-      # +search_path+ is where those two are looked for. Hands back the film's path.
+      # next to it on the same presses, and write it to --out, or where #film_path says. Each is a
+      # game file or a cartridge file, and a game file is built (`build`, given to #initialize)
+      # once what was written has been found good and ImageMagick and ffmpeg are found, since
+      # building takes a while. +search_path+ is where those two are looked for. Hands back the
+      # film's path.
       private def film_game(game_file, progress, search_path)
         files = [game_file, *options[:beside]]
         refuse_missing_cartridges!(*files)
         refuse_game_file_options_without_one!(files)
         refuse_unusable_way!(files)
-        path = film_path(game_file)
+        out = film_out_asked
+        Cartridge::BuildFolder.refuse_unusable!(File.dirname(game_file), instead: "--out") if !out && ruby_file?(game_file)
         part = film_part_asked
         refuse_two_sources_of_presses!
         labels = film_labels(files)
@@ -161,7 +163,7 @@ module VBlank
         cartridges = film_cartridges(files)
         tape = film_tape(presses, cartridges.first, progress)
         part ||= 1..(tape&.frames || FILM_FRAMES_WITH_NO_PRESSES)
-        write_film(path, labels.zip(cartridges), sound, part, tape, search_path)
+        write_film(out || film_path(game_file), labels.zip(cartridges), sound, part, tape, search_path)
       end
 
       private
@@ -265,6 +267,9 @@ module VBlank
       # A path as typed from the folder the command runs in.
       def shown_path(path) = Messages::ShownPath.typed_from(path, File.realpath(Dir.pwd))
 
+      # The film's path as the person types it: --out as they typed it, else from their folder.
+      def shown_film_path(path) = options[:out] || shown_path(path)
+
       def no_films_line(project)
         folders = project.folders.map { |folder| "#{folder.path}/" }.join(" or ")
         "There are no films in #{folders}."
@@ -290,7 +295,7 @@ module VBlank
         say "Making the film #{film.name}."
         path = project.make(film, out: film_out_asked, console: options[:console], lowering: options[:on],
                                   sound: options[:sound], search_path: search_path)
-        say "Wrote the film to #{path}."
+        say "Wrote the film to #{shown_film_path(path)}."
         path
       end
 
@@ -314,8 +319,15 @@ module VBlank
                        "built already. Give the game file, or remove #{flag_of(flag)}."
       end
 
-      # Where the film goes: --out, or the game's name with .mp4 in place of its ending.
-      def film_path(game_file) = film_out_asked || "#{game_file.delete_suffix(File.extname(game_file))}.mp4"
+      # Where the film of +game_file+ goes when --out is not given: the file's name with .mp4 in
+      # place of its ending. A game file's film goes in the build folder beside it, which is made
+      # here, and a cartridge's goes beside the cartridge, which a build has often put there.
+      def film_path(game_file)
+        stem = game_file.delete_suffix(File.extname(game_file))
+        return "#{stem}.mp4" unless ruby_file?(game_file)
+
+        Cartridge::BuildFolder.make_path(File.dirname(game_file), "#{File.basename(stem)}.mp4", instead: "--out")
+      end
 
       # --out, refused where no film can be written there; nil where it is not given. A shell leaves
       # the ~ of --out=~/film.mp4 as written, so it is read here as the home folder.
@@ -415,7 +427,7 @@ module VBlank
         say "Filming #{part.size} frames."
         Diagnostics::Film.make(path, sides: sides, parts: [part], keys: ->(frame) { down[frame] }, sound: sound,
                                      search_path: search_path)
-        say "Wrote the film to #{path}."
+        say "Wrote the film to #{shown_film_path(path)}."
         path
       end
 

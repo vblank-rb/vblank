@@ -70,6 +70,16 @@ class TestCommandLineCompare < Minitest::Test
     end
   end
 
+  def test_reports_in_a_build_folder_the_comparison_makes_leave_it_out_of_git
+    with_cartridges do |dir|
+      FileUtils.rm_rf(File.join(dir, "build"))
+      out, status = cli("compare", "walker.gba", "red.gba", "--script", "walk.rb", "--reports-in", "build/reports", dir: dir)
+
+      assert_equal DRIFTED, status.exitstatus, out
+      assert_equal "*\n", File.read(File.join(dir, "build", ".gitignore"))
+    end
+  end
+
   # --- every setting, said on the command line ---
 
   # Each of these turns the drift above into none, the way it does from Ruby: every pixel

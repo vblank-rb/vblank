@@ -95,8 +95,8 @@ class TestCLI < Minitest::Test
 
       build_out, build_status = cli("build", "demo.rb", dir: dir)
       assert build_status.success?, build_out
-      assert_match(/Built demo\.gba \(\d+ bytes\)/, build_out)
-      assert_match(/Built demo\.gbc \(\d+ bytes\)/, build_out)
+      assert_match(/Built build\/demo\.gba \(\d+ bytes\)/, build_out)
+      assert_match(/Built build\/demo\.gbc \(\d+ bytes\)/, build_out)
       refute_match(/warning/, build_out, "the starter builds with nothing to warn about")
       refute_match(/Build stopped/, build_out, "a build that worked does not say it stopped")
     end
@@ -139,7 +139,7 @@ class TestCLI < Minitest::Test
       assert_match(/\ABuild stopped: OOPS .*Nothing was built/, lines.first, out)
       assert_equal "", lines[1], "a blank line comes between the headline and the reason"
       assert_match(/with no comparison/, lines[2], out)
-      refute File.exist?(File.join(dir, "oops.gba"))
+      refute File.exist?(File.join(dir, "build", "oops.gba"))
     end
   end
 
@@ -200,8 +200,8 @@ class TestCLI < Minitest::Test
       out, status = run_ruby("demo.rb", dir: dir)
 
       assert status.success?, out
-      assert File.exist?(File.join(dir, "demo.gba")), out
-      assert File.exist?(File.join(dir, "demo.gbc")), out
+      assert File.exist?(File.join(dir, "build", "demo.gba")), out
+      assert File.exist?(File.join(dir, "build", "demo.gbc")), out
     end
   end
 
@@ -398,11 +398,11 @@ class TestCLI < Minitest::Test
 
       out, status = cli("build", "loud.rb", "--slice", "silent", "floor_one", dir: dir)
       assert status.success?, out
-      silent = File.size(File.join(dir, "loud.gba"))
+      silent = File.size(File.join(dir, "build", "loud.gba"))
 
       out, status = cli("build", "loud.rb", "--slice", "floor_one", dir: dir)
       assert status.success?, out
-      assert_operator silent, :<, File.size(File.join(dir, "loud.gba")), "the recording is not in the silent cartridge"
+      assert_operator silent, :<, File.size(File.join(dir, "build", "loud.gba")), "the recording is not in the silent cartridge"
     end
   end
 
@@ -445,7 +445,7 @@ class TestCLI < Minitest::Test
     Dir.mktmpdir do |dir|
       cli("new", "demo", "--single-file", dir: dir)
       cli("build", "demo.rb", dir: dir)
-      out, status = cli("inspect", "demo.gba", dir: dir)
+      out, status = cli("inspect", "build/demo.gba", dir: dir)
       assert status.success?, out
       assert_match(/GBA ROM Header/, out)
       assert_match(/Checksum:.*OK/, out)
@@ -684,7 +684,7 @@ class TestCLI < Minitest::Test
       out, status = cli("profile", "demo.rb", "--console", "gba", dir: dir)
       assert status.success?, out
       assert_match(/where your frames went/, out)
-      refute File.exist?(File.join(dir, "demo.gba")), "profile should not write a .gba"
+      refute_path_exists File.join(dir, "build"), "profile should not write a .gba"
     end
   end
 
@@ -812,7 +812,7 @@ class TestCLI < Minitest::Test
       assert_match(/class DemoIR/, out)
       assert_match(/VBlank::IR::Nodes\.build/, out)
       assert_match(/DemoIR\.new\.lower if \$PROGRAM_NAME == __FILE__/, out)
-      refute File.exist?(File.join(dir, "demo.gba")), "--format=ir should not build a cartridge"
+      refute_path_exists File.join(dir, "build"), "--format=ir should not build a cartridge"
     end
   end
 
@@ -828,7 +828,7 @@ class TestCLI < Minitest::Test
 
       run_out, run_status = run_ruby(written, dir: dir)
       assert run_status.success?, run_out
-      refute File.exist?(File.join(dir, "demo.gba")), "running the emitted class should not build a cartridge either"
+      refute_path_exists File.join(dir, "build"), "running the emitted class should not build a cartridge either"
     end
   end
 
@@ -849,7 +849,7 @@ class TestCLI < Minitest::Test
       dump, dumped = cli("build", "demo.rb", "--format=ir", "-o", "demo_ir.rb", dir: dir)
       assert dumped.success?, dump
 
-      %w[demo.routines demo_ir.rb].each do |name|
+      ["build/demo.routines", "demo_ir.rb"].each do |name|
         refute_includes File.binread(File.join(dir, name)), "\r", "#{name} has a carriage return"
       end
     end
@@ -912,10 +912,10 @@ class TestCLI < Minitest::Test
       out, status = cli("build", "both.rb", dir: dir)
 
       assert status.success?, out
-      assert_match(/Built both\.gba \(\d+ bytes\)/, out)
-      assert_match(/Built both\.gbc \(\d+ bytes\)/, out)
-      assert VBlank::Cartridge::ROM.header?(File.binread(File.join(dir, "both.gba")))
-      assert_color_cartridge(File.join(dir, "both.gbc"))
+      assert_match(/Built build\/both\.gba \(\d+ bytes\)/, out)
+      assert_match(/Built build\/both\.gbc \(\d+ bytes\)/, out)
+      assert VBlank::Cartridge::ROM.header?(File.binread(File.join(dir, "build", "both.gba")))
+      assert_color_cartridge(File.join(dir, "build", "both.gbc"))
     end
   end
 
@@ -926,8 +926,8 @@ class TestCLI < Minitest::Test
       out, status = cli("build", "both.rb", "--console", "gbc", dir: dir)
 
       assert status.success?, out
-      assert_color_cartridge(File.join(dir, "both.gbc"))
-      refute File.exist?(File.join(dir, "both.gba")), "only the Color's is built"
+      assert_color_cartridge(File.join(dir, "build", "both.gbc"))
+      refute File.exist?(File.join(dir, "build", "both.gba")), "only the Color's is built"
 
       File.write(File.join(dir, "advance.rb"), ADVANCE_ONLY)
       refused, refused_status = cli("build", "advance.rb", "--console", "gbc", dir: dir)
@@ -952,7 +952,7 @@ class TestCLI < Minitest::Test
 
       out, status = cli("build", "coloronly.rb", "--format", "web", dir: dir)
       assert status.success?, out
-      page = File.read(File.join(dir, Dir.children(dir).find { |name| name.end_with?(".html") }))
+      page = File.read(Dir.glob(File.join(dir, "build", "*.html")).fetch(0))
       assert_match(/<canvas id="screen" width="160" height="144"/, page)
     end
   end
@@ -970,7 +970,7 @@ class TestCLI < Minitest::Test
 
       out, status = cli("build", "sized.rb", "--format", "web", dir: dir)
       assert status.success?, out
-      page = File.read(File.join(dir, Dir.children(dir).find { |name| name.end_with?(".html") }))
+      page = File.read(Dir.glob(File.join(dir, "build", "*.html")).fetch(0))
       assert_match(/<canvas id="screen" width="320" height="200"/, page)
       help, = cli("help", "build", dir: dir)
       assert_match(/size:/, help)
@@ -1266,10 +1266,10 @@ class TestCLI < Minitest::Test
       cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format=ruby", "--console", "gba", dir: dir)
       assert status.success?, out
-      assert_match(/Built .*demo-ruby\.rb/, out)
+      assert_match(/Built build\/demo-ruby\.rb/, out)
 
       Dir.mktmpdir do |elsewhere|
-        FileUtils.cp(File.join(dir, "demo-ruby.rb"), elsewhere)
+        FileUtils.cp(File.join(dir, "build", "demo-ruby.rb"), elsewhere)
         alone = { "SDL_VIDEODRIVER" => "dummy", "SDL_AUDIODRIVER" => "dummy", "RUBYOPT" => nil, "RUBYLIB" => nil,
                   "BUNDLE_GEMFILE" => nil, "BUNDLER_SETUP" => nil, "BUNDLER_VERSION" => nil, "RUBY_YJIT_ENABLE" => nil }
         played, status = Open3.capture2e(alone, RUBY, "demo-ruby.rb", "--pictures", "3", chdir: elsewhere)
@@ -1476,8 +1476,8 @@ class TestCLI < Minitest::Test
       out, status = cli("build", "both.rb", "--scene", "nope", dir: dir)
 
       refute status.success?
-      assert File.exist?(File.join(dir, "both.gba")), out
-      assert File.exist?(File.join(dir, "both.gbc")), out
+      assert File.exist?(File.join(dir, "build", "both.gba")), out
+      assert File.exist?(File.join(dir, "build", "both.gbc")), out
     end
   end
 
@@ -1517,7 +1517,7 @@ class TestCLI < Minitest::Test
       assert_match(/gba is a console, not a build format/, out)
       assert_match(/leave out --format/, out)
       assert_match(/--console gba/, out)
-      refute File.exist?(File.join(dir, "both.gba")), "a refused build writes nothing"
+      refute_path_exists File.join(dir, "build"), "a refused build writes nothing"
 
       out, = cli("build", "both.rb", "--format", "SNES", dir: dir)
       assert_match(/SNES is a console.*--console snes/m, out, "any console, written in capitals too")
@@ -1544,7 +1544,7 @@ class TestCLI < Minitest::Test
 
       refute status.success?
       assert_match(/2 consoles \(gba, gbc\)\. Add --console to pick one/, out)
-      refute File.exist?(File.join(dir, "game.gba"))
+      refute_path_exists File.join(dir, "game.gba")
 
       built, built_status = cli("build", "both.rb", "-o", "game.gba", "--console", "gba", dir: dir)
       assert built_status.success?, built
@@ -1567,14 +1567,14 @@ class TestCLI < Minitest::Test
       out, status = cli("build", "shoulders.rb", dir: dir)
 
       refute status.success?, out
-      assert_match(/Built shoulders\.gba/, out)
+      assert_match(/Built build\/shoulders\.gba/, out)
       assert_match(/no shoulder buttons/, out)
       assert_match(/SHOULDERS was not built for the Game Boy Color/, out)
       assert_match(/take :gbc out of consoles:/, out)
       assert_match(/--console gba/, out)
       refute_match(/\.rb:\d+:in/, out, "should not leak a backtrace")
-      assert File.exist?(File.join(dir, "shoulders.gba"))
-      refute File.exist?(File.join(dir, "shoulders.gbc"))
+      assert File.exist?(File.join(dir, "build", "shoulders.gba"))
+      refute File.exist?(File.join(dir, "build", "shoulders.gbc"))
     end
   end
 
@@ -1619,7 +1619,7 @@ class TestCLI < Minitest::Test
 
       refute status.success?, out
       assert_match(/more hardware timers than the GBA has/, out)
-      refute File.exist?(File.join(dir, "timers.gba")), "no cartridge is written"
+      refute File.exist?(File.join(dir, "build", "timers.gba")), "no cartridge is written"
       refute_match(/\.rb:\d+:in/, out, "should not leak a backtrace")
     end
   end
@@ -1679,7 +1679,7 @@ class TestCLI < Minitest::Test
       out, status = cli("build", "demo.rb", "--format", "web", dir: dir)
       assert status.success?, out
 
-      page = File.read(File.join(dir, "demo.html"), encoding: Encoding::UTF_8)
+      page = File.read(File.join(dir, "build", "demo.html"), encoding: Encoding::UTF_8)
       assert_match(/<canvas id="screen"/, page)
       assert_match(/<script>/, page, "the game is in the page")
       refute_match(/<script src=/, page, "nothing is fetched")
@@ -1694,7 +1694,7 @@ class TestCLI < Minitest::Test
       File.write(File.join(dir, "mine.html.erb"), "<!doctype html>\n<h1>My <%= title %></h1>\n<%= game %>\n")
       out, status = cli("build", "demo.rb", "--format", "web", "--template", "mine.html.erb", dir: dir)
       assert status.success?, out
-      assert_match(/<h1>My /, File.read(File.join(dir, "demo.html"), encoding: Encoding::UTF_8))
+      assert_match(/<h1>My /, File.read(File.join(dir, "build", "demo.html"), encoding: Encoding::UTF_8))
 
       File.write(File.join(dir, "empty.html.erb"), "<p>nothing</p>\n")
       out, status = cli("build", "demo.rb", "--format", "web", "--template", "empty.html.erb", dir: dir)
@@ -1710,15 +1710,15 @@ class TestCLI < Minitest::Test
       cli("new", "demo", "--single-file", dir: dir)
       out, status = cli("build", "demo.rb", "--format", "web", "--js", "module", dir: dir)
       assert status.success?, out
-      assert File.exist?(File.join(dir, "demo.mjs")), "the module is written beside the game"
-      refute File.exist?(File.join(dir, "demo.html")), "the module is written in place of the page"
+      assert File.exist?(File.join(dir, "build", "demo.mjs")), "the module is written in the build folder"
+      refute File.exist?(File.join(dir, "build", "demo.html")), "the module is written in place of the page"
 
       out, status = cli("build", "demo.rb", "--format", "web", "--js", "script", dir: dir)
       assert status.success?, out
-      assert File.exist?(File.join(dir, "demo.js")), "the classic script is written beside the game"
+      assert File.exist?(File.join(dir, "build", "demo.js")), "the classic script is written in the build folder"
       out, status = cli("build", "demo.rb", "--format", "web", "--js", "script", "--global", "starter", dir: dir)
       assert status.success?, out
-      assert_includes File.read(File.join(dir, "demo.js"), encoding: Encoding::UTF_8), '"starter"', "the name --global gave"
+      assert_includes File.read(File.join(dir, "build", "demo.js"), encoding: Encoding::UTF_8), '"starter"', "the name --global gave"
 
       out, status = cli("build", "demo.rb", "--format", "web", "--js", "wasm", dir: dir)
       refute status.success?, "an unknown kind of JavaScript should fail"
@@ -1762,11 +1762,11 @@ class TestCLI < Minitest::Test
       RUBY
       out, status = cli("build", "tabled.rb", "--format", "web", dir: dir)
       assert status.success?, out
-      refute File.exist?(File.join(dir, "tabled.data")), "the data stays in the page unless asked"
+      refute File.exist?(File.join(dir, "build", "tabled.data")), "the data stays in the page unless asked"
 
       out, status = cli("build", "tabled.rb", "--format", "web", "--js", "module", "--data", "separate", dir: dir)
       assert status.success?, out
-      assert File.exist?(File.join(dir, "tabled.data")), "the big table goes beside the module"
+      assert File.exist?(File.join(dir, "build", "tabled.data")), "the big table goes beside the module"
     end
   end
 
@@ -1889,7 +1889,7 @@ class TestCLI < Minitest::Test
 
       out, status = cli("build", "rooms.rb", "--console", "gba", dir: dir)
       assert status.success?, out
-      assert File.exist?(File.join(dir, "rooms.gba")), out
+      assert File.exist?(File.join(dir, "build", "rooms.gba")), out
     end
   end
 

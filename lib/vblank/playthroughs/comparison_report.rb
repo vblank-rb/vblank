@@ -93,7 +93,7 @@ module VBlank
         # under the same name is written over.
         def write_in(place)
           folder = File.join(place, folder_name)
-          FileUtils.mkdir_p(folder)
+          Cartridge::BuildFolder.mkdir_p(folder)
           write_picture(File.join(folder, FIRST_PICTURE), @screens.first)
           write_picture(File.join(folder, SECOND_PICTURE), @screens.second)
           write_picture(File.join(folder, DIFFERENCE), @screens.difference_screen)

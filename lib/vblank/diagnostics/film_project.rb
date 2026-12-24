@@ -8,15 +8,12 @@ module VBlank
     #
     #   project = FilmProject.find
     #   project.films.map(&:name)                  #=> ["door", "walk"]
-    #   project.make(project.named("door").first)  #=> ".../.cache/films/door.mp4"
+    #   project.make(project.named("door").first)  #=> ".../build/films/door.mp4"
     #
     # The films a project keeps are made from its own folder, the one the settings file is in, so a
     # relative path in the settings or a film file is read from there, wherever the command was
     # typed.
     class FilmProject
-      KEEP_FILMS_DAYS = 90
-      KEEP_FILMS_MEGABYTES = 4096
-
       # A film file: its name, its full path, and the folder of films it is in
       # (FilmSettings::Folder).
       FilmFile = Data.define(:name, :path, :folder)
@@ -89,7 +86,7 @@ module VBlank
 
       # Make +film+ (a FilmFile) and hand back the path of its MP4. +out+ is that path (from the
       # folder the process is in), else NAME.mp4 in the folder the settings name, else in
-      # .cache/films. +console+ and +lowering+ are what each side is opened with unless it sets its
+      # build/films. +console+ and +lowering+ are what each side is opened with unless it sets its
       # own, over the settings'; +sound+ is which side is heard, over the film file's: a side's
       # label, "side_by_side", "in_turn", or FilmSound::EVERY_SIDE. +search_path+ is where
       # ImageMagick and ffmpeg are looked for (see Film.make).
@@ -127,16 +124,12 @@ module VBlank
         "#{film.folder.path.split('/').reject { |step| ['', '.', '..'].include?(step) }.join('-')}-#{film.name}.mp4"
       end
 
-      # Where the MP4s of +folder+ go: the folder the settings name, which is the person's own and
-      # is never cleared, or else .cache/films of the project, a kept folder that clears itself
-      # (Cartridge::KeptFolder): films unused for KEEP_FILMS_DAYS go, and the oldest past
-      # KEEP_FILMS_MEGABYTES. A person sets VBLANK_CACHE_FILMS_DAYS, `_MB` or `_PATH` to change
-      # them.
+      # Where the MP4s of +folder+ go: the folder the settings name, or else build/films of the
+      # project (Cartridge::BuildFolder). A film is made to be watched, so none is ever removed.
       private def out_folder(folder)
         return File.expand_path(folder.out, @root) if folder.out
 
-        Cartridge::KeptFolder.for("films", matching: "*.mp4", path: ".cache/films", adopt: true,
-                                           days: KEEP_FILMS_DAYS, megabytes: KEEP_FILMS_MEGABYTES).path
+        Cartridge::BuildFolder.make_path(@root, "films", instead: "--out")
       end
 
       private def load_requirements(folder)

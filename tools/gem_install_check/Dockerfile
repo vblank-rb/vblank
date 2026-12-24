@@ -34,8 +34,8 @@ RUN ls /usr/local/bundle/gems/vblank-*/LICENSE.md /usr/local/bundle/gems/vblank-
        /usr/local/bundle/gems/vblank-*/ruby-genesis-emulator/core/LICENSE.md \
        /usr/local/bundle/gems/vblank-*/ruby-ps1-emulator/core/LICENSE.md
 COPY walk.rb drift.rb expect_refusal.rb ./
-RUN vblank build walk.rb && ls walk.gba walk.gbc walk.sfc walk.gen walk.exe
-RUN vblank build drift.rb && ls drift.gba drift.exe
+RUN vblank build walk.rb && ls build/walk.gba build/walk.gbc build/walk.sfc build/walk.gen build/walk.exe
+RUN vblank build drift.rb && ls build/drift.gba build/drift.exe
 RUN ruby expect_refusal.rb
 
 # From the install and not from the game above, so that changing the game builds no emulator. The
@@ -72,6 +72,6 @@ RUN sh play.sh
 
 # All of them, so that one build runs the machines side by side.
 FROM scratch AS passed
-COPY --from=bare-refused /game/walk.sfc /game/drift.exe /refused/
-COPY --from=bare-played /game/walk.sfc /game/drift.exe /bare/
-COPY --from=equipped-played /game/walk.sfc /game/drift.exe /equipped/
+COPY --from=bare-refused /game/build/walk.sfc /game/build/drift.exe /refused/
+COPY --from=bare-played /game/build/walk.sfc /game/build/drift.exe /bare/
+COPY --from=equipped-played /game/build/walk.sfc /game/build/drift.exe /equipped/

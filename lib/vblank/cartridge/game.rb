@@ -447,13 +447,14 @@ module VBlank
         "#{base.empty? ? 'game' : base}#{console_part}#{ending}"
       end
 
-      # Build this game and write a cartridge for each console it names beside the file that
-      # calls this, as `vblank build` does — but only when that file is the script Ruby was
-      # run with (`ruby game.rb`). Put it as the last line of a game file so a plain run
-      # produces its cartridges, while requiring the file (a test) or loading it (the
-      # `vblank` command) stays silent and writes nothing. Returns self. Unlike the command, it
-      # stops at the first console whose build fails, with Ruby's own report of the error; the
-      # cartridges built before it are written.
+      # Build this game and write a cartridge for each console it names, as `vblank build` does,
+      # in the build folder beside the file that calls this (BuildFolder) — but only when that
+      # file is the script Ruby was run with (`ruby game.rb`). Put it as the last line of a game
+      # file so a plain run produces its cartridges, while requiring the file (a test) or loading
+      # it (the `vblank` command) stays silent and writes nothing. Returns self. Unlike the
+      # command, it stops at the first console whose build fails, with Ruby's own report of the
+      # error; the cartridges built before it are written. A build folder that cannot be made is
+      # no fault of the game's, and it stops with that message alone.
       #
       # +settings+ are what this build is told. This line is the command line's edge, so it is
       # the one place a game reads the environment if it wants to:
@@ -475,13 +476,17 @@ module VBlank
         # Say what it is doing, because this path is by definition somebody who ran a build by
         # hand and is now waiting for it. A build reached any other way — a test, a tool, a
         # library call — stays silent, which is what the default does.
+        folder = File.dirname(caller_path)
+        BuildFolder.refuse_unusable!(folder)
         @consoles.each do |console|
           rom = build_rom(progress: Messages::Progress.to($stderr), settings: settings, console: console)
-          path = File.join(File.dirname(File.expand_path(caller_path)), default_filename(console: console))
+          path = BuildFolder.make_path(folder, default_filename(console: console))
           rom.write(path)
-          $stdout.puts "Built #{File.basename(path)} (#{rom.size} bytes)"
+          $stdout.puts "Built #{Messages::ShownPath.typed_from(path, Dir.pwd)} (#{rom.size} bytes)"
         end
         self
+      rescue BuildFolder::Unusable => e
+        abort e.message
       end
 
       # Make this handle the game a file names for the commands that load it (`vblank build`,

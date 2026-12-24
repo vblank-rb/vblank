@@ -33,15 +33,13 @@ module VBlank
       #
       # - `packs`, `known` and `builds` are pruned by their own writers (Original::PackCache,
       #   RubyCompiler::KnownSeed, Testing::CartridgeCache).
-      # - `films` is where `vblank film NAME` writes unless film_settings.rb names a folder
-      #   (Diagnostics::FilmProject).
       # - `written-games` is Live::WrittenGames' folder where the computer's cache is `~/.cache`; it
       #   prunes itself.
       # - `native` holds zig's libraries and the kept SDL caches, each capped and removed by
       #   Native::Zig when unused (`remove_unused_sdl_caches`, `clear_if_big`), under locks that
       #   say which build is running in one.
       # - `zig-cc` holds only the libraries every compile links, which stay one size.
-      KINDS = %w[packs known builds native zig-cc written-games films].freeze
+      KINDS = %w[packs known builds native zig-cc written-games].freeze
 
       # Kinds an older VBlank wrote that nothing reads now (`game_files` was the files a game
       # loaded, kept by a class that is gone). Each is removed once nothing has used it for

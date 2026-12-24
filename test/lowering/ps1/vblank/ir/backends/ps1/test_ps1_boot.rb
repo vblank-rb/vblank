@@ -108,7 +108,7 @@ class TestPS1Boot < Minitest::Test
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "empty.rb"), EMPTY)
       out, status = Open3.capture2e(RUBY, BIN, "build", "empty.rb", "--console", "ps1", chdir: dir)
-      path = File.join(dir, "empty.exe")
+      path = File.join(dir, "build", "empty.exe")
 
       assert status.success?, out
       assert VBlank::Cartridge::PS1EXE.header?(File.binread(path))
