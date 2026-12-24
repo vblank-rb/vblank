@@ -59,7 +59,7 @@ class TestDOSRecordingCost < Minitest::Test
       clips = Array.new(voices) { |number| sample :"clip#{number}", pcm: PCM, rate: 8000 }
       # One more, played and stopped at once, so a game with no voice sounding still has the card running.
       idle = sample :idle, pcm: PCM, rate: 8000
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         clips.each { |clip| clip.play(loop: true) } if pass == 2
@@ -75,7 +75,7 @@ class TestDOSRecordingCost < Minitest::Test
     VBlank.game("COST", consoles: %i[dos]) do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         wave :square, 440 if pass == 2
@@ -88,7 +88,7 @@ class TestDOSRecordingCost < Minitest::Test
     VBlank.game("COST", consoles: %i[dos]) do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         noise(pitch: :low, decay: :none, volume: 12) if pass == 2

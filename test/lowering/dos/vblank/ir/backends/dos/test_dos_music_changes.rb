@@ -155,7 +155,7 @@ class TestDOSMusicChanges < Minitest::Test
       screen :bitmap
       enable_sound
       test.wobbling_tune(self, speed: 4, after: 0)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -187,7 +187,7 @@ class TestDOSMusicChanges < Minitest::Test
           8.times { v.note 2093, :whole }
         end
       end
-      pass = var :pass, 0
+      pass = 0
       test.then do
         game_loop do
           pass += 1
@@ -217,7 +217,7 @@ class TestDOSMusicChanges < Minitest::Test
       enable_sound
       test.wobbling_tune(self, speed: 4, after: 0)
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -376,7 +376,7 @@ class TestDOSMusicChanges < Minitest::Test
       screen :bitmap
       enable_sound main_volume: 80
       test.sliding_tune(self, :down, 3, 5)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music_volume 50 if pass == 10
@@ -403,7 +403,7 @@ class TestDOSMusicChanges < Minitest::Test
       enable_sound
       test.sliding_tune(self, :down, 7, 6)
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -468,7 +468,7 @@ class TestDOSMusicChanges < Minitest::Test
       screen :bitmap
       main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       test.swelling_tune(self, step, written: written)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         instance_exec(pass, &between) if between
@@ -566,7 +566,7 @@ class TestDOSMusicChanges < Minitest::Test
         tempo 120
         voice(:lead) { |v| 4.times { v.note 880, :eighth, slide_down: { every: 3, shift: 5 } } }
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -650,8 +650,8 @@ class TestDOSMusicChanges < Minitest::Test
         voice(:second) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { v.note :E4, :sixteenth } }
         voice(:bass, plays: :triangle) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { v.note :C3, :sixteenth } }
       end
-      pass = var :pass, 0
-      work = var :work, 0
+      pass = 0
+      work = 0
       game_loop do
         pass += 1
         play_song :tune

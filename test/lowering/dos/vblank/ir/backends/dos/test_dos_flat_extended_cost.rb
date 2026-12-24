@@ -52,8 +52,8 @@ class TestDOSFlatExtendedCost < Minitest::Test
     VBlank.game("FLATEXT #{reads} #{entries}", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       numbers = table :numbers, Array.new(entries) { |n| (n * 7) % 61 }, width: :word
-      t = var :t, 0
-      x = var :x, 0
+      t = 0
+      x = 0
       game_loop do
         t = (t + 1) & 63
         (reads ? READS_A_PASS : 1).times { x = numbers[(t + 1) & 63] }

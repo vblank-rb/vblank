@@ -9,7 +9,7 @@ require "tmpdir"
 class TestDOSSnapshotRefusal < Minitest::Test
   private def walker
     VBlank.build("WALKER", console: :dos, out: StringIO.new, err: StringIO.new) do
-      x = var :x, 20
+      x = 20
       game_loop { x += 1 if held(:right) }
     end
   end

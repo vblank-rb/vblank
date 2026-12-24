@@ -29,7 +29,7 @@ class TestDOSProfile < Minitest::Test
 
   # A routine with a loop and a test in it, which has places inside it that its jumps go to.
   BRANCHY = VBlank.game("BRANCHY", consoles: %i[dos]) do
-    total = var :total, 0
+    total = 0
     func(:hard_work) do
       repeat(300) do
         if total > 30

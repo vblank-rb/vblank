@@ -38,7 +38,7 @@ class TestDOSSoundEffects < Minitest::Test
       sfx = sound_effects :sfx, [effect] if effects_first
       music = songs :music, [tune]
       sfx = sound_effects :sfx, [effect] unless effects_first
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 1
@@ -70,7 +70,7 @@ class TestDOSSoundEffects < Minitest::Test
       enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 1
@@ -100,7 +100,7 @@ class TestDOSSoundEffects < Minitest::Test
       screen :bitmap
       enable_sound
       sfx = sound_effects :sfx, [long, short]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play 0 if pass == 3
@@ -130,9 +130,10 @@ class TestDOSSoundEffects < Minitest::Test
       screen :bitmap
       enable_sound
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
-      which = var :which, 9
+      pass = 0
+      which = 9
       game_loop do
+        which += 1 if pressed(:a) # a write, so that which is a number the game keeps
         pass += 1
         sfx.play which if pass == 3
       end
@@ -186,8 +187,8 @@ class TestDOSSoundEffects < Minitest::Test
       screen :bitmap
       enable_sound
       sfx = sound_effects :sfx, [sounding] + others
-      pass = var :pass, 0
-      work = var :work, 0
+      pass = 0
+      work = 0
       game_loop do
         pass += 1
         sfx.play 0 if pass == 2
@@ -248,7 +249,7 @@ class TestDOSSoundEffects < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 8000 / 96r
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.each_key { |name| sfx.play name } if pass == 10
@@ -310,8 +311,8 @@ class TestDOSSoundEffects < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 480
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
-      work = var :work, 0
+      pass = 0
+      work = 0
       game_loop do
         pass += 1
         sfx.play 0 if pass == 2
@@ -334,8 +335,8 @@ class TestDOSSoundEffects < Minitest::Test
         enable_sound
         sound_driver interrupts_per_second: 480, effects_at_once: 1
         sfx = sound_effects :sfx, effects
-        pass = var :pass, 0
-        work = var :work, 0
+        pass = 0
+        work = 0
         game_loop do
           pass += 1
           32.times { |which| sfx.play which } if pass == 2
@@ -359,7 +360,7 @@ class TestDOSSoundEffects < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 480, effects_at_once: 1
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play 0 if pass == 3
@@ -400,7 +401,7 @@ class TestDOSSoundEffects < Minitest::Test
       sound_driver interrupts_per_second: 150
       music = songs :music, [tune, other]
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 1
@@ -427,7 +428,7 @@ class TestDOSSoundEffects < Minitest::Test
       sound_driver interrupts_per_second: 150
       music = songs :music, [tune, other]
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0, now: true if pass == 2
@@ -450,7 +451,7 @@ class TestDOSSoundEffects < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 150
       music = songs :music, [tune]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 1
@@ -471,7 +472,7 @@ class TestDOSSoundEffects < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 150
       music = songs :music, [tune]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 1

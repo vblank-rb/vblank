@@ -31,7 +31,7 @@ class TestDOSSixteenBit < Minitest::Test
       image(:dot, "#" => :red) { "##\n##" }
       rim = sprite :rim, at: [20, 20]
       dot = sprite :dot, at: [8, 20]
-      hits = var :hits, 0
+      hits = 0
       game_loop do
         dot.x += 1
         hits += 1 if dot.overlaps?(rim)
@@ -48,7 +48,7 @@ class TestDOSSixteenBit < Minitest::Test
       image :arrow, width: 8, height: 6, data: Array.new(48) { |i| i < 8 ? :red : :blue }
       clear_screen :gray
       arrow = sprite :arrow, at: [100, 80], over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         arrow.face_angle passes * 37
         passes += 1
@@ -67,7 +67,7 @@ class TestDOSSixteenBit < Minitest::Test
       # too.
       tune = adlib_song :tune, writes: writes, ticks_per_second: 700
       after = adlib_song :after, writes: other, ticks_per_second: 700
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         tune.play if pass == 3
@@ -84,8 +84,8 @@ class TestDOSSixteenBit < Minitest::Test
       bytes = table :bytes, [3, -5, 7, -9], width: :byte
       halves = table :halves, [300, -500, 700, -900], width: :half
       words = table :words, [100_000, -200_000, 300_000, -400_000], width: :word
-      total = var :total, 0
-      k = var :k, 0
+      total = 0
+      k = 0
       game_loop do
         total += bytes[k] + halves[k] + words[k]
         k += 1
@@ -103,7 +103,7 @@ class TestDOSSixteenBit < Minitest::Test
       tiles :set, "R" => :red, "C" => :checker
       floor = background :floor, tiles: :set, map: Array.new(32) { "R" * 32 }
       over = background :over, tiles: :set, map: Array.new(32) { |r| Array.new(32) { |c| (c + r).even? ? "R" : "C" }.join }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         floor.scroll_to step * 3, step * 5
@@ -116,10 +116,10 @@ class TestDOSSixteenBit < Minitest::Test
   def test_a_16_bit_game_reads_back_what_it_saved
     program = VBlank.game("KEEP", consoles: %i[dos]) do
       screen :bitmap
-      hearts = var :hearts, 3
+      hearts = 3
       found = save_var :found, 0
       progress = save_data(:progress) { keep hearts }
-      first_pass = var :first_pass, 1
+      first_pass = 1
       game_loop do
         if first_pass == 1
           first_pass = 0
@@ -159,7 +159,7 @@ class TestDOSSixteenBit < Minitest::Test
     game = VBlank.game("DOSGAME", consoles: %i[dos]) do
       screen :bitmap
       big = table :big, Array.new(40_000) { |n| n & 0xFFFF }, width: :word
-      value = var :value, 0
+      value = 0
       game_loop { value = big[value & 1023] }
     end
 
@@ -223,8 +223,8 @@ class TestDOSSixteenBit < Minitest::Test
   def long_game
     VBlank.game("DOSGAME", consoles: %i[dos]) do
       screen :bitmap
-      sum = var :sum, 0
-      passes = var :passes, 0
+      sum = 0
+      passes = 0
       game_loop do
         BLOCKS.times { ROUNDS.times { |row| ROUNDS.times { |i| sum += (row * ROUNDS) + i } } }
         passes += 1

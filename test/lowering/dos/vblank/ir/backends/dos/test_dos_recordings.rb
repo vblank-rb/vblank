@@ -28,7 +28,7 @@ class TestDOSRecordings < Minitest::Test
       screen :bitmap
       main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       beat = sample :beat, pcm: pcm, rate: 8000
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beat.play(volume: volume) if pass == 3
@@ -58,7 +58,7 @@ class TestDOSRecordings < Minitest::Test
       screen :bitmap
       enable_sound
       music = sample :music, pcm: pcm, rate: 8000
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play(loop: true) if pass == 3
@@ -80,7 +80,7 @@ class TestDOSRecordings < Minitest::Test
       enable_sound
       first = sample :first, pcm: one, rate: 8000
       second = sample :second, pcm: two, rate: 8000
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         first.play if pass == 3
@@ -117,7 +117,7 @@ class TestDOSRecordings < Minitest::Test
     program_of do
       screen :bitmap
       main_volume ? enable_sound(main_volume: main_volume) : enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         wave :square, 440 if pass == 3
@@ -148,7 +148,7 @@ class TestDOSRecordings < Minitest::Test
     program_of do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         noise(**options) if pass == 3
@@ -211,7 +211,7 @@ class TestDOSRecordings < Minitest::Test
       screen :bitmap
       enable_sound
       beat = sample :beat, pcm: pcm, rate: 8000
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if pass == 3

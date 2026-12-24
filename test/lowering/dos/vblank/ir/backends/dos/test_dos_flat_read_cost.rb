@@ -73,8 +73,8 @@ class TestDOSFlatReadCost < Minitest::Test
     VBlank.game("FLATREAD #{memory} #{reads}", consoles: %i[dos], variants: variants) do
       screen :bitmap
       numbers = table :numbers, Array.new(64) { |n| (n * 7) % 61 }, width: :word
-      t = var :t, 0
-      x = var :x, 0
+      t = 0
+      x = 0
       game_loop do
         t = (t + 1) & 63
         (reads ? READS_A_PASS : 1).times { x = numbers[(t + 1) & 63] }

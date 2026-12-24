@@ -78,7 +78,7 @@ class TestDOSDrawing < Minitest::Test
     checked(frames: 5) do
       screen :bitmap
       clear_screen :blue
-      x = var :x, 0
+      x = 0
       inside 40, 20, 120, 80 do
         game_loop do
           draw_rect_at x, 30, 30, 30, :red
@@ -96,7 +96,7 @@ class TestDOSDrawing < Minitest::Test
       image :red_square, width: 2, height: 2, data: %i[red red red red]
       image :green_square, width: 2, height: 2, data: %i[green green green green]
       image :white_square, width: 2, height: 2, data: %i[white white white white]
-      which = var :which, -1
+      which = -1
       game_loop do
         clear_screen :black
         blit %i[red_square green_square white_square], 318 + which, 100 + (which * 20), showing: which
@@ -119,7 +119,7 @@ class TestDOSDrawing < Minitest::Test
       fill_rect 80, 10, 60, 60, :green
       fill_rect 150, 10, 60, 60, :yellow
       sprite :block, at: [30, 30], over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         fade :black, passes * 10 if passes < 10
         fade :white, (passes - 10) * 10 if passes >= 10 && passes < 20
@@ -179,7 +179,7 @@ class TestDOSDrawing < Minitest::Test
       screen :bitmap
       clear_screen :blue
       fill_rect 300, 190, 20, 10, :green
-      x = var :x, 0
+      x = 0
       game_loop do
         draw_rect_at x, 50, 10, 10, :blue
         x += 3
@@ -214,7 +214,7 @@ class TestDOSDrawing < Minitest::Test
         screen :bitmap, tear_free: tear_free
         clear_screen :blue
         fill_rect 10, 10, 30, 30, :red
-        passes = var :passes, 0
+        passes = 0
         game_loop { passes += 1 }
       end.program(console: :dos)
     end
@@ -230,12 +230,16 @@ class TestDOSDrawing < Minitest::Test
     run = checked(frames: 4) do
       screen :bitmap
       image :bars, width: 2, height: 4, data: BARS
-      wide = var :wide, 30.0
-      part = var :part, 1.5
+      wide = 30.0
+      part = 1.5
       rows = list :rows, capacity: 3
       rows.push 40
       clear_screen :gray
-      game_loop { blit :bars, (wide / part).to_i, rows[0] }
+      game_loop do
+        wide += 1.0 if pressed(:a) # a write, so that wide is a number the game keeps
+        part += 1.0 if pressed(:a) # a write, so that part is a number the game keeps
+        blit :bars, (wide / part).to_i, rows[0]
+      end
     end
 
     assert_equal VBlank::Graphics::Color.resolve(:red), run.screen.pixel(20, 40)

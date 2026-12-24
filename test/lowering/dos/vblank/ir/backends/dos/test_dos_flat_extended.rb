@@ -24,8 +24,10 @@ class TestDOSFlatExtended < Minitest::Test
     program = program_of do
       screen :bitmap
       big = table :big, entries, width: :word
+      # `var`: with no game loop, a plain number is settled when the game is built.
       at = var :at, 0
       places.each_with_index do |place, n|
+        # `var`: with no game loop, a plain number is settled when the game is built.
         out = var :"out_#{n}", 0
         at = place
         out = big[at]
@@ -47,6 +49,7 @@ class TestDOSFlatExtended < Minitest::Test
       clear_screen :blue
       big = table :big, entries, width: :word
       blit :arrow, 20, 30
+      # `var`: with no game loop, a plain number is settled when the game is built.
       out = var :out, 0
       out = big[WORDS - 1]
       halt
@@ -67,7 +70,7 @@ class TestDOSFlatExtended < Minitest::Test
       tiles :ground, "#" => :stripe
       background :field, tiles: :ground, map: ["#" * 32] * 20
       big = table :big, entries, width: :word
-      out = var :out, 0
+      out = 0
       game_loop { out = big[WORDS - 3] }
     end
     run = DOS::CheckedRun.new.run(program, frames: 4)

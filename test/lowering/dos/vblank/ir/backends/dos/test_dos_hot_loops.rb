@@ -67,7 +67,7 @@ class TestDOSHotLoops < Minitest::Test
         image(:nothing, "." => :transparent) { "#{'.' * side}\n" * side }
         tiles :kinds, "S" => :solid, "C" => :checker, "N" => :nothing
         board = background :board, tiles: :kinds, map: Array.new(16) { |r| Array.new(16) { |c| "SCN"[(r + (c * 2)) % 3] }.join }
-        step = var :step, 0
+        step = 0
         game_loop do
           step += 1
           board.rotate!(step * 23)
@@ -136,7 +136,7 @@ class TestDOSHotLoops < Minitest::Test
     VBlank.build("MXCLOCKS", console: :dos, variant: :mode_x, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       image(:dots, "#" => :red, "." => :transparent) { "########........\n" * 16 }
-      x = var :x, 0
+      x = 0
       game_loop do
         x = (x + 3) & 127
         clear_screen :blue
@@ -151,7 +151,7 @@ class TestDOSHotLoops < Minitest::Test
       screen :bitmap
       image(:dots, "#" => :red, "." => :transparent) { "#.#.#.#.\n" * 8 }
       walker = sprite :dots, at: [-4, -4], over_picture: true
-      x = var :x, 0
+      x = 0
       game_loop do
         x = (x + 1) & 63
         walker.x = x - 6
@@ -170,9 +170,9 @@ class TestDOSHotLoops < Minitest::Test
       clear_screen :blue
       fill_rect 0, 0, 320, 8, :white
       fill_rect 40, 190, 240, 10, :red
-      step = var :step, 0
-      x = var :x, 0
-      y = var :y, 0
+      step = 0
+      x = 0
+      y = 0
       game_loop do
         step = (step + 1) & 15
         x = (step * 3) - 20
@@ -207,8 +207,8 @@ class TestDOSHotLoops < Minitest::Test
       bytes = list :bytes, capacity: 8, width: :byte, full_of: 1
       halves = list :halves, capacity: 8, width: :half, full_of: 2
       words = list :words, capacity: 8, full_of: 3
-      k = var :k, 0
-      total = var :total, 0
+      k = 0
+      total = 0
       game_loop do
         total = bytes[k] + halves[k] + words[k]
         k += 1
@@ -224,7 +224,7 @@ class TestDOSHotLoops < Minitest::Test
       bytes = list :bytes, capacity: 8, width: :byte, full_of: 1
       halves = list :halves, capacity: 8, width: :half, full_of: 2
       words = list :words, capacity: 8, full_of: 3
-      k = var :k, 0
+      k = 0
       game_loop do
         bytes[k] = k
         halves[k] = k

@@ -16,7 +16,7 @@ class TestDOSSound < Minitest::Test
     program_of do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep 440, volume: volume, decay: decay if pass == 3
@@ -95,14 +95,13 @@ class TestDOSSound < Minitest::Test
     assert_equal [0xB0, (block << 2) | (fnum >> 8)], run.opl_writes.last.drop(1)
   end
 
-
   # A fast fade steps once every 64th of a second, a little more than once a frame at the 60 frames a second
   # of the taller screen, so the program takes every step a frame owes and the key goes up in the 15th frame.
   def test_a_fast_fade_at_sixty_frames_a_second_takes_every_step_it_owes
     program = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :mode_x }) do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep 440, volume: 15, decay: :fast if pass == 2
@@ -123,8 +122,8 @@ class TestDOSSound < Minitest::Test
     program = program_of do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
-      work = var :work, 0
+      pass = 0
+      work = 0
       game_loop do
         pass += 1
         repeat(SLOW_WORK) { work += 1 } if pass == 2
@@ -150,7 +149,7 @@ class TestDOSSound < Minitest::Test
     program = program_of do
       screen :bitmap
       enable_sound
-      work = var :work, 0
+      work = 0
       repeat(SLOW_WORK) { work += 1 }
       beep 440, volume: 15, decay: :fast
       game_loop { nil }
@@ -180,7 +179,7 @@ class TestDOSSound < Minitest::Test
     program = program_of do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep 440, volume: 8, decay: :slow if pass == 2

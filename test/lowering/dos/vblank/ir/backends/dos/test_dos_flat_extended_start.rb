@@ -23,7 +23,7 @@ class TestDOSFlatExtendedStart < Minitest::Test
     DOS.new.build(VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       big = table :big, entries, width: :word
-      out = var :out, 0
+      out = 0
       game_loop { out = big[WORDS - 7] }
     end.program(console: :dos))
   end

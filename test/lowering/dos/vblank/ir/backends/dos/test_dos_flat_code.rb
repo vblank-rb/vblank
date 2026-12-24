@@ -29,7 +29,7 @@ class TestDOSFlatCode < Minitest::Test
       screen :bitmap
       image :arrow, width: 8, height: 6, data: ARROW
       clear_screen :gray
-      sum = var :sum, 0
+      sum = 0
       arrow = sprite :arrow, at: [100, 80], over_picture: true
       arrow.face_angle 90
       game_loop do
@@ -63,8 +63,8 @@ class TestDOSFlatCode < Minitest::Test
     program = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       clear_screen :gray
-      sum = var :sum, 0
-      moved = var :moved, 0
+      sum = 0
+      moved = 0
       game_loop do
         PADDING_BLOCKS.times { PADDING_ROUNDS.times { |row| PADDING_ROUNDS.times { |i| sum += (row * PADDING_ROUNDS) + i } } }
         moved += 1 if held(:right)

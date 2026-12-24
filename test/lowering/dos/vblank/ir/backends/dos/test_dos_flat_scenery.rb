@@ -39,7 +39,7 @@ class TestDOSFlatScenery < Minitest::Test
       tiles :over, "C" => :checker
       field = background :field, tiles: :many, map: map
       background :top, tiles: :over, map: Array.new(8) { "C" * 12 }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         field.scroll_to step * 13, step * 29
@@ -61,7 +61,7 @@ class TestDOSFlatScenery < Minitest::Test
       tiles :over, "C" => :checker
       background :field, tiles: :many, map: map
       top = background :top, tiles: :over, map: Array.new(16) { "C" * 16 }
-      angle = var :angle, 0
+      angle = 0
       game_loop do
         angle += 9
         top.rotate! angle
@@ -81,7 +81,7 @@ class TestDOSFlatScenery < Minitest::Test
         image(:c, "#" => :yellow, "." => :transparent) { rows.call("#.." * side) }
         tiles :t, "a" => :a, "b" => :b, "c" => :c
         field = background :field, tiles: :t, map: Array.new(40) { "abc" * 14 }
-        step = var :step, 0
+        step = 0
         game_loop do
           step += 1
           kind == :tiled ? field.scroll_to(step, step) : field.rotate!(step * 5)
@@ -102,7 +102,7 @@ class TestDOSFlatScenery < Minitest::Test
       repeat(60) { |i| canvas.push i * 37 }
       box = tiles :box, from: canvas, count: 3, colors: :ink
       field = background :field, tiles: :box, map: Array.new(4) { [1, 2, 3, 1, 2] }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         canvas[step] = step * 13

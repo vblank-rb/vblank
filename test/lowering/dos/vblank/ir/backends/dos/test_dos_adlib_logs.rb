@@ -30,7 +30,7 @@ class TestDOSAdlibLogs < Minitest::Test
       screen :bitmap
       enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         tune.play(loop: loop) if pass == 3
@@ -69,8 +69,8 @@ class TestDOSAdlibLogs < Minitest::Test
       screen :bitmap
       enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
-      pass = var :pass, 0
-      work = var :work, 0
+      pass = 0
+      work = 0
       game_loop do
         pass += 1
         tune.play if pass == 2
@@ -102,7 +102,7 @@ class TestDOSAdlibLogs < Minitest::Test
       screen :bitmap
       enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         tune.play(loop: true) if pass == 3
@@ -131,7 +131,7 @@ class TestDOSAdlibLogs < Minitest::Test
       enable_sound
       tune = adlib_song :tune, writes: song, ticks_per_second: 700
       ping = adlib_effect :ping, instrument: INSTRUMENT, block: 5, pitches: PITCHES, ticks_per_second: 140
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         tune.play if pass == 3
@@ -145,7 +145,7 @@ class TestDOSAdlibLogs < Minitest::Test
       screen :bitmap
       enable_sound
       ping = adlib_effect :ping, instrument: INSTRUMENT, block: 5, pitches: [0x41, 0x44, 0x48, 0], ticks_per_second: 140
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         ping.play if pass == 3

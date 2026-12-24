@@ -39,7 +39,7 @@ class TestDOSSpriteBlocks < Minitest::Test
       image(:patch, KEY) { PATCH }
       places = [[33, 21], [-7, 50], [300, 90], [140, -5], [200, 193]]
       sprites = places.each_with_index.map { |(x, y), i| sprite :"thing#{i}", at: [x, y], facing: { right: :patch } }
-      size = var :size, 0
+      size = 0
       game_loop do
         size += 1
         pixelate size
@@ -64,7 +64,7 @@ class TestDOSSpriteBlocks < Minitest::Test
         background :fence, tiles: :posts, map: Array.new(32) { "p" * 32 }
       end
       layer(:labels) { sprite :label, at: [90, 60], facing: { right: :patch } }
-      size = var :size, 1
+      size = 1
       game_loop do
         size += 1 if size < 9
         walker.x += 2

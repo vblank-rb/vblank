@@ -22,8 +22,8 @@ class TestDOSClock < Minitest::Test
       screen :bitmap
       now = clock
       passes = 0
-      present = var :present, -1
-      set = var :set, -1
+      present = -1
+      set = -1
       readings = TIME.to_h { |name| [name, var(name, -1)] }
       game_loop do
         now.set_to(**set_to) if set_to && passes == set_on_pass

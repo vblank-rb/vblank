@@ -42,11 +42,11 @@ class TestDOSSaves < Minitest::Test
 
   KEEPS_A_LIST = VBlank.game("KEEP", consoles: %i[dos]) do
     screen :bitmap
-    hearts = var :hearts, 3
+    hearts = 3
     items = list :items, capacity: 4, width: :half
     found = save_var :found, 0
     progress = save_data(:progress) { keep hearts, items }
-    first_pass = var :first_pass, 1
+    first_pass = 1
     game_loop do
       if first_pass == 1
         first_pass = 0

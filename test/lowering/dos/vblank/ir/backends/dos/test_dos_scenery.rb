@@ -48,7 +48,7 @@ class TestDOSScenery < Minitest::Test
       screen :tiled, backdrop: :black
       test.tilesets(self)
       field = background :field, tiles: :colors, map: test.stripes(30, 20)
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         field.scroll_to step * 37 - 200, 300 - step * 29 if step > 2
@@ -65,7 +65,7 @@ class TestDOSScenery < Minitest::Test
       test.tilesets(self)
       back = background :back, tiles: :colors, map: test.stripes(32, 32)
       front = background :front, tiles: :over, map: Array.new(32) { |r| (r.even? ? "CN" : "NC") * 16 }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         back.scroll_to step * 3, step
@@ -82,7 +82,7 @@ class TestDOSScenery < Minitest::Test
       test.tilesets(self)
       field = background :field, tiles: :colors, map: test.stripes(70, 20)
       places = [[-30, -20], [400, 50], [250, -150], [-600, 100], [0, 0], [2_147_483_000, 10]]
-      step = var :step, 0
+      step = 0
       game_loop do
         places.each_with_index { |(x, y), i| field.scroll_to x, y if step == i }
         step += 1
@@ -98,7 +98,7 @@ class TestDOSScenery < Minitest::Test
       screen :tiled
       test.tilesets(self)
       field = background :field, tiles: :colors, map: test.stripes(32, 32)
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         field.scroll_to 8, 0
@@ -172,8 +172,8 @@ class TestDOSScenery < Minitest::Test
       screen :tiled
       test.tilesets(self)
       floor = background :floor, tiles: :colors, map: test.stripes(32, 32)
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { floor.set_tile 0, 0, "W" if tick == 2 }
       scene(:two) { screen :rotozoom }
       game_loop do
@@ -193,8 +193,8 @@ class TestDOSScenery < Minitest::Test
       screen :tiled
       test.tilesets(self)
       field = background :field, tiles: :colors, map: test.stripes(32, 32)
-      passes = var :passes, 0
-      frames = var :frames, 0
+      passes = 0
+      frames = 0
       game_loop do
         field.scroll_by 3, 1
         passes += 1
@@ -214,8 +214,8 @@ class TestDOSScenery < Minitest::Test
       test.tilesets(self)
       background :under, tiles: :colors, map: test.stripes(20, 20)
       top = background :top, tiles: :over, map: Array.new(16) { |r| (r.even? ? "CN" : "NC") * 8 }
-      size = var :size, 0
-      angle = var :angle, 0
+      size = 0
+      angle = 0
       game_loop do
         size += 1
         angle += 7
@@ -236,7 +236,7 @@ class TestDOSScenery < Minitest::Test
       background :under, tiles: :colors, map: test.stripes(32, 32)
       top = background :top, tiles: :over, map: Array.new(32) { "CN" * 16 }
       top.scroll_each_row { |row| row * 3 }
-      size = var :size, 3
+      size = 3
       game_loop do
         pixelate size
         size = 2 if size == 3
@@ -259,8 +259,8 @@ class TestDOSScenery < Minitest::Test
       screen :tiled
       test.tilesets(self)
       field = background :field, tiles: :colors, map: test.stripes(32, 32)
-      passes = var :passes, 0
-      frames = var :frames, 0
+      passes = 0
+      frames = 0
       game_loop do
         pixelate smallest
         field.scroll_by 3, 1
@@ -281,7 +281,7 @@ class TestDOSScenery < Minitest::Test
       screen :tiled, backdrop: :black
       test.tilesets(self)
       field = background :field, tiles: :colors, map: test.stripes(30, 18)
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         field.scroll_to step * 5, 0
@@ -303,7 +303,7 @@ class TestDOSScenery < Minitest::Test
       screen :tiled, backdrop: :black
       test.tilesets(self)
       field = background :field, tiles: :colors, map: test.stripes(32, 32), held: true
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         repeat(1100) do |i|
@@ -322,8 +322,8 @@ class TestDOSScenery < Minitest::Test
       test.tilesets(self)
       short = test.stripes(32, 32).map { |row| row[0, 10] }
       field = background :field, tiles: :colors, map: { long: test.stripes(32, 32), short: short }
-      step = var :step, 0
-      which = var :which, 0
+      step = 0
+      which = 0
       game_loop do
         step += 1
         which = (step % 5) - 2
@@ -342,7 +342,7 @@ class TestDOSScenery < Minitest::Test
       repeat(60) { |i| canvas.push i * 37 }
       box = tiles :box, from: canvas, count: 3, colors: :ink
       field = background :field, tiles: :box, map: Array.new(4) { [1, 2, 3, 1, 2] }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         canvas.push step * 91 + 0x1F0

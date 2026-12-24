@@ -44,7 +44,7 @@ class TestDOSFlat < Minitest::Test
   def test_a_flat_program_shows_its_picture_and_counts_its_passes
     exe = DOS.new.build(program_of do
       screen :bitmap
-      passes = var :passes, 0
+      passes = 0
       clear_screen :blue
       fill_rect 317, 196, 3, 4, :white
       game_loop { passes += 1 }
@@ -97,7 +97,7 @@ class TestDOSFlat < Minitest::Test
       image :block, width: 6, height: 6, data: [:white] * 36
       clear_screen :blue
       sprite :block, at: [314, 194], over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         fade :black, 50 if passes == 3
@@ -126,7 +126,7 @@ class TestDOSFlat < Minitest::Test
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
       background :field, tiles: :ground, map: ["#" * 32] * 20
-      size = var :size, 1
+      size = 1
       game_loop do
         size = 4
         pixelate size
@@ -141,7 +141,7 @@ class TestDOSFlat < Minitest::Test
       DOS.new.build(program_of do
         screen :bitmap
         big = table :big, Array.new(4_000_000) { |n| n & 0xFFFF }, width: :word
-        value = var :value, 0
+        value = 0
         game_loop { value = big[value & 1023] }
       end)
     end
@@ -154,8 +154,8 @@ class TestDOSFlat < Minitest::Test
     frames = { 3 => [:left], 4 => [:left], 5 => %i[left a], 7 => [:b] }
     program = program_of do
       screen :bitmap
-      held_frames = var :held_frames, 0
-      presses = var :presses, 0
+      held_frames = 0
+      presses = 0
       game_loop do
         held_frames += 1 if held(:any)
         presses += 1 if pressed(:any)
@@ -174,9 +174,11 @@ class TestDOSFlat < Minitest::Test
     run = checked(frames: 2) do
       screen :bitmap
       tables = { halves: table(:halves, halves, width: :half, signed: false), words: table(:words, words, width: :word) }
+      # `var`: with no game loop, a plain number is settled when the game is built.
       at = var :at, 0
       reads.each do |name, places|
         places.each_with_index do |place, n|
+          # `var`: with no game loop, a plain number is settled when the game is built.
           out = var :"#{name}_#{n}", 0
           at = place
           out = tables.fetch(name)[at]
@@ -198,6 +200,7 @@ class TestDOSFlat < Minitest::Test
       screen :bitmap
       source = table :source, entries, width: :word
       copy = list :copy, capacity: 4, width: :word
+      # `var`: with no game loop, a plain number is settled when the game is built.
       first = var :first, 0
       last = var :last, 0
       copy.copy_from(source, at: 69_990, count: 4)

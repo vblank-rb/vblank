@@ -31,9 +31,9 @@ class TestDOSRunInARactor < Minitest::Test
     def game
       proc do
         screen :bitmap
-        steps = var :steps, 7
-        x = var :x, 30
-        year = var :year, 0
+        steps = 7
+        x = 30
+        year = 0
         now = clock
         game_loop do
           steps += 1

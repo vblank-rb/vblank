@@ -13,8 +13,8 @@ class TestDOSCheckedRun < Minitest::Test
     checked(frames: 12) do
       screen :bitmap
       clear_screen :blue
-      count = var :count, 0
-      steps = var :steps, 0
+      count = 0
+      steps = 0
       game_loop do
         pixel 10, 10, :white
         pixel 319, 199, :red
@@ -44,22 +44,22 @@ class TestDOSCheckedRun < Minitest::Test
   def test_every_operator_agrees_with_the_interpreter_on_the_numbers_that_break_a_processor
     EDGES.each_slice(4) do |lefts|
       checked(frames: 4) do
-        plus = var :plus, 0
-        minus = var :minus, 0
-        times = var :times, 0
-        divided = var :divided, 0
-        modded = var :modded, 0
-        shifted_left = var :shifted_left, 0
-        shifted_right = var :shifted_right, 0
-        anded = var :anded, 0
-        ored = var :ored, 0
-        xored = var :xored, 0
-        less = var :less, 0
-        same = var :same, 0
-        both = var :both, 0
-        either = var :either, 0
-        left = var :left, 0
-        right = var :right, 0
+        plus = 0
+        minus = 0
+        times = 0
+        divided = 0
+        modded = 0
+        shifted_left = 0
+        shifted_right = 0
+        anded = 0
+        ored = 0
+        xored = 0
+        less = 0
+        same = 0
+        both = 0
+        either = 0
+        left = 0
+        right = 0
         game_loop do
           lefts.each do |a|
             EDGES.each do |b|
@@ -92,10 +92,10 @@ class TestDOSCheckedRun < Minitest::Test
       clear_screen :black
       fill_rect 10, 10, 20, 30, :red
       fill_rect 100, 50, 7, 3, :green
-      x = var :x, 0
-      y = var :y, 0
-      w = var :w, 0
-      h = var :h, 0
+      x = 0
+      y = 0
+      w = 0
+      h = 0
       game_loop do
         x = -5
         y = 190
@@ -128,7 +128,7 @@ class TestDOSCheckedRun < Minitest::Test
         ART
       end
       blit :ship, 20, 30
-      here = var :here, 0
+      here = 0
       game_loop do
         here += 37
         blit :ship, here % 340 - 3, here % 215 - 2
@@ -146,7 +146,7 @@ class TestDOSCheckedRun < Minitest::Test
       draw_text "same colour, same picture", 8, 40, :white
       draw_text "SCORE 0123456789", 8, 60, :yellow
       draw_text "EDGE: this line runs off the right side of the screen", 100, 190, :green
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         draw_text "FRAME", 200, 100, :red
@@ -159,7 +159,7 @@ class TestDOSCheckedRun < Minitest::Test
     checked(frames: 6) do
       screen :bitmap
       clear_screen :black
-      score = var :score, 0
+      score = 0
       draw_number 1234, 8, 8, :white
       game_loop do
         score += 137
@@ -175,7 +175,7 @@ class TestDOSCheckedRun < Minitest::Test
   def test_a_text_in_a_colour_picked_as_the_game_runs_shows_the_colour_picked
     run = checked(frames: 5) do
       screen :bitmap
-      lit = var :lit, 0
+      lit = 0
       game_loop do
         clear_screen :black
         lit = 1 - lit
@@ -207,7 +207,7 @@ class TestDOSCheckedRun < Minitest::Test
 
   def test_repeat_and_if_and_else_agree
     checked(frames: 5) do
-      total = var :total, 0
+      total = 0
       game_loop do
         repeat(5) { |i| total += i * 3 }
         if total > 40
@@ -221,7 +221,7 @@ class TestDOSCheckedRun < Minitest::Test
 
   def test_a_game_that_halts_ends_the_run
     played = checked(frames: 20) do
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         halt if count == 4
@@ -237,9 +237,9 @@ class TestDOSCheckedRun < Minitest::Test
   def test_a_game_that_halts_on_a_pass_of_two_frames_counts_the_frames_of_the_slow_passes
     program = program_of do
       screen :bitmap
-      count = var :count, 0
-      work = var :work, 0
-      ticks = var :ticks, 0
+      count = 0
+      work = 0
+      ticks = 0
       once_a_frame { ticks += 1 }
       game_loop do
         count += 1
@@ -289,8 +289,8 @@ class TestDOSCheckedRun < Minitest::Test
     error = assert_raises(VBlank::IR::ProgramError) do
       checked(frames: 8) do
         screen :bitmap
-        left = var :left, 3
-        result = var :result, 0
+        left = 3
+        result = 0
         game_loop do
           left -= 1
           result = 12 / left
@@ -305,8 +305,8 @@ class TestDOSCheckedRun < Minitest::Test
     error = assert_raises(VBlank::IR::ProgramError) do
       checked(frames: 8) do
         screen :bitmap
-        left = var :left, 3
-        result = var :result, 0
+        left = 3
+        result = 0
         game_loop do
           left -= 1
           result = 12 % left

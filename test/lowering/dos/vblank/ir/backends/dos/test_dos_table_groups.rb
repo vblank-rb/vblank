@@ -27,11 +27,11 @@ class TestDOSTableGroups < Minitest::Test
       sky = table :sky, [31, 32]
       always = table :always, [7, 8], width: :byte
       levels = table_groups :levels, { 0 => %i[forest sky], 1 => %i[cave sky] }
-      level = var :level, 0
-      passes = var :passes, 0
-      read = var :read, 0
-      shared = var :shared, 0
-      kept = var :kept, 0
+      level = 0
+      passes = 0
+      read = 0
+      shared = 0
+      kept = 0
       game_loop do
         levels.load level
         read = forest[passes] if level == 0
@@ -68,7 +68,7 @@ class TestDOSTableGroups < Minitest::Test
       first = table :first, Array.new(12_000) { |at| 100_000 + at }, width: :word
       second = table :second, Array.new(12_000) { |at| 200_000 + at }, width: :word
       levels = table_groups :levels, { 0 => %i[first], 1 => %i[second] }
-      read = var :read, 0
+      read = 0
       game_loop do
         levels.load 0
         read = first[3]
@@ -90,11 +90,11 @@ class TestDOSTableGroups < Minitest::Test
       cave = table :cave, CAVE
       sky = table :sky, [31, 32]
       always = table :always, [7, 8], width: :byte
-      level = var :level, 0
-      passes = var :passes, 0
-      read = var :read, 0
-      shared = var :shared, 0
-      kept = var :kept, 0
+      level = 0
+      passes = 0
+      read = 0
+      shared = 0
+      kept = 0
       game_loop do
         read = forest[passes] if level == 0
         read = cave[passes] if level == 1

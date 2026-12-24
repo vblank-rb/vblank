@@ -32,7 +32,7 @@ class TestDOSAdlibLogCost < Minitest::Test
       screen :bitmap
       enable_sound
       tune = adlib_song :tune, writes: log, ticks_per_second: 700
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         tune.play(loop: true) if pass == (playing ? 2 : 999_999)

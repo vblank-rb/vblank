@@ -25,8 +25,8 @@ class TestSpriteLayerChoiceOnDOS < Minitest::Test
       layer(:scenery) { background :arch_bg, tiles: :arches, map: (0...20).map { ("#" * 13) + (" " * 17) } }
       hero = layer(:upper) { sprite :guy, at: [96, 64] }
       foe = layer(:walking) { sprite :foe, at: [104, 66] }
-      depth = var :floor, 0
-      step = var :step, 0
+      depth = 0
+      step = 0
       game_loop do
         hero.put_in_layer %i[upper walking stairs], showing: depth
         step += 1

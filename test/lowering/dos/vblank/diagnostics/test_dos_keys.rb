@@ -126,8 +126,8 @@ class TestDOSKeys < Minitest::Test
   def test_a_built_game_ignores_every_key_that_is_not_one_of_its_pad
     program = program_of do
       screen :bitmap
-      held_passes = var :held_passes, 0
-      lefts = var :lefts, 0
+      held_passes = 0
+      lefts = 0
       game_loop do
         held_passes += 1 if held(:any)
         lefts += 1 if held(:left)

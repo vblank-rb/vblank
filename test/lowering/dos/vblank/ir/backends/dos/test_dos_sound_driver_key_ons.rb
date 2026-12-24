@@ -243,7 +243,9 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: TestDOSSoundDriverKeyOns::WAKES
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
+      # `var`: only a game with a busy loop writes it, and a plain number nothing writes is left
+      # out of the program.
       work = var(:work, 0)
       game_loop do
         music.play 0 if count == 1
@@ -375,7 +377,7 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
     6.times do
       game = proc do
         screen :bitmap
-        work = var(:work, 0)
+        work = 0
         game_loop { repeat(turns) { work += 3 } }
       end
       frames = DOS::HeadlessRun.new.then { |run| run.run(program_of(game), frames: 30) && (5..12).map { |pass| run.frames_took(pass) }.min }

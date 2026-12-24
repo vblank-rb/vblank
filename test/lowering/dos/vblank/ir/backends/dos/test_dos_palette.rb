@@ -19,11 +19,12 @@ class TestDOSPalette < Minitest::Test
     paint = counts.each_with_index.map { |count, at| painting(at * 400, count) }
     program = VBlank.game("DOSGAME", consoles: %i[dos]) do
       screen :bitmap
-      state = var :state, 0
+      state = 0
       paint.each_with_index do |one, at|
         scene(:"room#{at}") { one.call(self) }
       end
       game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call paint.each_index.to_h { |at| [at, :"room#{at}"] }, number: :state
       end
     end.program(console: :dos)

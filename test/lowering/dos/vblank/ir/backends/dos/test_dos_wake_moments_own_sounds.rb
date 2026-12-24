@@ -49,7 +49,7 @@ class TestDOSWakeMomentsOwnSounds < Minitest::Test
       sound_driver(interrupts_per_second: 150)
       define_sound :click, frequency: 660, duty: :quarter, decay: :fast
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 1
         beep :click if count == 4

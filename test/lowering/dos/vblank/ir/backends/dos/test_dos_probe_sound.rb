@@ -12,7 +12,7 @@ class TestDOSProbeSound < Minitest::Test
     VBlank.game("DOSBEEP", consoles: %i[dos]) do
       screen :bitmap
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep 440, volume: 15, decay: :none if pass == 3

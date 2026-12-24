@@ -47,7 +47,7 @@ class TestDOSFlatTicksInCalls < Minitest::Test
       enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
       best = save_var :best, 5
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         tune.play if pass == 3
@@ -61,7 +61,7 @@ class TestDOSFlatTicksInCalls < Minitest::Test
     VBlank.game("FLATTICKS", consoles: %i[dos], variants: variants) do
       screen :bitmap
       best = save_var :best, 5
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         best += 2
@@ -123,7 +123,7 @@ class TestDOSFlatTicksInCalls < Minitest::Test
     game = VBlank.game("FLATKEYS", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       best = save_var :best, 5
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         best += 2
         seen += 1 if held(:left)

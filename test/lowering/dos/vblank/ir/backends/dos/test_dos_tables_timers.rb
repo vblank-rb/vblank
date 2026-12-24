@@ -22,9 +22,9 @@ class TestDOSTablesTimers < Minitest::Test
       small = table :small, [-128, -1, 0, 127, 5], width: :byte
       halves = table :halves, [-32_768, 32_767, -2, 300, 7, 9, 11], width: :half
       words = table :words, [2_000_000_000, -2_000_000_000, 65_536, -65_537], width: :word
-      at = var :at, -9
-      sum = var :sum, 0
-      last = var :last, 0
+      at = -9
+      sum = 0
+      last = 0
       game_loop do
         last = bytes[at] + small[at] + halves[at] + words[at]
         sum += last
@@ -42,7 +42,7 @@ class TestDOSTablesTimers < Minitest::Test
       screen :bitmap
       image :dot, width: 2, height: 2, data: %i[red red red red]
       places = table :places, [10, 60, 110, 160, 210, 260], width: :half
-      at = var :at, 0
+      at = 0
       clear_screen :blue
       game_loop do
         blit :dot, places[at], 50
@@ -58,9 +58,9 @@ class TestDOSTablesTimers < Minitest::Test
     run = checked(frames: 200) do
       screen :bitmap
       seed 12_345
-      often = var :often, 0
-      never = var :never, 0
-      always = var :always, 0
+      often = 0
+      never = 0
+      always = 0
       game_loop do
         often += 1 if chance(25)
         never += 1 if chance(0)
@@ -79,10 +79,10 @@ class TestDOSTablesTimers < Minitest::Test
       screen :bitmap
       fast = timer :fast, per_second: 45
       slow = timer :slow, per_second: 7
-      fast_ticks = var :fast_ticks, 0
-      slow_ticks = var :slow_ticks, 0
-      order = var :order, 0
-      passes = var :passes, 0
+      fast_ticks = 0
+      slow_ticks = 0
+      order = 0
+      passes = 0
       slow.on_tick do
         slow_ticks += 1
         order = (order * 3) + 1
@@ -108,7 +108,7 @@ class TestDOSTablesTimers < Minitest::Test
     in_a_loop = checked(frames: 6) do
       screen :bitmap
       beat = timer :beat, per_second: 60
-      n = var :n, 0
+      n = 0
       beat.on_tick do
         repeat(3) do
           n += 1
@@ -120,9 +120,9 @@ class TestDOSTablesTimers < Minitest::Test
     many_a_frame = checked(frames: 5) do
       screen :bitmap
       beat = timer :beat, per_second: 150
-      n = var :n, 0
-      k = var :k, 0
-      busy = var :busy, 0
+      n = 0
+      k = 0
+      busy = 0
       beat.on_tick do
         n += 1
         if busy == 0 && n % 4 == 1

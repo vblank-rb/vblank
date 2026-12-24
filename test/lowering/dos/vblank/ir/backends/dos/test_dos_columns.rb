@@ -63,8 +63,8 @@ class TestDOSColumns < Minitest::Test
   # Columns a game moves and resizes pass by pass, inside an area that cuts them on every side.
   def test_columns_that_grow_and_move_inside_an_area
     run = checked(frames: 40) do
-      tall = var :tall, 1
-      at = var :at, 30
+      tall = 1
+      at = 30
       game_loop do
         clear_screen :gray
         inside(40, 60, 100, 70) do

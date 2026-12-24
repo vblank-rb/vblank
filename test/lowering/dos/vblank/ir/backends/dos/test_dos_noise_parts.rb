@@ -35,7 +35,7 @@ class TestDOSNoiseParts < Minitest::Test
         end
       end
       instance_exec(&extra) if extra
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :beat if pass == 3
@@ -59,7 +59,7 @@ class TestDOSNoiseParts < Minitest::Test
 
   def test_a_part_that_never_fades_goes_on_until_the_song_stops
     program = drums_only(decay: :none, hits: 8) do
-      pass = var :stopper, 0
+      pass = 0
       each_pass { pass += 1 }
     end
     run = played(program, 40)
@@ -79,7 +79,7 @@ class TestDOSNoiseParts < Minitest::Test
           8.times { v.note :C4, :quarter }
         end
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :beat if pass == 3
@@ -111,7 +111,7 @@ class TestDOSNoiseParts < Minitest::Test
           v.note :C6, :whole, swell: 1, volume: 1
         end
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :rise if pass == 3
@@ -136,7 +136,7 @@ class TestDOSNoiseParts < Minitest::Test
             8.times { v.note :C4, :quarter }
           end
         end
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           pass += 1
           music_volume level
@@ -165,7 +165,7 @@ class TestDOSNoiseParts < Minitest::Test
           8.times { v.note :C4, :quarter, **note }
         end
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :beat if pass == 3
@@ -204,7 +204,7 @@ class TestDOSNoiseParts < Minitest::Test
           4.times { v.note :C4, :quarter }
         end
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :band if pass == 3

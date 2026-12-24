@@ -11,7 +11,7 @@ class TestDOSRuntime < Minitest::Test
   private def counting_game
     VBlank.game("DOSGAME", consoles: %i[dos]) do
       screen :bitmap
-      passes = var :passes, 0
+      passes = 0
       game_loop { passes += 1 }
     end.program(console: :dos)
   end

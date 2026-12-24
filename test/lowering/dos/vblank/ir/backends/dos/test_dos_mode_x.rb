@@ -39,7 +39,7 @@ class TestDOSModeX < Minitest::Test
       field = background :field, tiles: :many, map: map
       image :bars, width: 2, height: 4, data: BARS
       ship = sprite :bars, at: [30, 232]
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         field.scroll_to step * 13, step * 29
@@ -51,6 +51,7 @@ class TestDOSModeX < Minitest::Test
   def test_the_game_is_told_the_screen_is_240_rows
     run = checked do
       screen :bitmap
+      # `var`: with no game loop, a plain number is settled when the game is built.
       rows = var :rows, 0
       rows = screen_height
       halt
@@ -64,7 +65,7 @@ class TestDOSModeX < Minitest::Test
   def test_the_card_shows_240_rows_and_a_pass_a_frame
     game = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :mode_x }) do
       screen :bitmap
-      passes = var :passes, 0
+      passes = 0
       clear_screen :blue
       fill_rect 317, 236, 3, 4, :white
       game_loop { passes += 1 }
@@ -120,6 +121,7 @@ class TestDOSModeX < Minitest::Test
   def test_the_variant_named_none_builds_the_plain_screen
     game = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :mode_x }) do
       screen :bitmap
+      # `var`: with no game loop, a plain number is settled when the game is built.
       rows = var :rows, 0
       rows = screen_height
       halt
@@ -153,7 +155,7 @@ class TestDOSModeX < Minitest::Test
   def test_a_thing_moving_down_the_screen_is_shown_on_every_pass
     run = checked(frames: 40) do
       screen :bitmap
-      y = var :y, 180
+      y = 180
       clear_screen :black
       game_loop do
         draw_rect_at 157, y, 7, 3, :black
@@ -243,7 +245,7 @@ class TestDOSModeX < Minitest::Test
       screen :bitmap
       clear_screen :white
       fill_rect 0, 210, 320, 30, :red
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         fade :black, passes * 10 if passes <= 10
         passes += 1

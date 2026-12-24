@@ -18,8 +18,8 @@ class TestDOSRoutines < Minitest::Test
   def test_routines_call_routines_and_wait_in_the_middle
     run = checked(frames: 12) do
       screen :bitmap
-      total = var :total, 0
-      waits = var :waits, 0
+      total = 0
+      waits = 0
       func :inner do
         repeat(3) { total += 1 }
       end
@@ -40,7 +40,7 @@ class TestDOSRoutines < Minitest::Test
   def test_a_stop_inside_a_routine_ends_the_game
     run = checked do
       screen :bitmap
-      reached = var :reached, 0
+      reached = 0
       func :last do
         reached += 1
         halt
@@ -64,8 +64,8 @@ class TestDOSRoutines < Minitest::Test
   def test_scenes_take_turns_and_each_paints_as_it_runs
     run = checked(frames: 9) do
       screen :bitmap
-      state = var :state, 0
-      turns = var :turns, 0
+      state = 0
+      turns = 0
       scene(:title) do
         fill_rect 0, 0, 20, 20, :red
         state = 1
@@ -89,8 +89,8 @@ class TestDOSRoutines < Minitest::Test
   def test_steps_that_come_round_every_few_frames_and_once_after_some
     run = checked(frames: 40) do
       screen :bitmap
-      beats = var :beats, 0
-      late = var :late, 0
+      beats = 0
+      late = 0
       game_loop do
         every(6) { beats += 1 }
         after(25) { late += 1 }

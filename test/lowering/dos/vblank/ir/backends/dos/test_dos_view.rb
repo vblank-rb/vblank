@@ -54,7 +54,7 @@ class TestDOSView < Minitest::Test
     run = checked(frames: 8) do
       screen :bitmap
       clear_screen :green
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         camera 320, 0 if passes == 1
@@ -75,9 +75,9 @@ class TestDOSView < Minitest::Test
       screen :bitmap
       image :strip, width: 4, height: 1, data: STRIP
       clear_screen :blue
-      across = var :across, -12
-      down = var :down, 9
-      at = var :at, 0
+      across = -12
+      down = 9
+      at = 0
       game_loop do
         across += 1
         down -= 1 if (at & 1) == 0
@@ -100,7 +100,7 @@ class TestDOSView < Minitest::Test
       clear_screen :blue
       over = sprite :block, at: [100, 50], over_picture: true
       sprite :mark, at: [200, 50]
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         camera 6, 0 if passes == 3
@@ -115,8 +115,8 @@ class TestDOSView < Minitest::Test
   private def detailed
     proc do
       image :strip, width: 4, height: 1, data: STRIP
-      row = var :row, 0
-      column = var :column, 0
+      row = 0
+      column = 0
       repeat 24 do
         column = 0
         repeat 12 do
@@ -155,9 +155,9 @@ class TestDOSView < Minitest::Test
       clear_screen :blue
       instance_exec(&picture)
       over = sprite :block, at: [30, 10], over_picture: true
-      size = var :size, -2
-      passes = var :passes, 0
-      across = var :across, -9
+      size = -2
+      passes = 0
+      across = -9
       game_loop do
         passes += 1
         size += 1 if (passes & 1) == 0

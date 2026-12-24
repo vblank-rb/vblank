@@ -18,10 +18,10 @@ class TestDOSKeyboard < Minitest::Test
   private def counting_buttons
     program_of do
       screen :bitmap
-      held_frames = var :held_frames, 0
-      presses = var :presses, 0
-      lefts = var :lefts, 0
-      starts = var :starts, 0
+      held_frames = 0
+      presses = 0
+      lefts = 0
+      starts = 0
       game_loop do
         held_frames += 1 if held(:any)
         presses += 1 if pressed(:any)
@@ -42,7 +42,7 @@ class TestDOSKeyboard < Minitest::Test
     buttons = VBlank::Console::DOS.buttons
     program = program_of do
       screen :bitmap
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         buttons.each_with_index { |button, bit| seen |= (1 << bit) if pressed(button) }
       end
@@ -57,8 +57,8 @@ class TestDOSKeyboard < Minitest::Test
   def test_a_button_held_from_power_on_is_held_at_once_and_is_one_press
     program = program_of do
       screen :bitmap
-      x = var :x, 40
-      presses = var :presses, 0
+      x = 40
+      presses = 0
       game_loop do
         x += 1 if held(:right)
         presses += 1 if pressed(:right)
@@ -85,8 +85,8 @@ class TestDOSKeyboard < Minitest::Test
   def test_a_slow_pass_counts_its_frames_and_loses_no_tap
     program = program_of do
       screen :bitmap
-      presses = var :presses, 0
-      work = var :work, 0
+      presses = 0
+      work = 0
       game_loop do
         presses += 1 if pressed(:any)
         repeat(SLOW_WORK) { work += 1 }
@@ -108,8 +108,8 @@ class TestDOSKeyboard < Minitest::Test
   def test_a_button_held_over_a_slow_first_pass_is_held_on_each_of_its_frames
     program = program_of do
       screen :bitmap
-      work = var :work, 0
-      slid = var :slid, 0
+      work = 0
+      slid = 0
       repeat(SLOW_WORK) { work += 1 }
       game_loop { slid += 1 if held(:a) }
     end
@@ -125,8 +125,8 @@ class TestDOSKeyboard < Minitest::Test
   def test_frames_since_power_on_counts_a_setup_of_more_than_255_frames
     program = program_of do
       screen :bitmap
-      work = var :work, 0
-      seen = var :seen, 0
+      work = 0
+      seen = 0
       repeat(SLOW_WORK * 250) { work += 1 }
       game_loop { seen = frames_since_power_on }
     end
@@ -140,7 +140,7 @@ class TestDOSKeyboard < Minitest::Test
   def test_a_tap_is_pressed_on_the_interpreter_s_pass_where_each_pass_clears_the_screen
     program = program_of do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         clear_screen :black
         n += 1 if pressed(:a)
@@ -155,7 +155,7 @@ class TestDOSKeyboard < Minitest::Test
   def test_any_player_s_button_is_the_keyboard_s
     program = program_of do
       screen :bitmap
-      lefts = var :lefts, 0
+      lefts = 0
       game_loop { lefts += 1 if held(:left, player: :any) }
     end
     played = DOS::CheckedRun.new.hold(:left).run(program, frames: 4)

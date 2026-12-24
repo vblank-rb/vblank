@@ -56,7 +56,7 @@ class TestDOSTurnedSprites < Minitest::Test
     run = checked(frames: 75) do
       arrow = sprite :arrow, at: [100, 80], over_picture: true
       still = sprite :arrow, at: [20, 20], over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         arrow.face_angle (passes * 37) - 500
         arrow.scale passes * 0.04 + 0.25 if passes < 70
@@ -77,7 +77,7 @@ class TestDOSTurnedSprites < Minitest::Test
       right = sprite :arrow, at: [316, 40], over_picture: true
       top = sprite :arrow, at: [150, -5], over_picture: true
       low = sprite :arrow, at: [200, 150], over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         left.turn 7
         right.turn(-11)

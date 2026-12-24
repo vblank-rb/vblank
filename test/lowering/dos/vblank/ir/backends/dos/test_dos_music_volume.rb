@@ -34,7 +34,7 @@ class TestDOSMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       test.sound_tune(self)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music_volume percent if pass == set_on
@@ -82,7 +82,7 @@ class TestDOSMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       test.sound_tune(self)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music_volume 0 if pass == 8
@@ -104,7 +104,7 @@ class TestDOSMusicVolume < Minitest::Test
         screen :bitmap
         enable_sound
         test.sound_tune(self)
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           pass += 1
           fade_music_out frames: length if pass == 10
@@ -127,7 +127,7 @@ class TestDOSMusicVolume < Minitest::Test
         screen :bitmap
         enable_sound
         test.sound_tune(self)
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           pass += 1
           music_volume 0 if pass == 1
@@ -150,7 +150,7 @@ class TestDOSMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       test.sound_tune(self)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         fade_music_out frames: 60 if pass == 10
@@ -170,7 +170,7 @@ class TestDOSMusicVolume < Minitest::Test
       enable_sound
       song(:low) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C3, :whole } } }
       song(:high) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C5, :whole } } }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         fade_music_out frames: 60 if pass == 10
@@ -193,7 +193,7 @@ class TestDOSMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C4, :whole } } }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music_volume 0 if pass == 1
@@ -214,7 +214,7 @@ class TestDOSMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C4, :whole } } }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         fade_music_out frames: 40 if pass == 5
@@ -233,7 +233,7 @@ class TestDOSMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C4, :whole } } }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -260,7 +260,7 @@ class TestDOSMusicVolume < Minitest::Test
       enable_sound
       test.sound_tune(self)
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music_volume 0 if pass == 1
@@ -283,7 +283,7 @@ class TestDOSMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       test.sound_tune(self)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         fade_music_out frames: 40 if pass == 5
@@ -306,7 +306,7 @@ class TestDOSMusicVolume < Minitest::Test
         voice(:second) { |v| 4.times { v.note :G3, :quarter, volume: 9 } }
         voice(:bass, plays: :triangle) { |v| 4.times { |i| v.note(:C3, :quarter); v.rest :eighth if i == 1 } }
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -327,7 +327,7 @@ class TestDOSMusicVolume < Minitest::Test
       screen :bitmap
       enable_sound
       music = songs :music, [once]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0
@@ -350,7 +350,7 @@ class TestDOSMusicVolume < Minitest::Test
       enable_sound
       test.sound_tune(self)
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -378,7 +378,7 @@ class TestDOSMusicVolume < Minitest::Test
         voice(:second) { |v| 8.times { v.note :E4, :eighth; v.rest :eighth; v.note :G4, :sixteenth, decay: :fast } }
         voice(:bass, plays: :triangle) { |v| 8.times { v.note :C3, :quarter; v.rest :sixteenth } }
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -396,7 +396,7 @@ class TestDOSMusicVolume < Minitest::Test
       enable_sound
       song(:low) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C3, :whole } } }
       song(:high) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C5, :whole } } }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music_volume 30 if pass == 15
@@ -424,7 +424,7 @@ class TestDOSMusicVolume < Minitest::Test
         voice(:lead) { |v| v.decay :slow and v.rest :quarter and v.note(:C4, :whole, decay: :none) and v.note(:C4, :whole, decay: :none) }
         voice(:second) { |v| v.note :E4, :whole and v.note :E4, :whole }
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -463,8 +463,8 @@ class TestDOSMusicVolume < Minitest::Test
         voice(:second) { |v| 60.times { v.note :E4, :sixteenth } }
         voice(:bass, plays: :triangle) { |v| 60.times { v.note :C3, :sixteenth } }
       end
-      pass = var :pass, 0
-      work = var :work, 0
+      pass = 0
+      work = 0
       game_loop do
         pass += 1
         play_song :tune

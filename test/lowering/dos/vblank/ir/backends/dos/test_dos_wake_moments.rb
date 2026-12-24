@@ -359,8 +359,8 @@ module LongPassGame
       enable_sound
       sound_driver(interrupts_per_second: 150)
       music = songs :music, [tune]
-      count = var(:count, 0)
-      work = var(:work, 0)
+      count = 0
+      work = 0
       game_loop do
         music.play 0 if count == 1
         count = count + 1

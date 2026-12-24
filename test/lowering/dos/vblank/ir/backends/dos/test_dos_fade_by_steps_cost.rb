@@ -53,7 +53,7 @@ class TestDOSFadeByStepsCost < Minitest::Test
       tiles :ground, "#" => :stripes
       background :field, tiles: :ground, map: Array.new(25) { "#" * 40 }
       amounts = table :amounts, values
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         level = amounts[pass & changes]

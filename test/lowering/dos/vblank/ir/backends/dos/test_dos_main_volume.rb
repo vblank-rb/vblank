@@ -48,7 +48,7 @@ class TestDOSMainVolume < Minitest::Test
       screen :bitmap
       main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       define_sound :hum, frequency: 440, decay: :none, volume: 15
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep :hum if pass == 1
@@ -63,7 +63,7 @@ class TestDOSMainVolume < Minitest::Test
       screen :bitmap
       main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       sfx = sound_effects :sfx, [effect]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play 0 if pass == 1
@@ -148,7 +148,7 @@ class TestDOSMainVolume < Minitest::Test
       screen :bitmap
       enable_sound main_volume: 48
       define_sound :ping, frequency: 440, decay: :medium, volume: 15
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         beep :ping if pass == 1

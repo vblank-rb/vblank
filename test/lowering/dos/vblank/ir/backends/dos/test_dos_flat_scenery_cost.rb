@@ -63,7 +63,7 @@ class TestDOSFlatSceneryCost < Minitest::Test
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
       field = background :field, tiles: :ground, map: ["#" * 32] * 20
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         field.scroll_to step, step

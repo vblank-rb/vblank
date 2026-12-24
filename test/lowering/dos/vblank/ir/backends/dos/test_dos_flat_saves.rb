@@ -18,7 +18,7 @@ class TestDOSFlatSaves < Minitest::Test
       screen :bitmap
       enable_sound if sound
       best = save_var :best, 5
-      pass = var :pass, 0
+      pass = 0
       loop_pcm = ([100] * 8 + [-100] * 8) * 40 if sound
       music = sample :music, pcm: loop_pcm, rate: 8000 if sound
       game_loop do
@@ -59,7 +59,7 @@ class TestDOSFlatSaves < Minitest::Test
     game = VBlank.game("FLATDRAW", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
       best = save_var :best, 5
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         best += 2 if pass == 3

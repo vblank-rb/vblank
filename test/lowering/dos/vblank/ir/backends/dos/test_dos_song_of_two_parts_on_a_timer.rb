@@ -27,7 +27,7 @@ class TestDOSSongOfTwoPartsOnATimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 8000 / 96r
       music = songs :music, [tune]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 2

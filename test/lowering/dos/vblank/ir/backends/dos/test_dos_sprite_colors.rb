@@ -53,7 +53,7 @@ class TestDOSSpriteColors < Minitest::Test
     seen = [2, 4, 6, 9].map do |frames|
       run = checked(frames: frames) do
         ship = sprite :ship, at: [40, 40], over_picture: true
-        passes = var :passes, 0
+        passes = 0
         game_loop do
           ship.draw_with %i[warm cold slot], showing: passes >> 1
           ship.x += 0
@@ -74,7 +74,7 @@ class TestDOSSpriteColors < Minitest::Test
         other = sprite :ship, at: [100, 40], over_picture: true
         ship.draw_with :slot
         other.draw_with :slot
-        passes = var :passes, 0
+        passes = 0
         game_loop do
           recolor :slot, %i[warm cold], showing: passes / 3 - 1
           other.x += 1

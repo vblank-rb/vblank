@@ -23,7 +23,7 @@ class TestDOSSprites < Minitest::Test
       image :block, width: 6, height: 6, data: [:white] * 36
       clear_screen :blue
       sprite :block, at: [314, 194], over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop { passes += 1 }
     end
 
@@ -38,7 +38,7 @@ class TestDOSSprites < Minitest::Test
       clear_screen :blue
       one = sprite :block, at: [10, 10], over_picture: true
       other = sprite :block, at: [200, 150], over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         one.x += 3 if (passes & 1) == 0
         other.y -= 2 if (passes & 3) == 3
@@ -57,7 +57,7 @@ class TestDOSSprites < Minitest::Test
       image :facing_left, width: 4, height: 4, data: [:green] * 16
       clear_screen :blue
       walker = sprite :walker, at: [100, 80], facing: { right: :facing_right, left: :facing_left }, over_picture: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         walker.move :right, by: 3 if passes < 4
         walker.move :left, by: 3 if passes >= 4
@@ -94,7 +94,7 @@ class TestDOSSprites < Minitest::Test
       clear_screen :blue
       fill_rect 280, 96, 40, 4, :yellow
       walker = sprite :block, at: [300, 95]
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         walker.x += 2 if passes < 15
         walker.x -= 2 if passes >= 15
@@ -123,7 +123,7 @@ class TestDOSSprites < Minitest::Test
       image :a, tiles_from: :ball_tiles, pieces: [[0, 0, 0], [8, 0, 1]]
       image :unused, tiles_from: :ball_tiles, pieces: [[0, 0, 1]] if unused_pose
       ball = sprite :ball, at: [40, 20], facing: { a: :a }
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         ball.draw_with drawn_with if drawn_with
@@ -143,5 +143,4 @@ class TestDOSSprites < Minitest::Test
   def test_a_load_beside_a_pose_no_sprite_shows_builds
     DOS::CheckedRun.new.run(loaded_ball(unused_pose: true), frames: 5)
   end
-
 end

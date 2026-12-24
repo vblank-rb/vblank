@@ -166,7 +166,7 @@ class TestDOSMusicPlayed < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { tempo 240 and note(:C4, :quarter) }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune if pass == 2
@@ -184,7 +184,7 @@ class TestDOSMusicPlayed < Minitest::Test
       enable_sound
       song(:low) { tempo 240 and note(:C3, :quarter) }
       song(:high) { tempo 240 and note(:C5, :quarter) }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if pass < 10
@@ -213,8 +213,8 @@ class TestDOSMusicPlayed < Minitest::Test
       screen :bitmap
       enable_sound
       music = songs :music, [low, high]
-      pass = var :pass, 0
-      pick = var :pick, 1
+      pass = 0
+      pick = 1
       game_loop do
         pass += 1
         music.play pick if pass == 3
@@ -236,7 +236,7 @@ class TestDOSMusicPlayed < Minitest::Test
         tempo 240
         voice(:lead) { |v| 4.times { v.note :C4, :eighth } }
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -281,8 +281,8 @@ class TestDOSMusicPlayed < Minitest::Test
         tempo 240
         voice { |v| 60.times { |i| v.note(i.even? ? :C4 : :E4, :sixteenth) } }
       end
-      pass = var :pass, 0
-      work = var :work, 0
+      pass = 0
+      work = 0
       game_loop do
         pass += 1
         play_song :tune
@@ -307,7 +307,7 @@ class TestDOSMusicPlayed < Minitest::Test
         voice { |v| 30.times { |i| v.note :C4, :sixteenth } }
       end
       beat = timer :beat, per_second: 60
-      n = var :n, 0
+      n = 0
       beat.on_tick do
         n += 1
         wait_vblank if n == 3
@@ -346,7 +346,7 @@ class TestDOSMusicPlayed < Minitest::Test
       screen :bitmap
       enable_sound
       music = songs :music, [tune]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0, now: true if pass == 2
@@ -362,7 +362,7 @@ class TestDOSMusicPlayed < Minitest::Test
       screen :bitmap
       enable_sound
       song(:tune) { tempo 240 and voice { |v| v.note :C4, :quarter } }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune, now: true if pass == 2
