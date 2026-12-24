@@ -3,6 +3,7 @@
 require_relative "ruby_gba_emulator/version"
 require_relative "ruby_gba_emulator/built_for"
 require_relative "ruby_gba_emulator/built_from"
+require_relative "ruby_gba_emulator/msys2"
 
 # The compiled half, and the require is the ordinary one any extension gem writes. What comes
 # before it is a checkout's build: `rake compile` lands under lib/<the Ruby that built it>/, so
@@ -18,7 +19,25 @@ built = File.join(__dir__, RubyGBAEmulator::BUILT_FOR)
 checkout_build = File.directory?(built)
 $LOAD_PATH.unshift(built) if checkout_build && !$LOAD_PATH.include?(built)
 
-require "ruby_gba_emulator/ruby_gba_emulator_ext"
+# ON WINDOWS a library is found by its file name, in each folder of PATH in turn. A folder ahead of
+# MSYS2's can hold another program's file of a name libmgba asks for, as Git Bash's own folder does,
+# and the load then fails. So a load that fails is tried once more with the compiler's folder first,
+# where the libraries the extension was built with are. PATH is put back as it was. RubyInstaller's
+# Ruby finds those libraries by its own means.
+begin
+  require "ruby_gba_emulator/ruby_gba_emulator_ext"
+rescue LoadError
+  msys2 = RubyGBAEmulator::MSYS2.find if Gem.win_platform? && !defined?(RubyInstaller::Runtime)
+  raise unless msys2
+
+  search_path = ENV.fetch("PATH")
+  begin
+    ENV["PATH"] = msys2.search_path(search_path)
+    require "ruby_gba_emulator/ruby_gba_emulator_ext"
+  ensure
+    ENV["PATH"] = search_path
+  end
+end
 RubyGBAEmulator.refuse_out_of_date_build! if checkout_build
 require_relative "ruby_gba_emulator/probe"
 
