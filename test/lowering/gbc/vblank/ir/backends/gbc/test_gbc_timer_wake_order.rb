@@ -269,6 +269,36 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/after the game's own code \(wait_over\)/, order.difference([46_100]))
   end
 
+  # The publish can name the pass's end after a blank has begun since the wait did, or since the
+  # rename: the pass then ends on the blank after (46_200), and a wake due past that one is the next
+  # pass's.
+  private def held_after_late_named_end
+    [[:wait_begins, 29_000], [:pass_renamed, 29_500], [:blank, 30_800], [:pass_decided, 31_000],
+     [:blank, 46_200], [:wake_decided, 46_500], [:wake_held, 46_520], [:copies_done, 48_000], [:held_run, 48_100],
+     [:wait_over, 48_500], [:waiting_run, 48_550], [:timer_wake, 48_600]]
+  end
+
+  def test_a_wake_held_past_an_end_named_after_a_blank_is_played_with_the_next_passs
+    assert_nil order_of(held_after_late_named_end, [46_400, 61_000]).difference([46_300])
+  end
+
+  # The nearest wrong cartridge: the same play for a wake due before that end.
+  def test_a_wake_held_before_an_end_named_after_a_blank_is_not_the_next_passs
+    order = order_of(held_after_late_named_end, [46_110, 61_000])
+
+    assert_match(/after the game's own code \(wait_over\)/, order.difference([46_100]))
+  end
+
+  # ...and a wake due before the blank named is this pass's, which may not wait though a blank has
+  # come since the rename.
+  def test_a_wake_due_before_an_end_named_after_a_blank_is_refused_the_wait
+    arrivals = [[:wait_begins, 29_000], [:pass_renamed, 29_500], [:blank, 30_800], [:pass_decided, 31_000],
+                [:wake_decided, 40_100], [:wake_waits, 40_120], [:blank, 46_200], [:wait_over, 46_600],
+                [:waiting_run, 46_650], [:timer_wake, 46_700]]
+
+    assert_match(/not at the end of its pass/, order_of(arrivals, [40_000, 60_000]).difference([39_900]))
+  end
+
   # A wake that comes due while the waiting ones are being played queues behind them, and the same
   # run of the routine plays it.
   private def queued_behind_a_run(*before_second_play)

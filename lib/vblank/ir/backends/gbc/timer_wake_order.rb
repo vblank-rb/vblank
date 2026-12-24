@@ -241,9 +241,7 @@ module VBlank
           def held_for_next_pass?(held, due)
             position = @arrivals.index(held)
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
-            # A pass that was renamed ends on a blank after the one it ran past.
-            renamed = (began...position).reverse_each.find { |at| @arrivals[at].kind == :pass_renamed }
-            blanks = ((renamed || began)...position).select { |at| @arrivals[at].kind == :blank }
+            blanks = ((end_named_at(began, position) || began)...position).select { |at| @arrivals[at].kind == :blank }
             # A second blank since the wait began: the first ended it and the game's pass is
             # running on, a pass of several frames that has not reached its wait. A wake held then
             # is held for the copies of the blank it comes due before, and the pass it is the next
@@ -252,6 +250,14 @@ module VBlank
 
             blank = blanks.first or return false
             @arrivals[blank].cycle < due && !copies_end_past_blank?(position, blank, due)
+          end
+
+          # The place the blank that ends the pass was last named before +position+, since the wait
+          # begun at +began+, or nil: where the publish read it (rt_timer_publish_decided), or where
+          # the pass was renamed and it is not read again yet. A publish can read it after a blank
+          # has begun since the wait did, and the pass then ends on the blank after.
+          def end_named_at(began, position)
+            (began...position).reverse_each.find { |at| %i[pass_decided pass_renamed].include?(@arrivals[at].kind) }
           end
 
           # Whether the copies that the wake held at place +position+ waits for ended only after
@@ -318,10 +324,21 @@ module VBlank
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
             renamed = (began...position).reverse_each.find { |at| @arrivals[at].kind == :pass_renamed }
             return false if @arrivals[(renamed || began)...position].any? { |other| other.kind == :waiting_run }
-            return blank_after(@arrivals[renamed].cycle) < due if renamed
+            return named_end(end_named_at(began, position)) < due if renamed
             return false if due_on_blank_of_wait?(began, due)
 
             @arrivals[began...position].any? { |other| other.kind == :blank } || blank_begun_by?(@arrivals[began].cycle, due)
+          end
+
+          # The clock of the blank that ends the pass as named at place +at+. Where the publish read
+          # it, it is the blank of the next interrupt taken, which can have begun already; where the
+          # pass is renamed and not read again yet, the one after the rename.
+          def named_end(at)
+            named = @arrivals[at]
+            taken = named.kind == :pass_decided && @arrivals[at..].find { |arrival| arrival.kind == :blank }
+            return blank_after(named.cycle) unless taken
+
+            taken.cycle - ((taken.cycle - @frame_start) % @frame_cycles)
           end
 
           # Whether the screen's rhythm has begun a blank between +from+ and +due+, though its
