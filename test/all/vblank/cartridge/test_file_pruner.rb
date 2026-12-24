@@ -37,6 +37,13 @@ class TestFilePruner < Minitest::Test
 
   public
 
+  # A link at +path+ to +target+, or a skip on a machine that does not let this user make one.
+  private def link!(target, path)
+    File.symlink(target, path)
+  rescue NotImplementedError, Errno::EACCES, Errno::EPERM
+    skip_for_machine "this machine does not let a test make a link"
+  end
+
   def test_a_file_unused_for_longer_than_the_age_is_removed_and_a_newer_one_stays
     entry("old.known", days_ago: 20)
     entry("new.known", days_ago: 2)
@@ -208,7 +215,7 @@ class TestFilePruner < Minitest::Test
     outside = Dir.mktmpdir("file-pruner-outside")
     File.write(File.join(outside, "precious"), "keep")
     link = File.join(@folder, "link")
-    File.symlink(outside, link)
+    link!(outside, link)
     long_ago = @now - (20 * DAY)
     File.lutime(long_ago, long_ago, link)
 

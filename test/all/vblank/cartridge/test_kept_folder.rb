@@ -43,6 +43,13 @@ class TestKeptFolder < Minitest::Test
 
   def names(path) = Dir.children(path).reject { it.start_with?(".") }.sort
 
+  # A link at +path+ to +target+, or a skip on a machine that does not let this user make one.
+  private def link!(target, path)
+    File.symlink(target, path)
+  rescue NotImplementedError, Errno::EACCES, Errno::EPERM
+    skip_for_machine "this machine does not let a test make a link"
+  end
+
   public
 
   # --- where it is, and what limits it has ---
@@ -314,7 +321,7 @@ class TestKeptFolder < Minitest::Test
     File.write(File.join(outside, KeptFolder::MARKER), JSON.generate("days" => 1))
     age(File.join(outside, KeptFolder::MARKER), 400)
     FileUtils.mkdir_p(File.dirname(default_path))
-    File.symlink(outside, default_path("linked"))
+    link!(outside, default_path("linked"))
 
     folder.path
 
@@ -335,7 +342,7 @@ class TestKeptFolder < Minitest::Test
     elsewhere = File.join(@repository, "elsewhere")
     old_file("things", "precious", days: 400, folder_path: elsewhere)
     FileUtils.mkdir_p(File.dirname(default_path))
-    File.symlink(elsewhere, default_path)
+    link!(elsewhere, default_path)
 
     assert_raises(KeptFolder::NotACache) { folder.path }
     assert_path_exists File.join(elsewhere, "precious")
