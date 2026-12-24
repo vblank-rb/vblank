@@ -168,7 +168,9 @@ module VBlank
           # register from a 16-bit register or the other way about. Memory from a number takes the place's
           # size (Mem).
           def mov(destination, source)
-            return emit_modrm(0x8E, destination, nil, source, size: 16) if segment?(destination)
+            # A segment register takes the low 16 bits of a register, so 32-bit code names the
+            # 32-bit one and needs no prefix.
+            return emit_modrm(0x8E, destination, nil, source, size: REGISTERS_32.include?(source) ? 32 : 16) if segment?(destination)
             return emit_modrm(0x8C, source, nil, destination, size: 16) if segment?(source)
 
             return move_accumulator(destination, source) if accumulator_with_address?(destination, source)
@@ -192,11 +194,14 @@ module VBlank
 
           # In 32-bit code a segment register holds a SELECTOR, which picks a descriptor of the GDT, and not a
           # number of paragraphs: the register named is loaded with the selector of the segment +name+ (#selectors).
+          # A 32-bit register takes the selector with nought above it, in an instruction with no
+          # prefix.
           def mov_selector(register, name)
             selector = @selectors.fetch(name) { raise Error, "no selector is named #{name.inspect}" }
-            operand_size_prefix(16)
-            emit([0xB8 + REGISTERS_16.index(register)].pack("C"))
-            word(selector)
+            wide = REGISTERS_32.include?(register)
+            operand_size_prefix(wide ? 32 : 16)
+            emit([0xB8 + (wide ? REGISTERS_32 : REGISTERS_16).index(register)].pack("C"))
+            wide ? dword(selector) : word(selector)
           end
           private :mov_selector
 

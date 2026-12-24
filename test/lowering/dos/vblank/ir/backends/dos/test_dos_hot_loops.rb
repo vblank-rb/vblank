@@ -88,7 +88,38 @@ class TestDOSHotLoops < Minitest::Test
     assert_empty prefixed_in(rom, BLIT_PIXEL, SIZE_PREFIXES)
   end
 
+  # A row of the picture made, in a game with a camera: the loop over the rows the pass changed.
+  PICTURE_ROW = /\Art_picture_row(_made|_past|_right|_done|_in_block)?\z/
+
+  def test_a_changed_row_is_copied_with_no_prefixed_instruction
+    assert_empty prefixed_in(moving_view, PICTURE_ROW)
+  end
+
+  # The view moved past every side of the picture, so each way a row is made is taken, held to the
+  # interpreter.
+  def test_a_moved_view_shows_what_the_interpreter_shows
+    DOS::CheckedRun.new.run(moving_view.built.source_program, frames: 30)
+  end
+
   private
+
+  def moving_view
+    VBlank.build("ROWPFX", console: :dos, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      clear_screen :blue
+      fill_rect 0, 0, 320, 8, :white
+      fill_rect 40, 190, 240, 10, :red
+      step = var :step, 0
+      x = var :x, 0
+      y = var :y, 0
+      game_loop do
+        step = (step + 1) & 15
+        x = (step * 3) - 20
+        y = 9 - step
+        camera x, y
+      end
+    end
+  end
 
   def turning
     VBlank.game("TURNING", consoles: %i[dos]) do

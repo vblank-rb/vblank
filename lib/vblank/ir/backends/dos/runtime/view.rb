@@ -148,6 +148,15 @@ module VBlank
               Runtime.emit_mark_every_row(asm, memory)
               asm.xor(:bx, :bx)
               asm.label("rt_picture_rows_some")
+              asm.flat? ? emit_row_loop_wide(asm, memory) : emit_row_loop(asm, memory)
+              asm.label("rt_picture_rows_done")
+              asm.ret
+            end
+
+            # The rows from BX to CHANGED_BOTTOM made, one at a time, as a 16-bit program does it.
+            def emit_row_loop(asm, memory)
+              screen = memory.screen
+              word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               asm.mov(word.call(ROW_IN_BLOCK), 0)
               asm.push(:es)
               emit_row_parts(asm, memory)
@@ -205,8 +214,85 @@ module VBlank
               asm.cmp(:bx, word.call(Frame::CHANGED_BOTTOM))
               asm.jb("rt_picture_row")
               asm.pop(:es)
-              asm.label("rt_picture_rows_done")
-              asm.ret
+            end
+
+            # #emit_row_loop in 32-bit code: EBX the row, EDI its place in the picture shown and ESI
+            # its place in the game's, the counts in ECX, each word widened as it is loaded. This
+            # runs for every row a pass changed, so no instruction of it carries a prefix byte.
+            def emit_row_loop_wide(asm, memory)
+              screen = memory.screen
+              word = ->(name) { X86.mem(nil, memory[name], size: 16, wide: true) }
+              whole = ->(name) { X86.mem(nil, memory[name], size: 32, wide: true) }
+              asm.movzx(:ebx, :bx)
+              asm.mov(whole.call(ROW_IN_BLOCK), 0)
+              asm.push(:es)
+              emit_row_parts(asm, memory)
+              asm.mov_segment(:ax, :shown)
+              asm.mov(:es, :ax)
+
+              asm.label("rt_picture_row")
+              asm.mov(:eax, screen.width)
+              asm.mov(:edi, :ebx)
+              asm.imul(:edi, :eax)
+              asm.cmp(whole.call(ROW_IN_BLOCK), 0)
+              asm.je("rt_picture_row_made")
+              # A copy of the row of the picture shown above it, for a picture in blocks.
+              asm.push(:ds)
+              asm.lea(:esi, X86.mem(:edi, -screen.width))
+              asm.push(:es)
+              asm.pop(:ds)
+              asm.mov(:ecx, screen.width / 4)
+              asm.movs(32, rep: true, wide: true)
+              asm.pop(:ds)
+              asm.jmp("rt_picture_row_done")
+
+              asm.label("rt_picture_row_made")
+              asm.xor(:eax, :eax)
+              asm.movzx(:ecx, word.call(LEFT))
+              asm.stos(8, rep: true, wide: true)
+              asm.mov(:eax, :ebx)
+              asm.add(:eax, whole.call(SHOWN_Y))
+              asm.cmp(:eax, screen.height)
+              asm.jae("rt_picture_row_past")
+              asm.movzx(:ecx, word.call(COUNT))
+              asm.movzx(:esi, word.call(FROM))
+              asm.mov(:edx, screen.width)
+              asm.imul(:eax, :edx)
+              asm.add(:esi, :eax)
+              asm.push(:ds)
+              asm.mov_segment(:eax, :back)
+              asm.mov(:ds, :eax) # DS:ESI the game's pixels
+              asm.mov(:eax, :ecx)
+              asm.shr(:ecx, 2)
+              asm.movs(32, rep: true, wide: true)
+              asm.mov(:ecx, :eax)
+              asm.and(:ecx, 3)
+              asm.movs(8, rep: true, wide: true)
+              asm.pop(:ds)
+              asm.jmp("rt_picture_row_right")
+              asm.label("rt_picture_row_past")
+              asm.movzx(:ecx, word.call(COUNT))
+              asm.xor(:eax, :eax)
+              asm.stos(8, rep: true, wide: true)
+              asm.label("rt_picture_row_right")
+              asm.movzx(:ecx, word.call(RIGHT))
+              asm.xor(:eax, :eax)
+              asm.stos(8, rep: true, wide: true)
+              emit_spread_blocks(asm, memory, block: whole.call(SHOWN_BLOCK))
+
+              asm.label("rt_picture_row_done")
+              asm.mov(:eax, whole.call(ROW_IN_BLOCK))
+              asm.inc(:eax)
+              asm.cmp(:eax, whole.call(SHOWN_BLOCK))
+              asm.jb("rt_picture_row_in_block")
+              asm.xor(:eax, :eax)
+              asm.label("rt_picture_row_in_block")
+              asm.mov(whole.call(ROW_IN_BLOCK), :eax)
+              asm.inc(:ebx)
+              asm.movzx(:eax, word.call(Frame::CHANGED_BOTTOM))
+              asm.cmp(:ebx, :eax)
+              asm.jb("rt_picture_row")
+              asm.pop(:es)
             end
 
             # The row at ES:DI made a copy of the row of the picture shown above it. Changes AX, CX, SI and DI.
@@ -231,10 +317,10 @@ module VBlank
             # The row just made, which ends at ES:DI, put in blocks across: from the picture's first column
             # (LEFT), each block's first pixel spread over the block, the last one cut off by the screen's
             # edge. Nothing for a picture as drawn. Changes AX, CX, DX and DI.
-            def emit_spread_blocks(asm, memory)
+            def emit_spread_blocks(asm, memory, block: nil)
               width = memory.screen.width
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
-              asm.cmp(word.call(SHOWN_BLOCK), 1)
+              asm.cmp(block || word.call(SHOWN_BLOCK), 1)
               asm.je("rt_picture_row_done")
               asm.sub(:di, width)
               asm.add(:di, word.call(LEFT))
