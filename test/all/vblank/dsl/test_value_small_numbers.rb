@@ -43,7 +43,10 @@ class TestValueSmallNumbers < Minitest::Test
     passes = player[:passes]
     assert_operator passes, :>, 16, "the game played #{passes} passes"
     expected = expected_counts(passes)
-    RULES.each_key { |name| assert_equal expected.fetch(name), player[name], "#{name} after #{passes} passes" }
+    counts = player.list(:counts)
+    RULES.keys.each_with_index do |name, n|
+      assert_equal expected.fetch(name), counts[n], "#{name} after #{passes} passes"
+    end
   end
 
   private def game
@@ -57,7 +60,8 @@ class TestValueSmallNumbers < Minitest::Test
         bs[at] = edge
         hs[at] = edge
       end
-      counts = rules.keys.to_h { |name| [name, var(name, 0)] }
+      counts = Array.new(rules.size, 0)
+      place = rules.keys.each_with_index.to_h
       passes = 0
       t = 15
       v = 0
@@ -84,7 +88,7 @@ class TestValueSmallNumbers < Minitest::Test
           negated: -b > 100,
           largest_size: h.abs > 32_767,
           byte_against_number: (b >= -128) & (b != 127)
-        }.each { |name, held| counts[name] += 1 if held }
+        }.each { |name, held| counts[place.fetch(name)] += 1 if held }
       end
     end
   end
