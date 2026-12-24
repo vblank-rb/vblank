@@ -17,10 +17,13 @@ class TestDrawNumberCartridge < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       clear_screen :black
-      # `var`: read by its name, and nothing writes it.
-      var :score, 42
+      score = 42
       draw_number :score, 40, 20, :white, digits: 4 # live path
       draw_number 42, 40, 40, :white, digits: 4     # the same number, folded to glyphs
+      game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
+        halt
+      end
     end
     builder.finalize_program
     builder.program

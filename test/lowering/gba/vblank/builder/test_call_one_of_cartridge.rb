@@ -52,12 +52,14 @@ class TestCallOneOfCartridge < Minitest::Test
       screen :bitmap
       low = 0
       high = 0
-      # `var`: the names are made while the game is built.
-      picks = %i[pick_low pick_gap pick_high pick_past pick_below].zip([-1, 0, 1, 2, -2]).map { |name, n| var name, n }
+      picks = [-1, 0, 1, 2, -2]
       b = self
       b.func(:on_low) { low += 1 }
       b.func(:on_high) { high += 10 }
-      game_loop { picks.each { |pick| b.call({ -1 => :on_low, 1 => :on_high }, number: pick) } }
+      game_loop do
+        picks[0] += 1 if pressed(:a) # a write, so that picks is a list the game keeps
+        picks.each { |pick| b.call({ -1 => :on_low, 1 => :on_high }, number: pick) }
+      end
     end
     v = assert_emulator_loads_rom(rom, frames: 8, vars: rom.var_addresses)
 
@@ -177,11 +179,13 @@ class TestCallOneOfCartridge < Minitest::Test
     program_with do
       screen :bitmap
       n = 0
-      # `var`: nothing writes it, and a plain number would be a constant.
-      which = var :which, 0
+      which = 0
       names.each { |name| func(name) { n += 1 } }
       b = self
-      game_loop { sites.times { b.call names, number: which } }
+      game_loop do
+        which += 1 if pressed(:a) # a write, so that which is a number the game keeps
+        sites.times { b.call names, number: which }
+      end
     end
   end
 

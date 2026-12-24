@@ -542,8 +542,7 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       tiles :marks, "n" => :near_art, "f" => :far_art
       layers :sword
 
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       scene :title do
         sword = layer(:sword) do
           declared = background(:sword, tiles: :marks, map: map).scale(ZOOMED_IN)
@@ -553,7 +552,10 @@ class TestSceneBackgroundsCartridge < Minitest::Test
         sword.angle.write_value(sword.angle.approach(0, 10)) if turning
       end
 
-      game_loop { call({ 0 => :title }, number: :state) }
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :title }, number: :state)
+      end
     end
   end
 

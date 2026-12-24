@@ -59,9 +59,9 @@ class TestBlitCost < Minitest::Test
       game = VBlank.game("BLITCOST", consoles: %i[gba]) do
         screen :bitmap
         image(:ship, "r" => :red, "." => :transparent) { art }
-        # `var`: nothing writes it, and a plain number would be a constant.
-        x = var :x, 2
+        x = 2
         game_loop do
+          x += 1 if pressed(:a) # a write, so that x is a number the game keeps
           count.times { |k| blit :ship, x + ((k % 8) * 20), 10 + ((k / 8) * 20) }
           wait_vblank
         end
@@ -91,9 +91,9 @@ class TestBlitCost < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       image :ship, width: 2, height: 4, transparent: true, data: colors
-      # `var`: nothing writes it, and a plain number would be a constant.
-      x = var :x, 3
+      x = 3
       game_loop do
+        x += 1 if pressed(:a) # a write, so that x is a number the game keeps
         blit :ship, x, 10
         draw_column_at :ship, slice: 0, x: 40, top: 10, height: x
       end

@@ -16,9 +16,9 @@ class TestPictureFontCartridge < Minitest::Test
       screen :bitmap
       clear_screen :black
       TestPictureFont.declare_numerals(self)
-      # `var`: nothing writes it, and a plain number would be a constant.
-      score = var :score, 407
+      score = 407
       game_loop do
+        score += 1 if pressed(:a) # a write, so that score is a number the game keeps
         draw&.call(self, score)
         wait_vblank
       end

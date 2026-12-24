@@ -34,8 +34,8 @@ class TestTiledTextCartridge < Minitest::Test
 
   def test_the_hud_renders_on_the_console
     prog = hud_program do
-      # `var`: read by its name, and nothing writes it.
-      var :score, 42
+      score = 42
+      once_a_frame { score += 1 if pressed(:a) } # a write, so that score is a number the game keeps
       draw_number :score, 100, 20, :white, digits: 2
     end
     rom = ROM.assemble(GBA.new.lower(prog), title: "HUD", code: "BHUD", maker: "01")

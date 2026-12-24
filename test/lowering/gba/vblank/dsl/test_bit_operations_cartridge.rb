@@ -44,33 +44,30 @@ class TestBitOperationsCartridge < Minitest::Test
   # costs the same either way round, which it would not if the build put both sides through the
   # stack just because the number was written first.
   def test_a_number_on_the_left_costs_what_it_costs_on_the_right
-    left = emitted do |value|
-      # `var`: nothing writes it, and a plain number would be a constant.
-      masked = var :masked, 0
-      masked = 0x0F & value
-    end
-    right = emitted do |value|
-      # `var`: nothing writes it, and a plain number would be a constant.
-      masked = var :masked, 0
-      masked = value & 0x0F
-    end
+    left = emitted(mask_on: :left)
+    right = emitted(mask_on: :right)
 
     assert_equal right, left, "a mask written on the left emitted more code than the same mask on the right"
   end
 
   private
 
-  # How many bytes of code one expression came out as. The block is handed a variable
-  # to work on, so only the expression differs between two of these.
-  def emitted(&shape)
+  # How many bytes of code a mask of one number came out as, the mask written on the side
+  # +mask_on+: only the expression differs between two of these.
+  def emitted(mask_on:)
     program = build_program do
       screen :bitmap
-      # `var`: nothing writes it, and a plain number would be a constant.
-      value = var :value, 0x3C
-      # `var`: read by its name, and nothing writes it.
-      var :masked, 0
-      instance_exec(value, &shape)
-      halt
+      value = 0x3C
+      masked = 0
+      game_loop do
+        value += 1 if pressed(:a) # a write, so that value is a number the game keeps
+        if mask_on == :left
+          masked = 0x0F & value
+        else
+          masked = value & 0x0F
+        end
+        halt
+      end
     end
     GBA.new.lower(program).bytesize
   end

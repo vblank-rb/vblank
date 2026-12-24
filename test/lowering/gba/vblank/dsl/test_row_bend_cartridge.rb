@@ -61,8 +61,7 @@ class TestRowBendCartridge < Minitest::Test
   # the block runs in the frame and only its answer is handed over.
   def test_a_block_that_does_more_is_fed_by_the_copier_too
     program = bars_program do |water|
-      # `var`: no loop to write it in, and a plain number would be a constant.
-      shift = var :shift, 0
+      shift = 0
       water.scroll_each_row do |row|
         shift = row % 4
         shift

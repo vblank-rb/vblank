@@ -17,7 +17,8 @@ class TestApproachCartridge < Minitest::Test
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
-      # `var`: no loop to write it in, and plain numbers would be constants.
+      # `var`: a plain number is kept only where a loop writes it. Above that loop these clamps are
+      # built as constants, and in it they are not made by the two frames this test reads.
       floor = var :floor, 50
       ceiling = var :ceiling, 10
       below = var :below, 0
@@ -26,7 +27,8 @@ class TestApproachCartridge < Minitest::Test
       below = below.clamp(floor, ceiling)
       between = between.clamp(floor, ceiling)
       above = above.clamp(floor, ceiling)
-      # `var`: no loop to write it in, and plain numbers would be constants.
+      # `var`: a plain number is kept only where a loop writes it. Above that loop these clamps are
+      # built as constants, and in it they are not made by the two frames this test reads.
       source = var :source, 0
       made = var :made, 0
       made = source.clamp(floor, ceiling)

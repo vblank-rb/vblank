@@ -10,10 +10,10 @@ class TestTrailingWhileCartridge < Minitest::Test
     rom = VBlank.build("TRAILWAIT", console: :gba, err: StringIO.new, out: StringIO.new) do
       extend VBlank::Builder::Debug
       screen :bitmap
-      # `var`: nothing writes it, and a plain number would be a constant.
-      late_line = var :late_line, 100
+      late_line = 100
       line = 0
       game_loop do
+        late_line += 1 if pressed(:a) # a write, so that late_line is a number the game keeps
         line = 0
         line = read_scanline while line < late_line
       end

@@ -58,8 +58,7 @@ class TestPerSceneModeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       func :paint do
         clear_screen :white
       end
@@ -72,6 +71,7 @@ class TestPerSceneModeCartridge < Minitest::Test
       end
       game_loop do
         wait_vblank
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :a, 1 => :b }, number: :state)
       end
     end
@@ -142,8 +142,7 @@ class TestPerSceneModeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      # `var`: read by its name, and nothing writes it.
-      var :state, 0
+      state = 0
       zoom = 1.0
       scene :title do
         screen :rotozoom
@@ -155,7 +154,11 @@ class TestPerSceneModeCartridge < Minitest::Test
         zoom += (4.0 - zoom).clamp(-0.15, 0.15)
         board.scale(zoom)
       end
-      game_loop { wait_vblank; call({ 0 => :title }, number: :state) }
+      game_loop do
+        wait_vblank
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :title }, number: :state)
+      end
     end
     b.finalize_program
     rom = VBlank::Cartridge::ROM.assemble(GBA.new.lower(b.program), title: "ZOOM", code: "BZOM", maker: "01")

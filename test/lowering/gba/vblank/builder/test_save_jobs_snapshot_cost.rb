@@ -37,14 +37,22 @@ class TestSaveJobsSnapshotCost < Minitest::Test
   private def saving_game(full:, ring: false, odd_before: 0)
     VBlank.game("SNAPSHOT", consoles: %i[gba]) do
       screen :bitmap
-      # `var`: nothing writes these, and plain numbers would be constants.
-      hearts = var :hearts, 3
-      coins = var :coins, 10
-      room = var :room, 2
+      hearts = 3
+      coins = 10
+      room = 2
       lead = list :lead, capacity: odd_before, width: :byte, full_of: 0 if odd_before.positive?
       flags = list :flags, capacity: TestSaveJobsSnapshotCost::ITEMS, width: :word, full_of: full ? 0 : nil
-      files = save_data(:file, copies: 2) { odd_before.positive? ? keep(hearts, coins, room, lead, flags) : keep(hearts, coins, room, flags) }
+      files = save_data(:file, copies: 2) do
+        if odd_before.positive?
+          keep(hearts, coins, room, lead, flags)
+        else
+          keep(hearts, coins, room, flags)
+        end
+      end
       game_loop do
+        hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
+        coins += 1 if pressed(:a) # a write, so that coins is a number the game keeps
+        room += 1 if pressed(:a) # a write, so that room is a number the game keeps
         flags.shift if ring && full && pressed(:b)
         files[0].save if pressed(:a)
       end

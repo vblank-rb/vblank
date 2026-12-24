@@ -152,19 +152,24 @@ class TestPlaythroughSaves < Minitest::Test
       tiles :frame, "#" => :wall
       background :box, tiles: :frame, map: ["##"]
       now = clock
-      # `var`: the names are made while the game is built.
-      kept = %i[year month day hour minute second is_set].to_h { |name| [name, var(name, -1)] }
+      year = -1
+      month = -1
+      day = -1
+      hour = -1
+      minute = -1
+      second = -1
+      is_set = -1
       passes = 0
       game_loop do
         now.set_to(**SATURDAY) if passes == set_on_pass
-        kept[:year] = now.year
-        kept[:month] = now.month
-        kept[:day] = now.day
-        kept[:hour] = now.hour
-        kept[:minute] = now.minute
-        kept[:second] = now.second
-        kept[:is_set] = 0
-        kept[:is_set] = 1 if now.set?
+        year = now.year
+        month = now.month
+        day = now.day
+        hour = now.hour
+        minute = now.minute
+        second = now.second
+        is_set = 0
+        is_set = 1 if now.set?
         passes += 1
       end
     end

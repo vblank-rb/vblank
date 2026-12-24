@@ -40,7 +40,8 @@ class TestBlitPicturesCartridge < Minitest::Test
 
   def test_a_solid_and_a_see_through_picture_over_every_edge
     program = program_of(pictures: true) do
-      # `var`: no loop to write it in, and a plain number would be a constant.
+      # `var`: a plain number needs a write in a loop, and a `game_loop` is refused in this block,
+      # which is the second one the builder is given.
       nudge = var :nudge, 0
       PLACES.each do |x, y|
         blit :solid, nudge + x, nudge + y
@@ -55,7 +56,8 @@ class TestBlitPicturesCartridge < Minitest::Test
     program = program_of do
       image :pole, width: 2, height: 150, transparent: true,
                    data: (0...300).map { |i| i % 3 == 0 ? :transparent : %i[red green blue][i % 7 % 3] }
-      # `var`: no loop to write it in, and a plain number would be a constant.
+      # `var`: a plain number needs a write in a loop, and a `game_loop` is refused in this block,
+      # which is the second one the builder is given.
       x = var :x, 30
       blit :pole, x, 4
       blit :pole, x + 10, -9
@@ -71,7 +73,8 @@ class TestBlitPicturesCartridge < Minitest::Test
                                  data: [:transparent, :white, color, :transparent] * 4
       end
       5.times do |k|
-        # `var`: the names are made while the game is built.
+        # `var`: a plain number needs a write in a loop, and a `game_loop` is refused in this block,
+        # which is the second one the builder is given.
         n = var :"n#{k}", k - 1
         x = var :"x#{k}", 10 + (k * 8)
         blit %i[red green blue], x, 10, showing: n
@@ -85,7 +88,8 @@ class TestBlitPicturesCartridge < Minitest::Test
 
   def test_a_blit_in_a_routine_and_inside_an_area
     program = program_of(pictures: true) do
-      # `var`: no loop to write it in, and a plain number would be a constant.
+      # `var`: a plain number needs a write in a loop, and a `game_loop` is refused in this block,
+      # which is the second one the builder is given.
       x = var :x, 18
       func :stamp do
         blit :solid, x, 21
@@ -107,7 +111,8 @@ class TestBlitPicturesCartridge < Minitest::Test
     program = program_of({ tear_free: true }) do
       image :band, width: 6, height: 3, data: %i[red green blue white yellow cyan] * 3
       image :other, width: 6, height: 3, data: %i[white yellow cyan red green blue] * 3
-      # `var`: no loop to write it in, and plain numbers would be constants.
+      # `var`: a plain number needs a write in a loop, and a `game_loop` is refused in this block,
+      # which is the second one the builder is given.
       n = var :n, 1
       half = var :half, 0
       clear_screen :gray
@@ -126,7 +131,8 @@ class TestBlitPicturesCartridge < Minitest::Test
 
   def test_big_pixels_over_every_edge
     program = program_of({ pixel_size: 2 }, pictures: true) do
-      # `var`: no loop to write it in, and a plain number would be a constant.
+      # `var`: a plain number needs a write in a loop, and a `game_loop` is refused in this block,
+      # which is the second one the builder is given.
       nudge = var :nudge, 0
       [[5, 5], [-2, 20], [117, 20], [30, -2], [30, 78], [-3, -2], [-20, 50], [120, 50]].each do |x, y|
         blit :solid, nudge + x, nudge + y

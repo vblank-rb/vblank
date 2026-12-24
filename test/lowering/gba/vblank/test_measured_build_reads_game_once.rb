@@ -60,7 +60,7 @@ class TestMeasuredBuildReadsGameOnce < Minitest::Test
     progress = PhaseList.new
     game = VBlank.game("AGAINMEASURE", consoles: %i[gba]) do
       screen :bitmap
-      # `var`: the names are made while the game is built.
+      # `var`: the test is about how many variables there are, and an Array of numbers is one list.
       vars = Array.new(1200) { |n| var :"v#{n}", 0 }
       func(:count) { 200.times { vars[-1] += 1 } }
       game_loop { call :count }

@@ -36,7 +36,9 @@ class TestTableCartridge < Minitest::Test
       screen :bitmap
       clear_screen :black
       dy = table :dy, [-24, 0, 24], width: :half # signed inferred; index 0 is -24
-      # `var`: no loop to write it in, and a plain number would be a constant.
+      # `var`: a plain number needs a write in a loop, and the loop's setting up leaves the screen
+      # off
+      # for the two frames this test reads.
       y = var :y, 80
       y += dy[0]                              # y = 80 + (-24) = 56
       draw_rect_at 100, :y, 8, 8, :white

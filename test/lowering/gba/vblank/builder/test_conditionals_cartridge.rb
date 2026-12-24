@@ -111,11 +111,11 @@ class TestConditionalsCartridge < Minitest::Test
   def test_greater_variable_against_variable
     rom = build do
       cpu_y = 0
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      ball_y = var :ball_y, 100
+      ball_y = 100
       cpu_center = 80
       game_loop do
         cpu_center += 1 if pressed(:a) # a write, so that cpu_center is a number the game keeps
+        ball_y += 1 if pressed(:a) # a write, so that ball_y is a number the game keeps
         cpu_y += 1 if ball_y > cpu_center
       end
     end
@@ -125,11 +125,11 @@ class TestConditionalsCartridge < Minitest::Test
   def test_less_variable_against_variable
     rom = build do
       cpu_y = 0
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      ball_y = var :ball_y, 50
+      ball_y = 50
       cpu_center = 80
       game_loop do
         cpu_center += 1 if pressed(:a) # a write, so that cpu_center is a number the game keeps
+        ball_y += 1 if pressed(:a) # a write, so that ball_y is a number the game keeps
         cpu_y -= 1 if ball_y < cpu_center
       end
     end
@@ -190,9 +190,9 @@ class TestConditionalsCartridge < Minitest::Test
   def test_at_least_a_large_immediate
     rom = build do
       ball_dy = 0
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      ball_y = var :ball_y, 156
+      ball_y = 156
       game_loop do
+        ball_y += 1 if pressed(:a) # a write, so that ball_y is a number the game keeps
         ball_dy = 0 if ball_y >= 156
       end
     end
@@ -225,8 +225,7 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       screen :bitmap
       ball_x = 120
-      # `var`: nothing reads it, and a plain number nothing reads is left out of the game.
-      ball_y = var :ball_y, 80
+      ball_y = 80
       game_loop do
         clear_screen :black
         ball_x += 1

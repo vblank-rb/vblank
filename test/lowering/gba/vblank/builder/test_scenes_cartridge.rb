@@ -60,10 +60,12 @@ class TestScenesCartridge < Minitest::Test
         clear_screen :blue
       end
 
-      # `var`: no loop to write it in, and a plain number would be a constant.
-      state = var :state, 0
+      state = 0
       call({ 0 => :title, 1 => :playing }, number: :state)
-      halt
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        halt
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -125,12 +127,14 @@ class TestScenesCartridge < Minitest::Test
       scene :blue_scene  do clear_screen :blue end
       scene :green_scene do clear_screen :green end
 
-      # `var`: no loop to write it in, and a plain number would be a constant.
-      state = var :state, 1
+      state = 1
       call({ 0 => :red_scene,
              1 => :blue_scene, # the match — runs, then clobbers scratch
              2 => :green_scene }, number: :state) # must NOT run: state is reloaded, still 1
-      halt
+      game_loop do
+        state += 1 if pressed(:a) # a write, so that state is a number the game keeps
+        halt
+      end
     end
 
     v = assert_emulator_loads_rom(rom, frames: 5)

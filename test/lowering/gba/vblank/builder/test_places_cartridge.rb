@@ -145,7 +145,7 @@ class TestPlacesCartridge < Minitest::Test
         face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 3.0), point(1.0, -1.0, 3.0), point(-1.0, -1.0, 2.0),
              picture: :white, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]], light: [0.1, 0.9, 0.9, 0.1]
       end
-      # `var`: the names are made while the game is built.
+      # `var`: the test is about how many variables there are, and an Array of numbers is one list.
       numbers = (0...count).map { |k| var(:"n#{k}", k) }
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
