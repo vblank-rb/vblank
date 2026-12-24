@@ -69,9 +69,16 @@ module VBlank
             # routines that do (Runtime::Paint.emit_camera).
             def camera? = painted? && @program.walk.any? { |node| node.kind == :camera }
 
-            # Reference#exec_camera: the window's corner. A tiled screen has no one picture to move it over
-            # (its planes scroll and its sprites sit over them), which is refused where the picture is.
-            def emit_camera(node) = runtime_call("rt_camera_to", [node.x, node.y])
+            # Reference#exec_camera: the window's corner. A tiled screen has no one picture to move
+            # it over (its planes scroll and its sprites sit over them), so the builder moves those
+            # instead (Builder::Drawing#finalize_tiled_camera). A game that paints none still has
+            # the window written for a scene with no `screen` line beside its tiles, and there is
+            # nothing to move.
+            def emit_camera(node)
+              return if tiled?
+
+              runtime_call("rt_camera_to", [node.x, node.y])
+            end
 
             # Every backing buffer — the patch of the screen under a sprite on a painted screen — given
             # its room in work RAM, a byte a pixel.

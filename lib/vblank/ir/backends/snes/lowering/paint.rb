@@ -815,8 +815,16 @@ module VBlank
             # builder moves its backgrounds' scroll and its sprites instead
             # (Builder::Drawing#finalize_tiled_camera). What is refused here is a game with neither
             # kind of screen: a turning one alone, or none that it paints.
+            #
+            # A game with screens of tiles and a scene with no `screen` line that paints nothing
+            # has the window written for that scene, and there is no painted picture for it to
+            # move.
             def emit_camera(node)
-              raise LoweringError, CAMERA_ON_TILES unless painted?
+              unless painted?
+                raise LoweringError, CAMERA_ON_TILES if @program.walk.none? { |n| n.kind == :screen && n.mode == :tiled }
+
+                return
+              end
 
               runtime_call("rt_paint_camera", [value_node(node.x), value_node(node.y)])
             end

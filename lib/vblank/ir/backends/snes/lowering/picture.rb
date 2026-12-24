@@ -311,7 +311,8 @@ module VBlank
               screens = @program.walk.select { |node| node.kind == :screen }.map(&:mode).uniq
               others = screens - %i[tiled bitmap]
               refuse_unmade!("a `screen :#{others.first}`") unless others.empty?
-              refuse_unmade!("both a painted (bitmap) screen and a tiled one") if screens.include?(:tiled) && painted?
+              both = screens.include?(:tiled) && (painted? || paints_beside_tiles?)
+              refuse_unmade!("both a painted (bitmap) screen and a tiled one") if both
               if painted?
                 refuse_unmade!("a background on a painted (bitmap) screen") unless @backgrounds.empty?
                 refuse_unmade!("a hardware sprite on a painted (bitmap) screen") unless @objects.each_value.all?(&:over_picture)
@@ -1149,6 +1150,13 @@ module VBlank
               sets = [list.colors, *list.recolors]
               data.label(BACKDROP_COLORS)
               data.data_words(sets.length, *sets.map { |set| set.fetch(list.backdrop_place) & 0x7FFF })
+            end
+
+            # Does a scene that runs and has no `screen` line paint, beside the screens of tiles?
+            # Paint.painted? reads the `screen` lines, so it does not see that painted screen.
+            def paints_beside_tiles?
+              modes = Modes.resolve(@program)
+              @reachable.any? { |node| Paint::PAINTING.include?(node.kind) && modes.mode_at(node) != Modes::TILED }
             end
 
             def refuse_unmade!(what)

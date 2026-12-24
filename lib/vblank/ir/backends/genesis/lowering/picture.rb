@@ -92,7 +92,8 @@ module VBlank
               screens = @program.walk.select { |node| node.kind == :screen }.map(&:mode).uniq
               others = screens - %i[tiled bitmap]
               refuse_unmade!("a `screen :#{others.first}`") unless others.empty?
-              refuse_unmade!("both a painted (bitmap) screen and a tiled one") if screens.include?(:tiled) && painted?
+              both = screens.include?(:tiled) && (painted? || paints_beside_tiles?)
+              refuse_unmade!("both a painted (bitmap) screen and a tiled one") if both
               refuse_unmade!("a background on a painted (bitmap) screen") if painted? && !@backgrounds.empty?
               refuse_backdrops_of_its_own!
               refuse_unmade_backgrounds!
@@ -180,6 +181,14 @@ module VBlank
             end
 
             def layer_of(bg) = @layers.fetch(bg) { raise LoweringError, "the background #{bg.name.inspect} is on no plane" }
+
+            # Does a scene that runs and has no `screen` line paint, beside the screens of tiles?
+            # Paint.painted? reads the `screen` lines, so it does not see that painted screen.
+            def paints_beside_tiles?
+              modes = Modes.resolve(@program)
+              painting = Paint::STATEMENT_KINDS - [:camera]
+              @reachable.any? { |node| painting.include?(node.kind) && modes.mode_at(node) != Modes::TILED }
+            end
 
             def refuse_unmade!(what)
               raise NotMadeYet.new("This game has #{what}. The Genesis build does not make that yet. To fix this, " \
