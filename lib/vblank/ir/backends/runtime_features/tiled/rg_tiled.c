@@ -755,7 +755,7 @@ static int64_t bend_at(int32_t background, int64_t py) {
   if (!background_field(background, RG_BG_BENT)) return 0;
   int32_t keeper = keeper_of(background);
   if (bend_lines_kept[keeper]) return bend_lines[keeper][py];
-  return frames_begun ? 0 : run_bend_for_line(keeper, (int32_t)py);
+  return frames_begun || held ? 0 : run_bend_for_line(keeper, (int32_t)py);
 }
 
 /* Reference#paint_streamed_background_window: a background with a map too big for any grid, or

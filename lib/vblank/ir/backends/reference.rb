@@ -401,6 +401,7 @@ module VBlank
           @stopped_at_budget = false
           @over_budget = false
           @uses_frames = false # set once the program reaches its first vblank (advance_frame)
+          @waits_for_frames = false # does the program wait for the screen anywhere? (#run)
           @setting_up_uncounted = @frames_setting_up # counted at the first frame (#store_frame_counters)
           @placing_at_pass_end = false # while a boundary write placed at the end of a pass runs (#exec_loop)
           @loops_running = [] # the game loops running, innermost last (#place_pass_end_before_halt)
@@ -457,7 +458,8 @@ module VBlank
           # frames, so the picture is held off until then — the console does the same (see
           # Backends::GBA::Drawing#initial_forced_blank_bit). A program that never waits has
           # no first frame to wait for, and shows what it draws as it draws it.
-          @screen.held = node.walk.any? { |child| child.kind == :wait_vblank }
+          @waits_for_frames = node.walk.any? { |child| child.kind == :wait_vblank }
+          @screen.held = @waits_for_frames
           catch(:halt) { exec(node) }
           self
         ensure
@@ -1858,7 +1860,7 @@ module VBlank
         def bend_offset_at(name, py)
           rows = @bend_rows[name]
           return rows[py] if rows
-          return 0 if @uses_frames
+          return 0 if @waits_for_frames
 
           bend = @row_bends[name]
           bend ? run_bend_for_row(bend, py) : 0

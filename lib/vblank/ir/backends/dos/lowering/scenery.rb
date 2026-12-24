@@ -112,7 +112,7 @@ module VBlank
               return unless scenery_used?
 
               { levels: scenery_levels, backgrounds: scenery_backgrounds.size, bars: scenery_bars, alone: scenery_alone,
-                live_bends: Scenery.bends_in(@program).empty? ? nil : "game bends live", turned: scenery_turned,
+                live_bends: live_bends.empty? ? nil : "game bends live", turned: scenery_turned,
                 cells: scenery_kinds.include?(:set_tile), held: Scenery.holds_cells?(@program),
                 maps: scenery_kinds.include?(:show_map) || scenery_backgrounds.any? { |bg| put_back_on_arrival?(bg) },
                 scene_at: (place_of(@scene) if @scene), crosses: crosses_screens?, up_only: tiled_screen?,
@@ -723,11 +723,19 @@ module VBlank
             # reached, it owes the view, so a game that never waits still shows the bend.
             def emit_scroll_rows = @asm.call("rt_scenery_rebuild")
 
-            # Reference#bend_offset_at before the game's first wait, where nothing is worked out yet: each bend's rows
-            # worked out as the view is built, every row of one bend and then the next, the variable left at the last
-            # row (Runtime::Scenery#emit_view calls it). Nil for a game that bends nothing.
+            # The bends worked out as the view is built (#emit_live_bend_routine): none in a game
+            # that waits for the screen, whose rows sit flat until its first wait works them out
+            # (Reference#bend_offset_at).
+            def live_bends
+              @program.walk.any? { |node| node.kind == :wait_vblank } ? {} : Scenery.bends_in(@program)
+            end
+
+            # Reference#bend_offset_at in a game that never waits, where nothing is worked out
+            # ahead: each bend's rows worked out as the view is built, every row of one bend and
+            # then the next, the variable left at the last row (Runtime::Scenery#emit_view calls
+            # it). Nil for a game with none.
             def emit_live_bend_routine
-              bends = Scenery.bends_in(@program)
+              bends = live_bends
               return if bends.empty?
 
               label = "game bends live"

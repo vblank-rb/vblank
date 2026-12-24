@@ -692,7 +692,7 @@ def rg_bend_at(background, py)
   lines = @rg_bend_lines[keeper]
   return lines[py] if lines
 
-  @rg_frames_begun ? 0 : rg_run_bend_for_line(keeper, py)
+  @rg_frames_begun || @rg_screen_held == 1 ? 0 : rg_run_bend_for_line(keeper, py)
 end
 
 # Reference#paint_streamed_background_window: a background with a map too big for any grid, or with
