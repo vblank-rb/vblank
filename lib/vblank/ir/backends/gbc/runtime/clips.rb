@@ -278,10 +278,16 @@ module VBlank
             end
 
             # Clears the sample timer's request. Writing IF clears every request the value written
-            # does not hold, so one the vertical blank makes between this read and the write is
-            # lost, and the game waits a whole frame more for the next: where the screen went into
-            # the blank meanwhile, it is asked for again. No blank is taken in between, with
-            # interrupts off or the blank's held off. A and L are spent.
+            # does not hold, so one the display makes between this read and the write is lost. The
+            # vertical blank and a line match are both asked for as a line starts: where one began
+            # meanwhile, its request is made again. A lost blank would cost the game a whole frame,
+            # and a lost match a status bar's sprites switched off late. Asking twice does no harm,
+            # and no blank is taken in between, with interrupts off or the blank's held off. A, H
+            # and L are spent.
+            #
+            # The line match is asked for only where the line that began is the one LYC names. That
+            # test is what makes asking again safe: a match asked for on any other line would run
+            # its handler out of turn.
             def emit_clear_timer_request(asm)
               h = Console::GBCHardware
               asm.load_high(:a, h::LY)
@@ -289,14 +295,20 @@ module VBlank
               asm.load_high(:a, h::IF)
               asm.and_a(~h::INT_TIMER & 0xFF)
               asm.load_high(h::IF, :a)
-              asm.load(:a, :l)
-              asm.cp_a(h::SCREEN_HEIGHT)
-              asm.jump_relative(:nc, "rt_clip_request_cleared")
               asm.load_high(:a, h::LY)
+              asm.cp_a(:l)
+              asm.jump_relative(:z, "rt_clip_request_cleared")
+              asm.load(:h, :a)
+              asm.load(:l, h::INT_VBLANK)
               asm.cp_a(h::SCREEN_HEIGHT)
-              asm.jump_relative(:c, "rt_clip_request_cleared")
+              asm.jump_relative(:z, "rt_clip_request_lost")
+              asm.load(:l, h::INT_STAT)
+              asm.load_high(:a, h::LYC)
+              asm.cp_a(:h)
+              asm.jump_relative(:nz, "rt_clip_request_cleared")
+              asm.label("rt_clip_request_lost")
               asm.load_high(:a, h::IF)
-              asm.or_a(h::INT_VBLANK)
+              asm.or_a(:l)
               asm.load_high(h::IF, :a)
               asm.label("rt_clip_request_cleared")
             end

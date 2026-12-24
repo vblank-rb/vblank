@@ -293,6 +293,42 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     assert_operator longest_wait_between_blanks(covering_bar_game(gap: 12), frames: 90), :<, 1.5
   end
 
+  # The frames of +range+ in which the console takes no interrupt of the display's from line
+  # +line+ of the screen to the blank, from the emulator.
+  private def frames_with_no_line_interrupt_from(line, program, range)
+    VBlank::Diagnostics::Emulator.load!
+    cartridge = VBlank::IR::Backends::GBC.new.build(program)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "game.gbc")
+      File.binwrite(path, cartridge.bytes)
+      core = RubyGBAEmulator::Core.new(path, dir, nil)
+      vectors = [VBlank::Console::GBCHardware::STAT_VECTOR, VBlank::Console::GBCHardware::VBLANK_VECTOR]
+      core.record_arrivals(vectors)
+      frames = Array.new(range.end + 1) do
+        core.run_frame
+        core.take_arrivals
+      end
+      core.destroy
+      start = start_of_line_144(frames)
+      range.reject do |at|
+        frames[at].any? { |arrival| ((144 + (((arrival.last - start) % (154 * 912)) / 912.0)) % 154).between?(line - 1, 143.9) }
+      end
+    end
+  end
+
+  # Where line 144 starts, in the emulator's clock within a frame (912 a line, 154 lines): the
+  # soonest a blank's interrupt is taken.
+  private def start_of_line_144(frames)
+    blank = VBlank::Console::GBCHardware::VBLANK_VECTOR
+    frames.drop(10).flatten(1).filter_map { |pc, *, cycle| cycle % (154 * 912) if pc == blank }.min
+  end
+
+  # A line match written over the same way leaves a status bar's sprites on: the bar's interrupt
+  # never comes. This game's plays reach that moment in some of these frames.
+  def test_a_play_that_clears_the_timers_request_as_the_bars_line_begins_loses_no_interrupt
+    assert_empty frames_with_no_line_interrupt_from(128, covering_bar_game(gap: 31), 100..200)
+  end
+
   # A recording coming round is logged at its frame's blank, ahead of the notes of every wake after
   # it, in a pass that takes several frames too.
   def test_a_recording_comes_round_before_the_notes_of_the_wakes_after_its_blank
