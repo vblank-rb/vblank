@@ -88,12 +88,15 @@ draw_text here.title, :center, 8, :white
 
 ## Names and files
 
+- People read this code too, and must enjoy it. Write it as a Ruby programmer
+  does, not only so that it builds.
 - A name is clear when you read it alone. `board(few: true)` does not say few
   what.
 - An option says what it holds. Give the value itself (`board(palette: GREYS)`),
   not a yes or no that the method must turn into the value.
-- When a game is longer than a few hundred lines, put each part in a file of its
-  own. Bring the file in with `require_relative`.
+- Put each class or module in a file of its own, named for it: `Position` in
+  `checkers/position.rb`. Bring the file in with `require_relative`. A small `Data`
+  or `Struct` can stay in the file of the class that uses it.
 
 ## How to write the game
 
