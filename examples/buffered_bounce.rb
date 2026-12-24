@@ -12,8 +12,8 @@
 #
 # * Game Boy Advance and PlayStation: the build keeps two pictures, and shows one while the game
 #   paints the other. Remove `tear_free: true` and the game paints into the picture that shows.
-#   Three small balls are painted soon enough that you may see nothing wrong. A game that paints
-#   more shows pieces that are missing or that flicker.
+#   Three small balls are painted soon enough that you may see nothing wrong. On the Advance, a
+#   game that paints more shows pieces that are missing or that flicker.
 # * Super Nintendo, Sega Genesis and DOS: the game paints a picture in memory, and the build
 #   sends it to the screen between frames. The flag changes nothing there. On the Sega Genesis
 #   the very first picture arrives from the top down, before the balls move.
