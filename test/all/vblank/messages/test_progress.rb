@@ -471,6 +471,20 @@ class TestProgress < Minitest::Test
     assert_match(/frames a second, not 60/, lines.drop(phase_lines.length).join, "the warning, after them")
   end
 
+  # A picture painted once and left standing has no passes to count, so it has no rate: the
+  # measured build says nothing of one, though no frame it measures ends in a sleep.
+  def test_a_measured_build_says_no_rate_for_a_game_that_draws_once_and_halts
+    said = StringIO.new
+    game = VBlank.game("ONCE", consoles: %i[gba]) do
+      screen :bitmap
+      clear_screen :black
+      halt
+    end
+    game.build_rom(out: StringIO.new, err: said)
+
+    refute_match(/frames a second/, said.string)
+  end
+
   # The same game measured the way `ruby game.rb` measures it: the first build is still one line,
   # and the real build's second measurement is said as such.
   def test_a_measured_build_that_measures_again_says_each_phase_once

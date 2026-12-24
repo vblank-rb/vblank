@@ -361,7 +361,10 @@ module VBlank
       # What the playing found is said of the cartridge the author gets, played again: the first
       # one keeps every routine in the cartridge, so its frames are slower than the real ones.
       played = Diagnostics::Profiler.survey_scenes(rom, progress: Messages::Progress.silent)
-      warn_of_slow_scenes(played, found)
+      # A rate counts passes that end waiting for the screen. A game that never waits (it
+      # paints a picture and halts) has none, so it has no rate to be slow by.
+      waits = rom.source_program.walk.any? { |node| node.kind == :wait_vblank }
+      warn_of_slow_scenes(played, found) if waits
       warn_of_collections_that_fill(played, found)
       warn_of_late_hand_overs(played, found)
       rom
