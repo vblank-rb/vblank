@@ -1102,6 +1102,9 @@ module VBlank
                           # by it (OPL2.level_for, `main_volume:`), the beep's channel included.
                           sets_main_volume: true,
                           area_clips_called_routines: true,
+                          # Each picture is kept as places of the card's one palette,
+                          # so each pose of a sprite is drawn in its own list's colours.
+                          pose_lists: :own,
                           # Nothing in the card limits sprites: the processor draws each one, so the limit is
                           # time. 256 shown, as many as a 386 draws in a frame of small ones.
                           sprites: 256, sprite_places: 512,

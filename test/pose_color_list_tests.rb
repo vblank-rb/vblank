@@ -357,7 +357,7 @@ module PoseColorListFollowRefusedTests
     error = assert_raises(Reference::ProgramError, VBlank::IR::Guardrails::ValidationError) { game_player.run(program, frames: 2) }
 
     assert_includes error.message, "sprite :ship"
-    assert_includes error.message, "#{VBlank::Console.described(game_console).title} build does not make that yet"
+    assert_includes error.message, not_followed_yet
   end
 
   # Beside a background following the same lists, and with one of them never changed, the sprite is
@@ -368,7 +368,13 @@ module PoseColorListFollowRefusedTests
     end
 
     assert_includes error.message, "draw_with({ cold: :cold })"
-    assert_includes error.message, "#{VBlank::Console.described(game_console).title} build does not make that yet"
+    assert_includes error.message, not_followed_yet
+  end
+
+  # What the refusal says of the build, naming the console's variant where the run has one.
+  private def not_followed_yet
+    console = VBlank::Console.described(game_console, variant: VBlank::Testing.variant)
+    "#{console.title} build does not make that yet"
   end
 end
 

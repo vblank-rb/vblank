@@ -87,7 +87,7 @@ class TestIRGuardrailPosesWithDifferentColors < Minitest::Test
   # A console's sprite table names the list of each entry beside its tile, and a build that writes
   # the two together shows each pose in its own list's colors: nothing to refuse.
   def test_a_console_whose_build_draws_each_pose_from_its_own_list_says_nothing
-    %i[gbc snes genesis].each { |console| assert_nil refusal(sprite_game(console: console)), "on #{console}" }
+    %i[gbc snes genesis dos].each { |console| assert_nil refusal(sprite_game(console: console)), "on #{console}" }
   end
 
   def test_a_picture_with_no_list_beside_one_with_a_list_says_nothing_there
