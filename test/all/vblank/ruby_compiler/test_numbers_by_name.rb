@@ -326,6 +326,26 @@ class TestNumbersByName < Minitest::Test
     assert_equal 9, player[:C3]
   end
 
+  # A routine called above the loop writes a number, so the build asks which place each variable
+  # is. A local that starts as nil and holds a sprite later keeps no number, and has no variable.
+  def test_a_routine_counts_above_the_loop_beside_a_local_that_holds_a_sprite_later
+    player = play do
+      image :spot, width: 8, height: 8, data: Array.new(64, :red)
+      hero = nil
+      func(:put_up) { hero = sprite :spot, at: [1, 2] }
+      @count = 0
+      func(:count) { @count += 1 }
+      call :count
+      seen = 0
+      game_loop do
+        call :put_up
+        seen = @count
+      end
+    end
+
+    assert_equal 1, player[:seen]
+  end
+
   private def play(&game)
     player = game_player
     player.run(program(&game), frames: 3)

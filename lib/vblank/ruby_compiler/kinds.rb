@@ -135,6 +135,10 @@ module VBlank
 
         def read = @held
 
+        # A thing setup made is held as it is, in no variable of the console: so this place is no
+        # number's variable, and no answer to a variable's name.
+        def handle = nil
+
         # Is what the field holds a number (the piece number) and not a handle?
         def number? = !self.class.holds?(@held)
 
