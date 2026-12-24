@@ -75,6 +75,8 @@ module VBlank
       # ```
       #
       # * `name` - the song's name, as a symbol. A name used twice is an error.
+      #
+      # Returns the name.
       def song(name, &block)
         raise ArgumentError, "The song :#{name} is already defined. Use a different name." if @songs.key?(name)
 
@@ -91,6 +93,7 @@ module VBlank
         # song's length, and where it loops from — so every backend replays the same tune.
         record(Build.song(name, voices: ctx.voices, total_frames: ctx.total_frames, loop_frame: ctx.loop_frame,
                            **song_block_driver_fields))
+        name
       end
 
       # Names the song that is playing now.

@@ -26,12 +26,12 @@ module VBlank
     #++
     module SilentSound
       def enable_sound(**) = nil
-      def define_sound(*, **) = nil
+      def define_sound(name, *, **) = name
       def beep(*, **) = nil
       def noise(*, **) = nil
       def wave(*, **) = nil
       def stop_wave = nil
-      def song(*) = nil
+      def song(name, *) = name
       def play_song(*, **) = nil
       def stop_music = nil
       def hold_music = nil

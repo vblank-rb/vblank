@@ -153,8 +153,11 @@ module VBlank
       # * `duty:` - the tone's shape: `:eighth`, `:quarter`, `:half` or `:three_quarter`.
       # * `decay:` - how fast it fades: `:fast`, `:medium`, `:slow` or `:none`.
       # * `volume:` - how loud it starts, from 0 to 15.
+      #
+      # Returns the name.
       def define_sound(name, frequency:, duty: :half, decay: :fast, volume: 15)
         record(Build.define_sound(name, frequency: frequency, duty: duty, decay: decay, volume: volume))
+        name
       end
 
       # Plays a short tone, such as a paddle hit or a pickup.

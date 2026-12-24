@@ -134,6 +134,8 @@ module VBlank
       # * `pieces:`, `tiles_from:` and `frame:` - build a picture from pieces, from a set of
       #   `sprite_tiles`, or from one of an original's frames in a `data_pack`.
       # * `from:` an Array - an Array of bytes that the game paints into.
+      #
+      # Returns the name, so a numbered set of pictures can be an Array for `blit` and `showing:`.
       #--
       # The options are one trailing hash, not keywords, so that the character map's string keys
       # (like "#") pass through cleanly. Either way the pixels are packed to 15-bit colour and
@@ -146,6 +148,13 @@ module VBlank
         solid = refuse_bad_image_first_color_solid!(name, opts)
         # A picture the game paints itself, kept in a list of its own (see TileRuns).
         return define_picture_run(name, opts) if opts[:from].is_a?(DSL::List) || opts[:from].is_a?(Array)
+
+        declare_image(name, opts, solid, &block)
+        name
+      end
+
+      # #image for every picture but one the game paints.
+      private def declare_image(name, opts, solid, &block)
         # A pose drawn from tiles of a set the game loads (see SpriteTiles).
         return define_tile_pose(name, opts) if opts.key?(:tiles_from)
         # A pose that is one of the original's own frames, from the data pack (see PackPoses).
@@ -446,6 +455,8 @@ module VBlank
       #
       # * `name` - the list's name, as a symbol.
       # * `list` - 2 to 16 colours, the first meaning see-through, or a slot of the data pack.
+      #
+      # Returns the name.
       #--
       # Everything that takes a list's name takes a pack list (DataPacks#pack_color_list). A build
       # that reads its pack as the game starts does not hold those colours, and the list then
@@ -855,6 +866,7 @@ module VBlank
       # Hand back the turned picture for each of +names+ — one name for one, a list for
       # several — which is the whole of `mirror` and `upside_down`.
       def turned_images(names, way)
+        refuse_nil_picture!(TURNS.fetch(way).first, names.flatten)
         one = names.length == 1 && !names.first.is_a?(Array)
         turned = names.flatten.map { |source| turned_image(source, way) }
         one ? turned.first : turned
@@ -916,11 +928,21 @@ module VBlank
         end
         raise ArgumentError, "blit was given an empty list of pictures. Name at least one." if names.empty?
 
+        refuse_nil_picture!("blit", names)
         same_size_blit!(names)
         record(Build.blit_pose(names, DSL::Value.node_for(showing), DSL::Value.node_for(x), DSL::Value.node_for(y)))
         ensure_var(x)
         ensure_var(y)
         ensure_var(showing)
+      end
+
+      # A list of pictures holding nil, as an Array built from verbs that answered nothing would.
+      # +what+ is the verb, and the setting of it, that was given the list.
+      private def refuse_nil_picture!(what, names)
+        at = names.index(nil) or return
+
+        raise ArgumentError, "#{what} was given a list of pictures that holds nil at place #{at}, counting " \
+                             "from 0. Each place must hold the name of a picture made with `image`."
       end
 
       # Pictures picked between must all be the same size: one is drawn where the last

@@ -111,6 +111,8 @@ module VBlank
       # * `strip:` - a declared picture to cut, one piece for each character of `characters:`.
       # * `characters:` - the characters of `strip:`, left to right.
       # * `height:` - how tall each letter is, for `glyphs:` given as a data pack's pixels.
+      #
+      # Returns the name.
       #--
       # See PictureFonts and PictureFonts#declare_font_of_pack_pixels.
       #++

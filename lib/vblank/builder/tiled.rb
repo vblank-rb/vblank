@@ -161,6 +161,8 @@ module VBlank
       # * `black:` - `:see_through` (the default) lets the layer behind show through black, and
       #   `:solid` keeps black as a colour, so that an outline in black does not come out full of
       #   holes.
+      #
+      # Returns the name, or a handle for tiles that the game paints.
       #--
       # Black as a COLOUR. A tile has no marker of its own for "nothing here", so black drawn by
       # colour stands for it. A tile set that sets `black: :solid` holds its pictures as place
@@ -182,7 +184,10 @@ module VBlank
 
         # A sheet with no keys at all: import every cell as a numbered tile, ready for a
         # map that picks tiles by that number.
-        return define_sheet_tileset(name, from, tile, transparent, solid, black) if from && tile_map.empty?
+        if from && tile_map.empty?
+          define_sheet_tileset(name, from, tile, transparent, solid, black)
+          return name
+        end
 
         raise ArgumentError, "tiles :#{name} needs at least one key => tile mapping" if tile_map.empty?
 
@@ -217,6 +222,7 @@ module VBlank
         @tilesets[name] = Tileset.new(by_key: tile_map.dup, by_number: by_number,
                                       tile_w: sizes.first[0], tile_h: sizes.first[1],
                                       solid_images: solid.map { |key| tile_map[key] }.uniq)
+        name
       end
 
       private def refuse_unknown_black!(name, black)

@@ -862,6 +862,7 @@ module VBlank
       # keeps its own sizes rather than being padded to the largest. The size returned is
       # the box every pose fits in.
       def pose_images!(name, kind, images, subject = "sprite")
+        refuse_nil_picture!("#{art_subject_words(subject, name)} #{kind}", images)
         sizes = images.map do |img|
           @images[img] || raise(ArgumentError,
                 "#{art_subject_words(subject, name)} #{kind} :#{img} is not defined. Define the image first with `image :#{img}, ...`.")

@@ -46,11 +46,14 @@ module VBlank
       #   console waits for it. It can do sums, fractions, `if`, loops, tables, a list's items by
       #   index and calls of other `on_chip` routines. Anything else in it, such as a drawing or
       #   a scene change, stops the build and says so. On every other cartridge it changes nothing.
+      #
+      # Returns the name.
       #--
       # See VBlank.build's `fast_code:` to turn the choosing off altogether.
       #++
       def func(name, fast: nil, on_chip: nil, &block)
         declare_func(name, fast: fast, on_chip: on_chip, wrote: "func :#{name}", &block)
+        name
       end
 
       # A routine that draws one letter of a font held in a table (DSL::ListText), with +glyph_rows+
@@ -161,6 +164,8 @@ module VBlank
       #   played round and round. Measured with nothing pressed, a scene stands still, and a
       #   routine that only a press runs, such as a fight or a shot, is left in the cartridge
       #   however much a real game runs it. Nothing the scene does changes.
+      #
+      # Returns the name.
       #--
       # Internally the routine is prefixed with `_scene_` to avoid clashing with func names.
       #++
@@ -178,6 +183,7 @@ module VBlank
         @scene_measure_holding[:"_scene_#{name}"] = measured_frames(name, measure_holding) unless measure_holding.nil?
         (@scene_routines ||= {})[:"_scene_#{name}"] = name # each scene's own size of screen is told by its routine (Drawing)
         declare_func(:"_scene_#{name}", fast: fast, &block)
+        name
       end
 
       # A scene written as a class (DSL::Scene) is built by the plain Ruby compiler alone, whose builder takes the
