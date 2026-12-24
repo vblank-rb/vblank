@@ -31,6 +31,8 @@ class TestEveryExamplePlays < Minitest::Test
     "animate" => Watch.new(frames: 48, held: { 7..20 => %i[left up], 27..44 => %i[right down] }),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
+    # A spark a frame until every slot is taken, then past it, the oldest given up for each new one.
+    "sparks" => Watch.new(frames: 48, held: {}),
     # The heart walked left over one post and past it, then right over both and past the other.
     "sprite_mover" => Watch.new(frames: 80, held: { 5..27 => %i[left], 31..76 => %i[right] })
   }.freeze

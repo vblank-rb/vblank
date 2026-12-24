@@ -22,7 +22,7 @@ class TestSNESSuperFXBoard < Minitest::Test
   PLAIN_DIGESTS = {
     Tiles => "e7bcf3982b29b899f7f4eb13ae70bc523c44497fe9ff77e474a4370b07365eab",
     BufferedBounce => "641f82c17ed6faa7e4fef109cb8a5ca1e1fe3a085cf93cb423190613bdee730c",
-    Sparks => "8befac5d7778ace5b3bb1566289fa52ed78a3441188c4acd9b07b92252f8f059"
+    Sparks => "dd8fda64e43329d6496ab011d27596b7fe35f95acda69d3f44c02eb2b55776fe"
   }.freeze
 
   def test_a_plain_cartridge_is_byte_for_byte_what_it_was
