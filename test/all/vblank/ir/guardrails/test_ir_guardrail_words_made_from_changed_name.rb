@@ -111,6 +111,37 @@ class TestIRGuardrailWordsMadeFromChangedName < Minitest::Test
     refute_match WARNING, kept
   end
 
+  # A game written inside a method, with words made from that method's own local: play cannot
+  # change what a line outside the game made.
+  def test_words_made_outside_the_game_are_drawn_with_no_warning
+    refute_match WARNING, said_of_words_made_outside(3)
+  end
+
+  def test_words_the_game_makes_again_in_a_local_of_the_method_are_warned_of
+    assert_equal "score", said_of_words_made_again_inside(3)[WARNING, 2]
+  end
+
+  private def said_of_words_made_outside(row)
+    words = "A#{row}"
+    said do
+      screen :tiled
+      draw_text words, 0, 0, :white
+      draw_text "X #{words}", 0, 8, :white if words == "A3"
+      game_loop {}
+    end
+  end
+
+  private def said_of_words_made_again_inside(row)
+    words = "A#{row}"
+    said do
+      screen :tiled
+      score = 0
+      words = "S #{score}"
+      draw_text words, 0, 0, :white
+      game_loop { score += 1 }
+    end
+  end
+
   # One line back is all the build looks, so these say nothing.
   def test_nothing_is_warned_where_the_line_that_made_the_words_reads_no_number_itself
     lambda_words = said do

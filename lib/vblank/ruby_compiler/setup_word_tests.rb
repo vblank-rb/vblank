@@ -249,14 +249,17 @@ module VBlank
           [node.slice]
         end
 
-        # Is +node+ a read of a name of setup's own, or of a field or an item of one (`row.title`,
-        # `names[1]`)? A local of a block inside setup is in no frame.
+        # Is +node+, written in setup, a read of a name that setup can see, or of a field or an item
+        # of one (`row.title`, `names[1]`)? A local of a block inside setup is in no frame.
+        #
+        # A line outside the game block is false too: a game written inside a method can make its
+        # words there, and play changes nothing that such a line reads.
         def read_of_setup?(setup, node)
           return false unless read_chain?(node)
 
           site = ReadingVerbs.site_of(setup.file, node)
           setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup.node) }
-          ReadingVerbs.locals_read(node).none? { |depth, _local| depth < setup_depth }
+          !setup_depth.nil? && ReadingVerbs.locals_read(node).none? { |depth, _local| depth < setup_depth }
         end
 
         def read_chain?(node)

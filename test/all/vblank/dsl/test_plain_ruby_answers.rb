@@ -6334,6 +6334,19 @@ class TestPlainRubyAnswers < Minitest::Test
   # Thirty letters, worked out.
   WORDS_OF_TIMES = "A" * 30
 
+  # A game written inside a method can make its words from that method's own local.
+  def test_words_made_from_a_local_outside_the_game_are_drawn
+    row = 3
+    words = "OPTION#{row}"
+    agrees("words from a local outside the game", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      draw_text words, 0, 0, :white
+      draw_text "AN #{words}", 0, 8, :white if words == "OPTION3"
+      game_loop { n += 1 }
+    end
+  end
+
   def test_words_ruby_repeats_are_drawn
     agrees("\"A\" * 30", reads: %i[n], passes: 2) do
       screen :tiled
