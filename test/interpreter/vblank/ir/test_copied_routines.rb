@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "timeout"
 
 # IR::CopiedRoutines on hand-built programs: two routines alike but for a number and the variable
 # each holds it in, where that variable's number goes into the routine or comes out of it.
@@ -70,6 +71,22 @@ class TestCopiedRoutinesIR < Minitest::Test
     merge(program, held_as: ->(name) { name == :__kept_1 ? 8 : nil })
 
     assert_equal 2, program.children.count { |node| node.kind == :func }
+  end
+
+  # A `case` of many `when`s is an `if` in the `else` of the one before, and so on down. Compared
+  # by reading each `else` twice, forty of them would take a trillion reads.
+  def test_routines_with_a_long_chain_of_elses_are_compared_line_by_line
+    chain = lambda do |left, number|
+      return add(:total, int(number)) if left.zero?
+
+      if_(binop(:==, var_ref(:total), int(1000 + left)), add(:total, int(2))).tap { |line| line.else = else_(chain.call(left - 1, number)) }
+    end
+    build = lambda do
+      program(set(:total, int(0)), func(:first, chain.call(40, 3)), func(:second, chain.call(40, 50)),
+              loop_(long_loop, call(:first), call(:second), wait_vblank))
+    end
+
+    Timeout.timeout(10) { assert_merged_plays_alike(build, reads: %i[total]) }
   end
 
   # +second+ is run again from inside itself, through +middle+, and +first+ is alike with it.

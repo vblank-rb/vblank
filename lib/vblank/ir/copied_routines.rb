@@ -396,8 +396,7 @@ module VBlank
             [operand, part_of(value, numbers, temporaries, first_lines)]
           end
           lines = node.children.map { |child| shape_of(child, numbers, temporaries, first_lines) }
-          otherwise = node.branching? && node.else ? shape_of(node.else, numbers, temporaries, first_lines) : nil
-          [node.kind, operands, lines, otherwise]
+          [node.kind, operands, lines]
         end
 
         def part_of(value, numbers, temporaries, first_lines)
