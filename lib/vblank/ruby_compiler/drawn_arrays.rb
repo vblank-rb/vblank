@@ -192,6 +192,9 @@ module VBlank
       def guessed? = false
       def list_names = []
 
+      # What a save record keeps for the Array: its pool, which a record keeps whole.
+      def kept_lists = @pool
+
       # As an error names it.
       def inspect = "the Array `#{@written}` of things drawn as sprites"
 

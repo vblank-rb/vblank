@@ -182,7 +182,7 @@ module VBlank
         handles = handle.instance_of?(Array) ? handle : [handle]
         # A copy the compiler made is numbered in the order the game's lines ask for one.
         handles.each { |each| name_in_shape(each.name, as) if as && each.respond_to?(:name) && each.name.to_s.start_with?("__kept_") }
-        keeping[at, 1] = handles.map { |each| claim_kept_item!(record, each) }
+        keeping[at, 1] = handles.map { |each| pool_part?(each) ? keep_pool_part(record, each) : claim_kept_item!(record, each) }
       end
 
       # +claim+ is called once every routine is built, before the records are laid out, for a kept
