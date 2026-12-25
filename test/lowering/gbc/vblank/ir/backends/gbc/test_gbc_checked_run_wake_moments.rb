@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ractor_workers"
 require "sound_moments_game"
+require "many_tiles"
 
 # The Color's checked run holds each entry a sound wake made to that wake's moment, not only the
 # count of entries at the end of a pass (RunComparison#wake_moments_difference). The cartridge's
@@ -9,6 +11,9 @@ require "sound_moments_game"
 # them is reached); the nearest-wrong cartridges are the same entries moved the way a lowering
 # that played its wakes wrongly would move them.
 class TestGBCCheckedRunWakeMoments < Minitest::Test
+  include RactorWorkers
+  runs_on_the_main_ractor! # a nearest-wrong cartridge is built with the blank's interrupt made to lose one
+
   GBC = VBlank::IR::Backends::GBC
   MadeEntry = VBlank::IR::Backends::RunComparison::MadeEntry
   Game = SoundMomentsGame
@@ -337,6 +342,149 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     run = GBC::CheckedRun.new.run(two_frame_pass_recording_program(with_song: false, play_after_work: true), frames: 60)
 
     assert_operator run.sound_entries_made.count { |entry, _| entry == [:sample, :loop] }, :>, 2
+  end
+
+  # A change of scene that turns the display off puts the next blank late, and it is still the next
+  # frame: a recording brought round after one is at the blank the interpreter brings it round at.
+  def test_a_recording_is_brought_round_at_its_blank_across_changes_of_scene_that_turn_the_display_off
+    run = GBC::CheckedRun.new.run(scene_swapping_recording_program, frames: 120)
+    gaps = run.blank_cycles.each_cons(2).map { |from, to| to - from }
+
+    assert_operator gaps.max, :>, gaps.min + 10_000, "no change of scene turned the display off"
+    assert_operator run.sound_entries_made.count { |entry, _| entry == [:sample, :hum] }, :>, 4
+  end
+
+  # A cartridge that loses a whole blank counts one frame too few, and its sound and its count of
+  # blanks go one low with it, so only the display's own count shows it.
+  def test_a_cartridge_that_loses_a_blank_with_the_display_on_is_refused
+    error = losing_a_blank do
+      assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        GBC::CheckedRun.new.run(scene_swapping_recording_program(swaps: false), frames: 60)
+      end
+    end
+
+    assert_match(/the display asked for 2 blank interrupts/, error.message)
+  end
+
+  # ...and one in a game whose display goes off at changes of scene, where blanks are not evenly
+  # apart.
+  def test_a_cartridge_that_loses_a_blank_between_changes_of_scene_is_refused
+    error = losing_a_blank do
+      assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        GBC::CheckedRun.new.run(scene_swapping_recording_program, frames: 60)
+      end
+    end
+
+    assert_match(/the display asked for 2 blank interrupts/, error.message)
+  end
+
+  # A blank taken twice counts one frame too many.
+  def test_a_cartridge_that_takes_a_blank_twice_is_refused
+    error = doubling_a_blank do
+      assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        GBC::CheckedRun.new.run(scene_swapping_recording_program(swaps: false), frames: 60)
+      end
+    end
+
+    assert_match(/took two blank interrupts for one/, error.message)
+  end
+
+  # The blanks are counted from a write that turned the display on, so a run with none cannot be
+  # held to its count.
+  def test_blanks_with_no_switch_on_before_them_are_not_passed
+    assert_match(/no write turned the display on/, GBC::CheckedRun.blank_count_difference([140_000, 280_448], []))
+  end
+
+  # Builds a cartridge whose blank interrupt, at the blank counted +at+, waits past the next
+  # frame's line 144 and then takes back the request the display made there.
+  private def losing_a_blank(at: 30, &block)
+    hardware = VBlank::Console::GBCHardware
+    breaking_a_blank(at, lambda do |asm|
+      asm.label("rt_test_blank_drawing") # first into the next frame's drawn lines
+      asm.load_high(:a, hardware::LY)
+      asm.cp_a(hardware::SCREEN_HEIGHT)
+      asm.jump_relative(:nc, "rt_test_blank_drawing")
+      asm.label("rt_test_blank_next")
+      asm.load_high(:a, hardware::LY)
+      asm.cp_a(hardware::SCREEN_HEIGHT + 1)
+      asm.jump_relative(:nz, "rt_test_blank_next")
+      asm.load_high(:a, hardware::IF)
+      asm.and_a(0xFF ^ hardware::INT_VBLANK)
+      asm.load_high(hardware::IF, :a)
+    end, &block)
+  end
+
+  # ...and one whose blank interrupt asks for itself again, so it is taken a second time.
+  private def doubling_a_blank(at: 30, &block)
+    hardware = VBlank::Console::GBCHardware
+    breaking_a_blank(at, lambda do |asm|
+      asm.load_high(:a, hardware::IF)
+      asm.or_a(hardware::INT_VBLANK)
+      asm.load_high(hardware::IF, :a)
+    end, &block)
+  end
+
+  private def breaking_a_blank(at, breaks)
+    frame = GBC::Runtime::Frame
+    while_swapped(frame, :emit, lambda do |asm, memory, **options|
+      counted = memory[frame::FRAMES]
+      asm.define_singleton_method(:label) do |name|
+        super(name)
+        next unless name == "rt_vblank_interrupt"
+
+        push(:af)
+        load(:a, [counted])
+        cp_a(at)
+        jump_relative(:nz, "rt_test_blank_kept")
+        breaks.call(self)
+        label("rt_test_blank_kept")
+        pop(:af)
+      end
+      __real_emit(asm, memory, **options)
+    end) { yield }
+  end
+
+  # Each blank is the next whole frame, however long after the one before it came, and a moment just
+  # before a blank or just after it is on that side of it: a recording brought round a blank late is
+  # a frame late, after a long gap as before one.
+  def test_a_moment_is_on_its_own_side_of_each_blank_where_the_blanks_are_not_evenly_apart
+    blanks = [1_000, 141_448, 301_448, 441_896, 582_344]
+    blanks.each_with_index do |cycle, at|
+      assert_equal at + 1, GBC::CheckedRun.frames_at(cycle, blanks)
+      assert_operator GBC::CheckedRun.frames_at(cycle - 4, blanks), :<, at + 1
+      assert_operator GBC::CheckedRun.frames_at(cycle + 4, blanks), :>, at + 1
+    end
+  end
+
+  # A recording that loops, with no song and no driver, over two scenes whose maps each need more
+  # tiles than one bank of them holds, so each change of scene loads them with the display off.
+  private def scene_swapping_recording_program(swaps: true)
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    builder.instance_eval do
+      screen :tiled
+      first_map = ManyTiles.declare(self, :first_tiles, 280, :red)
+      second_map = ManyTiles.declare(self, :second_tiles, 280, :blue, from: 280)
+      scene :first do
+        background :first_ground, tiles: :first_tiles, map: first_map
+      end
+      scene :second do
+        background :second_ground, tiles: :second_tiles, map: second_map
+      end
+      hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 }
+      passes = 0
+      which = 0
+      game_loop do
+        passes += 1
+        hum.play(loop: true) if passes == 3
+        which ^= 1 if swaps && passes % 11 == 0
+        case which
+        when 0 then call :first
+        when 1 then call :second
+        end
+      end
+    end
+    builder.finalize_program
+    builder.program
   end
 
   # A song named, then a recording played, in the same two-frame pass. The cartridge's

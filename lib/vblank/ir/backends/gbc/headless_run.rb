@@ -64,6 +64,9 @@ module VBlank
           # (GBC::SoundLog#blank_cycles).
           def blank_cycles = @sound_log.blank_cycles
 
+          # Each [clock, on] of the display turned on or off (GBC::SoundLog#display_switches).
+          def display_switches = @sound_log.display_switches
+
           # The console's clock as the game made each `now: true` call, in the order made
           # (GBC::SoundLog#call_cycles).
           def sound_calls_made = @sound_log.call_cycles
@@ -153,6 +156,7 @@ module VBlank
             start_clock if @rom.clock?
             set_buttons(@held)
             @core.record_arrivals(@sound_log.addresses) if @sound_log.any?
+            @core.watch(Console::GBCHardware::LCDC, true) if @sound_log.any?
             @core.watch_raises if @sound_log.timer?
           end
 
@@ -263,8 +267,9 @@ module VBlank
             return unless @sound_log.any?
 
             @sound_log.read(@core.take_arrivals)
+            @sound_log.read_display_writes(@core.take_changes)
             @sound_log.read_raises(@core.take_raises) if @sound_log.timer?
-            @sound_log.count_missed(@core.arrivals_missed + (@sound_log.timer? ? @core.raises_missed : 0))
+            @sound_log.count_missed(@core.arrivals_missed + @core.changes_missed + (@sound_log.timer? ? @core.raises_missed : 0))
           end
 
           # The emulator's picture, each pixel turned back into the 15-bit colour the console holds.

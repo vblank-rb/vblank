@@ -141,6 +141,7 @@ module VBlank
             @raises = [] # the console's clock as the timer raised each interrupt
             @records_missed = 0
             @blank_cycles = [] # the console's clock as each vertical blank's interrupt was taken
+            @display_switches = [] # [the console's clock, on] as each write turned the display on or off
             @passes = [] # how many entries the log held as each pass's wait ended
           end
 
@@ -270,6 +271,18 @@ module VBlank
           # The console's clock as the processor took each vertical blank's interrupt, oldest first:
           # the cartridge's own blanks, which place its clock on the interpreter's axis.
           attr_reader :blank_cycles
+
+          # Each [clock, on] of the display turned on or off, oldest first: the blanks it asks for
+          # are counted from each time it comes on.
+          attr_reader :display_switches
+
+          # Reads +writes+ to the display's control register (Core#take_changes), oldest first.
+          def read_display_writes(writes)
+            writes.each do |write|
+              on = write[:now].anybits?(Console::GBCHardware::LCDC_ON)
+              @display_switches << [write[:cycle], on] unless write[:was].anybits?(Console::GBCHardware::LCDC_ON) == on
+            end
+          end
 
           # How many entries the log held at the end of pass +pass+ (counted from 1), the music of
           # the frame boundary after it included.

@@ -73,6 +73,56 @@ module VBlank
             SAMPLE_OF_A_NEW_BYTE = 180
           end
 
+          # A moment of the cartridge's clock, in the processor's cycles, in frames of the
+          # interpreter's clock, by +blanks+, the clock at each blank's interrupt: the first blank
+          # is frame 1 and each blank after it the next whole frame. A moment between two blanks
+          # is placed by how far it is from each. The blanks are not evenly apart, since a
+          # display turned off for a change of tiles starts its frame again when it comes back on.
+          def self.frames_at(cycles, blanks)
+            past = blanks.bsearch_index { |blank| blank > cycles } || blanks.size
+            before = (past - 1).clamp(0, blanks.size - 2)
+            before + 1 + Rational(cycles - blanks[before], blanks[before + 1] - blanks[before])
+          end
+
+          # A sentence about the first blank interrupt the cartridge lost or took twice, or nil.
+          # Either shows nowhere else: the count of frames, the sound and the blanks taken all go
+          # one low, or one high, together. The display asks for one as it reaches line 144 of every
+          # frame while it is on (Pan Docs, "Interrupt Sources"), and one turned off for a change of
+          # tiles starts a frame again as it comes back on. So each blank taken answers one new
+          # request. One taken late is still its own request's, and one not taken by the next
+          # request is lost. +blanks+ is the clock at each blank's interrupt, and +switches+ each
+          # [clock, on] of the display turned on or off.
+          #
+          # The count starts at the first blank taken and ends at the last, so it cannot see one
+          # lost before the first or after the last.
+          def self.blank_count_difference(blanks, switches)
+            start = switches.rindex { |cycle, on| on && cycle <= blanks.first }
+            unless start
+              return "blank 1, at clock #{blanks.first}: no write turned the display on before it was taken, " \
+                     "so the blanks cannot be counted"
+            end
+
+            requests = blank_requests(switches.drop(start), blanks.last)
+            answered = blanks.map { |blank| requests.bsearch_index { |asked| asked > blank } || requests.size }
+            at = answered.each_cons(2).find_index { |before, after| after - before != 1 } or return nil
+            asked = answered[at + 1] - answered[at]
+            where = "blank #{at + 2}, at clock #{blanks[at + 1]}"
+            return "#{where}: the cartridge took two blank interrupts for one the display asked for" if asked.zero?
+
+            "#{where}: the display asked for #{asked} blank interrupts since the blank before it, " \
+              "and the cartridge lost all but one"
+          end
+
+          # The clock of each blank the display asked for up to +last+: +switches+ begins with one
+          # that turned it on, and turns it off and on by turns.
+          def self.blank_requests(switches, last)
+            frame = 2 * Console.described(:gbc).cycles_a_frame
+            first = Console::GBCHardware::SCREEN_HEIGHT * (frame / Console::GBCHardware::LINES)
+            switches.each_slice(2).flat_map do |(on, _), (off, _)|
+              (on + first).step(off || last, frame).to_a
+            end
+          end
+
           private
 
           # A log that grew differently says which entry it first differs at, read to the end.
@@ -181,12 +231,15 @@ module VBlank
           def wake_moments_difference
             blanks = blank_cycles
             return if blanks.size < 2 || @interpreter_frame.nil?
+
+            miscounted = self.class.blank_count_difference(blanks, display_switches)
+            return miscounted if miscounted
             return timer_wakes_difference(blanks) unless @blank_clock
 
             # The interpreter plays a program built for no console as the Advance, so its clock's
             # frame is not always the Color's (CartridgeCheck#play_on_interpreter), and a moment is
-            # told in frames: the cartridge's blanks are one frame apart.
-            frames = ->(cycles) { frames_at(cycles, blanks) }
+            # told in frames: each of the cartridge's blanks is the next one.
+            frames = ->(cycles) { self.class.frames_at(cycles, blanks) }
             made = sound_entries_made.map do |entry, cycles|
               # The setting up before the first blank is the interpreter's moment 0: it keeps no
               # time of its own there.
@@ -211,13 +264,13 @@ module VBlank
             wake = frame.denominator == 1 ? order.wakes[frame - 1] : nil
             return 0 unless wake
 
-            (frames_at(order.wake_end_cycle(wake), blanks) * @interpreter_frame) - moment
+            (self.class.frames_at(order.wake_end_cycle(wake), blanks) * @interpreter_frame) - moment
           end
 
           # What each call the game made where it asks is held to, by its moment: the code that
           # follows its routine (BlankWakeOrder#call_limits).
           def call_routine_bounds(order, blanks)
-            frames = ->(cycles) { frames_at(cycles, blanks) * @interpreter_frame }
+            frames = ->(cycles) { self.class.frames_at(cycles, blanks) * @interpreter_frame }
             order.call_limits.to_h { |from, limit| [frames.(from), frames.(limit) - frames.(from)] }
           end
 
@@ -230,7 +283,7 @@ module VBlank
             spacing = blank_spacing
             first_blank = steady_first_blank(blanks, spacing)
             # A wake the interpreter's run did not reach has no log to be held to.
-            ran_to = [frames_at(blanks.last, blanks) - 1, frames_through_last_pass].min * @interpreter_frame
+            ran_to = [self.class.frames_at(blanks.last, blanks) - 1, frames_through_last_pass].min * @interpreter_frame
             cycles = interpreter_wake_moments(timeline, ran_to).map do |moment|
               first_blank + ((Rational(moment, @interpreter_frame) - 1) * spacing)
             end
@@ -293,12 +346,6 @@ module VBlank
             nil
           end
 
-          # A moment of the cartridge's clock, in the processor's cycles, in frames of the
-          # interpreter's clock: the first blank is frame 1 and the blanks are one frame apart.
-          def frames_at(cycles, blanks)
-            1 + Rational(cycles - blanks.first, blanks.last - blanks.first) * (blanks.size - 1)
-          end
-
           # On the blank clock, each `now: true` call and each play or stop of a recording is
           # played by the interpreter where the cartridge made it (Reference#move_sound_calls,
           # #move_recording_calls): a pass that spans several blanks calls
@@ -310,7 +357,7 @@ module VBlank
             @call_stamp_difference = nil
             # A driver stamps its calls' lines, on the blank as on a timer; with no driver a call is
             # played where the cartridge reached it.
-            @sound_call_frames = if blank_clock && !timeline.driver_on_blank? then sound_calls_made.map { |cycles| frames_at(cycles, blanks) }
+            @sound_call_frames = if blank_clock && !timeline.driver_on_blank? then sound_calls_made.map { |cycles| self.class.frames_at(cycles, blanks) }
                                  else stamped_call_moments(blanks)
                                  end
             @recording_call_frames = recording_call_moments(blanks, timeline)
@@ -323,7 +370,7 @@ module VBlank
           # due later in that line has not come due on the cartridge.
           def recording_call_moments(blanks, timeline)
             return if blanks.size < 2
-            return recordings_called.map { |cycles| frames_at(cycles, blanks) } unless timeline.timer?
+            return recordings_called.map { |cycles| self.class.frames_at(cycles, blanks) } unless timeline.timer?
 
             recordings_called.map { |cycles| Rational(wake_line_at(cycles, blanks), Console::GBCHardware::LINES) }
           end
