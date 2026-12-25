@@ -182,9 +182,9 @@ module VBlank
         return unless reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
 
         keeping_numbers_from_writes do
-          # The variable starts at 0, and the line stores the number where it stands.
+          # The variable starts at 0, of the number's kind, and the line stores it where it stands.
           variable = @ruby_compiler_places.variable_of(key) || begin
-            binding.local_variable_set(name, 0)
+            binding.local_variable_set(name, Kinds::Variable.fraction_value?(held) ? 0.0 : 0)
             @ruby_compiler_places.write(key, binding, place)
           end
           variable.write(held, place)

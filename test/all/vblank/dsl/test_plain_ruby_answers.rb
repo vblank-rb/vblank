@@ -638,6 +638,35 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_name_given_a_fraction_of_a_draw_under_another_name_reads_a_fraction
+    agrees("half = r * 0.5, kept = half", reads: %i[a b], passes: 2) do
+      a = 0
+      b = 0
+      r = rand(3..3)
+      half = r * 0.5
+      kept = half
+      game_loop do
+        a = (kept * 4).to_i
+        b = (half * 4).to_i
+      end
+    end
+  end
+
+  def test_a_fraction_of_a_draw_is_kept_when_its_name_is_given_another
+    agrees("half = r * 0.5, kept = half, half = 2.25", reads: %i[a b], passes: 2) do
+      a = 0
+      b = 0
+      r = rand(3..3)
+      half = r * 0.5
+      kept = half
+      half = 2.25
+      game_loop do
+        a = (kept * 4).to_i
+        b = (half * 4).to_i
+      end
+    end
+  end
+
   def test_a_struct_field_worked_out_from_a_draw_keeps_it
     agrees("Pt.new(0, x * 2), x += 1", reads: %i[a b], passes: 4) do
       a = 0
