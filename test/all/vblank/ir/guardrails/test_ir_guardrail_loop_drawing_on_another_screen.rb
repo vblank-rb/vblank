@@ -56,6 +56,34 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
     assert_includes said(own: :tiled, up: :tear_free), "this `fill_rect` while a tear-free screen"
   end
 
+  # A painted title, then tiles, and no scenes: the game loop runs on the tiles.
+  def test_a_loop_on_tiles_after_a_painted_title_is_warned_of
+    out = StringIO.new
+    title_game.build_rom(console: :gba, out: out, err: out, profile: false)
+    text = out.string.gsub(/\s+/, " ")
+
+    assert_includes text, "this `fill_rect` while a tiled screen"
+    assert_includes text, "this `sprite` while a tiled screen"
+    assert_includes text, "declare it after the `screen :tiled` line"
+    refute_includes text, "Draw it from the scene of the painted screen"
+  end
+
+  private def title_game
+    VBlank.game("TITLEDRAW", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      hero = sprite(:a, at: [100, 100])
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["aa"] * 2
+      game_loop do
+        hero.x += 1
+        fill_rect 0, 0, 16, 16, :blue
+      end
+    end
+  end
+
   def test_drawing_from_the_loop_over_a_tiled_screen_is_warned_of
     %i[plain tear_free].each do |own|
       assert_includes said(own: own, up: :tiled), "this `fill_rect` while a tiled screen", "own #{own}"

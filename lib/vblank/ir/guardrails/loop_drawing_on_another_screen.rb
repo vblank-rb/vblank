@@ -34,6 +34,13 @@ module VBlank
         # > backgrounds and sprites only, so a <console> does not show this drawing there. Draw it from
         # > the scene of the painted screen that must show it.
         #
+        # Where the game loop has no painted screen at all, the last sentence is "To show something
+        # there, use a background or a sprite." For a `sprite` declared on a painted screen, then:
+        #
+        # > The game loop can draw this `sprite` while a tiled screen is up. You declared it on a
+        # > painted screen, so a tiled screen does not show it. To show it there, declare it after the
+        # > `screen :tiled` line.
+        #
         #--
         # A console's build that writes a line for one screen (Console::Description
         # #loop_draws_for_own_screen_only) writes the loop's for the game's own, which is mode_at.
@@ -85,7 +92,7 @@ module VBlank
                            .group_by(&:target)
             Screens.new(program: program, modes: modes, put_ups: put_ups, calls: calls,
                         title: program.described_console.title, pick: scene_pick(program, modes.scene_funcs),
-                        up: modes.scene_funcs.map { |scene| modes.mode_of(scene) }.uniq)
+                        up: (modes.scene_funcs.map { |scene| modes.mode_of(scene) } + [modes.loop_mode]).uniq)
           end
 
           # The `case` of the game loop that picks which of +scenes+ runs, where no other line of
@@ -99,15 +106,31 @@ module VBlank
 
           def findings(node, screens)
             built_for = screens.modes.mode_at(node)
+            return never_shown_findings(node, screens) if sprite_never_shown?(node, built_for, screens)
             return [] unless screen_not_showing(node, built_for, screens.up)
 
             lines_of(node, screens).filter_map do |line|
               lost = screen_not_showing(node, built_for, screens_at(line, screens))
               next unless lost
 
-              message = warning_message(node, writes_for(built_for), lost, screens.title)
-              Finding.new(check: NAME, severity: :warning, node: line, message: message)
+              warn_of(line, warning_message(node, writes_for(built_for), lost, screens))
             end
+          end
+
+          def warn_of(line, message) = Finding.new(check: NAME, severity: :warning, node: line, message: message)
+
+          # Is +node+ a painted screen's sprite, where no screen of the game loop is painted?
+          def sprite_never_shown?(node, built_for, screens)
+            sprite?(node) && Modes::BITMAP_MODES.include?(built_for) && !painted_screen_up?(screens)
+          end
+
+          def painted_screen_up?(screens) = screens.up.any? { |mode| SCREEN_WORDS.key?(mode) }
+
+          def never_shown_findings(node, screens)
+            where = screens.modes.scene_funcs.empty? ? "after the `screen :tiled` line" : "in the scene that shows it"
+            message = "The game loop can draw this `sprite` while a tiled screen is up. You declared it on a " \
+                      "painted screen, so a tiled screen does not show it. To show it there, declare it #{where}."
+            lines_of(node, screens).map { |line| warn_of(line, message) }
           end
 
           # The kinds of screen up while +line+ runs: those of the scenes a test of the number
@@ -227,9 +250,10 @@ module VBlank
             node
           end
 
-          def warning_message(node, writes, lost, title)
+          def warning_message(node, writes, lost, screens)
+            title = screens.title
             verb = Messages::PlainWords.verb_written(node)
-            return tiled_message(verb, title) unless SCREEN_WORDS.key?(lost)
+            return tiled_message(verb, screens) unless SCREEN_WORDS.key?(lost)
 
             other = SCREEN_WORDS.fetch(lost)
             act, object = act_and_object(node, verb)
@@ -251,10 +275,14 @@ module VBlank
               "the #{other} screen."
           end
 
-          def tiled_message(verb, title)
+          def tiled_message(verb, screens)
+            remedy = if painted_screen_up?(screens)
+                       "Draw it from the scene of the painted screen that must show it."
+                     else
+                       "To show something there, use a background or a sprite."
+                     end
             "The game loop can draw this `#{verb}` while a tiled screen is up. A tiled screen shows " \
-              "backgrounds and sprites only, so a #{title} does not show this drawing there. Draw it from the " \
-              "scene of the painted screen that must show it."
+              "backgrounds and sprites only, so a #{screens.title} does not show this drawing there. #{remedy}"
           end
         end
       end

@@ -1092,21 +1092,28 @@ module VBlank
       # belongs to the picture that went with it.
       #
       # The sprites every scene shows — declared above the loop, or inside a `func` — need
-      # the same care in a game where some scene is drawn from tiles. Such a sprite is painted
-      # into a picture, and a tiled scene has none: the memory a painted screen keeps its
+      # the same care in a game where some scene, or a `screen` line of the setting up, has a
+      # screen drawn from tiles. Such a sprite is painted into a picture, and a tiled scene has
+      # none: the memory a painted screen keeps its
       # pixels in is where a tiled one keeps its tile pictures, so painting the sprite there
       # writes a sprite's worth of pixels over the tiles. So each scene also marks which kind
       # of screen it draws on, those sprites wait for a painted one, and a tiled scene forgets
       # them as it starts. A game whose scenes are all painted has none of this.
       def finalize_scene_sprite_handover
         owned = @routine_sprites.select(&:scene)
-        shared = @scene_gates.each_key.all? { |name| painted_screen?(name) } ? [] : @sprites - owned
+        changes = setup_screen_changes
+        tiles = changes.any? { |line| IR::SceneHandover.tiles?(line.mode) } ||
+                !@scene_gates.each_key.all? { |name| painted_screen?(name) }
+        shared = tiles ? @sprites - owned : []
         return if owned.empty? && shared.empty?
 
         start_at_boot(SCENE_UP, 0) if owned.any?
         if shared.any?
-          start_at_boot(PAINTED_SCREEN_UP, IR::SceneHandover.tiles?(@default_screen_mode || :bitmap) ? 0 : 1)
+          # The console starts on a painted screen, and the setting up changes it where it says.
+          on_tiles = changes.empty? && IR::SceneHandover.tiles?(@default_screen_mode || :bitmap)
+          start_at_boot(PAINTED_SCREEN_UP, on_tiles ? 0 : 1)
           shared.each { |sprite| sprite.wait_to_paint(PAINTED_SCREEN_UP, 1) }
+          changes.each { |line| mark_screen_change(line, shared) }
         end
         routines = @program.children.select { |node| node.kind == :func }.to_h { |func| [func.name, func] }
         @scene_gates.each_key do |name|
@@ -1118,6 +1125,30 @@ module VBlank
           routine.add_child(Build.set(SCENE_UP, Build.int(scene_number(name)))) if owned.any?
           routine.add_child(Build.set(PAINTED_SCREEN_UP, Build.int(painted_screen?(name) ? 1 : 0))) if shared.any?
         end
+      end
+
+      # The `screen` lines of the setting up that change between a painted screen and one of
+      # tiles, in the order they run.
+      def setup_screen_changes
+        tiles = false
+        setting_up = @program.children.reject { |node| node.kind == :func || node.kind == :loop }
+        setting_up.flat_map { |node| node.walk.select { |line| line.kind == :screen } }.select do |line|
+          was = tiles
+          tiles = IR::SceneHandover.tiles?(line.mode)
+          was != tiles
+        end
+      end
+
+      # After +line+, mark which kind of screen is up, so the sprites painted into a picture wait
+      # for a painted one. A screen of tiles replaces the picture they remember, so they forget it.
+      def mark_screen_change(line, shared)
+        tiles = IR::SceneHandover.tiles?(line.mode)
+        marks = tiles ? shared.map(&:forget_painting_node) : []
+        marks << Build.set(PAINTED_SCREEN_UP, Build.int(tiles ? 0 : 1))
+        siblings = line.parent.children
+        at = siblings.index { |node| node.equal?(line) }
+        marks.each { |mark| mark.parent = line.parent }
+        siblings.insert(at + 1, *marks)
       end
 
       # The statements +scene+ starts with to take off the picture what is not its to show:

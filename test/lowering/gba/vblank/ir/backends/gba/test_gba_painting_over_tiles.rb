@@ -25,6 +25,23 @@ class TestGBAPaintingOverTiles < Minitest::Test
     assert_operator pixels_of(loop_game(:fill, up: :tiled, back_at: 10), :blue), :>, 0
   end
 
+  # The same with no scenes: a painted title, then tiles, so the game loop runs on the tiles.
+  def test_the_loop_after_a_painted_title_leaves_the_tile_pictures_whole
+    assert_equal 240 * 160, pixels_of(title_then_tiles_game, :red)
+  end
+
+  private def title_then_tiles_game
+    VBlank.game("GBATITLETILES", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "#" => :a
+      screen :bitmap
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["#" * 30] * 20
+      game_loop { fill_rect 0, 0, 240, 160, :blue }
+    end
+  end
+
   # A plain painted game whose loop draws in blue, with a scene of an +up+ screen: a tiled one is
   # covered with red tiles. The scene gives way to one of the game's own screen at pass +back_at+.
   private def loop_game(drawing, up:, back_at: 1000)

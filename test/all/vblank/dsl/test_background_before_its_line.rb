@@ -107,7 +107,38 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     end
   end
 
+  # A sprite declared on a painted screen is painted into it, so the screen of tiles that a `screen`
+  # line changes to does not show it, as in a game with scenes, and nothing of it goes into the
+  # tiles.
+  def test_a_sprite_of_a_painted_title_is_not_painted_on_the_tiles_after_it
+    built = title_sprite_game
+
+    assert_console_shows built, frame: 2
+    assert_console_shows built, frame: 12
+    title = game_player.run(built.program(console: game_console), frames: 2).screen
+    assert_equal color(:red), title.pixel(20, 4), "the title shows the sprite"
+    field = game_player.run(built.program(console: game_console), frames: 12).screen
+    assert_equal color(:blue), field.pixel(20, 4), "the field is whole"
+  end
+
   private def color(name) = VBlank::Graphics::Color.resolve(name)
+
+  # A sprite on a painted title, then a field of blue tiles under where it was. The game loop
+  # moves the sprite.
+  private def title_sprite_game
+    console = game_console
+    VBlank.game("TITLESPRITE", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "b" => :b
+      screen :bitmap
+      hero = sprite(:a, at: [16, 0])
+      3.times { wait_vblank }
+      screen :tiled
+      background :field, tiles: :t, map: ["b" * 12] * 8
+      game_loop { hero.x += 1 }
+    end
+  end
 
   # A room of tiles, after a painted menu up to pass +menu_until+ where that is given. The game
   # hands the field its other map, or sets a cell of it, at pass +change_at+, and calls the

@@ -101,7 +101,7 @@ module VBlank
             minted = @minted[name]
             # Draws in this func lower in its resolved mode; a scene (a per-frame
             # entry point) also switches the hardware to that mode as it takes over.
-            @lowering.in_mode(@modes.func_mode.fetch(name, @modes.default_mode)) do
+            @lowering.in_mode(mode_of_routine(name)) do
               next minted.call if minted
 
               @drawing.emit_scene_late_pages(name) # what this scene's screen does with a late page
@@ -214,6 +214,14 @@ module VBlank
           end
 
           private
+
+          # The screen mode routine +name+ is written for. The game loop moved into a routine of
+          # its own runs on the screen the loop runs on.
+          def mode_of_routine(name)
+            return @modes.loop_mode if name == Placement::FRAME_ROUTINE
+
+            @modes.func_mode.fetch(name, @modes.default_mode)
+          end
 
           # Compare r0 with +count+: in the instruction when it fits there, or through r1 when
           # it is too big to.
