@@ -126,6 +126,12 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     assert_console_shows declared_after_game, frame: 8
   end
 
+  # It moves for the first passes and then holds still.
+  def test_a_sprite_declared_after_the_change_leaves_nothing_behind_as_it_moves
+    skip_on_gbc "the Color build shows no sprite on the first pass after its screen changes to a background's tiles"
+    assert_console_shows moved_after_game, frame: 10
+  end
+
   def test_a_setting_up_that_goes_painted_then_tiles_then_painted_ends_on_the_painted_screen
     assert_console_shows back_to_painted_game, frame: 10
   end
@@ -200,6 +206,25 @@ class TestBackgroundBeforeItsLine < Minitest::Test
       sprite :a, at: [80, 40]
       draw_text "HI", 40, 80, :white
       game_loop {}
+    end
+  end
+
+  private def moved_after_game
+    console = game_console
+    VBlank.game("MOVEDAFTER", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "b" => :b
+      screen :bitmap
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["bb"] * 2
+      hero = sprite :a, at: [80, 40]
+      tick = 0
+      game_loop do
+        tick += 1
+        hero.y += 16 if tick < 4
+      end
     end
   end
 

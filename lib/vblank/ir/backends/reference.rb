@@ -2998,6 +2998,9 @@ module VBlank
 
               set_blend_for(obj[:name], kept, layer: obj[:layer])
               paint_snapshot_object(obj)
+              # The sprite is on the picture here now, so the next frame takes it off this place
+              # (#exec_present_objects), whether or not a frame of its own drew it here.
+              @obj_prev[obj[:name]] = [obj[:x], obj[:y]]
             end
           end
           paint_cells_in_front(levels, kept)

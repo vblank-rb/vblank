@@ -615,6 +615,8 @@ static void rg_sprites_paint_level(int32_t level) {
     mix_as_sprite(&sprite_layer[i]);
     fade_unless_left_as_drawn(sprite_layer[i].fade_place);
     paint_kept_sprite(&sprite_layer[i]);
+    /* On the picture here now, so the next frame takes it off this place (Reference#repaint_view). */
+    last_drawn[sprite_layer[i].sprite] = (drawn_place){ 1, sprite_layer[i].x, sprite_layer[i].y };
   }
 }
 

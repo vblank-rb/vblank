@@ -732,6 +732,8 @@ def rg_sprites_paint_level(level)
     rg_mix_as_sprite(placed)
     rg_fade_unless_left_as_drawn(placed.fade_place)
     rg_paint_kept_sprite(placed)
+    # On the picture here now, so the next frame takes it off this place (Reference#repaint_view).
+    rg_note_drawn_place(placed.sprite, placed.x, placed.y)
   end
 end
 
