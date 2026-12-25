@@ -29,7 +29,10 @@ class TestSNESDrawOrderWalk < Minitest::Test
       enemy = sprite :enemy, at: [60, 60]
       hero = sprite :hero, at: [68, 66]
       draw_in_order(crowd, enemy, hero, take_turns: true)
-      game_loop { record(VBlank::IR::Build.list_drop(order, from: :front)) }
+      # The hand-built node is made here, where setup runs as Ruby, and the loop only records it: a
+      # game has no verb that drops from a draw order's list.
+      drop = VBlank::IR::Build.list_drop(order, from: :front)
+      game_loop { record(drop) }
     end
     b.finalize_program
     b.program.copy.tap { |copy| copy.console = :snes }
