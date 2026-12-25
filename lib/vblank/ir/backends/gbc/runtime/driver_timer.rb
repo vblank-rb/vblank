@@ -816,6 +816,7 @@ module VBlank
               emit_jump_unless_ahead(asm, slack, "rt_timer_screen_behind")
               emit_negate32(asm, slack)
               emit_add32(asm, slack, count)
+              emit_restart_beside_pending_wake(asm, memory) if plan.switching
               asm.load_high(:a, h::IE)
               asm.and_a(~h::INT_TIMER & 0xFF)
               asm.load_high(h::IE, :a)
@@ -855,6 +856,33 @@ module VBlank
               asm.ret
             end
 
+            # In the restart's branch for a wake due: a wake that came up already and waits to be
+            # finished (CLOCK_PENDING) does not come again. The timer starts with the counts gone by
+            # since it, which finishing it takes off the next wait.
+            def emit_restart_beside_pending_wake(asm, memory)
+              h = Console::GBCHardware
+              asm.load(:a, [memory[CLOCK_PENDING]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_screen_raise_due")
+              asm.xor_a(:a)
+              asm.load_high(h::TMA, :a)
+              asm.load_high(h::TIMA, :a)
+              asm.load_high(:a, h::IF)
+              asm.and_a(~h::INT_TIMER & 0xFF)
+              asm.load_high(h::IF, :a)
+              asm.call("rt_timer_screen_switch_on")
+              asm.load_high(h::DIV, :a) # so the first count is a whole one
+              asm.load(:a, TIMER_RUNNING)
+              asm.load_high(h::TAC, :a)
+              # SLACK is how far past the wake a count before the first drawn line lands, so the
+              # counts gone by since it are one less than E.
+              asm.load(:a, :e)
+              asm.dec(:a)
+              asm.load_high(h::TIMA, :a)
+              asm.jump("rt_timer_screen_done")
+              asm.label("rt_timer_screen_raise_due")
+            end
+
             # rt_timer_screen_gone, in a bank: the display is off. A wake on the blank the screen
             # is in, not yet come, as the count that reaches it was not up, is due now and not at
             # the first drawn line: the timer is run to its next count for it, and stopped again.
@@ -866,7 +894,11 @@ module VBlank
               asm.load(:a, [memory[ON]])
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_timer_screen_gone_done")
-              unless plan.switching
+              if plan.switching
+                asm.load(:a, [memory[CLOCK_PENDING]]) # it has come, and waits to be finished
+                asm.and_a(:a)
+                asm.jump_relative(:nz, "rt_timer_screen_gone_done")
+              else
                 asm.load(:a, [memory[HELD_FOR_BLANK]]) # one waiting puts the next wake a wake on
                 asm.load(:hl, memory[WAITING_WAKES])
                 asm.or_a([:hl])
