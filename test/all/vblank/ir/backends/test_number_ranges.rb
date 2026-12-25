@@ -32,7 +32,7 @@ class TestNumberRanges < Minitest::Test
   # A lowering writes these with instructions of its own, so no set in the program bounds them.
   def test_nothing_is_proven_of_a_number_a_lowering_writes_for_itself
     build = VBlank::IR::Build
-    names = [:__clock_offset_days, *VBlank::IR::Nodes::Background.stream_vars(:room),
+    names = [*VBlank::IR::Nodes::Background.stream_vars(:room), :__clock_offset_days,
              VBlank::Messages::MadeNames.make(:told_turn, background: :room, part: :size)]
     room = build.background(:room, tiles: [], map: [[0]], tile_w: 1, tile_h: 1, affine: true)
     program = build.program(room, *[*names, :plain].map { |name| build.set(name, build.int(0)) })
