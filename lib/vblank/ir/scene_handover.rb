@@ -98,10 +98,25 @@ module VBlank
 
       # Whether handing over from a scene on the +from+ screen to one on the +to+ screen
       # replaces the whole display. The first screen a game puts up replaces nothing.
-      def self.crossing?(from, to) = !from.nil? && DISPLAYS.fetch(from) != DISPLAYS.fetch(to)
+      def self.crossing?(from, to) = !from.nil? && display_of(from) != display_of(to)
 
       # Whether the +screen+ a `screen` names is drawn from tiles, and so shows scenery.
-      def self.tiles?(screen) = DISPLAYS.fetch(screen) != DISPLAYS.fetch(:bitmap)
+      def self.tiles?(screen) = display_of(screen) != DISPLAYS.fetch(:bitmap)
+
+      # The kind of display +screen+ is. One written as a number (`screen 0x0403`) is what the
+      # Advance's display register is set to, and the lowest three bits of it are the mode: nought
+      # draws tiles, one and two have a layer that turns, and the rest are painted (GBATEK, "LCD
+      # I/O Display Control").
+      def self.display_of(screen)
+        return DISPLAYS.fetch(screen) unless screen.is_a?(Integer)
+
+        case screen & 7
+        when 0 then :tiles
+        when 1, 2 then :turning
+        else :painted
+        end
+      end
+      private_class_method :display_of
 
       def initialize(program)
         @program = program
