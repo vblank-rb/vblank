@@ -174,7 +174,7 @@ class TestPlainWords < Minitest::Test
     said = "the verb you typed"
 
     both = while_it_says(:verb, said) do
-      [assert_raises(ArgumentError) { a_number_drawn_in_a_layer }.message,
+      [assert_raises(ArgumentError) { a_pixel_drawn_in_a_layer }.message,
        VBlank::IR::Guardrails::TiledDisplay.verb_for(VBlank::IR::Build.draw_digit(:score, 0, 0, :white))]
     end
 
@@ -265,16 +265,15 @@ class TestPlainWords < Minitest::Test
     end
   end
 
-  # `draw_number` inside a layer on a bitmap screen: the framebuffer keeps the pixels where they
-  # were painted, so no depth can move them afterwards, and the refusal has to name the verb the
-  # author typed rather than the `draw_digit` node it became.
-  def a_number_drawn_in_a_layer
+  # `pixel` inside a layer on a bitmap screen: the framebuffer keeps the pixels where they were
+  # painted, so no depth can move them afterwards. The refusal reads its verb from the table; that
+  # of a number written in the program does not, since its node keeps the verb it was written as.
+  def a_pixel_drawn_in_a_layer
     VBlank.build("LAYER", console: :gba, code: "ALAY", maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       layers :world, :ui
-      score = 0
-      layer(:ui) { draw_number score, 8, 8, :white }
-      game_loop { score += 1 }
+      layer(:ui) { pixel 8, 8, :white }
+      game_loop {}
     end
   end
 end
