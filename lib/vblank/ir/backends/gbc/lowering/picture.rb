@@ -95,6 +95,16 @@ module VBlank
             # Does the game move a view (a scroll or a camera)?
             def scrolls_view? = @reachable.any? { |node| node.kind == :scroll_background || node.kind == :camera }
 
+            # Does the game move a view down the screen? One whose every scroll and camera has a
+            # place down that is always 0 never does.
+            def scrolls_view_down?
+              @reachable.any? do |node|
+                next false unless node.kind == :scroll_background || node.kind == :camera
+
+                @plan.number_ranges.range_of_value(node.y) != (0..0)
+              end
+            end
+
             # Did a big map go up where its scroll follows at once (#big_put_up_routine)?
             def holds_big_views? = !@holds_big_views.nil?
 

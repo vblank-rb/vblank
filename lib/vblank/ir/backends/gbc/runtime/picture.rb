@@ -369,14 +369,22 @@ module VBlank
                      room_colors: false, lent_families: false, backdrop: nil, banked_colors: false, first_kept_list: nil,
                      tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false,
                      channel_fades: false, shadow_map: false, drops_cells: false, lent_sprites: 0,
-                     walks_by_share: false, walk_asm: nil, share_asm: nil)
+                     walks_by_share: false, walk_asm: nil, share_asm: nil, rows_bent: false, scrolls: false,
+                     scrolls_down: false)
+              # Colors written past the blank hold the rest of the upload, the scroll with it, into
+              # the frame's first lines: a scroll that moves is then set ahead of the colors
+              # (#emit_scroll_first). Rows that bend set theirs row by row
+              # (#emit_first_row_unless_drawn).
+              scroll_first = scrolls && !rows_bent && recolors?(memory)
               emit_start(asm, memory, sprite_tiles: sprite_tiles, background_tiles: background_tiles,
                                       drawn_palettes: drawn_palettes, bar: !bar_rows.nil?, backdrop: backdrop,
                                       tall_pieces: tall_pieces,
                                       full_halves: full_palette_halves(palettes_in_use))
               emit_rooms(asm, memory, colors: room_colors, in_bank: indexes_in_banks) if rooms
               emit_upload(asm, memory, groups: groups, bar: !bar_rows.nil?, label: rooms ? "rt_upload_now" : "rt_upload",
-                                       over_picture: sprites_over_picture, shadow: shadow_map, share_asm: share_asm)
+                                       over_picture: sprites_over_picture, shadow: shadow_map, share_asm: share_asm,
+                                       scroll_first: scroll_first, down_first: scrolls_down,
+                                       bends_late: rows_bent && recolors?(memory))
               emit_oam_dma_held(asm)
               PictureGroups.emit(asm, memory) if groups
               emit_repack_tiles(asm)
@@ -1721,6 +1729,83 @@ module VBlank
               asm.ret
             end
 
+            # The sprite table to the console, unless a painted screen is up with no sprites over
+            # it. +in_line+ writes #emit_oam_dma_held's steps out here: a call and a return fewer
+            # ahead of the colors, which pays for the scroll set ahead of them when they run late.
+            def emit_sprite_table_copy(asm, memory, over_picture:, in_line:)
+              unless over_picture
+                asm.load(:a, [memory[Paint::SCREEN_KIND]])
+                asm.cp_a(Paint::PAINTED)
+              end
+              unless in_line
+                return over_picture ? asm.call("rt_oam_dma_held") : asm.call(:nz, "rt_oam_dma_held")
+              end
+
+              asm.jump_relative(:z, "rt_upload_no_sprites") unless over_picture
+              asm.di
+              asm.call(Memory::OAM_DMA)
+              asm.ei
+              asm.label("rt_upload_no_sprites")
+            end
+
+            # The scroll, ahead of a write of the colors. That write can run into the frame's first
+            # lines, and a scroll set after it is set once line 0 has begun. The colors it loses go
+            # again in the next blank, but row 0 would have been drawn with the frame before's
+            # scroll.
+            #
+            # The scroll down the screen goes early only where the game moves it (+down+): a write
+            # the other games have no use for, ahead of the colors, can send them past the blank.
+            def emit_scroll_first(asm, memory, down:)
+              h = Console::GBCHardware
+              asm.load(:a, [memory[SCROLL]])
+              asm.load_high(h::SCX, :a)
+              return unless down
+
+              asm.load(:a, [memory[SCROLL] + 1])
+              asm.load_high(h::SCY, :a)
+            end
+
+            # Row 0's place, in A, written to the screen's scroll across, unless the display is on
+            # and has started to draw past its scan of line 0. From then on the line interrupt
+            # hands each row its place as the line above ends, and row 0's written after it would
+            # put the row coming out of its place. Interrupts are off, so no line ends between the
+            # look and the write. B is spent.
+            def emit_first_row_unless_drawn(asm)
+              h = Console::GBCHardware
+              asm.load(:b, :a)
+              asm.di
+              asm.load_high(:a, h::LY)
+              asm.cp_a(h::SCREEN_HEIGHT)
+              asm.jump_relative(:nc, "rt_bends_first_row_write")
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_bends_first_row_drawn")
+              asm.load_high(:a, h::LCDC) # off, it reads as line 0 and the blank, and nothing is drawn
+              asm.add_a(:a) # carry from LCDC_ON, bit 7
+              asm.jump_relative(:nc, "rt_bends_first_row_write")
+              asm.load_high(:a, h::STAT)
+              asm.and_a(STAT_MODE)
+              asm.dec(:a) # the blank's mode, 1: its last line reads as line 0
+              asm.jump_relative(:z, "rt_bends_first_row_write")
+              asm.dec(:a) # line 0's scan, 2
+              asm.jump_relative(:nz, "rt_bends_first_row_drawn")
+              asm.label("rt_bends_first_row_write")
+              asm.load(:a, :b)
+              asm.load_high(h::SCX, :a)
+              asm.label("rt_bends_first_row_drawn")
+              asm.ei
+            end
+
+            # The bends of rows 1 and 2 into BENDS as soon as row 0's place is set, HL at row 0's
+            # bend. The line interrupt reads each as the line above ends, which colors written late
+            # can bring before rt_bends_copy has run. A and HL are spent.
+            def emit_bend_rows_after_first(asm, memory)
+              asm.inc(:hl)
+              asm.load(:a, [:hli])
+              asm.load([memory[BENDS] + 1], :a)
+              asm.load(:a, [:hl])
+              asm.load([memory[BENDS] + 2], :a)
+            end
+
             def emit_oam_dma_held(asm)
               asm.label("rt_oam_dma_held")
               asm.di
@@ -1755,19 +1840,14 @@ module VBlank
             # rt_upload_rest, once they are in (#emit_upload_again). So does one after cells of a
             # big map missed theirs, ahead of the scroll (BigMaps#emit_jump_if_cells_missed).
             def emit_upload(asm, memory, groups: false, bar: false, label: "rt_upload", over_picture: false, shadow: false,
-                            share_asm: nil)
+                            share_asm: nil, scroll_first: false, down_first: false, bends_late: false)
               h = Console::GBCHardware
               pending = memory[PictureGroups::JOB] + PictureGroups::PENDING if groups
               copies = TileCopies.any?(memory)
               asm.label(label)
               BigMaps.emit_jump_if_cells_missed(asm, memory, "rt_upload_rest")
-              if over_picture
-                asm.call("rt_oam_dma_held")
-              else
-                asm.load(:a, [memory[Paint::SCREEN_KIND]])
-                asm.cp_a(Paint::PAINTED)
-                asm.call(:nz, "rt_oam_dma_held")
-              end
+              emit_sprite_table_copy(asm, memory, over_picture: over_picture, in_line: scroll_first)
+              emit_scroll_first(asm, memory, down: down_first) if scroll_first
               asm.load(:hl, memory[PALETTES_CHANGED])
               asm.load(:a, [:hli])
               asm.or_a([:hl])
@@ -1775,7 +1855,7 @@ module VBlank
               asm.label("rt_upload_rest")
               asm.load(:hl, memory[SCROLL])
               asm.load(:a, [:hli])
-              asm.load_high(h::SCX, :a)
+              asm.load_high(h::SCX, :a) unless bends_late # rt_bends_first_row writes it then
               asm.load(:a, [:hl])
               asm.load_high(h::SCY, :a)
               if bar # the row the status bar's window starts at
@@ -1903,7 +1983,8 @@ module VBlank
               asm.load(:h, :a)
               asm.load(:a, :b)
               asm.add_a([:hl])
-              asm.load_high(h::SCX, :a)
+              bends_late ? emit_first_row_unless_drawn(asm) : asm.load_high(h::SCX, :a)
+              emit_bend_rows_after_first(asm, memory) if bends_late
               # On already, which in a game whose wakes keep the display's interrupt on is asked of
               # the display's own switch.
               asm.load_high(:a, LineWakes.any?(memory) ? h::STAT : h::IE)
@@ -1920,6 +2001,10 @@ module VBlank
               asm.load_high(h::IE, :a)
               LineWakes.any?(memory) ? emit_wake_rearmed(asm) : asm.ret
               asm.label("rt_bends_first_row_flat")
+              if bends_late
+                asm.load(:a, [memory[SCROLL]])
+                asm.load_high(h::SCX, :a)
+              end
               if LineWakes.any?(memory)
                 asm.load_high(:a, h::STAT)
                 asm.and_a(STAT_HBLANK)

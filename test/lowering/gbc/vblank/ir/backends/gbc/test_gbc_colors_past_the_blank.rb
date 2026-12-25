@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "many_tiles"
 
 # A change of every list of colours at once, on a game whose blank a recording's interrupts eat
 # into. The console takes no write to its colours while the display draws a line (Pan Docs, "LCD
@@ -12,6 +13,13 @@ class TestGBCColorsPastTheBlank < Minitest::Test
   SETTLING_PASSES = 5
   EVERY = 8
   FRAMES = 120
+  PASSES = 60
+
+  # The frames fifteen lists changed on every pass took to reach PASSES before the scroll was set
+  # ahead of them, still and scrolling across, which is what those games must still not take more
+  # than.
+  FRAMES_WITH_FIFTEEN_LISTS = 61
+  FRAMES_SCROLLING_WITH_FIFTEEN_LISTS = 61
 
   def test_every_list_changed_beside_a_recording_shows
     assert_colors_show(changing_game(recording: true))
@@ -92,7 +100,178 @@ class TestGBCColorsPastTheBlank < Minitest::Test
     end
   end
 
+  # Colors written past the blank hold the rest of the upload into the frame's first lines, so
+  # where the scroll is in that rest, a map that scrolls has its first row drawn with the scroll of
+  # the frame before.
+  def test_a_scrolling_map_has_its_first_rows_in_place_in_every_frame
+    [15, 16].each do |lists|
+      [:across, :down].each do |scroll|
+        _frames, torn = show_first_rows(changing_game(recording: true, lists: lists, each_pass: true, scroll: scroll))
+
+        assert_empty torn, "#{lists} lists, scrolled #{scroll}: frames whose first rows are no pass's near them"
+      end
+    end
+  end
+
+  # Where rows are bent, the line interrupt gives each row its place as the line above ends, and
+  # the first row's written after that would put the row coming out of its place.
+  def test_bent_rows_have_their_first_rows_in_place_in_every_frame
+    _frames, torn = show_first_rows(changing_game(recording: true, bent: 3, lists: 12, every: 4))
+
+    assert_empty torn, "frames whose first rows are no pass's near them, each with the pass shown"
+  end
+
+  # A wave that moves gives row 0 a place of its own on every pass, and colors written late bring
+  # the line that reads row 1's place before the rows are all copied.
+  def test_a_moving_wave_has_its_first_rows_in_place_in_every_frame
+    [4, 5, 6, 7].each do |lists|
+      _frames, torn = show_first_rows(changing_game(recording: true, lists: lists, each_pass: true, wave: 7), rows: 8)
+
+      assert_empty torn, "#{lists} lists: frames whose first rows are no pass's near them, each with the pass shown"
+    end
+  end
+
+  # A game that turns the display off to change its tiles reads as line 0 being drawn, so row 0's
+  # place is written there too.
+  def test_two_bent_scenes_of_tiles_of_their_own_have_row_0_in_place_at_each_change
+    GBC::CheckedRun.new.run(swapping_bent_scenes, frames: FRAMES)
+    pass
+  end
+
+  # Where rows were bent, the scroll that row 0 takes is written for a background that is not.
+  def test_a_scrolling_scene_after_a_bent_one_scrolls
+    GBC::CheckedRun.new.run(bent_then_scrolling, frames: FRAMES)
+    pass
+  end
+
+  # The scroll set ahead of the colors must not push a write of them past its blank.
+  def test_every_list_changed_on_every_pass_takes_no_frame_more_for_the_scroll
+    { nil => FRAMES_WITH_FIFTEEN_LISTS, :across => FRAMES_SCROLLING_WITH_FIFTEEN_LISTS }.each do |scroll, most|
+      frames, _torn = show_first_rows(changing_game(recording: true, lists: 15, each_pass: true, scroll: scroll))
+
+      assert_operator frames, :<=, most, "scrolled #{scroll.inspect}"
+    end
+  end
+
   private
+
+  # The frames it takes to reach PASSES, and each frame shown on the way whose first `rows` rows
+  # are neither those of the pass on screen nor of one of the two before it.
+  def show_first_rows(program, rows: 2)
+    pictures = first_rows_of_passes(program, rows)
+    rom = GBC.new.build(program, title: "TOPROWS")
+    places = rom.built.runtime
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "game.gbc")
+      rom.write(path)
+      core = RubyGBAEmulator::Core.new(path, dir, nil)
+      # Work memory holds what it held at power-on until the cartridge clears it, a few frames in.
+      10.times { core.run_frame }
+      frames = 10
+      torn = []
+      buffer = String.new(encoding: Encoding::BINARY)
+      while core.bus_read32(places.fetch(GBC::Runtime::Frame::PASSES)) < PASSES
+        core.run_frame
+        frames += 1
+        assert_operator frames, :<, 1000, "the game stopped going on"
+        pass = core.bus_read32(places.fetch(GBC::Runtime::Frame::SHOWN))
+        next unless pass.between?(SETTLING_PASSES, PASSES - 1)
+
+        shown = first_rows(core.video_buffer_into(buffer), rows)
+        torn << [frames, pass] unless ((pass - 2)..pass).any? { |at| pictures[at] == shown }
+      end
+      [frames, torn]
+    ensure
+      core&.destroy
+    end
+  end
+
+  # The interpreter's first `rows` rows of each pass, the first at 0.
+  private def first_rows_of_passes(program, rows)
+    pictures = []
+    interpreter = VBlank::IR::Backends::Reference.new
+    interpreter.each_vblank do
+      shown = VBlank::IR::Backends::RunComparison.pixels_over(interpreter.screen, 160, 144)
+      pictures << shown[0, 160 * rows].dup
+    end
+    interpreter.run(program, frames: PASSES + 1)
+    pictures
+  end
+
+  private def first_rows(buffer, rows)
+    Array.new(160 * rows) do |i|
+      at = i * 4
+      (buffer.getbyte(at) >> 3) | ((buffer.getbyte(at + 1) >> 3) << 5) | ((buffer.getbyte(at + 2) >> 3) << 10)
+    end
+  end
+
+  # A screen of its own tiles whose rows are bent, the place of row 0 away from the scroll's.
+  class BentScreen < VBlank::Scene
+    def initialize(name, map, by, mask)
+      @ground = background name, tiles: name, map: map
+      @ground.scroll_each_row { |row| ((row + by) & mask) + by }
+    end
+
+    def update; end
+  end
+
+  # A screen of its own tiles that scrolls a dot a pass, its rows straight.
+  class ScrollingScreen < VBlank::Scene
+    def initialize(name, map)
+      @ground = background name, tiles: name, map: map
+      @at = 0
+    end
+
+    def update
+      @at += 1
+      @ground.scroll_to @at, 0
+    end
+  end
+
+  # Two screens of 280 tiles each, more together than the console holds, so each change from one to
+  # the other turns the display off.
+  private def swapping_bent_scenes
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      first_map = ManyTiles.declare(self, :first_tiles, 280, :red)
+      second_map = ManyTiles.declare(self, :second_tiles, 280, :blue, from: 280)
+      first = scene BentScreen, :first_tiles, first_map, 5, 7
+      second = scene BentScreen, :second_tiles, second_map, 12, 3
+      pass = 0
+      which = 0
+      game_loop do
+        pass += 1
+        tint :green, 6 + ((pass & 3) * 10)
+        which ^= 1 if pass % 11 == 0
+        first.update if which == 0
+        second.update if which == 1
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # A bent screen for ten passes, then one that scrolls.
+  private def bent_then_scrolling
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      first_map = ManyTiles.declare(self, :first_tiles, 40, :red)
+      second_map = ManyTiles.declare(self, :second_tiles, 40, :blue, from: 40)
+      first = scene BentScreen, :first_tiles, first_map, 5, 7
+      second = scene ScrollingScreen, :second_tiles, second_map
+      pass = 0
+      game_loop do
+        pass += 1
+        tint :green, 6 + ((pass & 3) * 10)
+        first.update if pass < 11
+        second.update if pass >= 11
+      end
+    end
+    b.finalize_program
+    b.program
+  end
 
   def assert_colors_show(program)
     GBC::CheckedRun.new.run(program, frames: FRAMES)
@@ -111,9 +290,9 @@ class TestGBCColorsPastTheBlank < Minitest::Test
   # beside a song, on the sound driver unless +driver+ is false; +load+ loads that many sprite tiles
   # with each change; +bent+ bends the rows of the background, each by its number's low bits that
   # +bent+ keeps; +bar+ puts a status bar up; +cells+ changes that many cells of the background on
-  # every pass.
+  # every pass; +scroll+ scrolls the background a dot a pass, :across or :down.
   private def changing_game(recording:, lists: 16, driver: true, load: 0, each_pass: false, bent: nil, bar: false,
-                            every: EVERY, cells: 0)
+                            every: EVERY, cells: 0, scroll: nil, wave: nil)
     front = [lists - 8, 0].max
     back = [lists, 8].min
     front = [front, load > 0 ? 7 : 8].min # the loaded tiles' list is one of the sprites' eight
@@ -147,6 +326,8 @@ class TestGBCColorsPastTheBlank < Minitest::Test
       rows << (last * 20) while rows.size < 18
       ground = background :ground, tiles: :field, map: rows
       ground.scroll_each_row { |row| row & bent } if bent
+      phase = 0
+      ground.scroll_each_row { |row| (row + phase) & wave } if wave
       status_bar :score, tiles: :field, map: [last * 32, last * 32], top: 112 if bar
       sound_driver if driver
       hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 } if recording
@@ -158,6 +339,9 @@ class TestGBCColorsPastTheBlank < Minitest::Test
       pass = 0
       game_loop do
         pass += 1
+        phase = pass
+        ground.scroll_to pass, 0 if scroll == :across
+        ground.scroll_to 0, pass if scroll == :down
         if pass == 3
           play_song :tune
           hum.play(loop: true) if recording

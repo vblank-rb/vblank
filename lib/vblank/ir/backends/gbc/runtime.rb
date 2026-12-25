@@ -183,7 +183,7 @@ module VBlank
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
                        sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil,
                        walks_by_share: false, bank_runtime_routines: false, painted_at_corner: false, paint_records: false,
-                       scrolls_view: false, holds_big_views: false)
+                       scrolls_view: false, scrolls_view_down: false, holds_big_views: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
@@ -221,7 +221,8 @@ module VBlank
                                       walks_colors: walks_colors, channel_fades: channel_fades, shadow_map: shadow_map,
                                       walks_by_share: walks_by_share, walk_asm: (banked if walks_colors), share_asm: shares,
                                       lent_sprites: (art.lent_sprite_count if art.lists_paged?),
-                                      drops_cells: drops_cells)
+                                      drops_cells: drops_cells, rows_bent: rows_bent, scrolls: scrolls_view,
+                                      scrolls_down: scrolls_view_down)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?,
                                       scrolls: scrolls_view, held: holds_big_views,
                                       timed_sound: DriverTimer.any?(memory) || !clips.nil?)
