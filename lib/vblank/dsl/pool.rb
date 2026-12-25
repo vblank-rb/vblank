@@ -137,7 +137,46 @@ module VBlank
       # loop however big it is, and a few bytes of memory a slot.
       #
       # +stacked_list+ names those lists and +stacked_var+ holds how many entries they hold.
+      #
+      # ### Reading through the order instead
+      #
+      # A console whose sprites read through the order (#read_through_order?) keeps only the order:
+      # the slots, oldest first. A sprite reads the slot at its place and then that slot's fields,
+      # and the walk that writes the order runs only on a pass where the order changed: a thing
+      # added or removed, a save loaded or the game started over. A thing that only moves costs
+      # the walk nothing; in a draw order its number is still worked out each pass.
       def stacked_list(part) = part_name("stacked#{part}") # :nodoc:
+
+      # Each console whose sprites read through the order, with why its build does: the measured
+      # reason. A test holds each console's Console::Description to this list, both ways.
+      OWN_DRAW_ORDER_WAYS = Ractor.make_shareable(
+        {
+          snes: "Copying each thing's place into lists of its own cost about 1400 master clocks a thing " \
+                "each pass in bsnes, two fifths of a frame for 97, for things that had not changed. A sprite's " \
+                "read through the order is a load into X and the field read it makes anyway, and the code for " \
+                "it is in the cartridge, not in the console's quick memory."
+        },
+      )
+
+      # Whether the pool's sprites read the slot at their place and then its fields.
+      def read_through_order? = spriteful? && @builder.console.sprites_read_pool_order # :nodoc:
+
+      # The slots of the live things, oldest first, for a pool read through it.
+      def draw_order_list = part_name(:draw_order) # :nodoc:
+      # 1 while the list above says what the chain does.
+      def draw_order_built_var = part_name(:draw_order_built) # :nodoc:
+
+      # Whether +list+ is some pool's order of slots.
+      def self.draw_order_list?(list) # :nodoc:
+        kind, parts = Messages::MadeNames.read(list)
+        kind == :pool_part && parts[:part] == "draw_order"
+      end
+
+      # The statements that mark the order as no longer the chain's: for what adds, removes or
+      # loads things, and for starting over.
+      def draw_order_stale_nodes # :nodoc:
+        read_through_order? ? [Build.set(draw_order_built_var, Build.int(0))] : []
+      end
       def stacked_var = part_name(:stacked) # :nodoc:
       def stacking_cursor_var = part_name(:stacking_at) # :nodoc:
       def stacking_index_var = part_name(:stacking_pass) # :nodoc:
@@ -145,9 +184,12 @@ module VBlank
       # What a pool copies for each thing: where it is, then its picture when there is more
       # than one to choose from, then its colours when it was ever told to draw with others.
       def stacked_parts # :nodoc:
-        parts = %i[x y]
-        parts << :pose if posed?
-        parts << :colors if recolorable?
+        parts = []
+        unless read_through_order?
+          parts.push(:x, :y)
+          parts << :pose if posed?
+          parts << :colors if recolorable?
+        end
         parts << :order_key if ordered? && !order_key_read_from_copy?
         parts
       end
@@ -276,7 +318,11 @@ module VBlank
       def rank_at_place(place) = @capacity - 1 - place # :nodoc:
 
       # One part of the thing with +rank+ older things before it, as a value node.
-      def stacked_at(part, rank) = Build.list_get(stacked_list(part), Build.int(rank)) # :nodoc:
+      def stacked_at(part, rank) # :nodoc:
+        return Build.list_get(stacked_list(part), Build.int(rank)) if part == :order_key || !read_through_order?
+
+        part_of_slot(part, -> { Build.list_get(draw_order_list, Build.int(rank)) })
+      end
 
       # Whether any live thing has +rank+ older things before it, as a value node. The GBA
       # lowering reads this shape — the count held, greater than the rank — to hide the places
@@ -288,6 +334,8 @@ module VBlank
       # live one into the next entry. A dead thing can still be in the chain — one removed
       # during a walk that a save was made in the middle of — and is passed over.
       def stacking_nodes # :nodoc:
+        return order_nodes if read_through_order?
+
         at = -> { Build.var_ref(stacking_cursor_var) }
         worked_out = [] # What the order's key needs done for a thing before its number is copied
         copies = stacked_parts.map do |part|
@@ -301,13 +349,48 @@ module VBlank
             end
           Build.list_set(stacked_list(part), Build.var_ref(stacked_var), value)
         end
+        walk_live_things(*worked_out, *copies)
+      end
+
+      # The walk of the chain from its first thing, running +body+ for each live one, with
+      # +stacked_var+ counting those gone by.
+      private def walk_live_things(*body)
+        at = -> { Build.var_ref(stacking_cursor_var) }
         live = Build.binop(:==, Build.list_get(active_list, at.call), Build.int(1))
         [Build.set(stacked_var, Build.int(0)),
          Build.set(stacking_cursor_var, Build.var_ref(head_var)),
          Build.repeat(Build.int(@capacity), stacking_index_var,
-                      Build.if_(live, *worked_out, *copies, Build.add(stacked_var, Build.int(1))),
+                      Build.if_(live, *body, Build.add(stacked_var, Build.int(1))),
                       Build.set(stacking_cursor_var, Build.list_get(next_list, at.call)),
                       stop_when: Build.binop(:==, at.call, Build.int(NONE)))]
+      end
+
+      # The statements for a pool read through its order. The order is written again only after a
+      # thing is added or removed, a save is loaded or the game starts over. A number the order
+      # works out from a thing's fields is worked out every pass, since it can read anything: on a
+      # pass that writes the order, by the same walk.
+      private def order_nodes
+        stale = Build.binop(:==, Build.var_ref(draw_order_built_var), Build.int(0))
+        built = Build.set(draw_order_built_var, Build.int(1))
+        place = Build.list_set(draw_order_list, Build.var_ref(stacked_var), Build.var_ref(stacking_cursor_var))
+        return [Build.if_(stale, *walk_live_things(place), built)] unless stacked_parts.include?(:order_key)
+
+        write = Build.if_(stale, *walk_live_things(place, *order_key_nodes(stacked_var)), built)
+        slot = Build.list_get(draw_order_list, Build.var_ref(stacking_index_var))
+        write.else = Build.else_(
+          Build.repeat(Build.int(@capacity), stacking_index_var,
+                       Build.set(stacking_cursor_var, slot),
+                       *order_key_nodes(stacking_index_var),
+                       stop_when: Build.binop(:==, Build.var_ref(stacking_index_var), Build.var_ref(stacked_var))),
+        )
+        [write]
+      end
+
+      # The statements that work out the order's number for the thing in the slot the walk is
+      # on, and keep it at the place +place_var+ counts.
+      private def order_key_nodes(place_var)
+        statements, key = key_apart(@order_key)
+        [*statements, Build.list_set(stacked_list(:order_key), Build.var_ref(place_var), Value.node_for(key))]
       end
 
       # One part of the thing in the slot +at+ gives, read from the pool's own lists. +at+ is
@@ -1026,7 +1109,7 @@ module VBlank
           removal = Build.if_(live,
                               Build.list_set(active_list, Build.var_ref(unlink_var), Build.int(0)),
                               Build.sub(count_var, Build.int(1)),
-                              free_now)
+                              free_now, *draw_order_stale_nodes)
           [removal]
         end
       end
@@ -1080,7 +1163,8 @@ module VBlank
           [Build.list_set(next_list, slot.call, Build.int(NONE)),
            Build.list_set(prev_list, slot.call, tail.call),
            join,
-           Build.set(tail_var, slot.call)]
+           Build.set(tail_var, slot.call),
+           *draw_order_stale_nodes]
         end
       end
 

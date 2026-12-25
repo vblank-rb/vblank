@@ -5,6 +5,14 @@ require "test_helper"
 # What a console description says about time and sound, which the interpreter reads for the
 # console a game is played as.
 class TestDescription < Minitest::Test
+  # A console whose pool sprites read the pool's order says so beside its reason, and no other.
+  def test_every_console_whose_sprites_read_a_pools_order_is_listed_with_its_reason
+    own = VBlank::Console::DESCRIPTIONS.select { |_, console| console.sprites_read_pool_order }.keys
+
+    assert_equal own.sort, VBlank::DSL::Pool::OWN_DRAW_ORDER_WAYS.keys.sort
+    VBlank::DSL::Pool::OWN_DRAW_ORDER_WAYS.each_value { |reason| refute_empty reason }
+  end
+
   # Neither console shows sixty pictures a second. The Color's clock is a quarter of the
   # Advance's and its frame a quarter as many cycles, so the two frames are the same length:
   # 280896 cycles of 16777216 a second.

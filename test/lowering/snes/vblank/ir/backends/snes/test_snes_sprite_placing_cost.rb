@@ -110,6 +110,24 @@ class TestSNESSpritePlacingCost < Minitest::Test
     end
   end
 
+  # +count+ things of a pool, drawn by it, each standing still or, +moving+, a pixel to and fro
+  # on every pass.
+  def self.pooled_dots(count, moving:)
+    VBlank.game("POOLED", consoles: %i[snes]) do
+      screen :tiled
+      image(:dot, "r" => :red) { (["r" * 8] * 8).join("\n") }
+      things = pool :thing, x: 0, y: 0, capacity: count, image: :dot
+      count.times { |n| things.spawn(x: (n % 16) * 14, y: 8 + ((n / 16) * 14)) }
+      step = 1
+      game_loop do
+        if moving
+          step = -step
+          things.each { |t| t.x += step }
+        end
+      end
+    end
+  end
+
   # Clocks a pass in the routines that keep the sprite table, by the start of each one's name.
   private def clocks_a_pass(game)
     rom = game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
@@ -119,7 +137,7 @@ class TestSNESSpritePlacingCost < Minitest::Test
       12.times { core.run_frame }
       core.take_processor_time
       first = core.wram_read32(rom.built.waits_counted_at)
-      spent = { "rt_sprite_place" => 0, "rt_sprites_" => 0 }
+      spent = { "rt_sprite_place" => 0, "rt_sprites_" => 0, "routine __stacking_pool_" => 0 }
       20.times do
         core.run_frame
         core.take_processor_time.each do |address, clocks|
@@ -158,6 +176,30 @@ class TestSNESSpritePlacingCost < Minitest::Test
     big = clocks_a_pass(self.class.squares(SPRITES))
 
     assert_operator (big["rt_sprite_place"] - small["rt_sprite_place"]) / SPRITES, :<=, 150
+  end
+
+  # The order of a pool's things changes only as one comes or goes: on a pass where none does,
+  # moving or not, nothing is rebuilt and nothing copied.
+  def test_a_pool_whose_things_stay_copies_none_of_them
+    [false, true].each do |moving|
+      clocks = clocks_a_pass(self.class.pooled_dots(SPRITES, moving: moving))
+
+      assert_operator clocks["routine __stacking_pool_"] / SPRITES, :<=, 50, "moving: #{moving}"
+    end
+  end
+
+  # A pool's sprites read its order, so 97 things of a pool that stand keep up with the screen.
+  # Copying each thing into lists of its own every pass, they took more than the whole frame.
+  def test_ninety_seven_things_of_a_pool_keep_up_with_the_screen
+    rom = self.class.pooled_dots(97, moving: false).build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
+    passes = VBlank::Diagnostics::Emulator.with_cartridge(rom, file_name: "pooled") do |core|
+      30.times { core.run_frame }
+      first = core.wram_read32(rom.built.waits_counted_at)
+      30.times { core.run_frame }
+      core.wram_read32(rom.built.waits_counted_at) - first
+    end
+
+    assert_equal 30, passes
   end
 
   # The console's whole table of sprites standing still is a pass every frame.

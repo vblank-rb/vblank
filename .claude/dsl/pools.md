@@ -153,6 +153,11 @@ the rule two sprites follow: a sprite declared after the Array is made is in fro
 things, and one declared before is behind them. A game that needs one in front puts it in a sprite
 or an Array of its own, in a `layer`.
 
+On the Super Nintendo nothing is copied. The framework keeps only the order, and writes it again
+only after a thing is added or removed, a save is loaded or `start_over` runs. Each sprite is drawn
+straight from its thing, so there a thing that only moves costs its sprite and no more. In a
+`draw_in_order`, the numbers are also worked out and sorted every pass.
+
 ## A full Array
 
 A `<<` onto a full Array of Structs stops the game naming it (`on_full: :stop`), in the words a full

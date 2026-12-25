@@ -189,10 +189,12 @@ module VBlank
       def make_pool_recolorable(pool)  # :nodoc:
         at_boot(Build.list_new(pool.colors_list, pool.capacity, width: :byte, fast: pool.fast,
                                                                 full_of: Build::NO_RECOLOR))
-        # ...and each of the pool's sprites reads the colours copied for its place in the
-        # drawing order (see Pool#stacked_list), which the copy fills from the slots.
-        at_boot(Build.list_new(pool.stacked_list(:colors), pool.capacity, width: :byte, fast: pool.fast,
-                                                                          full_of: Build::NO_RECOLOR))
+        # ...and each of the pool's sprites reads the colours of the thing at its place in the
+        # drawing order: copied there (see Pool#stacked_list), or read through the order.
+        unless pool.read_through_order?
+          at_boot(Build.list_new(pool.stacked_list(:colors), pool.capacity, width: :byte, fast: pool.fast,
+                                                                            full_of: Build::NO_RECOLOR))
+        end
         pool.stacked_objects.each_with_index do |node, place|
           node.recolor = pool.stacked_at(:colors, pool.rank_at_place(place))
         end
@@ -610,8 +612,11 @@ module VBlank
 
       # The lists a drawn pool's things are copied into each frame, in the order they are
       # drawn, as list => width: where each is, at the width its x and y fields have, and
-      # which picture when there is a choice.
+      # which picture when there is a choice. A pool read through its order keeps the order
+      # alone (Pool#read_through_order?).
       def pool_stacking_lists(pool, widths)
+        return { pool.draw_order_list => :half } if pool.read_through_order?
+
         kept = { x: widths.fetch(:x, :word), y: widths.fetch(:y, :word) }
         kept[:pose] = pool.art.poses.length <= 128 ? :byte : :half if pool.posed?
         kept.transform_keys { |part| pool.stacked_list(part) }
@@ -729,10 +734,12 @@ module VBlank
       # #make_pool_recolorable).
       def setup_pool_stacking(pool, capacity, widths, fast)
         [pool.stacked_var, pool.stacking_cursor_var, pool.stacking_index_var].each { |var| ensure_var(var) }
+        ensure_var(pool.draw_order_built_var) if pool.read_through_order?
         pool_stacking_lists(pool, widths).each do |list, width|
           at_boot(Build.list_new(list, capacity, width: width, fast: fast, full_of: 0))
         end
         at_boot(Build.set(pool.stacked_var, Build.int(0)))
+        pool.draw_order_stale_nodes.each { |node| at_boot(node) }
       end
 
       # Copy each drawing pool into its drawing order in the gap before every frame, last of
@@ -874,7 +881,7 @@ module VBlank
           end
         end
         [*refilled, build_pool_fill(pool, pool.capacity),
-         *vars.map { |var| Build.set(var, Build.int(pool.power_on_value(var))) }]
+         *vars.map { |var| Build.set(var, Build.int(pool.power_on_value(var))) }, *pool.draw_order_stale_nodes]
       end
 
       private

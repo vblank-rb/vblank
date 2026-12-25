@@ -218,6 +218,7 @@ module VBlank
                               :face_fill_by_row_middles, :pixel_size, :shows_bigger_pixels, :bigger_pixels_fade_areas, :bigger_pixels_pixelate, :bigger_pixels_camera,
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles, :narrow_list_slots,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
+                              :sprites_read_pool_order,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :draws_solid_first_colour, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
@@ -402,6 +403,10 @@ module VBlank
       # read with one index; :records, a record for each thing. A game may name one
       # (`pool :enemy, ..., layout: :tables`); one the console lacks is refused.
       #
+      # +sprites_read_pool_order+ marks a console whose pool sprites read each thing's fields through
+      # the pool's order of slots (DSL::Pool#read_through_order?, which lists each with its reason),
+      # where the others copy each thing into lists kept in that order.
+      #
       # +sound_phase_read+ is how Diagnostics::SoundPhase reads where the console's sound frame sequencer
       # falls (:advance or :color), or nil where it is not read.
       #
@@ -442,7 +447,7 @@ module VBlank
                      gives_up_rows: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front,
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
-                     sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
+                     sprite_rows_settled: false, pool_layouts: %i[lists].freeze, sprites_read_pool_order: false, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
                      cycles_a_line: nil, draws_solid_first_colour: false, save_snapshots_in_save_memory: false, mix_rates: nil,
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_makes_at_call_requests: true,
@@ -887,6 +892,10 @@ module VBlank
                                      # a record for each thing where a game asks
                                      # (Backends::PoolLayout::OWN_LAYOUTS says why).
                                      pool_layouts: %i[tables lists records].freeze,
+                                     # A pool's sprites read its order: copying 97 things into
+                                     # lists of their own cost two fifths of a frame
+                                     # (DSL::Pool::OWN_DRAW_ORDER_WAYS).
+                                     sprites_read_pool_order: true,
                                      sprites_placed_before_wait: true,
                                      # No cartridge with a motor is made for it.
                                      rumbles: false, plays_bios_start_up: false, whole_screen_size: nil,

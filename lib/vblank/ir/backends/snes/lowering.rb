@@ -1934,13 +1934,32 @@ module VBlank
 
           # Where a list's index can be read without working anything out, as #emit_slot_into_x takes
           # it: both halves of a written number or a whole variable (#operand_halves), or the low half
-          # alone of a variable kept in two bytes, with no high half; nil otherwise.
+          # alone of a variable kept in two bytes or of a slot of a pool's order, with no high half;
+          # nil otherwise.
           def index_in_place(index)
             halves = operand_halves(index)
             return halves if halves
 
             name = variable_named(index)
-            [low_half_of(name), nil] if half_variable?(name)
+            return [low_half_of(name), nil] if half_variable?(name)
+
+            slot = order_slot_address(index)
+            [slot_at(slot), nil] if slot
+          end
+
+          # Where the slot is that +node+ reads from a pool's order of slots, at a place written in
+          # the program (DSL::Pool#stacked_at), for an order kept in half words; nil for any other.
+          def order_slot_address(node)
+            return unless node.is_a?(Node) && node.kind == :list_get && DSL::Pool.draw_order_list?(node.name)
+
+            list_placed(node)[2] == 2 && fixed_slot_address(node)
+          end
+
+          # Whether +index+ reads +pool+'s order of slots inside it: a slot, since the order holds
+          # only slots and nought, so it is inside every list of the pool.
+          def slot_from_order?(index, pool)
+            index.is_a?(Node) && index.kind == :list_get && DSL::Pool.draw_order_list?(index.name) &&
+              DSL::Pool.owner_of_list(index.name) == pool && index_inside_full_list?(index.name, index.index)
           end
 
           # Where the two halves of a list's index are: where a variable or a written number already
@@ -2425,8 +2444,11 @@ module VBlank
             return true if below && below <= capacity
 
             pool = DSL::Pool.owner_of_list(list)
+            return false if pool.nil?
+            return true if slot_from_order?(index, pool)
+
             var = variable_named(index)
-            !pool.nil? && !var.nil? && DSL::Pool.walked_by(var) == pool
+            !var.nil? && DSL::Pool.walked_by(var) == pool
           end
 
           # The lists made full of one number and never made longer or shorter after, so each holds
@@ -5413,7 +5435,7 @@ module VBlank
           # They are still read in order, so the one a game stops at is the interpreter's; a label's
           # place, which can never stop the game, is the one left to the end when it goes in R0.
           def runtime_call(name, args)
-            worked = args.each_index.reject { |i| halves_in_place(args[i]) }
+            worked = args.each_index.reject { |i| halves_in_place(args[i]) || read_at_order_slot?(args[i]) }
             if (order = order_read_alone(args, worked))
               order.each do |i|
                 value(args[i])
@@ -5430,6 +5452,7 @@ module VBlank
             end
             args.each_with_index do |arg, i|
               next if worked.include?(i)
+              next emit_read_at_order_slot(arg, Memory.register(i)) if read_at_order_slot?(arg)
 
               halves = halves_in_place(arg)
               2.times do |half|
@@ -5455,6 +5478,28 @@ module VBlank
             return unless args[0].is_a?(LongAddress)
 
             worked.drop(1) + [0]
+          end
+
+          # Whether +node+ reads a slot at the slot a pool's order names (#order_slot_address), into
+          # two halves with nothing to work out: only X and the accumulator are used, so it goes
+          # straight where it is wanted, after everything worked out.
+          def read_at_order_slot?(node)
+            return false unless plain_slot_read?(node) && order_slot_address(node.index) && index_inside_full_list?(node.name, node.index)
+
+            width = list_placed(node)[2]
+            width == 4 || (width == 2 && (unsigned_list?(node.name) || proven_not_negative?(node)))
+          end
+
+          def emit_read_at_order_slot(node, at)
+            place, _capacity, width = list_placed(node)
+            slots = list_slots(node)
+            emit_slot_into_x(place, slots.stride, index_in_place(node.index), checked: false)
+            @asm.lda(slot_operand(slots.base, 0, true))
+            @asm.sta(@asm.direct(at))
+            return @asm.stz(@asm.direct(at + 2)) if width == 2
+
+            @asm.lda(slot_operand(slots.base, 2, true))
+            @asm.sta(@asm.direct(at + 2))
           end
 
           # Whether working +node+ out writes no working number but R0: where a label is, or an

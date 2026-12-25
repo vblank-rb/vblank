@@ -845,6 +845,7 @@ module VBlank
             record(Build.set(layout.scratch(:at), @halves.newer_half_at(layout, copy)))
             body = sd_add(sd_var(layout.scratch(:at)), sd_int(IR::SaveLayout::HEADER))
             layout.kept.each { |item| emit_read_kept_item(item, body) }
+            layout.pools.grep(DSL::Pool).each { |pool| pool.draw_order_stale_nodes.each { |node| record(node) } }
           end
         end
       end

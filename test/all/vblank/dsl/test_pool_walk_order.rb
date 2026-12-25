@@ -260,6 +260,40 @@ module PoolWalkOrderGames
     end
   end
 
+  # The same save made during a walk, in a pool drawn in an order whose block reads a list by the
+  # thing's number: 1 reads past its end, which stops the game. So the order must never be asked
+  # of the thing the save holds removed, on the run that loads it, where nothing walks the pool.
+  # +removes+ false leaves 1 where it is, for the test that the block does stop the game for it.
+  # The fourth place is never filled, so an order asked of more places than are live stops too.
+  private def save_during_walk_ordered_game(removes: true)
+    VBlank.game("WALKSAVE3", consoles: [game_console]) do
+      screen :tiled
+      image(:mark, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      passes = 0
+      things = pool :thing, id: 0, x: 0, y: 40, capacity: 4, image: :mark
+      level = save_data(:level) { keep things }
+      marks = list :marks, capacity: 4
+      4.times { marks.push 0 }
+      draw_in_order(things) { |thing| marks[5 - thing.id] }
+      game_loop do
+        if passes == 0
+          if level[0].good?
+            level[0].load
+          else
+            [1, 2, 3].each { |id| things.spawn id: id, x: id * 16 }
+            things.each do |t|
+              if t.id == 1
+                t.remove if removes
+                level[0].save
+              end
+            end
+          end
+        end
+        passes += 1
+      end
+    end
+  end
+
   # The save +game+ makes on its first run, made on the interpreter.
   private def save_made_by(game)
     image = VBlank::IR::SaveImage.new
@@ -428,6 +462,16 @@ class TestPoolWalkOrder < Minitest::Test
     loaded = game_player(save: save_made_by(game)).run(game.program, frames: 1)
 
     assert_equal 234, loaded[:first]
+  end
+
+  def test_an_order_is_not_asked_of_a_thing_a_loaded_save_holds_removed
+    game = save_during_walk_ordered_game
+    loaded = game_player(save: save_made_by(game)).run(game.program, frames: 8)
+
+    assert_equal [32, 48], loaded.sprites.map(&:x).sort
+    assert_raises(VBlank::IR::ProgramError) do
+      game_player.run(save_during_walk_ordered_game(removes: false).program, frames: 8)
+    end
   end
 
   def test_full_agrees_with_spawn_during_a_walk
