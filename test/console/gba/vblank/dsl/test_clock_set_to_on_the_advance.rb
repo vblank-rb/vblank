@@ -17,15 +17,15 @@ class TestClockSetToOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       now = clock
-      # `var`: the first reading is a variable's starting value, made before the save is read back,
-      # and the second is made after it. Plain numbers read both at the start.
+      # `var`: this reading is a variable's starting value, made before the save is read back. The
+      # plain number under it is read after it.
       var :hour_at_power_on, now.hour
-      before_the_loop = var :hour_before_the_loop, -1
-      before_the_loop = now.hour
+      hour_before_the_loop = now.hour
       passes = 0
       hour = -1
       second = -1
       game_loop do
+        hour_before_the_loop = -1 if pressed(:a) # a write, so that it is a number the game keeps
         now.set_to(year: 2031, month: 5, day: 17, hour: 8, minute: 9, second: 10) if passes == set_on_pass
         hour = now.hour
         second = now.second

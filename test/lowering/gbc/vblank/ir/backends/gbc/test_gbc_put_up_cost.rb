@@ -95,8 +95,8 @@ class TestGBCPutUpCost < Minitest::Test
       screen :tiled
       colors.each_with_index { |color, i| image(:"c#{i}", "#" => color) { Array.new(8) { "#" * 8 }.join("\n") } }
       tiles :t, colors.each_index.to_h { |i| [i.to_s, :"c#{i}"] }
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       %i[lower upper].each do |name|
         scene(name) do
           field = background :field, tiles: :t, map: map
