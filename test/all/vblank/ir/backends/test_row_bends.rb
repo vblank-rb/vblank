@@ -36,6 +36,37 @@ class TestRowBends < Minitest::Test
     assert_nil bends.bend_for(:ghost)
   end
 
+  # What a lowering can copy to the display once and leave: a pick between numbers, held in a
+  # variable every branch writes.
+  def test_a_block_that_reads_only_what_it_wrote_for_the_row_answers_alike_every_pass
+    pick = if_(binop(:<, var_ref(:row), int(72)), set(:answer, int(-8)))
+    pick = VBlank::IR::Nodes.build(:if, children: pick.children, cond: pick.cond, else: else_(set(:answer, int(8))))
+
+    assert same_every_pass(pick, offset: var_ref(:answer))
+    assert same_every_pass(offset: binop(:&, var_ref(:row), int(3)))
+  end
+
+  def test_a_block_that_reads_what_another_row_or_pass_wrote_does_not
+    some_rows = if_(binop(:<, var_ref(:row), int(72)), set(:answer, int(-8)))
+
+    refute same_every_pass(some_rows, offset: var_ref(:answer))
+    refute same_every_pass(set(:total, binop(:+, var_ref(:total), int(1))), offset: var_ref(:total))
+    refute same_every_pass(offset: binop(:+, var_ref(:row), var_ref(:phase)))
+  end
+
+  # Which of two numbers a row gets can change from pass to pass, though each number is fixed.
+  def test_a_block_testing_what_another_pass_wrote_does_not_answer_alike_every_pass
+    pick = if_(binop(:>, var_ref(:row), var_ref(:phase)), set(:answer, int(4)))
+    pick = VBlank::IR::Nodes.build(:if, children: pick.children, cond: pick.cond, else: else_(set(:answer, int(0))))
+
+    refute same_every_pass(pick, offset: var_ref(:answer))
+  end
+
+  private def same_every_pass(*body, offset:)
+    bends = bends_of(water(:sea), scroll_rows(:sea, row: :row, offset: offset, body: body))
+    bends.same_every_pass?(bends.bend_for(:sea))
+  end
+
   def test_a_bend_carries_its_row_its_offset_and_its_block
     body = [set(:a, 1)]
     bend = bends_of(water(:sea), scroll_rows(:sea, row: :sea_row, offset: var_ref(:a), body: body)).bends.first

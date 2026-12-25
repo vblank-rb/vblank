@@ -1787,6 +1787,7 @@ module VBlank
               @asm.load(:a, :e)
               @asm.cp_a(past)
               @asm.jump(:c, row)
+              emit_note_bend_worked(bend)
             end
 
             # The rows' loop stops with the variable at the height; a game that never waits leaves
@@ -1811,9 +1812,15 @@ module VBlank
             # Where a bend's rows are kept as a pass works them out: a byte for each row of the screen.
             def bend_table(bend)
               @bend_tables ||= {}
+              @bends_may_differ ||= @memory.reserve(Runtime::Picture::BENDS_MAY_DIFFER, 1, always_in_view: true) if notes_bend_worked?(bend)
               @bend_tables[bend.background] ||= @memory.reserve("the bend of #{bend.background.inspect}", Console::GBCHardware::SCREEN_HEIGHT,
                                                             always_in_view: true)
             end
+
+            # Whether a pass notes that it worked +bend+ out (BENDS_MAY_DIFFER): its rows can
+            # differ from the pass before's, and the game changes cells, which alone can hold the
+            # upload past the blank.
+            def notes_bend_worked?(bend) = sets_cells? && !@plan.row_bends.same_every_pass?(bend)
 
             # The row in the bend's variable kept in its table: the low byte of how far along.
             def emit_store_row_offset(bend)
@@ -1827,6 +1834,14 @@ module VBlank
               @asm.load(:bc, bend_table(bend))
               @asm.add_hl(:bc)
               @asm.load([:hl], :e)
+            end
+
+            # Once a pass for a bend that can differ, after its rows.
+            def emit_note_bend_worked(bend)
+              return unless notes_bend_worked?(bend)
+
+              @asm.load(:a, 1)
+              @asm.load([@memory[Runtime::Picture::BENDS_MAY_DIFFER]], :a)
             end
 
             # Reference#bend_offset_at: a background is drawn with its own bend, or flat when it has

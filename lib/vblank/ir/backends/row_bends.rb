@@ -77,6 +77,14 @@ module VBlank
           [0, *compared.flat_map { |test| rows_it_turns_at(test, bend.row) }].uniq.select { |row| row.between?(0, height - 1) }.sort
         end
 
+        # Whether +bend+'s block gives each row the same answer on every pass: worked out from its
+        # row, the numbers written in the game and the tables in the cartridge, and from variables
+        # only once the block has written them for this row.
+        def same_every_pass?(bend)
+          written = written_after(bend.body, Set[bend.row])
+          !written.nil? && reads_only?(bend.offset, written)
+        end
+
         # Whether the game can tell +bend+'s block ran while its background is not up: a block that
         # only works numbers out changes nothing, unless it reads a list, whose index can stop the
         # game. A test that only stops the game (the guard of a division by a number the game
@@ -88,6 +96,31 @@ module VBlank
         end
 
         private
+
+        # The variables holding this row's numbers once +statements+ have run, from +written+, or
+        # nil where one reads a variable that does not yet, or does other than work a number out.
+        def written_after(statements, written)
+          statements.reduce(written) do |known, node|
+            case node.kind
+            when :set
+              break nil unless reads_only?(node.value, known)
+
+              known | [node.var]
+            when :if
+              first = written_after(node.children, known)
+              other = written_after(node.else&.children.to_a, known)
+              break nil unless first && other && reads_only?(node.cond, known)
+
+              first & other
+            else
+              break nil
+            end
+          end
+        end
+
+        def reads_only?(value, known)
+          value.walk.all? { |node| BAND_VALUES.include?(node.kind) && (node.kind != :var_ref || known.include?(node.name)) }
+        end
 
         def plain_work?(node)
           return false unless (node.value? ? BAND_VALUES : BAND_STATEMENTS).include?(node.kind)

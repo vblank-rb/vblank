@@ -140,6 +140,16 @@ module VBlank
             BENDS_FROM = "rt picture bends from"
             BEND_BASE = "rt picture bend base"
             BENDING = "rt picture bending"
+            # Not nought once a pass has worked out a bend whose rows can differ from the pass
+            # before's (Lowering::Picture#emit_note_bend_worked), until they are copied: late cells
+            # copy the table first only then. BENDS_COPIED_EARLY where they have, until the copy at
+            # the upload's end is passed over. Reserved only by a game that has such a bend and
+            # changes cells.
+            BENDS_MAY_DIFFER = "rt picture bends may differ"
+            BENDS_COPIED_EARLY = 2
+            # The rows the copy ahead of late cells copies on each turn of its loop: what the loop
+            # itself costs is time taken from the blank.
+            ROWS_A_COPY_TURN = 8
             # A fade or tint (#emit_tint): what the colours are moved toward (TOWARD_*), the colour, and how
             # far (two bytes); then the palettes whose colours are owed to the copy the blank sends, a bit
             # for each (the backgrounds' byte, then the sprites'), and 1 while the walk's tables are owed.
@@ -1933,18 +1943,14 @@ module VBlank
               asm.load(:a, [memory[BENDING]])
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_bends_copy_done")
-              asm.load(:a, [memory[BENDS_FROM]])
-              asm.load(:l, :a)
-              asm.load(:a, [memory[BENDS_FROM] + 1])
-              asm.load(:h, :a)
-              asm.load(:de, memory[BENDS])
-              asm.load(:b, Console::GBCHardware::SCREEN_HEIGHT)
-              asm.label("rt_bends_copy_row")
-              asm.load(:a, [:hli])
-              asm.load([:de], :a)
-              asm.inc(:de)
-              asm.dec(:b)
-              asm.jump_relative(:nz, "rt_bends_copy_row")
+              if memory.reserved?(BENDS_MAY_DIFFER) # not again after late cells copied them
+                asm.load(:a, [memory[BENDS_MAY_DIFFER]])
+                asm.cp_a(BENDS_COPIED_EARLY)
+                asm.load(:a, 0) # keeps the flags
+                asm.load([memory[BENDS_MAY_DIFFER]], :a)
+                asm.jump_relative(:z, "rt_bends_copy_done")
+              end
+              emit_bend_rows_copy(asm, memory, "rt_bends_copy_row", rows_a_turn: 1)
               asm.label("rt_bends_copy_done")
               asm.pop(:af)
               asm.ret
@@ -2015,7 +2021,7 @@ module VBlank
               asm.load_high(:a, h::LCDC)
               asm.bit(7, :a)
               emit_blank_write_ends(asm, memory) # the late writes hold interrupts off their own way
-              asm.jump(:nz, "rt_picture_cells_late")
+              asm.jump(:nz, memory.reserved?(BENDS_MAY_DIFFER) ? "rt_picture_cells_late_bent" : "rt_picture_cells_late")
               asm.label("rt_picture_cells_in_blank")
               asm.load(:a, [:hli])
               asm.load(:e, :a)
@@ -2065,6 +2071,7 @@ module VBlank
               asm.jump_relative(:nz, "rt_picture_cells_move")
               asm.ret
 
+              emit_bends_copy_before_late_cells(asm, memory) if memory.reserved?(BENDS_MAY_DIFFER)
               emit_cells_late(asm)
 
               emit_upload_whole(asm, memory, share_asm)
@@ -2732,6 +2739,46 @@ module VBlank
               asm.load(:e, :a)
               asm.load(:a, [:hli])
               asm.load(:d, :a)
+            end
+
+            # The table of the background up into BENDS, +rows_a_turn+ rows on each turn of the loop
+            # +label+ names. A, B, D, E, H and L are spent.
+            def emit_bend_rows_copy(asm, memory, label, rows_a_turn:)
+              asm.load(:a, [memory[BENDS_FROM]])
+              asm.load(:l, :a)
+              asm.load(:a, [memory[BENDS_FROM] + 1])
+              asm.load(:h, :a)
+              asm.load(:de, memory[BENDS])
+              asm.load(:b, Console::GBCHardware::SCREEN_HEIGHT / rows_a_turn)
+              asm.label(label)
+              rows_a_turn.times do
+                asm.load(:a, [:hli])
+                asm.load([:de], :a)
+                asm.inc(:de)
+              end
+              asm.dec(:b)
+              asm.jump_relative(:nz, label)
+            end
+
+            # Late cells hold the upload past the blank, so rows of a bend that can differ are
+            # copied for the line interrupt first: copied after the cells, the rows the display
+            # has drawn by then show the pass before's. Other rows are left to the copy at the
+            # upload's end. On into rt_picture_cells_late, B and HL as they were.
+            def emit_bends_copy_before_late_cells(asm, memory)
+              asm.label("rt_picture_cells_late_bent")
+              asm.load(:a, [memory[BENDING]])
+              asm.and_a(:a)
+              asm.jump(:z, "rt_picture_cells_late")
+              asm.load(:a, [memory[BENDS_MAY_DIFFER]])
+              asm.and_a(:a)
+              asm.jump(:z, "rt_picture_cells_late")
+              asm.load(:a, BENDS_COPIED_EARLY)
+              asm.load([memory[BENDS_MAY_DIFFER]], :a)
+              asm.push(:bc)
+              asm.push(:hl)
+              emit_bend_rows_copy(asm, memory, "rt_picture_cells_bends_row", rows_a_turn: ROWS_A_COPY_TURN)
+              asm.pop(:hl)
+              asm.pop(:bc)
             end
 
             # rt_picture_cells_late: the B cells from HL on that the blank did not reach, while the display
