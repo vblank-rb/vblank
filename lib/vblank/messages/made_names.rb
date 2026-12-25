@@ -211,6 +211,8 @@ module VBlank
                               job = POOL_JOBS[parts[:part].to_sym]
                               job && format(job, parts[:pool])
                             end),
+        # The items `start_over` copies back into a list that setup changed after declaring it.
+        start_list: Kind.new(spelling: "__startlist_%{list}", parts: { list: ANY }, words: nil),
         draw_order: Kind.new(spelling: "__draw_order_%{number}__%{part}", parts: { number: "\\d+", part: PLAIN },
                              words: lambda do |parts|
                                "putting the sprites of draw_in_order ##{parts[:number]} in order" if parts[:part] == "sort"
@@ -297,6 +299,7 @@ module VBlank
         when :tile_pictures_part then "tile_pictures :#{parts[:group]}"
         when :draw_order then "draw_in_order ##{parts[:number]}"
         when :place_part then "place :#{parts[:place]}"
+        when :start_list then "the copy start_over keeps of #{collection_words(parts[:list], arrays)}"
         when :fixed_faces then "an Array given to `draw_place` as faces:"
         when :unpacking_part then "the data pack"
         else "list :#{list_name}"

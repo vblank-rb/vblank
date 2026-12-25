@@ -16,6 +16,9 @@ module VBlank
         swap: ["keeps one number while the others are written.", nil],
         start_value: ["keeps the number setup gave a variable, for start_over to put back.",
                       "Unneeded if nothing changes the variable after setup."],
+        start_list: ["keeps the items setup gave an Array, for start_over to put back.",
+                     "Unneeded if nothing changes the Array after setup."],
+        start_list_place: ["keeps the place in an Array as its items are copied for start_over.", nil],
         handed_copy: ["keeps a number of its own, as Ruby does: this instance variable was handed another " \
                       "place's number, and game code gives it another.",
                       "Unneeded if you change the other place itself (`cursor.selection = 5`) where you mean " \
@@ -75,11 +78,11 @@ module VBlank
         notes = rom.respond_to?(:hidden_variables) ? rom.hidden_variables : []
         return if notes.empty?
 
-        printer.puts("hidden variables: #{notes.length} (#{notes.length * BYTES_EACH} bytes)")
+        printer.puts("hidden variables: #{notes.length} (#{bytes_of(notes)} bytes)")
         notes.group_by { |note| [note.source, note.why] }.each do |(source, why), same|
           said, advice = WORDS.fetch(why)
           count = same.length > 1 ? "#{same.length} of them, " : ""
-          printer.puts("  #{place(source)}  #{line_text(source)}  #{said} (#{count}#{same.length * BYTES_EACH} bytes)")
+          printer.puts("  #{place(source)}  #{line_text(source)}  #{said} (#{count}#{bytes_of(same)} bytes)")
           printer.puts("    #{advice}") if advice
         end
         printer.puts("")
@@ -88,15 +91,17 @@ module VBlank
       # The same list as data, for `rom.profile(format: :json)`.
       def as_json(rom)
         notes = rom.hidden_variables
-        { hidden_variables: { count: notes.length, bytes: notes.length * BYTES_EACH,
+        { hidden_variables: { count: notes.length, bytes: bytes_of(notes),
                               lines: notes.map { |note| line_json(note) } } }
       end
 
       def line_json(note)
         said, advice = WORDS.fetch(note.why)
-        { at: place(note.source), line: line_text(note.source), why: note.why.to_s, bytes: BYTES_EACH, says: said,
+        { at: place(note.source), line: line_text(note.source), why: note.why.to_s, bytes: bytes_of([note]), says: said,
           advice: advice }
       end
+
+      def bytes_of(notes) = notes.sum { |note| note.bytes || BYTES_EACH }
 
       def place(source) = source ? Messages::AuthorSource.file_and_line(source) : "the library"
 

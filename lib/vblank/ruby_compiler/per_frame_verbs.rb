@@ -2255,6 +2255,9 @@ module VBlank
       # (ChosenStarts).
       def note_list_start_pushes(name, pushes) = @ruby_compiler_list_starts[name] = pushes
 
+      def list_start_pushes(name) = @ruby_compiler_list_starts[name]
+      private :list_start_pushes
+
       # The list +name+ made again as power-on made it (Parts#emit_list_start), with the items
       # setup's Array gave it.
       def emit_list_start(name)

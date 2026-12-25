@@ -5996,6 +5996,58 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_start_over_puts_back_an_array_a_repeat_wrote_in_setup
+    agrees("repeat { row[1] = rand }, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      part :play
+      row = [3, 7]
+      repeat(1) { row[1] = rand(30..30) }
+      game_loop do
+        passes += 1
+        row[1] += 1
+        a = row[1]
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_an_array_a_func_grew_in_setup
+    agrees("func { row << 5 }, start_over on the third pass", reads: %i[a n], passes: 8) do
+      a = 0
+      n = 0
+      passes = 0
+      part :play
+      row = [3, 7]
+      func(:grow) { row << 5 }
+      call :grow
+      game_loop do
+        passes += 1
+        row << 1 if passes < 3
+        row[2] += 1
+        a = row[2]
+        n = row.size
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_an_array_an_every_wrote_in_setup
+    agrees("every { row[0] += 4 }, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      part :play
+      row = [3, 7]
+      every(1) { row[0] += 4 }
+      game_loop do
+        passes += 1
+        row[0] += 1
+        a = row[0]
+        start_over :play if passes == 3
+      end
+    end
+  end
+
   # A number a line above the loop changed, then an item or a field holds: each place its own.
 
   def test_a_drawn_number_stepped_on_its_line_and_then_held_by_an_item_changes_alone

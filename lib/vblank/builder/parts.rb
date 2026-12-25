@@ -240,7 +240,9 @@ module VBlank
         part_members.fetch(name, []).each do |member|
           case member.kind
           when :var then emit_variable_start(member.thing, declared: member.framework && !member.drawn)
-          when :list then emit_list_start(member.thing)
+          when :list
+            written = last_setup_list_write_to_copy(member.thing)
+            written ? emit_list_copied_back(member.thing, written) : emit_list_start(member.thing)
           when :pool then pool_refill_nodes(member.thing).each { |node| record(node) }
           when :shown then member.thing.shown ? member.thing.sprite.show : member.thing.sprite.hide
           end
@@ -270,9 +272,68 @@ module VBlank
         if writes.all? { |write| number_set?(write, name) }
           return record(Build.set(name, Build.int(writes.empty? ? 0 : writes.last.node.value.value)))
         end
-        return unless changed_in_play?(name)
+        return unless variable_changed_in_play?(name)
 
         record(Build.set(name, Build.var_ref(start_value_variable(name, writes.last.statement))))
+      end
+
+      # The last statement of setup that writes the list +name+, where the list declared again would
+      # not be what setup left and the game changes it; nil where declaring it again is enough.
+      # A list a save wrote goes back to its declared items.
+      def last_setup_list_write_to_copy(name)
+        return if chosen_list_start?(name) || !list_changed_in_play?(name)
+
+        declared = list_start_pushes(name) || []
+        saved = false
+        last = nil
+        rewritten = setup_statements.flat_map do |statement|
+          nodes_run_by(statement, {}).filter_map do |node, loading|
+            next unless node.kind != :list_new && node.own_lists_written.include?(name)
+
+            saved ||= loading
+            last = statement
+            node unless declared.any? { |push| push.equal?(node) } && !reads_number_play_changes?(node)
+          end
+        end
+        last unless saved || rewritten.empty?
+      end
+
+      # Does +node+ read a variable the game changes after setup?
+      def reads_number_play_changes?(node)
+        node.walk.any? { |each| each.kind == :var_ref && variable_changed_in_play?(each.name) }
+      end
+
+      # The statements that make the list +name+ again as declared, where the plain Ruby compiler
+      # keeps them (RubyCompiler::PerFrameVerbs#note_list_start_pushes).
+      def list_start_pushes(_name) = nil
+
+      # The list +name+ emptied and given the items it held after +written+, the last statement of
+      # setup that writes it: they are copied into a list of their own there.
+      def emit_list_copied_back(name, written)
+        made = declared_list_node(name)
+        copy = start_list_copy(name, made, written)
+        record(Build.list_new(name, made.capacity, width: made.width || :word, fast: made.fast))
+        record(list_items_added(name, from: copy))
+      end
+
+      def list_items_added(name, from:)
+        index = (@start_list_place ||= hidden_variable(:start_list_place).name)
+        Build.repeat(Build.list_len(from), index, Build.list_push(name, Build.list_get(from, Build.var_ref(index))))
+      end
+
+      def start_list_copy(name, made, written)
+        (@start_list_copies ||= {})[name] ||= begin
+          copy = Messages::MadeNames.make(:start_list, list: name)
+          width = made.width || :word
+          above = @program.children.take_while { |statement| statement.kind != :loop }
+          last = above.find { |statement| statement.equal?(written) } || above.last
+          record_at(Builder::StatementMark.new(container: @program, last: last)) do
+            record(Build.list_new(copy, made.capacity, width: width, fast: made.fast))
+            record(list_items_added(copy, from: name))
+          end
+          note_hidden_variable(copy, :start_list, bytes: made.capacity * { byte: 1, half: 2, word: 4 }.fetch(width))
+          copy
+        end
       end
 
       # A line setup runs that writes a variable: +node+, in the program statement +statement+.
@@ -340,15 +401,20 @@ module VBlank
 
       def save_made_name?(name) = Messages::MadeNames.read(name)&.first.to_s.start_with?("save_")
 
-      # Does a line that runs after setup change +name+: in the game loop, a routine or a timer's
-      # handler? Another `start_over`'s routine only puts it back.
-      def changed_in_play?(name)
+      # Does a line that runs after setup change the variable +name+, or the list +name+?
+      def variable_changed_in_play?(name) = nodes_played.any? { |node| node.own_variables_written.include?(name) }
+
+      def list_changed_in_play?(name) = nodes_played.any? { |node| node.own_lists_written.include?(name) }
+
+      # The nodes of the lines that run after setup: in the game loop, a routine or a timer's
+      # handler. Another `start_over`'s routine only puts things back.
+      def nodes_played
         statements = @program.children.reject do |child|
           child.kind == :func && Messages::MadeNames.read(child.name)&.first == :start_over
         end
         first_loop = statements.index { |statement| statement.kind == :loop } || statements.size
         played = statements.each_with_index.select { |child, at| at >= first_loop || ROUTINE_KINDS.include?(child.kind) }
-        played.any? { |child, _at| child.walk.any? { |node| node.own_variables_written.include?(name) } }
+        played.flat_map { |child, _at| child.walk.to_a }
       end
 
       # The variable holding what setup gave +name+, set right after +written+, the last statement

@@ -29,4 +29,27 @@ class TestPartsCartridge < Minitest::Test
 
     assert_equal [13, 13], [v.var(:first), v.var(:back)]
   end
+
+  # The copy of an Array that start_over copies back is memory the profile names.
+  def test_the_console_puts_back_an_array_setup_wrote_and_the_profile_names_its_copy
+    rom = VBlank.build("ROWS", console: :gba, out: StringIO.new, err: StringIO.new) do
+      screen :tiled, backdrop: :black
+      passes = 0
+      back = 0
+      part :play
+      row = [3, 7]
+      repeat(1) { row[1] = 30 }
+      game_loop do
+        passes += 1
+        back = row[1] if passes == 4
+        row[1] += 1
+        start_over :play if passes == 3
+      end
+    end
+    v = assert_emulator_loads_rom(rom, frames: 8, vars: rom.var_addresses)
+    notes = rom.hidden_variables.select { |note| note.why == :start_list }
+
+    assert_equal 30, v.var(:back)
+    assert_equal [8], notes.map(&:bytes)
+  end
 end

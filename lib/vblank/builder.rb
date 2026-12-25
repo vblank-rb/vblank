@@ -143,9 +143,10 @@ module VBlank
     Build = IR::Build
 
     # One variable the build added for the author: its name, the line that needed it, and why.
-    # +local+ is the plain Ruby local it holds the number of (Value#owner_name), or nil.
-    HiddenVariableNote = Data.define(:name, :source, :why, :local) do
-      def initialize(name:, source:, why:, local: nil) = super
+    # +local+ is the plain Ruby local it holds the number of (Value#owner_name), or nil. +bytes+ is
+    # what it takes where that is not the four of one number.
+    HiddenVariableNote = Data.define(:name, :source, :why, :local, :bytes) do
+      def initialize(name:, source:, why:, local: nil, bytes: nil) = super
     end
 
     # A line of game code that gave a name a new number while it held a game variable.
@@ -853,8 +854,8 @@ module VBlank
       refuse_painted_background_changes! # ...and so is every `screen` line
       refuse_numbers_followed_with_no_variable!
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
-      drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
       refuse_setup_changes_to_shared_numbers! # ...and every line that changes a number setup handed on
+      drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
       drop_unneeded_field_copies # ...and every timer's handler and bend that could change a field's number
 
       drop_waits_in_handler_funcs # before the finalize passes that fill in what follows each boundary
@@ -1866,9 +1867,9 @@ module VBlank
 
     # Lists the variable +name+, made beside a place for the game, as a hidden variable of kind
     # +why+ (Diagnostics::HiddenVariables::WORDS) at the line being built. An internal hook.
-    def note_hidden_variable(name, why, source: nil)
+    def note_hidden_variable(name, why, source: nil, bytes: nil)
       source ||= Messages::AuthorSource.author_source
-      @hidden_variable_notes << HiddenVariableNote.new(name:, source:, why:)
+      @hidden_variable_notes << HiddenVariableNote.new(name:, source:, why:, bytes:)
     end
 
     # The hidden variable +name+ holds the number of the plain local +local+ (Value#owner_name=),
@@ -2117,7 +2118,6 @@ module VBlank
       forget_dropped_variables(IR::UnneededCopies.drop_unwritten!(@program, @handed_copies - needed))
     end
 
-    # The variables +names+, which a pass left out of the program, forgotten everywhere the builder
     # The handed copies of a number that a line changes later, which keep theirs: only the plain
     # Ruby compiler hands one on (RubyCompiler::SetupWrites).
     def copies_of_numbers_play_changes = []
@@ -2125,6 +2125,7 @@ module VBlank
     # Only the plain Ruby compiler hands one number to two places (RubyCompiler::SetupWrites).
     def refuse_setup_changes_to_shared_numbers!; end
 
+    # The variables +names+, which a pass left out of the program, forgotten everywhere the builder
     # keeps them: their names, their notes where they are hidden, and their place among the unique
     # names and the fractions, which the program is handed. One pass over the hidden notes
     # serves all of them: a pass drops thousands of names in a big program, and one for each

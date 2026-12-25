@@ -66,6 +66,7 @@ class TestMadeNames < Minitest::Test
     held_tiles: {},
     held_tiles_drop: {},
     place_part: { place: :cube, part: :draw },
+    start_list: { list: :row },
     viewer_part: { viewer: :eye, part: :ahead_z },
     viewer_sines: {},
     picked_cells: { number: 2 },
