@@ -11,12 +11,18 @@ class TestLoweringPlan < Minitest::Test
   BUILD = VBlank::IR::Build
   BACKENDS = { gbc: Backends::GBC, snes: Backends::SNES, genesis: Backends::Genesis, ps1: Backends::PS1 }.freeze
 
-  # A step each console cannot do at all (Console::Answers): the Color has a clock and no light, the
-  # others no clock.
-  LACKED_STEP_BY_CONSOLE = { gbc: -> { BUILD.shade_outside(row: 0, left: 0, right: 10, amount: 4) } }.freeze
-  CLOCK_STEP = -> { BUILD.set(:hour, BUILD.clock(:hour)) }
+  # A step each console refuses (Console::Answers) and the verb that writes it: the Color reads a
+  # clock and draws no light, the others read no clock.
+  LACKED_STEP_BY_CONSOLE = { gbc: [-> { BUILD.shade_outside(row: 0, left: 0, right: 10, amount: 4) }, :spotlight] }.freeze
+  CLOCK_STEP = [-> { BUILD.set(:hour, BUILD.clock(:hour)) }, :clock].freeze
 
-  private def lacked_step(console) = LACKED_STEP_BY_CONSOLE.fetch(console, CLOCK_STEP).call
+  private def lacked_step(console) = LACKED_STEP_BY_CONSOLE.fetch(console, CLOCK_STEP).first.call
+
+  # What a refusal of the lacked step says: the start of the answer's own words.
+  private def lacked_words(console)
+    verb = LACKED_STEP_BY_CONSOLE.fetch(console, CLOCK_STEP).last
+    Regexp.new(Regexp.escape(VBlank::Console.for(console).answers.words_of(verb)[0, 40]))
+  end
 
   private def calls_itself = [BUILD.func(:again, BUILD.call(:again)), BUILD.call(:again)]
 
@@ -30,7 +36,7 @@ class TestLoweringPlan < Minitest::Test
     BACKENDS.each_key do |console|
       error = refusal(console, *calls_itself, lacked_step(console))
 
-      assert_match(/cannot:/, error.message, "#{console}: what the console lacks comes first")
+      assert_match(lacked_words(console), error.message, "#{console}: what the console lacks comes first")
     end
   end
 
@@ -114,7 +120,7 @@ class TestLoweringPlan < Minitest::Test
       faults = [[[], /cartridge holds/],
                 [BUILD.set(:line, BUILD.read_scanline), /only means something on the Game Boy Advance/],
                 [BUILD.wait_vblank, /does not make that yet/],
-                [lacked_step(console), /cannot:/],
+                [lacked_step(console), lacked_words(console)],
                 [calls_itself, /can call itself again/]]
       faults.each_index do |first|
         program = BUILD.program(*faults.drop(first).flat_map { |step, _| Array(step) }, BUILD.halt)

@@ -87,9 +87,8 @@ module VBlank
           shading: works("a shading is data in the cartridge. To draw a place with it is refused: see `draw_place`."),
           screen_spot: works("the processor turns and projects the point. With no multiply instruction, each " \
                              "spot takes many times longer than on a Game Boy Advance."),
-          draw_place: refused("a Game Boy Color has no multiply instruction, and a place takes many multiplies " \
-                              "for each point it turns. This build does not draw a place on a Color. For a " \
-                              "view of walls, use `draw_column_at`."),
+          draw_place: refused("this build does not draw a place on a Game Boy Color yet. For a view of walls, " \
+                              "use `draw_column_at`.", because: :not_made),
           clear_screen: works,
           inside: works,
           grid: works,
@@ -113,19 +112,20 @@ module VBlank
           flash_screen: works,
           fade_level: works,
           shake_screen: works,
-          pixelate: refused("a Game Boy Color cannot show the screen in blocks: it has no mosaic. Use " \
-                            "`fade_out` and `fade_in` to go from one screen to the next."),
-          pixelate_in: refused("see `pixelate`."),
-          pixelate_out: refused("see `pixelate`."),
+          pixelate: refused("this build does not show the screen in blocks on a Game Boy Color yet. Use " \
+                            "`fade_out` and `fade_in` to go from one screen to the next.", because: :not_made),
+          pixelate_in: refused("see `pixelate`.", because: :not_made),
+          pixelate_out: refused("see `pixelate`.", because: :not_made),
           pixelate_size: works,
-          spotlight: refused("a light darkens everything outside a circle, which needs the Advance's " \
-                             "blending. Use `fade` to darken the whole screen."),
-          iris_in: refused("the iris is the game's light closing, which a Game Boy Color cannot draw " \
-                           "(see `spotlight`). Use `fade_out` and `fade_in`."),
-          iris_out: refused("see `iris_in`."),
-          iris_shut?: refused("see `iris_in`."),
+          spotlight: refused("this build does not darken the screen outside a light on a Game Boy Color yet. " \
+                             "Use `fade` to darken the whole screen.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing (see `spotlight`), which this build does not " \
+                           "make on a Game Boy Color yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_out: refused("see `iris_in`.", because: :not_made),
+          iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: refused("a Game Boy Color cannot resize a sprite. Draw the sprite's sizes as poses and " \
-                         "`face` them in turn."),
+                         "`face` them in turn.", because: :hardware,
+                         source: "Pan Docs, \"OAM\", \"Byte 3 — Attributes/Flags\""),
           camera_follows: works,
 
           # --- pictures and sprites ---
@@ -271,7 +271,7 @@ module VBlank
           dump_func: works("it lists the SM83 code a routine was made into, with the game's variables and " \
                            "the runtime's routines by name."),
           entry: refused("`entry` is raw ARM for the Advance's processor, which a Game Boy Color does " \
-                         "not have."),
+                         "not have.", because: :hardware, source: "Pan Docs, \"Specifications\", \"CPU\""),
 
           # --- input ---
           held: works("the eight buttons a Game Boy Color has. `:l` and `:r` are refused: it has no " \
@@ -339,9 +339,9 @@ module VBlank
                         "game was sounding comes back then, and so does a wave note a song is holding. A " \
                         "sound effect's wave part is not heard while a recording plays, and its next note " \
                         "after the recording sounds."),
-          instrument: refused("an instrument plays a recording as a part of a song, and a Game Boy " \
-                              "Color plays a song's parts on its square, wave and noise voices only (see " \
-                              "`song`). Write the part for the square or wave voice."),
+          instrument: refused("this build does not play a recording as a part of a song on a Game Boy " \
+                              "Color yet: a song's parts play on its square, wave and noise voices (see " \
+                              "`song`). Write the part for the square or wave voice.", because: :not_made),
           adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
           adlib_effect: works("see `adlib_song`.")
         })
@@ -359,9 +359,10 @@ module VBlank
             the same game on a smaller machine: a 160×144 screen (`screen_width`, `screen_height`),
             eight buttons, one background, forty sprites (ten on a row of the screen), and colours in
             lists of four: eight lists for the screen behind the sprites, and eight for the sprites.
-            Every verb has one of two answers there:
+            Every verb has one of three answers there:
 
             - **works** — the same game, played the same way.
+            - **partly** — the verb works, but for the parts listed under it.
             - **refused** — the build stops before anything is made, naming the hardware the Color
               lacks and what to use instead. Nothing is shown differently: a game either plays the
               same on the Color or is refused there.

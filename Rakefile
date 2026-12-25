@@ -262,6 +262,32 @@ namespace :test do
   end
 end
 
+# Each console's answers (Console::Answers) proved on its own build: the cases of
+# test/all/vblank/console/answers/, played by the six runs that make a console's own cartridge or
+# program. The C, JavaScript and Ruby runs are not among them, since their builds are not a
+# console's.
+namespace :test do
+  desc "Prove the console answers that have a case, on each console's own build"
+  task :answers do
+    ENV["TEST"] = FileList["test/all/vblank/console/answers/test_*.rb"].join(",")
+    clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+    runs = VBlank::Console::KITS.keys.map do |console|
+      started = clock.call
+      begin
+        Rake::Task["test:lowering:#{console}"].invoke
+        [console, "passed", clock.call - started]
+      rescue RuntimeError => e
+        warn e.message
+        [console, "FAILED", clock.call - started]
+      end
+    end
+
+    puts "", "Console answers:"
+    runs.each { |console, result, seconds| puts format("  %-8s %-6s %4d s", console, result, seconds.round) }
+    abort "Some console answers are not proved." if runs.any? { |_, result, _| result == "FAILED" }
+  end
+end
+
 namespace :speed do
   desc "How fast each example plays as Ruby, with no JIT, YJIT and ZJIT (rake speed:ruby ONLY=pong PICTURES=600; " \
        "GAMES=path.rb GAME_SETTINGS=name=value)"

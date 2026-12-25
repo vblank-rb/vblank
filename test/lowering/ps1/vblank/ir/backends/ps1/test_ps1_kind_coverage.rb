@@ -68,16 +68,6 @@ class TestPS1KindCoverage < Minitest::Test
         background :ground, tiles: :field, map: ["ll"]
         game_loop { wait_vblank }
       end,
-      sprite_tiles: proc do
-        screen :tiled
-        colors :ball, %i[white red]
-        image :reds, width: 8, height: 8, colors: :ball, places: Array.new(64, 1)
-        set = sprite_tiles :ball_tiles, count: 1, colors: :ball
-        image :spin, tiles_from: :ball_tiles, pieces: [[0, 0, 0]]
-        sprite :ball, at: [40, 20], facing: { spin: :spin }
-        set.copy_from :reds, at: 0, count: 1, to: 0
-        game_loop { wait_vblank }
-      end,
       picture_groups: on_tiles do
         rooms = picture_groups :rooms, { 0 => %i[hero], 1 => %i[stripe] }
         look = var :look, 0

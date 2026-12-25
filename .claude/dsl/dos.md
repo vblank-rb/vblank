@@ -16,9 +16,10 @@ protected mode. Its code is held to 64K, and its pictures and tables together to
 
 `examples/everywhere.rb` is one game file built for the Advance and DOS among others: it lays
 itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)` to give DOS's
-program a second ball, to show how. Every verb has one of two answers there:
+program a second ball, to show how. Every verb has one of three answers there:
 
 - **works** — the same game, played the same way.
+- **partly** — the verb works, but for the parts listed under it.
 - **refused** — the build stops before anything is made, naming the hardware a PC lacks and
   what to use instead.
 
@@ -123,7 +124,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `scene` — works: see `func` for `fast:`.
 - `uses` — works: a pack's verbs are verbs of the game's own, and each one has its answer here.
 - `data_pack` — works: the program holds what each slot holds, as if the game had written it.
-- `dump_func` — **refused**: it lists the ARM a routine was made into, and a PC has no ARM processor to list it for.
+- `dump_func` — **refused**: this build does not list a routine's code for a PC yet.
 - `entry` — **refused**: `entry` is raw ARM for the Advance's processor, which a PC does not have.
 - `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
 - `held` — works: a game names the pad's buttons by the shared names: `:a` is Ctrl, `:b` Alt, `:l` Z, `:r` X, `:start` Enter, `:select` Right Shift, and the arrows are the D-pad. There is no `:x` or `:y`, and no joystick: the build reads the keyboard alone. `player: 2` is refused.

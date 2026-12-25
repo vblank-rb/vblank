@@ -193,7 +193,8 @@ module VBlank
               next unless screenful.scenery.any? { |node| node.layer == layer.name }
               next unless screenful.objects.any? { |node| node.layer == layer.name || node.layers&.include?(layer.name) }
 
-              return [Answers::Refusal.new(layer, background_and_sprite_message(layer, screenful.scene))]
+              return [Answers::Refusal.new(node: layer, words: background_and_sprite_message(layer, screenful.scene),
+                                           because: :hardware, verb: :layers)]
             end
           end
           []
@@ -211,7 +212,9 @@ module VBlank
         # What .claude/dsl/game-boy-advance.md says: the answers with words of their own, then every
         # other verb by name.
         def self.reference
-          said, plain = (ANSWERS.keys - Answers::LEFT_OFF_THE_PAGE).partition { |verb| answer(verb).words != PLAIN }
+          said, plain = (ANSWERS.keys - Answers::LEFT_OFF_THE_PAGE).partition do |verb|
+            answer(verb).words != PLAIN || answer(verb).shortfalls.any?
+          end
           # The plain ones by name, in lines of about a hundred characters.
           names = "#{plain.map { |verb| "`#{verb}`" }.join(', ')}.".gsub(/(.{1,96})(?:\s+|\z)/, "\\1\n").chomp
           <<~MARKDOWN
@@ -220,8 +223,9 @@ module VBlank
             A game built for the Advance (`VBlank.game "NAME", consoles: %i[gba]`, then
             `vblank build`) has a 240×160 screen (`screen_width`, `screen_height`), ten buttons,
             four backgrounds, 128 sprites and lists of sixteen colours. Every verb works there: the
-            verbs were written for the Advance first. The Game Boy Color's answers are in
-            `.claude/dsl/game-boy-color.md`.
+            verbs were written for the Advance first. A few verbs have a part that does not work.
+            Those answer **partly** — the verb works, but for the parts listed under it. The Game
+            Boy Color's answers are in `.claude/dsl/game-boy-color.md`.
 
             #{answer_lines(said).join("\n")}
 

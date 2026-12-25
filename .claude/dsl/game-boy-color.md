@@ -5,9 +5,10 @@ A game built for the Color too (`VBlank.game "NAME", consoles: %i[gba gbc]`, the
 the same game on a smaller machine: a 160×144 screen (`screen_width`, `screen_height`),
 eight buttons, one background, forty sprites (ten on a row of the screen), and colours in
 lists of four: eight lists for the screen behind the sprites, and eight for the sprites.
-Every verb has one of two answers there:
+Every verb has one of three answers there:
 
 - **works** — the same game, played the same way.
+- **partly** — the verb works, but for the parts listed under it.
 - **refused** — the build stops before anything is made, naming the hardware the Color
   lacks and what to use instead. Nothing is shown differently: a game either plays the
   same on the Color or is refused there.
@@ -44,7 +45,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `change_picture` — works: a slot is a number in a list. To draw the place is refused: see `draw_place`.
 - `shading` — works: a shading is data in the cartridge. To draw a place with it is refused: see `draw_place`.
 - `screen_spot` — works: the processor turns and projects the point. With no multiply instruction, each spot takes many times longer than on a Game Boy Advance.
-- `draw_place` — **refused**: a Game Boy Color has no multiply instruction, and a place takes many multiplies for each point it turns. This build does not draw a place on a Color. For a view of walls, use `draw_column_at`.
+- `draw_place` — **refused**: this build does not draw a place on a Game Boy Color yet. For a view of walls, use `draw_column_at`.
 - `clear_screen` — works: the same as on the Advance.
 - `inside` — works: the same as on the Advance.
 - `grid` — works: the same as on the Advance.
@@ -57,12 +58,12 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `flash_screen` — works: the same as on the Advance.
 - `fade_level` — works: the same as on the Advance.
 - `shake_screen` — works: the same as on the Advance.
-- `pixelate` — **refused**: a Game Boy Color cannot show the screen in blocks: it has no mosaic. Use `fade_out` and `fade_in` to go from one screen to the next.
+- `pixelate` — **refused**: this build does not show the screen in blocks on a Game Boy Color yet. Use `fade_out` and `fade_in` to go from one screen to the next.
 - `pixelate_in` — **refused**: see `pixelate`.
 - `pixelate_out` — **refused**: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — **refused**: a light darkens everything outside a circle, which needs the Advance's blending. Use `fade` to darken the whole screen.
-- `iris_in` — **refused**: the iris is the game's light closing, which a Game Boy Color cannot draw (see `spotlight`). Use `fade_out` and `fade_in`.
+- `spotlight` — **refused**: this build does not darken the screen outside a light on a Game Boy Color yet. Use `fade` to darken the whole screen.
+- `iris_in` — **refused**: the iris is the game's light closing (see `spotlight`), which this build does not make on a Game Boy Color yet. Use `fade_out` and `fade_in`.
 - `iris_out` — **refused**: see `iris_in`.
 - `iris_shut?` — **refused**: see `iris_in`.
 - `pulse` — **refused**: a Game Boy Color cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.
@@ -152,7 +153,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `songs` — works: a part played on a recording is refused, as `song` says, so a recorded note with `glides: true` is refused too. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts.
 - `sound_effects` — works: see `song` for recordings, so `cuts_own_notes: true` and `note_fade_out:` change nothing. A game can have as many effects as the cartridge's banks hold. If the effects do not fit in the part of the cartridge always in view, the build keeps them in the banks.
 - `sample` — works: it plays one recording at a time, on the wave voice. Each sample turns the voice full on or off, so the sound is rough, as a Color game's voice clips are. A play while a recording sounds is not heard. A recording can loop and play at another note (`pitch:`). The wave voice has no three quarters, so a recording at three quarters of its volume plays at full. A recording with a shape (`envelope:`) is refused. The wave voice is the recording's while it plays: a `wave` or `stop_wave` said then takes effect as the recording ends, a wave the game was sounding comes back then, and so does a wave note a song is holding. A sound effect's wave part is not heard while a recording plays, and its next note after the recording sounds.
-- `instrument` — **refused**: an instrument plays a recording as a part of a song, and a Game Boy Color plays a song's parts on its square, wave and noise voices only (see `song`). Write the part for the square or wave voice.
+- `instrument` — **refused**: this build does not play a recording as a part of a song on a Game Boy Color yet: a song's parts play on its square, wave and noise voices (see `song`). Write the part for the square or wave voice.
 - `adlib_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.
 - `adlib_effect` — works: see `adlib_song`.
 

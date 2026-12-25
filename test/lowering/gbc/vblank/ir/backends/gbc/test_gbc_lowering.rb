@@ -11,11 +11,10 @@ class TestGBCLowering < Minitest::Test
 
   GBC = VBlank::IR::Backends::GBC
 
-  def test_what_the_hardware_lacks_is_refused_naming_it
+  def test_what_the_build_does_not_make_is_refused_naming_it
     error = assert_raises(GBC::LoweringError) { GBC.new.build(program { pixelate 4 }) }
 
-    assert_match(/a Game Boy Color cannot: a Game Boy Color cannot show the screen in blocks: it has no mosaic/,
-                 error.message)
+    assert_match(/On a Game Boy Color, this build does not show the screen in blocks/, error.message)
   end
 
   # A tiled screen: a background, a sprite moved by a held button and drawn from another colour

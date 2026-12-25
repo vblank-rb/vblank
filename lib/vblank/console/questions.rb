@@ -18,8 +18,17 @@ module VBlank
       # +verb+ whose answer has the words, what the line asks for in +words+, and +can+: whether the
       # console has the part asked for, or nil where the verb's own answer decides.
       # +reason+, when given, is what the refusal says in place of the verb's whole answer.
-      Question = Data.define(:verb, :words, :can, :reason) do
-        def initialize(verb:, words:, can:, reason: nil) = super
+      # +part+ names the part of the verb the line asks for (Answers::PARTS), where the answer can
+      # limit it on its own: a refused Limit refuses the line, and its words are what is said.
+      Question = Data.define(:verb, :words, :can, :reason, :part) do
+        def initialize(verb:, words:, can:, reason: nil, part: nil)
+          if !can.nil? && part.nil?
+            raise ArgumentError, "a question that asks whether the console has something must name its part: #{words}"
+          end
+
+          Answers::PARTS.fetch(part) if part
+          super
+        end
       end
 
       # Why a fade by steps of a channel cannot be made beside a painted screen that holds colours.
@@ -73,14 +82,14 @@ module VBlank
         root = node.root
         names = bars ? (bars[root] ||= bar_names(root)) : bar_names(root)
         if names.include?(node.name)
-          return Question.new(:status_bar, "This line shows a bar's cell on the frame being drawn (`now: true`)",
-                              console.changes_cells_while_drawing)
+          return Question.new(verb: :status_bar, words: "This line shows a bar's cell on the frame being drawn (`now: true`)",
+                              can: console.changes_cells_while_drawing, part: :written_now)
         end
 
-        Question.new(:background, "This line shows a cell of background :#{node.name} on the frame being drawn (`now: true`)",
-                     console.changes_cells_while_drawing,
-                     "it writes its video memory only between frames, so the cell shows on the frame after the pass. " \
-                     "To fix this, take away `now: true`.")
+        Question.new(verb: :background, words: "This line shows a cell of background :#{node.name} on the frame being drawn (`now: true`)",
+                     can: console.changes_cells_while_drawing, part: :written_now,
+                     reason: "it writes its video memory only between frames, so the cell shows on the frame after the pass. " \
+                             "To fix this, take away `now: true`.")
       end
 
       # The names of the status bars of the program +root+.
@@ -96,10 +105,12 @@ module VBlank
 
           words = "This line fades each of red, green and blue by a number of steps " \
                   "(`#{node.channel_direction}:`)"
-          return Question.new(:fade, words, false, NO_COLOR_LIST_TO_STEP)
+          return Question.new(verb: :fade, words: words, can: false, reason: NO_COLOR_LIST_TO_STEP, part: :channel_steps)
         end
 
-        Question.new(:fade, "This line fades part of the screen", console.blends) if node.under || node.reaches
+        return unless node.under || node.reaches
+
+        Question.new(verb: :fade, words: "This line fades part of the screen", can: console.blends, part: :part_of_screen)
       end
 
       # A timed fade by channel sets the color of its ramp to a code of its own, on the game's line.
@@ -111,7 +122,7 @@ module VBlank
 
         words = "This line fades each of red, green and blue by a number of steps " \
                 "(`by_channel: true`)"
-        Question.new(:fade, words, false, NO_COLOR_LIST_FOR_TIMED_FADE)
+        Question.new(verb: :fade, words: words, can: false, reason: NO_COLOR_LIST_FOR_TIMED_FADE, part: :channel_steps)
       end
 
       # Does the program of +node+ show a painted screen that holds a colour in every pixel on
@@ -154,8 +165,8 @@ module VBlank
         # ...and the step that tells the console again how see-through a layer is, before each
         # frame, for an amount the game works out. Only a console that blends by any amount can.
         when :see_through
-          Question.new(:layers, "This game changes how much one layer shows through another as the game runs",
-                       console.blends || (console.mixes_by_half && node.added == true))
+          Question.new(verb: :layers, words: "This game changes how much one layer shows through another as the game runs",
+                       can: console.blends || (console.mixes_by_half && node.added == true), part: :changing_amount)
         when :set_tile
           cell_written_now_question(node, console, bars) if node.now
         when :held, :pressed, :pulled then button_question(node, console)
@@ -169,42 +180,49 @@ module VBlank
         when :background then background_settings_question(node, console)
         when :box_background
           if node.whole
-            Question.new(:background, "This line switches a background off and on (`hide`, `show`)",
-                         !console.background_box.nil?)
+            Question.new(verb: :background, words: "This line switches a background off and on (`hide`, `show`)",
+                         can: !console.background_box.nil?, part: :hide_and_show)
           else
-            Question.new(:background, "This line shows a background only inside a box (`show_only_inside`)",
-                         !console.background_box.nil?)
+            Question.new(verb: :background, words: "This line shows a background only inside a box (`show_only_inside`)",
+                         can: !console.background_box.nil?, part: :show_only_inside)
           end
         when :song
           if node.voices.any? { |part| IR::Tunes.part_kind(part) == :fm }
             Question.new(verb: :songs, words: "This game has a song part that plays an FM instrument", can: console.fm_voices.positive?,
-                         reason: NO_FM_CHIP)
+                         reason: NO_FM_CHIP, part: :fm_part)
           elsif node.voices.any? { |part| part.events.any? { |event| IR::Tunes.glides?(event) } }
-            Question.new(:songs, "This game has a recorded note that glides (`glides: true`)", console.glides_recordings)
+            Question.new(verb: :songs, words: "This game has a recorded note that glides (`glides: true`)",
+                         can: console.glides_recordings, part: :glides)
           end
         when :affine_background
-          Question.new(:background, "This line turns or resizes a background", console.turns_backgrounds?)
+          Question.new(verb: :background, words: "This line turns or resizes a background",
+                       can: console.turns_backgrounds?, part: :turning_background)
         when :screen
           if node.mode == :rotozoom
-            Question.new(:screen, "This game has a turning screen (`screen :rotozoom`)", console.turns_backgrounds?)
+            Question.new(verb: :screen, words: "This game has a turning screen (`screen :rotozoom`)",
+                         can: console.turns_backgrounds?, part: :turning_screen)
           elsif node.pixel_size && node.shown_rows
-            Question.new(:screen, "This game shows its pixels bigger (`pixel_size: #{node.pixel_size}`) and gives " \
-                                  "up rows of the screen (`shown_rows:`)",
-                         console.shows_bigger_pixels && console.gives_up_rows)
+            Question.new(verb: :screen, words: "This game shows its pixels bigger (`pixel_size: #{node.pixel_size}`) and gives " \
+                                               "up rows of the screen (`shown_rows:`)",
+                         can: console.shows_bigger_pixels && console.gives_up_rows,
+                         part: console.shows_bigger_pixels ? :given_up_rows : :bigger_pixels)
           elsif node.pixel_size
-            Question.new(:screen, "This game shows its pixels bigger (`pixel_size: #{node.pixel_size}`)",
-                         console.shows_bigger_pixels)
+            Question.new(verb: :screen, words: "This game shows its pixels bigger (`pixel_size: #{node.pixel_size}`)",
+                         can: console.shows_bigger_pixels, part: :bigger_pixels)
           elsif node.shown_rows
-            Question.new(:screen, "This game gives up rows of the screen (`shown_rows:`)", console.gives_up_rows)
+            Question.new(verb: :screen, words: "This game gives up rows of the screen (`shown_rows:`)",
+                         can: console.gives_up_rows, part: :given_up_rows)
           end
         when :object
           if turns?(node)
-            Question.new(:sprite, "This sprite turns or resizes (`scale`, `face_angle`, `turn`, `pulse`)",
-                         console.turning_sprites)
+            Question.new(verb: :sprite, words: "This sprite turns or resizes (`scale`, `face_angle`, `turn`, `pulse`)",
+                         can: console.turning_sprites, part: :turning)
           elsif node.in_front
-            Question.new(:sprite, "This sprite is drawn in front of a background's cells marked in front (`in_front: true`)",
-                         console.sprites_over_cells_in_front, console.no_sprite_over_cells_reason)
+            Question.new(verb: :sprite, words: "This sprite is drawn in front of a background's cells marked in front (`in_front: true`)",
+                         can: console.sprites_over_cells_in_front, reason: console.no_sprite_over_cells_reason, part: :in_front)
           end
+        when :picture_groups then Question.new(:picture_groups, "This game has groups of pictures (`picture_groups`)", nil)
+        when :sprite_tiles then Question.new(:sprite_tiles, "This game has a set of sprite tiles it loads (`sprite_tiles`)", nil)
         end
       end
 
@@ -213,8 +231,9 @@ module VBlank
       def solid_picture_question(node, console)
         return unless node.declared_first_color_solid
 
-        Question.new(:background, "Picture :#{node.name} shows its list's first colour at place 0 " \
-                                  "(`first_color_solid: true`)", console.background_colour_zero_drawn)
+        Question.new(verb: :image, words: "Picture :#{node.name} shows its list's first colour at place 0 " \
+                                          "(`first_color_solid: true`)",
+                     can: console.background_colour_zero_drawn, part: :solid_first_color)
       end
 
       # What a background asks of the console by its settings: held above a row, and, from the data
@@ -223,16 +242,18 @@ module VBlank
       def background_settings_question(node, console)
         questions = []
         if node.above_row
-          questions << Question.new(:background, "This background shows only above a row (`above_row:`)",
-                                    console.holds_background_above_row)
+          questions << Question.new(verb: :background, words: "This background shows only above a row (`above_row:`)",
+                                    can: console.holds_background_above_row, part: :above_row)
         end
         if node.cells_in_front?
-          questions << Question.new(:background, "Background :#{node.name} draws some of its cells in front of the sprites " \
-                                                 "(`cells_in_front: true`)", console.cells_in_front)
+          questions << Question.new(verb: :background, words: "Background :#{node.name} draws some of its cells in front of the sprites " \
+                                                              "(`cells_in_front: true`)",
+                                    can: console.cells_in_front, part: :cells_in_front)
         end
         if node.first_color_solid
-          questions << Question.new(:background, "Background :#{node.name} shows each bank's first colour at place 0 of its " \
-                                                 "tiles (`first_color_solid: true`)", console.background_colour_zero_drawn)
+          questions << Question.new(verb: :background, words: "Background :#{node.name} shows each bank's first colour at place 0 of its " \
+                                                              "tiles (`first_color_solid: true`)",
+                                    can: console.background_colour_zero_drawn, part: :solid_first_color)
         end
         questions.find { |question| question.can == false } || questions.first
       end
@@ -243,10 +264,13 @@ module VBlank
       def program_question(program, console)
         most = program.max_players
         questions = []
-        questions << Question.new(:held, "This game takes up to #{most} players (`players:`)", most <= console.controllers) if most && most > 1
+        if most && most > 1
+          questions << Question.new(verb: :held, words: "This game takes up to #{most} players (`players:`)",
+                                    can: most <= console.controllers, part: :more_controllers)
+        end
         if program.main_volume
-          questions << Question.new(:enable_sound, "This game sets the main volume of all its sound (`enable_sound main_volume:`)",
-                                    console.sets_main_volume)
+          questions << Question.new(verb: :enable_sound, words: "This game sets the main volume of all its sound (`enable_sound main_volume:`)",
+                                    can: console.sets_main_volume, part: :main_volume)
         end
         questions.find { |question| question.can == false } || questions.first
       end
@@ -257,7 +281,8 @@ module VBlank
       # reading it at another note, it does by where and how fast it reads.
       def recording_question(node, console)
         if node.kind == :sample && node.envelope && !node.envelope.plain?
-          Question.new(:sample, "This recording has a shape (`envelope:`)", console.mixes_recordings)
+          Question.new(verb: :sample, words: "This recording has a shape (`envelope:`)",
+                       can: console.mixes_recordings, part: :shaped_recording)
         else
           Question.new(:sample, "This game plays a recording", nil)
         end
@@ -270,7 +295,8 @@ module VBlank
         if node.keeps_sprites || console.sprites_in_blocks != false
           Question.new(:pixelate, "This line shows the screen in blocks (`pixelate`)", nil)
         else
-          Question.new(:pixelate, "This line shows the sprites in blocks too (`pixelate` with no `sprites: false`)", false)
+          Question.new(verb: :pixelate, words: "This line shows the sprites in blocks too (`pixelate` with no `sprites: false`)",
+                       can: false, part: :sprites_in_blocks)
         end
       end
 
@@ -281,10 +307,12 @@ module VBlank
         player = node.player
         if has_button && player.is_a?(Integer) && player > 1
           controller = player == 2 ? "the second controller" : "controller #{player}"
-          return Question.new(:held, "This line reads #{controller} (`player: #{player}`)", player <= console.controllers)
+          return Question.new(verb: :held, words: "This line reads #{controller} (`player: #{player}`)",
+                              can: player <= console.controllers, part: :more_controllers)
         end
 
-        Question.new(:held, "This line reads the #{node.button.inspect} button", has_button)
+        Question.new(verb: :held, words: "This line reads the #{node.button.inspect} button", can: has_button,
+                     part: :missing_button)
       end
 
       # The layers' declaration asks for a display that mixes one layer into another, and for a
@@ -295,11 +323,12 @@ module VBlank
 
         mixes = console.blends || console.mixes_by_half
         unless mixes && node.see_through.any?(&:subtract)
-          return Question.new(:layers, "This game shows one layer through another (`transparency:`)", mixes)
+          return Question.new(verb: :layers, words: "This game shows one layer through another (`transparency:`)",
+                              can: mixes, part: :see_through)
         end
 
-        Question.new(:layers, "This game takes what is behind a layer away from it (`subtract: true`)",
-                     console.subtracts_behind)
+        Question.new(verb: :layers, words: "This game takes what is behind a layer away from it (`subtract: true`)",
+                     can: console.subtracts_behind, part: :subtract)
       end
 
       # Whether +console+ has the button +button+ names; any button at all, every console has.

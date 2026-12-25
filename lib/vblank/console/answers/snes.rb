@@ -73,7 +73,7 @@ module VBlank
           shading: works("a shading is data in the cartridge. To draw a place with it is refused: see `draw_place`."),
           screen_spot: works("the console's own processor turns and projects the point."),
           draw_place: refused("Super Nintendo games drew places like this with a Super FX chip on the cartridge. " \
-                              "This build does not draw a place on that chip or on the console's own processor yet."),
+                              "This build does not draw a place on that chip or on the console's own processor yet.", because: :not_made),
           clear_screen: works,
           inside: works,
           grid: works,
@@ -111,15 +111,17 @@ module VBlank
           pixelate_in: works("see `pixelate`."),
           pixelate_out: works("see `pixelate`."),
           pixelate_size: works,
-          spotlight: refused("a light darkens everything outside a circle by degrees, and a Super Nintendo's " \
-                             "colour maths only adds, subtracts or halves. Use `fade` to darken the whole screen. " \
-                             "For a light that the game draws itself, use a layer that takes what is behind it " \
-                             "away: `layer :light, shows: 100, shows_behind: 100, subtract: true`."),
-          iris_in: refused("the iris is the game's light closing (see `spotlight`). Use `fade_out` and `fade_in`."),
-          iris_out: refused("see `iris_in`."),
-          iris_shut?: refused("see `iris_in`."),
+          spotlight: refused("this build does not darken the screen outside a light on a Super Nintendo yet. " \
+                             "Use `fade` to darken the whole screen. For a light that the game draws itself, " \
+                             "use a layer that takes what is behind it away: " \
+                             "`layer :light, shows: 100, shows_behind: 100, subtract: true`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing (see `spotlight`), which this build does not " \
+                           "make on a Super Nintendo yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_out: refused("see `iris_in`.", because: :not_made),
+          iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: refused("a Super Nintendo cannot resize a sprite. Draw the sprite's sizes as poses and " \
-                         "`face` them in turn."),
+                         "`face` them in turn.", because: :hardware,
+                         source: "fullsnes, \"SNES PPU Sprites (OBJs)\", \"OAM (Object Attribute Memory)\""),
           camera_follows: works,
 
           # --- pictures and sprites ---
@@ -227,9 +229,9 @@ module VBlank
           canvas: works,
           tile_pictures: works("pictures of 8×8 or 16×16, each change one copy from the cartridge, however many cells show " \
                                "the tile. A group must fit one bank of the cartridge."),
-          sprite_tiles: works("a Super Nintendo can draw poses from tiles the game loads, but this build does not " \
-                              "make it yet. A game with a pose drawn from sprite tiles is refused, and the build says " \
-                              "so (see Not made yet)."),
+          sprite_tiles: refused("this build does not make it yet. The console can draw poses from tiles the game loads. " \
+                                "To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).",
+                                because: :not_made),
           layers: works("a layer holds a background or sprites. A layer of backgrounds can be half " \
                         "see-through, over a background that covers the whole screen: `transparency:` " \
                         "from 50 to 56, or `shows: 50, shows_behind: 50`. It can also be added to what is " \
@@ -260,8 +262,8 @@ module VBlank
                            "cartridge keeps are refused, naming the bytes they need."),
           save_list: works("see `save_data`."),
           part: works, start_over: works,
-          clock: refused("a Super Nintendo cartridge built here has no clock chip. Ask the player for the time " \
-                         "on a screen of the game's own, if the game needs it."),
+          clock: refused("this build does not read a clock on a Super Nintendo yet. Ask the player for the " \
+                         "time on a screen of the game's own, if the game needs it.", because: :not_made),
           saves_keep_everything: works,
           list: works,
           func: works("`fast:` means nothing on a Super Nintendo, which runs all of its code alike. `on_chip: true` " \
@@ -273,9 +275,10 @@ module VBlank
           data_pack: works("the cartridge holds what each slot holds, as if the game had written it."),
           table_groups: works("the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing."),
           shell_screen: works("the cartridge holds nothing of it. Only a build as a shell shows a first screen."),
-          dump_func: refused("it lists the ARM a routine was made into, and a Super Nintendo has no ARM " \
-                             "processor to list it for."),
-          entry: refused("`entry` is raw ARM for the Advance's processor, which a Super Nintendo does not have."),
+          dump_func: refused("this build does not list a routine's code for a Super Nintendo yet.",
+                             because: :not_made),
+          entry: refused("`entry` is raw ARM for the Advance's processor, which a Super Nintendo does not have.",
+                         because: :hardware, source: "SNESdev Wiki, \"65C816\""),
 
           # --- input ---
           held: works("the ten buttons the Advance has, and `:x` and `:y`: a Super Nintendo controller has " \
@@ -372,9 +375,10 @@ module VBlank
             `vblank build`, which makes a cartridge for each console, or `--console snes` for the Super
             Nintendo's alone) is the same game on another machine: a 256×224 screen (`screen_width`,
             `screen_height`), 128 sprites (34 pieces on a row of the screen), backgrounds of tiles, and
-            lists of sixteen colours. Every verb has one of two answers there:
+            lists of sixteen colours. Every verb has one of three answers there:
 
             - **works** — the same game, played the same way.
+            - **partly** — the verb works, but for the parts listed under it.
             - **refused** — the build stops before anything is made, naming the hardware the Super
               Nintendo lacks and what to use instead. Nothing is shown differently.
 

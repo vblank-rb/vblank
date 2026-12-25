@@ -161,7 +161,7 @@ class TestConsoleAnswers < Minitest::Test
   private def findings(game, console) = CHECK.detect(game.program(console: console))
 
   def test_a_place_is_refused_naming_what_each_console_lacks
-    { gbc: /no multiply instruction/, snes: /Super FX chip/, genesis: /does not draw a place on a Genesis yet/ }.each do |console, words|
+    { gbc: /does not draw a place on a Game Boy Color yet/, snes: /Super FX chip/, genesis: /does not draw a place on a Genesis yet/ }.each do |console, words|
       found = findings(PLACE, console)
 
       assert_equal [:error], found.map(&:severity).uniq, console
@@ -199,7 +199,7 @@ class TestConsoleAnswers < Minitest::Test
       found = findings(game, :snes)
 
       assert_equal [:error], found.map(&:severity).uniq, game.title
-      assert_match(/no clock chip/, found.first.message)
+      assert_match(/does not read a clock on a Super Nintendo yet/, found.first.message)
       assert_empty findings(game, :gba), game.title
       assert_empty findings(game, :gbc), game.title
     end

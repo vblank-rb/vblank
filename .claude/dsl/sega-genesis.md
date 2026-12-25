@@ -4,9 +4,10 @@ A game built for the Genesis too (`VBlank.game "NAME", consoles: %i[gba genesis]
 `vblank build`, which makes a cartridge for each console, or `--console genesis` for the
 Genesis's alone) is the same game on another machine: a 320×224 screen (`screen_width`,
 `screen_height`), 80 pieces of sprites up to 32×32 each (20 on a row of the screen), backgrounds of tiles, colours
-of nine bits and four lists of sixteen. Every verb has one of two answers there:
+of nine bits and four lists of sixteen. Every verb has one of three answers there:
 
 - **works** — the same game, played the same way.
+- **partly** — the verb works, but for the parts listed under it.
 - **refused** — the build stops before anything is made, naming the hardware the Genesis
   lacks and what to use instead. Nothing is shown differently.
 
@@ -55,12 +56,12 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `flash_screen` — works: the same as on the Advance.
 - `fade_level` — works: the same as on the Advance.
 - `shake_screen` — works: the same as on the Advance.
-- `pixelate` — **refused**: a Genesis cannot show the screen in blocks: it has no mosaic. Use `fade_out` and `fade_in` to go from one screen to the next.
+- `pixelate` — **refused**: this build does not show the screen in blocks on a Genesis yet. Use `fade_out` and `fade_in` to go from one screen to the next.
 - `pixelate_in` — **refused**: see `pixelate`.
 - `pixelate_out` — **refused**: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — **refused**: a light darkens everything outside a circle by degrees, and a Genesis cannot mix or darken part of the screen. Use `fade` to darken the whole screen.
-- `iris_in` — **refused**: the iris is the game's light closing (see `spotlight`). Use `fade_out` and `fade_in`.
+- `spotlight` — **refused**: this build does not darken the screen outside a light on a Genesis yet. Use `fade` to darken the whole screen.
+- `iris_in` — **refused**: the iris is the game's light closing (see `spotlight`), which this build does not make on a Genesis yet. Use `fade_out` and `fade_in`.
 - `iris_out` — **refused**: see `iris_in`.
 - `iris_shut?` — **refused**: see `iris_in`.
 - `pulse` — **refused**: a Genesis cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.
@@ -88,7 +89,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `status_bar` — works: the bar is the window, a layer the console keeps beside its two backgrounds. `set_tile` with `now: true` is refused: a Genesis writes its video memory only between frames, so a change shows on the frame after the pass.
 - `canvas` — works: the same as on the Advance.
 - `tile_pictures` — works: the same as on the Advance.
-- `sprite_tiles` — works: a Genesis can draw poses from tiles the game loads, but this build does not make it yet. A game with a pose drawn from sprite tiles is refused, and the build says so (see Not made yet).
+- `sprite_tiles` — **refused**: this build does not make it yet. The console can draw poses from tiles the game loads. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).
 - `layers` — works: a layer holds a background or sprites. A layer cannot be see-through: a Genesis cannot mix one layer into another, so `transparency:`, `shows:`, `shows_behind:` and `subtract: true` are refused. Its shadow and highlight make a cell or a sprite darker or brighter by one fixed step. They cannot take one layer away from another.
 - `layer` — works: see `layers`.
 - `draw_text` — works: painted on a painted screen; on a tiled one each letter is a sprite, so they count towards the 80, 20 pieces to a row.
@@ -102,7 +103,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `save_list` — works: see `save_data`.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.
-- `clock` — **refused**: a Genesis cartridge has no clock chip. Ask the player for the time on a screen of the game's own, if the game needs it.
+- `clock` — **refused**: this build does not read a clock on a Genesis yet. Ask the player for the time on a screen of the game's own, if the game needs it.
 - `saves_keep_everything` — works: the same as on the Advance.
 - `list` — works: the same as on the Advance.
 - `func` — works: `fast:` means nothing on a Genesis, which runs all of its code alike.
@@ -112,7 +113,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `data_pack` — works: the cartridge holds what each slot holds, as if the game had written it.
 - `table_groups` — works: the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing.
 - `shell_screen` — works: the cartridge holds nothing of it. Only a build as a shell shows a first screen.
-- `dump_func` — **refused**: it lists the ARM a routine was made into, and a Genesis has no ARM processor to list it for.
+- `dump_func` — **refused**: this build does not list a routine's code for a Genesis yet.
 - `entry` — **refused**: `entry` is raw ARM for the Advance's processor, which a Genesis does not have.
 - `held` — works: the buttons a Genesis pad has: `:a`, `:b`, `:c`, `:start` and the D-pad, and `:x` and `:y` on a six-button pad. On a three-button pad, `:x` and `:y` are never held. A Genesis pad has no `:select`, `:l` or `:r`: use `:c` and `:start` for them. The six-button pad's Z and Mode buttons cannot be read. `player: 2` reads the second pad. `player: 3`, `player: 4` and `player: 5` read the pads in a Sega Team Player in the second port. `player: :any` reads all of them. The build refuses `player: 6` or more, and `players:` more than 5, because it reads five pads. If no Team Player is connected, players 3, 4 and 5 hold no buttons.
 - `pressed` — works: see `held`.

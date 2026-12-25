@@ -47,6 +47,12 @@ module VBlank
           NAME = :console_answers
           PLAIN_NAME = "something the console cannot do"
 
+          # +leaves_unmade+ says nothing of what only the console's own build does not make yet,
+          # for a program a computer's build plays.
+          def initialize(leaves_unmade: false)
+            @leaves_unmade = leaves_unmade
+          end
+
           def detect(program)
             return [] unless program.kind == :program
 
@@ -54,7 +60,9 @@ module VBlank
             # controllers (Nodes::Program#described_build).
             console = program.described_build
             nodes = program.walk.to_a
-            refused = Console.for(console.name).answers.refusals(nodes, console).map do |refusal|
+            refusals = Console.for(console.name).answers.refusals(nodes, console)
+            refusals = refusals.reject { |refusal| refusal.because == :not_made } if @leaves_unmade
+            refused = refusals.map do |refusal|
               Finding.new(check: NAME, severity: :error, node: refusal.node, message: refusal.words)
             end
             refused + crowded_rows(program, nodes, console)

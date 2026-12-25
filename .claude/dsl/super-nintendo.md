@@ -4,9 +4,10 @@ A game built for the Super Nintendo too (`VBlank.game "NAME", consoles: %i[gba s
 `vblank build`, which makes a cartridge for each console, or `--console snes` for the Super
 Nintendo's alone) is the same game on another machine: a 256×224 screen (`screen_width`,
 `screen_height`), 128 sprites (34 pieces on a row of the screen), backgrounds of tiles, and
-lists of sixteen colours. Every verb has one of two answers there:
+lists of sixteen colours. Every verb has one of three answers there:
 
 - **works** — the same game, played the same way.
+- **partly** — the verb works, but for the parts listed under it.
 - **refused** — the build stops before anything is made, naming the hardware the Super
   Nintendo lacks and what to use instead. Nothing is shown differently.
 
@@ -59,8 +60,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixelate_in` — works: see `pixelate`.
 - `pixelate_out` — works: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — **refused**: a light darkens everything outside a circle by degrees, and a Super Nintendo's colour maths only adds, subtracts or halves. Use `fade` to darken the whole screen. For a light that the game draws itself, use a layer that takes what is behind it away: `layer :light, shows: 100, shows_behind: 100, subtract: true`.
-- `iris_in` — **refused**: the iris is the game's light closing (see `spotlight`). Use `fade_out` and `fade_in`.
+- `spotlight` — **refused**: this build does not darken the screen outside a light on a Super Nintendo yet. Use `fade` to darken the whole screen. For a light that the game draws itself, use a layer that takes what is behind it away: `layer :light, shows: 100, shows_behind: 100, subtract: true`.
+- `iris_in` — **refused**: the iris is the game's light closing (see `spotlight`), which this build does not make on a Super Nintendo yet. Use `fade_out` and `fade_in`.
 - `iris_out` — **refused**: see `iris_in`.
 - `iris_shut?` — **refused**: see `iris_in`.
 - `pulse` — **refused**: a Super Nintendo cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.
@@ -88,7 +89,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `status_bar` — works: beside one background, the bar is one of the two background layers. Beside two backgrounds, or beside a sprite behind a background, the bar is on the third layer. That layer has tiles of four colours. Then each tile of the bar must show 3 colours or fewer, and all its tiles together use 8 lists of 3 colours or fewer. The game then has room for 960 background tiles, not 1024. On the third layer, a bar of 16×16 tiles and a bar of tiles painted as the game runs are refused: this build does not make them yet. `set_tile` with `now: true` is refused: a Super Nintendo writes its video memory only between frames, so a change shows on the frame after the pass.
 - `canvas` — works: the same as on the Advance.
 - `tile_pictures` — works: pictures of 8×8 or 16×16, each change one copy from the cartridge, however many cells show the tile. A group must fit one bank of the cartridge.
-- `sprite_tiles` — works: a Super Nintendo can draw poses from tiles the game loads, but this build does not make it yet. A game with a pose drawn from sprite tiles is refused, and the build says so (see Not made yet).
+- `sprite_tiles` — **refused**: this build does not make it yet. The console can draw poses from tiles the game loads. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).
 - `layers` — works: a layer holds a background or sprites. A layer of backgrounds can be half see-through, over a background that covers the whole screen: `transparency:` from 50 to 56, or `shows: 50, shows_behind: 50`. It can also be added to what is behind it: `shows: 100, shows_behind: 100`, and there `shows_behind:` can be a number the game changes between 100 and 0, which turns the layer solid in one frame. A number between shows as 100. With `subtract: true`, the layer takes what is behind it away by the same amounts: half of each, or all of each. Each colour stops at black. A Super Nintendo mixes one layer into another only by half, by adding or by subtracting, never by the Advance's sixteen steps, so other amounts are refused.
 - `layer` — works: see `layers`.
 - `draw_text` — works: painted on a painted screen; on a tiled one each letter is a sprite, so they count towards the 128, 34 pieces to a row.
@@ -102,7 +103,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `save_list` — works: see `save_data`.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.
-- `clock` — **refused**: a Super Nintendo cartridge built here has no clock chip. Ask the player for the time on a screen of the game's own, if the game needs it.
+- `clock` — **refused**: this build does not read a clock on a Super Nintendo yet. Ask the player for the time on a screen of the game's own, if the game needs it.
 - `saves_keep_everything` — works: the same as on the Advance.
 - `list` — works: the same as on the Advance.
 - `func` — works: `fast:` means nothing on a Super Nintendo, which runs all of its code alike. `on_chip: true` runs the routine on a Super FX cartridge's chip (sums, fractions, `if`, loops, tables, lists and a copy from a table into one, and calls of other `on_chip` routines; any other step is refused).
@@ -112,7 +113,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `data_pack` — works: the cartridge holds what each slot holds, as if the game had written it.
 - `table_groups` — works: the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing.
 - `shell_screen` — works: the cartridge holds nothing of it. Only a build as a shell shows a first screen.
-- `dump_func` — **refused**: it lists the ARM a routine was made into, and a Super Nintendo has no ARM processor to list it for.
+- `dump_func` — **refused**: this build does not list a routine's code for a Super Nintendo yet.
 - `entry` — **refused**: `entry` is raw ARM for the Advance's processor, which a Super Nintendo does not have.
 - `held` — works: the ten buttons the Advance has, and `:x` and `:y`: a Super Nintendo controller has twelve. `player: 2` reads the second controller. `player: 3` and `player: 4` read the controllers in a Super Multitap in the second port. `player: :any` reads all of them. The build refuses `player: 5` or more, and `players:` more than 4, because it reads four controllers. If no Multitap is connected, players 3 and 4 hold no buttons.
 - `pressed` — works: see `held`.

@@ -9,6 +9,9 @@ require "stringio"
 # that writes the verb is built for that console, and the build must stop naming the verb the author
 # wrote, in the words of that verb's own answer: not the words of another verb it happens to be built on
 # (a `pulse` refused as a sprite that resizes, an iris as a light).
+#
+# A verb with a case in answers/ is held there instead, so this list only shrinks
+# (Console::Answers::VERBS_WITHOUT_CASE).
 class TestRefusedVerbs < Minitest::Test
   # A sprite on a tiled screen, moved every pass, with one verb written beside it.
   private def tiled_game(&verb)
@@ -71,8 +74,13 @@ class TestRefusedVerbs < Minitest::Test
     "#{err.string} #{error.message}".gsub(/\s+/, " ")
   end
 
+  # Whether +answer+ refuses +verb+ and no case proves it.
+  private def refused_without_case?(verb, answer)
+    answer.refused? && VBlank::Console::Answers::VERBS_WITHOUT_CASE.include?(verb)
+  end
+
   def test_every_refused_verb_has_a_game_here
-    refused = VBlank::Console.kits.flat_map { |kit| kit.answers::ANSWERS.select { |_, answer| answer.refused? }.keys }.uniq
+    refused = VBlank::Console.kits.flat_map { |kit| kit.answers::ANSWERS.select { |verb, answer| refused_without_case?(verb, answer) }.keys }.uniq
 
     assert_empty(refused.reject { |verb| game_writing(verb) }, "a verb a console refuses needs its smallest game in game_writing")
   end
@@ -80,12 +88,14 @@ class TestRefusedVerbs < Minitest::Test
   def test_every_verb_a_console_refuses_is_refused_in_its_own_words
     VBlank::Console.kits.each do |kit|
       kit.answers::ANSWERS.each do |verb, answer|
-        next unless answer.refused?
+        next unless refused_without_case?(verb, answer)
 
         said = said_building(kit, game_writing(verb))
 
         assert_includes said, "`#{verb}", "#{kit.title}: the refusal of #{verb} names the verb. It said: #{said}"
-        assert_includes said, "cannot: #{kit.answers.words_of(verb).gsub(/\s+/, ' ')[0, 60]}",
+        words = kit.answers.words_of(verb).gsub(/\s+/, " ")[0, 60]
+        lead = answer.because == :not_made ? "On a #{kit.title}, " : "cannot: "
+        assert_includes said, "#{lead}#{words}",
                         "#{kit.title}: #{verb} is refused in the words of its own answer. It said: #{said}"
       end
     end

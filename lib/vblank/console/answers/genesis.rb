@@ -87,7 +87,7 @@ module VBlank
           change_picture: works("a slot is a number in a list. To draw the place is refused: see `draw_place`."),
           shading: works("a shading is data in the cartridge. To draw a place with it is refused: see `draw_place`."),
           screen_spot: works("the processor turns and projects the point."),
-          draw_place: refused("this build does not draw a place on a Genesis yet."),
+          draw_place: refused("this build does not draw a place on a Genesis yet.", because: :not_made),
           clear_screen: works,
           inside: works,
           grid: works,
@@ -114,17 +114,19 @@ module VBlank
           flash_screen: works,
           fade_level: works,
           shake_screen: works,
-          pixelate: refused("a Genesis cannot show the screen in blocks: it has no mosaic. Use `fade_out` and " \
-                            "`fade_in` to go from one screen to the next."),
-          pixelate_in: refused("see `pixelate`."),
-          pixelate_out: refused("see `pixelate`."),
+          pixelate: refused("this build does not show the screen in blocks on a Genesis yet. Use `fade_out` " \
+                            "and `fade_in` to go from one screen to the next.", because: :not_made),
+          pixelate_in: refused("see `pixelate`.", because: :not_made),
+          pixelate_out: refused("see `pixelate`.", because: :not_made),
           pixelate_size: works,
-          spotlight: refused("a light darkens everything outside a circle by degrees, and a Genesis cannot mix " \
-                             "or darken part of the screen. Use `fade` to darken the whole screen."),
-          iris_in: refused("the iris is the game's light closing (see `spotlight`). Use `fade_out` and `fade_in`."),
-          iris_out: refused("see `iris_in`."),
-          iris_shut?: refused("see `iris_in`."),
-          pulse: refused("a Genesis cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn."),
+          spotlight: refused("this build does not darken the screen outside a light on a Genesis yet. Use " \
+                             "`fade` to darken the whole screen.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing (see `spotlight`), which this build does not " \
+                           "make on a Genesis yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_out: refused("see `iris_in`.", because: :not_made),
+          iris_shut?: refused("see `iris_in`.", because: :not_made),
+          pulse: refused("a Genesis cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.",
+                         because: :hardware, source: "plutiedev, \"Scaling sprites\""),
           camera_follows: works,
 
           # --- pictures and sprites ---
@@ -231,9 +233,9 @@ module VBlank
                             "between frames, so a change shows on the frame after the pass."),
           canvas: works,
           tile_pictures: works,
-          sprite_tiles: works("a Genesis can draw poses from tiles the game loads, but this build does not make it " \
-                              "yet. A game with a pose drawn from sprite tiles is refused, and the build says so (see " \
-                              "Not made yet)."),
+          sprite_tiles: refused("this build does not make it yet. The console can draw poses from tiles the game loads. " \
+                                "To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).",
+                                because: :not_made),
           layers: works("a layer holds a background or sprites. A layer cannot be see-through: a Genesis " \
                         "cannot mix one layer into another, so `transparency:`, `shows:`, `shows_behind:` and " \
                         "`subtract: true` are refused. Its shadow and highlight make a cell or a sprite darker or " \
@@ -256,8 +258,8 @@ module VBlank
           save_data: works("kept in battery-backed RAM on the cartridge."),
           save_list: works("see `save_data`."),
           part: works, start_over: works,
-          clock: refused("a Genesis cartridge has no clock chip. Ask the player for the time on a screen of " \
-                         "the game's own, if the game needs it."),
+          clock: refused("this build does not read a clock on a Genesis yet. Ask the player for the time on a " \
+                         "screen of the game's own, if the game needs it.", because: :not_made),
           saves_keep_everything: works,
           list: works,
           func: works("`fast:` means nothing on a Genesis, which runs all of its code alike."),
@@ -267,9 +269,9 @@ module VBlank
           data_pack: works("the cartridge holds what each slot holds, as if the game had written it."),
           table_groups: works("the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing."),
           shell_screen: works("the cartridge holds nothing of it. Only a build as a shell shows a first screen."),
-          dump_func: refused("it lists the ARM a routine was made into, and a Genesis has no ARM processor to " \
-                             "list it for."),
-          entry: refused("`entry` is raw ARM for the Advance's processor, which a Genesis does not have."),
+          dump_func: refused("this build does not list a routine's code for a Genesis yet.", because: :not_made),
+          entry: refused("`entry` is raw ARM for the Advance's processor, which a Genesis does not have.",
+                         because: :hardware, source: "plutiedev, \"Multiplication and division\" (the 68000)"),
 
           # --- input ---
           held: works("the buttons a Genesis pad has: `:a`, `:b`, `:c`, `:start` and the D-pad, and `:x` and `:y` on a six-button " \
@@ -360,9 +362,10 @@ module VBlank
             `vblank build`, which makes a cartridge for each console, or `--console genesis` for the
             Genesis's alone) is the same game on another machine: a 320×224 screen (`screen_width`,
             `screen_height`), 80 pieces of sprites up to 32×32 each (20 on a row of the screen), backgrounds of tiles, colours
-            of nine bits and four lists of sixteen. Every verb has one of two answers there:
+            of nine bits and four lists of sixteen. Every verb has one of three answers there:
 
             - **works** — the same game, played the same way.
+            - **partly** — the verb works, but for the parts listed under it.
             - **refused** — the build stops before anything is made, naming the hardware the Genesis
               lacks and what to use instead. Nothing is shown differently.
 

@@ -172,8 +172,9 @@ module VBlank
           scene: works("see `func` for `fast:`."),
           uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),
           data_pack: works("the program holds what each slot holds, as if the game had written it."),
-          dump_func: refused("it lists the ARM a routine was made into, and a PC has no ARM processor to list it for."),
-          entry: refused("`entry` is raw ARM for the Advance's processor, which a PC does not have."),
+          dump_func: refused("this build does not list a routine's code for a PC yet.", because: :not_made),
+          entry: refused("`entry` is raw ARM for the Advance's processor, which a PC does not have.",
+                         because: :hardware, source: "Intel 8088, the processor of the IBM PC (x86-16)"),
           sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
 
           # --- input ---
@@ -271,9 +272,10 @@ module VBlank
 
             `examples/everywhere.rb` is one game file built for the Advance and DOS among others: it lays
             itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)` to give DOS's
-            program a second ball, to show how. Every verb has one of two answers there:
+            program a second ball, to show how. Every verb has one of three answers there:
 
             - **works** — the same game, played the same way.
+            - **partly** — the verb works, but for the parts listed under it.
             - **refused** — the build stops before anything is made, naming the hardware a PC lacks and
               what to use instead.
 

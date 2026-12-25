@@ -197,7 +197,9 @@ module VBlank
           status_bar: works,
           canvas: works(NOT_MADE),
           tile_pictures: works(NOT_MADE),
-          sprite_tiles: works(NOT_MADE),
+          sprite_tiles: refused("this build does not make it yet. The console can draw poses from tiles the game loads. " \
+                                "To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).",
+                                because: :not_made),
           layers: works("a layer holds a background or sprites. #{SEE_THROUGH_AMOUNTS} An amount the game works " \
                         "out as it runs is refused too. A see-through layer of sprites is refused: this build does " \
                         "not make it yet."),
@@ -218,8 +220,8 @@ module VBlank
           save_data: works("see `save_var`."),
           save_list: works("see `save_var`."),
           part: works, start_over: works,
-          clock: refused("a PlayStation has no clock chip. Ask the player for the time on a screen of the game's own, " \
-                         "if the game needs it."),
+          clock: refused("this build does not read a clock on a PlayStation yet. Ask the player for the time " \
+                         "on a screen of the game's own, if the game needs it.", because: :not_made),
           saves_keep_everything: works("see `save_var`."),
           list: works,
           func: works("`fast:` means nothing on a PlayStation, which runs all of its code alike."),
@@ -233,8 +235,9 @@ module VBlank
                               "double speed, about 300K a second. The game waits until the group is in, and the music " \
                               "plays on. If the group is in the room already, `load` reads nothing."),
           shell_screen: works("the program holds nothing of it. Only a build as a shell shows a first screen."),
-          dump_func: refused("it lists the ARM a routine was made into, and a PlayStation has no ARM processor to list it for."),
-          entry: refused("`entry` is raw ARM for the Advance's processor, which a PlayStation does not have."),
+          dump_func: refused("this build does not list a routine's code for a PlayStation yet.", because: :not_made),
+          entry: refused("`entry` is raw ARM for the Advance's processor, which a PlayStation does not have.",
+                         because: :hardware, source: "psx-spx, \"CPU Specifications\""),
 
           # --- input ---
           held: works("a game names the pad's buttons by the shared names: `:a` is Cross, `:b` Circle, `:x` Triangle, " \
@@ -326,20 +329,24 @@ module VBlank
         # A layer that subtracts is not one of them: Console::Questions refuses it, since the chip
         # subtracts the other way round (PS1Hardware::SEMI_TRANSPARENCY_MODES, psx-spx: mode 2 is
         # what is behind less the layer).
+        def self.see_through_refusal(layer, words)
+          Answers::Refusal.new(node: layer, words: words, because: :hardware, verb: :layers)
+        end
+
         def self.see_through_refusals(layers)
           layers.reject(&:subtract).filter_map do |layer|
             unless IR::SeeThrough.fixed?(layer)
-              next Answers::Refusal.new(layer, "This game works out how see-through layer :#{layer.name} is as the " \
-                                               "game runs. A PlayStation cannot mix a layer by every amount. " \
-                                               "#{SEE_THROUGH_AMOUNTS} To fix this, give the layer one of those " \
-                                               "amounts as a number for the PlayStation.")
+              next see_through_refusal(layer, "This game works out how see-through layer :#{layer.name} is as the " \
+                                              "game runs. A PlayStation cannot mix a layer by every amount. " \
+                                              "#{SEE_THROUGH_AMOUNTS} To fix this, give the layer one of those " \
+                                              "amounts as a number for the PlayStation.")
             end
             next if mixes?(IR::SeeThrough.fixed_weights(layer))
 
-            Answers::Refusal.new(layer, "Layer :#{layer.name} is see-through by #{amounts_as_written(layer)}, and a " \
-                                        "PlayStation cannot mix that amount. #{SEE_THROUGH_AMOUNTS} To fix this, use " \
-                                        "one of those amounts for the PlayStation, for example " \
-                                        "`transparency: console.mixes_by_half ? 50 : 40`.")
+            see_through_refusal(layer, "Layer :#{layer.name} is see-through by #{amounts_as_written(layer)}, and a " \
+                                       "PlayStation cannot mix that amount. #{SEE_THROUGH_AMOUNTS} To fix this, use " \
+                                       "one of those amounts for the PlayStation, for example " \
+                                       "`transparency: console.mixes_by_half ? 50 : 40`.")
           end
         end
 
@@ -369,9 +376,10 @@ module VBlank
             PlayStation's alone) is the same game on another machine: a 320×240 screen (`screen_width`,
             `screen_height`), pictures drawn by its graphics chip, colours of fifteen bits and lists of
             256. The build makes a PS-X EXE, the file an emulator or a loader on a real console runs. Every
-            verb has one of two answers there:
+            verb has one of three answers there:
 
             - **works** — the same game, played the same way.
+            - **partly** — the verb works, but for the parts listed under it.
             - **refused** — the build stops before anything is made, naming the hardware the PlayStation
               lacks and what to use instead.
 
@@ -402,7 +410,7 @@ module VBlank
         # step of the part; test_ps1_kind_coverage.rb holds the parts to the lowering's.
         VERBS_NOT_MADE_YET = Ractor.make_shareable({
           "fades, lights and screen effects" => %i[spotlight iris_in iris_out],
-          "sprites and tiled backgrounds" => %i[canvas tile_pictures sprite_tiles picture_groups pulse],
+          "sprites and tiled backgrounds" => %i[canvas tile_pictures picture_groups pulse],
           "save memory" => %i[save_var save_data save_list saves_keep_everything],
           "a sound driver clock that changes" => %i[sound_driver_clock]
         })

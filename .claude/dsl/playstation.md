@@ -5,9 +5,10 @@ A game built for the PlayStation too (`VBlank.game "NAME", consoles: %i[gba ps1]
 PlayStation's alone) is the same game on another machine: a 320×240 screen (`screen_width`,
 `screen_height`), pictures drawn by its graphics chip, colours of fifteen bits and lists of
 256. The build makes a PS-X EXE, the file an emulator or a loader on a real console runs. Every
-verb has one of two answers there:
+verb has one of three answers there:
 
 - **works** — the same game, played the same way.
+- **partly** — the verb works, but for the parts listed under it.
 - **refused** — the build stops before anything is made, naming the hardware the PlayStation
   lacks and what to use instead.
 
@@ -89,7 +90,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `status_bar` — works: the same as on the Advance.
 - `canvas` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
 - `tile_pictures` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
-- `sprite_tiles` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
+- `sprite_tiles` — **refused**: this build does not make it yet. The console can draw poses from tiles the game loads. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).
 - `layers` — works: a layer holds a background or sprites. A layer of backgrounds can be see-through by three amounts only. They are the amounts the graphics chip can mix. The first is half of the layer over half of what is behind it: `transparency:` from 50 to 56, or `shows: 50, shows_behind: 50`. The second is all of the layer added to all of what is behind it: `shows: 100, shows_behind: 100`. The third is a quarter of the layer added to all of what is behind it: `shows: 25, shows_behind: 100`. A layer can also be solid (`transparency: 0`) or not seen at all (`transparency: 100`). The build refuses other amounts. `subtract: true` is refused too. The graphics chip can take a layer away from what is behind it, but it cannot take what is behind away from the layer. An amount the game works out as it runs is refused too. A see-through layer of sprites is refused: this build does not make it yet.
 - `layer` — works: see `layers`.
 - `draw_text` — works: the same as on the Advance.
@@ -103,7 +104,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `save_list` — works: see `save_var`.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.
-- `clock` — **refused**: a PlayStation has no clock chip. Ask the player for the time on a screen of the game's own, if the game needs it.
+- `clock` — **refused**: this build does not read a clock on a PlayStation yet. Ask the player for the time on a screen of the game's own, if the game needs it.
 - `saves_keep_everything` — works: see `save_var`.
 - `list` — works: the same as on the Advance.
 - `func` — works: `fast:` means nothing on a PlayStation, which runs all of its code alike.
@@ -113,7 +114,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `data_pack` — works: the program holds what each slot holds, as if the game had written it.
 - `table_groups` — works: the build makes a disc with each group on it: an image of its sectors (.bin) and the cue sheet an emulator opens (.cue). Each set of groups has a room in memory as big as its biggest group. `load` reads the group from the disc into the room at the drive's double speed, about 300K a second. The game waits until the group is in, and the music plays on. If the group is in the room already, `load` reads nothing.
 - `shell_screen` — works: the program holds nothing of it. Only a build as a shell shows a first screen.
-- `dump_func` — **refused**: it lists the ARM a routine was made into, and a PlayStation has no ARM processor to list it for.
+- `dump_func` — **refused**: this build does not list a routine's code for a PlayStation yet.
 - `entry` — **refused**: `entry` is raw ARM for the Advance's processor, which a PlayStation does not have.
 - `held` — works: a game names the pad's buttons by the shared names: `:a` is Cross, `:b` Circle, `:x` Triangle, `:y` Square, `:l` L1 and `:r` R1, `:l2` L2 and `:r2` R2, with `:select`, `:start` and the D-pad. The pad's own names work too: `:cross`, `:circle`, `:triangle`, `:square`, `:l1` and `:r1`. `player: 2` reads the pad in the second port. `player: 3` and `player: 4` read the pads in a Sony Multitap in the second port, and player 2 is then the pad in its first plug. `player: :any` reads all of them. The build refuses `player: 5` or more, and `players:` more than 4, because it reads four pads. If no Multitap is connected, players 3 and 4 hold no buttons. The console reads the pads while the screen is blank, and a pass uses the reading from the blank before. So a press gets to the game one frame after the pad sees it, as in the console's own games.
 - `pressed` — works: see `held`.
@@ -172,6 +173,6 @@ An answer above is what the PlayStation does with a verb. The build for it is st
 and a game that reaches one of these steps is refused, naming the step, until it is made.
 
 - fades, lights and screen effects: the verbs `spotlight`, `iris_in`, `iris_out`; the steps `shade_outside`
-- sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `sprite_tiles`, `picture_groups`, `pulse`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
+- sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `picture_groups`, `pulse`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
 - save memory: the verbs `save_var`, `save_data`, `save_list`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`
 - a sound driver clock that changes: the verbs `sound_driver_clock`; the steps `sound_clock`
