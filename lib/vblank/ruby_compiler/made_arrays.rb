@@ -294,16 +294,24 @@ module VBlank
         note_width_choice
         declare_absent if or_nil?
         declare_tag if mixed?
+        declare_slots
       end
 
-      def declare_absent = @absent = declare_byte_beside(:is_nil)
-      def declare_tag = @tag = declare_byte_beside(:kind)
+      def declare_absent = @absent = declare_beside(:is_nil, width: :byte)
+      def declare_tag = @tag = declare_beside(:kind, width: :byte)
 
-      # A list of a byte beside each item, named for what the byte says.
-      def declare_byte_beside(says)
+      # The lists that hold the numbers of words with numbers in them, as ArrayRoom#declare_slots.
+      def declare_slots
+        return unless words? || mixed_words?
+
+        (@slot_lists.size...slot_count).each { |at| @slot_lists << declare_beside(:"slot#{at}", width: :word) }
+      end
+
+      # A list with a number for each item, named for what the number is.
+      def declare_beside(holds, width:)
         list = nil
         @builder.record_at_boot do
-          list = @builder.declare_list(:"#{@list.name}_#{says}", capacity: [capacity, 1].max, width: :byte, fast: @settings.fast, full_of: @sized ? nil : 0)
+          list = @builder.declare_list(:"#{@list.name}_#{holds}", capacity: [capacity, 1].max, width: width, fast: @settings.fast, full_of: @sized ? nil : 0)
           @made << @builder.statement_mark.last
         end
         note_beside_items(list.name)

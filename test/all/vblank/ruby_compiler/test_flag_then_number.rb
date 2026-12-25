@@ -1385,6 +1385,72 @@ class TestFlagThenNumber < Minitest::Test
     end
   end
 
+  # The numbers inside such a text are kept in lists of their own beside the items.
+  def test_text_with_a_number_in_it_is_put_in_an_array_made_in_the_pass
+    agrees("a << \"n\#{passes}\"", reads: %i[pushed written walked moved], passes: 9, on: COMPILER) do
+      passes = pushed = written = walked = moved = 0
+      game_loop do
+        passes += 1
+        items = [1, 2]
+        items << "n#{passes}-#{passes * 2}"
+        items[0] = "m#{passes + 1}"
+        pushed += 1 if items[2] == "n3-6"
+        written += 1 if items[0] == "m5"
+        items.each { |item| walked += 1 if ["n4-8", "m7"].include?(item) }
+        others = [3]
+        others << items[2]
+        items[2] = "z#{passes}"
+        moved += others[1] == "n2-4" ? 1 : 0
+        moved += items.pop == "z6" ? 10 : 0
+      end
+    end
+  end
+
+  def test_an_array_of_several_kinds_is_searched_for_a_number_that_may_be_nil
+    agrees("[1, nil, name].include?(turn)", reads: %i[found missed], passes: 13, on: COMPILER) do
+      passes = found = missed = 0
+      game_loop do
+        passes += 1
+        turn = passes % 4 == 1 ? nil : passes % 3
+        with_nil = [1, nil]
+        with_nil << (passes > 3 ? "hi" : nil)
+        found += 1 if with_nil.include?(turn)
+        without = [1, 2]
+        without << (passes > 3 ? "hi" : 7)
+        missed += 1 unless without.include?(turn)
+      end
+    end
+  end
+
+  # A String that may be nil is one `compact` may drop, which the build cannot count yet.
+  def test_compact_of_a_string_that_may_be_nil_is_refused
+    refused("[name, 1].compact", /holds a String and whole numbers.*cannot run on the console yet/m) do
+      passes = kept = 0
+      game_loop do
+        passes += 1
+        name = nil
+        name = "hi" if passes > 3
+        kept += [name, 1].compact.size
+      end
+    end
+  end
+
+  # The second round of the loop is refused, and the line after it still reads what that round made.
+  def test_a_line_that_reads_an_array_a_refused_line_made_is_no_second_error
+    refused("[items[1], items[0]] of two kinds", /holds a value of more than one kind/) do
+      passes = met = 0
+      game_loop do
+        passes += 1
+        items = nil
+        2.times do |i|
+          items = i == 0 ? [1, 2] : [items[1], items[0]]
+          items << "x"
+        end
+        met += items[0] == passes ? 10 : 0
+      end
+    end
+  end
+
   # The parameter's own copy keeps its kind in a byte, written with it on each call: the byte of the
   # call before would say that the new value is a Symbol.
   def test_a_parameter_of_a_method_or_a_block_given_another_kind_there

@@ -222,6 +222,13 @@ module CompilerFaults
     fault("a place tested for nil is tested again where it is used", "nil_calls", "def note_present(given) = @builder.note_present(self, taken(given))", "def note_present(given) = given", "nil_places_cost"),
     fault("a copy nothing needs is kept", "methods", "copy = @builder.parameter_copy_variable(like: given.is_a?(DSL::Value) ? given : nil)",
           "copy = @builder.hidden_variable(:copy, like: given.is_a?(DSL::Value) ? given : nil)", "made_objects_cost"),
+    # Text with numbers in it in an Array made in the pass, and nil searched for in Arrays of
+    # several kinds.
+    fault("a pass Array has no list for the numbers inside its text", "made_arrays",
+          "        declare_tag if mixed?\n        declare_slots\n", "        declare_tag if mixed?\n", "flag_then_number"),
+    fault("compact counts a String that may be nil", "array_making", "in [:compact] if items.none? { |item| may_be_nil?(", "in [:compact] if items.none? { |item| or_nil?(", "flag_then_number"),
+    fault("a nil is not found in an Array of several kinds", "array_calls", "return mixed_array_includes(node, room, nil) if room.mixed? || room.words?", "return false if room.mixed? || room.words?", "flag_then_number"),
+    fault("a line after a refused one crashes the build", "per_frame_verbs", "raise if @ruby_compiler_kept_errors.empty?", "raise", "flag_then_number"),
     fault("a local's start before the game starts is kept", "../builder", "      drop_pass_local_starts(candidates)\n", "",
           "made_objects_cost"),
     fault("a local's number a later line overwrites is kept", "../builder",

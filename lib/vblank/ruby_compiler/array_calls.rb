@@ -1114,8 +1114,8 @@ module VBlank
         if or_nil?(value)
           return false if room.empty_for_good?
 
-          of_nil = room.or_nil? ? both_tests(nil_test(value), room.any_nil?) : false
-          present = where_present(node, value, false) { truth(array_includes(node, room, name, taken_held(value))) }
+          of_nil = both_tests(nil_test(value), any_nil_item(node, room))
+          present = where_present(node, value, false) { truth(array_call(node, room, name, [taken_held(value)], {})) }
           return either_test(of_nil, present)
         end
         return room.any_nil? if value.nil? && room.or_nil? && !room.empty_for_good?
@@ -1130,6 +1130,14 @@ module VBlank
         return false if value.nil? || (!played?(value) && (kind || value.is_a?(String)))
 
         refuse_not_built!(node, "`#{name}` given #{Kinds::Variable.class_words(value)}, on an Array of #{ArrayRoom::KINDS.fetch(room.kind)} that the game changes,")
+      end
+
+      # Is any item of +room+ nil, which an Array of several kinds, or of Strings, says otherwise
+      # than one of numbers does?
+      def any_nil_item(node, room)
+        return mixed_array_includes(node, room, nil) if room.mixed? || room.words?
+
+        room.or_nil? ? room.any_nil? : false
       end
 
       # Is +value+ a known number past every one that +room+'s Array can hold?

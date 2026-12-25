@@ -1427,10 +1427,19 @@ module VBlank
       # error of that class is not kept here but goes on to the walk around (a call too deep, which
       # a line walked alone would walk again at every depth). +rewriting+ may give the error other
       # words before it is kept (RefusalRewrite).
+      #
+      # A local may still name what a line left out had recorded, and a later line that reads it
+      # finds that gone (IR::InvariantError). The build is refused already, for the line left out,
+      # so the later one is left out too and its error is not told.
       def keeping_walk_error(passing: nil, rewriting: nil)
         mark = undo_mark
         yield
         false
+      rescue IR::InvariantError
+        raise if @ruby_compiler_kept_errors.empty?
+
+        undo_keeping_errors(mark)
+        true
       rescue StandardError => e
         raise unless e.is_a?(Refused) || verb_error?(e)
         raise if passing && e.is_a?(passing)
@@ -1439,13 +1448,17 @@ module VBlank
         # A keeper of a whole routine: what follows the refused call in it was not walked.
         e = e.cut_short_routine if rewriting.nil? && e.is_a?(Refused)
 
-        # Lines inside this one that were left out are refused whatever this line does, so their
-        # errors stay.
+        undo_keeping_errors(mark)
+        keep_walk_error(name_calls_of(e))
+        true
+      end
+
+      # Takes back what was recorded since +mark+, and keeps the errors: lines inside the one taken
+      # back that were left out are refused whatever that line does.
+      private def undo_keeping_errors(mark)
         inside = @ruby_compiler_kept_errors.drop(mark.kept_errors)
         undo_to(mark)
         inside.each { |kept| keep_walk_error(kept) }
-        keep_walk_error(name_calls_of(e))
-        true
       end
 
       # A line walked twice is kept once, though what it was handed may differ (a String, then an

@@ -122,7 +122,7 @@ module VBlank
         in [:[] | :at, Integer => at] then settled(items[at], node)
         in [:first] then settled(items.first, node)
         in [:last] then settled(items.last, node)
-        in [:compact] if items.none? { |item| or_nil?(item.is_a?(Order::Taken) ? item.value : item) } then make_array(node, items.compact)
+        in [:compact] if items.none? { |item| may_be_nil?(item.is_a?(Order::Taken) ? item.value : item) } then make_array(node, items.compact)
         in [:drop, Integer => count] if count >= 0 then make_array(node, items.drop(count))
         in [:take, Integer => count] if count >= 0 then make_array(node, items.take(count))
         in [:sum] if items.all? { |item| ArrayRoom::KINDS.key?(Kinds.of(item.is_a?(Order::Taken) ? item.value : item)) }
