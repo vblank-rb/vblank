@@ -1320,12 +1320,13 @@ module VBlank
 
       # The variables +made+ (from #keeping_call_locals), which no +answer+ names, are free for a
       # later call to hold its locals in. An answer that is not a plain number or word and not a
-      # value frees none: it may hold them in ways this does not look.
+      # value frees none: it may hold them in ways this does not look. One a word, a sprite or a
+      # light reads after the call keeps its variable (Builder#read_later?).
       def free_call_locals(made, answer)
         names = made.map(&:last)
         return if names.empty? || answer_names_any?(answer, names)
 
-        made.each { |key, name| (@ruby_compiler_free_locals[key] ||= []) << name }
+        made.each { |key, name| (@ruby_compiler_free_locals[key] ||= []) << name unless read_later?(name) }
       end
 
       # Does the routine +name+ write a variable that a call being walked now holds for one of its
@@ -2583,7 +2584,7 @@ module VBlank
         forget_variables_made_since(mark.hidden_variables)
         (@ruby_compiler_starts_taken_back ||= []).concat(@boot_inits.drop(mark.starts))
         give_back_locals_lent_since(mark)
-        take_round_since(mark.statements)
+        forget_later_readers(take_round_since(mark.statements).flat_map { |statement| statement.walk.to_a })
         forget_routines_hoisted_since(mark.hoisted)
         truncate_expression_logs(mark.expressions)
         @pending_conditions.replace(mark.conditions)
@@ -2678,7 +2679,10 @@ module VBlank
         body = @container_stack.last
         return unless body.kind == :func
 
-        @ruby_compiler_rehearsal&.declarations_of(body.name)&.each { |node| body.add_child(node) }
+        @ruby_compiler_rehearsal&.declarations_of(body.name)&.each do |node|
+          body.add_child(node)
+          note_later_reader(node)
+        end
       end
 
       # Drops the routines #hoist_into_routine made after the first +kept+: the calls to them were

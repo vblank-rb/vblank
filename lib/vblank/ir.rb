@@ -39,6 +39,7 @@ require_relative "ir/reading_by_name"       # A running game's state asked by it
 require_relative "ir/unchanging"            # Which values change nothing by being worked out
 require_relative "ir/reach"                 # What a run can reach: its routines and variables
 require_relative "ir/unneeded_copies"       # A kept copy whose number cannot change before its reads
+require_relative "ir/later_reads"           # The variables a line can read after it has run
 require_relative "ir/sunk_starts"           # A sprite start set again moves to the ways that do not write it
 require_relative "ir/known_sizes"            # A check of an Array's size that the lines before it have answered
 require_relative "ir/shared_slots"          # Kept copies never alive together, given one variable

@@ -80,7 +80,8 @@ module VBlank
           excluded = Reach.routines_called_from(program, handlers).to_set.merge(kept).merge(named_by_number)
           @groups = origins.keys.select { |name| @funcs.key?(name) && !excluded.include?(name) }
                            .group_by { |name| origins.fetch(name) }.values.select { |names| worth_reading?(names) }
-          @temporaries = (temporaries - outside.to_a - read_later.to_a).to_set
+          # A number handed to a line that reads it later must stay in the variable the line names.
+          @temporaries = (temporaries - outside.to_a - LaterReads.of(program).to_a).to_set
           @flows = RoutineFlows.new(program, @temporaries.to_a) unless @groups.empty?
           @merged_since_flows_read = Set.new
           @made = 0
@@ -178,15 +179,6 @@ module VBlank
             waiting.concat(callees.fetch(name)) if seen.add?(name)
           end
           false
-        end
-
-        # The variables that a line can read after it has run, as a light reads its numbers again
-        # before every frame: a number handed to such a line must stay in the variable it names.
-        def read_later
-          standing = @program.walk.select do |node|
-            node.kind == :shade_outside || (node.kind != :func && node.class.role == :declaration)
-          end
-          standing.flat_map { |node| node.walk.flat_map { |inner| UnneededCopies.names_in(inner) } }.to_set
         end
 
         def depth_of(name)

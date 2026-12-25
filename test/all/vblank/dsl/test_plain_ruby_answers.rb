@@ -7926,4 +7926,46 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # Words are read as the screen is drawn, after the pass, so what they read keeps its own room.
+  def test_words_on_the_local_of_a_method_called_twice
+    shows("words on the local of a method called twice") do
+      screen :tiled
+      n = 0
+      mode = :list
+      def mark(x, col)
+        a = x + 1
+        draw_text "A", col * 16, 0, :white if a == 4
+      end
+      scene(:list) do
+        mark(n, 0)
+        mark(n + 1, 1)
+      end
+      game_loop do
+        n = 3
+        call mode
+      end
+    end
+  end
+
+  def test_a_number_on_the_local_of_a_walks_round
+    shows("a number drawn from the local of a walk's round") do
+      screen :tiled
+      n = 0
+      sink = 0
+      mode = :list
+      scene(:list) do
+        2.times do |i|
+          a = n + i
+          draw_number a, i * 48, 0, :white
+        end
+        t = n * 11
+        sink = t + 1
+      end
+      game_loop do
+        n = 3
+        call mode
+      end
+    end
+  end
 end

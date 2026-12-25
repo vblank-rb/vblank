@@ -92,6 +92,7 @@ module RubyAnswers
     def play
       @passes.times do
         @timer_reaches = Hash.new(0)
+        drawn.clear
         @body.call
         @at_pass_end&.call(self)
       end
@@ -134,8 +135,11 @@ module RubyAnswers
     def sprite(*, at: [0, 0], **) = PlacedSprite.new(*at)
     def draw_rect_at(*) = nil
     def draw_in_order(*, **) = nil
-    def draw_number(*, **) = nil
-    def draw_text(*, **) = nil
+    def draw_number(value, x, y, *, **) = drawn << [:number, value, x, y]
+    def draw_text(text, x, y, *, **) = drawn << [:text, text.to_s.dup, x, y]
+
+    # The words and numbers the pass played last drew, each with the place it was drawn at.
+    def drawn = (@drawn ||= [])
     def var(_name, start, **) = start
     # A table read inside its ends answers as a frozen Array of its numbers does.
     def table(_name, items, **) = items.dup.freeze
@@ -405,6 +409,39 @@ module RubyAnswers
       differences = differences_by_pass(program, ruby, start)
       assert_empty differences, "#{name}: the game built #{front_end} does not answer as Ruby does"
     end
+  end
+
+  # The case named +name+ shows what plain Ruby draws in its pass +passes+: the picture is held to
+  # a game that draws exactly those words and numbers, as literals. The interpreter builds a game
+  # as the consoles do, so a picture wrong for both is wrong against this one alone.
+  private def shows(name, passes: 2, &game)
+    drawn = run_as_ruby(Stage.new(passes), &game).drawn
+    refute_empty drawn, "#{name}: plain Ruby draws nothing, so the case holds nothing"
+    program = built_program(&game)
+    assert picture_of(program, passes) == picture_of(game_drawing(drawn), passes), "#{name}: the game shows other than Ruby draws"
+  end
+
+  # A game of one scene that draws +drawn+ (Stage#drawn) as literals.
+  private def game_drawing(drawn)
+    texts, numbers = %i[text number].map do |kind|
+      drawn.select { |each| each.first == kind }.map { |each| each.drop(1) }
+    end
+    built_program do
+      screen :tiled
+      mode = :list
+      scene(:list) do
+        texts.each { |text, x, y| draw_text text, x, y, :white }
+        numbers.each { |value, x, y| draw_number value, x, y, :white }
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # The top of the screen of +program+ after +passes+ passes and a few frames more, where a case
+  # draws its words.
+  private def picture_of(program, passes)
+    screen = game_player.run(program, frames: passes + 4).screen
+    (0...24).flat_map { |y| (0...160).map { |x| screen.pixel(x, y) } }
   end
 
   # What +program+ answers otherwise than +ruby+, a Hash of answers for each pass, in words, as the first pass that

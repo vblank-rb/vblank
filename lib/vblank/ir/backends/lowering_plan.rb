@@ -425,15 +425,15 @@ module VBlank
           (@console_loops ||= {})[node.object_id] ||= Frames.console_order_of(node, @console)
         end
 
-        # Every name mentioned by what a game loop places at the end of a pass, its pass-end
-        # statements too: read after the lines that name it, so a lowering that shares a place
-        # between numbers needed for a moment (IR::ScratchSlots) keeps each of these apart.
+        # Every name read after the lines that name it: by what a game loop places at the end of a
+        # pass, its pass-end statements too, and by what stands (IR::LaterReads). A lowering that
+        # shares a place between numbers needed for a moment (IR::ScratchSlots) keeps each apart.
         def names_read_at_pass_end
           @names_read_at_pass_end ||= begin
             writes = game_loops.map { |loop_node| console_loop(loop_node) }
                                .flat_map { |console| console.placed + console.pass_end }
             nodes = writes.flat_map { |write| write.walk.to_a }
-            nodes.flat_map { |node| UnneededCopies.names_in(node) }.to_set
+            nodes.flat_map { |node| UnneededCopies.names_in(node) }.to_set | LaterReads.of(@program)
           end
         end
 

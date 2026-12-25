@@ -1609,6 +1609,13 @@ module VBlank
       round
     end
 
+    # Takes what +nodes+, lines taken back, read after they ran off what #read_later? answers.
+    def forget_later_readers(nodes)
+      return unless @later_readers && nodes.count { |node| @later_readers.delete(node) }.positive?
+
+      @later_read_names = @later_readers.each_value.with_object(Set.new) { |names, read| read.merge(names) }
+    end
+
     # How many variables the build has named so far, for #forget_unnamed_variables_since.
     def variables_named = @variables.size # :nodoc:
 
@@ -2059,6 +2066,7 @@ module VBlank
     def share_pass_local_slots
       kept = [*@pass_locals, *@field_copies].uniq.select { |name| @variables.include?(name) }
       kept -= @kept_pass_locals.to_a if @kept_pass_locals
+      kept -= IR::LaterReads.of(@program).to_a
       return if kept.empty?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
@@ -3417,7 +3425,23 @@ module VBlank
     def record(node)
       place_in_layer(node)
       attach(node)
+      note_later_reader(node)
+      node
     end
+
+    # Keeps what +node+ reads after it has run (IR::LaterReads), where it does, for a build that
+    # asks part way through: the plain Ruby compiler, before it gives a finished call's variables
+    # to another.
+    def note_later_reader(node)
+      return unless IR::LaterReads.reader?(node)
+
+      names = IR::LaterReads.names_in(node)
+      (@later_readers ||= {}.compare_by_identity)[node] = names
+      (@later_read_names ||= Set.new).merge(names)
+    end
+
+    # Does a line recorded so far read the variable +name+ after it has run?
+    def read_later?(name) = @later_read_names&.include?(name) || false
 
     # Runs the block, which declares a table or a picture where a line of the game first asks for
     # it, and returns what the block returns.

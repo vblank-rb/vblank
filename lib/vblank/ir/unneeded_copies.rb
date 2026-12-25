@@ -63,10 +63,11 @@ module VBlank
         return [] if outside.nil?
 
         copies = Copies.new(program, names)
-        names.select { |name| drop_copy!(copies, name, outside, worked_out_once, lists_read_surely, &list_kept_to) }
+        later = LaterReads.of(program)
+        names.select { |name| drop_copy!(copies, name, outside, worked_out_once, lists_read_surely, later, &list_kept_to) }
       end
 
-      def drop_copy!(copies, name, outside, worked_out_once, lists_read_surely = false)
+      def drop_copy!(copies, name, outside, worked_out_once, lists_read_surely, later)
         set, reads = copies.writer_and_reads(name)
         worked_out_once ||= set && divides?(set.value)
         return false if set.nil? || (worked_out_once && reads > 1)
@@ -78,6 +79,8 @@ module VBlank
           unvouched = lists_read_surely
         end
         return false if read.nil? || [*read.variables, *read.lists].any? { |each_name| outside.include?(each_name) }
+        # One read after its lines have run would be worked out there, from what the pass left.
+        return false if later.include?(name) && !(read.variables.empty? && read.lists.empty?)
 
         container = copies.container(set)
         slots = slots_before_change(container, set, name, read, reads, (copies unless outside.include?(name)))
