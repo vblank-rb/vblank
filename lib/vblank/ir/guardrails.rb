@@ -333,6 +333,7 @@ require_relative "guardrails/press_kept_from_setting_up"
 require_relative "guardrails/once_made_as_played"
 require_relative "guardrails/array_room_guessed"
 require_relative "guardrails/name_no_verb_takes"
+require_relative "guardrails/picture_unknown"
 require_relative "guardrails/no_colour_in_field"
 require_relative "guardrails/played_text_large"
 require_relative "guardrails/object_room_guessed"
@@ -441,6 +442,7 @@ module VBlank
         Checks::SongLoopsIntoSilence.new,
         Checks::RedrawEverything.new,
         Checks::SpriteClearedEachFrame.new,
+        Checks::PictureUnknown.new,
         Checks::ManualSpriteBlit.new,
         Checks::SeedInLoop.new,
         Checks::ListInLoop.new,
