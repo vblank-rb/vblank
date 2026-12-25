@@ -228,7 +228,8 @@ module VBlank
       # Every number put into a list declared :unsigned_half ANDed with 65535: what it starts full
       # of, each item written or pushed, what a fill writes, and each item a load from save memory
       # put in, since a save holds whatever was written to its bytes. A copy of a table into one is
-      # refused, since a table keeps its entries as they are.
+      # refused, since a table keeps its entries as they are. The other statements that change a
+      # list move items it holds already, or (a pack) write a list only VBlank makes.
       def finalize_unsigned_halves
         return if unsigned_half_lists.empty?
 

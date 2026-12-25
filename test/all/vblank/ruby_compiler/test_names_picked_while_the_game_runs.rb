@@ -303,6 +303,15 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
     assert_equal answers_of(signs_game(picked: false, &line)), answers_of(signs_game(picked: true, &line))
   end
 
+  # Raw instructions can write anything, so a test of the game's own proves nothing past them.
+  def test_raw_instructions_can_write_the_name_a_test_asked_about
+    build = VBlank::IR::Build
+    program = build.program(build.raw("\x00\x00\x00\x00".b))
+    writes = VBlank::RubyCompiler::NameWrites.new(program)
+
+    assert writes.can_write?(program.children.first, [:sound])
+  end
+
   def test_a_name_no_thing_was_given_is_not_warned_of
     game = signs_game(picked: true, names: %i[high low]) { |sign, _n, _picked| beep sign.face }
 

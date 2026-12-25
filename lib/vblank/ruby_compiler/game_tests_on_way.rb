@@ -19,7 +19,7 @@ module VBlank
       # Can running +statement+ write one of +names+, in itself or in a routine it calls?
       def can_write?(statement, names, followed = Set.new)
         statement.walk.any? do |node|
-          written_by(node).any? { |name| names.include?(name) } ||
+          writes_one_of?(node, names) ||
             (node.respond_to?(:callees) && node.callees.any? { |callee| routine_can_write?(callee, names, followed) })
         end
       end
@@ -27,15 +27,10 @@ module VBlank
       # Can a routine that no line calls write one of +names+, at any moment?
       def handler_can_write?(names) = @handlers.any? { |name| routine_can_write?(name, names, Set.new) }
 
-      # The variables and Arrays +node+ names and does not only read.
-      def written_by(node)
-        return [] if node.value? # a value only reads what it names
-
-        node.class.tags.filter_map do |operand, tag|
-          next unless tag == :name || tag == :list
-
-          node.operand_named(operand) unless IR::Movement::ONLY_READ.fetch(node.kind, []).include?(operand)
-        end
+      # Does +node+ itself write one of +names+, variables and Arrays alike?
+      private def writes_one_of?(node, names)
+        written = [node.own_variables_written, node.own_lists_written, node.own_lists_resized]
+        names.any? { |name| written.any? { |found| found.include?(name) } }
       end
 
       private def routine_can_write?(name, names, followed)
@@ -70,7 +65,7 @@ module VBlank
         @value = IR::Build.var_ref(variable)
         @number = number
         @tests_above = [] # each test the line is under, with whether it must hold for the line to run
-        @set_nearer = Set.new # what lines nearer the line set
+        @set_nearer = [] # the variables each node of the lines nearer the line writes
       end
 
       def let_through?(line)
@@ -113,7 +108,7 @@ module VBlank
         return true if @writes.can_write?(earlier, names_read)
         return false if leaves_first?(earlier)
 
-        earlier.walk.each { |node| @set_nearer.merge(@writes.written_by(node)) }
+        earlier.walk.each { |node| @set_nearer << node.own_variables_written }
         nil
       end
 
@@ -182,10 +177,14 @@ module VBlank
 
         side = answer.zero? ? branch.else&.children.to_a : branch.children
         side.any? do |child|
-          flags[child.var] = child.value.value if child.kind == :set && child.value.kind == :int && !@set_nearer.include?(child.var)
+          if child.kind == :set && child.value.kind == :int && !set_nearer?(child.var)
+            flags[child.var] = child.value.value
+          end
           JUMPS.include?(child.kind) || (child.kind == :if && jumps?(child, flags))
         end
       end
+
+      def set_nearer?(variable) = @set_nearer.any? { |written| written.include?(variable) }
 
       # What +value+ is when the line's value is the name, or nil where that is not known.
       def worked_out(value, flags)
