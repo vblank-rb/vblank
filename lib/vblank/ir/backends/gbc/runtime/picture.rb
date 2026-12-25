@@ -2055,6 +2055,7 @@ module VBlank
 
               # The B cells from HL on, moved to the front of CELLS for the next blank, in order.
               asm.label("rt_picture_cells_kept")
+              asm.ei # a late cell's test leaves interrupts off where it could still be written
               asm.xor_a(:a)
               asm.load_high(h::VBK, :a)
               asm.load(:a, [memory[CELLS]]) # FAR_CELLS_IN_USE, or nought
@@ -2768,10 +2769,10 @@ module VBlank
               asm.label("rt_picture_cells_late_bent")
               asm.load(:a, [memory[BENDING]])
               asm.and_a(:a)
-              asm.jump(:z, "rt_picture_cells_late")
+              asm.jump_relative(:z, "rt_picture_cells_late")
               asm.load(:a, [memory[BENDS_MAY_DIFFER]])
               asm.and_a(:a)
-              asm.jump(:z, "rt_picture_cells_late")
+              asm.jump_relative(:z, "rt_picture_cells_late")
               asm.load(:a, BENDS_COPIED_EARLY)
               asm.load([memory[BENDS_MAY_DIFFER]], :a)
               asm.push(:bc)
@@ -2793,30 +2794,52 @@ module VBlank
               asm.load(:e, :a)
               asm.load(:a, [:hld])
               asm.load(:d, :a)
-              asm.call("rt_cell_ahead")
-              asm.jump(:nc, "rt_picture_cells_kept")
+              asm.call("rt_cell_ahead") # interrupts off from its look at the line, C the row's line
+              asm.jump_relative(:nc, "rt_picture_cells_kept")
+              asm.label("rt_picture_cells_late_write")
               asm.inc(:hl)
               asm.inc(:hl)
-              asm.di
-              [0, 1].each do |bank|
-                asm.load(:a, bank)
+              [0, 1].each do |bank| # nothing here spends C: it is the row's first line
+                bank.zero? ? asm.xor_a(:a) : asm.load(:a, bank)
                 asm.load_high(h::VBK, :a)
-                asm.load(:a, [:hli])
-                asm.load(:c, :a)
                 asm.label("rt_picture_cells_late_wait_#{bank}")
                 asm.load_high(:a, h::STAT)
                 asm.and_a(0x02)
                 asm.jump_relative(:nz, "rt_picture_cells_late_wait_#{bank}")
-                asm.load(:a, :c)
+                asm.load(:a, [:hli])
                 asm.load([:de], :a)
               end
               asm.xor_a(:a)
               asm.load_high(h::VBK, :a)
               asm.ei
               asm.dec(:b)
-              asm.jump_relative(:nz, "rt_picture_cells_late")
-              asm.ret
+              asm.ret(:z)
+              emit_cell_in_same_row(asm)
               emit_cell_ahead(asm)
+            end
+
+            # A cell in the same row of the same map as the one just written shows on the same
+            # lines, so only the line is asked again, and a row of cells costs the whole question
+            # once. E and D are still that cell's place and C its row's first line, HL at the next
+            # cell. Most of a late cell's time goes to the line's own interrupt and the sound's, so
+            # every instruction saved here is worth more than two.
+            def emit_cell_in_same_row(asm)
+              h = Console::GBCHardware
+              asm.inc(:hl)
+              asm.load(:a, [:hld]) # the next cell's D, HL back at its E
+              asm.cp_a(:d)
+              asm.jump_relative(:nz, "rt_picture_cells_late")
+              asm.load(:a, [:hl])
+              asm.xor_a(:e)
+              asm.and_a(0xE0) # a row is 32 cells
+              asm.jump_relative(:nz, "rt_picture_cells_late")
+              asm.load(:e, [:hl])
+              asm.di
+              asm.load_high(:a, h::LY)
+              asm.add_a(2)
+              asm.cp_a(:c)
+              asm.jump_relative(:c, "rt_picture_cells_late_write")
+              asm.jump("rt_picture_cells_kept")
             end
 
             # rt_cell_ahead(DE, a cell's place in a map): carry set when the display, drawing now, has not
@@ -2825,50 +2848,48 @@ module VBlank
             # scroll down (SCY), the top rows' cells cut off above the first line counting as reached;
             # and where the window shows its map, from the window's top (WY). A cell of a map neither
             # shows is never reached. Two lines ahead of the display, for the wait before its write.
-            # Keeps B, DE and HL.
+            #
+            # With carry set, interrupts are off, from before the line was read, and stay off for
+            # the caller to write: a wake of the sound driver taken between the two can last past
+            # the two lines, and the cell would go in after its first rows were drawn. C is then
+            # the first line of the cell's row, or 255 where the display will not reach it. Keeps
+            # B, DE and HL.
             def emit_cell_ahead(asm)
               h = Console::GBCHardware
               asm.label("rt_cell_ahead")
               asm.push(:hl)
-              # C = the cell's row times eight: E's top three bits and D's low two.
+              # C = the cell's row times eight: D's low two bits over E's top three.
               asm.load(:a, :e)
               asm.and_a(0xE0)
-              asm.srl(:a)
-              asm.srl(:a)
               asm.load(:c, :a)
               asm.load(:a, :d)
               asm.and_a(0x03)
-              asm.rrca
-              asm.rrca
               asm.or_a(:c)
+              asm.rrca
+              asm.rrca
               asm.load(:c, :a)
-              # L = 4 for a cell of the second map, at 0x9C00, nought for the first.
-              asm.load(:a, :d)
-              asm.and_a(0x04)
-              asm.load(:l, :a)
+              # The background's map is the cell's when LCDC's bit for it matches D's, 0x9C00's.
               asm.load_high(:a, h::LCDC)
               asm.load(:h, :a)
-              asm.and_a(h::LCDC_BG_MAP1)
-              asm.rrca # the background's map as L has it
-              asm.cp_a(:l)
+              asm.rrca # LCDC_BG_MAP1 where D has its own
+              asm.xor_a(:d)
+              asm.and_a(0x04)
               asm.jump_relative(:nz, "rt_cell_ahead_window")
               asm.load_high(:a, h::SCY)
               asm.load(:l, :a)
               asm.load(:a, :c)
               asm.sub_a(:l)
               asm.cp_a(256 - 7) # the top rows, cut off above the first line
-              asm.jump_relative(:nc, "rt_cell_ahead_reached")
-              asm.jump_relative("rt_cell_ahead_line")
+              asm.jump_relative(:c, "rt_cell_ahead_line")
+              asm.pop(:hl) # reached: carry is clear
+              asm.ret
               asm.label("rt_cell_ahead_window")
               asm.bit(5, :h) # the window on
               asm.jump_relative(:z, "rt_cell_ahead_yes")
               asm.load(:a, :h)
-              asm.and_a(h::LCDC_WINDOW_MAP1)
-              asm.rrca
-              asm.rrca
-              asm.rrca
-              asm.rrca # the window's map as L has it
-              asm.cp_a(:l)
+              asm.swap(:a) # LCDC_WINDOW_MAP1 where D has its own
+              asm.xor_a(:d)
+              asm.and_a(0x04)
               asm.jump_relative(:nz, "rt_cell_ahead_yes")
               asm.load_high(:a, h::WY)
               asm.add_a(:c)
@@ -2876,20 +2897,17 @@ module VBlank
               asm.label("rt_cell_ahead_line") # A = the cell's first line
               asm.cp_a(h::SCREEN_HEIGHT)
               asm.jump_relative(:nc, "rt_cell_ahead_yes") # below the screen
-              asm.load(:l, :a)
+              asm.label("rt_cell_ahead_ask") # A = the first line, or 255
+              asm.load(:c, :a)
+              asm.di
               asm.load_high(:a, h::LY)
               asm.add_a(2)
-              asm.cp_a(:l) # carry when the display is more than two lines above the cell
-              asm.pop(:hl)
-              asm.ret
-              asm.label("rt_cell_ahead_reached")
-              asm.and_a(:a) # carry clear
+              asm.cp_a(:c) # carry when the display is more than two lines above the cell
               asm.pop(:hl)
               asm.ret
               asm.label("rt_cell_ahead_yes")
-              asm.scf
-              asm.pop(:hl)
-              asm.ret
+              asm.load(:a, 255)
+              asm.jump_relative("rt_cell_ahead_ask")
             end
 
             # A grid put up while the display is on is copied in the blank before the cells (rt_upload): note

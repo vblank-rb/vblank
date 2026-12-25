@@ -15,11 +15,26 @@ class TestGBCBendsPastTheBlank < Minitest::Test
   # changed, when every blank copied them: what it must still not take more than.
   FRAMES_WITH_A_STEADY_SWAY = 176
   FRAMES_WITH_A_STILL_OFFSET = 203
+  # The same for games changing more cells than one blank holds, by the cells each changes: what
+  # each took when every late cell was asked about on its own.
+  FRAMES_WITH_LATE_CELLS = { 28 => 123, 29 => 140, 31 => 126, 32 => 173, 40 => 175 }.freeze
 
   def test_a_moving_sway_is_whole_in_every_frame
     _frames, torn = show(swaying_game(cells: 28, sway: :moving))
 
     assert_empty torn, "frames that show no one pass whole, each with the pass on screen"
+  end
+
+  # The cells the blank has no room for go in while the display draws: a row of them shows from
+  # line 64, the next from line 72, and a third from line 80. They must all be in ahead of the
+  # display with lines to spare, not by the luck of where a wake of the sound driver falls.
+  def test_more_cells_than_the_blank_holds_are_whole_in_every_frame
+    FRAMES_WITH_LATE_CELLS.each do |cells, most|
+      frames, torn = show(swaying_game(cells: cells, sway: :moving))
+
+      assert_empty torn, "frames that show no one pass whole with #{cells} cells, each with the pass on screen"
+      assert_operator frames, :<=, most, "frames taken with #{cells} cells"
+    end
   end
 
   # Which rows step aside is picked by a number that moves, though each row's step is fixed.
