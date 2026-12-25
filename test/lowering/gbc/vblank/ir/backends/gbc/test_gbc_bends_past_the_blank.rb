@@ -37,6 +37,13 @@ class TestGBCBendsPastTheBlank < Minitest::Test
     end
   end
 
+  # A cell eight rows from the one before it has the same low byte of its place in the map, so only
+  # the high byte says it is not in the same row.
+  def test_late_cells_eight_rows_apart_go_in_where_the_game_asked
+    GBC::CheckedRun.new.run(swaying_game(cells: 32, sway: :moving, apart: true), frames: PASSES)
+    pass
+  end
+
   # Which rows step aside is picked by a number that moves, though each row's step is fixed.
   def test_a_sway_whose_test_reads_a_moving_number_is_whole_in_every_frame
     _frames, torn = show(swaying_game(cells: 28, sway: :split))
@@ -122,14 +129,21 @@ class TestGBCBendsPastTheBlank < Minitest::Test
   end
 
   # A map of two tiles whose columns show how far along each row sits, rows that sway, cells
-  # changed from row 8 down on every pass, and a recording and a song on the sound driver.
-  def swaying_game(cells:, sway:)
+  # changed from row 8 down on every pass, and a recording and a song on the sound driver. With
+  # +apart+ the cells are written by turns in rows 4 and 12, each one of four tiles.
+  def swaying_game(cells:, sway:, apart: false)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do
       screen :tiled
       image :stripes, width: 8, height: 8, colors: [:black, :white], places: Array.new(64) { |i| i % 2 }
       image :bands, width: 8, height: 8, colors: [:black, :white], places: Array.new(64) { |i| (i / 8) % 2 }
-      tiles :field, "a" => :stripes, "c" => :bands
+      if apart
+        image :dots, width: 8, height: 8, colors: [:black, :white], places: Array.new(64) { |i| (i % 9).zero? ? 1 : 0 }
+        image :solid, width: 8, height: 8, colors: [:black, :white], places: Array.new(64, 1)
+        tiles :field, "a" => :stripes, "c" => :bands, "d" => :dots, "e" => :solid
+      else
+        tiles :field, "a" => :stripes, "c" => :bands
+      end
       rows = Array.new(32) { |y| (0...32).map { |x| (x + y).even? ? "a" : "c" }.join }
       ground = background :ground, tiles: :field, map: rows
       offset = 0
@@ -153,7 +167,11 @@ class TestGBCBendsPastTheBlank < Minitest::Test
           hum.play(loop: true)
         end
         offset += 1 if sway == :moving || sway == :split
-        cells.times { |n| ground.set_tile n % 20, 8 + (n / 20), pass.even? ? "a" : "c" } if cells > 0
+        if apart
+          cells.times { |i| ground.set_tile (i / 2) % 20, (i.odd? ? 12 : 4) + (i / 40), (pass + i) & 3 }
+        elsif cells > 0
+          cells.times { |n| ground.set_tile n % 20, 8 + (n / 20), pass.even? ? "a" : "c" }
+        end
       end
     end
     b.finalize_program
