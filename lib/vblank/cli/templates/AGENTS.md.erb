@@ -97,6 +97,10 @@ draw_text here.title, :center, 8, :white
 - Put each class or module in a file of its own, named for it: `Position` in
   `checkers/position.rb`. Bring the file in with `require_relative`. A small `Data`
   or `Struct` can stay in the file of the class that uses it.
+- Pass up to three arguments by position. For more, use keywords, for a `Struct`
+  too: `Ball.new(x: 20, y: 18, dx: 2, dy: 1, color: :red)`.
+- Do not write a row of zeros where you make an object. Give the `Struct` its start
+  values, and write `Turn.new`. See the example below.
 
 ## How to write the game
 
@@ -136,6 +140,20 @@ way = BUTTONS.index { |button| pressed(button) }
 # A picture for each kind, from a Hash. Not an `if` for each kind.
 FACES = { 1 => :man, 2 => :king }.freeze
 piece.face FACES.fetch(piece.kind)
+
+# A Struct with start values, so that each object is made with `Turn.new`.
+Turn = Struct.new(:side, :score, :jumping) do
+  def initialize(side: 0, score: 0, jumping: false) = super
+end
+
+# Does one of them pass a test? Not a loop with `return true` in it.
+WAYS.any? { |way| can_jump?(square, way) }
+
+# Yes or no in a field: true and false. Not 1 and 0.
+turn.jumping = true
+
+# Nothing picked yet: nil. Not 0 or -1.
+choice = nil
 
 # On the title, so that each game is different. Not a `rand` with an answer that nothing uses.
 randomize

@@ -158,7 +158,7 @@ screen :bitmap, tear_free: true
 colors = %i[red yellow green cyan magenta white]
 balls = colors.map.with_index do |color, i|
   dy = i.even? ? 1 : -1
-  Ball.new(20 + i * 36, 20 + i * 18, 2, dy, color)
+  Ball.new(x: 20 + i * 36, y: 20 + i * 18, dx: 2, dy: dy, color: color)
 end
 
 game_loop do
