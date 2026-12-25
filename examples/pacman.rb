@@ -148,11 +148,9 @@ module Pacman
     random = Random.new(1) # so each eaten pellet reappears somewhere new, the same way every run
 
     # --- the room, out of two 8x8 tiles and a map ---
-    # The mortar between the bricks is a little darker than they are. The Genesis keeps fewer
-    # levels of red, green and blue, and there the two come out as one flat gray, so it takes a
-    # mortar one of its own levels darker.
-    mortar = built_for?(:genesis) ? rgb(7, 7, 7) : rgb(9, 9, 9)
-    image :wall, "#" => :gray, "." => mortar do
+    # The mortar is a good step darker than the bricks: a console that keeps few levels of gray
+    # would show two close ones as the same.
+    image :wall, "#" => :gray, "." => rgb(7, 7, 7) do
       <<~ART
         ########
         #......#
