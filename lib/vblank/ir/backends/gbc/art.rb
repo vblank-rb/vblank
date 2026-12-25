@@ -1234,7 +1234,7 @@ module VBlank
             end
 
             colors = padded([@backdrop, *drawn])
-            number, held = holding_palette(colors, drawing)
+            number, held = holding_palette(colors, drawn, drawing)
             colors = held.colors if held
             places = Array.new(64) do |i|
               next 0 if image.tile_see_through_at?(i)
@@ -1258,15 +1258,15 @@ module VBlank
           # [number, palette] of one +drawing+'s screen shows, or nil where there is a palette of
           # exactly +colors+ already (the usual way finds it, so a game that never needed this
           # builds the same bytes) or none that holds them.
-          def holding_palette(colors, drawing)
+          def holding_palette(colors, drawn, drawing)
             return nil if drawing.recolor_steps
 
             shown = shown_palettes(drawing.room)
             return nil if shown.any? { |_, palette| palette.colors == colors }
 
-            wanted = colors.drop(1)
             shown.find do |_, palette|
-              palette.swaps.nil? && palette.colors.first == @backdrop && wanted.all? { |color| palette.colors.include?(color) }
+              first, *own = palette.colors # a pixel drawn in the backdrop's color needs a place of its own
+              palette.swaps.nil? && first == @backdrop && drawn.all? { |color| own.include?(color) }
             end
           end
 

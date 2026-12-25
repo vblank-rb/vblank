@@ -89,6 +89,29 @@ class TestScreenBackdrop < Minitest::Test
     assert_backends_agree(corner_game(backdrop: :white, up_at: 3), frames: [2, 6], name: "BACKDROP")
   end
 
+  # A tile that draws the backdrop's own colour, beside one that draws its two others. The Color
+  # keeps the backdrop at a place of a tile's colours that lets a sprite behind show through, so a
+  # pixel the tile draws in that colour needs a place of its own.
+  private def drawn_in_the_backdrops_color_game(backdrop:, drawn:)
+    VBlank.game("DRAWNBACK", consoles: [game_console]) do
+      backdrop ? screen(:tiled, backdrop: backdrop) : screen(:tiled)
+      image(:two, "r" => :red, "g" => :green) { (["rrrrgggg"] * 8).join("\n") }
+      image(:three, "k" => drawn, "r" => :red, "g" => :green) { (["rrrggkkk"] * 8).join("\n") }
+      tiles :set, "2" => :two, "3" => :three
+      background :field, tiles: :set, map: ["23"]
+      game_loop {}
+    end.program(console: game_console)
+  end
+
+  def test_a_tile_draws_the_backdrops_own_color_beside_a_tile_of_its_others
+    [[nil, :black], %i[white white]].each do |backdrop, drawn|
+      screen = game_player.run(drawn_in_the_backdrops_color_game(backdrop: backdrop, drawn: drawn), frames: 3).screen
+
+      assert_equal RED, screen.pixel(8, 1)
+      assert_equal VBlank::Graphics::Color.resolve(drawn), screen.pixel(14, 1), "drawn in #{drawn}"
+    end
+  end
+
   # A painted screen draws every pixel, so there is nowhere a backdrop shows.
   def test_a_painted_screen_cannot_say_a_backdrop
     b = Builder.new
