@@ -49,25 +49,22 @@ class TestGenesisIndexChecks < Minitest::Test
     end)
   end
 
-  # The check on one side of a test is not made when the other side runs: one `if` with an `else`,
-  # built as the tree holds one, since a game's own `else` is written as a second test.
+  # The check on one side of a test is not made when the other side runs.
   def test_the_other_side_of_a_test_checks_its_own_index
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
-    builder.instance_eval do
-      list :short, capacity: 4, full_of: 1
-      list :medium, capacity: 5, full_of: 1
-      # `var`: the loop below is a tree built by hand, which names its variables.
-      var :at, 6
-      var :seen, 0
-      ir = VBlank::IR::Build
+    assert_stops_at_medium(VBlank.game("INDEX CHECKS", consoles: %i[genesis]) do
+      short = list :short, capacity: 4, full_of: 1
+      medium = list :medium, capacity: 5, full_of: 1
+      at = 6
+      seen = 0
       game_loop do
-        sides = ir.if_(ir.binop(:==, ir.var_ref(:seen), ir.int(1)), ir.set(:seen, ir.list_get(:short, ir.var_ref(:at))))
-        sides.else = ir.else_(ir.set(:seen, ir.list_get(:medium, ir.var_ref(:at))))
-        record(sides)
+        at = 6 if pressed(:a) # a write, so that at is a number the game keeps
+        if seen == 1
+          seen = short[at]
+        else
+          seen = medium[at]
+        end
       end
-    end
-    builder.finalize_program
-    assert_stops_at_medium(builder.program)
+    end)
   end
 
   # A loop's next turn checks the index it has moved on to.

@@ -23,13 +23,14 @@ class TestGenesisListSort < Minitest::Test
         record(Build.list_drop(:order, from: :front))
         record(Build.list_push(:order, 0))
       end
-      # `var`: the statements below are built by hand, on the number's handle.
-      t = var :t, 0
-      game_loop do
-        t += 1
-        5.times { |i| record(Build.list_set(:heights, i, Build.binop(:-, VBlank::DSL::Value.node_for((t * (i + 3)) & 7), 3))) }
-        record(Build.list_sort(:order, by: :heights, descending: descending))
+      # `var`: the loop below is a tree built by hand, which names its variables.
+      var :t, 0
+      heights = (0..4).map do |i|
+        rising = Build.binop(:&, Build.binop(:*, Build.var_ref(:t), i + 3), 7)
+        Build.list_set(:heights, i, Build.binop(:-, rising, 3))
       end
+      sort = Build.list_sort(:order, by: :heights, descending: descending)
+      record(Build.loop_(Build.wait_vblank, Build.add(:t, Build.int(1)), *heights, sort))
     end
     builder.finalize_program
     builder.program.copy.tap { |program| program.console = :genesis }
