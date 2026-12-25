@@ -176,6 +176,50 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     assert_disagrees(wrong, striking_game, /\$5C/)
   end
 
+  # The main volume on the right is the last thing the sound unit is told at power-on, so a look
+  # made as the game is first found waiting can come while that is still on its way. That register
+  # can hold what it held before at that look, and is held to the log at every other.
+  def test_a_main_volume_never_written_disagrees
+    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::MAIN_RIGHT, 0) } }
+    assert_disagrees(wrong, old_player_striking_game, /\$1C holds \$00, the log says \$7F/)
+  end
+
+  def test_a_main_volume_written_wrong_disagrees
+    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::MAIN_RIGHT, 0x60) } }
+    assert_disagrees(wrong, old_player_striking_game, /\$1C holds \$60, the log says \$7F/)
+  end
+
+  # At such a look only the register that command writes may still hold what it held before, or
+  # hold its new value. These are the nearest ways to be wrong beside that.
+  def test_the_old_value_still_there_at_the_next_look_disagrees
+    wrong = run_writing_look(2, DSP::MAIN_RIGHT, 0) do |run|
+      # Every look finds a command on its way, a different one each frame.
+      run.define_singleton_method(:unanswered_command) { super() || @frames_played }
+    end
+    assert_disagrees(wrong, old_player_striking_game, /pass 2: .*\$1C holds \$00, the log says \$7F/)
+    refute_nil wrong.register_on_way_each_read[1]
+  end
+
+  def test_another_register_a_step_behind_where_a_command_is_on_its_way_disagrees
+    wrong = run_writing_look(1, DSP::MAIN_LEFT, 0)
+    assert_disagrees(wrong, old_player_striking_game, /pass 1: .*\$0C holds \$00, the log says \$7F/)
+    assert_equal DSP::MAIN_RIGHT, wrong.register_on_way_each_read.first
+  end
+
+  def test_a_third_value_where_a_command_is_on_its_way_disagrees
+    wrong = run_writing_look(1, DSP::MAIN_RIGHT, 0x60)
+    assert_disagrees(wrong, old_player_striking_game, /pass 1: .*\$1C holds \$60, the log says \$7F/)
+    assert_equal DSP::MAIN_RIGHT, wrong.register_on_way_each_read.first
+  end
+
+  # ...and waits a frame at most: a command the sound unit has not taken by then fails the run.
+  def test_a_command_the_sound_unit_does_not_take_in_a_frame_disagrees
+    slow = Class.new(SNES::CheckedRun) do
+      define_method(:unanswered_command) { 20 }
+    end.new
+    assert_disagrees(slow, old_player_striking_game, /had not taken command 20 a whole frame after/)
+  end
+
   # A voice of the Advance's four, where recordings play beside them, is held to the log: its pitch
   # wrong fails.
   def test_a_console_voice_register_wrong_disagrees_where_recordings_play
@@ -202,6 +246,20 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
         registers.tap { |r| r.setbyte(DSP::KEY_ON, late) }
       end
     end.new
+  end
+
+  # A checked run whose +register+ holds +value+ at the +nth+ look (counted from 1) and is as it is
+  # otherwise. The block, where given, changes the run further.
+  private def run_writing_look(nth, register, value)
+    run = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_strikes) do
+        @looks = (@looks || 0) + 1
+        registers = super().dup
+        registers.tap { |r| r.setbyte(register, value) if @looks == nth }
+      end
+    end.new
+    yield run if block_given?
+    run
   end
 
   # A checked run whose KON holds +bits+ at the +nth+ read (counted from 1) and is as it is otherwise.

@@ -138,6 +138,10 @@ module VBlank
           # listed key-on may show in KON at the next read, and not before it is struck.
           attr_reader :listed_key_ons_each_read
 
+          # For each of #dsp_reads, the register written by a command the sound unit had not yet
+          # taken (#unanswered_command, #register_last_sent), or nil.
+          attr_reader :register_on_way_each_read
+
           # The registers as the run ended.
           def dsp_registers = @dsp_reads.last&.last
 
@@ -266,6 +270,8 @@ module VBlank
             @audio = []
             @audio_handed = 0
             @dsp_reads = []
+            @register_on_way_each_read = []
+            @unanswered = @late_command = nil
             @dsp_read_wakes = []
             @logged_wakes = []
             @listed_key_ons_each_read = []
@@ -529,9 +535,12 @@ module VBlank
             read_sound_entries(logged)
             note_console_frames
 
+            command = unanswered_command
+            note_unanswered(command)
             unless sound_writes_waiting?
               @dsp_reads << [logged, dsp_registers_after_strikes]
               @dsp_read_wakes << (@console_frames unless @in_console_frame)
+              @register_on_way_each_read << (command && register_last_sent)
               @listed_key_ons_each_read << (@places.runtime.key?(Runtime::Strikes::FROM_SENT) ? Runtime::Strikes.key_ons_listed(@core.apu_ram) : [])
             end
             logged
@@ -787,6 +796,37 @@ module VBlank
           def sound_writes_waiting?
             sound = Runtime::Sound
             @places.runtime.key?(sound::QUEUE) && half(runtime_place(sound::QUEUE_HEAD)) != half(runtime_place(sound::QUEUE_TAIL))
+          end
+
+          # The number of the last command sent to the sound unit where it has not taken it yet,
+          # else nil. The unit takes a command within a fraction of a millisecond, but the console
+          # does not wait for that (Runtime::Sound, "Never losing a frame to sound"), so a look made
+          # as the game is found waiting can fall between a write and its arrival.
+          def unanswered_command
+            sent = half(runtime_place(Runtime::Sound::SENT)) & 0xFF
+            sent unless @core.apu_ram.getbyte(Runtime::Sound::LAST_ANSWERED) == sent
+          end
+
+          # The register the last command sent from the console's queue writes, or nil in a game
+          # that queues none. A sent entry stays in the queue's table, in the place before its head.
+          def register_last_sent
+            sound = Runtime::Sound
+            return unless @places.runtime.key?(sound::QUEUE)
+
+            sent = (half(runtime_place(sound::QUEUE_HEAD)) - sound::ENTRY_BYTES) & sound::QUEUE_MASK
+            byte(runtime_place(sound::QUEUE) + sent + sound::ENTRY_REGISTER)
+          end
+
+          # The command found on its way more than a whole frame after the look that first found it
+          # there, which no working sound unit leaves it, or nil.
+          attr_reader :late_command
+
+          # +command+ (#unanswered_command, or nil) noted against the frames played.
+          private def note_unanswered(command)
+            return @unanswered = nil unless command
+
+            @unanswered = [command, @frames_played] unless @unanswered&.first == command
+            @late_command ||= command if @frames_played > @unanswered.last + 1
           end
 
           # The DSP's registers as the sound unit will leave them once it has done what its list holds, in a

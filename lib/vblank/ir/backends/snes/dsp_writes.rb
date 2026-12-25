@@ -700,8 +700,23 @@ module VBlank
           end
 
           def after(entries, voicing = NO_VOICING)
+            held = held_after(writes(entries, voicing))
+            held.except(*slide_registers(entries), *gains_unheard(held))
+          end
+
+          # The register the last write of the log +entries+ goes to, and what the writes before it
+          # left there, nil where none wrote it.
+          def last_write(entries, voicing = NO_VOICING)
+            all = writes(entries, voicing)
+            register, *value = all.last
+            register = value.first if register == SET_BITS
+            [register, held_after(all[0...-1])[register]]
+          end
+
+          # What the registers hold after +writes+, over what the sound unit starts with.
+          def held_after(writes)
             held = { FLAGS => SOUND_OFF, KEY_OFF => 0 }
-            writes(entries, voicing).each do |register, *value|
+            writes.each do |register, *value|
               if register == SET_BITS
                 register, mask, bits = value
                 held[register] = (held[register] & ~mask & 0xFF) | (bits & mask)
@@ -709,7 +724,7 @@ module VBlank
                 held[register] = value.first
               end
             end
-            held.except(*slide_registers(entries), *gains_unheard(held))
+            held
           end
 
           # The GAIN registers of the voices whose envelope the ADSR shapes, in +held+: the chip reads a

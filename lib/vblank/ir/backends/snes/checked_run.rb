@@ -275,6 +275,11 @@ module VBlank
           # and the recordings that start then, or to what the read before held (#key_on_difference). The same holds
           # where recordings play and nothing strikes.
           def dsp_difference(strikes: false)
+            if late_command
+              return "the sound unit had not taken command #{late_command} a whole frame after it was " \
+                     "first found on its way"
+            end
+
             voicing = rom.built.sound_voicing
             recordings = !rom.built.recording_names.empty?
             console_bits = rom.built.console_voice_bits
@@ -288,11 +293,14 @@ module VBlank
               expected = DSPWrites.after(logged_entries.take(logged), voicing)
               expected = DSPWrites.console_voices_only(expected, console_bits) if recordings
               expected = expected.except(DSPWrites::KEY_ON) if strikes
+              on_its_way = write_on_its_way(i, logged_entries.take(logged), voicing)
               wrong = expected.filter_map do |register, value|
                 got = held.getbyte(register)
                 got &= console_bits if recordings && register == DSPWrites::KEY_OFF
-                format("$%<register>02X holds $%<got>02X, the log says $%<value>02X", register: register, got: got,
-                                                                                       value: value) if got != value
+                next if got == value || on_its_way == [register, got]
+
+                format("$%<register>02X holds $%<got>02X, the log says $%<value>02X",
+                       register: register, got: got, value: value)
               end
               # A game on the sound program has its notes keyed by that program, at its wakes.
               # Where it plays no recording, every key-on is a console voice's and in the log.
@@ -306,6 +314,21 @@ module VBlank
               return "the wait at the end of pass #{i + 1}: the sound unit's DSP registers: #{wrong.join(', ')}"
             end
             nil
+          end
+
+          # [register, what it held before] for the write the sound unit had not taken at read +at+,
+          # or nil. The console's queue is empty at a read and every command before the last has
+          # been taken, so only the last one sent can be on its way. It is allowed for only where it
+          # is the last write of the log's +entries+, to the same register, and one the log has made
+          # since the read before: an older one has had a whole pass to arrive.
+          def write_on_its_way(at, entries, voicing)
+            on_way = register_on_way_each_read[at] or return
+
+            before_logged, before = at.zero? ? [0, nil] : dsp_reads.fetch(at - 1)
+            return if DSPWrites.writes(entries, voicing).size == DSPWrites.writes(entries.take(before_logged), voicing).size
+
+            register, earlier = DSPWrites.last_write(entries, voicing)
+            [register, earlier || before&.getbyte(register) || 0] if register == on_way
           end
 
           # A sentence for each register of the sliding voice that is not what the slide says by
