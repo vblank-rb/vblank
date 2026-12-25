@@ -60,6 +60,9 @@ module VBlank
       # table, a fill, a picture or a sound read from it), which reads as its slot's range. One the
       # game declared narrow (IR::KeptWidths) is in its width wherever it is read, since the wrap
       # follows each write to it.
+      #
+      # A raw instruction can write any variable or list in memory, so a program that holds one
+      # has nothing proven of it: no variable, no list, and no declared width.
       class NumberRanges
         BYTE = (-0x80..0x7F)
         HALF = (-0x8000..0x7FFF)
@@ -118,7 +121,9 @@ module VBlank
           @lists_named_elsewhere = Set.new
           @sorted_lists = Set.new
           @holding_lists = {}.compare_by_identity
-          @declared = (program.kept_widths || []).to_h.transform_values { |width| KeptWidths.lowest(width)..KeptWidths.highest(width) }
+          raw = program.walk.any? { |node| node.kind == :raw }
+          widths = raw ? [] : program.kept_widths || []
+          @declared = widths.to_h.transform_values { |width| KeptWidths.lowest(width)..KeptWidths.highest(width) }
           whole = Set.new(also_whole) | Reach::FRAME_VARIABLES | @declared.keys
           @negations = []
           program.walk { |node| record_naming(node, whole) }
@@ -127,9 +132,10 @@ module VBlank
           @wall_ranges = {}
           @guarded_steps = GuardedSteps.new(program) { |step, name| leaves_alone?(step, name) }
           whole_beside_flips(whole)
-          variables = @writes.keys.reject { |name| whole.include?(name) }
+          variables = raw ? [] : @writes.keys.reject { |name| whole.include?(name) }
+          lists = raw ? [] : @lists.keys.reject { |name| @lists_named_elsewhere.include?(name) }
           @list_ranges = {}
-          widen_to_fixed_point(variables, @lists.keys.reject { |name| @lists_named_elsewhere.include?(name) })
+          widen_to_fixed_point(variables, lists)
           narrow_after_widening(variables)
           add_sums_between(variables)
           @bytes = variables.select { |name| NumberRanges.inside?(@ranges[name], BYTE) }
