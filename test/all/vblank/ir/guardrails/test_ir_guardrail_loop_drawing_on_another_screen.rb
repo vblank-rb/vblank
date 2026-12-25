@@ -128,6 +128,109 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
     refute_includes said_of(loop_lines: :sprite, up: :tiled), "The game loop can"
   end
 
+  # A game of a tiled room, scene 0, and two painted scenes, 1 and 2, whose loop draws under the
+  # test +line+ names. With +press+, the loop picks the menu at a press, above the call.
+  private def guarded_game(line, own: :plain, up: :plain, press: true)
+    VBlank.game("LOOPGUARD", consoles: %i[gba]) do
+      screen(own == :tiled ? :tiled : :bitmap)
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      ("0".."9").each { |digit| image(:"digit_#{digit}", "#" => :red) { (["#" * 8] * 8).join("\n") } }
+      font :numerals, pictures: ("0".."9").to_h { |digit| [digit, :"digit_#{digit}"] }
+      state = 0
+      other = 0
+      blink = false
+      func(:leave) { state = 0 }
+      scene(:room) { screen :tiled }
+      scene(:menu) { screen :bitmap, **(up == :tear_free ? { tear_free: true } : {}) }
+      scene(:over) { screen :bitmap }
+      game_loop do
+        state = 1 if pressed(:start) if press
+        other += 1
+        blink = !blink
+        fill_rect 0, 0, 8, 8, :red if state == 1 if line == :above_call
+        call({ 0 => :room, 1 => :menu, 2 => :over }, number: state)
+        if line == :after_call
+          fill_rect 0, 0, 8, 8, :red if state == 1
+          blit :a, 40, 40 if 1 == state
+        end
+        if line == :words
+          draw_text "HI", 80, 40, :red if state == 1
+          draw_number other, 80, 60, :red, digits: 3 if state == 1
+          draw_number other, 80, 80, font: :numerals, digits: 3 if state == 1
+        end
+        if line == :case
+          case state
+          when 1 then fill_rect 0, 0, 8, 8, :red
+          when 2 then pixel 1, 1, :red
+          end
+        end
+        if line == :case_two
+          case state
+          when 1, 2 then fill_rect 0, 0, 8, 8, :red
+          end
+        end
+        if line == :test_inside && state == 1
+          fill_rect 0, 0, 8, 8, :red if other > 3
+          state = 0 if pressed(:b)
+        end
+        fill_rect 0, 0, 8, 8, :red if state == 1 && blink if line == :and
+        fill_rect 0, 0, 8, 8, :red if blink && state == 1 && (state == 0 || state == 1) if line == :and_both
+        fill_rect 0, 0, 8, 8, :red if state == 0 && blink if line == :and_tiled
+        fill_rect 0, 0, 8, 8, :red if blink && other == 1 if line == :and_other
+        fill_rect 0, 0, 8, 8, :red if other == 1 if line == :other_variable
+        fill_rect 0, 0, 8, 8, :red if state == 0 if line == :tiled_scene
+        fill_rect 0, 0, 8, 8, :red if state == 9 if line == :no_scene
+        fill_rect 0, 0, 8, 8, :red unless state == 1 if line == :unless
+        if line == :case_tiled
+          case state
+          when 0, 1 then fill_rect 0, 0, 8, 8, :red
+          end
+        end
+        if line == :else
+          case state
+          when 1 then other = 0
+          else fill_rect 0, 0, 8, 8, :red
+          end
+        end
+        if line == :written_between
+          state = 1 if pressed(:a)
+          fill_rect 0, 0, 8, 8, :red if state == 1
+        end
+        if line == :routine_between
+          call :leave if pressed(:b)
+          fill_rect 0, 0, 8, 8, :red if state == 1
+        end
+      end
+    end
+  end
+
+  private def guarded_said(line, **settings)
+    out = StringIO.new
+    guarded_game(line, **settings).build_rom(console: :gba, out: out, err: out, profile: false)
+    out.string.gsub(/\s+/, " ")
+  end
+
+  def test_a_line_under_a_test_that_lets_only_scenes_that_show_it_through_is_not_warned_of
+    [[:after_call, {}], [:words, {}], [:case, {}], [:case_two, {}], [:test_inside, {}],
+     [:after_call, { own: :tiled }], [:case, { own: :tiled }], [:above_call, { press: false }],
+     [:and, {}], [:and_both, {}]].each do |line, settings|
+      refute_includes guarded_said(line, **settings), "The game loop can", "#{line} #{settings}"
+    end
+  end
+
+  def test_a_test_that_does_not_keep_the_line_to_its_screen_is_warned_of
+    [[:other_variable, {}], [:and_tiled, {}], [:and_other, {}], [:tiled_scene, {}], [:case_tiled, {}], [:else, {}], [:unless, {}], [:no_scene, {}],
+     [:after_call, { up: :tear_free }]].each do |line, settings|
+      assert_includes guarded_said(line, **settings), "The game loop can draw", "#{line} #{settings}"
+    end
+  end
+
+  def test_a_number_the_loop_changes_between_the_call_and_the_test_is_warned_of
+    %i[written_between routine_between above_call].each do |line|
+      assert_includes guarded_said(line), "The game loop can draw", line.to_s
+    end
+  end
+
   def test_drawing_that_shows_is_not_warned_of
     [{ own: :plain, up: :tear_free, from: :scene }, { own: :tear_free, up: :plain, from: :scene },
      { own: :plain, up: :plain }, { own: :tear_free, up: :tear_free }, { own: :tiled, up: :plain },

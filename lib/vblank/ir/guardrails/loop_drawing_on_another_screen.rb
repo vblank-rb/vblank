@@ -24,6 +24,12 @@ module VBlank
         # one built for tiles is BackgroundHiddenByPaintedScreen's, so no line has both warnings.
         # A tiled screen shows a painted game's background, so only the other painted screen is
         # asked about it here.
+        #
+        # A game that draws a screen's lines in the loop often tests the number that picks the
+        # scene. Under such a test only the scenes it lets through are asked about (#screens_at).
+        # One plain form is read, the number against a written one, which is also what a `case`
+        # on the number holds, alone or joined to other tests with "and". Any other test is taken
+        # to let every scene through.
         #++
         class LoopDrawingOnAnotherScreen
           NAME = :loop_drawing_on_another_screen
@@ -34,8 +40,9 @@ module VBlank
 
           # What one program's lines are asked against: how its routines are built (+modes+), what
           # its loop reaches (+put_ups+), the kinds of screen its scenes put up (+up+), the loop's
-          # calls of each routine (+calls+), and the console's name for a person (+title+).
-          Screens = Data.define(:modes, :put_ups, :up, :calls, :title)
+          # calls of each routine (+calls+), the console's name for a person (+title+), and the line
+          # that picks the scene (+pick+, see #scene_pick) in +program+.
+          Screens = Data.define(:program, :modes, :put_ups, :up, :calls, :title, :pick)
 
           def detect(program)
             return [] unless program.kind == :program && program.described_build.loop_draws_for_own_screen_only
@@ -55,20 +62,105 @@ module VBlank
             put_ups = Backends::PaintedPutUps.of(program)
             calls = program.walk.select { |node| node.kind == :call && put_ups.runs_outside_scenes?(node) }
                            .group_by(&:target)
-            Screens.new(modes: modes, put_ups: put_ups, calls: calls, title: program.described_console.title,
+            Screens.new(program: program, modes: modes, put_ups: put_ups, calls: calls,
+                        title: program.described_console.title, pick: scene_pick(program, modes.scene_funcs),
                         up: modes.scene_funcs.map { |scene| modes.mode_of(scene) }.uniq)
+          end
+
+          # The `case` of the game loop that picks which of +scenes+ runs, where no other line of
+          # the program runs one. The number it reads then says which screen is up.
+          def scene_pick(program, scenes)
+            runs = program.walk.select { |node| Reach.routines_named([node]).intersect?(scenes) }
+            runs.first if runs.one? && runs.first.kind == :case && runs.first.parent.kind == :loop
           end
 
           def draws?(node) = node.kind == :background || Backends::PaintedPutUps::PAINTING_KINDS.include?(node.kind)
 
           def findings(node, screens)
             built_for = screens.modes.mode_at(node)
-            lost = screen_not_showing(node, built_for, screens)
-            return [] unless lost
+            return [] unless screen_not_showing(node, built_for, screens.up)
 
-            message = warning_message(node, writes_for(built_for), lost, screens.title)
-            lines_of(node, screens).map do |line|
+            lines_of(node, screens).filter_map do |line|
+              lost = screen_not_showing(node, built_for, screens_at(line, screens))
+              next unless lost
+
+              message = warning_message(node, writes_for(built_for), lost, screens.title)
               Finding.new(check: NAME, severity: :warning, node: line, message: message)
+            end
+          end
+
+          # The kinds of screen up while +line+ runs: those of the scenes a test of the number
+          # that picks the scene lets through, and otherwise those of every scene.
+          def screens_at(line, screens)
+            pick = screens.pick
+            path = pick && path_in(pick.parent, line)
+            test = path && test_of_number(path, pick.var)
+            return screens.up unless test && !loop_changes_number?(screens, path, test)
+
+            picked = pick.clauses.to_h
+            scenes = numbers_let_through(test.cond, pick.var).map { |number| picked[number] }
+            # A number with no scene leaves up whatever screen was there.
+            scenes.all? ? scenes.map { |scene| screens.modes.mode_of(scene) }.uniq : screens.up
+          end
+
+          # +line+ and each node above it, up to the statement of +game_loop+ they are in; nil
+          # where the line is not inside it.
+          def path_in(game_loop, line)
+            path = [line]
+            path << path.last.parent while path.last.parent && !path.last.parent.equal?(game_loop)
+            path if path.last.parent
+          end
+
+          # The nearest test on +path+ that lets its line run only while the variable +number+
+          # holds a number written there. An `else` is what a test does not let through.
+          def test_of_number(path, number)
+            path.each_cons(2).find do |step, above|
+              above.kind == :if && step.kind != :else && numbers_let_through(above.cond, number)
+            end&.last
+          end
+
+          # The values of +number+ that +cond+ can hold for, where it compares it with a written
+          # number: alone, joined with "or" as a `case` naming several does, or joined with "and"
+          # to any other test. Nil for any other test.
+          def numbers_let_through(cond, number)
+            return unless cond.kind == :binop
+
+            case cond.op
+            when :==
+              read, written = cond.lhs.kind == :int ? [cond.rhs, cond.lhs] : [cond.lhs, cond.rhs]
+              [written.value] if read.kind == :var_ref && read.name == number && written.kind == :int
+            when :or
+              either = numbers_of_sides(cond, number)
+              either.flatten(1) if either.all?
+            when :and
+              # Both hold where the line runs, so a side that does not name the number adds none.
+              numbers_of_sides(cond, number).compact.reduce(:&)
+            end
+          end
+
+          def numbers_of_sides(cond, number) = [cond.lhs, cond.rhs].map { |side| numbers_let_through(side, number) }
+
+          # Can the game loop change the number between the `case` that picked the scene now up
+          # and +test+? Below the `case`, only the lines between the two run. Above it, the scene
+          # up is the last pass's, and any line of the loop can have run since. A scene's own
+          # change of the number is not followed.
+          def loop_changes_number?(screens, path, test)
+            pick = screens.pick
+            statements = pick.parent.children
+            picked_at = statements.index { |node| node.equal?(pick) }
+            tested_at = statements.index { |node| node.equal?(path.last) }
+            between = if tested_at > picked_at
+                        statements[(picked_at + 1)...tested_at] + lines_before(path, test)
+                      else
+                        statements.reject { |node| node.equal?(pick) }
+                      end
+            Accesses.over(screens.program, between).variables_written.include?(pick.var)
+          end
+
+          # The lines that run before +test+ inside the statement of the loop that holds it.
+          def lines_before(path, test)
+            path.drop_while { |node| !node.equal?(test) }[0...-1].flat_map do |step|
+              step.parent.children.take_while { |node| !node.equal?(step) }
             end
           end
 
@@ -77,11 +169,11 @@ module VBlank
 
           # The mode, of the screens +node+ can run over, that does not show what it draws; nil
           # where each shows it.
-          def screen_not_showing(node, built_for, screens)
+          def screen_not_showing(node, built_for, screens_up)
             painted = Modes::BITMAP_MODES.include?(built_for)
             return if node.kind == :background && !painted
 
-            up = screens_under(node, screens)
+            up = screens_under(node, screens_up)
             other = up.find { |mode| SCREEN_WORDS.key?(mode) && mode != writes_for(built_for) }
             return other if other
 
@@ -90,10 +182,10 @@ module VBlank
 
           # A sprite waits for a painted screen (Builder::Sprites#finalize_scene_sprite_handover),
           # so no tiled screen is under it.
-          def screens_under(node, screens)
-            return screens.up unless sprite?(node)
+          def screens_under(node, screens_up)
+            return screens_up unless sprite?(node)
 
-            screens.up.select { |mode| SCREEN_WORDS.key?(mode) }
+            screens_up.select { |mode| SCREEN_WORDS.key?(mode) }
           end
 
           def sprite?(node) = Messages::PlainWords.verb_written(node) == "sprite"
