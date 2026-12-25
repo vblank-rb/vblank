@@ -42,6 +42,16 @@ class TestPacmanExample < Minitest::Test
     assert any_pixel?(s, :red, 0...screen_size[0], 0...screen_size[1]), "the ghost renders"
   end
 
+  # The wall round the room is bricks in two grays. A console that keeps fewer levels of a colour
+  # must not fold the two into one, which would leave a flat band where the bricks were.
+  def test_the_wall_shows_its_bricks
+    screen = game_player.run(program, max_steps: 400).screen
+    width, height = screen_size
+    brick = ((width / 2)...((width / 2) + 8)).flat_map { |x| ((height - 8)...height).map { |y| screen.pixel(x, y) } }
+
+    assert_equal 2, brick.uniq.size
+  end
+
   # Holding left walks Pac left of where he started — he's found in yellow there.
   def test_steering_moves_pac
     s = game_player.input_each_frame { [:left] }.run(program, max_steps: 400).screen

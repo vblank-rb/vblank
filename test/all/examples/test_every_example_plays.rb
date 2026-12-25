@@ -56,6 +56,9 @@ class TestEveryExamplePlays < Minitest::Test
     "level" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
     # The hero walked right into a pillar, down beside it, then left to the wall.
     "maze" => Watch.new(frames: 70, held: { 1..20 => %i[right], 21..40 => %i[down], 41..60 => %i[left] }),
+    # Pac-Man walked up into the pellet above him and then right, and left standing until the ghost
+    # catches him and he blinks, on a screen of any size.
+    "pacman" => Watch.new(frames: 260, held: { 1..40 => %i[up], 41..56 => %i[right] }),
     # The picture panned to its far edge and back, on a screen it is wider than, then the walk, the
     # walker moved right and down, and back to the picture.
     "panorama" => Watch.new(frames: 220, held: { 181..182 => %i[start], 185..200 => %i[right down],

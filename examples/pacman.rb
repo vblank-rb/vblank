@@ -42,8 +42,8 @@ module Pacman
   R     = SIZE / 2    # radius (and the centre offset)
   DIRS  = %i[right left up down].freeze
 
-  # WHERE EVERYTHING GOES, worked out from the size of the screen the game is built for — the
-  # Advance's 240×160 or the Game Boy Color's 160×144 — so one game lays itself out on either.
+  # WHERE EVERYTHING GOES, worked out from the size of the screen the game is built for, from the
+  # Game Boy Color's 160×144 to a television's, so one game lays itself out on any of them.
   # The room fills the screen, a one-tile wall round a floor; Pac and the pellets are kept on
   # the floor; Pac starts in the middle; the pellets sit near the corners and the top middle.
   Layout = Data.define(:width, :height) do
@@ -133,7 +133,7 @@ module Pacman
 
   # The game as a block the builder runs, so a test can drive the exact program that
   # ships — the headless interpreter runs THIS, the console runs the ROM.
-  GAME = VBlank.game("PACMAN", consoles: %i[gba gbc snes ps1 dos]) do
+  GAME = VBlank.game("PACMAN", consoles: %i[gba gbc snes genesis ps1 dos]) do
     screen :tiled # tile mode: a background layer for the room + hardware sprites on top
     here = Layout.new(width: screen_width, height: screen_height)
 
@@ -148,7 +148,11 @@ module Pacman
     random = Random.new(1) # so each eaten pellet reappears somewhere new, the same way every run
 
     # --- the room, out of two 8x8 tiles and a map ---
-    image :wall, "#" => :gray, "." => rgb(9, 9, 9) do
+    # The mortar between the bricks is a little darker than they are. The Genesis keeps fewer
+    # levels of red, green and blue, and there the two come out as one flat gray, so it takes a
+    # mortar one of its own levels darker.
+    mortar = built_for?(:genesis) ? rgb(7, 7, 7) : rgb(9, 9, 9)
+    image :wall, "#" => :gray, "." => mortar do
       <<~ART
         ########
         #......#
