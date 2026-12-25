@@ -70,7 +70,7 @@ module VBlank
             @raises = raises
             @line_cycles = line_cycles
             @lines_held = lines_held_before_blank
-            @decided = positions_of(:wake_decided)
+            @decided = positions_of(*DECIDED_KINDS)
             @played = positions_of(:timer_wake)
           end
 
@@ -88,7 +88,16 @@ module VBlank
             from...(ended || @arrivals.size)
           end
 
-          ENDS_A_WAKE = (GAME_CODE_KINDS + %i[wait_over copies_done share_over wake_decided timer_wake]).freeze
+          # A wake is decided as it comes up, or, where it waited for the pass's end before it
+          # could hear a change of the clock, as rt_timer_finish_wake takes it up.
+          DECIDED_KINDS = %i[wake_decided wake_finished wake_finished_renamed].freeze
+
+          # The fates of a wake that is played by the routine that plays the waiting ones: made to
+          # wait for the next pass, or finished as the pass was renamed and counted with them to be
+          # played there, which is still its own pass's.
+          WAITING_FATES = %i[wake_waits wake_rejoins].freeze
+
+          ENDS_A_WAKE = (GAME_CODE_KINDS + DECIDED_KINDS + %i[wait_over copies_done share_over timer_wake]).freeze
 
           # A sentence about the first wake entered where the rules above do not allow, or nil.
           # +cycles+ is the clock each wake of the interpreter is at, by its number from 1, for the
@@ -104,7 +113,7 @@ module VBlank
 
               decided = @arrivals.fetch(position)
               found = (@by_raises ? decided_in_time_difference(where, due, decided) : decided_on_line_difference(where, due, decided)) ||
-                      fate_difference(where, index, position, due)
+                      finished_late_difference(where, index, position, due) || fate_difference(where, index, position, due)
               return found if found
             end
             nil
@@ -112,7 +121,7 @@ module VBlank
 
           private
 
-          def positions_of(kind) = @arrivals.each_index.select { |position| @arrivals[position].kind == kind }
+          def positions_of(*kinds) = @arrivals.each_index.select { |position| kinds.include?(@arrivals[position].kind) }
 
           # A wake with no decision: only where the run ended before one was owed, which is before
           # the raise after its first, or before a whole frame after its line.
@@ -148,14 +157,42 @@ module VBlank
             "#{where}, was decided before the interrupt at #{@raises[first]} that is its first" if decided.cycle < @raises[first]
           end
 
+          # A wake finished after it waited for the pass's end is played before the next blank
+          # begins after its raise. rt_timer_finish_wake is run as a share of the copies ends
+          # (rt_timer_share_over_run), or once the blank the pass ends on has begun and before the
+          # pass's wait is over (rt_timer_held_rounds_done), and the held ones are played right
+          # after it. rt_timer_publish_again finishes one as it names a later blank
+          # (rt_timer_finish_wake_renamed) and plays it at once. This says nothing of a wake that
+          # rt_timer_finish_wake finds due after the blank that ends the pass: that one waits for
+          # the next pass (rt_timer_finished_waits, where
+          # Runtime::DriverTimer#emit_finish_wake adds it to the waiting ones with `inc` of
+          # WAITING_WAKES), and is played after that blank by design.
+          def finished_late_difference(where, index, position, due)
+            case @arrivals[position].kind
+            when :wake_finished then return if waits?(position)
+            when :wake_finished_renamed then nil
+            else return
+            end
+
+            play = @played[index] or return nil
+            first = @raises.bsearch_index { |raised| raised >= due } or return nil
+            blank = blank_after(@raises[first] + 1)
+            return if @arrivals[play].cycle < blank
+
+            "#{where}, waited for the pass's end and was played #{((@arrivals[play].cycle - blank) / @line_cycles.to_f).round(1)} " \
+              "lines after a blank that began after its raise"
+          end
+
+          def waits?(position) = fate_of(position)&.kind == :wake_waits
+
           # The arrival after a wake was decided that says what became of it: held for the copies,
           # waiting for the pass, or played.
           def fate_of(position)
             found = @arrivals[(position + 1)..].find { |arrival| FATES.include?(arrival.kind) }
-            found unless found&.kind == :wake_decided
+            found unless DECIDED_KINDS.include?(found&.kind)
           end
 
-          FATES = %i[wake_held wake_waits timer_wake wake_decided].freeze
+          FATES = (DECIDED_KINDS + WAITING_FATES + %i[wake_held timer_wake]).freeze
 
           def fates = (@fates ||= @decided.map { |position| fate_of(position) })
 
@@ -163,7 +200,10 @@ module VBlank
           # :wake_waits) and were not played yet at +position+: the ones a later wake queues behind.
           def pending_at(position, index, kind) = (0...index).count { |earlier| pending?(position, earlier, kind) }
 
-          def pending?(position, index, kind) = fates[index]&.kind == kind && (@played[index].nil? || @played[index] > position)
+          def pending?(position, index, kind)
+            kinds = kind == :wake_waits ? WAITING_FATES : [kind]
+            kinds.include?(fates[index]&.kind) && (@played[index].nil? || @played[index] > position)
+          end
 
           # The wakes still to be played by the routine that plays the waiting ones, as wake +index+
           # is made to wait at +position+: those made to wait, and, while a run of it is in
@@ -187,6 +227,7 @@ module VBlank
                      "where the runtime holds from #{@lines_held}" unless holds_allowed?(fate, holding)
             when :wake_waits
               return "#{where}, was held for the next pass with the game not at the end of its pass" unless waits_allowed?(fate, waiting_ahead(position, index), due)
+            when :wake_rejoins # this pass's: only that it is played, and as the waiting ones are
             else
               return nil
             end

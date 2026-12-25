@@ -273,6 +273,8 @@ module VBlank
 
             # Dots of the screen's clock to a count of the timer, at double speed.
             DOTS_A_COUNT = 512
+            # The counts the timer goes through before it comes round: its count (TIMA) is 8 bits.
+            COUNTS_A_ROUND = 256
             # The bits of the count a wait is made of (LEFT is 16 bits, and holds one more than the
             # counts a wait takes at most).
             COUNT_BITS = 16
@@ -342,9 +344,14 @@ module VBlank
             CLOCK_CHANGE = "rt timer clock change" # What the alarm heard for its wake: 0 none, 1 the timer, 2 the frame's pace
             # 1 from the step that stamps a pass's end blank until the wait is over. A wake before
             # that is one in the middle of the pass; after it, a timer's wake past that blank waits
-            # for the next pass, and on the blank's clock a blank owes its frame to the wait.
+            # for the next pass, and on the blank's clock a blank owes its frame to the wait. In a
+            # game that changes its clock it is END_FINAL once the blank it names can move no more.
             END_DECIDED = "rt timer end decided"
+            END_FINAL = 2
             REMOVE_TOTAL = "rt timer remove total" # How many requests the list held when it was walked to remove some
+            # 1 while the alarm's wake waits for the pass's end to be certain before it hears a
+            # change of the clock (#emit_defer_wake).
+            CLOCK_PENDING = "rt timer clock pending"
             CLOCK_TARGET = "rt timer clock target" # 32 bits: the distance the alarm waits for its next wake, in units
 
             LEAST_REQUESTS = 16
@@ -421,7 +428,7 @@ module VBlank
 
             CLOCK_MEMORY = { CLOCK_MODE => 1, CLOCK_SKIP => 1, ALARM_MODE => 1, ALARM_FRAME => 2, ALARM_INTO => 4,
                              CLOCK_DELAY => 4, CLOCK_FRAME => 2, CLOCK_ORIGIN => 2, CLOCK_NAME => 1,
-                             CLOCK_CHANGE => 1, CLOCK_TARGET => 4, REMOVE_TOTAL => 1 }.freeze
+                             CLOCK_CHANGE => 1, CLOCK_TARGET => 4, REMOVE_TOTAL => 1, CLOCK_PENDING => 1 }.freeze
 
             # The part of the timer's memory the blank's wake needs: the request list and what it
             # keeps, with no timer.
@@ -873,7 +880,26 @@ module VBlank
               asm.jump_relative(:nz, "rt_timer_held_round")
               asm.label("rt_timer_held_rounds_done")
               asm.di
+              emit_finish_at_pass_end(asm, memory) if changes_clock?(memory)
               asm.ret
+            end
+
+            # The pass ends on the blank it names from here, so a wake of the alarm waiting on that
+            # (#emit_defer_wake) is finished and another round made to play it. A blank begun with
+            # no wake waiting was not sorted by any round, so the end is moved on to it first
+            # (rt_timer_held_round). END_DECIDED is END_FINAL from here: the end will not move.
+            def emit_finish_at_pass_end(asm, memory)
+              asm.load(:a, [memory[CLOCK_PENDING]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_held_end_final")
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.load(:hl, memory[END_FRAME])
+              asm.cp_a([:hl])
+              asm.call(:z, "rt_timer_finish_wake")
+              asm.jump("rt_timer_held_round")
+              asm.label("rt_timer_held_end_final")
+              asm.load(:a, END_FINAL)
+              asm.load([memory[END_DECIDED]], :a)
             end
 
             # rt_timer_share_over: a blank's share of the copies is made and there is more for the
@@ -895,6 +921,11 @@ module VBlank
               # The reader of a run takes this as the share's end. It comes after the restamp: a
               # wake asked about while the list is walked is judged by the end as it was.
               asm.label("rt_timer_share_over_run")
+              if changes_clock?(memory) # the end is past the alarm's wake, which hears no change of it
+                asm.load(:a, [memory[CLOCK_PENDING]])
+                asm.and_a(:a)
+                asm.call(:nz, "rt_timer_finish_wake")
+              end
               asm.call("rt_timer_held_play")
               asm.xor_a(:a) # the next blank's copies are not made yet (interrupts are still off)
               asm.load([memory[COPIES_DONE]], :a)
@@ -1063,6 +1094,9 @@ module VBlank
               emit_clock_changes_heard(asm, memory)
               emit_clock_change_counts(asm, memory, plan)
               emit_distance_counts(asm, memory, plan)
+              emit_clock_unsettled(asm, memory)
+              emit_finish_wake(asm, memory, plan)
+              emit_arm_behind(asm, memory, plan)
             end
 
             # rt_timer_clock_send: C = what a change names; it goes on the list as a request.
@@ -1379,6 +1413,7 @@ module VBlank
               emit_arm_held(asm, plan, "rt_timer_alarm_piece")
               asm.jump("rt_timer_alarm_done")
               asm.label("rt_timer_alarm_wake")
+              emit_defer_wake(asm, memory, DOTS_A_COUNT * clock.unit)
               asm.call("rt_timer_clock_changes_heard")
               asm.load(:a, [memory[CLOCK_CHANGE]])
               asm.and_a(:a)
@@ -1407,8 +1442,219 @@ module VBlank
               asm.xor_a(:a)
               asm.load([memory[CLOCK_CHANGE]], :a)
               asm.call("rt_timer_distance_counts")
-              emit_arm_held(asm, plan, "rt_timer_alarm_rearm_set")
+              asm.call("rt_timer_arm_behind")
               asm.label("rt_timer_alarm_rearmed")
+            end
+
+            # ### A change heard before the pass's end is certain
+            #
+            # A pass's requests are stamped with the next blank as it reaches its wait, and moved on
+            # where the wait runs past it (rt_timer_restamp). The alarm hears a change of the clock
+            # to set the next wake's time, and there is no taking that back: a change it heard at a
+            # stamp that then moves is heard by another wake in the player, so the two part ways.
+            # So a wake of that blank or past it, with such a change listed, is not taken up yet:
+            # the timer counts on, and rt_timer_finish_wake takes it up once the end is certain.
+            # The counts since it are taken off its next wait as the alarm's own setting does. An
+            # interrupt that finds it waiting does nothing.
+            #
+            # The blank that ends the pass moves only in these places. None moves it past a change a
+            # waiting wake has heard, but for one rare case: a blank that begins between
+            # rt_timer_finish_wake and the next round moves a stamp already heard.
+            #
+            # * rt_timer_publish_again names a later one, and finishes the wake before it does.
+            # * rt_timer_share_over moves the stamps on first, then finishes the wake.
+            # * rt_timer_held_round moves them with the wake still waiting and nothing heard.
+            # * the restamp as a wait is over comes after the rounds, which finish it.
+            def emit_defer_wake(asm, memory, count)
+              asm.load(:a, [memory[CLOCK_PENDING]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_alarm_not_waiting")
+              # The timer's counts came round beside it: they go by since the wake too.
+              emit_add32(asm, memory[SLACK], COUNTS_A_ROUND * count)
+              asm.jump("rt_timer_alarm_done")
+              asm.label("rt_timer_alarm_not_waiting")
+              asm.load(:a, [memory[END_DECIDED]])
+              asm.dec(:a)
+              asm.jump_relative(:nz, "rt_timer_alarm_settled") # not decided, or past moving
+              asm.load(:a, [memory[ALARM_FRAME]])
+              asm.load(:hl, memory[END_FRAME])
+              asm.sub_a([:hl])
+              asm.inc(:hl)
+              asm.load(:a, [memory[ALARM_FRAME] + 1])
+              asm.sbc_a([:hl])
+              asm.bit(7, :a)
+              asm.jump_relative(:nz, "rt_timer_alarm_settled") # a wake before the pass's end
+              asm.call("rt_timer_clock_unsettled")
+              asm.jump_relative(:z, "rt_timer_alarm_settled")
+              asm.load(:a, 1)
+              asm.load([memory[CLOCK_PENDING]], :a)
+              asm.jump("rt_timer_alarm_done")
+              asm.label("rt_timer_alarm_settled")
+            end
+
+            # rt_timer_clock_unsettled: NZ where a change of the clock published is stamped with the
+            # blank the pass is taken to end on, which can still move.
+            def emit_clock_unsettled(asm, memory)
+              list = memory[LIST]
+              asm.label("rt_timer_clock_unsettled")
+              asm.load(:a, [memory[PUBLISHED]])
+              asm.load(:b, :a)
+              asm.load(:c, 0)
+              asm.label("rt_timer_clock_unsettled_each")
+              asm.load(:a, :c)
+              asm.cp_a(:b)
+              asm.jump_relative(:z, "rt_timer_clock_unsettled_none")
+              emit_request_address(asm, list)
+              asm.load(:a, [:hli])
+              asm.cp_a(CLOCK)
+              asm.jump_relative(:nz, "rt_timer_clock_unsettled_next")
+              asm.inc(:hl) # past what it names
+              asm.load(:a, [memory[END_FRAME]])
+              asm.cp_a([:hl])
+              asm.jump_relative(:nz, "rt_timer_clock_unsettled_next")
+              asm.inc(:hl)
+              asm.load(:a, [memory[END_FRAME] + 1])
+              asm.cp_a([:hl])
+              asm.jump_relative(:nz, "rt_timer_clock_unsettled_next")
+              asm.or_a(1)
+              asm.ret
+              asm.label("rt_timer_clock_unsettled_next")
+              asm.inc(:c)
+              asm.jump_relative("rt_timer_clock_unsettled_each")
+              asm.label("rt_timer_clock_unsettled_none")
+              asm.xor_a(:a)
+              asm.ret
+            end
+
+            # rt_timer_finish_wake: the alarm's wake that waited for the pass's end
+            # (#emit_defer_wake) heard and the next one set (rt_timer_hear_waited), and the wake
+            # counted with those still to be played: held for this pass, or waiting for the next
+            # where it is after the blank that ends it. Entered with the game's bank of work memory
+            # in view; comes back with interrupts on.
+            def emit_finish_wake(asm, memory, plan)
+              memory.in_game_view do
+                asm.label("rt_timer_finish_wake")
+                emit_restamp_hold(asm, memory, plan)
+                asm.ei if plan.uses_line_interrupt
+                # The reader of a run takes this label as the wake's being decided, and
+                # rt_timer_finished_waits below as its being made to wait.
+                asm.label("rt_timer_finished_decided")
+                SoundBank.around(asm, memory) { asm.call("rt_timer_hear_waited") }
+                asm.load(:a, [memory[WAITING_WAKES]])
+                asm.and_a(:a)
+                asm.jump_relative(:nz, "rt_timer_finished_waits")
+                asm.load(:a, [memory[HELD_FOR_BLANK]]) # one held goes first, and is sorted with it
+                asm.and_a(:a)
+                asm.jump_relative(:nz, "rt_timer_finished_holds")
+                emit_jump_if_after_end_blank(asm, memory, plan, "rt_timer_finished_waits", "rt_timer_finished")
+                asm.label("rt_timer_finished_holds")
+                asm.load(:hl, memory[HELD_FOR_BLANK])
+                asm.inc([:hl])
+                asm.jump_relative("rt_timer_finished_counted")
+                asm.label("rt_timer_finished_waits")
+                asm.load(:hl, memory[WAITING_WAKES])
+                asm.inc([:hl])
+                asm.label("rt_timer_finished_counted")
+                emit_restamp_release(asm, memory, plan)
+                asm.ret
+
+                # rt_timer_finish_wake_renamed: the same, as rt_timer_publish_again takes back the
+                # blank the wake waited on. It is this pass's, and counted with the waiting ones,
+                # which that plays next. A wake taken up from here on waits behind it.
+                asm.label("rt_timer_finish_wake_renamed")
+                emit_restamp_hold(asm, memory, plan)
+                asm.ei if plan.uses_line_interrupt
+                asm.label("rt_timer_finished_renamed_decided") # the reader of a run takes this as decided
+                SoundBank.around(asm, memory) { asm.call("rt_timer_hear_waited") }
+                asm.label("rt_timer_finished_rejoins") # ...and this as to be played with the waiting ones
+                asm.load(:hl, memory[WAITING_WAKES])
+                asm.inc([:hl])
+                emit_restamp_release(asm, memory, plan)
+                asm.ret
+              end
+
+              # rt_timer_hear_waited, with the sound bank in view: what the alarm does of a wake it
+              # takes up, the time to the next one worked out as a change's is.
+              asm.label("rt_timer_hear_waited")
+              clock = plan.clock
+              asm.call("rt_timer_clock_changes_heard")
+              asm.load(:a, [memory[CLOCK_CHANGE]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_hear_steady")
+              asm.call("rt_timer_clock_change_place")
+              asm.jump("rt_timer_hear_counted")
+              asm.label("rt_timer_hear_steady")
+              asm.load(:a, [memory[ALARM_MODE]])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_timer_hear_timer")
+              emit_store32(asm, memory[CLOCK_TARGET], clock.frame)
+              emit_add32(asm, memory[ALARM_INTO], clock.frame)
+              asm.jump_relative("rt_timer_hear_placed")
+              asm.label("rt_timer_hear_timer")
+              emit_store32(asm, memory[CLOCK_TARGET], clock.wake)
+              emit_add32(asm, memory[ALARM_INTO], clock.wake)
+              asm.label("rt_timer_hear_placed")
+              asm.call("rt_timer_alarm_place_normalize")
+              asm.label("rt_timer_hear_counted")
+              asm.xor_a(:a)
+              asm.load([memory[CLOCK_CHANGE]], :a)
+              asm.load([memory[CLOCK_PENDING]], :a)
+              asm.call("rt_timer_distance_counts")
+              asm.jump("rt_timer_arm_behind")
+            end
+
+            # rt_timer_arm_behind: the timer set for LEFT counts after its last overflow, where
+            # more than those can have gone by: working out a change of the clock takes long
+            # enough, and a wake that waited for the pass's end longer. rt_timer_arm would raise it
+            # on the next count and lose what it is behind by, and every wake after would be that
+            # much late. So where it is due it is raised here, and the counts gone by since are put
+            # back into TIMA, which the next setting takes off its wait (as for a wake due as the
+            # display comes back). Its interrupt is held off meanwhile, and taken once the caller
+            # lets it in.
+            def emit_arm_behind(asm, memory, plan)
+              h = Console::GBCHardware
+              beside_rows = plan.uses_line_interrupt # the display's interrupt can come in here
+              asm.label("rt_timer_arm_behind")
+              asm.load(:a, [memory[LEFT] + 1])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_timer_arm_ahead") # further off than TIMA can be behind
+              asm.label("rt_timer_arm_behind_clear") # clear of a count, as rt_timer_arm_write reads TIMA
+              asm.di if beside_rows
+              asm.load_high(:a, h::DIV)
+              asm.and_a(2)
+              asm.jump_relative(:z, "rt_timer_arm_behind_read")
+              asm.ei if beside_rows
+              asm.jump_relative("rt_timer_arm_behind_clear")
+              asm.label("rt_timer_arm_behind_read")
+              asm.load_high(:a, h::TIMA)
+              asm.load(:hl, memory[LEFT])
+              asm.cp_a([:hl])
+              asm.jump_relative(:c, "rt_timer_arm_not_behind")
+              asm.sub_a([:hl])
+              asm.inc(:a)
+              asm.load(:b, :a) # the counts past the wake as the next one comes up
+              asm.load([:hl], 0)
+              asm.load_high(:a, h::IE)
+              asm.load(:c, :a)
+              asm.and_a(~h::INT_TIMER & 0xFF)
+              asm.load_high(h::IE, :a)
+              asm.load(:a, 0xFF)
+              asm.load_high(h::TIMA, :a)
+              asm.ei if beside_rows
+              asm.label("rt_timer_arm_behind_raise")
+              asm.load_high(:a, h::IF)
+              asm.and_a(h::INT_TIMER)
+              asm.jump_relative(:z, "rt_timer_arm_behind_raise")
+              asm.load(:a, :b)
+              asm.load_high(h::TIMA, :a)
+              asm.load(:a, :c)
+              asm.load_high(h::IE, :a)
+              asm.ret
+              asm.label("rt_timer_arm_not_behind")
+              asm.ei if beside_rows
+              asm.label("rt_timer_arm_ahead")
+              emit_arm_held(asm, plan, "rt_timer_arm_behind_set")
+              asm.ret
             end
 
             # The counts to the wake +period+ units after the alarm's own, and the alarm's place
@@ -2379,8 +2625,12 @@ module VBlank
             # unpublished, so no wake takes them, and published once more. A wake made to wait
             # for the next pass waited on the blank the pass no longer ends on, so it is this
             # pass's now and is played first. So is one held for that blank's copies: no copies
-            # are made at it, and held on it would play a frame late. Falls into
-            # rt_timer_publish.
+            # are made at it, and held on it would play a frame late. So is one of the alarm's
+            # still waiting on that blank (#emit_defer_wake): the requests are off the list, so
+            # it hears none of them at that blank, and it is before the blank to be named, so
+            # there is nothing left for it to wait for. It is finished here
+            # (rt_timer_finish_wake_renamed), counted with the waiting ones and played with them.
+            # Falls into rt_timer_publish.
             def emit_publish_again(asm, memory)
               asm.label("rt_timer_publish_again")
               asm.di
@@ -2395,6 +2645,14 @@ module VBlank
               unless blank?(memory) # on the blank's clock no wake waits and nothing calls this
                 asm.xor_a(:a)
                 asm.load([memory[END_DECIDED]], :a) # until the decide below, no wake is made to wait
+                if changes_clock?(memory)
+                  asm.load(:a, [memory[CLOCK_PENDING]])
+                  asm.and_a(:a)
+                  asm.jump_relative(:z, "rt_timer_publish_none_pending")
+                  asm.call("rt_timer_finish_wake_renamed") # which comes back with interrupts on
+                  asm.di
+                  asm.label("rt_timer_publish_none_pending")
+                end
                 # The held ones came due before the waiting ones, and wakes play in the order
                 # they are due, so the two counts add.
                 asm.load(:hl, memory[HELD_FOR_BLANK])

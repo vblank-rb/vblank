@@ -61,7 +61,8 @@ module VBlank
                          rt_timer_run_waiting rt_timer_share_over_run rt_upload_holds_wakes rt_timer_held_restamp
                          rt_timer_held_moved_run
                          rt_timer_publish_renamed rt_timer_publish_decided rt_stop_with_state rt_timer_line_read
-                         rt_timer_line_told rt_timer_called] +
+                         rt_timer_line_told rt_timer_called rt_timer_finished_decided
+                         rt_timer_finished_waits rt_timer_finished_renamed_decided rt_timer_finished_rejoins] +
                       RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
 
@@ -224,6 +225,10 @@ module VBlank
             "rt_sfx_ask_apply" => :other, "rt_stop_with_state" => :other,
             "rt_timer_line_read" => :other, "rt_timer_line_told" => :other, "rt_timer_called" => :other, # a call stamped
             "rt_timer_alarm_decided" => :wake_decided, "rt_wake_decided" => :wake_decided, # a timer wake is due
+            "rt_timer_finished_decided" => :wake_finished, # ...one that waited for the pass's end, decided late
+            "rt_timer_finished_waits" => :wake_waits, # ...and waits for the next pass
+            "rt_timer_finished_renamed_decided" => :wake_finished_renamed, # ...one the publish finishes
+            "rt_timer_finished_rejoins" => :wake_rejoins, # ...and plays with the waiting ones
             "rt_timer_alarm_holds" => :wake_held, "rt_wake_holds" => :wake_held, # ...and waits for the blank's copies
             "rt_timer_alarm_waits" => :wake_waits, "rt_wake_waits" => :wake_waits, # ...and waits for the next pass
             "rt_timer_wake" => :timer_wake, # a timer wake is played
