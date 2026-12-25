@@ -546,8 +546,8 @@ module VBlank
           return choice.write_value(step + start) if always_within?(step, count)
 
           step = kept_step(step)
-          named = record_conditional(((step >= 0) & (step < count)).node) { choice.write_value step + start }
-          record_else(named) { choice.write_value outside }
+          named = ((step >= 0) & (step < count)).record_branch { choice.write_value step + start }
+          named.else { choice.write_value outside }
         end
       end
 
