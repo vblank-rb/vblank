@@ -244,9 +244,11 @@ module VBlank
             # The builder refuses these (Builder#copy_table_run); this is the lowering's own
             # invariant, for a tree that reached it some other way — either would write past
             # the list into whatever memory follows it.
-            unless table.elem_bytes == info.bytes && node.count.between?(1, [info.capacity, table.count].min)
+            widened = table.elem_bytes < info.bytes && whole_table_copy?(node, table)
+            unless (widened || table.elem_bytes == info.bytes) && node.count.between?(1, [info.capacity, table.count].min)
               raise LoweringError, "list #{node.name.inspect} cannot hold #{node.count} entries of table #{node.table.inspect}"
             end
+            return emit_widening_copy(node, table, info) if widened
 
             @copies = true
             @lowering.value(node.at)                                         # r0 = where the run starts
@@ -270,6 +272,43 @@ module VBlank
             @primitives.store_var(ACC, head_var(node.name)) if info.ring
             @emitter.emit_number(ACC, node.count)
             @primitives.store_var(ACC, length_var(node.name))
+          end
+
+          # Is +node+ a copy of all of +table+ from its first entry, as the numbers a list starts
+          # with are (IR::StartTables)?
+          private def whole_table_copy?(node, table) = node.at.kind == :int && node.at.value.zero? && node.count == table.count
+
+          # A whole table of narrow entries into a list of wider slots, an entry a turn: loaded with
+          # its sign where the table is signed, and stored as wide as a slot.
+          private def emit_widening_copy(node, table, info)
+            e = @emitter
+            e.emit_load_data_address(ACC, node.table)                   # r0 = the table's next entry
+            @primitives.emit_list_base(info.base)
+            e.emit(ASM.mov_reg(TMP, LIST_ADDR))                         # r1 = the list's next slot
+            e.emit_number(2, node.count)                                # r2 = entries left
+            each = e.gensym
+            e.place_label(each)
+            e.emit(entry_load(table))
+            e.emit(ASM.add_imm(ACC, ACC, table.elem_bytes))
+            if info.bytes == 4
+              e.emit(ASM.str_post(3, TMP, 4))
+            else
+              e.emit(ASM.store_halfword(3, TMP))
+              e.emit(ASM.add_imm(TMP, TMP, 2))
+            end
+            e.emit(ASM.subs_imm(2, 2, 1))
+            e.emit_branch(:bcond, each, cond: :ne)
+            e.emit_number(ACC, 0)
+            @primitives.store_var(ACC, head_var(node.name)) if info.ring
+            e.emit_number(ACC, node.count)
+            @primitives.store_var(ACC, length_var(node.name))
+          end
+
+          # The entry of +table+ at r0 into r3, with its sign where the table is signed.
+          private def entry_load(table)
+            return table.signed ? ASM.ldrsb(3, ACC) : ASM.ldrb_offset(3, ACC, 0) if table.elem_bytes == 1
+
+            table.signed ? ASM.ldrsh(3, ACC) : ASM.load_halfword(3, ACC)
           end
 
           # The registers a sort works in, beyond the four scratch ones: where the item being

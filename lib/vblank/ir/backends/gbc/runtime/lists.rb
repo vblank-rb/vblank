@@ -38,9 +38,17 @@ module VBlank
             # (#emit_narrow_push, #emit_narrow_item).
             NARROW_WIDTHS = { 1 => "byte", 2 => "half" }.freeze
 
+            # A whole table copied into a list's first slots, the entries +table_bytes+ wide and the
+            # slots +slot_bytes+, a narrower signed entry widened with its sign where +signed+, and
+            # the table kept in the banks where +banked+ (#emit_loads).
+            ListLoad = Data.define(:table_bytes, :slot_bytes, :signed, :banked) do
+              def routine = "rt_list_load_#{table_bytes}_#{slot_bytes}#{'_signed' if signed}#{'_far' if banked}"
+            end
+
             module_function
 
-            # +fills+ means the game fills a list through rt_list_fill (Lowering#fills_lists?),
+            # +loads+ is the forms of whole-table copy the game makes (ListLoad). +fills+ means the game
+            # fills a list through rt_list_fill (Lowering#fills_lists?),
             # +queues+ that it pushes bytes or takes from a front (Lowering#keeps_queues?), and
             # +half_queues+ that it pushes onto a list of halves or takes from one's front
             # (Lowering#keeps_half_queues?). +far_copies+ is the copy it carries to fill a list from
@@ -48,10 +56,11 @@ module VBlank
             # the block moves to and from save memory are in, when not +asm+, and +save_args_at+
             # where their numbers are on the stack (Calls.args_at).
             def emit(asm, memory, fills: false, queues: false, half_queues: false, save_moves: false, packs: false, queue_sets: false,
-                     half_queue_sets: false, far_copies: nil, save_asm: nil, save_args_at: Calls::ARGS_AT)
+                     half_queue_sets: false, far_copies: nil, loads: [], save_asm: nil, save_args_at: Calls::ARGS_AT)
               q = Quick.for(memory)
               emit_helpers(asm, memory, q)
               emit_routines(asm, memory, q, fills, far_copies)
+              emit_loads(asm, memory, q, loads)
               emit_save_moves(save_asm || asm, memory, q, save_args_at) if save_moves
               emit_list_pack(asm, memory, q) if packs
               widths = NARROW_WIDTHS.keys.select { |width| width == 1 ? queues : half_queues }
@@ -831,6 +840,109 @@ module VBlank
               asm.jump_relative(:nz, "rt_list_fill_words")
               asm.ret
               asm.label("rt_list_fill_wider")
+            end
+
+            # A whole table copied into a list's slots, which the lowering has the places of: HL is
+            # the table (its list of parts, where it is in the banks), DE the first slot and BC how
+            # many entries. A few instructions an entry, where rt_list_copy works out the table's
+            # place and the slot from an index for each.
+            def emit_loads(asm, memory, q, forms)
+              forms.map { |form| form.with(banked: false) }.uniq.each { |form| emit_load(asm, form) }
+              forms.select(&:banked).uniq.each { |form| emit_load_from_bank(asm, memory, q, form) }
+            end
+
+            # Each half of the count counts down to nought, so one is added to each half of one
+            # less.
+            def emit_load(asm, form)
+              label = form.with(banked: false).routine
+              asm.label(label)
+              asm.dec(:bc)
+              asm.inc(:b)
+              asm.inc(:c)
+              asm.label("#{label}_entry")
+              form.table_bytes.times do
+                asm.load(:a, [:hli])
+                asm.load([:de], :a)
+                asm.inc(:de)
+              end
+              emit_entry_widened(asm, form)
+              asm.dec(:c)
+              asm.jump_relative(:nz, "#{label}_entry")
+              asm.dec(:b)
+              asm.jump_relative(:nz, "#{label}_entry")
+              asm.ret
+            end
+
+            # The bytes of a slot past the entry's own: its sign's, from the entry's last byte in A
+            # (the carry is its top bit), or noughts.
+            def emit_entry_widened(asm, form)
+              more = form.slot_bytes - form.table_bytes
+              return if more.zero?
+
+              if form.signed
+                asm.rlca
+                asm.sbc_a(:a)
+              else
+                asm.xor_a(:a)
+              end
+              more.times do
+                asm.load([:de], :a)
+                asm.inc(:de)
+              end
+            end
+
+            # The same for a table kept in the banks, a part at a time (Runtime::Calls::TABLE_PART_BYTES),
+            # its bank put in view as rt_far_read notes it, and the caller's put back after. The
+            # entries still to copy are kept in q.length, which the list's header is not read into
+            # here.
+            def emit_load_from_bank(asm, memory, q, form)
+              label = form.routine
+              in_part = Calls::TABLE_PART_BYTES / form.table_bytes
+              asm.label(label)
+              asm.load_high(:a, Memory::CURRENT_BANK)
+              asm.push(:af)
+              asm.load(:a, :c)
+              asm.load_high(q.length, :a)
+              asm.load(:a, :b)
+              asm.load_high(q.length + 1, :a)
+              asm.label("#{label}_part")
+              # BC = the entries of this part: a whole part's, or all that are left.
+              asm.load_high(:a, q.length + 1)
+              asm.cp_a(in_part >> 8)
+              asm.jump_relative(:c, "#{label}_last")
+              asm.sub_a(in_part >> 8)
+              asm.load_high(q.length + 1, :a)
+              asm.load(:bc, in_part)
+              asm.jump_relative("#{label}_bank")
+              asm.label("#{label}_last")
+              asm.load(:b, :a)
+              asm.load_high(:a, q.length)
+              asm.load(:c, :a)
+              asm.xor_a(:a)
+              asm.load_high(q.length, :a)
+              asm.load_high(q.length + 1, :a)
+              asm.label("#{label}_bank")
+              # HL is the part's place in the list of parts: its address, then its bank.
+              2.times do |i|
+                asm.load(:a, [:hli])
+                asm.load_high(q.entry + i, :a)
+              end
+              asm.load(:a, [:hli])
+              asm.load_high(Memory::CURRENT_BANK, :a)
+              asm.select_rom_bank
+              asm.push(:hl)
+              asm.load_high(:a, q.entry)
+              asm.load(:l, :a)
+              asm.load_high(:a, q.entry + 1)
+              asm.load(:h, :a)
+              asm.call(form.with(banked: false).routine)
+              asm.pop(:hl)
+              asm.load_high(:a, q.length)
+              asm.load(:b, :a)
+              asm.load_high(:a, q.length + 1)
+              asm.or_a(:b)
+              asm.jump_relative(:nz, "#{label}_part")
+              emit_caller_bank_back(asm)
             end
 
             # rt_list_copy(list, table, kept, table_length, at, count): the list made to hold the

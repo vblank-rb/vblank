@@ -376,10 +376,33 @@ module VBlank
           # The names of the tables a list is filled from.
           def tables_copied_to_lists = @reachable.filter_map { |node| node.table if node.kind == :list_copy }
 
+          # The forms of the copies of a whole table the game makes (Runtime::Lists#emit_loads).
+          def list_load_forms
+            @reachable.filter_map { |node| load_form(node) if node.kind == :list_copy }.uniq
+          end
+
+          # How a copy of a whole table into a list's first slots is made, or nil where +node+
+          # copies a run of it, into a pool's list, or into slots narrower than its entries: then
+          # it is copied an entry at a time (rt_list_copy).
+          private def load_form(node)
+            return unless node.at.kind == :int && node.at.value.zero? && !held_run_on_list(node.name)
+
+            table = @tables[node.table]
+            slot = slot_place(node.name)
+            return unless table && table.from_file.nil? && node.count == table.values.length
+            return unless slot.area == node.name && slot.offset.zero? && slot.scale == 1 && slot.stride == slot.width
+
+            bytes, signed = table_keeping(table)
+            return unless node.count <= @lists.fetch(node.name)[1] && bytes <= slot.width
+
+            Runtime::Lists::ListLoad.new(table_bytes: bytes, slot_bytes: slot.width, signed: signed && bytes < slot.width,
+                                         banked: banked_tables.include?(table.name))
+          end
+
           # The copy the runtime carries for the game to fill a list from a table kept in the banks
           # (Runtime::Lists#emit_copy_from_bank): nil where it fills from none.
           def bank_copy_form
-            copied = tables_copied_to_lists & banked_tables
+            copied = @reachable.filter_map { |node| node.table if node.kind == :list_copy && !load_form(node) } & banked_tables
             copy_form_for(copied.map { |name| @tables.fetch(name) }) unless copied.empty?
           end
 
@@ -1625,6 +1648,9 @@ module VBlank
             return emit_held_picture_copy(held, node) if held
 
             table = @tables.fetch(node.table) { raise LoweringError, "the table #{node.table.inspect} is copied and never declared" }
+            form = load_form(node)
+            return emit_list_load(node, table, form) if form
+
             kept, = TABLE_KEPT.fetch(table_keeping(table))
             from = table_label(table.name)
             if banked_tables.include?(table.name)
@@ -1633,6 +1659,22 @@ module VBlank
             end
             list_call("rt_list_copy", node, Address.new(from), Build.int(kept), Build.int(table.values.length),
                       node.at, Build.int(node.count))
+          end
+
+          # A whole table copied by one run of a few instructions an entry, then the list's header
+          # given its front, the first slot, and its length.
+          def emit_list_load(node, table, form)
+            place, = list_placed(node)
+            @asm.load(:hl, form.banked ? table_parts_label(table.name) : table_label(table.name))
+            @asm.load(:de, list_slots(node.name).first)
+            @asm.load(:bc, node.count)
+            @asm.call(form.routine)
+            [[Runtime::Lists::FRONT, 0], [Runtime::Lists::LENGTH, node.count]].each do |field, number|
+              Runtime::Lists::FIELD_BYTES.times do |i|
+                @asm.load(:a, (number >> (8 * i)) & 0xFF)
+                @asm.load([place + field + i], :a)
+              end
+            end
           end
 
           # Where a sort keeps its numbers as it goes, in quick memory: the slot it is placing an item

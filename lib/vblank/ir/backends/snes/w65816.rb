@@ -297,7 +297,6 @@ module VBlank
             true
           end
 
-
           # What the code at the next label finds A, X and Y to be: +a16+ and +xy16+ mark whether
           # they are 16 bits wide. Code jumped to from elsewhere sets them, since the assembler
           # follows REP and SEP only as it writes them in order.
@@ -431,7 +430,8 @@ module VBlank
             forget_widened(flags)
           end
 
-          # MVN and MVP copy a block: X from, Y to, A+1 bytes, between the two banks named.
+          # MVN and MVP copy a block: X from, Y to, A+1 bytes, between the two banks named, the one
+          # copied from given as its number or as a label in it.
           def mvn(to_bank, from_bank) = emit_block_copy(0x54, to_bank, from_bank)
           def mvp(to_bank, from_bank) = emit_block_copy(0x44, to_bank, from_bank)
 
@@ -532,7 +532,11 @@ module VBlank
             @flags_of_a = false
             @held = NOTHING_HELD
             @y_changes += 1
-            emit(opcode, to_bank, from_bank)
+            return emit(opcode, to_bank, from_bank) unless from_bank.is_a?(String)
+
+            emit(opcode, to_bank)
+            fixup(:bank, from_bank)
+            emit(0)
           end
 
           # The notes of what X and A hold made untrue by +name+ with +operand+, forgotten. Written

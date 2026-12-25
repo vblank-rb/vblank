@@ -53,7 +53,18 @@ module VBlank
       # The lists +nodes+ can make longer or shorter, a list made full aside: a list made full and
       # not named here holds its capacity for good. IR::ANY where one of them can do anything.
       def self.lists_resized_once_made(nodes)
-        names(*nodes.reject { |node| node.kind == :list_new && node.full_of }.map(&:own_lists_resized))
+        full = nodes.select { |node| node.kind == :list_new && node.full_of }.to_h { |node| [node.name, node.capacity] }
+        names(*nodes.reject { |node| leaves_full?(node, full) }.map(&:own_lists_resized))
+      end
+
+      # Is +node+ a statement that makes a list full, or a copy of as many entries as a list made
+      # full holds, +full+ each such list's capacity? Either leaves it holding its capacity.
+      private_class_method def self.leaves_full?(node, full)
+        case node.kind
+        when :list_new then !node.full_of.nil?
+        when :list_copy then full[node.name] == node.count
+        else false
+        end
       end
 
       # What one body of statements can read and write (see #over).

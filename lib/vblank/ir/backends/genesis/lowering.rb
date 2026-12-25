@@ -1634,9 +1634,68 @@ module VBlank
           # entries, so the runtime reads them as a run does.
           def emit_list_copy(node)
             table = @tables.fetch(node.table) { raise LoweringError, "the table #{node.table.inspect} is copied and never declared" }
+            return emit_block_copy_of_table(node, table) if block_copy?(node, table)
+
             kept = Runtime::Lists::KEPT.fetch(TABLE_KEPT.fetch(table_keeping(table)))
             list_call("rt_list_copy", node, LabelAddress.new(table_label(table.name)), Build.int(kept),
                       Build.int(table.values.length), node.at, Build.int(node.count))
+          end
+
+          # Is +node+ a copy of all of +table+ into the first slots of a list, the slots no narrower
+          # than the entries? Then it is copied as a block here, with no call and no index.
+          def block_copy?(node, table)
+            return false unless node.at.kind == :int && node.at.value.zero? && table.from_file.nil?
+            return false unless node.count == table.values.length
+
+            _place, capacity, width, = @lists.fetch(node.name) { return false }
+            node.count <= capacity && table_keeping(table).first <= width
+          end
+
+          # The list given its front, the first slot, and its length, then the table's entries moved
+          # from A0 to A1, each stepping on as it is used, and DBRA counting.
+          def emit_block_copy_of_table(node, table)
+            place, _capacity, width, = @lists.fetch(node.name)
+            bytes, signed = table_keeping(table)
+            @asm.clr(:w, @asm.abs_l(place, Runtime::Lists::FRONT))
+            @asm.move(:w, @asm.imm(node.count), @asm.abs_l(place, Runtime::Lists::LENGTH))
+            @asm.lea(@asm.abs_l(table_label(table.name)), @asm.a(0))
+            @asm.lea(@asm.abs_l(place, Runtime::Lists::HEADER), @asm.a(1))
+            return emit_block_move(node.count * bytes) if bytes == width
+
+            emit_widening_copy(node.count, bytes, width, signed)
+          end
+
+          # +total+ bytes moved four at a time, then what is left over as a word and a byte. Both
+          # places are even, so a long and a word can be moved from them.
+          def emit_block_move(total)
+            longs, rest = total.divmod(4)
+            emit_counted_loop(longs) { @asm.move(:l, @asm.post(0), @asm.post(1)) } if longs.positive?
+            @asm.move(:w, @asm.post(0), @asm.post(1)) if rest >= 2
+            @asm.move(:b, @asm.post(0), @asm.post(1)) if rest.odd?
+          end
+
+          # +count+ entries of +bytes+ each into slots +width+ wide, an entry a turn, widened in D0
+          # with its sign where the table is +signed+, with noughts where it is not.
+          def emit_widening_copy(count, bytes, width, signed)
+            size = { 1 => :b, 2 => :w, 4 => :l }
+            @asm.moveq(0, @asm.d(0))
+            emit_counted_loop(count) do
+              @asm.move(size.fetch(bytes), @asm.post(0), @asm.d(0))
+              if signed
+                @asm.ext(:w, @asm.d(0)) if bytes == 1
+                @asm.ext(:l, @asm.d(0)) if width == 4
+              end
+              @asm.move(size.fetch(width), @asm.d(0), @asm.post(1))
+            end
+          end
+
+          # What the block emits, run +turns+ times (65,536 at most), counted down in D1.
+          def emit_counted_loop(turns)
+            @asm.move(:w, @asm.imm((turns - 1) & 0xFFFF), @asm.d(1))
+            each = fresh_label("list_block")
+            place_label(each)
+            yield
+            @asm.dbra(@asm.d(1), each)
           end
 
           # A list put in order (Reference#exec_list_sort), written here in place: an insertion sort,

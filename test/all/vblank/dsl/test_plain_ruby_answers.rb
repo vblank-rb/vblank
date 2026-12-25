@@ -735,6 +735,99 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # The numbers an Array starts with go in the cartridge and are copied in as a block (IR::StartTables).
+
+  def test_arrays_setup_makes_of_many_numbers_start_with_them
+    reads = %i[a b c d e]
+    agrees("long Arrays of numbers, flags, names and fractions", reads: reads, passes: 4) do
+      made = Array.new(40) { |i| (i * 7919) % 251 }
+      wide = Array.new(12) { |i| (i - 6) * 40_000 }
+      room = [-1, 2, -3, 4, -5, 6, -7, 8, -9, 10]
+      same = Array.new(30, 7)
+      flags = [true, false, true, true, false, true, false, false, true, false, true]
+      a = b = c = d = e = 0
+      at = 0
+      game_loop do
+        a += made[at] + made[39 - at]
+        b += wide[at]
+        c += room[at] + room.size
+        d += same[at] + same[29]
+        e += flags[at] ? 1 : 2
+        room << at if room.size < 14
+        same[at] += 1
+        at += 1
+      end
+    end
+  end
+
+  # A table is as narrow as holds its numbers, and the Array the game later gives bigger ones is
+  # wider: each entry is widened as it is copied in, with its sign.
+  def test_numbers_narrower_in_the_cartridge_than_in_the_array_keep_their_signs
+    agrees("bytes into words and halves, halves into words", reads: %i[a b c], passes: 5) do
+      small = Array.new(20) { |i| i - 10 }
+      flat = Array.new(300) { |i| (i * 11) % 251 }
+      mid = Array.new(24) { |i| (i - 12) * 1000 }
+      a = b = c = 0
+      at = 0
+      game_loop do
+        a += small[at]
+        small[at] += 40_000
+        a += small[at]
+        b += flat[at] + flat[299 - at]
+        flat[at] += 1000
+        b += flat[at]
+        c += mid[at]
+        mid[at] += 100_000
+        c += mid[at]
+        at += 1
+      end
+    end
+  end
+
+  # A console whose cartridge is read a bank at a time keeps a long table in parts.
+  def test_a_long_array_has_its_numbers_on_both_sides_of_a_part_of_its_table
+    agrees("2,200 words", reads: %i[a], passes: 4) do
+      long = Array.new(2200) { |i| (i * 40_009) % 100_000 }
+      places = [0, 1023, 1024, 2047, 2048, 2199]
+      a = 0
+      at = 0
+      game_loop do
+        a += long[places[at]] + long[places[at] + 1 - (places[at] / 2199)]
+        at += 1
+      end
+    end
+  end
+
+  # Records are kept a list for each field, each given its numbers at their places.
+  def test_fields_of_many_records_setup_makes_start_with_their_numbers
+    agrees("12 records, two fields", reads: %i[a b], passes: 4, rooms: { AnswerPoint => 16 }) do
+      points = Array.new(12) { |i| AnswerPoint.new((i * 5) - 20, 100 - i, 0) }
+      a = b = 0
+      at = 0
+      game_loop do
+        a += points[at].x + points[11 - at].y
+        b += points[at].y
+        points[at].x += 1
+        at += 1
+      end
+    end
+  end
+
+  def test_an_array_given_back_by_start_over_has_the_numbers_it_started_with
+    agrees("start_over after changing an Array", reads: %i[a], passes: 8, on: COMPILER) do
+      a = 0
+      n = 0
+      part :play
+      row = Array.new(20) { |i| i * 3 }
+      game_loop do
+        n += 1
+        row[2] += 100
+        a = row[2] + row[19]
+        start_over :play if n == 4
+      end
+    end
+  end
+
   # A name the game picks means the number of whichever name it holds.
   def test_roll_of_a_name_that_the_game_changes_writes_that_number
     agrees("roll which", reads: %i[hearts lives], passes: 4) do

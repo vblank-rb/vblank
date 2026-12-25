@@ -470,6 +470,7 @@ module VBlank
                                              clamps_to_floor: lowering.clamps_to_floor?,
                                              far_words: lowering.reads_far_words?,
                                              far_copies: lowering.bank_copy_form,
+                                             loads: lowering.list_load_forms,
                                              walks_by_share: lowering.walks_by_share?,
                                              bank_runtime_routines: view.bank_runtime_routines,
                                              walks_colors: lowering.walks_colors?, channel_fades: lowering.fades_by_channel?,

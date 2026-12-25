@@ -260,6 +260,8 @@ module VBlank
         end
 
         def record_list_naming(node)
+          return record_start_numbers(node) if start_numbers_copied?(node)
+
           node.named_operands.each do |field, held|
             Array(held).flatten.grep(Symbol).each do |name|
               next unless @lists.key?(name)
@@ -270,6 +272,16 @@ module VBlank
           end
           @items_written[node.name] << node.value if %i[list_set list_push].include?(node.kind)
           @sorted_lists.merge([node.name, node.by].compact) if node.kind == :list_sort
+        end
+
+        # Is +node+ the copy of the numbers a list starts with (IR::StartTables)?
+        def start_numbers_copied?(node)
+          node.kind == :list_copy && Messages::MadeNames.read(node.table)&.first == :start_table
+        end
+
+        # The least and the greatest of the numbers +node+ copies, as items written to its list.
+        def record_start_numbers(node)
+          @items_written[node.name].concat(@tables.fetch(node.table).values.minmax.map { |number| IR::Build.int(number) })
         end
 
         # Every name a statement holds, however deep in its operands, and the variables its kind

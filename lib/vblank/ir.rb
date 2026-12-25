@@ -40,6 +40,7 @@ require_relative "ir/unchanging"            # Which values change nothing by bei
 require_relative "ir/reach"                 # What a run can reach: its routines and variables
 require_relative "ir/unneeded_copies"       # A kept copy whose number cannot change before its reads
 require_relative "ir/later_reads"           # The variables a line can read after it has run
+require_relative "ir/start_tables"          # The numbers a list starts with, in a table copied in
 require_relative "ir/sunk_starts"           # A sprite start set again moves to the ways that do not write it
 require_relative "ir/known_sizes"            # A check of an Array's size that the lines before it have answered
 require_relative "ir/sum_chains"            # Which variables are worked out from which, by sums

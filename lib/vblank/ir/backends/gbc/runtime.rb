@@ -159,7 +159,8 @@ module VBlank
           # (Lowering#clamps_outside?), +clamps_to_floor+ that it holds one at a floor alone
           # (Lowering#clamps_to_floor?). +far_words+ means it reads a picked cell from a banked table
           # (Lowering#reads_far_words?). +far_copies+ is the copy it carries to fill a list from a
-          # table kept in the banks, or nil (Lowering#bank_copy_form). +bank_runtime_routines+
+          # table kept in the banks, or nil (Lowering#bank_copy_form), and +loads+ the forms of
+          # whole-table copy the game makes (Lowering#list_load_forms). +bank_runtime_routines+
           # means its walk of the colours and its save routines are kept in a bank and called there
           # (GBC#roomier_view).
           # +paint_records+ means it paints a background on a painted screen (Lowering#paints_records?).
@@ -181,7 +182,7 @@ module VBlank
                        queue_sets: false, half_queue_sets: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
-                       sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil,
+                       sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil, loads: [],
                        walks_by_share: false, bank_runtime_routines: false, painted_at_corner: false, paint_records: false,
                        scrolls_view: false, scrolls_view_down: false, holds_big_views: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
@@ -208,7 +209,7 @@ module VBlank
             Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs, rows_bent: rows_bent)
             Lists.emit(asm, memory, fills: fills, queues: queues, half_queues: half_queues,
                                     save_moves: save_list_moves, packs: list_packs, queue_sets: queue_sets,
-                                    half_queue_sets: half_queue_sets, far_copies: far_copies,
+                                    half_queue_sets: half_queue_sets, far_copies: far_copies, loads: loads,
                                     save_asm: saving, save_args_at: args_at)
             Picture.emit(asm, memory, sprite_tiles: art.sprite_tiles.length, background_tiles: art.background_tiles.length,
                                       runs: runs, drawn_palettes: drawn_palettes, lends: art.lending,

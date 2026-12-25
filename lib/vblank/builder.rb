@@ -942,12 +942,18 @@ module VBlank
       finalize_pack_frames
       refuse_unfilled_scene_gates!
       cap_effects_at_once_to_what_fits # last: it weighs the finished program's songs and effects
+      fold_start_numbers # after every pass that reads or copies the pushes it replaces
       # For the reports that read the build back, which name an Array as the game did.
       @program.array_names = collections_from_arrays.transform_values { |words| words.dup.freeze }.freeze
       @program.collection_lines = @collection_lines.dup.freeze
       @program.array_parts = @array_parts.dup.freeze
       @program.fixed_width_lists = @fixed_width_lists.dup.freeze
       @program.given_setting_kinds = @given_setting_kinds.transform_values { |kinds| kinds.to_a.freeze }.freeze
+    end
+
+    # The numbers setup gives a list go in a table in the cartridge, copied in as a block (IR::StartTables).
+    private def fold_start_numbers
+      IR::StartTables.new(@program).fold!
     end
 
     # A routine the framework writes whose body depends on every line of the game, built only

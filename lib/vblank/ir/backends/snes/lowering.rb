@@ -523,7 +523,8 @@ module VBlank
 
           # The most entries a run reaches copies from +table+ at once.
           def most_copied(table)
-            @reachable.select { |node| node.kind == :list_copy && node.table == table.name }.map(&:count).max || 0
+            copies = @reachable.select { |node| node.kind == :list_copy && node.table == table.name && !block_copy?(node, table) }
+            copies.map(&:count).max || 0
           end
 
           # A copy from +table+ of more entries than a part holds of its own, refused: the part it
@@ -3661,11 +3662,117 @@ module VBlank
             return emit_held_picture_choice(node, held) if held
 
             table = @tables.fetch(node.table) { raise LoweringError, "the table #{node.table.inspect} is copied and never declared" }
+            return emit_block_copy_of_table(node, table) if block_copy?(node, table)
+
             kept = Runtime::Lists::KEPT.fetch(TABLE_KEPT.fetch(table_keeping(table)))
             return emit_list_copy_from_parts(node, table, kept) if split?(table)
 
             list_call("rt_list_copy", node, LongAddress.new(table_label(table.name)), Build.int(kept),
                       Build.int(table.values.length), node.at, Build.int(node.count))
+          end
+
+          # Is +node+ a copy of all of +table+ into the first slots of a plain list, the slots no
+          # narrower than the entries? Then the console copies it as a block, with no index worked
+          # out.
+          def block_copy?(node, table)
+            return false unless node.at.kind == :int && node.at.value.zero? && table.from_file.nil?
+            return false unless node.count == table.values.length && !held_run_of_list(node.name)
+
+            slots = list_slots(node)
+            _place, capacity, = list_placed(node)
+            plain = slots.stride == slots.width && slots.scale == 1 && !slots.moved?(list_place(node))
+            plain && node.count <= capacity && table_keeping(table).first <= slots.width
+          end
+
+          # The list given its front, the first slot, and its length, then the table's entries
+          # copied into its slots, a part of a table cut into parts at a time.
+          def emit_block_copy_of_table(node, table)
+            [[Runtime::Lists::FRONT, 0], [Runtime::Lists::LENGTH, node.count]].each do |field, number|
+              @asm.lda(number)
+              @asm.sta(@asm.long(list_place(node), field))
+            end
+            bytes, signed = table_keeping(table)
+            parts = split?(table) ? (0...node.count).step(part_entries(table)).to_a : [0]
+            parts.each_with_index do |from, part|
+              label = split?(table) ? part_label(table.name, part) : table_label(table.name)
+              entries = split?(table) ? [part_entries(table), node.count - from].min : node.count
+              slot = list_slots(node).base + (from * list_slots(node).width)
+              next emit_block_move(label, slot, entries * bytes) if bytes == list_slots(node).width
+
+              emit_widening_copy(label, slot, entries, bytes, list_slots(node).width, signed)
+            end
+          end
+
+          # MVN, seven cycles a byte (fullsnes, "65XX Block Move"): X from, Y to, A+1 bytes. It
+          # leaves the data bank at the one it wrote to, and it is put back.
+          def emit_block_move(label, to, bytes)
+            @asm.phb
+            @asm.ldx(@asm.imm(label))
+            @asm.lda(to & 0xFFFF)
+            @asm.tay
+            @asm.lda(bytes - 1)
+            @asm.mvn(to >> 16, label)
+            @asm.plb
+          end
+
+          # +entries+ of +bytes+ each from the table at +label+ into slots +width+ wide from +to+,
+          # each read with its sign where the table is +signed+: X how far into the table, Y into
+          # the slots.
+          def emit_widening_copy(label, to, entries, bytes, width, signed)
+            slots = Memory.register(0)
+            [to & 0xFFFF, to >> 16].each_with_index do |half, i|
+              @asm.lda(half)
+              @asm.sta(@asm.direct(slots + (2 * i)))
+            end
+            @asm.ldx(0)
+            @asm.ldy(0)
+            each = fresh_label("list_widen")
+            place_label(each)
+            @asm.lda(@asm.long_x(label))
+            emit_entry_extended(bytes, signed)
+            @asm.sta(@asm.ind_long_y(slots))
+            @asm.iny
+            @asm.iny
+            emit_high_half_of_entry(signed) if width == 4
+            bytes.times { @asm.inx }
+            @asm.cpx(entries * bytes)
+            @asm.bne(each)
+          end
+
+          # A byte of an entry read with the one after it, made the whole of A: its sign above it,
+          # or noughts. A half is whole as it is read.
+          def emit_entry_extended(bytes, signed)
+            return if bytes == 2
+
+            @asm.and_a(0x00FF)
+            return unless signed
+
+            positive = fresh_label("list_positive")
+            @asm.cmp(0x0080)
+            @asm.bcc(positive)
+            @asm.ora(0xFF00)
+            place_label(positive)
+          end
+
+          # The high half of a whole-word slot, from the entry's low half in A: its sign's, or
+          # noughts.
+          def emit_high_half_of_entry(signed)
+            if signed
+              negative = fresh_label("list_negative")
+              stored = fresh_label("list_high")
+              @asm.cmp(0x8000)
+              @asm.bcs(negative)
+              @asm.lda(0)
+              @asm.bra(stored)
+              place_label(negative)
+              @asm.lda(0xFFFF)
+              place_label(stored)
+            else
+              @asm.lda(0)
+            end
+            @asm.sta(@asm.ind_long_y(Memory.register(0)))
+            @asm.iny
+            @asm.iny
           end
 
           # A run copied from a table cut into parts: its start held inside the table here, as the

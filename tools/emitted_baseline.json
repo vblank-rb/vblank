@@ -22,7 +22,7 @@
       "data": 1193
     },
     "bird": {
-      "code": 7224,
+      "code": 6992,
       "data": 0
     },
     "breakout": {
@@ -510,24 +510,24 @@
       "data": 0
     },
     "tower@gbc": {
-      "code": 9080,
-      "data": 16928
+      "code": 9093,
+      "data": 16880
     },
     "tower@genesis": {
-      "code": 8640,
+      "code": 8646,
       "data": 6044
     },
     "tower@snes": {
-      "code": 12600,
+      "code": 12507,
       "data": 8099
     },
     "two_rooms": {
-      "code": 36686,
+      "code": 35878,
       "data": 0
     },
     "two_rooms@ps1": {
-      "code": 37056,
-      "data": 7076
+      "code": 36904,
+      "data": 7092
     },
     "wanderers": {
       "code": 2276,

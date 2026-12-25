@@ -213,6 +213,8 @@ module VBlank
                             end),
         # The items `start_over` copies back into a list that setup changed after declaring it.
         start_list: Kind.new(spelling: "__startlist_%{list}", parts: { list: ANY }, words: nil),
+        # The numbers lists start with (IR::StartTables).
+        start_table: Kind.new(spelling: "__start_numbers_%{number}", parts: { number: "\\d+" }, words: nil),
         draw_order: Kind.new(spelling: "__draw_order_%{number}__%{part}", parts: { number: "\\d+", part: PLAIN },
                              words: lambda do |parts|
                                "putting the sprites of draw_in_order ##{parts[:number]} in order" if parts[:part] == "sort"
