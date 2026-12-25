@@ -141,6 +141,15 @@ class AnswerTally
   def left = @counters[:left]
 end
 
+# An object that keeps a number it is given in a field of its own.
+class AnswerCarrier
+  attr_accessor :x
+
+  def initialize(x)
+    @x = x
+  end
+end
+
 # An Array of numbers game code counts up at an index it works out, with no game_variables line.
 class AnswerSlots
   def initialize

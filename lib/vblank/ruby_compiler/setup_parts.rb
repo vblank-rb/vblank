@@ -407,7 +407,7 @@ module VBlank
           written = lines.fetch(point.lineno, [])
           written.each { |name| note_variable_held(name, point.binding) }
           @locals_written = [point.binding, written, "#{@file}:#{point.lineno}"] unless written.empty?
-          item_lines.fetch(point.lineno, []).each { |name| note_items_held(name, point.binding) }
+          item_lines.fetch(point.lineno, []).each { |name| note_items_held(name, point.binding, "#{@file}:#{point.lineno}") }
         end
       end
 
@@ -421,13 +421,13 @@ module VBlank
 
       # Remembers the variables the Hash in the local +name+ holds before its line runs, as
       # `readings[:filled] = list.length` gives one of them a number: the key keeps the variable.
-      private def note_items_held(name, binding)
+      private def note_items_held(name, binding, line)
         return unless binding.local_variable_defined?(name)
 
         hash = binding.local_variable_get(name)
         return unless hash.instance_of?(Hash)
 
-        hash.each { |key, held| @item_rebinds << [hash, key, held] if rebound_variable?(held) }
+        hash.each { |key, held| @item_rebinds << [hash, key, held, binding, line] if rebound_variable?(held) }
       end
 
       # Does a line that gives the name of +held+ a number write +held+? A `var` is written so. A
@@ -442,6 +442,11 @@ module VBlank
       # local's name and the line.
       def after_local_writes(&block) = @after_local_write = block
 
+      # The block is run before a line's rebind is stored, with a binding of the line, the
+      # variable, the line and, for a Hash value, [hash, key]. It answers the variable the Hash
+      # value takes instead, or nil.
+      def before_rebinds(&block) = @before_rebind = block
+
       # Is what is recorded now no statement of a line of the setting up: a line's rebind being
       # stored into its variable, which the local holds again after it, or what the build stores
       # once the lines have run?
@@ -454,6 +459,8 @@ module VBlank
         @rebinds.shift(@rebinds.size).each do |binding, name, held|
           given = binding.local_variable_get(name)
           next if given.equal?(held)
+
+          @before_rebind&.call(binding, held, @locals_written&.last, nil)
 
           # A local the build handed a variable is a plain number to Ruby. A plain value it is given
           # is left in it, and written by #report_local_writes; another variable's is stored.
@@ -470,10 +477,13 @@ module VBlank
         end
         @settling = false
         report_local_writes
-        @item_rebinds.shift(@item_rebinds.size).each do |hash, key, held|
+        @item_rebinds.shift(@item_rebinds.size).each do |hash, key, held, binding, line|
           given = hash.fetch(key, held)
           next if given.equal?(held)
           next unless given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
+
+          copy = @before_rebind&.call(binding, held, line, [hash, key])
+          next hash[key] = copy if copy
 
           held.write_value(given)
           hash[key] = held

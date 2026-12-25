@@ -6237,6 +6237,95 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A line that gives a variable a new number leaves every place that was given the old one with
+  # the old one, as Ruby does: a field, an item, a Hash value, an object.
+
+  def test_a_field_keeps_a_worked_out_draw_a_later_line_changes
+    agrees("r = rand + 3; q = Pt.new(r); r += 3", reads: %i[a]) do
+      r = rand(4..4) + 3
+      q = AnswerPoint.new(r, 1, 0)
+      r += 3
+      a = 0
+      game_loop do
+        a = (q.x * 100) + r
+      end
+    end
+  end
+
+  def test_a_field_keeps_a_counted_number_a_later_line_changes
+    agrees("repeat { n += 1 }; q = Pt.new(n); n += 5", reads: %i[a]) do
+      n = 4
+      repeat(3) { n += 1 }
+      q = AnswerPoint.new(n, 1, 0)
+      n += 5
+      a = 0
+      game_loop do
+        q.x += 20
+        a = (q.x * 100) + n
+      end
+    end
+  end
+
+  def test_holders_between_two_changes_of_a_draw_keep_the_first
+    agrees("r += 3; [r] and { x: r } and Box.new(r); r = 9", reads: %i[a b c]) do
+      r = rand(3..3)
+      r += 3
+      row = [r, 1]
+      h = { x: r }
+      box = AnswerCarrier.new(r)
+      r = 9
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a = (row[0] * 100) + r
+        b = h[:x]
+        c = box.x
+      end
+    end
+  end
+
+  def test_a_hash_value_and_the_name_that_took_it_change_apart
+    agrees("h = { k: r }; y = h[:k]; h[:k] += 3", reads: %i[a b]) do
+      r = rand(4..4) + 3
+      h = { k: r }
+      y = h[:k]
+      h[:k] += 3
+      h[:k] += 3
+      a = 0
+      b = 0
+      game_loop do
+        a = (y * 100) + r
+        b = h[:k]
+      end
+    end
+  end
+
+  def test_a_field_worked_out_before_a_repeat_keeps_its_number
+    agrees("q = Pt.new(r + 1); repeat { r += 1 }; q.x += 20", reads: %i[a]) do
+      r = rand(4..4) + 3
+      q = AnswerPoint.new(r + 1, 1, 0)
+      repeat(2) { r += 1 }
+      a = 0
+      game_loop do
+        q.x += 20
+        a = (q.x * 100) + r
+      end
+    end
+  end
+
+  def test_a_data_that_holds_a_number_a_later_line_changes_is_refused
+    refused("s = Fixed.new(r); r += 3", "cannot change holds") do
+      r = rand(4..4) + 3
+      s = AnswerFixed.new(r)
+      r += 3
+      a = 0
+      game_loop do
+        a = (s.x * 100) + r
+      end
+    end
+  end
+
   # The EQUALITY_QUESTIONS cases on a Ruby Array of two Structs, one with a field game code changes:
   # Ruby compares Structs by their fields.
   private def struct_equality_question(name)

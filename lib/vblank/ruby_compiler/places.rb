@@ -2471,6 +2471,47 @@ module VBlank
         places
       end
 
+      # Gives each field, item and value that holds the number of the variable +held+, or one
+      # worked out from it, what the block makes of it: a line is about to give the variable a new
+      # number, and in Ruby those places keep the one they have. +roots+ are what the locals of the
+      # setting up hold. +place+ is that line. +skip+ is the Hash and key it writes, left as it is.
+      def replace_held_number(held, roots, place, skip: nil)
+        seen = {}.compare_by_identity
+        queue = [*roots, *builder_parts.map(&:last)]
+        until queue.empty?
+          object = queue.shift
+          next if seen[object] || unchanging?(object) || DSL::Value === object || object.equal?(@builder) || object.is_a?(Module)
+
+          seen[object] = true
+          parts(object).each do |step, part|
+            next if skip && skip.first.equal?(object) && skip.last == step
+            next queue << part unless reads_variable?(part, held.name)
+
+            replace_part(object, step, place) { yield part }
+          end
+        end
+      end
+
+      private def reads_variable?(value, name)
+        return false unless value.is_a?(DSL::Value)
+        return value.name == name if value.handle?
+
+        value.node.walk.any? { |node| node.kind == :var_ref && node.name == name }
+      end
+
+      private def replace_part(object, step, place)
+        if object.is_a?(Data) || object.frozen?
+          raise Refused.at(place, "A new number for a variable whose number an object that cannot change holds,",
+                           why: "A Data and a frozen object keep the number they were made with, and the console cannot give them a copy of it.",
+                           fix: "To fix this, keep the new number in a variable of another name: `total = r + 3`.")
+        end
+
+        case object
+        when Array, Hash, Struct then object[step] = yield
+        else Places.set_field(object, step, yield)
+        end
+      end
+
       # Does another place hold a number that an item of +array+ holds, one that `rand` drew or
       # that the console writes? In Ruby each place keeps its own, so such an Array the game changes
       # keeps its numbers in a list (ArrayRoom), and one whose numbers are all its own writes each

@@ -218,9 +218,13 @@ module VBlank
 
       # A statement of the setting up is looked at as it is recorded.
       private def attach(node)
+        mark = statement_mark
         super
         note_setup_write_mark(node) if writing_at_setup?
-        hand_locals_written_by(node) if running_setup_line?
+        if running_setup_line?
+          hand_locals_written_by(node)
+          keep_numbers_held_before(node, mark) if node.leaf? && node.callees.any? && mark.container.equal?(@program)
+        end
         node
       end
 
@@ -385,8 +389,12 @@ module VBlank
 
       # A block's statements are in it only once it has run.
       private def push_container(node)
+        mark = statement_mark
         answer = super
-        hand_locals_written_by(node) if running_setup_line?
+        if running_setup_line?
+          hand_locals_written_by(node)
+          keep_numbers_held_before(node, mark) if mark.container.equal?(@program) && !%i[func loop on_timer].include?(node.kind)
+        end
         answer
       end
 
@@ -500,6 +508,52 @@ module VBlank
       def watch_locals_worked_out
         @ruby_compiler_setup_parts.after_local_writes { |at, local, line| keep_number_worked_out(at, local, line) }
         @ruby_compiler_setup_parts.name_writing_lines { |variable_name| written_line_words(variable_name) }
+        @ruby_compiler_setup_parts.before_rebinds do |at, held, line, item|
+          # A block being recorded runs its lines more than once, where a copy would start again.
+          keep_held_numbers(at, held, line, item) if statement_mark.container.equal?(@program)
+        end
+      end
+
+      # +statement+, a line of the setting up recorded after +mark+, changes numbers away from
+      # their lines, in a `repeat` or a routine it calls. The places that hold one of them were
+      # given it before, so each takes its copy at +mark+, ahead of the change.
+      private def keep_numbers_held_before(statement, mark)
+        written = nodes_run_by(statement, {}).map(&:first).reject { |node| node.equal?(statement) && node.leaf? }
+        written.flat_map(&:own_variables_written).uniq.each do |name|
+          next unless @ruby_compiler_handed&.key?(name)
+
+          held = DSL::Value.new(self, IR::Build.var_ref(name), name: name)
+          record_at(mark) { keep_held_numbers(setup_binding, held, statement.source, nil) }
+        end
+      end
+
+      # A line at +place+ is about to give the variable +held+ a new number: a local's, or the Hash
+      # value +item+ names as [hash, key]. In Ruby every other place keeps the number it was given,
+      # so each takes a variable of its own first. Answers the variable the Hash value takes in
+      # place of +held+, where others hold that one, or nil.
+      private def keep_held_numbers(binding, held, place, item)
+        return unless handed_on_number?(held.name)
+
+        roots = binding.local_variables.map { |name| binding.local_variable_get(name) }
+        local, = @ruby_compiler_handed&.fetch(held.name, nil)
+        holders = 0
+        @ruby_compiler_places.replace_held_number(held, roots, place, skip: item) do |given|
+          holders += 1
+          copy_of_held_number(given, local, place)
+        end
+        return unless item && (holders.positive? || roots.any? { |root| root.equal?(held) })
+
+        hash, key = item
+        given = hash.fetch(key)
+        SetupWrites.plain?(given) ? given : copy_of_held_number(given, local, place)
+      end
+
+      # A variable of its own that starts with +given+, a number Ruby copies like the one it is of.
+      private def copy_of_held_number(given, local, place)
+        hidden_variable(:handed_copy, like: given).tap do |copy|
+          copy.write_value(given)
+          (@ruby_compiler_handed ||= {})[copy.name] = [local, place]
+        end
       end
 
       # The statement +node+ writes on the console, itself or by +routines+ it calls. A local of the
