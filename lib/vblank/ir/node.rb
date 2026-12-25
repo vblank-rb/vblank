@@ -38,9 +38,10 @@ module VBlank
         base.extend(Declarations)
       end
 
-      # What a kind declares about itself. Three lines at the top of each class: its name on
-      # the wire, the section it belongs to, and its operands — and a fourth for a kind that
-      # is not an ordinary statement every backend runs: `tier :hardware_only`,
+      # What a kind declares about itself. Four lines at the top of each class: its name on
+      # the wire, the section it belongs to, its operands and what it reads and writes of the
+      # game's variables and lists — and one more for a kind that is not an ordinary statement
+      # every backend runs: `tier :hardware_only`,
       # `declaration!` or `part!`. Portability and both backends read these rather than
       # keeping lists of kinds of their own (see Nodes.of_role).
       module Declarations
@@ -94,6 +95,52 @@ module VBlank
           return :root if category == :root
 
           :statement
+        end
+
+        # What running this kind reads and writes of the game's variables (+reads+, +writes+)
+        # and lists (+reads_lists+, +writes_lists+, and +resizes+ where the length can change).
+        # Each is named by the method that answers it: an operand, or one the class defines for
+        # names held inside an operand. +framework_reads+ and +framework_writes+ are the same
+        # for variables no operand names, which the framework keeps for itself. A kind that can
+        # do anything says IR::ANY, and one that says nothing at all answers IR::ANY too, so a
+        # kind that does none of these says #accesses_nothing.
+        def accesses(reads: [], writes: [], reads_lists: [], writes_lists: [], resizes: [],
+                     framework_reads: [], framework_writes: [])
+          @accesses_declared = true
+          reads = reader_names(reads)
+          writes = reader_names(writes)
+          write_access_answer(:own_variables_read, reads + reader_names(framework_reads))
+          write_access_answer(:own_variables_written, writes + reader_names(framework_writes))
+          write_access_answer(:own_variables_named, named_in_operand_order(reads + writes - [IR::ANY]))
+          write_access_answer(:own_lists_read, reader_names(reads_lists))
+          write_access_answer(:own_lists_written, reader_names(writes_lists))
+          write_access_answer(:own_lists_resized, reader_names(resizes))
+        end
+
+        # One name, or several, as a list. IR::ANY is one of them here, since it refuses to be
+        # taken as a list itself.
+        private def reader_names(given) = given.equal?(IR::ANY) ? [given] : Array(given)
+
+        # +readers+ with those that are operands first, in the order #operands gives them: a
+        # build places variables in the order it first meets them.
+        private def named_in_operand_order(readers) = (tags.keys & readers) | readers
+
+        # This kind reads and writes no variable and no list.
+        def accesses_nothing = accesses
+
+        def accesses_declared? = @accesses_declared || false
+
+        # One of the answers #accesses declares, written out as source for the reason #operands
+        # gives.
+        private def write_access_answer(answer, readers)
+          body = if readers.empty?
+                   "VBlank::IR::Accesses::NONE"
+                 elsif readers.include?(IR::ANY)
+                   "VBlank::IR::ANY"
+                 else
+                   "VBlank::IR::Accesses.names(#{readers.join(', ')})"
+                 end
+          class_eval "def #{answer} = #{body}", __FILE__, __LINE__
         end
 
         # The operands this kind carries, each with what it must hold. The names become real
@@ -163,6 +210,30 @@ module VBlank
       attr_reader :children
       attr_accessor :parent, :source
 
+      # What this node's own operands read and write. Every kind that declares it
+      # (Declarations#accesses) answers for itself; one that does not can do anything.
+      def own_variables_read = IR::ANY
+      def own_variables_written = IR::ANY
+      def own_lists_read = IR::ANY
+      def own_lists_written = IR::ANY
+      def own_lists_resized = IR::ANY
+
+      # The variables this node's own operands name, which a build keeps a place for. Never
+      # IR::ANY: a kind that can do anything names none.
+      def own_variables_named = IR::Accesses::NONE
+
+      # What running this node reads and writes: its own operands and the values it works out,
+      # but not the statements under it, nor the routines it calls, nor what runs between two
+      # statements. IR::Accesses.over answers for those too.
+      def variables_read = IR::Accesses.names(own_variables_read, *value_operands.map(&:variables_read))
+      def variables_written = IR::Accesses.names(own_variables_written, *value_operands.map(&:variables_written))
+      def lists_read = IR::Accesses.names(own_lists_read, *value_operands.map(&:lists_read))
+      def lists_written = IR::Accesses.names(own_lists_written, *value_operands.map(&:lists_written))
+      def lists_resized = IR::Accesses.names(own_lists_resized, *value_operands.map(&:lists_resized))
+
+      # The values held in this node's operands.
+      def value_operands = operand_nodes.select(&:value?)
+
       # @param children [Array<Node>] nested statements (control flow only)
       # @param source [String, nil] optional DSL call site, kept for diagnostics
       # @param operands [Hash] this kind's operands, as plain Ruby values (or nested nodes)
@@ -217,6 +288,31 @@ module VBlank
       def category = self.class.category || :unknown
       def value? = category == :value
       def control? = category == :control
+
+      # The variables saying which map each background shows and whether it is held to a box,
+      # which the framework puts back as a scene takes the screen
+      # (IR::SceneHandover::Arrival#map_choices).
+      def numbers_put_back = root.walk.select { |node| node.kind == :background }.flat_map(&:numbers_of_its_own)
+
+      # The variables the framework reads to put a background up where the game has it
+      # (IR::SceneHandover#writes_on_put_up): where each is scrolled to and the row of each status
+      # bar, now and as the last wait ended.
+      def places_of_scenery
+        names = root.walk.select { |node| node.kind == :background }.map(&:name).uniq
+        scrolls = root.walk.select { |node| node.kind == :scroll_background }.map(&:variables_read)
+        IR::Accesses.names(*scrolls, *names.map { |name| Nodes::Background.place_vars(name) })
+      end
+
+      # What the program's see-through layers are mixed from, which a console reads where it tells
+      # the display their amounts again: as a scene takes over, a fade lifts or a screen is put up.
+      def amounts_of_see_through
+        layers = root.walk.select { |node| %i[see_through_layer see_through_split].include?(node.kind) }
+        IR::Accesses.names(*layers.map(&:variables_read))
+      end
+
+      # The lists the program's tiles and pictures are copied from, which a scene's arrival and a
+      # change of screen copy in again (IR::SceneHandover#painted_tiles_of).
+      def lists_painted_from = root.walk.select { |node| node.kind == :tile_run }.map(&:list)
 
       # A statement is anything that belongs in the program tree (as opposed to an operand).
       def statement?

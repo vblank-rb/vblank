@@ -289,7 +289,7 @@ module VBlank
 
       # The variables put back to 0 as +scenery+ goes up: which map each shows, back to the first,
       # and whether each is held to a box, back to everywhere.
-      def choices_put_back(scenery) = scenery.flat_map { |node| node.choice + [node.boxed].compact }
+      def choices_put_back(scenery) = scenery.flat_map(&:numbers_of_its_own)
 
       # The scenery on screen while +scene+ runs: what every screen shows, and its own.
       def showing(scene) = @scenery.select { |node| node.scene.nil? || node.scene == scene }

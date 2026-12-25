@@ -20,6 +20,7 @@ module VBlank
         kind :abs
         category :var
         operands var: :name
+        accesses reads: :var, writes: :var
       end
 
       class Add
@@ -27,6 +28,7 @@ module VBlank
         kind :add
         category :var
         operands var: :name, operand: :value
+        accesses reads: :var, writes: :var
       end
 
       class After
@@ -34,6 +36,9 @@ module VBlank
         kind :after
         category :control
         operands counter: :name, frames: :int
+        accesses reads: :counter, writes: :counter, framework_reads: :frame_step
+
+        def frame_step = IR::Frames::STEP
       end
 
       # A grid of tiles. +map+ is the grid showing when the program starts. +maps+ is every
@@ -116,6 +121,7 @@ module VBlank
                  above_row: :int, alone: :flag, hides_sprites: :flag, boxed: :name, follows: :name, follows_each: :list, from_file: :file_backgrounds,
                  in_front: :list, first_color_solid: :flag, shares_colors_with: :name, bar_moved: :flag,
                  keeps_place_at_wait: :flag, written_size: :list
+        accesses framework_reads: :places_of_scenery
 
         # +in_front+, on a background some of whose cells are drawn in front of the sprites (a
         # background from the data pack told `cells_in_front: true`), lists the numbers of its
@@ -305,6 +311,15 @@ module VBlank
         def self.scroll_at_wait_vars(name) = [:"__bg_#{name}_wait_x", :"__bg_#{name}_wait_y"]
         def self.bar_top_at_wait_var(name) = :"__bar_#{name}_wait_top"
 
+        # Every variable the place of the background +name+ is read from as it goes up.
+        def self.place_vars(name)
+          [*scroll_vars(name), bar_top_var(name), *scroll_at_wait_vars(name), bar_top_at_wait_var(name), NOT_WAITED_VAR]
+        end
+
+        # The variables of this background that go back as its scene takes the screen: which map
+        # it shows, and whether it is held to a box.
+        def numbers_of_its_own = [*choice, boxed].compact
+
         # Holds 1 from power on until the first wait ends, and nought from then on: whether those
         # copies still hold nothing.
         NOT_WAITED_VAR = :__not_waited
@@ -336,6 +351,7 @@ module VBlank
         kind :box_background
         category :draw
         operands name: :name, x: :value, y: :value, width: :value, height: :value, held: :value, whole: :flag
+        accesses_nothing
 
         # Whether it can hold the background to a box of some size: not whole, and not a line
         # that only ever shows it everywhere (+held+ 0, written in the program).
@@ -360,6 +376,7 @@ module VBlank
         kind :place_bar
         category :draw
         operands name: :name, top: :value, covers: :maybe_value
+        accesses_nothing
       end
 
       # A background's tiles all draw from a different list of colours — the whole layer at
@@ -377,6 +394,7 @@ module VBlank
         # (Background#shares_colors_with), is that background's name: its own write comes right
         # before this one, of the same number, under one test.
         operands name: :name, which: :value, beside: :name
+        accesses_nothing
       end
 
       # A background's cells all become one of its other maps — a whole room at once, where
@@ -388,6 +406,7 @@ module VBlank
         kind :show_map
         category :draw
         operands name: :name, which: :value
+        accesses_nothing
       end
 
       # Every cell change held since the last one of these, shown now, together and in the order
@@ -406,6 +425,7 @@ module VBlank
         kind :show_held_tiles
         category :draw
         operands cells: :int
+        accesses_nothing
 
         # How many changes the queue holds: a whole 32 by 32 map's worth, a cell each. A pass
         # that changes more than that is changing a whole map, which is what show_map is for.
@@ -431,6 +451,7 @@ module VBlank
         operands name: :name, list: :name, tiles: :list, colors: :list, picture: :name, width: :int,
                  height: :int, colors_name: :name, console_format: :flag, held_in: :name, tile_side: :int,
                  first_color_solid: :flag
+        accesses_nothing
 
         # +first_color_solid+ is true for a run whose tiles a background told
         # `first_color_solid: true` draws: place 0 shows the first colour of the run's list, not
@@ -457,6 +478,9 @@ module VBlank
         kind :copy_tiles
         category :draw
         operands name: :name
+        accesses reads_lists: :list_of_run
+
+        def list_of_run = root.walk.select { |node| node.kind == :tile_run && node.name == name }.map(&:list)
       end
 
       # Copy every run in +runs+ whose list the game marked moved, as one step. Which runs those
@@ -468,6 +492,11 @@ module VBlank
         kind :copy_owed_tiles
         category :draw
         operands runs: :list, masks: :list
+        accesses reads: :masks, reads_lists: :lists_of_runs
+
+        def lists_of_runs
+          root.walk.select { |node| node.kind == :tile_run && runs.include?(node.name) }.map(&:list)
+        end
 
         RUNS_PER_MASK = 30
       end
@@ -482,6 +511,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, count: :int, colors: :list, colors_name: :name
+        accesses_nothing
 
         # The list of colours its tiles are drawn from, as a sprite's recolouring keeps them
         # apart (Assets::Image#list_drawn_from).
@@ -504,6 +534,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, tiles: :name, pieces: :list, width: :int, height: :int, from_file: :file_tile_pose
+        accesses_nothing
       end
 
       # Load +count+ tiles of a SpriteTiles set from the cartridge: tiles +to+ onwards of the set
@@ -519,6 +550,7 @@ module VBlank
         kind :load_sprite_tiles
         category :draw
         operands name: :name, table: :name, at: :value, to: :value, count: :int
+        accesses_nothing
 
         # Bytes a tile of the table takes.
         TILE_BYTES = 32
@@ -551,6 +583,7 @@ module VBlank
         category :draw
         operands name: :name, angle: :value, scale: :value,
                  around_x: :int, around_y: :int, map_x: :int, map_y: :int
+        accesses_nothing
 
         # How far the map is moved from the screen's corner, in pixels each way: nothing, unless
         # the program named the point of the map at the pivot.
@@ -583,6 +616,7 @@ module VBlank
         category :draw
         operands name: :name, col: :value, row: :value, tile: :int, now: :flag, held: :flag,
                  picked_by: :maybe_value, picks_from: :int, picks: :list
+        accesses_nothing
 
         # Whether the tile is picked as the program runs (+picked_by+), not written in it (+tile+).
         def picked? = !picked_by.nil?
@@ -615,6 +649,7 @@ module VBlank
         category :draw
         operands name: :name, col: :value, row: :value, across: :value, down: :value, tile: :int,
                  picked_by: :maybe_value, picks_from: :int, picks: :list, restore: :flag
+        accesses_nothing
 
         # Whether the tile is picked as the program runs, as SetTile#picked? says.
         def picked? = !picked_by.nil?
@@ -626,6 +661,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, width: :int, height: :int
+        accesses_nothing
       end
 
       class Beep
@@ -633,6 +669,7 @@ module VBlank
         kind :beep
         category :sound
         operands tone: :tone, duty: :option, decay: :option, volume: :int
+        accesses_nothing
       end
 
       class Binop
@@ -644,6 +681,7 @@ module VBlank
         # the right side unread when the left side decides the test
         # (Unchanging.right_side_skippable?).
         operands op: :option, lhs: :value, rhs: :value, reads_inside: :flag
+        accesses_nothing
       end
 
       # Every bit of a number turned the other way — a 1 where there was a 0 and a 0
@@ -654,6 +692,7 @@ module VBlank
         kind :bit_not
         category :value
         operands operand: :value
+        accesses_nothing
       end
 
       # How far a number is from nought: the number, or the number the other way round when
@@ -663,6 +702,7 @@ module VBlank
         kind :absolute
         category :value
         operands operand: :value
+        accesses_nothing
       end
 
       # A number held inside a range: +min+ when it is below it, +max+ when it is above it,
@@ -672,6 +712,7 @@ module VBlank
         kind :clamped
         category :value
         operands operand: :value, min: :value, max: :value
+        accesses_nothing
       end
 
       class Bitmap
@@ -683,6 +724,7 @@ module VBlank
                  colors: :list, places: :text, colors_name: :name, pieces: :list, piece_groups: :list,
                  shading: :name, shading_places: :text, from_file: :file_picture, places_from_pack: :flag,
                  bank_places: :int, first_color_solid: :flag, declared_first_color_solid: :flag
+        accesses_nothing
 
         # +bank_places+ is, for a pose of the pieces of several banks of colours (Builder::PackPoses,
         # `banks:`), how many places one bank's list is: +colors+ is each bank's list after the
@@ -725,6 +767,7 @@ module VBlank
         kind :blit
         category :draw
         operands name: :name, x: :value, y: :value
+        accesses_nothing
       end
 
       class BlitPose
@@ -732,6 +775,7 @@ module VBlank
         kind :blit_pose
         category :draw
         operands poses: :list, index: :value, x: :value, y: :value
+        accesses_nothing
       end
 
       class Call
@@ -739,6 +783,7 @@ module VBlank
         kind :call
         category :control
         operands target: :name
+        accesses_nothing
 
         def callees = [target]
       end
@@ -756,6 +801,7 @@ module VBlank
         kind :call_one_of
         category :control
         operands targets: :list, which: :value
+        accesses_nothing
 
         def callees = targets
       end
@@ -765,6 +811,7 @@ module VBlank
         kind :camera
         category :draw
         operands x: :value, y: :value
+        accesses_nothing
       end
 
       class Case
@@ -772,6 +819,8 @@ module VBlank
         kind :case
         category :control
         operands var: :name, clauses: :list
+        accesses reads: :var, reads_lists: :lists_painted_from, framework_reads: %i[places_of_scenery amounts_of_see_through],
+                 framework_writes: :numbers_put_back
 
         def callees = clauses.map(&:last)
       end
@@ -781,6 +830,7 @@ module VBlank
         kind :chance
         category :value
         operands draw: :value, percent: :int
+        accesses_nothing
       end
 
       class Clamp
@@ -788,6 +838,7 @@ module VBlank
         kind :clamp
         category :var
         operands var: :name, min: :value, max: :value
+        accesses reads: :var, writes: :var
       end
 
       # One reading of the date and time: +reading+ is one of IR::Clock::READINGS.
@@ -796,6 +847,9 @@ module VBlank
         kind :clock
         category :value
         operands reading: :option
+        accesses framework_reads: :clock_offsets
+
+        def clock_offsets = IR::Clock::OFFSETS
       end
 
       # Set the clock to a date and time, each a value worked out as the game runs and already
@@ -806,6 +860,9 @@ module VBlank
         kind :set_clock
         category :var
         operands year: :value, month: :value, day: :value, hour: :value, minute: :value, second: :value
+        accesses framework_writes: :clock_offsets
+
+        def clock_offsets = IR::Clock::OFFSETS
       end
 
       class ClearScreen
@@ -813,6 +870,7 @@ module VBlank
         kind :clear_screen
         category :draw
         operands color: :color
+        accesses_nothing
       end
 
       # A named list of colours that can be told to hold other colours as the program runs.
@@ -837,6 +895,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, colors: :list, recolors: :list, backdrop_place: :int
+        accesses_nothing
 
         # A variable for a target that keeps the colours somewhere of its own and has to
         # put them back there — after it has rewritten that place for some other reason —
@@ -875,6 +934,7 @@ module VBlank
         kind :color_list_holds
         category :draw
         operands name: :name, which: :value
+        accesses_nothing
       end
 
       # A scene's sprite pictures in groups, only some of which are up at a time — a room's
@@ -889,6 +949,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, groups: :list, together: :list, scene: :name
+        accesses_nothing
 
         # No group: what a slot of ShowPictureGroup holds before the game names one, and when it
         # names no group.
@@ -915,6 +976,7 @@ module VBlank
         kind :show_picture_group
         category :draw
         operands name: :name, slot: :int, which: :value
+        accesses_nothing
       end
 
       # Tables in groups, one group of which is loaded at a time — a level's data, where a game's data
@@ -928,6 +990,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, groups: :list
+        accesses_nothing
 
         # The numbers of the groups holding +table+.
         def groups_holding(table) = groups.each_index.select { |number| groups[number]&.include?(table) }
@@ -946,6 +1009,7 @@ module VBlank
         kind :load_table_group
         category :data
         operands name: :name, which: :value
+        accesses_nothing
       end
 
       class Copy
@@ -953,6 +1017,7 @@ module VBlank
         kind :copy
         category :var
         operands dest: :name, src: :name
+        accesses reads: :src, writes: :dest
       end
 
       class Data
@@ -961,6 +1026,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, bytes: :text
+        accesses_nothing
       end
 
       class DataByte
@@ -968,6 +1034,7 @@ module VBlank
         kind :data_byte
         category :value
         operands name: :name, index: :int
+        accesses_nothing
       end
 
       class DefineSound
@@ -976,6 +1043,7 @@ module VBlank
         declaration!
         category :sound
         operands name: :name, frequency: :int, duty: :option, decay: :option, volume: :int
+        accesses_nothing
 
         # The sound this declares, as every backend plays it.
         def effect = VBlank::Audio::Sound::Effect.new(frequency: frequency, duty: duty, decay: decay, volume: volume)
@@ -986,6 +1054,7 @@ module VBlank
         kind :div_fix
         category :value
         operands lhs: :value, rhs: :value, fraction_bits: :int
+        accesses_nothing
       end
 
       class DrawDigit
@@ -993,6 +1062,7 @@ module VBlank
         kind :draw_digit
         category :draw
         operands value: :value, x: :int, y: :int, color: :color, font: :name
+        accesses_nothing
       end
 
       # A rectangle whose place and size are read as the program runs. +written_as+ is the verb the
@@ -1005,6 +1075,7 @@ module VBlank
         kind :draw_rect_at
         category :draw
         operands x: :value, y: :value, w: :value, h: :value, color: :color, written_as: :option
+        accesses_nothing
       end
 
       # One column of a picture, stretched to a height the program works out. The whole of a
@@ -1020,6 +1091,7 @@ module VBlank
         kind :draw_column_at
         category :draw
         operands name: :name, slice: :value, x: :value, top: :value, height: :value, width: :int
+        accesses_nothing
       end
 
       # A place made of flat faces, drawn as a viewer sees it. The place is data the program
@@ -1052,6 +1124,7 @@ module VBlank
         category :draw
         operands place: :name, viewer: :name, perspective: :option, near: :int, view_angle: :int,
                  both_sides: :flag, faces: :name, window: :list
+        accesses_nothing
       end
 
       # One face already on the screen, filled with a picture. Its corners are the first +count+
@@ -1071,6 +1144,7 @@ module VBlank
         category :draw
         operands pictures: :list, picture: :value, corners: :name, count: :value,
                  left: :value, top: :value, right: :value, bottom: :value, perspective: :value, shading: :name
+        accesses reads_lists: :corners
 
         # The most corners a face can have: four, each cut by the near limit into two.
         MOST_CORNERS = 8
@@ -1112,6 +1186,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, colors: :list, levels: :list, from_file: :file_shading
+        accesses_nothing
 
         # +from_file+ is where its colours and levels are in the file the program is handed as it
         # starts (StartFile::Shading), for a shading read from there; its +colors+ and +levels+ are
@@ -1138,6 +1213,7 @@ module VBlank
         kind :draw_text
         category :draw
         operands text: :text, x: :int, y: :int, color: :color, font: :name, picked: :color, showing: :value
+        accesses_nothing
 
         def drawn_colors = [color, picked].compact
       end
@@ -1147,12 +1223,14 @@ module VBlank
         kind :else
         part!
         category :control
+        accesses_nothing
       end
 
       class EnableSound
         include Node
         kind :enable_sound
         category :sound
+        accesses_nothing
       end
 
       class Every
@@ -1160,6 +1238,9 @@ module VBlank
         kind :every
         category :control
         operands counter: :name, period: :int
+        accesses reads: :counter, writes: :counter, framework_reads: :frame_step
+
+        def frame_step = IR::Frames::STEP
       end
 
       # A fade toward black or white. +under+ places it in the stack; +reaches+ keeps it to one
@@ -1177,6 +1258,8 @@ module VBlank
         category :draw
         operands toward: :option, amount: :value, under: :name, fraction_bits: :int, reaches: :option, area: :list,
                  channel_direction: :option
+        # A fade that lifts hands the display back its see-through amounts.
+        accesses framework_reads: :amounts_of_see_through
       end
 
       # No sprite is drawn on the next frame drawn after this pass, and on the frame after that
@@ -1185,6 +1268,7 @@ module VBlank
         include Node
         kind :hide_sprites
         category :draw
+        accesses_nothing
       end
 
       # The player's hands shaken: a motor run for +frames+ frames, on or off on each by +pattern+'s
@@ -1196,6 +1280,7 @@ module VBlank
         kind :rumble
         category :sound
         operands frames: :value, pattern: :value
+        accesses_nothing
       end
 
       class FillRect
@@ -1203,6 +1288,7 @@ module VBlank
         kind :fill_rect
         category :draw
         operands x: :int, y: :int, w: :int, h: :int, color: :color
+        accesses_nothing
       end
 
       # A routine. +measure_holding+ is how a build that measures the game plays this routine's
@@ -1229,6 +1315,7 @@ module VBlank
         category :control
         operands name: :name, fast: :flag, loads_first: :flag, on_chip: :flag, measure_holding: :list,
                  glyph_rows: :list
+        accesses_nothing
       end
 
       # A part of the picture that everything inside this stays within. Whatever the children
@@ -1247,12 +1334,30 @@ module VBlank
         kind :inside
         category :control
         operands x: :int, y: :int, w: :int, h: :int
+        accesses_nothing
       end
 
       class Halt
         include Node
         kind :halt
         category :control
+        # It places the frame's sprites first on a console that does so before the wait, running
+        # the lines the game loop's own pass would (IR::Frames.loop_in_console_order): a drawn
+        # order sorted into its lists, and each scene's number put back for those writes.
+        accesses reads: IR::ANY, reads_lists: IR::ANY, writes_lists: :lists_sorted_to_place,
+                 framework_writes: :scene_numbers_put_back
+
+        def lists_sorted_to_place
+          sorts = root.walk.select do |node|
+            node.kind == :func && IR::Frames::BOUNDARY_ROUTINES.include?(Messages::MadeNames.read(node.name)&.first)
+          end
+          IR::Accesses.names(*sorts.flat_map { |sort| sort.walk.map(&:own_lists_written) })
+        end
+
+        def scene_numbers_put_back
+          numbers = root.walk.select { |node| node.kind == :case && IR::Frames.scene_dispatch?(node) }.map(&:var).uniq
+          numbers.flat_map { |number| [number, IR::Frames.scene_read_name(number), IR::Frames.scene_held_name(number)] }
+        end
       end
 
       # The game stops here with +message+: an error raised as a line of the game runs, Ruby's own
@@ -1266,6 +1371,7 @@ module VBlank
         # +checked+ where it is a check of a number the game works out (a place in an Array), which most
         # lines of the kind never fail: a build does not warn of each.
         operands message: :text, checked: :flag, values: :numbers
+        accesses_nothing
 
         # Where a number the game works out goes in a message, filled in as the game stops. The
         # interpreter fills each place with the number the line held (#filled). A cartridge keeps
@@ -1317,6 +1423,7 @@ module VBlank
         include Node
         kind :players_connected
         category :value
+        accesses_nothing
       end
 
       # Which player this machine's person is, from 1: the one number that is different on each machine
@@ -1327,6 +1434,7 @@ module VBlank
         include Node
         kind :local_player
         category :value
+        accesses_nothing
       end
 
       class Held
@@ -1334,6 +1442,7 @@ module VBlank
         kind :held
         category :value
         operands button: :option, player: :player
+        accesses_nothing
       end
 
       # How far a button is pulled, in percent (IR::Buttons::FULL_PULL all the way). A button that is
@@ -1345,6 +1454,7 @@ module VBlank
         kind :pulled
         category :value
         operands button: :option, player: :player
+        accesses_nothing
       end
 
       class If
@@ -1352,6 +1462,7 @@ module VBlank
         kind :if
         category :control
         operands cond: :value, else: :branch
+        accesses_nothing
 
         # :rub_out or :draw where this is one statement of the repaint of every sprite painted into
         # the picture, at a frame boundary (Builder::Sprites#finalize_sprite_repaints), and nil
@@ -1369,6 +1480,7 @@ module VBlank
         kind :int
         category :value
         operands value: :int
+        accesses_nothing
       end
 
       # The stack of layers a picture is built from, backmost first — and which of them
@@ -1382,6 +1494,7 @@ module VBlank
         declaration!
         category :data
         operands names: :list, see_through: :list, shared: :list
+        accesses_nothing
       end
 
       # One layer you can see through, and by how much: +shows+ is how much of the layer
@@ -1408,6 +1521,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, shows: :value, behind: :value, split: :flag, subtract: :flag
+        accesses_nothing
       end
 
       # How see-through +layer+ is, RIGHT NOW.
@@ -1423,6 +1537,15 @@ module VBlank
         kind :see_through
         category :draw
         operands layer: :name, added: :flag
+        accesses framework_reads: :amounts_of_its_layer
+
+        # What the layer's amounts are worked out from, as the program declares the layer.
+        def amounts_of_its_layer
+          declared = root.walk.select do |node|
+            %i[see_through_layer see_through_split].include?(node.kind) && node.name == layer
+          end
+          IR::Accesses.names(*declared.map(&:variables_read))
+        end
       end
 
       class ListDrop
@@ -1430,6 +1553,7 @@ module VBlank
         kind :list_drop
         category :list
         operands name: :name, from: :option
+        accesses reads_lists: :name, writes_lists: :name, resizes: :name
       end
 
       class ListGet
@@ -1437,6 +1561,7 @@ module VBlank
         kind :list_get
         category :value
         operands name: :name, index: :value
+        accesses reads_lists: :name
       end
 
       class ListLen
@@ -1444,6 +1569,7 @@ module VBlank
         kind :list_len
         category :value
         operands name: :name
+        accesses reads_lists: :name
       end
 
       class ListNew
@@ -1462,6 +1588,7 @@ module VBlank
         # +empties+ where the statement takes every item out of a list made elsewhere, as a game's line
         # asked (`trail.clear`), rather than declaring one.
         operands name: :name, capacity: :int, declared: :int, width: :option, fast: :flag, full_of: :int, empties: :flag
+        accesses writes_lists: :name, resizes: :name
       end
 
       class ListPush
@@ -1469,6 +1596,7 @@ module VBlank
         kind :list_push
         category :list
         operands name: :name, value: :value
+        accesses reads_lists: :name, writes_lists: :name, resizes: :name
       end
 
       class ListSet
@@ -1476,6 +1604,7 @@ module VBlank
         kind :list_set
         category :list
         operands name: :name, index: :value, value: :value
+        accesses reads_lists: :name, writes_lists: :name
       end
 
       # Every item from +from+ for +count+ items set to +value+, as that many list_sets would
@@ -1486,6 +1615,7 @@ module VBlank
         kind :list_fill
         category :list
         operands name: :name, from: :value, count: :value, value: :value
+        accesses reads_lists: :name, writes_lists: :name
       end
 
       # The list made to hold exactly +count+ entries of +table+, from entry +at+ on. +at+ is
@@ -1497,6 +1627,7 @@ module VBlank
         kind :list_copy
         category :list
         operands name: :name, table: :name, at: :value, count: :int
+        accesses writes_lists: :name, resizes: :name
       end
 
       # Every item of a list written into a list of bytes, lowest byte first: item i's bytes go
@@ -1515,6 +1646,7 @@ module VBlank
         kind :list_pack
         category :list
         operands name: :name, into: :name, at: :value, width: :option, index: :name
+        accesses writes: :index, reads_lists: %i[name into], writes_lists: :into
       end
 
       # Every item the list holds put in order by a number another list keeps for it: each item
@@ -1544,12 +1676,14 @@ module VBlank
         kind :list_sort
         category :list
         operands name: :name, by: :name, descending: :flag, shown: :list
+        accesses reads_lists: %i[name by], writes_lists: :name
       end
 
       class Loop
         include Node
         kind :loop
         category :control
+        accesses_nothing
       end
 
       class MulFix
@@ -1557,6 +1691,7 @@ module VBlank
         kind :mul_fix
         category :value
         operands lhs: :value, rhs: :value, fraction_bits: :int
+        accesses_nothing
       end
 
       class Neg
@@ -1564,6 +1699,7 @@ module VBlank
         kind :neg
         category :value
         operands operand: :value
+        accesses_nothing
       end
 
       class Negate
@@ -1571,6 +1707,7 @@ module VBlank
         kind :negate
         category :var
         operands var: :name
+        accesses reads: :var, writes: :var
       end
 
       class NegateAbs
@@ -1578,6 +1715,7 @@ module VBlank
         kind :negate_abs
         category :var
         operands var: :name
+        accesses reads: :var, writes: :var
       end
 
       class Noise
@@ -1585,6 +1723,7 @@ module VBlank
         kind :noise
         category :sound
         operands preset: :option, pitch: :option, decay: :option, volume: :int, metallic: :flag
+        accesses_nothing
       end
 
       class Object
@@ -1655,6 +1794,7 @@ module VBlank
                  recolor: :value, recolors: :list,
                  layers: :list, layer_pick: :name, over_picture: :flag, follows: :name, follows_each: :list,
                  follows_unchanging: :list, in_front: :flag, drawn_with_from_start: :flag
+        accesses_nothing
 
         # The ColorList a pose drawn from the list named +colors_name+ follows (see +follows_each+),
         # or nil for a pose that is shown as it was drawn.
@@ -1668,6 +1808,7 @@ module VBlank
         kind :on_timer
         category :control
         operands timer: :name
+        accesses_nothing
 
         # The handler each timer answers its ticks with, timer name -> node. A handler is its
         # timer's from power-on wherever it is written — inside a routine nothing calls too —
@@ -1683,6 +1824,7 @@ module VBlank
         kind :pixel
         category :draw
         operands x: :value, y: :value, color: :color
+        accesses_nothing
       end
 
       class Pixelate
@@ -1690,6 +1832,7 @@ module VBlank
         kind :pixelate
         category :draw
         operands size: :value, under: :name, keeps_sprites: :flag, bar_in_blocks: :flag
+        accesses_nothing
       end
 
       class PixelsOverlap
@@ -1700,6 +1843,7 @@ module VBlank
                  a_pose: :value, a_x: :value, a_y: :value,
                  b_poses: :list, b_pose: :value, b_x: :value,
                  b_y: :value
+        accesses_nothing
       end
 
       class PlaySample
@@ -1707,6 +1851,7 @@ module VBlank
         kind :play_sample
         category :sound
         operands name: :name, loop: :flag, volume: :option, pitch: :option
+        accesses_nothing
       end
 
       # The tune playing now is +name+. With +at_call+ it is on its first frame where this
@@ -1716,6 +1861,9 @@ module VBlank
         kind :play_song
         category :sound
         operands name: :name, at_call: :flag, sent_after_rows: :quantity
+        accesses framework_reads: :music_level
+
+        def music_level = IR::Tunes::LEVEL
       end
 
       class PresentObjects
@@ -1723,6 +1871,9 @@ module VBlank
         kind :present_objects
         category :draw
         operands names: :list, orders: :list
+        # Each sprite's place, pose and colours are numbers of the game's, in lists where the
+        # sprites are a pool's.
+        accesses reads: IR::ANY, reads_lists: IR::ANY
       end
 
       class Pressed
@@ -1730,6 +1881,7 @@ module VBlank
         kind :pressed
         category :value
         operands button: :option, player: :player
+        accesses_nothing
       end
 
       # The whole program. +console+ names the console it was built for (see Console::Kit), whose
@@ -1813,6 +1965,7 @@ module VBlank
                  for_computer: :flag, for_unpacking: :flag, border: :text, border_size: :list, pixel_size: :int,
                  shown_rows: :list, screen_size: :list, start_file: :start_file, mix_rate: :int, main_volume: :int, computer_controls: :list,
                  pools: :pool_shapes
+        accesses_nothing
 
         # The folder of the game file the program was built from, or nil for one built from no
         # file. A lowering that writes where each line was written shows it from there
@@ -2024,6 +2177,7 @@ module VBlank
         declaration!
         category :data
         operands name: :name, font: :font
+        accesses_nothing
       end
 
       class Raw
@@ -2032,6 +2186,7 @@ module VBlank
         tier :hardware_only
         category :control
         operands bytes: :text
+        accesses reads: IR::ANY, writes: IR::ANY, reads_lists: IR::ANY, writes_lists: IR::ANY, resizes: IR::ANY
       end
 
       class ReadScanline
@@ -2039,6 +2194,7 @@ module VBlank
         kind :read_scanline
         tier :hardware_only
         category :value
+        accesses_nothing
       end
 
       # +stop_when+ is a value checked before each pass: when it is true the loop ends early,
@@ -2049,6 +2205,7 @@ module VBlank
         kind :repeat
         category :control
         operands count: :value, index: :name, stop_when: :value, pool_walk: :walk_shape
+        accesses writes: :index
 
         # +pool_walk+ is what the loop is when it is a walk of a pool (IR::WalkShape), or absent. A
         # lowering that keeps the pool as lists, and the interpreter, never read it.
@@ -2062,12 +2219,14 @@ module VBlank
         include Node
         kind :break_repeat
         category :control
+        accesses_nothing
       end
 
       class NextRepeat
         include Node
         kind :next_repeat
         category :control
+        accesses_nothing
       end
 
       class RestoreRegion
@@ -2075,6 +2234,7 @@ module VBlank
         kind :restore_region
         category :draw
         operands buffer: :name, x: :value, y: :value
+        accesses_nothing
       end
 
       class Sample
@@ -2086,6 +2246,7 @@ module VBlank
                  envelope: :shape, holds_from: :int, from_file: :int, chip_envelope: :chip_shape,
                  settings_from_file: :file_recording_settings, chip_recording: :chip_recording,
                  full_samples: :text, chip_log: :chip_log
+        accesses_nothing
 
         # +full_samples+ is a recording of sixteen bits as it was given, two bytes a sample, low byte
         # first, for a backend that plays all of them (IR::Mixing.full_depth?); +bytes+ is then the
@@ -2117,6 +2278,9 @@ module VBlank
         kind :save_init
         category :var
         operands vars: :save, magic: :int
+        accesses writes: :saved_names
+
+        def saved_names = vars.map(&:name)
       end
 
       # The three ways into save memory that save data is built from (see Builder::SaveData):
@@ -2131,6 +2295,7 @@ module VBlank
         kind :save_read
         category :value
         operands at: :value, width: :option
+        accesses_nothing
       end
 
       class SaveWrite
@@ -2138,6 +2303,7 @@ module VBlank
         kind :save_write
         category :var
         operands at: :value, value: :value, width: :option
+        accesses_nothing
       end
 
       # The checksum of +length+ bytes from +at+: two running totals, the bytes and the totals
@@ -2148,6 +2314,7 @@ module VBlank
         kind :save_sum
         category :value
         operands at: :value, length: :value
+        accesses_nothing
       end
 
       # A whole list moved between save memory and the game in one step. A record that keeps a list
@@ -2172,6 +2339,7 @@ module VBlank
         kind :save_load_list
         category :list
         operands name: :name, at: :value, count: :value, most: :int, width: :option, index: :name
+        accesses writes: :index, writes_lists: :name, resizes: :name
       end
 
       class SaveStoreList
@@ -2179,6 +2347,7 @@ module VBlank
         kind :save_store_list
         category :list
         operands name: :name, at: :value, width: :option, index: :name
+        accesses writes: :index, reads_lists: :name
       end
 
       # How much save memory the program has, in kilobytes (see IR::SaveLayout::MEMORIES), and
@@ -2199,6 +2368,7 @@ module VBlank
         declaration!
         category :data
         operands kilobytes: :quantity, chip: :option, asked_for: :flag, records: :list
+        accesses_nothing
       end
 
       # Wipe the block of save memory that holds +at+, so it takes any write again, and reads
@@ -2215,6 +2385,7 @@ module VBlank
         kind :save_erase
         category :var
         operands at: :value, wait: :flag
+        accesses_nothing
       end
 
       class SaveRegion
@@ -2222,6 +2393,7 @@ module VBlank
         kind :save_region
         category :draw
         operands buffer: :name, x: :value, y: :value
+        accesses_nothing
       end
 
       class SaveStore
@@ -2229,6 +2401,7 @@ module VBlank
         kind :save_store
         category :var
         operands var: :name, slot: :int
+        accesses reads: :var
       end
 
       class Screen
@@ -2254,6 +2427,8 @@ module VBlank
         # its picture, in the middle of the window (rg_screen_show_size). Absent on a console's build.
         operands mode: :mode, buffered: :flag, colors: :list, late: :int, late_pace: :int, backdrop: :int,
                  pixel_size: :int, backdrop_from_file: :file_color, shown_rows: :list, shown_size: :list
+        accesses reads_lists: :lists_painted_from, framework_reads: %i[places_of_scenery amounts_of_see_through],
+                 framework_writes: :numbers_put_back
 
         # The backdrop this screen names in either form: its colour, where in the start file its
         # colour is (a StartFile::Color), or nil for a screen that names none.
@@ -2265,6 +2440,7 @@ module VBlank
         kind :scroll_background
         category :draw
         operands name: :name, x: :value, y: :value
+        accesses_nothing
       end
 
       class ScrollRows
@@ -2272,6 +2448,7 @@ module VBlank
         kind :scroll_rows
         category :draw
         operands name: :name, row: :name, offset: :value
+        accesses writes: :row
       end
 
       class Set
@@ -2279,6 +2456,7 @@ module VBlank
         kind :set
         category :var
         operands var: :name, value: :value
+        accesses writes: :var
       end
 
       # The picture darkened everywhere outside one span of each row: a light. Standing
@@ -2296,6 +2474,7 @@ module VBlank
         kind :shade_outside
         category :draw
         operands row: :name, left: :value, right: :value, amount: :value, shuts_out: :flag
+        accesses writes: :row
       end
 
       # The light worked out again where this is reached, so the picture of this pass shows it
@@ -2305,6 +2484,14 @@ module VBlank
         include Node
         kind :show_light_now
         category :draw
+        # The light's rows are worked out here, by the lines the program's light holds.
+        accesses reads_lists: :lists_of_light, framework_reads: :reads_of_light,
+                 framework_writes: :writes_of_light
+
+        def lines_of_light = root.walk.select { |node| node.kind == :shade_outside }.flat_map { |light| light.walk.to_a }
+        def reads_of_light = IR::Accesses.names(*lines_of_light.map(&:own_variables_read))
+        def writes_of_light = IR::Accesses.names(*lines_of_light.map(&:own_variables_written))
+        def lists_of_light = IR::Accesses.names(*lines_of_light.map(&:own_lists_read))
       end
 
       class ShiftRight
@@ -2312,6 +2499,7 @@ module VBlank
         kind :shift_right
         category :value
         operands operand: :value, bits: :int
+        accesses_nothing
       end
 
       # A tune. At +total_frames+ it comes round again — to its first frame, or to
@@ -2345,6 +2533,7 @@ module VBlank
                  on_tune_tempo: :flag, tick_rate: :rate, starts_on_tick: :flag, silent_music_stops_ticks: :flag,
                  loop_start: :frames, loop_length: :frames, effects_take_voices: :flag, laid_in_ticks: :flag,
                  tick_rates: :tempo_table, first_wake_at: :rate, keeps_last_request: :flag, effects_at_once: :int
+        accesses_nothing
 
         # +length_from_file+ is where the song's length and the tick it comes round to are in the
         # file the program is handed as it starts (a StartFile::SongLength), or absent for a song
@@ -2361,6 +2550,7 @@ module VBlank
         declaration!
         category :sound
         operands name: :name, effects: :list
+        accesses_nothing
       end
 
       # Effect number +which+ of a SoundEffectList starts from its first note, counting from 0 — a
@@ -2375,6 +2565,9 @@ module VBlank
         kind :play_sound_effect
         category :sound
         operands name: :name, which: :value, at_call: :flag, sent_after_rows: :quantity
+        accesses framework_reads: :music_level
+
+        def music_level = IR::Tunes::LEVEL
       end
 
       # A named list of songs, in order — the game's music, picked by number (see
@@ -2385,6 +2578,7 @@ module VBlank
         declaration!
         category :sound
         operands name: :name, songs: :list
+        accesses_nothing
       end
 
       # The tune playing now is song number +which+ of a SongList, counting from 0 — a number
@@ -2396,12 +2590,16 @@ module VBlank
         kind :play_from_list
         category :sound
         operands name: :name, which: :value, at_call: :flag, sent_after_rows: :quantity
+        accesses framework_reads: :music_level
+
+        def music_level = IR::Tunes::LEVEL
       end
 
       class StopMusic
         include Node
         kind :stop_music
         category :sound
+        accesses_nothing
       end
 
       # The tune playing stays where it is (+held+ true): what it sounds rings on and nothing new
@@ -2411,6 +2609,7 @@ module VBlank
         kind :hold_music
         category :sound
         operands held: :flag
+        accesses_nothing
       end
 
       # The sound driver's clock changes (a request, as a sound effect's is): to its timer
@@ -2422,6 +2621,7 @@ module VBlank
         kind :sound_clock
         category :sound
         operands to_timer: :flag, first_wake_after: :rate
+        accesses_nothing
       end
 
       class StopSample
@@ -2429,12 +2629,14 @@ module VBlank
         kind :stop_sample
         category :sound
         operands name: :name
+        accesses_nothing
       end
 
       class StopWave
         include Node
         kind :stop_wave
         category :sound
+        accesses_nothing
       end
 
       class Sub
@@ -2442,6 +2644,7 @@ module VBlank
         kind :sub
         category :var
         operands var: :name, operand: :value
+        accesses reads: :var, writes: :var
       end
 
       class Table
@@ -2451,6 +2654,7 @@ module VBlank
         category :data
         operands name: :name, values: :list, width: :option, signed: :flag, from_file: :int, entries_in_file: :int,
                  file_number_format: :number_format, painted_from_file: :file_painted_tiles
+        accesses_nothing
 
         # +from_file+ is where its first entry is in the file the program is handed as it starts
         # (StartFile), for a table read from there, and +entries_in_file+ how many it has: its
@@ -2477,6 +2681,7 @@ module VBlank
         kind :table_get
         category :value
         operands name: :name, index: :value, in_range: :flag
+        accesses_nothing
       end
 
       class TimerStart
@@ -2484,6 +2689,7 @@ module VBlank
         kind :timer_start
         category :control
         operands name: :name, hz: :int
+        accesses_nothing
       end
 
       class TimerStop
@@ -2491,6 +2697,7 @@ module VBlank
         kind :timer_stop
         category :control
         operands name: :name
+        accesses_nothing
       end
 
       class TimerTicks
@@ -2498,6 +2705,7 @@ module VBlank
         kind :timer_ticks
         category :value
         operands name: :name
+        accesses_nothing
       end
 
       class Tint
@@ -2505,6 +2713,9 @@ module VBlank
         kind :tint
         category :draw
         operands color: :color, amount: :value, fraction_bits: :int
+        # A tint in the colors takes over from a display fade, which hands the see-through amounts
+        # back.
+        accesses framework_reads: :amounts_of_see_through
       end
 
       class VarRef
@@ -2512,12 +2723,21 @@ module VBlank
         kind :var_ref
         category :value
         operands name: :name
+        accesses reads: :name
       end
 
       class WaitVblank
         include Node
         kind :wait_vblank
         category :control
+        accesses reads: IR::ANY, reads_lists: IR::ANY,
+                 framework_writes: %i[frame_counters match_random_state]
+
+        # The frame counts, moved on as a frame ends (IR::Frames).
+        def frame_counters = [IR::Frames::COUNT, IR::Frames::SEEN, IR::Frames::STEP]
+
+        # A match's seed is added to the random numbers at the first wait of a run.
+        def match_random_state = VBlank::Builder::Randomness::RNG_STATE
       end
 
       class Wave
@@ -2525,6 +2745,7 @@ module VBlank
         kind :wave
         category :sound
         operands shape: :waveform, frequency: :int, volume: :option
+        accesses_nothing
       end
 
       # Every kind, by its name. Derived from the classes above rather than kept alongside

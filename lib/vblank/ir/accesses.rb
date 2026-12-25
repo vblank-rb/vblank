@@ -1,0 +1,69 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    # What running a node reads and writes of the game's variables and lists. Each kind says it
+    # for itself beside its operands (Node::Declarations#accesses), so a pass that has to know
+    # asks the node rather than keeping a list of kinds of its own.
+    #
+    # A kind that never said answers ANY, which is every name there is: a pass that does not
+    # know what a statement does has to take it that the statement can do anything.
+    #
+    # Method: the read and write sets of an effect analysis, as RPython's WriteAnalyzer keeps
+    # them: each operation says what it writes, and "anything" is a legal answer.
+    module Accesses
+      # Every name there is. It answers whether it holds a name, and it cannot be listed: code
+      # that would read it as a list of none, or as one name among others, stops instead.
+      # Answers that may be it are put together with Accesses.names.
+      class EveryName
+        def include?(_name) = true
+        def intersect?(_names) = true
+        def empty? = false
+
+        def each
+          raise InvariantError, "IR::ANY is every name there is, so it cannot be listed"
+        end
+
+        # What a splat and Array() ask, and, as #to_ary, flat_map and flatten: without them each
+        # would keep this as one element of an ordinary list.
+        def to_a = each
+        def to_ary = each
+      end
+
+      ANY = Ractor.make_shareable(EveryName.new)
+
+      NONE = [].freeze
+
+      # The names in +found+ put together. Each is a name, a list of names, nil, or ANY, and
+      # one ANY makes the whole answer ANY.
+      def self.names(*found)
+        return ANY if found.any? { |each| each.equal?(ANY) }
+
+        found.flat_map { |each| Array(each) }.compact.uniq
+      end
+
+      # What one body of statements can read and write (see #over).
+      Access = Data.define(:variables_read, :variables_written, :lists_read, :lists_written, :lists_resized)
+
+      # What running +statements+, statements of +program+, can read and write: their own, those
+      # of everything under them, of the routines they call and the scenes they pick, and of the
+      # program's handlers. A timer's ticks, a bend's rows and a light's rows run between any
+      # two statements of the game, so what they write is written under any body.
+      def self.over(program, statements)
+        handlers = program.walk.select { |node| %i[on_timer scroll_rows shade_outside].include?(node.kind) }
+        under = Reach.statements_from(*statements, *handlers)
+        funcs = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+        called = Reach.routines_called_from(program, [*statements, *handlers])
+        nodes = under + Reach.statements_from(*funcs.values_at(*called))
+
+        Access.new(variables_read: names(*nodes.map(&:own_variables_read)),
+                   variables_written: names(*nodes.map(&:own_variables_written)),
+                   lists_read: names(*nodes.map(&:own_lists_read)),
+                   lists_written: names(*nodes.map(&:own_lists_written)),
+                   lists_resized: names(*nodes.map(&:own_lists_resized)))
+      end
+    end
+
+    ANY = Accesses::ANY
+  end
+end
