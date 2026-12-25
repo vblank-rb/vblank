@@ -994,3 +994,52 @@ class AnswerPairs
     return 0, 0
   end
 end
+
+# A place given a number that may be nil and also `false`, in both orders, as an answer, a field and
+# an argument.
+class AnswerNilNumberFalse
+  attr_reader :field, :sum
+
+  def initialize
+    @passes = 0
+    @held = 3
+    @field = 0
+    @sum = 0
+  end
+
+  def pass
+    @passes += 1
+    @held = @passes % 4 == 1 ? nil : @passes
+  end
+
+  def open? = @passes % 3 != 0
+  def number_first = open? ? @held : false
+  def false_first = open? ? false : @held
+  def and_answer = open? && @held
+
+  def early_answer
+    return false if open?
+
+    @held
+  end
+
+  def keep_number_first
+    @field = @held
+    @field = false if open?
+  end
+
+  def keep_false_first
+    @field = false
+    @field = @held if open?
+  end
+
+  # Each question tells the three apart in its own way, and leaves its answer in a digit.
+  def ask(given)
+    answer = 0
+    answer += 1 if given
+    answer += 10 if given.nil?
+    answer += 100 if given == false
+    answer += 1_000 unless given
+    @sum = answer + ((given || 5) * 10_000)
+  end
+end

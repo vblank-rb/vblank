@@ -7072,4 +7072,78 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  def test_a_local_given_a_number_that_may_be_nil_and_false
+    agrees("x is nil, a number and false", reads: %i[truths nils falses nots sum other], passes: 13, on: COMPILER) do
+      passes = truths = nils = falses = nots = sum = other = 0
+      held = 3
+      game_loop do
+        passes += 1
+        held = passes % 4 == 1 ? nil : passes
+        x = held
+        x = false if passes % 3 == 0
+        truths += 1 if x
+        nils += 1 if x.nil?
+        falses += 1 if x == false
+        nots += 1 if !x
+        sum += x || 5
+        y = false
+        y = held if passes % 3 == 0
+        other = (y || 5) + (y.nil? ? 100 : 0) + (y == false ? 200 : 0) + (y ? 400 : 0)
+      end
+    end
+  end
+
+  def test_an_answer_that_is_a_number_nil_or_false
+    agrees("a number or nil, then false", reads: %i[a b passed], passes: 13, on: COMPILER) do
+      asker = AnswerNilNumberFalse.new
+      a = b = passed = 0
+      game_loop do
+        asker.pass
+        a = asker.ask(asker.number_first)
+        b = asker.ask(asker.and_answer)
+        passed += 1 if asker.and_answer
+      end
+    end
+  end
+
+  def test_an_answer_that_is_false_then_a_number_nil_or_false
+    agrees("false, then a number or nil", reads: %i[a b], passes: 13, on: COMPILER) do
+      asker = AnswerNilNumberFalse.new
+      a = b = 0
+      game_loop do
+        asker.pass
+        a = asker.ask(asker.false_first)
+        b = asker.ask(asker.early_answer)
+      end
+    end
+  end
+
+  def test_a_field_given_a_number_that_may_be_nil_and_false
+    agrees("a field holds nil, a number and false", reads: %i[a b], passes: 13, on: COMPILER) do
+      asker = AnswerNilNumberFalse.new
+      a = b = 0
+      game_loop do
+        asker.pass
+        asker.keep_number_first
+        a = asker.ask(asker.field)
+        asker.keep_false_first
+        b = asker.ask(asker.field)
+      end
+    end
+  end
+
+  def test_an_argument_that_is_a_number_nil_or_false
+    agrees("asked of open && held", reads: %i[a b], passes: 13, on: COMPILER) do
+      asker = AnswerNilNumberFalse.new
+      passes = a = b = 0
+      held = 3
+      game_loop do
+        passes += 1
+        held = passes % 4 == 1 ? nil : passes
+        a = asker.ask(passes % 3 != 0 && held)
+        b = asker.ask(passes % 3 == 0 ? false : held)
+      end
+    end
+  end
 end

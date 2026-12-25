@@ -149,11 +149,18 @@ module VBlank
         found = @builder.hidden_variable(:copy)
         found.write_value(0)
         @builder.repeat(room.size, stop_when: found == 1) do |at|
-          truth(apply(node, room.read(at), :==, [value], {})).open_branch
+          item_equality(node, room.read(at), value).open_branch
           found.write_value(1)
           @builder.close_branch
         end
         found == 1
+      end
+
+      # `item == value` for an item that may be of several kinds, as a test the game makes, where
+      # the build knows the answer too: no item is nil until a line gives the Array nil.
+      private def item_equality(node, item, value)
+        equal = truth(apply(node, item, :==, [value], {}))
+        equal.is_a?(DSL::Condition) ? equal : DSL::Condition.new(@builder, IR::Build.int(equal ? 1 : 0))
       end
 
       # How many items of +room+ are equal to +value+, each asked `==` as Ruby asks it.
@@ -163,7 +170,7 @@ module VBlank
         counted = @builder.hidden_variable(:copy)
         counted.write_value(0)
         @builder.repeat(room.size) do |at|
-          truth(apply(node, room.read(at), :==, [value], {})).open_branch
+          item_equality(node, room.read(at), value).open_branch
           counted.write_value(counted + 1)
           @builder.close_branch
         end
@@ -178,7 +185,7 @@ module VBlank
         absent = @builder.hidden_variable(:copy)
         absent.write_value(1)
         @builder.repeat(room.size, stop_when: absent == 0) do |at| # rubocop:disable Style/NumericPredicate -- the game's test
-          truth(apply(node, room.read(at), :==, [value], {})).open_branch
+          item_equality(node, room.read(at), value).open_branch
           found.write_value(at)
           absent.write_value(0)
           @builder.close_branch
@@ -203,7 +210,7 @@ module VBlank
           end
           @builder.repeat(room.size, stop_when: same == 0) do |at| # rubocop:disable Style/NumericPredicate -- the game's test
             (same == 1).open_branch
-            (!truth(apply(node, room.read(at), :==, [other.read(at)], {}))).open_branch
+            (!item_equality(node, room.read(at), other.read(at))).open_branch
             same.write_value(0)
             @builder.close_branch
             @builder.close_branch
@@ -515,6 +522,7 @@ module VBlank
         in [:zip, *others] if others.all? { |other| other.instance_of?(Array) } then array.zip(*others)
         in [:compact] if array.none? { |each| played?(each) } then array.compact
         in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)
+        in [:include? | :member?, Kinds::Mixed => value] if array.all? { |each| plain_value?(each) } then known_array_includes_mixed(node, array, name, value)
         in [:include? | :member?, value] if [*array, value].all? { |each| plain_value?(each) } then array.include?(value)
         in [:frozen?] then known_frozen(node, array)
         in [:is_a? | :kind_of?, Module => kind] then Array <= kind || false
@@ -692,6 +700,14 @@ module VBlank
         either_test(of_nil, where_present(node, value, false) { truth(known_array_includes(node, array, name, taken_held(value))) })
       end
 
+      # The same of +value+, a place that mixes kinds: a number it holds is looked for among the
+      # numbers, and any other item is asked `==`.
+      def known_array_includes_mixed(node, array, name, value)
+        numbers, others = array.uniq.partition { |item| item.is_a?(Numeric) }
+        among_numbers = numbers.empty? ? false : number_of_mixed_test(node, value) { |number| known_array_includes(node, numbers, name, number) }
+        others.reduce(among_numbers) { |found, item| either_test(found, truth(apply(node, value, :==, [item], {}))) }
+      end
+
       def note_compared_item(value) = value.is_a?(DSL::Value) && @builder.nil_answers.note_compared(value)
 
       # The different items of +array+ that a value of +value+'s kind can equal, each as one of its kind. No number the
@@ -847,7 +863,24 @@ module VBlank
       # (`fetch(at, nil)`) is.
       def read_or_nil(node, room, given, past_end:)
         inside, at = place_in_array(node, room, given)
+        return mixed_item_or_nil(room, inside, at) if room.mixed? && room.lists_kinds?
+
         item_where(node, room, inside, past_end: past_end) { |value, absent, slots| store_item(room, at, value, absent, slots) }
+      end
+
+      # The item at +at+ of +room+'s Array, which mixes kinds, where +inside+ holds, and nil where
+      # it does not: nil is one more kind that its byte may say.
+      def mixed_item_or_nil(room, inside, at)
+        number, tag = Array.new(2) { @builder.hidden_variable(:taken) }
+        number.write_value(0)
+        tag.write_value(Kinds::Mixed::NIL)
+        slots = room.mixed_words? ? room.slot_holders : []
+        inside.open_branch
+        number.write_value(room.item_number_at(at))
+        tag.write_value(room.tag_at(at))
+        slots.zip(room.slots_at(at)).each { |kept, item_number| kept.write_value(item_number) if item_number } unless slots.empty?
+        @builder.close_branch
+        room.mixed_item(number, tag, slots.freeze, nilable: true)
       end
 
       # A test of whether +room+'s Array has an item at +given+, and the item's place from the front.
@@ -1247,8 +1280,9 @@ module VBlank
       # +value+ is given to +room+'s Array: one it cannot keep is refused, and one it is found to hold from here
       # on, nil or the first number, the next build knows from the start.
       def accept_item(node, room, value)
+        value = room.beside_other_kinds(value, kinds_only: true) if room.instance_of?(ArrayRoom)
         refuse_item!(node, room, value)
-        room.note_or_nil! if value.nil? || or_nil?(value)
+        room.note_or_nil! if value.nil? || or_nil?(value) || (value.is_a?(Kinds::Mixed) && value.nilable?)
         # An Array that holds nil tells it from a number.
         note_nil_asked(value) if room.or_nil?
         @builder.nil_answers.flow_into_array(value, room.array) if value.is_a?(DSL::Value)
@@ -1275,6 +1309,7 @@ module VBlank
 
       # +value+ refused where +room+'s Array cannot keep it: a number of its own kind, whole or a fraction, or nil.
       def refuse_item!(node, room, value)
+        value = room.beside_other_kinds(value, kinds_only: true) if room.instance_of?(ArrayRoom)
         Fractions.refuse_unkept_place!(value, place(node))
         kind = kind_given_to_array(value)
         return room.become_mixed!(value) if value.is_a?(Kinds::Mixed) && value.words? && !room.mixed_words?

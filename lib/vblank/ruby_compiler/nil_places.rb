@@ -296,6 +296,8 @@ module VBlank
 
           name = @builder.reserve_free_variable_name(@builder.compiled_places.name_beside_setup(@name))
           return mixed_nil_variable(name, kind) if %i[flag number].include?(kind) && (@builder.mixed_nil?(@site) || @builder.mixed_words?(@site))
+          # A Symbol or a fraction came first, and then another kind: the number's slot holds each.
+          return mixed_nil_variable(name, :number) if %i[state fraction].include?(kind) && @builder.mixed_nil?(@site)
 
           case kind
           when MadeKind then MadeVariable.absent(@builder, name, kind, @site)
@@ -319,8 +321,8 @@ module VBlank
         # A place of true or false and a whole number that holds nil too (Mixed): nil from power-on.
         def mixed_nil_variable(name, kind)
           Variable.new(@builder, @builder.var(name, 0), kind, site: @site).tap do |made|
-            made.become_mixed_words!(nil) if @builder.mixed_words?(@site)
             made.become_mixed_nil!(nil, start_nil: true)
+            made.mix_as_known!(nil)
           end
         end
 

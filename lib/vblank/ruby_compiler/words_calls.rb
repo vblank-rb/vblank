@@ -39,6 +39,17 @@ module VBlank
         words.handle == @builder.words_number(nil, nil)
       end
 
+      # `kind === words`, a class asked of a picked String, which may be nil.
+      def words_class_question(kind, words)
+        of_text, of_nil = [String, NilClass].map { |each| each <= kind || false }
+        return of_text if of_text == of_nil
+
+        is_nil = words_nil_test(words)
+        return is_nil if of_nil
+
+        is_nil.is_a?(DSL::Condition) ? opposite(is_nil) : !is_nil
+      end
+
       # Ruby's truth of +words+: only nil is not true.
       def words_truth(words)
         test = words_nil_test(words)
@@ -98,9 +109,8 @@ module VBlank
       # `when given` on +subject+, where either is a picked String: a class is asked of String, and
       # anything else is `==`.
       def words_when_test(condition, subject, given)
-        if words?(subject) && given.is_a?(Module)
-          return given === "" # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
-        end
+        return words_class_question(given, subject) if words?(subject) && given.is_a?(Module)
+        return truth(apply(condition, subject, :==, [given], {})) if mixed?(subject) || mixed?(given)
         return false unless [subject, given].all? { |each| words?(each) || each.instance_of?(String) || each.nil? }
 
         truth(words_test(condition, subject, :==, given))
@@ -110,7 +120,7 @@ module VBlank
       def known_words_test(node, one, other)
         picked, known = words?(one) ? [one, other] : [other, one]
         return false unless picked.strings.include?(known)
-        return true if picked.strings.one?
+        return true if picked.strings.size == 1 # not `one?`, which counts no nil
 
         picked.handle == @builder.words_number(known, place(node))
       end
@@ -149,7 +159,7 @@ module VBlank
       end
 
       # Is +given+, the one answer of +words+, an object a place holds as it is?
-      def held_as_it_is?(words, given) = words.strings.one? && Kinds::FixedField.holds?(given)
+      def held_as_it_is?(words, given) = words.strings.size == 1 && Kinds::FixedField.holds?(given)
     end
   end
 end

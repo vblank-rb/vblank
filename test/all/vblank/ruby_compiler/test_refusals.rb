@@ -498,7 +498,7 @@ class TestRefusals < Minitest::Test
   end
 
   def test_objects_kept_in_places
-    refused("n = s", /A place that holds whole numbers, then is given a Symbol \(another kind\),/, on: :compiled) { m = 0; n = nil; s = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; s = :a if m == 2; s = nil if m == 4; n = s if m > 4 } }
+    agrees("n = s", reads: %i[o], passes: 7, on: COMPILER) { m = o = 0; n = nil; s = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; s = :a if m == 2; s = nil if m == 4; n = s if m == 3 || m > 4; o += 1 if n == :a; o += 10 if n.nil?; o += 100 if n == 2; o += 1000 if n } }
     refused("n = @a or nil", /A place that holds whole numbers, then is given a value that may be nil \(another kind\),/, on: :compiled) { m = 0; n = nil; @a = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; @a = RefusedHeldA.new(m) if m == 2; @a.hit if @a; n = @a if m > 4 } }
     refused("room place = 5", /A place that holds a RefusedHeldA made as the game plays, then is given an Integer,/, on: :compiled) { m = 0; @a = RefusedHeldA.new(1); game_loop { m += 1; @a = RefusedHeldA.new(m) if m > 2; @a.hit; @a = 5 if m == 4 } }
     refused("slot local = 5", /A place that holds a RefusedHeldA made as the game plays, then is given an Integer as well,/, on: :compiled) { m = 0; game_loop { m += 1; x = RefusedHeldA.new(m); x.hit; x = 5 if m == 3; m += 1 if x } }

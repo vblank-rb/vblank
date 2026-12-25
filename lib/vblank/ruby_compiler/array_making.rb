@@ -93,7 +93,8 @@ module VBlank
         refuse_kept_kinds!(node, kinds)
         return if kinds.uniq.size < 2
 
-        refuse_not_built!(node, "An Array made in per-frame code that holds whole numbers and fractions, and that the game changes or keeps,")
+        words = kinds.uniq.first(2).map { |kind| Kinds::Variable::KIND_WORDS.fetch(kind) }.join(" and ").sub("a fraction", "fractions")
+        refuse_not_built!(node, "An Array made in per-frame code that holds #{words}, and that the game changes or keeps,")
       end
 
       def refuse_kept_kinds!(node, kinds)

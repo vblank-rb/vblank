@@ -70,8 +70,35 @@ module VBlank
       # The truth of +given+, a test the game makes. One that is true is not nil.
       def or_nil_truth(given) = tested(given.truth(@builder), held: [taken(given)])
 
-      def nil_test(given) = tested(given.nil_test(@builder), failed: [taken(given)])
-      def present_test(given) = tested(given.present_test(@builder), held: [taken(given)])
+      # Is +given+ nil: a test the game makes, or true or false where the build knows. Each kind
+      # of value that may be nil says so in its own way: a place that is nil or of one kind
+      # (OrNil), one that keeps its kind in a byte (Mixed), and picked words with nil among them.
+      # Every line that asks for nil asks here (`&.`, `== nil`, a `when nil`), so that none misses
+      # one of them.
+      def nil_test(given)
+        case given
+        when Kinds::OrNil then tested(given.nil_test(@builder), failed: [taken(given)])
+        when Kinds::Mixed then given.nilable? ? given.nil_test : false
+        when Kinds::Words then words_nil_test(given)
+        else given.nil?
+        end
+      end
+
+      # Is +given+ picked words of which nil is the only one?
+      def nil_for_sure?(given) = given.nil? || (words?(given) && given.strings.compact.empty?)
+
+      # Is +given+ not nil (#nil_test)?
+      def present_test(given)
+        return tested(given.present_test(@builder), held: [taken(given)]) if or_nil?(given)
+
+        test = nil_test(given)
+        test.is_a?(DSL::Condition) ? opposite(test) : !test
+      end
+
+      # Is +given+ a value the game works out that may be nil at one moment and not at another?
+      def may_be_nil?(given)
+        or_nil?(given) || (mixed?(given) && given.nilable?) || (words?(given) && given.strings.include?(nil))
+      end
 
       # +test+, noted with what it says.
       def tested(test, held: [], failed: [])
@@ -141,6 +168,9 @@ module VBlank
 
       # What +given+, known not to be nil, holds, as this walk holds it.
       def taken_held(given)
+        return given.without_nil if mixed?(given)
+        return given.with(strings: given.strings.compact.freeze) if words?(given)
+
         held = given.held(@builder)
         made?(held) || held.is_a?(PooledArray) ? taken(held) : held
       end
@@ -241,8 +271,21 @@ module VBlank
 
         # nil is equal to nothing but nil.
         unused_until_asked(other) unless made?(other)
+        return present_compare_or_both_nil(node, receiver, name, other) if may_be_nil?(other)
+
         of_nil = other.nil? ? !differs : differs
         where_present(node, receiver, of_nil) { apply(node, taken_held(receiver), name, [other], {}) }
+      end
+
+      # +name+, `==` or a relative, of +receiver+, which may be nil, and +other+, which may be nil and
+      # keeps that in another way than +receiver+ does.
+      def present_compare_or_both_nil(node, receiver, name, other)
+        same = name == :!= ? :== : name
+        equal = either_test(both_tests(nil_test(receiver), nil_test(other)),
+                            where_present(node, receiver, false) { apply(node, taken_held(receiver), same, [other], {}) })
+        return equal unless name == :!=
+
+        equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
       end
 
       # Does the class of the objects +given+ may hold compare them in its own way?
@@ -386,6 +429,8 @@ module VBlank
           # Ruby's own `!=` asks the object's `==`, which may be the game's.
           return !truth(apply(node, receiver, :==, [other], {})) if differs && takes_nil?(receiver, :==)
         end
+        return present_compare_or_both_nil(node, other, name, receiver) if may_be_nil?(receiver)
+
         unused_until_asked(receiver) unless made?(receiver)
         where_present(node, other, differs) { apply(node, receiver, name, [taken_held(other)], {}) }
       end
@@ -417,7 +462,7 @@ module VBlank
         return truth(subject.nil? ? nil_test(given) : compared_with_or_nil(condition, subject, :==, given)) unless given.object_kinds.any? || or_nil?(subject)
         return truth(two_or_nil_compare(condition, given, :==, subject)) unless given.object_kinds.any?
 
-        of_nil = or_nil?(subject) ? both_tests(nil_test(given), nil_test(subject)) : both_tests(nil_test(given), subject.nil?)
+        of_nil = both_tests(nil_test(given), nil_test(subject))
         either_test(of_nil, where_present(condition, given, false) { present_when_test(condition, subject, taken_held(given)) })
       end
 
@@ -427,6 +472,8 @@ module VBlank
         return nil_test(subject) if given.nil?
         return object_matches(condition, subject, given) if made_or_setup?(given)
         refuse_not_built!(condition, "A `when` of a class with its own `===` on a value that may be nil") if given.is_a?(Module) && !core_method?(given, :===, Module)
+
+        return present_compare_or_both_nil(condition, subject, :==, given) if may_be_nil?(given)
 
         # Ruby's own answer for nil: a class matches it where nil is one of it.
         of_nil = given.is_a?(Module) ? NilClass <= given || false : false

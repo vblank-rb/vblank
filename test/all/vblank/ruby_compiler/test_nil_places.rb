@@ -1186,18 +1186,26 @@ class TestNilPlaces < Minitest::Test
     end
   end
 
-  # --- what is refused for now ---
-
-  def test_what_may_be_nil_where_the_console_has_no_answer_yet_is_refused
-    refused("a number, then a Symbol, then nil", /another kind/, on: :compiled) do
+  def test_a_place_that_holds_nil_then_a_number_then_a_symbol
+    agrees("nil, a number, a Symbol, nil", reads: %i[k nils numbers idles truths], passes: 7, on: COMPILER) do
       n = nil
-      k = 0
+      k = nils = numbers = idles = truths = 0
       game_loop do
         k += 1
         n = k if k == 2
         n = :idle if k == 3
+        n = nil if k == 5
+        nils += 1 if n.nil?
+        numbers += 1 if n == 2
+        idles += 1 if n == :idle
+        truths += 1 if n
       end
     end
+  end
+
+  # --- what is refused for now ---
+
+  def test_what_may_be_nil_where_the_console_has_no_answer_yet_is_refused
     refused("to_i of what may be nil", /`to_i` on a value that may be nil/, on: :compiled) do
       n = nil
       k = 0

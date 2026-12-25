@@ -515,6 +515,7 @@ module VBlank
       # field holds is what another object left in it.
       def write(name, slot, value, place, new: false)
         @builder.note_feeds(field_site(name), value) if @builder.marked_any?
+        value = Kinds::Mixed.of_or_nil(@builder, value) if Kinds::Mixed.beside_nil?(value) && mixes_beside_nil?(name, value)
         accept_value(name, value, place)
         field = @field_kinds.fetch(name) or return
         return write_choice(name, slot, value, place, new: new) if field == :choice
@@ -625,6 +626,9 @@ module VBlank
         tag.discard!
         item.discard!
         words = mixed_words?(name) ? words_of(name).dup.freeze : nil
+        # What the read gives may be asked of each String known here, and another given on a later
+        # line is one it must be asked of too.
+        note_words_consumed(name) if words
         Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name), words: words, source: FieldWords.new(self, name), symbol: mixed_symbol?(name),
                                               fraction: mixed_fraction?(name), slots: slot_reads(name, slot))
       end
@@ -882,6 +886,14 @@ module VBlank
       def room_words = "the room for #{@kind.name} objects"
       private :note_room_lists, :room_words
 
+      # Does the field +name+ keep +value+, one that may be nil (Kinds::Mixed.beside_nil?), beside
+      # another kind: one it was given already, or the kind it holds?
+      def mixes_beside_nil?(name, value)
+        kind = @field_kinds.fetch(name)
+        mixed?(name) || (Kinds::Mixed.kind_beside_nil(value) != kind && %i[flag number state words].include?(kind))
+      end
+      private :mixes_beside_nil?
+
       # Does writing +value+ into the field +name+, of kind +field+, make the field hold true or
       # false and a whole number at different times, or is it one that already does?
       def mixing?(name, field, value)
@@ -986,8 +998,12 @@ module VBlank
       private :become_mixed_words!
 
       # nil written into the field +name+ of the object in slot +slot+, which holds true or false
-      # and a whole number: 0 in the number and NIL in the byte beside it.
+      # and a whole number: 0 in the number and NIL in the byte beside it. A field that this build
+      # began as one of Symbols or fractions, and found to mix, has no byte yet: the next build,
+      # which starts knowing it, does.
       def write_mixed_nil(name, slot, place)
+        return @builder.note_mixed_nil(field_site(name)) unless %i[flag number].include?(@field_kinds.fetch(name))
+
         become_mixed!(name)
         slot = stepped(:slot, slot)
         @tags.fetch(name)[slot] = Kinds::Mixed::NIL

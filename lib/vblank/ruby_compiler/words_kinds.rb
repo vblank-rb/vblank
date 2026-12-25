@@ -137,6 +137,7 @@ module VBlank
         end
 
         def write(value, place)
+          value = Mixed.of_or_nil(@builder, value) if @site && Mixed.beside_nil?(value) && !value.is_a?(Words)
           return become_mixed_with_words!(value, place) if @site && !value.nil? && !WordsVariable.holds?(value) && Variable.mixable?(value)
 
           refuse_other_kind!(value, place) unless value.nil? || WordsVariable.given?(value)

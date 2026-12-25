@@ -93,7 +93,7 @@ module VBlank
       def initialize(builder, array, label:, written:, settings:, learnt:, sized:, place:, site:, part_owners: [])
         @builder = builder
         @part_owners = part_owners
-        @words = [*builder.words_at(site), *array.grep(String), *(array.any?(String) ? array.select(&:nil?) : [])].uniq
+        @words = [*builder.words_at(site), *array.grep(String), *(array.any?(String) || learnt == :words ? array.select(&:nil?) : [])].uniq
         @handles = array.select { |item| Kinds.read_only_handle?(item) }
         @words_consumed = false
         @words_being_read = 0
@@ -148,7 +148,8 @@ module VBlank
 
       # May an item be nil, beside items of one kind? Items that are nil beside true or false and a
       # whole number keep nil as a value of their byte instead (#mixed_nil?).
-      def or_nil? = @builder.or_nil?(@site) && !mixed_nil?
+      # An Array of Strings holds nil as one more String of the game's table.
+      def or_nil? = @builder.or_nil?(@site) && !mixed_nil? && !words?
 
       # Are the items true or false at one time and a whole number at another, as far as this build
       # has seen? So are those that may be nil too.
@@ -179,6 +180,7 @@ module VBlank
       # The Array is given a place that may hold a fraction beside a whole number: from the next
       # build each item keeps the kind it was given, in a byte beside it.
       def become_mixed_fraction!
+        become_mixed_nil! if or_nil?
         @builder.note_mixed_fraction(@site) unless mixed_fraction?
         @kind = :number
         @kind_proven = true
@@ -204,6 +206,10 @@ module VBlank
       # May an item be a String beside true or false or a whole number (Kinds::Mixed with words)?
       def mixed_words? = @builder.mixed_words?(@site)
 
+      # Has the Array its list of the byte beside each item in this build? A line met since the list
+      # of items was made may be what shows that it needs one.
+      def lists_kinds? = !@tag.nil?
+
       # Can an item of the Array be given +value+, true or false or a whole number or either (Kinds::Mixed),
       # beside what it holds, so that it holds both? An Array of Strings can be given those, and one
       # of those can be given a String or a place that may hold one.
@@ -212,6 +218,16 @@ module VBlank
         return Kinds::Variable.mixable?(value) || words_given?(value) if @kind == :state
 
         %i[flag number].include?(@kind) && (Kinds::Variable.mixable?(value) || words_given?(value) || symbol_given?(value))
+      end
+
+      # +value+ as the Array takes it: one that may be nil, given beside another kind, is one of the
+      # kinds the byte beside each item tells apart (Kinds::Mixed). Where +kinds_only+, it says
+      # which kinds those are, and records nothing.
+      def beside_other_kinds(value, kinds_only: false)
+        kind = Kinds::Mixed.kind_beside_nil(value) or return value
+        return value unless mixed? || (@kind_proven && kind != @kind && %i[flag number words state].include?(@kind))
+
+        kinds_only ? Kinds::Mixed.kinds_of_or_nil(@builder, value) : Kinds::Mixed.of_or_nil(@builder, value)
       end
 
       # Is +value+ a String, a picked one, or a place that may hold one?
@@ -227,8 +243,10 @@ module VBlank
       def become_mixed!(value = nil)
         words = words_given?(value) || @kind == :words
         symbol = symbol_given?(value) || @kind == :state
+        holds_nil = or_nil?
+        become_mixed_nil! if holds_nil
         return become_mixed_named!(words: words, symbol: symbol) if words || symbol
-        return become_mixed_nil! if or_nil?
+        return if holds_nil
 
         @builder.note_mixed(@site) unless mixed?
         @kind = :number
@@ -345,7 +363,7 @@ module VBlank
       def read_number(at)
         refuse!("An Array of true or false, then whole numbers, read as plain numbers,") if mixed? && @tag
 
-        @list[at]
+        item_number_at(at)
       end
 
       # Does a read past either end give nil as a number of its own, as a table's does (ArrayTable#nil_in_item?)? Ruby's
@@ -471,8 +489,9 @@ module VBlank
       # place may be worked out from the items.
       def write(at, value)
         @builder.note_feeds(@site, value) if @builder.marked_any?
-        value = as_fraction(value)
-        refuse!("An Array that holds true or false, then whole numbers, given a value that may be nil,") if @tag && value.is_a?(Kinds::OrNil)
+        return if made_at_other_scale?
+
+        value = as_fraction(beside_other_kinds(value))
         @absent[at] = absent_number(value) if @absent
         @tag[at] = tag_of(value) if @tag
         @list[at] = words_nil_number(value) || (value.nil? && @tag ? 0 : number_of(value)) unless value.nil? && !@tag && !words?
@@ -488,16 +507,33 @@ module VBlank
         []
       end
 
+      # Was the list made for whole numbers where the Array is found to hold fractions, or for
+      # fractions where it is found to hold other kinds too? The next build makes it knowing that,
+      # and this one, which is thrown away, writes no item and reads each at the scale it will have.
+      private def made_at_other_scale? = !@list.nil? && @list.fraction_bits.nil? != kept_fraction_bits.nil?
+
+      # The scale the items' numbers are kept at: a fraction's where every item is one, and none
+      # where each keeps its kind beside it.
+      private def kept_fraction_bits = (DSL::Fraction::DEFAULT_BITS if @kind == :fraction && !mixed?)
+
       # The number of nil in the String table, where +value+ is nil in an Array of Strings.
       private def words_nil_number(value) = (nil_number if value.nil? && words?)
 
       # +value+ added at the end, of the kind the Array holds, or is found to hold here, or nil.
       def push(value, _place = nil)
-        @builder.note_feeds(@site, value) if @builder.marked_any?
-        value = as_fraction(value)
         declare if @list.nil?
         @added_to = true
         @made.each { |made| made.set_operand(:capacity, capacity) }
+        push_item(value)
+      end
+
+      # +value+ and what is kept beside it added at the end of each list, all worked out first,
+      # since +value+ may be worked out from the items.
+      private def push_item(value)
+        @builder.note_feeds(@site, value) if @builder.marked_any?
+        return if made_at_other_scale?
+
+        value = as_fraction(beside_other_kinds(value))
         absent = @absent && stepped(absent_number(value))
         tag = @tag && stepped(tag_of(value))
         number = words_nil_number(value) || (value.nil? ? 0 : number_of(value))
@@ -600,11 +636,25 @@ module VBlank
 
       # The number kept for the item at +at+, as the build keeps it: the byte beside it says what
       # it is.
-      def item_number_at(at) = @list[at]
+      def item_number_at(at)
+        number = @list[at]
+        made_at_other_scale? ? DSL::Value.new(@builder, number.tap(&:discard!).node, fraction_bits: kept_fraction_bits) : number
+      end
 
       # The byte that says whether the item at +at+ is true or false, a whole number or nil, where
       # the Array holds either.
       def tag_at(at) = @tag[at]
+
+      # An item of an Array that mixes kinds: its +number+, the byte that says its kind in +tag+,
+      # and the numbers of its words in +slots+. +nilable+ says that +tag+ may say nil.
+      def mixed_item(number, tag, slots, nilable: mixed_nil?)
+        words = mixed_words? ? @words.compact.dup.freeze : nil
+        # What the read gives may be asked of each String known here, and another given on a later
+        # line is one it must be asked of too.
+        note_consumed if words
+        Kinds::Mixed.new(@builder, number, tag, nilable: nilable, words: words, source: self, symbol: mixed_symbol?,
+                                                fraction: mixed_fraction?, slots: slots)
+      end
 
       # +number+, the byte beside an item, put at +at+.
       def put_tag(at, number) = @tag[at] = number
@@ -648,6 +698,7 @@ module VBlank
         case value
         when Integer then Float(value)
         when DSL::Value then Kinds.of(value) == :number ? value.to_f : value
+        when Kinds::OrNil then value.kind == :number ? Kinds::OrNil.new(:fraction, value.handle.to_f, absent: value.absent) : value
         else value
         end
       end
@@ -706,10 +757,8 @@ module VBlank
       # The item at +at+ of an Array that holds true or false and whole numbers, and the byte beside
       # it.
       def read_mixed(at)
-        number = @list[at].tap { |item| @builder.nil_answers.note_array_read(item, @array) }.tap(&:discard!)
-        words = mixed_words? ? @words.compact.dup.freeze : nil
-        Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!), nilable: mixed_nil?, words: words, source: self, symbol: mixed_symbol?,
-                                                                      fraction: mixed_fraction?, slots: slots_at(at))
+        number = item_number_at(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) }.tap(&:discard!)
+        mixed_item(number, @tag[at].tap(&:discard!), slots_at(at))
       end
 
       # What a read of the number +item+ gives: the test of a flag, the Symbol of a state, or the number.
@@ -885,7 +934,7 @@ module VBlank
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.
-      def start_numbers = @array.map { |item| item.nil? ? (words? ? nil_number : zero) : start_number(item) }
+      def start_numbers = @array.map { |item| item.nil? ? (NAMED_KINDS.include?(@kind) ? nil_number : zero) : start_number(item) }
 
       # The number the list starts with for +item+, one setup left: a fraction beside whole numbers
       # is kept as its raw number (Kinds::Mixed), and a whole number among fractions is the fraction

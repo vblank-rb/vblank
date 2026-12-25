@@ -145,9 +145,12 @@ module VBlank
         @site = [:array_item, record.site].freeze
         @kind_proven = !kind.nil?
         @kind = kind || (:number if or_nil?)
-        @list = @absent = nil
+        # Its items are of more kinds than one, and each keeps its own in the byte beside it.
+        @kind_proven = true if mixed?
+        @kind = :number if mixed?
+        @list = @absent = @tag = nil
         @slot_lists = []
-        @words = []
+        @words = [*builder.words_at(@site)]
         @handles = []
         @words_consumed = false
         @words_being_read = 0
@@ -234,7 +237,7 @@ module VBlank
       def push(value, place = nil, making: false)
         declare if @list.nil?
         @full_stops << full_stop(place, making)
-        add(value)
+        push_item(value)
         @pushes << @builder.statement_mark.last
       end
 
@@ -248,6 +251,7 @@ module VBlank
       # +item+, kept in a variable where it is worked out from the items the Array held before.
       def apart_from_items(item)
         case item
+        when Kinds::Mixed then item.moved(apart_from_items(item.handle), apart_from_items(item.tag))
         when Kinds::OrNil then Kinds::OrNil.new(item.kind, apart_from_items(item.handle), absent: apart_from_items(item.absent))
         when DSL::Value then item.node.walk.any? { |part| reads_items?(part) } ? stepped(item) : item
         else item
@@ -273,16 +277,9 @@ module VBlank
       MOST_WRITTEN_OUT = 8
 
       def push_all(items)
-        return items.each { |item| add(item) } if items.size <= MOST_WRITTEN_OUT || !items.uniq.one? || Kinds.played?(items.first)
+        return items.each { |item| push_item(item) } if items.size <= MOST_WRITTEN_OUT || !items.uniq.one? || Kinds.played?(items.first)
 
-        @builder.repeat(items.size) { add(items.first) }
-      end
-
-      # +value+ added at the end: what says it is nil is worked out first, as ArrayRoom#push does.
-      def add(value)
-        absent = @absent && stepped(absent_number(value))
-        @list.push(value.nil? ? 0 : number_of(value))
-        @absent&.push(absent)
+        @builder.repeat(items.size) { push_item(items.first) }
       end
 
       def declare
@@ -296,14 +293,21 @@ module VBlank
         end
         note_width_choice
         declare_absent if or_nil?
+        declare_tag if mixed?
       end
 
-      def declare_absent
+      def declare_absent = @absent = declare_byte_beside(:is_nil)
+      def declare_tag = @tag = declare_byte_beside(:kind)
+
+      # A list of a byte beside each item, named for what the byte says.
+      def declare_byte_beside(says)
+        list = nil
         @builder.record_at_boot do
-          @absent = @builder.declare_list(:"#{@list.name}_is_nil", capacity: [capacity, 1].max, width: :byte, fast: @settings.fast, full_of: @sized ? nil : 0)
+          list = @builder.declare_list(:"#{@list.name}_#{says}", capacity: [capacity, 1].max, width: :byte, fast: @settings.fast, full_of: @sized ? nil : 0)
           @made << @builder.statement_mark.last
         end
-        note_beside_items(@absent.name)
+        note_beside_items(list.name)
+        list
       end
     end
 

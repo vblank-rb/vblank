@@ -43,7 +43,7 @@ module VBlank
       def push(code, _place = nil, making: false) # rubocop:disable Lint/UnusedMethodArgument -- MadeArrayRoom#push's words
         declare if @list.nil?
         @added_to = true
-        add(code)
+        push_item(code)
       end
 
       # The room is known once the program is finished, whatever lines add to it (ArrayGrowth), so only the statements that set

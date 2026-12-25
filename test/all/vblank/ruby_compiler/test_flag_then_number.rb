@@ -16,6 +16,40 @@ end
 # The same as a Struct member.
 FlagThenNumberPair = Struct.new(:left, :right)
 
+# Counts what it is handed, once a line has given the parameter another kind on some passes.
+class FlagThenNumberCounter
+  attr_reader :shut, :closed
+
+  def initialize = @shut = @closed = @pass = 0
+
+  def count_threes
+    @pass += 1
+    items = [1, 2, 3]
+    items << (@pass == 2 || 0)
+    found = items[@pass % 6]
+    found ||= 3
+    @shut += 1 if found == 3
+  end
+
+  def count_shut(open, pass)
+    open = :ajar if pass % 3 == 1
+    @shut += 1 if open == false
+    @shut += 100 if open == :ajar
+  end
+
+  def count_each(turns, pass)
+    turns.each do |turn|
+      turn = false if pass % 3 == 1
+      @shut += turn == false ? 1000 : turn
+    end
+  end
+
+  def count_closed(turns, pass)
+    turns = false if pass % 3 == 1
+    @closed += turns == false ? 100 : turns
+  end
+end
+
 class TestFlagThenNumber < Minitest::Test
   include RubyAnswers
 
@@ -606,6 +640,298 @@ class TestFlagThenNumber < Minitest::Test
     end
   end
 
+  # Asked before any line has given it a value: the byte that says nil is there from power-on.
+  def test_a_name_that_setup_left_nil_is_nil_until_it_is_given_a_value
+    agrees("n = nil, hp, true or text", reads: %i[hp nils truths], passes: 8, on: COMPILER) do
+      n = nil
+      w = nil
+      hp = nils = truths = 0
+      game_loop do
+        hp += 1
+        nils += (n.nil? ? 1 : 0) + (w.nil? ? 100 : 0)
+        truths += (n ? 1 : 0) + (w ? 100 : 0)
+        n = hp if hp == 3
+        n = true if hp == 5
+        w = hp if hp == 4
+        w = "up" if hp == 6
+      end
+    end
+  end
+
+  # Each is asked above the lines that give it a second and a third kind, so the read must know of
+  # both from the start.
+  def test_a_place_is_asked_of_each_kind_that_a_later_line_gives_it
+    agrees("a Symbol, text or a fraction, then a number, then nil", reads: %i[hp nils truths firsts], passes: 9, on: COMPILER) do
+      mode = :idle
+      word = "hi"
+      half = 0.5
+      hp = nils = truths = firsts = 0
+      game_loop do
+        hp += 1
+        nils += (mode.nil? ? 1 : 0) + (word.nil? ? 10 : 0) + (half.nil? ? 100 : 0)
+        truths += (mode ? 1 : 0) + (word ? 10 : 0) + (half ? 100 : 0)
+        firsts += (mode == :idle ? 1 : 0) + (word == "hi" ? 10 : 0) + (half == 0.5 ? 100 : 0)
+        mode = hp if hp == 3
+        word = hp if hp == 4
+        half = hp if hp == 5
+        mode = nil if hp == 7
+        word = nil if hp == 6
+        half = nil if hp == 8
+      end
+    end
+  end
+
+  def test_an_array_item_is_asked_of_the_text_that_a_later_line_gives_it
+    agrees("item = nil, hp, then text", reads: %i[hp nils truths ups], passes: 8, on: COMPILER) do
+      items = [nil, 4, nil]
+      hp = nils = truths = ups = 0
+      game_loop do
+        hp += 1
+        item = items[hp % 3]
+        nils += 1 if item.nil?
+        truths += 1 if item
+        ups += 1 if item == "up"
+        items[0] = hp if hp == 2
+        items[1] = "up" if hp == 3
+        items[2] = "up" if hp == 4
+      end
+    end
+  end
+
+  # The fields of objects picked by a number the game works out: text, and a Symbol then a number
+  # then nil, given below the lines that ask.
+  def test_a_field_is_asked_of_each_kind_that_a_later_line_gives_it
+    agrees("pairs[hp % 3] with a field given text, a Symbol, hp and nil", reads: %i[hp nils truths ups idles], passes: 12, on: COMPILER) do
+      pairs = Array.new(3, capacity: 4) { FlagThenNumberPair.new(4, :idle) }
+      hp = nils = truths = ups = idles = 0
+      game_loop do
+        hp += 1
+        pair = pairs[hp % 3]
+        nils += (pair.left.nil? ? 1 : 0) + (pair.right.nil? ? 100 : 0)
+        truths += (pair.left ? 1 : 0) + (pair.right ? 100 : 0)
+        ups += 1 if pair.left == "up"
+        idles += 1 if pair.right == :idle
+        pair.left = "up" if hp % 4 == 3
+        pair.left = nil if hp % 7 == 5
+        pair.right = hp if hp % 4 == 2
+        pair.right = nil if hp % 7 == 6
+      end
+    end
+  end
+
+  # `case`, `===`, `in` and `is_a?` ask one question, of a place that holds each kind in turn.
+  def test_the_class_of_a_place_that_mixes_kinds
+    agrees("Integer, String, NilClass and the rest of true, false, hp, text and nil",
+           reads: %i[whens cases patterns asked], passes: 12, on: COMPILER) do
+      m = nil
+      hp = whens = cases = patterns = asked = 0
+      game_loop do
+        hp += 1
+        m = true if hp % 6 == 1
+        m = false if hp % 6 == 2
+        m = hp if hp % 6 == 3
+        m = "hi" if hp % 6 == 4
+        m = nil if hp % 6 == 5
+        case m
+        when Integer then whens += 1
+        when String then whens += 10
+        when TrueClass then whens += 100
+        when NilClass then whens += 1000
+        else whens += 10_000
+        end
+        cases += (Numeric === m ? 1 : 0) + (Comparable === m ? 10 : 0) + (FalseClass === m ? 100 : 0) + (Float === m ? 1000 : 0)
+        case m
+        in Integer | String then patterns += 1
+        in FalseClass then patterns += 10
+        else patterns += 100
+        end
+        asked += (m.is_a?(Integer) ? 1 : 0) + (m.is_a?(String) ? 10 : 0) + (m.is_a?(TrueClass) ? 100 : 0) + (m.kind_of?(Comparable) ? 1000 : 0)
+      end
+    end
+  end
+
+  def test_the_class_of_a_symbol_a_fraction_and_of_text_or_nil
+    agrees("Symbol, Float and String of places that may be nil", reads: %i[names halves words], passes: 9, on: COMPILER) do
+      name = :idle
+      half = 0.5
+      word = "up"
+      hp = names = halves = words = 0
+      game_loop do
+        hp += 1
+        name = hp if hp == 2
+        name = nil if hp == 4
+        name = :run if hp == 6
+        half = 3 if hp == 3
+        half = nil if hp == 5
+        word = nil if hp == 4
+        word = "hi" if hp == 7
+        names += case name when Symbol then 1 when nil then 10 else 100 end
+        halves += case half when Float then 1 when Numeric then 10 else 100 end
+        words += case word when String then 1 when NilClass then 10 else 100 end
+      end
+    end
+  end
+
+  # The place's own number is not what says that it holds something: the number of a String or a
+  # Symbol that stands for nil is one like any other.
+  def test_text_a_symbol_or_a_fraction_that_may_be_nil_is_false_beside_another_kind
+    agrees("word or nil, then hp, and asked if it is there", reads: %i[truths nils firsts], passes: 9, on: COMPILER) do
+      hp = truths = nils = firsts = 0
+      game_loop do
+        hp += 1
+        word = hp.odd? ? "up" : nil
+        word = 4 if hp == 6
+        name = hp.odd? ? :up : nil
+        name = true if hp == 6
+        half = hp.odd? ? 0.5 : nil
+        half = 2 if hp == 6
+        truths += (word ? 1 : 0) + (name ? 10 : 0) + (half ? 100 : 0)
+        nils += (word.nil? ? 1 : 0) + (name.nil? ? 10 : 0) + (half.nil? ? 100 : 0)
+        firsts += 1 if (word || 5) == 5
+      end
+    end
+  end
+
+  def test_an_item_given_a_symbol_or_nil_beside_a_number
+    agrees("cells[hp % 3] = hp.even? ? :up : nil", reads: %i[there gone], passes: 9, on: COMPILER) do
+      cells = [4, nil, nil]
+      hp = there = gone = 0
+      game_loop do
+        hp += 1
+        cells[hp % 3] = hp.even? ? :up : nil
+        cells[0] = hp if hp == 6
+        there += 1 if cells[(hp + 1) % 3]
+        gone += 1 if cells[hp % 3].nil?
+      end
+    end
+  end
+
+  def test_a_flag_that_may_be_nil_keeps_its_nil_beside_a_number
+    agrees("y = hp.even? ? flag_or_nil : hp", reads: %i[nils falses], passes: 12, on: COMPILER) do
+      hp = nils = falses = 0
+      game_loop do
+        hp += 1
+        flag = hp % 3 == 0 ? nil : hp > 5
+        both = hp.even? ? flag : hp
+        nils += 1 if both.nil?
+        falses += 1 if both == false
+      end
+    end
+  end
+
+  def test_text_that_may_be_nil_is_compared_with_nil
+    agrees("word != nil, word == nil", reads: %i[there gone], passes: 8, on: COMPILER) do
+      word = "up"
+      hp = there = gone = 0
+      game_loop do
+        hp += 1
+        there += 1 if word != nil
+        gone += 1 if word == nil
+        word = nil if hp == 4
+      end
+    end
+  end
+
+  def test_an_array_of_nothing_but_nil_keeps_its_nils_beside_the_first_kind_it_is_given
+    agrees("[nil, nil, nil] given a flag, text and a Symbol", reads: %i[flags words names], passes: 9, on: COMPILER) do
+      flag_cells = [nil, nil, nil]
+      word_cells = [nil, nil, nil]
+      name_cells = [nil, nil, nil]
+      hp = flags = words = names = 0
+      game_loop do
+        hp += 1
+        flag_cells[1] = hp > 4 if hp == 3 || hp == 7
+        word_cells[1] = "up" if hp == 4
+        name_cells[1] = :up if hp == 5
+        flags += (flag_cells[1].nil? ? 1 : 0) + (flag_cells[1] == false ? 10 : 0) + (flag_cells[hp % 3] ? 100 : 0)
+        words += (word_cells[1].nil? ? 1 : 0) + (word_cells[1] == "up" ? 10 : 0) + (word_cells[hp % 3] ? 100 : 0)
+        names += (name_cells[1].nil? ? 1 : 0) + (name_cells[1] == :up ? 10 : 0) + (name_cells[hp % 3] ? 100 : 0)
+      end
+    end
+  end
+
+  # Three Arrays whose first list is made before the line that shows what they hold.
+  class CellKeeper
+    attr_reader :there, :halves, :score, :nils, :firsts
+
+    def initialize
+      @hp = @there = @halves = @score = @nils = @firsts = 0
+      @held = 3
+      @cells = [nil, 3, nil]
+      @quarters = [nil, nil, nil]
+      @names = [3]
+    end
+
+    def tick
+      @hp += 1
+      @held = @hp % 4 == 1 ? nil : @hp
+    end
+
+    def step_cells
+      @cells[@hp % 3] = @hp.even? ? @held : 0.5
+      @there += 1 if @cells[@hp % 3]
+      @halves += 1 if @cells[(@hp + 1) % 3] == 0.5
+    end
+
+    def step_quarters
+      case @quarters[1]
+      when 0, 3 then @score += 1
+      when :up then @score += 2
+      else @score += 5
+      end
+      @score += 10 unless @quarters[1]
+      @quarters[1] = 0.25
+      @quarters[1] = nil if @hp == 4
+      @score += 100 if @quarters[1] == 0
+      @score += 1000 if @quarters[1] == 0.25
+    end
+
+    def step_names
+      @names.push(@hp.odd? ? "up" : nil) if @hp < 5
+      @nils += @names.count(nil)
+      @firsts += (@names.index(nil) || 0) + (@names.include?(nil) ? 10 : 0)
+    end
+  end
+
+  def test_an_array_given_a_number_or_nil_and_a_fraction_on_one_line
+    agrees("@cells[@hp % 3] = @hp.even? ? @held : 0.5", reads: %i[there halves], passes: 12, on: COMPILER) do
+      keeper = CellKeeper.new
+      there = halves = 0
+      game_loop do
+        keeper.tick
+        keeper.step_cells
+        there = keeper.there
+        halves = keeper.halves
+      end
+    end
+  end
+
+  def test_an_array_of_nothing_but_nil_is_given_a_fraction_after_other_kinds_are_asked_of_it
+    agrees("[nil, nil, nil] asked for 0, 3 and a Symbol, then given 0.25", reads: %i[score], passes: 9, on: COMPILER) do
+      keeper = CellKeeper.new
+      score = 0
+      game_loop do
+        keeper.tick
+        keeper.step_quarters
+        keeper.step_quarters
+        score = keeper.score
+      end
+    end
+  end
+
+  def test_an_array_counts_its_nils_below_a_line_that_gives_it_text_or_nil
+    agrees("@names.count(nil), @names.index(nil)", reads: %i[nils firsts], passes: 9, on: COMPILER) do
+      keeper = CellKeeper.new
+      nils = firsts = 0
+      game_loop do
+        keeper.tick
+        keeper.step_names
+        nils = keeper.nils
+        firsts = keeper.firsts
+      end
+    end
+  end
+
   def test_a_number_added_to_a_place_that_may_be_nil_stops_the_game
     stops("1 + alive where alive is nil", /nil can't be coerced into Integer/, passes: 4) do
       hp = 0
@@ -775,6 +1101,305 @@ class TestFlagThenNumber < Minitest::Test
         nils += 1 if flags[0].nil?
         trues += 1 if flags[0] == true
         nums += flags[0] if flags[0] == 3
+      end
+    end
+  end
+
+  # A number that may be nil, read from one place and given to another beside a second kind, is
+  # told from false there, whichever was given first.
+  def test_an_array_item_given_a_number_that_may_be_nil_beside_false
+    agrees("flags[i] = open && held", reads: %i[nils falses sum], passes: 13, on: COMPILER) do
+      flags = Array.new(3, false, capacity: 8)
+      passes = nils = falses = sum = 0
+      held = 3
+      game_loop do
+        passes += 1
+        held = passes % 4 == 1 ? nil : passes
+        flags[passes % 3] = passes % 3 != 0 && held
+        flags.pop if flags.size > 5
+        flags << (passes % 5 > 2 ? held : false)
+        nils += 1 if flags[passes % 3].nil?
+        falses += 1 if flags.last == false
+        nils += 100 if flags.last.nil?
+        sum += flags[1] || 5
+      end
+    end
+  end
+
+  def test_a_struct_member_in_an_array_given_a_number_that_may_be_nil_beside_false
+    agrees("pair.left = held, then false", reads: %i[nils falses sum], passes: 13, on: COMPILER) do
+      pairs = Array.new(3, capacity: 6) { FlagThenNumberPair.new(false, 0) }
+      passes = nils = falses = sum = 0
+      held = 3
+      game_loop do
+        passes += 1
+        held = passes % 4 == 1 ? nil : passes
+        pair = pairs[passes % 3]
+        pair.left = held
+        pair.left = false if passes % 5 == 2
+        pair.right = false
+        pair.right = held if passes > 4
+        nils += 1 if pair.left.nil?
+        falses += 1 if pair.left == false
+        nils += 100 if pair.right.nil?
+        falses += 100 if pair.right == false
+        sum += (pair.left || 5) + (pair.right || 6)
+      end
+    end
+  end
+
+  def test_a_number_that_may_be_nil_beside_a_symbol
+    agrees("held or a Symbol", reads: %i[nils truths same], passes: 13, on: COMPILER) do
+      passes = nils = truths = same = 0
+      held = 3
+      game_loop do
+        passes += 1
+        held = passes % 4 == 1 ? nil : passes
+        a = passes.even? ? held : :up
+        b = passes.even? ? :up : held
+        nils += (a.nil? ? 1 : 0) + (b.nil? ? 100 : 0)
+        truths += (a ? 1 : 0) + (b ? 100 : 0)
+        same += (a == :up ? 1 : 0) + (b == :up ? 100 : 0)
+      end
+    end
+  end
+
+  def test_a_number_that_may_be_nil_beside_a_string
+    agrees("held or a String", reads: %i[nils truths same], passes: 13, on: COMPILER) do
+      passes = nils = truths = same = 0
+      held = 3
+      game_loop do
+        passes += 1
+        held = passes % 4 == 1 ? nil : passes
+        a = passes.even? ? held : "hi"
+        b = passes.even? ? "hi" : held
+        nils += (a.nil? ? 1 : 0) + (b.nil? ? 100 : 0)
+        truths += (a ? 1 : 0) + (b ? 100 : 0)
+        same += (a == "hi" ? 1 : 0) + (b == "hi" ? 100 : 0)
+      end
+    end
+  end
+
+  def test_a_number_that_may_be_nil_beside_a_fraction
+    agrees("held or a fraction", reads: %i[nils truths same], passes: 13, on: COMPILER) do
+      passes = nils = truths = same = 0
+      held = 3
+      game_loop do
+        passes += 1
+        held = passes % 4 == 1 ? nil : passes
+        a = passes.even? ? held : 0.5
+        b = passes.even? ? 0.5 : held
+        nils += (a.nil? ? 1 : 0) + (b.nil? ? 100 : 0)
+        truths += (a ? 1 : 0) + (b ? 100 : 0)
+        same += (a == 0.5 ? 1 : 0) + (b == 0.5 ? 100 : 0)
+      end
+    end
+  end
+
+  # An Array that per-frame code makes keeps the byte beside each item too, those it starts with
+  # among them: the build that learns of the second kind fills the Array before the line that
+  # gives it.
+  def test_an_array_made_each_pass_given_a_flag_or_a_number_that_may_be_nil
+    agrees("items = [1, 2]; items[0] = open && held", reads: %i[twos nils falses last], passes: 13, on: COMPILER) do
+      passes = twos = nils = falses = last = 0
+      held = 3
+      game_loop do
+        passes += 1
+        held = passes % 4 == 1 ? nil : passes
+        items = [1, 2]
+        items[0] = (passes > 3 && held)
+        twos += items[1] == 2 ? 1 : 100
+        nils += 1 if items[0].nil?
+        falses += 1 if items[0] == false
+        items << (passes > 5 && held) if passes > 3
+        twos += items[1] == 2 ? 1 : 100
+        last += items.last ? items.size : 1000
+      end
+    end
+  end
+
+  def test_an_array_of_numbers_made_each_pass_given_true
+    agrees("items = [1, 2, 3]; items << true", reads: %i[numbers flags truths total], passes: 9, on: COMPILER) do
+      passes = numbers = flags = truths = total = 0
+      game_loop do
+        passes += 1
+        items = [1, 2, 3]
+        items << true if passes.odd?
+        items.each { |item| item == true ? flags += 1 : numbers += item }
+        truths += items.count(true) + (items.count(2) * 100)
+        total += 1 if items[passes % 3].is_a?(Integer)
+        total += 100 if items.last.is_a?(Integer)
+      end
+    end
+  end
+
+  def test_an_array_of_flags_symbols_or_numbers_made_each_pass_given_another_kind
+    agrees("flags[0] = 4, names << 4, numbers[1] = text", reads: %i[flags names words], passes: 9, on: COMPILER) do
+      passes = flags = names = words = 0
+      game_loop do
+        passes += 1
+        opens = [true, false]
+        opens[passes % 2] = passes
+        flags += (opens[0] == true ? 1 : 0) + (opens[1] == false ? 10 : 0) + (opens.count(passes) * 100)
+        ways = %i[up down]
+        ways << passes if passes > 2
+        names += (ways[0] == :up ? 1 : 0) + (ways.last == :down ? 10 : 0) + (ways.last == passes ? 100 : 0)
+        numbers = [1, 2]
+        numbers[1] = passes % 3 == 0 ? "ho" : passes
+        words += (numbers[0] == 1 ? 1 : 0) + (numbers[1] == "ho" ? 10 : 0) + (numbers[1] == passes ? 100 : 0)
+      end
+    end
+  end
+
+  def test_an_array_of_numbers_and_nil_made_each_pass_given_true
+    agrees("items = [1, nil, 3]; items << true", reads: %i[nils truths sizes], passes: 9, on: COMPILER) do
+      passes = nils = truths = sizes = 0
+      game_loop do
+        passes += 1
+        items = [1, nil, 3]
+        items << true if passes.odd?
+        items.each { |item| nils += 1 if item.nil? }
+        truths += items.count(true) + (items.count(3) * 10) + (items.count(1) * 100)
+        sizes += items.size
+      end
+    end
+  end
+
+  def test_an_array_of_nils_made_each_pass_given_a_fraction_that_may_be_nil
+    agrees("items = [nil, nil]; items << half", reads: %i[nils halves], passes: 9, on: COMPILER) do
+      passes = nils = halves = 0
+      game_loop do
+        passes += 1
+        half = passes % 3 == 0 ? nil : 0.5
+        items = [nil, nil]
+        items[passes % 2] = half if passes.even?
+        items << half if passes > 4
+        nils += items.count(nil)
+        halves += 1 if items.last == 0.5
+      end
+    end
+  end
+
+  # A read past the end gives nil, which is one more kind the byte may say.
+  def test_a_read_that_may_be_past_the_end_of_an_array_of_either_kind
+    agrees("found = items[at]; found ||= 3", reads: %i[threes], passes: 13, on: COMPILER) do
+      counter = FlagThenNumberCounter.new
+      threes = 0
+      game_loop do
+        counter.count_threes
+        threes = counter.shut
+      end
+    end
+  end
+
+  # `&.` asks the byte whether the place is nil, whatever kinds it holds beside it.
+  def test_a_call_with_safe_navigation_on_a_place_that_mixes_kinds
+    agrees("@held&.is_a?(Integer)", reads: %i[kinds same nils sums], passes: 13, on: COMPILER) do
+      box = FlagThenNumberBox.new(nil)
+      passes = kinds = same = nils = sums = 0
+      game_loop do
+        passes += 1
+        box.held = passes % 3 == 0 ? nil : (passes > 7 ? :up : passes)
+        number = box.held&.is_a?(Integer)
+        kinds += number ? 1 : (number.nil? ? 10 : 100)
+        equal = box.held&.==(5)
+        same += equal ? 1 : (equal.nil? ? 10 : 100)
+        nils += 1 if box.held&.nil?.nil?
+        nils += 10 if box.held&.is_a?(Symbol)
+        sums += (box.held&.+(1) || 50) if passes < 8
+      end
+    end
+  end
+
+  # Two values that may be nil are equal where both are, however each keeps its nil.
+  def test_nil_is_equal_to_a_place_that_mixes_kinds_and_is_nil_from_either_side
+    agrees("nil == cell, text == cell", reads: %i[plain text], passes: 13, on: COMPILER) do
+      box = FlagThenNumberBox.new(false)
+      passes = plain = text = 0
+      game_loop do
+        passes += 1
+        cell = box.held
+        plain += (nil == cell ? 1 : 0) + (nil != cell ? 10 : 0) + (nil === cell ? 100 : 0) # rubocop:disable Style/NilComparison, Style/CaseEquality, Style/YodaCondition -- the sides are what is asked
+        word = passes % 5 < 2 ? nil : "hi"
+        text += (word == cell ? 1 : 0) + (cell == word ? 10 : 0) + (word != cell ? 100 : 0) + (word === cell ? 1000 : 0) # rubocop:disable Style/CaseEquality -- the same
+        box.held = passes % 4 == 1 ? nil : passes if passes > 4
+      end
+    end
+  end
+
+  # The same of every pair that keeps its nil in two different ways, by `==`, `!=` and `when`.
+  def test_two_values_that_may_be_nil_are_equal_where_both_are_nil
+    agrees("held == word, held == mixed", reads: %i[words mixes states whens], passes: 13, on: COMPILER) do
+      passes = words = mixes = states = whens = 0
+      game_loop do
+        passes += 1
+        held = passes % 3 == 0 ? nil : passes
+        word = passes.even? ? nil : "hi"
+        name = passes.odd? ? nil : :up
+        mixed = passes % 5 == 0 ? nil : (passes.even? ? :up : passes)
+        words += (held == word ? 1 : 0) + (word == held ? 10 : 0) + (held != word ? 100 : 0)
+        mixes += (held == mixed ? 1 : 0) + (held != mixed ? 100 : 0)
+        states += (name == mixed ? 1 : 0) + (name != mixed ? 100 : 0)
+        case held
+        when word then whens += 1
+        when mixed then whens += 10
+        else whens += 100
+        end
+        case mixed
+        when word then whens += 1000
+        when name then whens += 10_000
+        when held then whens += 100_000
+        end
+      end
+    end
+  end
+
+  def test_a_range_is_asked_of_a_place_that_mixes_kinds
+    agrees("case held when 1..4", reads: %i[runs flags halves], passes: 13, on: COMPILER) do
+      passes = runs = flags = halves = 0
+      game_loop do
+        passes += 1
+        held = passes % 3 == 0 ? nil : (passes > 9 ? true : passes)
+        case held
+        when 1..4 then runs += 1
+        when nil then runs += 10
+        else runs += 100
+        end
+        flags += (1..4) === (passes % 3 == 0 || passes) ? 1 : 10 # rubocop:disable Style/CaseEquality -- a `when`'s own question
+        half = passes.even? ? 1.5 : (passes % 3 == 0 ? :up : passes)
+        halves += 1 if (1..2) === half # rubocop:disable Style/CaseEquality -- the same
+      end
+    end
+  end
+
+  def test_an_array_the_game_only_reads_is_searched_for_a_place_that_mixes_kinds
+    agrees("[1, 2, :up, nil].include?(held)", reads: %i[found plain], passes: 13, on: COMPILER) do
+      passes = found = plain = 0
+      game_loop do
+        passes += 1
+        held = passes % 3 == 0 ? nil : (passes > 9 ? :up : passes)
+        held = true if passes == 5
+        found += 1 if [1, 2, :up, nil].include?(held)
+        plain += 1 if [5, 7, true].include?(held)
+      end
+    end
+  end
+
+  # The parameter's own copy keeps its kind in a byte, written with it on each call: the byte of the
+  # call before would say that the new value is a Symbol.
+  def test_a_parameter_of_a_method_or_a_block_given_another_kind_there
+    agrees("def count_shut(open)", reads: %i[shut closed], passes: 13, on: COMPILER) do
+      counter = FlagThenNumberCounter.new
+      turns = [1, 2]
+      passes = shut = closed = 0
+      game_loop do
+        passes += 1
+        counter.count_shut(passes.odd?, passes)
+        counter.count_closed(passes % 4, passes)
+        turns[passes % 2] = passes
+        counter.count_each(turns, passes)
+        shut = counter.shut
+        closed = counter.closed
       end
     end
   end

@@ -89,7 +89,8 @@ module VBlank
       # +name+ asked of +receiver+, which holds a number or a flag as the game plays.
       def mixed_call(node, receiver, name, arguments, keywords)
         return opposite(truth(receiver)) if name == :!
-        return (receiver.nilable? ? receiver.nil_test : false) if name == :nil?
+        return nil_test(receiver) if name == :nil?
+        return class_question(node, arguments.first, receiver) if %i[is_a? kind_of?].include?(name) && arguments.one? && arguments.first.is_a?(Module)
         return mixed_compared_with_nil(receiver, name) if Walk::VALUE_COMPARES.include?(name) && arguments.size == 1 && arguments.first.nil?
         return mixed_compared_with_mixed(node, receiver, name, arguments.first) if Walk::VALUE_COMPARES.include?(name) && arguments.one? && mixed?(arguments.first)
 
@@ -190,12 +191,12 @@ module VBlank
         end
       end
 
-      # +name+ asked of a Symbol written in the game with +arguments+ where one holds a Symbol as
+      # +name+ asked of a Symbol, or a place that holds one, with +arguments+ where one holds a Symbol as
       # the game plays: they are equal where the other holds a Symbol of that name. Anything else is
       # NOT_ANSWERED.
       def mixed_symbol_argument_call(node, receiver, name, arguments, keywords)
         other = arguments.first
-        return Walk::NOT_ANSWERED unless receiver.is_a?(Symbol) && mixed?(other) && arguments.one? && keywords.empty? && Walk::VALUE_COMPARES.include?(name)
+        return Walk::NOT_ANSWERED unless (receiver.is_a?(Symbol) || receiver.is_a?(Kinds::State)) && mixed?(other) && arguments.one? && keywords.empty? && Walk::VALUE_COMPARES.include?(name)
         return name == :!= unless other.symbol?
 
         played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
@@ -229,13 +230,20 @@ module VBlank
         end
       end
 
-      # `receiver == nil` and its relatives: a test of the byte where the place may hold nil, and
-      # never equal where it may not.
-      def mixed_compared_with_nil(receiver, name)
-        same = receiver.nilable? ? receiver.nil_test : false
-        return same unless name == :!=
+      # `receiver == nil`, `nil == receiver` and their relatives.
+      def mixed_compared_with_nil(receiver, name) = name == :!= ? present_test(receiver) : nil_test(receiver)
 
-        same.is_a?(DSL::Condition) ? opposite(same) : !same
+      # `range === subject`, +subject+ a place that mixes kinds: a number or a fraction is asked
+      # whether it lies in +range+, and nothing else does.
+      def mixed_range_test(node, subject, range) = number_of_mixed_test(node, subject) { |number| given_matches(node, number, range) }
+
+      # The test the block gives of the number that +mixed+ holds, handed as a whole number, and
+      # as a fraction where it may be one: false where it holds neither.
+      def number_of_mixed_test(node, mixed)
+        whole = test_where(node, mixed.number_test, false) { yield mixed.number }
+        return whole unless mixed.fraction?
+
+        either_test(whole, test_where(node, mixed.fraction_test, false) { yield mixed.fraction })
       end
 
       # The operators that take a number and the ones that order it, whose answer Ruby stops on
@@ -248,6 +256,12 @@ module VBlank
       # A number is never equal to true or false; arithmetic and ordering with true or false stop
       # the game as Ruby does. Any other call is NOT_ANSWERED.
       def mixed_argument_call(node, receiver, name, arguments, keywords)
+        if arguments.one? && keywords.empty? && mixed?(arguments.first)
+          range = receiver.is_a?(Range) || receiver.is_a?(Walk::PlayedRange)
+          return mixed_compared_with_nil(arguments.first, name) if receiver.nil? && Walk::VALUE_COMPARES.include?(name)
+          return mixed_range_test(node, arguments.first, receiver) if name == :=== && range
+        end
+
         answer = mixed_words_argument_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(Walk::NOT_ANSWERED)
 

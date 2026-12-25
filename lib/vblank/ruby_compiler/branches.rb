@@ -186,9 +186,7 @@ module VBlank
       def safe_call_present_test(part)
         receiver = value(part.node.receiver)
         part.shared.receiver = receiver
-        return false if receiver.nil?
-        return words_truth(receiver) if receiver.is_a?(Kinds::Words) && receiver.strings.include?(nil)
-        return present_test(receiver) if or_nil?(receiver)
+        return present_test(receiver) if receiver.nil? || may_be_nil?(receiver)
 
         note_nil_asked(receiver)
         true
@@ -198,14 +196,9 @@ module VBlank
       def safe_call_rest_test(part)
         node = part.node
         receiver = part.shared.receiver
-        if receiver.is_a?(Kinds::Words) && receiver.strings.include?(nil)
-          strings = receiver.strings.compact
-          return false if strings.empty?
+        return false if nil_for_sure?(receiver)
 
-          return truth(call_on(node, receiver.with(strings: strings.freeze)))
-        end
-
-        given = call_on(node, taken(or_nil?(receiver) ? taken_held(receiver) : receiver))
+        given = call_on(node, taken(may_be_nil?(receiver) ? taken_held(receiver) : receiver))
         refuse_own_not!(node, given) if @negated && or_nil?(receiver)
         given = apply(part.compared, given, :==, [value(part.compared.arguments.arguments.first)], {}) if part.compared
         truth(given)
@@ -675,6 +668,8 @@ module VBlank
         return part_when_test(condition, subject, given) if Kinds::MadeVariable.keepable?(subject)
         return given === subject unless played?(subject) || played?(given) || given.is_a?(Walk::PlayedRange) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
 
+        return mixed_range_test(condition, subject, given) if mixed?(subject) && (given.is_a?(Range) || given.is_a?(Walk::PlayedRange))
+
         case given
         when Range then range_test(condition, subject, given.begin, given.end, given.exclude_end?)
         when Walk::PlayedRange
@@ -820,6 +815,8 @@ module VBlank
         made_of =
           case value
           when Kinds::OrNil then return or_nil_class_question(node, kind, value)
+          when Kinds::Mixed then return value.class_test(kind)
+          when Kinds::Words then return words_class_question(kind, value)
           when Kinds::Choice then return one_of_test(value, members_of(value, kind))
           when ArrayRoom, Walk::PlayedArray then Array
           when Walk::PlayedRange then Range

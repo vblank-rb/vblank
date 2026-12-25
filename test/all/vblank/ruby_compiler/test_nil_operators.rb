@@ -919,13 +919,16 @@ class TestNilOperators < Minitest::Test
         m += 1 if x
       end
     end
-    refused("n ||= :idle on a number", /another kind/, on: :compiled) do
+    agrees("n ||= :idle on a number", reads: %i[k idles numbers], passes: 6, on: COMPILER) do
       n = 3
-      k = 0
+      k = idles = numbers = 0
       game_loop do
         k += 1
         n = nil if k == 3
+        n = 4 if k == 5
         n ||= :idle
+        idles += 1 if n == :idle
+        numbers += n if n.is_a?(Integer)
       end
     end
   end

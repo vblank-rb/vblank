@@ -617,7 +617,7 @@ module VBlank
       def item_local(given, node)
         number = item_number(given)
         site = @builder.variable_site(:local, place(node))
-        return nil if number.nil? || @builder.or_nil?(site)
+        return nil if number.nil? || @builder.or_nil?(site) || Kinds::Variable.mixes_at?(@builder, site)
 
         copy = @builder.hidden_variable(:copy, like: number)
         @builder.note_item_copy(copy.name)

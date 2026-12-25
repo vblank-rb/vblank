@@ -491,11 +491,9 @@ module VBlank
       # true.
       def safe_call(node, test: false)
         receiver = value(node.receiver)
-        return nil if receiver.nil?
+        return nil if nil_for_sure?(receiver)
 
-        return safe_call_on_words(node, receiver, test) if receiver.is_a?(Kinds::Words) && receiver.strings.include?(nil)
-
-        unless or_nil?(receiver)
+        unless may_be_nil?(receiver)
           note_nil_asked(receiver)
           answer = call_on(node, taken(receiver))
           return test ? truth(answer) : answer
@@ -503,7 +501,7 @@ module VBlank
 
         present = present_test(receiver)
         call = -> { call_on(node, taken(taken_held(receiver))) }
-        if test && [node.arguments, node.block].compact.none? { |each| acts?(each) }
+        if test && or_nil?(receiver) && [node.arguments, node.block].compact.none? { |each| acts?(each) }
           return test_where(node, present, false, slot_tested: receiver.slots?, by_branch: true) { |_in_branch| call.call.tap { |given| refuse_own_not!(node, given) if @negated } }
         end
 
@@ -512,20 +510,6 @@ module VBlank
         leave_test_of_branch
         answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|
           call.call.tap { |given| discard_answer(node, given) } if holds
-        end
-        test ? truth(answer) : answer
-      end
-
-      # `words&.name` where +words+ may be nil: the call is made only on the Strings it holds when
-      # it is not nil.
-      def safe_call_on_words(node, words, test)
-        present = words_truth(words)
-        strings = words.strings.compact
-        return nil if strings.empty?
-
-        held = words.with(strings: strings.freeze)
-        answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|
-          call_on(node, held).tap { |given| discard_answer(node, given) } if holds
         end
         test ? truth(answer) : answer
       end

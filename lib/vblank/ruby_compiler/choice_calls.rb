@@ -334,7 +334,7 @@ module VBlank
         return choice_test(node, other) { |object| member_test(node, one, object, relation) } if choice?(other)
 
         if choice_of(one)
-          both_nil = both_tests(nil_test(one), other.nil? || (or_nil?(other) && nil_test(other)))
+          both_nil = both_tests(nil_test(one), nil_test(other))
           return either_test(both_nil, where_present(node, one, false) { member_test(node, taken_held(one), other, relation) })
         end
         return ArrayCalls::NOT_ANSWERED unless choice_of(other)
@@ -347,7 +347,7 @@ module VBlank
       # any other is: Ruby's `given === subject`.
       def choice_when_test(condition, subject, given)
         if or_nil?(given) && given.choice
-          both_nil = both_tests(nil_test(given), subject.nil? || (or_nil?(subject) && nil_test(subject)))
+          both_nil = both_tests(nil_test(given), nil_test(subject))
           return either_test(both_nil, where_present(condition, given, false) { when_matches(condition, subject, taken_held(given)) })
         end
         return choice_test(condition, given) { |object| when_matches(condition, subject, object) } if choice?(given)

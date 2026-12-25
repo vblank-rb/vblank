@@ -1010,7 +1010,9 @@ module VBlank
         return given if var_line_handle_for_parameter?(given, name, block)
 
         site = @builder.variable_site(name, place(node))
-        return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)
+        # One that an earlier build found to be given nil or another kind keeps what says so from
+        # its first write.
+        return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site) || Kinds::Variable.mixes_at?(@builder, site)
 
         # A copy the build leaves out once it proves the method reads it before the number it was
         # given from can change (IR::UnneededCopies). A true or false is kept as the 1 or 0 its test
