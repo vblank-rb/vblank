@@ -35,8 +35,8 @@ module VBlank
       def exchanged(routine) = names_in_bits(@passed[routine] | @returned[routine])
 
       # Can a call of +routine+ read the number +name+ held as the call started, or leave that
-      # number to be read after it?
-      def taken_in?(routine, name) = (@exposed.fetch(routine) | @read_after[routine]).anybits?(bit(name))
+      # number to be read after it? One that the routine sets on every path is not left.
+      def taken_in?(routine, name) = (@exposed.fetch(routine) | (@read_after[routine] & ~@must.fetch(routine))).anybits?(bit(name))
 
       # Can a number +routine+ sets in +name+ be read after the call?
       def left_out?(routine, name) = (@written.fetch(routine) & @read_after[routine]).anybits?(bit(name))
@@ -99,17 +99,22 @@ module VBlank
         when :if
           otherwise = line.else ? block(line.else.children, live, caller, jumps) : live
           named(line.cond) | block(line.children, live, caller, jumps) | otherwise
-        when :loop, :repeat then turns(line, live, caller)
+        when :loop then turns(line, live, caller)
+        when :repeat then turns(line, live, caller, set_first: bit(line.index), asked_first: named(line.stop_when))
         when :break_repeat then live | jumps.after
         when :next_repeat then live | jumps.again
         else other(line, live, caller)
         end
       end
 
-      def turns(line, live, caller)
-        head = live | line.operand_nodes.reduce(0) { |bits, node| bits | named(node) }
+      # A counted loop sets the number it counts with at the top of each round, before its
+      # +asked_first+ test or a line of its own reads it. So that number is read from before the
+      # loop only where a line after the loop reads it, since a loop of no rounds never sets it.
+      def turns(line, live, caller, set_first: 0, asked_first: 0)
+        head = live | (asked_first & ~set_first)
+        head |= named(line.count) if line.kind == :repeat
         loop do
-          again = head | block(line.children, head, caller, Jumps.new(after: live, again: head))
+          again = head | (block(line.children, head, caller, Jumps.new(after: live, again: head)) & ~set_first)
           return head if again == head
 
           head = again

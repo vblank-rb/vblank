@@ -390,7 +390,7 @@ read here has that problem, because none restarts a program from a chosen point.
 
 ### 10. Reading a method once for all its calls
 
-*Files: `methods.rb`, `calls.rb`, `ir/copied_routines.rb`.*
+*Files: `methods.rb`, `calls.rb`, `ir/copied_routines.rb`, `ir/pass_estimate.rb`.*
 
 **The method.** Make one copy of a method for each combination of the *kinds* of its arguments,
 never of their values. Shed Skin does this, by the *cartesian product algorithm*. Partial
@@ -400,7 +400,14 @@ its kinds settled, as our loops do.
 
 **Judgement: weaker, and being mended.** On `main` a method is read again at each call, copied by
 value with no limit, which is the case the book warns of. `IR::CopiedRoutines` joins the copies
-later, after the time is spent. One copy for each set of argument kinds, the standard method, was
+later, after the time is spent. That is *function merging*: Rocha and others, "Function Merging by
+Sequence Alignment" (2019), merge where code is saved, and leave out the routines that run most, by
+counts from playing the program. We have no play to count while building, so `IR::PassEstimate`
+guesses how often each line runs, with two guesses from Wu and Larus, "Static Branch Frequency and
+Program Profile Analysis" (1994): half for a branch, about eight rounds for a loop. The rate a
+merge is held to, a pass longer by at most a tenth of what the program gets smaller by, asking
+with one round for such a loop and with a thousand as well as with eight, and the rule that each
+state of a game is a pass of its own are ours. One copy for each set of argument kinds, the standard method, was
 tried and set aside: in the slowest game most of the walks were trials taken back (12), and leaving
 those early gained more, with the same bytes and no limit to choose.
 

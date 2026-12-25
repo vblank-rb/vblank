@@ -217,7 +217,7 @@ module VBlank
                               :recording_voice_hz, :lowest_square_hz,
                               :voice_output_hz, :largest_memory_bytes, :work_memory_bytes, :work_memory_kept_bytes,
                               :roomier_memory_bytes, :variables_go_far, :sprites_placed_before_wait, :rumbles, :plays_bios_start_up,
-                              :whole_screen_size, :extension, :code_cache_bytes, :face_fill_skips_outside_window,
+                              :whole_screen_size, :extension, :code_cache_bytes, :quick_code_bytes, :variable_read_nodes, :slot_at_variable_nodes, :face_fill_skips_outside_window,
                               :face_fill_by_row_middles, :pixel_size, :shows_bigger_pixels, :bigger_pixels_fade_areas, :bigger_pixels_pixelate, :bigger_pixels_camera,
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles, :narrow_list_slots,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
@@ -328,6 +328,18 @@ module VBlank
       # reads every instruction from memory as it runs it, or memory as quick as a cache). Where it is
       # small, a routine run over and over is best written short, as a loop, so it stays in the cache
       # (IR::PlaceDrawing#face_loop_statements).
+      #
+      # +quick_code_bytes+ is the size of the small memory that the console's build copies the
+      # busiest code to, since it runs quicker there than from the cartridge, less what the build
+      # keeps for itself, or nil where the console runs all code from one kind of memory. The game's
+      # variables take some of it too, so no game fits more code than this.
+      #
+      # +variable_read_nodes+ is how much longer a line takes where a number in it is read from a
+      # variable and not written in the line, and +slot_at_variable_nodes+ the same where the number
+      # is a list's index. Both are counted in the nodes a line is made of, each taken as the same
+      # work (IR::PassEstimate), so they say how a read compares with the rest of what the console
+      # does, not how long it takes. Where the console has a quick memory they are for code in it
+      # (IR::CopiedRoutines).
       #
       # +face_fill_skips_outside_window+ is true where the console's cartridge fills a place's faces
       # with a routine of its own that passes over a face wholly outside its window before it does any
@@ -444,7 +456,7 @@ module VBlank
       # +drops_backgrounds_across_turning_screen+ marks a console that loses a background where the
       # setting up changes between the tiled screen and the turning one
       # (Guardrails::Checks::BackgroundAcrossTurningScreen).
-      def initialize(code_cache_bytes: nil, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
+      def initialize(code_cache_bytes: nil, quick_code_bytes: nil, variable_read_nodes: 1, slot_at_variable_nodes: 1, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
                      gives_up_rows: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
@@ -660,6 +672,15 @@ module VBlank
                               # The 32K quick memory, 4K of it the stack and the framework's own.
                               work_memory_bytes: 32 * 1024, work_memory_kept_bytes: 4 * 1024,
                               roomier_memory_bytes: 256 * 1024,
+                              # A number written in an instruction takes no time of its own, and a
+                              # load is three cycles where most instructions are one (GBATEK, "ARM
+                              # CPU Instruction Cycle Times"). A slot at a written index is one load
+                              # too. At a variable's, a store takes seven instructions more: the
+                              # index is loaded, held to the list's size (two), scaled and added,
+                              # and the place is put by while the value is loaded (two). That is
+                              # twelve cycles, where a node of other work takes one or two.
+                              variable_read_nodes: 2, slot_at_variable_nodes: 8,
+                              quick_code_bytes: 28 * 1024, # that memory, less the 4K kept
                               # A variable is reached by its distance from the quick memory's start.
                               variables_go_far: false,
                               # The sprite table and the scroll are written straight into the

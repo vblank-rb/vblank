@@ -3,6 +3,21 @@
 require "test_helper"
 require "ruby_answers"
 
+# Work that makes a pass long, so that a few calls more or less in it do not show: a loop of many
+# rounds, which the build takes to run on half the passes. It never does, so no test waits for it.
+class CopiedPassWork
+  def initialize = @sum = 0
+
+  def work(turn)
+    return unless turn < 0
+
+    60_000.times do |i|
+      @sum += i
+      @sum &= 0xFF
+    end
+  end
+end
+
 # A board looked over a square at a time: a long method, handed each square's number in turn.
 class CopiedBoard
   attr_reader :moves, :total
@@ -122,6 +137,89 @@ class CopiedTally
   end
 end
 
+# Work done a step at a time until it has caught up with the turn, so once on nearly every pass. A
+# build cannot tell the loop from one that goes round often.
+class CopiedCatchUp
+  def initialize = @done = @sum = 0
+
+  def catch_up(turn)
+    while @done < turn
+      @done += 1
+      20.times { |i| @sum = (@sum + i) & 0xFF }
+    end
+  end
+end
+
+# Counts the squares of a kind, which it is handed: the number is read in every round of a loop, as
+# many as the board has squares, or as are in use.
+class CopiedCounter
+  attr_reader :lead
+
+  def initialize
+    @squares = Array.new(360) { |i| i % 3 }
+    @used = 340
+    @lead = @moves = 0
+  end
+
+  # The two loops make the pass longer to a build, which cannot know how seldom they run.
+  def move(again)
+    @moves = (@moves + 1) % 360
+    @squares[@moves] = (@squares[@moves] + 1) % 3
+    @used = 300 + (@moves % 60)
+    return unless again
+
+    360.times { |i| @squares[i] = 0 }
+    360.times { |i| @squares[i] += i % 5 }
+  end
+
+  # Counts the squares, all of them or the ones in use, in enough lines that one routine is the
+  # smaller program.
+  def count(kind, all: true)
+    found = 0
+    if all
+      360.times { |i| found += 1 if @squares[i] == kind }
+    else
+      @used.times { |i| found += 1 if @squares[i] == kind }
+    end
+    ends = 0
+    ends += 1 if @squares[0] == 0
+    ends += 1 if @squares[11] == 0
+    ends += 1 if @squares[108] == 0
+    ends += 1 if @squares[299] == 0
+    found += 3 if ends == 4
+    found += 2 if ends == 3
+    found += 1 if ends == 2
+    @lead = kind if found > 32
+    @lead = 0 if found < 8 && @lead == kind
+    found
+  end
+end
+
+# Looks for the place where the squares add up to a number that it is handed, and asks about the
+# number at the top of each round.
+class CopiedSearch
+  attr_reader :found
+
+  def initialize
+    @squares = Array.new(60) { |i| i % 7 }
+    @found = @turn = 0
+  end
+
+  def search(number)
+    @turn = (@turn + 1) % 60
+    @squares[@turn] = (@squares[@turn] + 1) % 7
+    at = sum = 0
+    while sum + @turn < number
+      sum += @squares[at % 60]
+      at += 1
+    end
+    @found += 1 if @squares[at % 60] == 0
+    @found += 2 if @squares[at % 60] == 1 && @found == 77
+    @found += at
+    @found &= 0xFFF
+  end
+end
+
 # A long method of numbers alone, which a timer's `on_tick` block can run.
 class CopiedSums
   attr_reader :total
@@ -185,7 +283,8 @@ class CopiedKinds
   end
 end
 
-# The routines a method is built into, one for each number it was handed, made one (IR::CopiedRoutines).
+# The routines a method is built into, one for each number it was handed, made one where the game
+# gets smaller by much more than a pass gets longer (IR::CopiedRoutines).
 class TestCopiedRoutines < Minitest::Test
   include RubyAnswers
 
@@ -201,17 +300,122 @@ class TestCopiedRoutines < Minitest::Test
     assert_includes rom.hidden_variables.map(&:why), :handed
   end
 
-  def test_many_calls_of_a_short_method_keep_their_numbers_written_in
+  # The same calls, with nothing else in the pass. Most of the pass goes to them, and most of the
+  # program is their copies.
+  def test_copies_that_are_most_of_the_program_are_one_routine_though_most_of_a_pass_goes_to_them
     program = built_program(:compiled) do
-      tally = CopiedTally.new
-      t = 0
+      board = CopiedBoard.new
+      t = turn = 0
       game_loop do
-        64.times { |i| tally.tally(i) }
+        turn += 1
+        board.stir(turn)
+        31.times { |i| board.look_at(i + 5) }
+        t = board.total
+      end
+    end
+
+    assert_equal 1, routines(program, "look_at").size
+  end
+
+  def test_copies_that_read_their_number_in_every_round_of_a_loop_keep_it_written_in
+    program = built_program(:compiled, &counting_two_kinds(all: true))
+
+    assert_equal 2, routines(program, "count", of: "CopiedCounter").size
+  end
+
+  def test_so_do_copies_whose_loop_goes_as_many_rounds_as_a_variable_says
+    program = built_program(:compiled, &counting_two_kinds(all: false))
+
+    assert_equal 2, routines(program, "count", of: "CopiedCounter").size
+  end
+
+  # A `while` asks its test at the top of each round, so a number read there is read that often.
+  def test_so_do_copies_whose_loop_asks_about_the_number_each_round
+    program = built_program(:compiled) do
+      looker = CopiedSearch.new
+      found = 0
+      game_loop do
+        [30, 41, 42, 43, 44, 35, 36, 37].each { |number| looker.search(number) }
+        found = looker.found
+      end
+    end
+
+    assert_equal 8, routines(program, "search", of: "CopiedSearch").size
+  end
+
+  # The number a loop counts with is set at the top of each round before anything reads it, and the
+  # count of squares on the method's first line, so neither is copied into the one routine before a
+  # call of it. Only the answer is copied out.
+  def test_no_number_is_copied_into_a_method_that_sets_it_before_it_reads_it
+    game = proc do
+      counter = CopiedCounter.new
+      first = second = 0
+      game_loop do
+        counter.move(pressed(:start))
+        first = counter.count(1)
+        counter.move(false)
+        second = counter.count(1)
+      end
+    end
+    program = built_program(:compiled, &game)
+    copies = program.walk.select { |node| node.kind == :set && node.value.is_a?(VBlank::IR::Node) && node.value.kind == :var_ref }
+
+    assert_equal 1, routines(program, "count", of: "CopiedCounter").size
+    assert_empty(copies.select { |copy| copy.var.start_with?("__handed_") })
+    assert_equal 2, copies.count { |copy| copy.value.name.start_with?("__handed_") }
+    agrees("squares counted twice a pass", reads: %i[first second], passes: 4, on: COMPILER, &game)
+  end
+
+  # A menu that got slower would show, however long a pass of the level beside it is.
+  def test_copies_that_a_short_state_runs_are_weighed_with_that_state_alone
+    program = built_program(:compiled) do
+      counter = CopiedCounter.new
+      work = CopiedPassWork.new
+      state = turn = black = white = 0
+      game_loop do
+        turn += 1
+        case state
+        when 0 then work.work(turn)
+        when 1
+          counter.move(false)
+          black = counter.count(1)
+          white = counter.count(2)
+        end
+        state = pressed(:a) ? 1 : 0
+      end
+    end
+
+    assert_equal 2, routines(program, "count", of: "CopiedCounter").size
+  end
+
+  # Each round of a loop over the squares reads the number that the method was handed.
+  private def counting_two_kinds(all:)
+    proc do
+      counter = CopiedCounter.new
+      black = white = 0
+      game_loop do
+        counter.move(pressed(:start))
+        black = counter.count(1, all: all)
+        white = counter.count(2, all: all)
+      end
+    end
+  end
+
+  def test_a_short_method_called_a_few_times_in_a_long_pass_is_one_routine
+    game = proc do
+      tally = CopiedTally.new
+      work = CopiedPassWork.new
+      t = turn = 0
+      game_loop do
+        turn += 1
+        work.work(turn)
+        12.times { |i| tally.tally(i) }
         t = tally.total
       end
     end
 
-    assert_equal 64, routines(program, "tally", of: "CopiedTally").size
+    assert_equal %w[CopiedTally_tally], routines(built_program(:compiled, &game), "tally", of: "CopiedTally").map { |each| each.name.to_s }
+    agrees("12 numbers added up", reads: %i[t], passes: 4, on: COMPILER, &game)
   end
 
   # A handler can run between any two lines of the game, and so between a number and its call.
@@ -232,7 +436,13 @@ class TestCopiedRoutines < Minitest::Test
       image(:copied_red, "#" => :red) { "#" }
       image(:copied_blue, "#" => :blue) { "#" }
       kinds = CopiedKinds.new(self)
-      game_loop { 64.times { |i| kinds.stamp(i) } }
+      work = CopiedPassWork.new
+      turn = 0
+      game_loop do
+        turn += 1
+        work.work(turn)
+        64.times { |i| kinds.stamp(i) }
+      end
     end
 
     names = routines(built_program(:compiled, &game), "stamp", of: "CopiedKinds").map { |routine| routine.name.to_s }
@@ -245,8 +455,11 @@ class TestCopiedRoutines < Minitest::Test
   def test_copies_that_hold_a_fraction_and_a_whole_number_are_two_routines
     game = proc do
       kinds = CopiedKinds.new(self)
-      t = 0
+      work = CopiedPassWork.new
+      t = turn = 0
       game_loop do
+        turn += 1
+        work.work(turn)
         64.times { |i| kinds.drift(i, i.even? ? 0.5 : 1) }
         t = kinds.total
       end
@@ -259,8 +472,11 @@ class TestCopiedRoutines < Minitest::Test
   def test_copies_that_read_lists_of_two_widths_are_two_routines
     game = proc do
       kinds = CopiedKinds.new(self)
-      t = 0
+      work = CopiedPassWork.new
+      t = turn = 0
       game_loop do
+        turn += 1
+        work.work(turn)
         64.times { |i| kinds.pick(i) }
         t = kinds.total
       end
@@ -280,8 +496,11 @@ class TestCopiedRoutines < Minitest::Test
     game = proc do
       screen :bitmap
       marker = CopiedMarker.new(self)
-      t = 0
+      work = CopiedPassWork.new
+      t = turn = 0
       game_loop do
+        turn += 1
+        work.work(turn)
         40.times { |i| marker.show(i) }
         t = marker.sum
       end
@@ -305,10 +524,12 @@ class TestCopiedRoutines < Minitest::Test
   def test_an_answer_of_each_call_reaches_the_caller
     game = proc do
       board = CopiedBoard.new
+      work = CopiedPassWork.new
       found = turn = 0
       game_loop do
         turn += 1
         board.stir(turn)
+        work.work(turn)
         31.times { |i| found += board.look_at(i + 5) * (i + 1) }
         found &= 0xFFFF
       end
@@ -324,10 +545,12 @@ class TestCopiedRoutines < Minitest::Test
     game = proc do
       board = CopiedBoard.new
       asker = CopiedAsker.new(board)
+      work = CopiedPassWork.new
       found = turn = 0
       game_loop do
         turn += 1
         board.stir(turn)
+        work.work(turn)
         31.times { |i| asker.ask(i + 5) }
         found = asker.found
       end
@@ -342,10 +565,12 @@ class TestCopiedRoutines < Minitest::Test
   def test_numbers_worked_out_from_the_squares_number_stay_rubys
     game = proc do
       board = CopiedBoard.new
+      work = CopiedPassWork.new
       t = turn = 0
       game_loop do
         turn += 1
         board.stir(turn)
+        work.work(turn)
         40.times { |i| board.weigh(i) }
         t = board.total
       end
@@ -368,6 +593,23 @@ class TestCopiedRoutines < Minitest::Test
     assert_equal 2, routines(program, "look_at").size
   end
 
+  # The pass is long enough for a merge only if the loop is taken to go round often.
+  def test_a_loop_that_catches_up_with_the_turn_is_no_reason_for_a_merge
+    program = built_program(:compiled) do
+      board = CopiedBoard.new
+      work = CopiedCatchUp.new
+      t = turn = 0
+      game_loop do
+        turn += 1
+        work.catch_up(turn)
+        2.times { |i| board.look_at(i) }
+        t = board.total
+      end
+    end
+
+    assert_equal 2, routines(program, "look_at").size
+  end
+
   private
 
   def routines(program, method, of: "CopiedBoard")
@@ -377,10 +619,12 @@ class TestCopiedRoutines < Minitest::Test
   def looking_at_each_square
     proc do
       board = CopiedBoard.new
+      work = CopiedPassWork.new
       m = t = turn = 0
       game_loop do
         turn += 1
         board.stir(turn)
+        work.work(turn)
         31.times { |i| board.look_at(i + 5) }
         m = board.moves
         t = board.total

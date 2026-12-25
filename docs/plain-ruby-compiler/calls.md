@@ -70,12 +70,17 @@ are compiled for the errors the game raises and for the errors Ruby raises as th
 **A method handed many known numbers** (in each round of a loop written out, say) is walked once for each, so its
 numbers are all worked out in Ruby, and then the routines that came out alike are made one. Where two differ only in
 numbers written in places a variable can stand, or in the names of the variables each made for itself, one routine
-takes those as variables set before each call (`IR::CopiedRoutines`, the shortcut `copied_routines_merged`). It is
-done only to a long method built many times, where it takes thousands of nodes out of the program: the copies of a
-short method keep their numbers written in, which is the quicker code. A copy that differs in anything else (a
-picture, a color, a list, a multiplier, the shape of its lines) keeps a routine of its own, and so does a routine
-that can reach itself by calls. `IR::RoutineFlows` works out which variables' numbers go into a routine or come out
-of it, and those are copied around the call.
+takes those as variables set before each call (`IR::CopiedRoutines`, the shortcut `copied_routines_merged`). The
+copies with their numbers written in are the quicker code and the bigger program, and the two are weighed at one rate:
+no pass may get longer by more than a tenth of what the program gets smaller by, each as a share of the whole, by an
+estimate from the program's lines (`IR::PassEstimate`). The console's description gives how much longer a line is
+where it reads a number from a variable. A loop whose rounds are worked out as the game plays is taken to go round
+once, eight times and a thousand times, and a merge must hold for each. So the many copies of a long method are one
+routine though most of a pass goes to them, and two copies of a loop that reads its number in every round are two.
+Each state of a game is held to that by its own length. A copy that differs in anything else (a picture, a color, a
+list, a multiplier, the shape of its lines) keeps a routine of its own, and so does a routine that can reach itself by
+calls. `IR::RoutineFlows` works out which variables' numbers go into a routine or come out of it, and those are copied
+around the call.
 
 **Errors.** Ruby raises an error as a line runs, and so does the game. A `raise`, and an error
 Ruby itself would raise (a method on nil, `sort!` on Structs with no `<=>`, a write to a frozen

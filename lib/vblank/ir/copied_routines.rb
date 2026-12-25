@@ -11,10 +11,15 @@ module VBlank
     # itself. Where that is all that differs, one routine stands for them all: each number that
     # differs is a variable, set before each call to what that call's copy held.
     #
-    # Only a method whose copies make a program much bigger is made one routine: a copy of many
-    # lines, made many times (LEAST_COPY_NODES, LEAST_NODES_SAVED). A copy that keeps its numbers
-    # written in is the quicker one, so the rest stay as they were built. So does a routine that can
-    # reach itself by calls, since a run inside a run would write over what the first was handed.
+    # A copy that keeps its numbers written in is the quicker one, and all the copies together are
+    # the bigger program. Both are weighed as shares of the whole, at one rate: copies are made one
+    # routine where no pass gets longer by more than LONGER_FOR_SMALLER of what the program gets
+    # smaller by, by every bound of the estimate (PassEstimate.bounds). So the many copies of a long
+    # method are made one though most of a pass goes to them, and two copies of a loop over the
+    # number they were built for are not, since that takes little out and is felt in every round.
+    #
+    # A routine that can reach itself by calls stays as its copies, since a run inside a run would
+    # write over what the first was handed.
     #
     # The program does what it did. Every number was worked out while building, with Ruby's own
     # arithmetic, and only where it is written changes. So a number is taken out only where every
@@ -24,6 +29,12 @@ module VBlank
     # A copy may also have named one of its variables otherwise. The one routine then holds a new
     # one in its place, and where that variable's number goes into the copy or comes out of it
     # (RoutineFlows), it is copied over before the call and back after it.
+    #
+    # Method: function merging, the numbers that differ made parameters. Rocha and others, "Function
+    # Merging by Sequence Alignment" (2019), merge where the code saved is more than what is added,
+    # and found the program slowed by it to be quick again once the routines that run most were left
+    # out. Their count of runs came from playing the program; the estimate in place of it, and the
+    # rate in place of a list of routines to leave out, are ours.
     module CopiedRoutines
       # The operands, by the kind of node, where a variable can stand for a number on every console.
       OPEN_OPERANDS = Ractor.make_shareable({ set: %i[value], add: %i[operand], sub: %i[operand],
@@ -33,20 +44,19 @@ module VBlank
       # shift are not: a lowering writes a number there as quicker code than it has for a variable.
       OPEN_OPERATORS = %i[+ - & | ^ == != < <= > >=].freeze
 
-      # Where the two limits below came from: they were tried on one large game and on a few made-up
-      # games of a few lines each. Copies of a short method made one routine ran slower, on the Game
-      # Boy Color at half the frame rate, and the large game's copies are above both limits. So they
-      # are safe defaults, not any console's limit: a wrong one costs a game size or speed, and
-      # never changes what the game does.
+      # What a smaller program is worth: one part in a hundred of a pass for each ten in a hundred
+      # of the program. That is VBlank's own choice, a cartridge smaller by some forty parts in a
+      # hundred being worth a pass longer by four, and it is held to for one method's copies as for
+      # a whole game's.
+      #
+      # Both sides are counts of nodes and not measurements, and a console may make a pass longer
+      # by more or by less than its estimate (PassEstimate). test/merged_copies_cost_games.rb holds
+      # the estimate to what the consoles take.
+      LONGER_FOR_SMALLER = 0.1
 
-      # A copy of fewer nodes than this is left as it is: setting its numbers before each call, and
-      # the work a build can no longer do for a number it does not know, show in the time a pass
-      # takes.
-      LEAST_COPY_NODES = 200
-
-      # Copies are made one routine only where that takes out at least this many nodes, as the
-      # copies of a method that make a game too big for its console do.
-      LEAST_NODES_SAVED = 6_000
+      # A node is about one instruction, so this many bytes of code at least on a console whose
+      # instructions are four bytes each, as those with a quick memory for code have.
+      BYTES_A_NODE = 4
 
       # What a routine reads as, with the numbers that may differ taken out: +shape+ to compare two
       # copies by, +numbers+ each [node holding it, operand, number], and +temporaries+ the
@@ -79,7 +89,7 @@ module VBlank
           handlers = program.walk.select { |node| UnneededCopies::HANDLER_KINDS.include?(node.kind) }
           excluded = Reach.routines_called_from(program, handlers).to_set.merge(kept).merge(named_by_number)
           @groups = origins.keys.select { |name| @funcs.key?(name) && !excluded.include?(name) }
-                           .group_by { |name| origins.fetch(name) }.values.select { |names| worth_reading?(names) }
+                           .group_by { |name| origins.fetch(name) }.values.select { |names| names.size > 1 }
           # A number handed to a line that reads it later must stay in the variable the line names.
           @temporaries = (temporaries - outside.to_a - LaterReads.of(program).to_a).to_set
           @flows = RoutineFlows.new(program, @temporaries.to_a) unless @groups.empty?
@@ -96,9 +106,9 @@ module VBlank
           separate_grouped_routines
           callees # read before any routine is made one, which changes what calls what
           @calls = @program.walk.select { |node| node.kind == :call }.group_by(&:target)
-          # A routine's callees first: a call made one routine sets its numbers in the lines of its
-          # caller, where they are numbers that differ from one copy of the caller to the next.
-          @groups.sort_by { |names| names.map { |name| depth_of(name) }.max }.each { |names| merge_group(names) }
+          @estimates = PassEstimate.bounds(@program)
+          @nodes = @program.walk.count
+          in_order_of_merging.each { |names| merge_group(names) }
           delete_removed_routines
           named = Set.new
           @program.walk { |node| node.attrs.each_value { |value| named << value if value.is_a?(Symbol) } }
@@ -154,11 +164,10 @@ module VBlank
           end
         end
 
-        # Would making one of all of +names+ take out as much as a merge must? Most games have no
-        # such copies, and then nothing more is read of them.
-        def worth_reading?(names)
-          sizes = names.map { |name| @funcs.fetch(name).walk.count }
-          names.size > 1 && sizes.max >= LEAST_COPY_NODES && sizes.sum - sizes.max >= LEAST_NODES_SAVED
+        # A routine's callees come first: a call made one routine sets its numbers in the lines of
+        # its caller, where they are numbers that differ from one copy of the caller to the next.
+        def in_order_of_merging
+          @groups.sort_by.with_index { |names, at| [names.map { |name| depth_of(name) }.max, at] }
         end
 
         # The routines each routine calls by name, as the program now stands.
@@ -221,9 +230,7 @@ module VBlank
           # The numbers that differ, one variable for all the places that differ alike.
           differing = (0...outlines.first.numbers.size).group_by { |at| outlines.map { |outline| outline.numbers[at].last } }
                                                        .reject { |values, _| values.uniq.size == 1 }
-          size = @funcs.fetch(names.first).walk.count
-          saved = ((names.size - 1) * size) - (names.size * differing.size * 2)
-          return if size < LEAST_COPY_NODES || saved < LEAST_NODES_SAVED
+          return unless worth_merging?(names, outlines, differing)
 
           source = @calls.fetch(names.first, []).first&.source
           renamed = rename_own(names.first, outlines, source)
@@ -239,6 +246,47 @@ module VBlank
           names.drop(1).each { |name| @removed << name }
           outlines.each { |outline| @unnamed.concat(outline.temporaries) }
           rename_routine(names)
+        end
+
+        # How many nodes longer a line of a copy is where the number in its +operand+ is read from a
+        # variable, the copies that one pass can run being +nodes_in_a_pass+ nodes together. The
+        # console's description gives it, for code in the quick memory of a console with one. Copies
+        # too big for that memory together run from the cartridge, where every instruction takes
+        # longer to fetch, and the one routine in their place can run from the quick memory. So for
+        # those a read is counted as any other node is. Copies that only other states run are left
+        # out of the sum: that memory can hold the few of one state where it could never hold all.
+        def nodes_to_read_variable(operand, nodes_in_a_pass)
+          console = @program.described_console
+          return 1 if console.quick_code_bytes && nodes_in_a_pass * BYTES_A_NODE > console.quick_code_bytes
+
+          operand == :index ? console.slot_at_variable_nodes : console.variable_read_nodes
+        end
+
+        # Is the program that much smaller with the copies +names+ made one that a pass may get as
+        # much longer as it does? Setting a variable is two nodes at each call, and a number read
+        # from a variable costs #nodes_to_read_variable, each time its line runs.
+        def worth_merging?(names, outlines, differing)
+          renamed = outlines.first.temporaries.each_index.map { |at| outlines.map { |outline| outline.temporaries[at] } }
+                            .reject { |had| had.uniq.size == 1 }
+          at_a_call = names.each_with_index.to_h do |name, member|
+            copied = renamed.sum { |had| [@flows.taken_in?(name, had[member]), @flows.left_out?(name, had[member])].count(true) }
+            [name, 2 * (differing.size + copied)]
+          end
+          size = @funcs.fetch(names.first).walk.count
+          saved = ((names.size - 1) * size) - names.sum { |name| at_a_call.fetch(name) * @calls.fetch(name, []).size }
+          return false unless saved.positive?
+
+          nodes_in_a_pass = @estimates.first.most_run_per_pass(names) * size
+          @estimates.all? do |estimate|
+            runs = estimate.runs_by_node(@funcs.fetch(names.first).children)
+            read = differing.sum do |_, places|
+              places.sum do |at|
+                node, operand, = outlines.first.numbers[at]
+                runs.fetch(node) * nodes_to_read_variable(operand, nodes_in_a_pass)
+              end
+            end
+            estimate.longer_by_at_most?(LONGER_FOR_SMALLER * saved.fdiv(@nodes), at_a_call.transform_values { |nodes| nodes + read })
+          end
         end
 
         # Gives the one routine of the copies +names+, called by the first of them until now, the
