@@ -348,6 +348,8 @@ What a new lowering needs for this, following Native:
   plays it on the lowering under test (`test_the_lowering_under_test_plays_the_whole_fixture`) on
   every run that plays games as the Advance, since its song sounds a recording, which the Color
   refuses; a new lowering joins that test rather than getting a copy of it.
+- **What a kind reads and writes.** A new node kind also declares `accesses` or `accesses_nothing` in
+  `ir/nodes.rb`; `test/interpreter/vblank/ir/test_node_accesses.rb` holds it to the interpreter.
 - **`Node#source`** is the DSL line that made a node (`"file.rb:12"`), where the builder knew it.
   Keep it in what you write out, so an error in generated code points at the game.
 
