@@ -2415,7 +2415,7 @@ module VBlank
             def keep_drawn_palettes
               return unless @art.lends? || @art.room_colors? || @reachable.any? { |node| node.kind == :background_colors }
 
-              @drawn_palettes = @memory.reserve("the colours drawn now", 128)
+              @drawn_palettes = @memory.reserve(Runtime::Picture::DRAWN_COLORS, 128)
             end
 
             # The copy of the grid a map bigger than it is worked out into — at an address that is a

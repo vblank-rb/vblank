@@ -27,6 +27,9 @@ module VBlank
             SHADOW_PALETTES = "rt picture palettes" # 64 bytes for the backgrounds, then 64 for the sprites
             # The palettes the blank sends from the copy: a bit for each, the backgrounds' byte, then the sprites'.
             PALETTES_CHANGED = "rt picture palettes changed"
+            # The colours the pictures are drawn in now, in a game that can draw them in others
+            # (Lowering::Picture#drawn_palettes).
+            DRAWN_COLORS = "the colours drawn now"
             SCROLL = "rt picture scroll" # X, then y
             NEXT_SPRITE = "rt picture next sprite" # The next free entry of the sprite table's copy (low byte)
             SPRITES_ENDED = "rt picture sprites ended" # NEXT_SPRITE as the last sprite pass ended
@@ -356,7 +359,8 @@ module VBlank
                      walks_by_share: false, walk_asm: nil, share_asm: nil)
               emit_start(asm, memory, sprite_tiles: sprite_tiles, background_tiles: background_tiles,
                                       drawn_palettes: drawn_palettes, bar: !bar_rows.nil?, backdrop: backdrop,
-                                      tall_pieces: tall_pieces)
+                                      tall_pieces: tall_pieces,
+                                      full_halves: full_palette_halves(palettes_in_use))
               emit_rooms(asm, memory, colors: room_colors, in_bank: indexes_in_banks) if rooms
               emit_upload(asm, memory, groups: groups, bar: !bar_rows.nil?, label: rooms ? "rt_upload_now" : "rt_upload",
                                        over_picture: sprites_over_picture, shadow: shadow_map, share_asm: share_asm)
@@ -1249,7 +1253,7 @@ module VBlank
             # Sprite tiles go 128 to a bank at 0x8000; background tiles 256 to a bank, the first
             # 128 at 0x9000 and the next 128 at 0x8800 — the console's other way of counting
             # tiles, which a background's cells use, so the two kinds never meet.
-            def emit_start(asm, memory, sprite_tiles:, background_tiles:, drawn_palettes: nil, bar: false, backdrop: nil,
+            def emit_start(asm, memory, full_halves:, sprite_tiles:, background_tiles:, drawn_palettes: nil, bar: false, backdrop: nil,
                            tall_pieces: false)
               h = Console::GBCHardware
               asm.label("rt_picture_start")
@@ -1381,22 +1385,162 @@ module VBlank
               asm.load_high(h::HDMA5, :a)
               asm.ret
 
-              # The palettes changed (PALETTES_CHANGED) from the copy into the console: the
-              # backgrounds' 64 bytes, then the sprites'.
+              emit_palettes_write(asm, memory, full_halves)
+              emit_palettes_sent(asm, ends_early: recolors?(memory))
+            end
+
+            # For the backgrounds' half and the sprites', whether the game can show all eight of its
+            # palettes (+palettes_in_use+ as #emit takes them).
+            def full_palette_halves(palettes_in_use)
+              palettes_in_use.partition { |number| number < Art::PALETTES }.map { |half| half.uniq.length == Art::PALETTES }
+            end
+
+            # Whether the game can change a list of colours as it runs: it fades or tints, or draws
+            # a picture in other colours than it was declared with, and so keeps those drawn now.
+            def recolors?(memory) = memory.reserved?(WALK_TABLES) || memory.reserved?(DRAWN_COLORS)
+
+            # rt_picture_write_palettes: the palettes changed (PALETTES_CHANGED) from the copy into
+            # the console, the backgrounds' 64 bytes, then the sprites'.
+            #
+            # ### Why the display is looked at once they are written
+            #
+            # The console takes no write to its colours while the display draws a line (Pan Docs,
+            # "LCD Color Palettes"), and the blank can be nearly full before this runs: a sound
+            # program's interrupts take their share of it. So in a game that can change a palette as
+            # it runs, all are written at once and then the display is asked. Still in the blank,
+            # every write is in and the bits are cleared. Past it, what was lost is not known, so
+            # every bit stays set, the rest of the upload is run and the pass waits
+            # (#emit_palettes_late). The next blank sends them before anything else, a half at a
+            # time with a look after each (rt_picture_palettes_again, #emit_upload_again): a half
+            # seen to be in is done with, so the other goes in turn however short the blank is. A
+            # game that cannot change a palette as it runs misses none, and has no look.
+            #
+            # All eight of a half changed, as a fade or tint makes them, is one run of 64 bytes
+            # (rt_picture_palettes_all), which keeps the blank's time for the rest. +full_halves+
+            # says which halves the game can show all eight of; the other goes a palette at a time
+            # with nothing spent asking.
+            def emit_palettes_write(asm, memory, full_halves)
+              h = Console::GBCHardware
               changed = memory[PALETTES_CHANGED]
+              looks = recolors?(memory)
               asm.label("rt_picture_write_palettes")
-              [h::BCPD, h::OCPD].each_with_index do |data, half|
-                asm.load(:hl, memory[SHADOW_PALETTES] + (half * 64))
-                asm.load(:a, [changed + half])
-                asm.load(:d, :a)
-                asm.load(:c, data & 0xFF)
-                asm.call("rt_picture_palettes_sent")
+              2.times do |half|
+                emit_palettes_half_load(asm, memory, half)
+                if looks && full_halves[half]
+                  emit_palettes_half_sent(asm, "rt_picture_half_#{half}")
+                else
+                  asm.call("rt_picture_palettes_sent")
+                end
+              end
+              if looks # a line of the screen: not the blank, or its last line, which reads as line 0
+                asm.load_high(:a, h::LY)
+                asm.cp_a(h::SCREEN_HEIGHT)
+                asm.jump_relative(:c, "rt_picture_palettes_ask")
+                asm.label("rt_picture_palettes_written")
               end
               asm.xor_a(:a)
               asm.load([changed], :a)
               asm.load([changed + 1], :a)
               asm.ret
-              emit_palettes_sent(asm)
+              return unless looks
+
+              emit_palettes_late(asm, memory)
+              emit_palettes_again(asm, memory, full_halves)
+              emit_palettes_all(asm) if full_halves.any?
+              asm.label("rt_picture_palettes_in")
+              TileCopies.emit_return_if_still_in_blank(asm, "rt_picture_palettes_in")
+            end
+
+            # What rt_picture_write_palettes does where the screen is at one of its lines as the
+            # last palette was written. rt_picture_palettes_in asks for the blank's last line, line
+            # 0's scan and a screen switched off, where every write is in. Past those, the return
+            # into rt_upload is dropped, the rest of the upload is run from here, and the carry
+            # tells rt_upload's caller to wait for another blank. A write that is in pays nothing
+            # for this.
+            #
+            # While a background bends row by row, the rest is left for that next blank. A line
+            # takes its scroll as the line above it ends (rt_hblank_interrupt), so the scroll set
+            # in the middle of a frame puts the line being drawn out of its place.
+            #
+            # Must be reached only from rt_upload: the other calls write with the screen off.
+            def emit_palettes_late(asm, memory)
+              asm.label("rt_picture_palettes_ask")
+              asm.call("rt_picture_palettes_in")
+              asm.jump_relative(:z, "rt_picture_palettes_written")
+              asm.pop(:hl) # the return into rt_upload
+              if memory.reserved?(BENDING)
+                asm.load(:a, [memory[BENDING]])
+                asm.and_a(:a)
+                asm.jump_relative(:nz, "rt_picture_palettes_wait")
+              end
+              asm.call("rt_upload_rest")
+              asm.label("rt_picture_palettes_wait")
+              asm.scf
+              asm.ret
+            end
+
+            # HL, D and C as rt_picture_palettes_sent takes them, for the backgrounds' half (0) or
+            # the sprites' (1).
+            def emit_palettes_half_load(asm, memory, half)
+              h = Console::GBCHardware
+              asm.load(:hl, memory[SHADOW_PALETTES] + (half * 64))
+              asm.load(:a, [memory[PALETTES_CHANGED] + half])
+              asm.load(:d, :a)
+              asm.load(:c, [h::BCPD, h::OCPD][half] & 0xFF)
+            end
+
+            # The half loaded (#emit_palettes_half_load) sent: all eight by rt_picture_palettes_all.
+            # +name+ starts the labels it makes.
+            def emit_palettes_half_sent(asm, name)
+              asm.load(:a, :d)
+              asm.inc(:a)
+              asm.jump_relative(:z, "#{name}_all")
+              asm.call("rt_picture_palettes_sent")
+              asm.jump_relative("#{name}_sent")
+              asm.label("#{name}_all")
+              asm.call("rt_picture_palettes_all")
+              asm.label("#{name}_sent")
+            end
+
+            # rt_picture_palettes_again: the palettes whose bits are still set, a half at a time,
+            # each looked at once it is written and its bits cleared where every write is in. It
+            # ends where one was not.
+            def emit_palettes_again(asm, memory, full_halves)
+              changed = memory[PALETTES_CHANGED]
+              asm.label("rt_picture_palettes_again")
+              2.times do |half|
+                asm.load(:a, [changed + half])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_picture_again_done_#{half}")
+                emit_palettes_half_load(asm, memory, half)
+                full_halves[half] ? emit_palettes_half_sent(asm, "rt_picture_again_#{half}") : asm.call("rt_picture_palettes_sent")
+                asm.call("rt_picture_palettes_in")
+                asm.ret(:nz)
+                asm.xor_a(:a)
+                asm.load([changed + half], :a)
+                asm.label("rt_picture_again_done_#{half}")
+              end
+              asm.ret
+            end
+
+            # rt_picture_palettes_all: all eight palettes of a half, HL = their copy and C as
+            # rt_picture_palettes_sent takes them. Its loop is 16 bytes a turn, so the turning
+            # costs a few instructions for the whole half.
+            def emit_palettes_all(asm)
+              asm.label("rt_picture_palettes_all")
+              asm.load(:a, 0x80) # the first palette's place, moving on after each write
+              asm.dec(:c)
+              asm.load_high([:c], :a)
+              asm.inc(:c)
+              asm.load(:b, 4)
+              asm.label("rt_picture_palettes_all_next")
+              16.times do
+                asm.load(:a, [:hli])
+                asm.load_high([:c], :a)
+              end
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_picture_palettes_all_next")
+              asm.ret
             end
 
             # rt_picture_palettes_sent: D = a bit for each of eight palettes, the lowest first, HL =
@@ -1406,7 +1550,9 @@ module VBlank
             # write after move one on, so a run of neighbouring palettes changed together is its
             # place picked once and eight bytes a palette written, and one not changed costs a test.
             # All eight changed, as a fade or tint makes them, is one place picked and 64 bytes.
-            def emit_palettes_sent(asm)
+            # +ends_early+ returns as the last changed one is written, which keeps the blank's time
+            # in a game that looks at the display after.
+            def emit_palettes_sent(asm, ends_early:)
               asm.label("rt_picture_palettes_sent")
               asm.load(:e, 0x80)
               asm.label("rt_picture_palette_next")
@@ -1429,6 +1575,7 @@ module VBlank
               asm.load(:e, :a)
               asm.srl(:d)
               asm.jump_relative(:c, "rt_picture_palette_written") # the next is where the writes are
+              asm.ret(:z) if ends_early # none left, so the rest of the palettes need no stepping over
               asm.label("rt_picture_palette_passed")
               asm.load(:a, :l)
               asm.add_a(8)
@@ -1956,11 +2103,12 @@ module VBlank
                 asm.label("rt_upload_plays_wakes")
                 asm.call("rt_timer_share_over")
               end
-              asm.label("rt_upload_wait") if shares || TileCopies.any?(memory)
+              again = TileCopies.any?(memory) || recolors?(memory) # a blank after has copies of its own
+              asm.label("rt_upload_wait") if shares || again
               asm.call("rt_sleep_until_vblank")
               if shares
                 asm.jump_relative("rt_upload_next_share")
-              elsif TileCopies.any?(memory)
+              elsif again
                 emit_upload_again(asm, memory)
                 asm.jump_relative(:c, "rt_upload_wait")
                 asm.ret
@@ -1974,31 +2122,70 @@ module VBlank
               DriverTimer.emit_take_waiting(share_asm, memory)
             end
 
-            # The upload in a blank after the pass's first. Where tiles missed the blank before,
-            # they go first of all, and the sprite table and the colours, sent in the first, are
-            # left out. Where they miss this one too the blank is over, and nothing else is tried in
-            # it.
+            # The upload in a blank after the pass's first. Where tiles or palettes missed the blank
+            # before, they go first of all, the palettes ahead of the tiles, and the sprite table,
+            # sent in the first, is left out. Where tiles miss this one too the blank is over, and
+            # nothing else is tried in it.
             def emit_upload_again(asm, memory)
-              return asm.call("rt_upload") unless TileCopies.any?(memory)
+              tiles = TileCopies.any?(memory)
+              looks = recolors?(memory)
+              return asm.call("rt_upload") unless tiles || looks
 
-              left = memory[TileCopies::STATE] + TileCopies::LEFT
-              asm.load(:hl, left)
-              asm.load(:a, [:hl])
-              asm.and_a(:a)
-              asm.jump_relative(:z, "rt_upload_again_whole")
-              asm.load([:hl], TileCopies::AGAIN)
-              asm.call("rt_tile_copies")
-              asm.load(:hl, left)
-              asm.load(:a, [:hl])
-              asm.dec(:a) # TileCopies::MISSED
-              asm.scf
-              asm.jump_relative(:z, "rt_upload_again_done")
-              asm.load([:hl], 0)
-              asm.call("rt_upload_rest")
-              asm.jump_relative("rt_upload_again_done")
-              asm.label("rt_upload_again_whole")
+              if tiles
+                left = memory[TileCopies::STATE] + TileCopies::LEFT
+                asm.load(:hl, left)
+                asm.load(:a, [:hl])
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_upload_again_no_tiles")
+                asm.load([:hl], TileCopies::AGAIN)
+                emit_palettes_again_call(asm, memory) if looks
+                asm.call("rt_tile_copies")
+                asm.load(:hl, left)
+                asm.load(:a, [:hl])
+                asm.dec(:a) # TileCopies::MISSED
+                asm.scf
+                asm.jump_relative(:z, "rt_upload_again_done")
+                asm.load([:hl], 0)
+                asm.call("rt_upload_rest")
+                asm.jump_relative("rt_upload_again_done")
+                asm.label("rt_upload_again_no_tiles")
+              end
+              if looks
+                asm.load(:hl, memory[PALETTES_CHANGED])
+                asm.load(:a, [:hli])
+                asm.or_a([:hl])
+                asm.jump_relative(:z, "rt_upload_again_whole")
+                asm.call("rt_picture_palettes_again")
+                asm.scf # the blank ended before they were in: wait for another
+                asm.jump_relative(:nz, "rt_upload_again_done")
+                emit_wait_unless_blank(asm) if memory.reserved?(BENDING)
+                asm.call("rt_upload_rest")
+                asm.jump_relative("rt_upload_again_done")
+                asm.label("rt_upload_again_whole")
+              end
               asm.call("rt_upload")
               asm.label("rt_upload_again_done")
+            end
+
+            # While a background bends row by row, the rest of the upload is not run among the first
+            # line of the frame, where the palettes can still be written: the scroll it sets there
+            # can come after that line has handed the next one its own (rt_hblank_interrupt). The
+            # palettes are in, and the next blank sends the rest.
+            def emit_wait_unless_blank(asm)
+              asm.load_high(:a, Console::GBCHardware::STAT)
+              asm.and_a(STAT_MODE)
+              asm.dec(:a) # the blank's mode, 1
+              asm.scf
+              asm.jump_relative(:nz, "rt_upload_again_done")
+            end
+
+            # The palettes whose bits are set sent again (rt_picture_palettes_again), where any are.
+            # Spends A, and BC, DE and HL with them.
+            def emit_palettes_again_call(asm, memory)
+              asm.load(:hl, memory[PALETTES_CHANGED])
+              asm.load(:a, [:hli])
+              asm.or_a([:hl])
+              asm.call(:nz, "rt_picture_palettes_again")
             end
 
             # rt_upload_share_begin, in a bank: called as a pass ends, before its wait for the
@@ -2042,6 +2229,9 @@ module VBlank
               places = { CELLS => 1, FAR_CELLS => 4, Paint::LIST_DONE => 2, MAP_JOB => 1, BAR_JOB => 1,
                          PictureGroups::JOB => 3, SHADOW_DIRTY => SHADOW_DIRTY_BYTES + 1,
                          TileCopies::STATE => TileCopies::LOADS_STATE_BYTES }
+              # A half of the palettes written past the blank keeps its bits, so a share that got
+              # neither in reads as one that sent nothing.
+              places[PALETTES_CHANGED] = 2 if recolors?(memory)
               places.each do |name, bytes|
                 next unless memory.reserved?(name)
 

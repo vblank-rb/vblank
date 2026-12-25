@@ -19,7 +19,8 @@ class TestGBCTilesBesideColors < Minitest::Test
   # Each of these fills its blank and no more.
   def test_a_game_whose_blank_just_holds_its_tiles_and_colors_takes_no_second_frame
     [{ load: 17, group: 24, lists: 3 }, { load: 24, group: 24, lists: 7, rate: 60 }, { load: 32, group: 8, lists: 3 },
-     { load: 24, group: 16, lists: 3, recording: true, driver: false }].each do |game|
+     { load: 24, group: 16, lists: 3, recording: true, driver: false }, { load: 21, group: 16, lists: 7 },
+     { load: 32, group: 28, lists: 7, driver: false }].each do |game|
       GBC::CheckedRun.new.run(busy_game(**game), frames: 60)
 
       assert_empty late_passes(busy_game(**game), 200), game.inspect
@@ -29,8 +30,8 @@ class TestGBCTilesBesideColors < Minitest::Test
   # Too much for one blank: the pass that asks for it waits, once, so the one after it starts a
   # frame late, and no other does.
   def test_a_game_whose_blank_cannot_hold_its_tiles_and_colors_shows_them_all_a_frame_later
-    [{ load: 32, group: 24, lists: 3 }, { load: 17, group: 16, lists: 7 },
-     { load: 32, group: 24, lists: 7, driver: false }].each do |game|
+    [{ load: 32, group: 24, lists: 3 }, { load: 26, group: 16, lists: 7 },
+     { load: 32, group: 32, lists: 7, driver: false }].each do |game|
       GBC::CheckedRun.new.run(busy_game(**game), frames: 60)
       late = late_passes(busy_game(**game), 200)
 
