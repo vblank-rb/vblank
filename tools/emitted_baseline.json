@@ -210,7 +210,7 @@
       "data": 0
     },
     "lake@snes": {
-      "code": 6481,
+      "code": 6965,
       "data": 5636
     },
     "level": {
@@ -230,7 +230,7 @@
       "data": 5616
     },
     "level@snes": {
-      "code": 8365,
+      "code": 8849,
       "data": 3977
     },
     "lit_corridor": {
@@ -282,7 +282,7 @@
       "data": 15420
     },
     "pacman@snes": {
-      "code": 15663,
+      "code": 16147,
       "data": 7330
     },
     "panorama": {
@@ -330,7 +330,7 @@
       "data": 18712
     },
     "piano@snes": {
-      "code": 8706,
+      "code": 9190,
       "data": 9817
     },
     "pixels": {
@@ -426,7 +426,7 @@
       "data": 5616
     },
     "sheet@snes": {
-      "code": 8365,
+      "code": 8849,
       "data": 3977
     },
     "shmup": {

@@ -23,6 +23,16 @@ class TestSNESSpritePlacingCost < Minitest::Test
     end
   end
 
+  # Sprites of one 16×16 square each, standing still.
+  def self.squares(count)
+    VBlank.game("SQUARES", consoles: %i[snes]) do
+      screen :tiled
+      image(:big, "r" => :red) { (["r" * 16] * 16).join("\n") }
+      count.times { |n| sprite :"big#{n}", image: :big, at: [(n % 8) * 28, 8 + ((n / 8) * 20)] }
+      game_loop { }
+    end
+  end
+
   # Eight sprites of +pieces+ pieces of 8×8 each, four pieces across.
   def self.blocks(pieces)
     VBlank.game("BLOCKS", consoles: %i[snes]) do
@@ -34,12 +44,13 @@ class TestSNESSpritePlacingCost < Minitest::Test
     end
   end
 
-  # Ten sprites walking off every edge, going and coming back, and changing between a picture of
-  # one piece and one of six.
-  def self.comings
+  # Ten sprites walking off every edge, going and coming back, and changing between a picture
+  # +side+ pixels across and down and one of 24×16: with +side+ 8, mostly small pieces; with 16,
+  # as many squares of 16×16 as small ones.
+  def self.comings(side)
     VBlank.game("COMINGS", consoles: %i[snes]) do
       screen :tiled
-      image(:dot, "r" => :red) { (["r" * 8] * 8).join("\n") }
+      image(:dot, "r" => :red) { (["r" * side] * side).join("\n") }
       image(:wide, "g" => :green) { (["g" * 24] * 16).join("\n") }
       walkers = Array.new(10) do |n|
         sprite :"w#{n}", facing: { small: :dot, large: :wide }, at: [n * 26, 8 + (n * 20)]
@@ -140,6 +151,15 @@ class TestSNESSpritePlacingCost < Minitest::Test
     assert_operator spent["rt_sprite_place"] / SPRITES, :<=, 2000
   end
 
+  # A square of 16×16 is one entry, at the cost of a piece of 8×8: where the game's pieces are
+  # mostly squares, a pass starts with every entry's size set and only a small piece writes its own.
+  def test_a_square_costs_about_what_a_small_piece_does
+    small = clocks_a_pass(self.class.dots(SPRITES))
+    big = clocks_a_pass(self.class.squares(SPRITES))
+
+    assert_operator (big["rt_sprite_place"] - small["rt_sprite_place"]) / SPRITES, :<=, 150
+  end
+
   # The console's whole table of sprites standing still is a pass every frame.
   def test_a_full_table_of_sprites_keeps_up_with_the_screen
     rom = self.class.dots(128).build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
@@ -181,7 +201,11 @@ class TestSNESSpritePlacingCost < Minitest::Test
   end
 
   def test_sprites_coming_and_going_are_the_interpreters
-    game_player.run(self.class.comings.program(console: :snes), frames: 90)
+    game_player.run(self.class.comings(8).program(console: :snes), frames: 90)
+  end
+
+  def test_squares_coming_and_going_are_the_interpreters
+    game_player.run(self.class.comings(16).program(console: :snes), frames: 90)
   end
 
   # A pass shows both sprites at 100 and at -3, the one going across alone at 250, and neither at

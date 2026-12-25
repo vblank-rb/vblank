@@ -93,10 +93,11 @@ module VBlank
             # TM's bit for the third layer: a bar there and the sprites over it.
             THIRD_LAYER_SHOWN = 0x04
             SPRITE_TILES = 0x6000
-            # A row of the sprite table's size, in its two bits of the upper table: the larger of the
-            # two sizes OBSEL names.
-            SPRITE_SIZE_BIT = 2
             SPRITE_UPPER_BITS = 512 # Where the upper table starts, after 128 entries of four bytes
+            # A byte of the upper table with every entry's size bit set (the larger of the two
+            # sizes OBSEL names), and with every entry's ninth bit of across set.
+            ALL_SIZE_BITS = 0xAA
+            ALL_ACROSS_BITS = 0x55
 
             # The sprite table's shadow (544 bytes: 128 rows of four, then 32 bytes of each row's two
             # top bits), and the sprites the game placed in its last pass, for a reader: how many,
@@ -336,7 +337,8 @@ module VBlank
             # (Lowering::Picture.held_hides_sprites?): the line table can leave the sprites out then.
             # +sprites_over_picture+ for a painted screen with sprites over it (Paint).
             def emit(asm, memory, work:, painted: false, bar: false, bent: [], banded: false, tile_runs: 0, run_scratch: nil, straight_tile_runs: false,
-                     see_through: nil, sprite_depths: false, big_tiles: 0, sprite_squares: false, changing_colors: false,
+                     see_through: nil, sprite_depths: false, big_tiles: 0, sprite_squares: false, mostly_square: false,
+                     changing_colors: false,
                      math_turns: false, scene_bars: false, held_runs: {}, third_layer: false, held_hides_sprites: false,
                      sprites_over_picture: false, cells_dropped: false)
               emit_start(asm, memory, painted, see_through, big_tiles, changing_colors, math_turns, third_layer,
@@ -344,7 +346,7 @@ module VBlank
               emit_see_through_math(asm, memory) if math_turns
               emit_scene_tiles_noted(asm, memory) if memory.reserved?(SCENE_TILES)
               emit_scene_background_tiles_noted(asm, memory) if memory.reserved?(SCENE_BACKGROUND_TILES)
-              emit_sprites(asm, memory, work, sprite_depths, sprite_squares)
+              emit_sprites(asm, memory, work, sprite_depths, sprite_squares, mostly_square)
               emit_backgrounds(asm, memory, work, third_layer, cells_dropped)
               emit_bar(asm, memory, scene_bars: scene_bars) if bar
               emit_bends_prepare(asm, memory, work, bent, banded) unless bent.empty?
@@ -678,9 +680,17 @@ module VBlank
             #
             # A square of 16×16 reaches eight pixels further, so with +squares+ every piece is asked
             # about that reach. A small piece just off an edge then takes an entry and draws
-            # nothing, which is a few entries at worst for what the squares save. Each piece carries
-            # its own size bit, and an entry's two bits in the upper table are that and across's
-            # ninth bit.
+            # nothing, which is a few entries at worst for what the squares save.
+            #
+            # ### An entry's two bits in the upper table
+            #
+            # They are its size and across's ninth bit, four entries to a byte, and reading,
+            # changing and writing that byte for each entry is most of a second piece's work. So a
+            # pass starts with every byte as most entries will want it, sizes all square with
+            # +mostly_square+ and all small without, and only an entry that differs changes its own,
+            # flipping the bits it differs in. A piece's size in its picture's table is those bits,
+            # in all four places of a byte, and a table in the cartridge picks the entry's own place
+            # out of them with nothing shifted.
             #
             # ### Which entries are hidden
             #
@@ -689,18 +699,18 @@ module VBlank
             # already, so a pass hides only what the last one wrote and it did not: nothing where
             # the same sprites stay. At power-on work RAM is clear (Boot), so the first pass hides
             # every entry it does not write.
-            def emit_sprites(asm, memory, work, depths = false, squares = false)
-              emit_sprites_begin(asm, memory)
+            def emit_sprites(asm, memory, work, depths = false, squares = false, mostly_square = false)
+              emit_sprites_begin(asm, memory, mostly_square)
               emit_sprites_end(asm, memory, work)
               emit_sprite_place(asm, memory, work, depths, squares)
             end
 
-            def emit_sprites_begin(asm, memory)
+            def emit_sprites_begin(asm, memory, mostly_square)
               oam = memory[SHADOW_OAM]
               asm.label("rt_sprites_begin")
-              asm.lda(0)
-              16.times { |word| asm.sta(asm.long(oam + SPRITE_UPPER_BITS + (word * 2))) } # no upper bit set
-              asm.sta(asm.abs(memory[DRAWN_END]))
+              asm.lda(mostly_square ? ALL_SIZE_BITS * 0x101 : 0)
+              16.times { |word| asm.sta(asm.long(oam + SPRITE_UPPER_BITS + (word * 2))) }
+              asm.stz(asm.abs(memory[DRAWN_END]))
               asm.lda(MOST_SPRITES * 4)
               asm.sta(asm.abs(memory[NEXT_ENTRY_AT]))
               asm.rtl
@@ -824,7 +834,7 @@ module VBlank
               if squares
                 asm.iny
                 asm.iny
-                asm.lda(asm.ind_long_y(pointer)) # its size bit
+                asm.lda(asm.ind_long_y(pointer)) # the size bits it differs in
                 asm.branch_long(:bne, "rt_sprite_place_upper")
               end
               asm.label("rt_sprite_place_next")
@@ -866,15 +876,26 @@ module VBlank
                 asm.iny
                 asm.iny
                 asm.lda(asm.ind_long_y(pointer))
-                asm.inc # its size bit and the ninth of across
+                asm.ora(ALL_ACROSS_BITS)
               else
                 asm.lda(1)
               end
               asm.label("rt_sprite_place_upper")
-              emit_sprite_upper_bits(asm, oam, spare)
+              if squares
+                emit_sprite_upper_flip(asm, oam, spare)
+              else
+                emit_sprite_upper_bits(asm, oam, spare)
+              end
               asm.brl("rt_sprite_place_next")
-              asm.label("rt_sprite_row_bits")
-              4.times { |row| asm.data_bytes(*(0..3).map { |bits| bits << (row * 2) }) }
+              if squares
+                # For each entry, by its place in the table: its two bits' place in its byte of the
+                # upper table, and which byte that is.
+                asm.label("rt_sprite_upper")
+                asm.data_words(*(0...MOST_SPRITES).flat_map { |entry| [3 << ((entry & 3) * 2), entry >> 2] })
+              else
+                asm.label("rt_sprite_row_bits")
+                4.times { |row| asm.data_bytes(*(0..3).map { |bits| bits << (row * 2) }) }
+              end
             end
 
             # A piece's entry at X: across, whose sixteen bits put a byte over down's place, then
@@ -891,9 +912,25 @@ module VBlank
               asm.sta(asm.long_x(oam, 2))
             end
 
-            # An entry's two bits in the upper table, +A+ holding them: across's ninth and its size.
-            # X is the entry's offset and is kept. The bits are or'ed in, over the nought the pass
-            # began with.
+            # An entry's two bits in the upper table flipped where they differ from what the pass
+            # began with: +A+ holds the bits to flip, in all four places of a byte, and X the
+            # entry's place in the table, which is kept.
+            def emit_sprite_upper_flip(asm, oam, spare)
+              asm.and_a(asm.long_x("rt_sprite_upper"))
+              asm.sta(asm.direct(spare + 2))
+              asm.stx(asm.direct(spare))
+              asm.lda(asm.long_x("rt_sprite_upper", 2))
+              asm.tax
+              # A word, whose high byte is the next four entries', flipped by nought.
+              asm.lda(asm.long_x(oam + SPRITE_UPPER_BITS))
+              asm.eor(asm.direct(spare + 2))
+              asm.sta(asm.long_x(oam + SPRITE_UPPER_BITS))
+              asm.ldx(asm.direct(spare))
+            end
+
+            # An entry's two bits in the upper table, in a game with no squares: +A+ holds them,
+            # across's ninth alone. X is the entry's offset and is kept. The bits are or'ed in, over
+            # the nought the pass began with.
             def emit_sprite_upper_bits(asm, oam, spare)
               asm.stx(asm.direct(spare))
               asm.sta(asm.direct(spare + 2))

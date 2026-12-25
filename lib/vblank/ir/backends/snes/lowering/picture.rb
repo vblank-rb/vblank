@@ -158,6 +158,16 @@ module VBlank
             # Whether any sprite picture is drawn with squares of 16×16 (Art::Piece#big).
             def sprite_squares? = !painted? && @art.sprite_squares?
 
+            # Whether most of the pieces the game's sprites show are squares of 16×16, counted over
+            # each sprite's first picture: a pass then starts with every entry's size bit set, and
+            # only a small piece writes its own (Runtime::Picture#emit_sprites).
+            def sprites_mostly_square?
+              return @sprites_mostly_square unless @sprites_mostly_square.nil?
+
+              first = sprite_squares? ? @objects.values.flat_map { |obj| @art.sprite_pictures.fetch(obj.poses.first).pieces } : []
+              @sprites_mostly_square = first.count(&:big) * 2 > first.length
+            end
+
             # What the build can know about the table of 128 rows. A sprite past the last row is not
             # drawn, with no error from the console, and only here is it known how many rows each
             # picture came to. A pool's sprites and letters of text are left out of the count: how
@@ -1256,7 +1266,7 @@ module VBlank
               data.data_words(2 + (picture.pieces.length * Runtime::Picture.piece_bytes(sprite_squares?)))
               picture.pieces.each do |piece|
                 data.data_words(piece.dy + reach, piece.dx + reach, piece.tile | (piece.palette << 9) | sprite_row_priority)
-                data.data_words(piece.big ? Runtime::Picture::SPRITE_SIZE_BIT : 0) if sprite_squares?
+                data.data_words(size_bits_to_flip(piece)) if sprite_squares?
               end
             end
 
@@ -1561,6 +1571,10 @@ module VBlank
             def cell_in_front?(bg, tile) = whole_layer_in_front?(bg) || bg.in_front&.include?(tile) == true
 
             def pieces_label(number) = "art pieces #{number}"
+
+            # The size bits a piece's entry differs in from what a pass starts with, in all four
+            # places of a byte of the upper table.
+            def size_bits_to_flip(piece) = piece.big == sprites_mostly_square? ? 0 : Runtime::Picture::ALL_SIZE_BITS
             def grid_label(number) = "art grid #{number}"
 
             def bytes_section(label, bytes)
