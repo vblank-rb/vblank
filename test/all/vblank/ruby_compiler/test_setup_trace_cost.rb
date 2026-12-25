@@ -104,9 +104,9 @@ class TestSetupTraceCost < Minitest::Test
   end
 
   def seconds
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    started = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
     yield
-    Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - started
   end
 end
 
