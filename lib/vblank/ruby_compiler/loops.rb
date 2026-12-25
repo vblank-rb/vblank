@@ -948,6 +948,10 @@ module VBlank
       # one. Each item is a new object, so text the block builds is allowed. `flat_map` joins the
       # Arrays the blocks gave and `to_h` makes a Hash of the pairs.
       def map_walk(node, receiver, block)
+        # A `map` whose Array nothing reads is `each`: no Array is made, and a line in it that
+        # declares a sprite is written out as in any walk.
+        return known_or_counted(node, block, counted_walk(node, :each, receiver, []), receiver) if node.name == :map && unused?(node)
+
         jump = block.body && leaving_jump(block.body)
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump && !jump.is_a?(Prism::NextNode)
         return group_walk(node, receiver, block) if node.name == :group_by
@@ -956,7 +960,7 @@ module VBlank
         count = receiver.size
         if node.name == :map && count > MOST_ROUNDS_WRITTEN_OUT
           worked = map_worked_out(node, receiver, block) if @builder.walking_unpacking_routine?
-          return worked || map_by_loop(node, receiver, block)
+          return worked || map_by_loop_keeping_sprites(node, receiver, block)
         end
 
         mark = @builder.statement_mark
@@ -975,6 +979,20 @@ module VBlank
         when :to_h then hash_of_pairs(node, items)
         else make_array(node, items)
         end
+      end
+
+      # A long `map` whose Array is used is a loop the game runs, which shows words that are the
+      # same for every item, and cannot show a set of sprites an item.
+      def map_by_loop_keeping_sprites(node, receiver, block)
+        signal = signal_taken_back(PlayedSprite, PlayedColorMix) do
+          return @builder.catching_write_out_signals { map_by_loop(node, receiver, block) }
+        end
+        return map_by_loop(node, receiver, block) if signal.is_a?(PlayedColorMix)
+
+        raise Refused.at(place(node), "A `map` of more than #{MOST_ROUNDS_WRITTEN_OUT} items that draws a sprite, or words " \
+                                      "that change by the item, and whose Array is used",
+                         why: "The game makes such an Array in a loop, and one set of sprites cannot show each item.",
+                         fix: "To fix this, draw in an `each`, and make the Array with a `map` of its own.")
       end
 
       # #map_walk of a block that gives its answer with `next` (`next 0 if item.nil?`): each item's block

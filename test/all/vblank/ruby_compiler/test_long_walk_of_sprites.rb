@@ -234,4 +234,86 @@ class TestLongWalkOfSprites < Minitest::Test
     assert_equal Color.resolve(:red), screen.pixel(16, 8)
     assert_equal Color.resolve(:red), screen.pixel(64, 8)
   end
+
+  # A `map` whose Array nothing reads is `each`.
+  def test_a_long_map_used_as_a_line_declares_what_it_draws
+    rows = words(PAST)
+    mapped = built do
+      screen :tiled
+      shown = 0
+      mode = :list
+      scene(:list) do
+        at = 0
+        rows.map do |line|
+          draw_text line, 8, 8, :white if shown == at
+          at += 1
+        end
+        nil
+      end
+      game_loop do
+        shown = MOST
+        call mode
+      end
+    end
+    eached = built do
+      screen :tiled
+      shown = 0
+      mode = :list
+      scene(:list) do
+        at = 0
+        rows.each do |line|
+          draw_text line, 8, 8, :white if shown == at
+          at += 1
+        end
+        nil
+      end
+      game_loop do
+        shown = MOST
+        call mode
+      end
+    end
+
+    assert_declares_what_it_draws PAST * LETTERS, mapped
+    assert_equal eached.walk.count, mapped.walk.count
+    assert_equal picture(eached), picture(mapped)
+  end
+
+  def test_a_long_map_whose_array_is_used_and_draws_the_same_words_builds
+    items = (0...PAST).to_a
+    program = built do
+      screen :tiled
+      mode = :list
+      total = 0
+      scene(:list) do
+        sizes = items.map do |item|
+          draw_text "ABC", 8, 8, :white
+          item
+        end
+        total = sizes.size
+      end
+      game_loop { call mode }
+    end
+
+    assert_declares_what_it_draws LETTERS, program
+  end
+
+  def test_a_long_map_whose_array_is_used_and_draws_words_that_change_is_refused
+    rows = words(PAST)
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built do
+        screen :tiled
+        mode = :list
+        widths = 0
+        scene(:list) do
+          sizes = rows.map do |line|
+            draw_text line, 8, 8, :white
+            line.size
+          end
+          widths = sizes.size
+        end
+        game_loop { call mode }
+      end
+    end
+    assert_match(/draw in an `each`/, error.message)
+  end
 end
