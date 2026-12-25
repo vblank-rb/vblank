@@ -1164,3 +1164,38 @@ index 8aebbdf..25ff598 100644
  	vblank_memory(id, size);
  	return size;
  }
+diff --git a/bsnes/sfc/cpu/cpu.cpp b/bsnes/sfc/cpu/cpu.cpp
+--- a/bsnes/sfc/cpu/cpu.cpp
++++ b/bsnes/sfc/cpu/cpu.cpp
+@@ -225,4 +225,12 @@
+   status.interruptPending = 1;
+ }
+ 
++//The probe's counts and logs, given back as the library is unloaded (see sfc/dsp/dsp.cpp).
++static struct VBlankCPURelease {
++  ~VBlankCPURelease() {
++    free(vblankSpent), free(vblankTouched), free(vblankTaken);
++    free(vblankArrivalLog), free(vblankArrivalTaken);
++  }
++} vblankCPURelease;
++
+ }
+diff --git a/bsnes/sfc/dsp/dsp.cpp b/bsnes/sfc/dsp/dsp.cpp
+--- a/bsnes/sfc/dsp/dsp.cpp
++++ b/bsnes/sfc/dsp/dsp.cpp
+@@ -284,4 +284,15 @@
+   return spc_dsp.mute();
+ }
+ 
++//The logs above are on the heap, which unloading the library leaves as it is, and each console is a
++//library of its own (the gem's KeptCopy): a program that plays many games frees them here.
++static struct VBlankDSPRelease {
++  ~VBlankDSPRelease() {
++    free(vblankSoundLog), free(vblankSoundTaken);
++    free(vblankReadLog), free(vblankReadTaken);
++    free(vblankLookLog), free(vblankLookTaken);
++    free(vblankTickLog), free(vblankTickTaken);
++  }
++} vblankDSPRelease;
++
+ }
