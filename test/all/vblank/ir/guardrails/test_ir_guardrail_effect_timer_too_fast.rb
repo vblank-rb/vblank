@@ -24,6 +24,7 @@ class TestEffectTimerTooFastGuardrail < Minitest::Test
     assert findings.first.error?
     assert_match(/8 ticks at most/, findings.first.message)
     assert_match(/1000 times a second/, findings.first.message)
+    assert_match(/477 times a second or less/, findings.first.message)
   end
 
   def test_a_timer_of_several_ticks_a_frame_is_quiet
@@ -52,6 +53,14 @@ class TestEffectTimerTooFastGuardrail < Minitest::Test
     assert_empty Check.new.detect(slow)
   end
 
+  # The rate the message names is one the check takes, and the next is not.
+  def test_the_highest_rate_named_is_the_highest_one_taken
+    song_at = ->(rate) { program(song(:tune, total_frames: 4, events: [[0, 880]], interrupt_rate: Rational(rate))) }
+
+    assert_empty Check.new.detect(song_at.(477))
+    refute_empty Check.new.detect(song_at.(478))
+  end
+
   # A song on the driver's interrupt has no timer of its own, and the game need have no effects.
   def test_a_song_alone_on_a_drivers_interrupt_too_fast_stops_the_build
     findings = Check.new.detect(program(song(:tune, total_frames: 4, events: [[0, 880]], interrupt_rate: Rational(500))))
@@ -59,6 +68,7 @@ class TestEffectTimerTooFastGuardrail < Minitest::Test
     assert_equal 1, findings.length
     assert findings.first.error?
     assert_match(/sound driver has `interrupts_per_second:` 500 times a second/, findings.first.message)
+    assert_match(/`interrupts_per_second:` 477 or less/, findings.first.message)
     refute_match(/sound effects/, findings.first.message)
   end
 

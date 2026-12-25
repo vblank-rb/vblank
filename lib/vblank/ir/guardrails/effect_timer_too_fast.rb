@@ -8,8 +8,8 @@ module VBlank
         #
         # > The sound effects are on a timer and tick <number> times a second. The <console> shows
         # > <number> frames a second, so the timer ticks up to <number> times in one frame. A frame can
-        # > play 8 ticks at most. To fix this, give the sound effects a slower `tempo:` or fewer
-        # > `ticks_per_beat:`.
+        # > play 8 ticks at most, which is <number> times a second or less. To fix this, give the sound
+        # > effects a slower `tempo:` or fewer `ticks_per_beat:`.
         #
         # That is for a tree whose effects keep a timer of their own; a game names its timer on its sound
         # driver (`sound_driver interrupts_per_second:`), and the same is said of the driver's wakes.
@@ -50,8 +50,8 @@ module VBlank
             "The sound effects are on a timer and tick #{Tunes.timer_rate_words(rate)}. The " \
               "#{console.title} shows #{(1 / console.frame_seconds).to_f.round(2)} frames a second, so the timer " \
               "ticks up to #{Tunes.most_ticks_a_frame(step)} times in one frame. A frame can play " \
-              "#{Tunes::MOST_TICKS_A_FRAME} ticks at most. To fix this, give the sound effects a slower `tempo:` or " \
-              "fewer `ticks_per_beat:`."
+              "#{Tunes::MOST_TICKS_A_FRAME} ticks at most, which is #{highest_rate(console)} times a second or less. " \
+              "To fix this, give the sound effects a slower `tempo:` or fewer `ticks_per_beat:`."
           end
 
           # ...and where the game names a driver's interrupt, each of which a frame plays as a pass.
@@ -60,8 +60,12 @@ module VBlank
             "#{owner} `interrupts_per_second:` #{Tunes.timer_rate_words(interrupts)}. The " \
               "#{console.title} shows #{(1 / console.frame_seconds).to_f.round(2)} frames a second, so up to " \
               "#{Tunes.most_ticks_a_frame(step)} interrupts come in one frame. A frame can play " \
-              "#{Tunes::MOST_TICKS_A_FRAME} at most. To fix this, give `interrupts_per_second:` a lower rate."
+              "#{Tunes::MOST_TICKS_A_FRAME} at most. To fix this, give `interrupts_per_second:` " \
+              "#{highest_rate(console)} or less."
           end
+
+          # The highest whole number of interrupts a second whose frames hold no more than the most.
+          def highest_rate(console) = (Tunes::MOST_TICKS_A_FRAME / Tunes.driver_seconds_a_frame(console)).floor
         end
       end
     end
