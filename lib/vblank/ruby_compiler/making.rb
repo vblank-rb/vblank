@@ -639,7 +639,7 @@ module VBlank
           nil # it stops the game, where the test holds alone
         end
         @builder.undo_to(mark)
-        @joined_by_branch = true if by_branch
+        leave_test_of_branch if by_branch
         truth(played_branch(node, test, [], wanted: true, answer_name: :test_answer) { |holds| holds ? truth(yield(true)) : otherwise })
       end
 

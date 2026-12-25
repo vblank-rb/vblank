@@ -1519,7 +1519,12 @@ module VBlank
         @ruby_compiler_color_write_out = outer
       end
 
+      # Adds +node+ to what is being recorded. A walk it decides is left first
+      # (#recording_only_copies), and a walk written out for its colors that has recorded its most
+      # is refused (#writing_out_for_color).
       private def attach(node)
+        raise @ruby_compiler_only_copies.stop if @ruby_compiler_only_copies && decides_walk?(node)
+
         writing = @ruby_compiler_color_write_out
         if writing && @ruby_compiler_statements_recorded - writing.from >= Loops::MOST_STATEMENTS_WRITTEN_OUT_FOR_COLOR
           raise writing.refusal
@@ -1628,6 +1633,53 @@ module VBlank
 
       # Is the walk in such code?
       def asking_open? = @ruby_compiler_asking_open
+
+      # A walk that stands only where it records nothing but copies of variables: the +container+ it
+      # records into, and what is raised at the first statement that is more.
+      OnlyCopies = Data.define(:container, :stop)
+
+      # Runs the block, a walk that is taken back where it records more than copies of variables
+      # (#copy_of_variable?), and raises +stop+ in place of the first statement that is more. That
+      # statement decides the walk, so what comes after it is not walked to be thrown away: a
+      # method that asks `a || b` and is called from the right side of another, and that from
+      # another's, would be walked twice over for each.
+      def recording_only_copies(stop)
+        outside = @ruby_compiler_only_copies
+        @ruby_compiler_only_copies = OnlyCopies.new(container: @container_stack.last, stop: stop)
+        yield
+      ensure
+        @ruby_compiler_only_copies = outside
+      end
+
+      # Does +statement+ only copy a variable into one of the build's own? Reading a variable cannot
+      # fail and nothing else depends on the copy, so the line does nothing the game can tell.
+      def copy_of_variable?(statement)
+        statement.kind == :set && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX) && statement.value.kind == :var_ref
+      end
+
+      # The statements that writes, tests, loops and the check of a place in an Array make. A verb
+      # of the console keeps count of what it declares as it records, so it is let finish.
+      STATEMENTS_THAT_DECIDE = Set[:if, :set, :add, :stop, :list_set, :repeat].freeze
+
+      # Is +node+, about to be recorded, one that a walk that may only copy variables is taken back
+      # for?
+      private def decides_walk?(node)
+        STATEMENTS_THAT_DECIDE.include?(node.kind) && @ruby_compiler_only_copies.container.equal?(@container_stack.last) &&
+          !copy_of_variable?(node)
+      end
+
+      # Runs the block, which records lines that then go to another place than the one being walked.
+      # They are no part of the walk (#recording_only_copies), and stay when it is taken back, so
+      # they must all be recorded: what they set up is noted as done.
+      private def recording_for_elsewhere
+        walk = @ruby_compiler_only_copies
+        @ruby_compiler_only_copies = nil
+        yield
+      ensure
+        @ruby_compiler_only_copies = walk
+      end
+
+      def record_at(mark) = recording_for_elsewhere { super }
 
       # What +walk+ noted as not nil, each as it was then (NilCalls#note_present). Kept here so that
       # what is taken back (#undo_to) takes back what it proved.
@@ -2335,7 +2387,7 @@ module VBlank
       # of a room and the objects setup made that start in it.
       def record_at_boot
         mark = statement_mark
-        answer = yield
+        answer = recording_for_elsewhere { yield }
         take_statements_since(mark).each { |statement| at_boot(statement) }
         answer
       end

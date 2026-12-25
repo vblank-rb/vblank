@@ -136,17 +136,34 @@ module VBlank
         return test_of(predicate) if tests.one?
 
         mark = @builder.undo_mark
-        outside = @joined_by_branch
-        @joined_by_branch = false
+        outside = @in_test_of_branch
+        @in_test_of_branch = true
         begin
-          test = test_of(predicate)
-          return test unless @joined_by_branch
+          return test_of(predicate)
+        rescue JoinedByBranch => e
+          raise unless e.walk.equal?(self)
         ensure
-          @joined_by_branch = outside
+          @in_test_of_branch = outside
         end
         @builder.undo_to(mark)
         NilOperators::NOT_JOINED
       end
+
+      # Raised out of an `if`'s test (#test_of_branch) in +walk+ where a test it joins turns out to
+      # be a branch of its own: what the rest of the test would record is taken back whatever it is.
+      # An Exception outside StandardError, as NilOperators::WantsBranch is.
+      class JoinedByBranch < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        attr_reader :walk
+
+        def initialize(walk)
+          @walk = walk
+          super("a test joined by a branch")
+        end
+      end
+
+      # A test is about to be made a branch that keeps its answer. Leaves the `if`'s test it is
+      # part of, if it is part of one.
+      def leave_test_of_branch = @in_test_of_branch && raise(JoinedByBranch, self)
 
       # `receiver&.name` of a receiver the line only reads (a local or a field) as the two tests it
       # is, or nil where +node+ is no such call. A branch whose second test reads a list item is a
@@ -884,7 +901,7 @@ module VBlank
       # The same as a branch the game takes. What the right side's test says of a value is known of the
       # answer too: where `a && b` is true `b` was asked, and nothing between has written what it read.
       def joined_test_by_branch(node, left, written, either:)
-        @joined_by_branch = true
+        leave_test_of_branch
         known = [].freeze
         # Its answer is no object's, which the place of an `if` that starts with this test may be.
         answer = truth(played_branch(node, left, [written], wanted: true, answer_name: :joined_test, of_game: true) do |holds|

@@ -180,7 +180,7 @@ module VBlank
           note_on_side(present)
           # Whole: a refusal of a line inside must reach the rescue below, which walks it again on
           # its own path.
-          given = @builder.walking_whole { @builder.asking_open { yield } }
+          given = @builder.walking_whole { @builder.asking_open { @builder.recording_only_copies(WantsBranch) { yield } } }
           answer = given.is_a?(FalseSide) ? given.test : given
           lists = (present.any? && reads_list?(answer)) || reads_many_list_items?(answer, besides: test)
           unless given.equal?(NOT_JOINED) || lists || recorded_more_than_copies_since?(mark.statements)
@@ -220,7 +220,7 @@ module VBlank
         return false unless @builder.recorded_since?(mark)
 
         since = @builder.recorded_after(mark)
-        since.nil? || !since.all? { |statement| kept_copy?(statement) && statement.value.kind == :var_ref }
+        since.nil? || !since.all? { |statement| @builder.copy_of_variable?(statement) }
       end
 
       # +left+, whose truth is +test+, and +right+, the two sides of +chain+, joined as tests, or NOT_JOINED where
@@ -505,7 +505,7 @@ module VBlank
 
         # An `if` that joins tests is a branch inside a branch where one of them is a branch as
         # this is (Branches#test_of_branch).
-        @joined_by_branch = true
+        leave_test_of_branch
         answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|
           call.call.tap { |given| discard_answer(node, given) } if holds
         end

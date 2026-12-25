@@ -37,9 +37,10 @@ their titles. Another 50 or so are about Ruby that was refused and need not have
 | 10 | Reading a method once | Procedure cloning | 1,100 | 27 | Weaker: copied by value |
 | 11 | Errors naming the line | None found | 1,100 | in 2 | Our own |
 | 12 | What runs after a line | Control flow successors | 60 | 0 | Weaker: a trace for the rest |
+| 13 | A trial walk, taken back | Backtracking, tentative parsing | 100 | 1 | Our own |
 
 The bugs of 10 include every slow, large or memory-hungry build, since reading code again was a
-common cause. Mending 10 is already in progress, so it is not on the shortlist.
+common cause. Mending 10 was tried and set aside (below), so it is not on the shortlist.
 
 ## The shortlist
 
@@ -395,8 +396,9 @@ its kinds settled, as our loops do.
 
 **Judgement: weaker, and being mended.** On `main` a method is read again at each call, copied by
 value with no limit, which is the case the book warns of. `IR::CopiedRoutines` joins the copies
-later, after the time is spent. A change in progress reads a method once for each set of argument
-kinds and lets later calls share it. That is the standard method.
+later, after the time is spent. One copy for each set of argument kinds, the standard method, was
+tried and set aside: in the slowest game most of the walks were trials taken back (12), and leaving
+those early gained more, with the same bytes and no limit to choose.
 
 ### 11. Errors that name the line
 
@@ -417,6 +419,22 @@ run again by whoever holds it, so the source alone does not say, and there we as
 **Judgement: weaker, and enough.** A full answer needs a graph of every call a block is handed to.
 Why traces are avoided is in
 [Watching setup](../plain-ruby-compiler/watching-setup.md).
+
+### 13. Walking a line to find out, and again to build it
+
+*Files: `nil_operators.rb` (`asked_open`), `branches.rb` (`test_of_branch`), `loops.rb`
+(`known_loop`), `per_frame_verbs.rb` (`undo_to`).*
+
+The right side of `a || b` is walked as if it did nothing but answer. Where it does more, the walk is
+taken back and made again inside a branch, so one such call inside another doubles the work at each
+level. A parser that tries one rule and then another has the same trouble. Packrat parsing
+([Ford, 2002][34]; its page was read, not the paper) keeps each attempt's answer and never makes it
+twice.
+
+What a walk of ours gives depends on what is known where it starts, so an answer kept from the trial
+does not stand inside the branch. Ours leaves the trial at the first line that decides it, and a
+walk taken back has to leave nothing: names, lent variables, starts. **Judgement: our own.** The
+known loops still walk their rounds to the end and could be left early the same way.
 
 ## Other tools looked at
 
@@ -473,3 +491,4 @@ Why traces are avoided is in
 [31]: https://sorbet.org/blog/2021/07/30/open-sourcing-sorbet-compiler
 [32]: https://docs.micropython.org/en/latest/reference/speed_python.html
 [33]: https://www.cs.utexas.edu/~lin/cs380c/wegman.pdf
+[34]: https://bford.info/packrat/
