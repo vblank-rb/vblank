@@ -26,6 +26,7 @@ module VBlank
         @read_after = Hash.new(0)
         @passed = Hash.new(0)
         @returned = Hash.new(0)
+        @back_edge_targets = Set.new
         order = callees_first
         order.each { |name| summarize(name) }
         trace(program, order)
@@ -47,13 +48,18 @@ module VBlank
 
       def callees_of(node) = node.walk.flat_map(&:callees).uniq.select { |name| @funcs.key?(name) }
 
+      # Also notes each routine that a call comes back round to, from a routine it reaches.
       def callees_first
         order = []
         seen = Set.new
+        entered = Set.new
         visit = lambda do |name|
+          @back_edge_targets << name if entered.include?(name)
           next unless seen.add?(name)
 
+          entered << name
           callees_of(@funcs.fetch(name)).each { |callee| visit.call(callee) }
+          entered.delete(name)
           order << name
         end
         @funcs.each_key { |name| visit.call(name) }
@@ -77,10 +83,12 @@ module VBlank
         @must[name] = 0
       end
 
-      # What is read after each routine's calls, from the program's own lines down through them.
+      # What is read after each routine's calls, from the program's own lines down through them. A
+      # routine is traced after its callers, save where a call comes back round to it: what is read
+      # after that call is not known yet, so it is taken to be everything.
       def trace(program, order)
         called = program.walk.flat_map(&:callees).to_set
-        order.each { |name| @read_after[name] = @all unless called.include?(name) }
+        order.each { |name| @read_after[name] = @all if !called.include?(name) || @back_edge_targets.include?(name) }
         block(program.children.reject { |node| node.kind == :func }, 0, :program, NO_JUMPS)
         order.reverse_each { |name| block(@funcs.fetch(name).children, @read_after[name], name, NO_JUMPS) }
       end

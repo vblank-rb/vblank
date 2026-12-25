@@ -86,6 +86,31 @@ class TestCopiedRoutinesIR < Minitest::Test
     assert_equal 3, program.children.count { |node| node.kind == :func }
   end
 
+  # +inner+ calls +outer+ back, and reads after it a number that +first+ sets. What is read after
+  # the calls of +outer+ is not all known until the lines of +inner+ are.
+  def test_a_number_read_after_a_call_back_into_a_cycle_of_calls_is_carried_out
+    build = lambda do
+      routine = lambda do |name, number, held|
+        func(name, set(held, binop(:+, var_ref(:total), int(number))), *filler(number))
+      end
+      program(set(:total, int(0)), set(:other, int(0)), set(:deep, int(0)), set(:__kept_1, int(0)), set(:__kept_2, int(0)),
+              routine.call(:first, 3, :__kept_1), routine.call(:second, 50, :__kept_2),
+              func(:outer, if_(binop(:==, var_ref(:deep), int(0)), set(:deep, int(1)), call(:inner), set(:deep, int(0))),
+                   call(:first)),
+              func(:inner, call(:outer), add(:other, var_ref(:__kept_1))),
+              loop_(long_loop, set(:__kept_1, int(0)), call(:outer), call(:second), wait_vblank))
+    end
+    unmerged = build.call
+    merged = build.call
+
+    merge(merged)
+
+    assert_equal %i[first outer inner], routine_names(merged)
+    before = Reference.new.run(unmerged, frames: 4)
+    after = Reference.new.run(merged, frames: 4)
+    assert_equal before[:other], after[:other]
+  end
+
   # The pair takes as many lines out of either program. They are a third of the small one, and too
   # little of the other to be worth what they add to its pass.
   def test_what_a_merge_takes_out_is_weighed_as_a_share_of_the_program
