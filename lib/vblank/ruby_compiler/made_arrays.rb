@@ -294,6 +294,7 @@ module VBlank
                                               holds: @kind == :fraction ? 0.0 : nil, full_of: @sized ? nil : 0)
           @made << @builder.statement_mark.last
         end
+        note_width_choice
         declare_absent if or_nil?
       end
 
@@ -302,6 +303,7 @@ module VBlank
           @absent = @builder.declare_list(:"#{@list.name}_is_nil", capacity: [capacity, 1].max, width: :byte, fast: @settings.fast, full_of: @sized ? nil : 0)
           @made << @builder.statement_mark.last
         end
+        note_beside_items(@absent.name)
       end
     end
 

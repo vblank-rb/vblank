@@ -131,7 +131,9 @@ module VBlank
           builder.record_at_boot do
             # Facing left is facing right mirrored, as a pool turns it.
             drawing = drawing.merge(facing: DSL::StructSettings.turned_facing(builder, drawing[:facing])) if drawing[:facing]
-            builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true, **drawing)
+            builder.note_collection_line(name, settings.line, kind: :pool) if settings.line
+            builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, fast: settings.fast,
+                                               struct_fields: true, **drawing)
           end
         end
         # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
@@ -538,7 +540,7 @@ module VBlank
           list = nil
           @builder.record_at_boot do
             list = @builder.declare_list(@pool.part_name(:"gone_#{member}"), capacity: rows, holds: (0.0 if fraction),
-                                                                          full_of: fraction ? 0.0 : 0)
+                                                                          fast: @pool.fast, full_of: fraction ? 0.0 : 0)
           end
           [member, list]
         end

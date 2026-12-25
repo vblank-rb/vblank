@@ -469,7 +469,11 @@ module VBlank
         each_object_reached(roots) { |object| arrays << object if Array === object }
         arrays.uniq(&:__id__)
       end
-      private :setup_arrays
+
+      # What the game wrote for +array+, an Array setup holds, for a message, or nil.
+      def written_array_name(array)
+        path = path_of(array) and written_place(path)
+      end
 
       # Does +array+, an Array setup made, hold things of a Struct that is `drawn_as` a picture? Its
       # first item says: a row of a table such as `[3, Walker.new(8, 8)]` is no Array of things.
@@ -1387,6 +1391,9 @@ module VBlank
       private
 
       def make_array_room(array, path, place)
+        # Here the walk first wants an Array's settings, and setup has put its rows in by now.
+        @rows_passed ||= {}.compare_by_identity
+        @builder.keeping_array_settings { ArraySettings.pass_fast_to_rows(@builder.console, @rows_passed) }
         @array_fields[array] = array_field(array, path)
         pool = @builder.array_pools.pool_of(ArrayPools::Setup.new(path: path))
         return @array_rooms[array] = pool.setup_row(array, path, place) if pool

@@ -382,7 +382,7 @@ module VBlank
           # a distance written in the instruction, [Rn, #offset] (GBATEK, "ARM Opcodes: Memory: Single
           # Data Transfer"; "ARM CPU Instruction Cycle Times" for what each costs).
           #
-          # Here, for a pool kept at one stride (Lists#reserve_pool_areas): r11 holds the pool's
+          # Here, for a pool kept at one stride (Lists#reserve_pool_block): r11 holds the pool's
           # block and r10 the thing's address in it (Lists::THING), the block plus the slot times the
           # stride, which is what the links keep; every field of the thing in the body is a load or
           # store at its distance from r10 (Lists#held_field?). The next thing is its link read at r10,

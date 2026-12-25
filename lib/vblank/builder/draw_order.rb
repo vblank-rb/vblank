@@ -215,7 +215,7 @@ module VBlank
         order.things.each do |thing|
           next unless thing.is_a?(DSL::Pool) && thing.ordered? && !thing.order_key_read_from_copy?
 
-          at_boot(Build.list_new(thing.stacked_list(:order_key), thing.capacity, full_of: 0))
+          at_boot(Build.list_new(thing.stacked_list(:order_key), thing.capacity, full_of: 0, fast: thing.fast))
         end
       end
 

@@ -338,6 +338,7 @@ module VBlank
         @pushes = []
         @makings = []
         @fills = []
+        @memory_asks = []
         @full_stops = []
         @searches = []
         @roots = {}
@@ -406,9 +407,19 @@ module VBlank
       attr_reader :builder
 
       # How a message names its Arrays.
-      def written
+      def written = names.first(3).join("` or `")
+
+      # The names the game has for the Arrays, setup's first.
+      def names
         setup, made = @members.partition { |member| member.is_a?(ArrayPools::Setup) }
-        [*setup.map { |member| @known.written_place(member.path) }, *made.map { |member| @pools.words_of(member) }].uniq.first(3).join("` or `")
+        [*setup.map { |member| @known.written_place(member.path) }, *made.map { |member| @pools.words_of(member) }].uniq
+      end
+
+      # What each of its Arrays that was given `fast:` asks of the memory (ArrayMemory).
+      def memory_asks = @memory_asks
+
+      private def note_memory_ask(given, name)
+        @memory_asks << ArrayMemory::Ask.new(given: given, name: name) unless given.fast.nil?
       end
 
       # A line that needs it, or the words for an Array of setup's.
@@ -461,7 +472,9 @@ module VBlank
             @known.note_found(Places::ArrayKindKey.new(path: known_by, kind: @kind))
           end
           note_or_nil! if array.any?(&:nil?) && !@or_nil
-          note_start(ArrayPools::Setup.new(path: path), array.size, @builder.compiled_array_settings(array).capacity)
+          settings = @builder.compiled_array_settings(array)
+          note_start(ArrayPools::Setup.new(path: path), array.size, settings.capacity)
+          note_memory_ask(settings, @known.written_place(path))
           @builder.record_at_boot { write_start(base, array) }
           @setup_rows[array] = PooledArray.new(self, base, member: ArrayPools::Setup.new(path: path))
         end
@@ -472,6 +485,7 @@ module VBlank
         member = ArrayPools::Made.new(site: record.site)
         base = takes_row?(member) ? take_row! : next_static_row
         note_start(member, record.items&.size, record.settings.capacity)
+        note_memory_ask(record.settings, @pools.words_of(member))
         array = PooledArray.new(self, base, member: member, record: record)
         array.fill(items)
         @makings << @builder.statement_mark.last

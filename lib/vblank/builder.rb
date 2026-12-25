@@ -190,6 +190,10 @@ module VBlank
       @plain_locals = {}       # [source, local's name] → its PlainLocal (see #plain_local_variable)
       @list_owners = {}        # list name → the ListOwner that declared it (see #claim_list_name!)
       @collections_from_arrays = {} # list or pool name → the local of the Array that made it
+      @collection_lines = {} # [:list or :pool, name] → its line (#note_collection_line)
+      @array_parts = {}      # list name → the Array it is kept for (#note_array_part)
+      @lists_beside = {}     # list name → the Array's list it is kept beside (#note_list_beside)
+      @fixed_width_lists = [] # lists of items that take no narrower width (#note_fixed_width)
       @arrays_made_each_pass = Set.new # names of the lists an Array made as the game plays is
       @name_dispatches = []    # [dispatch node, NameSet] — filled in at finalize, once every name is known
       @scene_name_sets = []    # the NameSet of each `call` that picks a scene, checked once every name is known
@@ -470,6 +474,36 @@ module VBlank
     # +local+, so a message names the Array.
     def record_collection_from_array(name, local) # :nodoc:
       @collections_from_arrays[name] = local
+    end
+
+    # Records that the list or pool +name+ was declared on +line+, for a refusal at build time: an
+    # Array is made into a list where a line of the game first changes it, not where it was written.
+    def note_collection_line(name, line, kind: :list) # :nodoc:
+      @collection_lines[[kind, name]] ||= line
+    end
+
+    # Records that the list +name+ is kept for the Array +words+ names, beside its items or in place
+    # of them, so a refusal for memory counts and names it as that Array. +struct+ names the class
+    # where the list is one of the room of its objects.
+    def note_array_part(name, words, struct: nil, several: false) # :nodoc:
+      @array_parts[name] = IR::Nodes::Program::ArrayPart.new(words: words, struct: struct, several: several)
+    end
+
+    def array_part(name) = @array_parts[name] # :nodoc:
+
+    def collection_line(name) = @collection_lines[[:list, name]] # :nodoc:
+
+    # Records that the list +name+ is one the build keeps beside the Array whose list is +main+, so
+    # it is in the memory that Array asks for (RubyCompiler::ArrayMemory).
+    def note_list_beside(name, main) # :nodoc:
+      @lists_beside[name] = main
+    end
+
+    attr_reader :lists_beside # :nodoc:
+
+    # Records that the game can give the list +name+ no narrower width.
+    def note_fixed_width(name) # :nodoc:
+      @fixed_width_lists << name
     end
 
     # Each list or pool a plain Ruby Array made, by name, with the local the game wrote, for the
@@ -879,6 +913,9 @@ module VBlank
       switch_sound_on_for_reached_plays # once every routine and call is built, before the boot sets
       emit_boot_inits
       return if built_again? # what follows shapes the finished program, and this one is thrown away
+
+      # Every room and row is in the program by now.
+      RubyCompiler::ArrayMemory.set_memory_of_lists(self) if RubyCompiler.compiling?(self)
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_starts_taken_back # after the boot sets join the program
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -900,6 +937,9 @@ module VBlank
       cap_effects_at_once_to_what_fits # last: it weighs the finished program's songs and effects
       # For the reports that read the build back, which name an Array as the game did.
       @program.array_names = collections_from_arrays.transform_values { |words| words.dup.freeze }.freeze
+      @program.collection_lines = @collection_lines.dup.freeze
+      @program.array_parts = @array_parts.dup.freeze
+      @program.fixed_width_lists = @fixed_width_lists.dup.freeze
     end
 
     # A routine the framework writes whose body depends on every line of the game, built only
@@ -2500,6 +2540,8 @@ module VBlank
     # hoists these to the very front at finalize, so they can be recorded from deep
     # inside a loop or scene yet still run once, up front.
     def at_boot(node)
+      # A list marked `fast: true` can be refused at build time, at the line that declares it.
+      node.source ||= caller_source_location if node.kind == :list_new && node.fast
       @boot_inits << node
     end
 

@@ -1989,10 +1989,36 @@ module VBlank
 
         def array_names = @array_names || {}
 
+        # The line the game declared a list or a pool on, by [:list or :pool, its name], where the
+        # statement that makes it is stamped with another line (Builder#note_collection_line). No
+        # part of what the program does, so it is not an operand.
+        attr_writer :collection_lines
+
+        def collection_lines = @collection_lines || {}
+
+        # What a list is part of: +words+, the Array the game wrote, and +struct+, the name of the
+        # class where the list is one of the room its objects are in.
+        ArrayPart = ::Data.define(:words, :struct, :several)
+
+        # The ArrayPart of each list kept beside an Array's items, or in place of them
+        # (Builder#note_array_part).
+        attr_writer :array_parts
+
+        def array_parts = @array_parts || {}
+
+        # The lists of items the game can give no narrower width, for the kind of what they hold
+        # (Builder#note_fixed_width).
+        attr_writer :fixed_width_lists
+
+        def fixed_width_lists = @fixed_width_lists || []
+
         def copy
           super.tap do |made|
             made.game_folder = game_folder
             made.array_names = array_names
+            made.collection_lines = collection_lines
+            made.array_parts = array_parts
+            made.fixed_width_lists = fixed_width_lists
           end
         end
 

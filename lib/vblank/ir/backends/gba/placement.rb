@@ -440,10 +440,11 @@ module VBlank
           # and how much memory is left. +variables_first+ are given their addresses before
           # anything else names a variable; the collections the plan moved so far are in the
           # roomy memory.
-          def measure_routines(program, variables_first: [])
+          def measure_routines(program, variables_first: [], named: false)
             # The probe reports through the same object this one does, so the measuring pass
             # shows its own progress rather than going quiet for as long as a lowering takes.
-            @progress.step(measuring_phase_name)
+            # +named+ says its phase is already open, where it lowers the program again.
+            @progress.step(measuring_phase_name) unless named
             probe = self.class.new(fast_cartridge: @fast_cartridge, progress: @progress, stack_room: @stack_room,
                                    checked: @checked)
             probe.lower(program, fast_funcs: Set.new, variables_first: variables_first, lists_to_roomy: @lists_to_roomy,
@@ -456,6 +457,7 @@ module VBlank
             raise if freed.empty?
 
             @lists_to_roomy |= freed
+            named = true
             retry
           end
 
@@ -1292,7 +1294,8 @@ module VBlank
           end
 
           def merge_lists_into_routines(lists, routines, worth)
-            waiting = lists.sort_by { |claim| -worth.fetch(claim.name) }
+            # Two worth the same stay in the order given, so every machine builds the same one.
+            waiting = lists.each_with_index.sort_by { |claim, at| [-worth.fetch(claim.name), at] }.map(&:first)
             routines.flat_map do |routine|
               ahead = waiting.take_while { |claim| worth.fetch(claim.name) > (@routine_profile.work_of(routine.name) || 0) }
               waiting = waiting.drop(ahead.size)

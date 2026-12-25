@@ -814,12 +814,19 @@ module VBlank
         refuse_start_past_capacity!
         refuse_narrow_fractions!
         name = @builder.compiled_array_name(@label, @array, @place)
+        @builder.note_collection_line(name, @settings.line) if @settings.line
         items = start_numbers
         filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
         @list = declare_with_items(name, items, filled, width: item_width, holds: @kind == :fraction ? 0.0 : nil)
+        note_width_choice
         declare_absent if or_nil?
         declare_tag if mixed?
         declare_slots
+      end
+
+      # `width:` makes the items narrower only where they are whole numbers and nothing else.
+      private def note_width_choice
+        @builder.note_fixed_width(@list.name) unless @kind == :number && !mixed_words? && !mixed_fraction?
       end
 
       # The lists beside the items that hold the numbers of words with numbers in them (a
@@ -849,8 +856,15 @@ module VBlank
             list
           end
         end
+        note_beside_items(made_list.name) unless main
         @builder.compiled_places.note_array_list(@array, made_list.name, main: main)
         made_list
+      end
+
+      # The list +name+, kept beside the items, is part of the Array where a message counts or names
+      # it.
+      private def note_beside_items(name)
+        @builder.note_array_part(name, @builder.collections_from_arrays.fetch(@list.name).to_s)
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.

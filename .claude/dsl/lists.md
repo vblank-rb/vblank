@@ -248,10 +248,26 @@ one a frame touches.
 
 `Array.new(capacity: 64, fast: false)` says a collection is cold (a world state read when a menu
 opens) and moves it whatever the room, which hands the quick memory back to the things walked every
-frame; `fast: true` insists on one the framework did not pick. It is the same word `func` takes for
-the same question about code, and it changes nothing the program does, only how long a read takes.
+frame; `fast: true` insists on the quick memory. It is the same word `func` takes for the same
+question about code, and it changes nothing the program does, only how long a read takes.
 It is worth a thought because the quick memory is also where the hot code is kept, and a routine
 left out of it runs from the cartridge at about two and a third times slower.
+
+**A collection marked `fast: true` is never moved.** It is given its place before every other,
+whatever their sizes. This holds for an Array of numbers, for an Array of Structs, drawn or not,
+and for what a pool keeps. Where the quick memory has no room for it, the build stops at the line
+that declares it, and says how many bytes it needs, how many are free, which other collections
+marked `fast: true` hold room there, and what to do. What is kept beside an Array's items, such as
+which of them are `nil`, is counted as part of it.
+
+Some Arrays are kept together, so their `fast:` is one setting. All the objects of one Struct are
+in one place, whichever Array holds them. So are the Arrays that one name can hold in turn. Where
+two of those are given different `fast:`, the build stops and names both.
+
+The rows of an Array of Arrays have its `fast:`, so `Array.new(2, fast: true) { Array.new(300, 0) }`
+keeps both rows in the quick memory. A row given the other `fast:` stops the build.
+
+The setting is the Advance's: on every other console it changes nothing.
 
 ```ruby
 # A cold list, changed at the end of a race and read only when a menu opens

@@ -134,7 +134,10 @@ module VBlank
         bytes = pool_bytes(handle, fields, widths)
         refuse_pool_no_memory_holds!(handle, fields.size, bytes) if bytes > console.largest_memory_bytes
         if bytes > POOL_MAX_QUICK_BYTES
-          refuse_oversized_fast_pool!(handle, fields.size, bytes) if fast
+          # The two memories `fast:` picks between are the Advance's; on other consoles it changes
+          # nothing.
+          advance = console.name == Console::ADVANCE.name
+          refuse_oversized_fast_pool!(handle, fields.size, bytes) if fast && advance
           fast = false
         end
         handle.fast = fast # the lists a pool gains later go where the rest of it went

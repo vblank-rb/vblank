@@ -50,19 +50,10 @@ module VBlank
         # collection is named in the per-frame path, or it is not — with nothing predicted
         # and nothing to drift.
         class Roomy
-          # A collection considered for the move: its name, how much room it wants, whether
-          # a frame ever touches it, and what the author set about it (nil for nothing).
-          Candidate = Data.define(:name, :bytes, :hot, :asked) do
-            # Smallest number moves first. Within a group the biggest goes first, since
-            # each move has to buy as much room as it can.
-            def rank = [asked == false ? 0 : (hot ? 2 : 1), -bytes]
-          end
-
           # What came of the moves: how much of the roomy memory is spoken for, how much is
-          # left, and which collections landed there. The counterpart to Candidate — that one
-          # is what was considered, this is what happened — and the only way an author can see
-          # it, since a collection moving here is a decision nobody wrote. Seeing it is what
-          # lets them write `fast: false` on the one that should have moved instead.
+          # left, and which collections landed there: the only way an author can see it, since a
+          # collection moving here is a decision nobody wrote. Seeing it is what lets them write
+          # `fast: false` on the one that should have moved instead.
           #
           # +touches+ is how many times one frame was measured to read or write each list that
           # moved, by name — the busiest scene's frame, in a game with scenes — or nil for a build
@@ -82,22 +73,6 @@ module VBlank
 
           def initialize(program)
             @hot = Roomy.touched_every_frame(program)
-          end
-
-          # Which of +candidates+ to move so that +over+ bytes come out of the quick
-          # memory. Returns their names, in the order they were moved.
-          def choose(candidates, over)
-            moved = []
-            freed = 0
-            candidates.reject { |c| c.asked == true }
-                      .sort_by(&:rank)
-                      .each do |c|
-              break if freed >= over
-
-              moved << c.name
-              freed += c.bytes
-            end
-            moved
           end
 
           def hot?(name) = @hot.include?(name)

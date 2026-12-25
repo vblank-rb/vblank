@@ -11,8 +11,10 @@ module VBlank
       # What one `Array.new` was given. +capacity+ is the most items the Array may hold, or nil.
       # +blocked_by+ is the background the Array's things were told to stop against (`blocked_by`
       # below), or nil. +layer_choice+ is the LayerChoice they were put in (`put_in_layer`), or nil.
-      Given = Data.define(:capacity, :width, :fast, :blocked_by, :layer_choice) do
-        def initialize(capacity:, width:, fast:, blocked_by: nil, layer_choice: nil) = super
+      # +line+ is where setup's `Array.new` was written, for an Array given `fast:`. +handed_down+
+      # says `fast:` and +line+ are those of an Array that holds this one as a row.
+      Given = Data.define(:capacity, :width, :fast, :blocked_by, :layer_choice, :line, :handed_down) do
+        def initialize(capacity:, width:, fast:, blocked_by: nil, layer_choice: nil, line: nil, handed_down: false) = super
       end
 
       # What one `put_in_layer` was given: the layer or layers, and the number that picks one.
@@ -65,6 +67,50 @@ module VBlank
       ensure
         Thread.current[TABLE] = outside
       end
+
+      # The rows of an Array given `fast:` are in the memory it asks for: each row, and each row of
+      # a row, takes it where it was given none. +console+ says whether a row given the opposite is
+      # refused: the Advance alone has two memories to pick from. Run inside #keeping, on its table.
+      # +passed+ is each Array already looked through, with how many items it had then: it is
+      # looked through again only where setup has added to it since.
+      def pass_fast_to_rows(console, passed = {}.compare_by_identity)
+        table = Thread.current[TABLE]
+        table.keys.each { |array| pass_fast_to_rows_of(table, array, console, passed) }
+      end
+
+      def pass_fast_to_rows_of(table, array, console, passed)
+        asked = table[array]
+        return if asked.fast.nil? || passed[array] == array.size
+
+        passed[array] = array.size
+        array.grep(Array).each do |row|
+          given = table.fetch(row, NONE)
+          if given.fast.nil?
+            table[row] = given.with(fast: asked.fast, line: asked.line, handed_down: true)
+            pass_fast_to_rows_of(table, row, console, passed)
+          elsif given.fast != asked.fast && console.name == Console::ADVANCE.name
+            given.handed_down ? refuse_row_of_two_arrays!(given, asked) : refuse_row_against_array!(given, asked)
+          end
+        end
+      end
+      private_class_method :pass_fast_to_rows_of
+
+      # One row in two Arrays, which ask different memories of it.
+      def refuse_row_of_two_arrays!(first, second)
+        raise Refused.at(second.line,
+                         "`fast: #{second.fast}` on an Array, beside `fast: #{first.fast}` on the Array at " \
+                         "#{first.line} that holds the same row,",
+                         why: "The row is in one memory, so the Arrays that hold it must agree.",
+                         fix: "To fix this, give both Arrays the same `fast:`, or remove it from one of them.")
+      end
+      private_class_method :refuse_row_of_two_arrays!
+
+      def refuse_row_against_array!(row, array)
+        raise Refused.at(row.line, "`fast: #{row.fast}` on a row of an Array given `fast: #{array.fast}`,",
+                         why: "The console keeps each row where the Array that holds it says.",
+                         fix: "To fix this, give both Arrays the same `fast:`, or remove it from one of them.")
+      end
+      private_class_method :refuse_row_against_array!
 
       # Is setup running (#keeping)?
       def keeping? = !Thread.current[TABLE].nil?
@@ -125,7 +171,8 @@ module VBlank
         width = settings.fetch(:width, :word)
         raise ArgumentError, "`width:` is #{width.inspect}. It must be :byte, :half, :unsigned_half or :word." unless WIDTHS.include?(width)
 
-        Given.new(capacity: capacity, width: width, fast: settings[:fast])
+        line = Messages::AuthorSource.author_file_and_line unless settings[:fast].nil?
+        Given.new(capacity: capacity, width: width, fast: settings[:fast], line: line)
       end
     end
 

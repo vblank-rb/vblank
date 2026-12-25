@@ -625,7 +625,7 @@ module VBlank
           # something else already keeps (see Faces#corner_lists_in_words). Such a list is never
           # moved to the roomy memory.
           #
-          # A pool's list kept in its layout's area (#reserve_pool_areas) has its slots there and
+          # A pool's list kept in its layout's area (#reserve_pool_block) has its slots there and
           # takes no room of its own.
           def register_list(name, capacity, ring: true, width: :word, fast: nil, roomy: false, at: nil, unsigned: false)
             if (existing = @lists[name])
@@ -645,7 +645,7 @@ module VBlank
                              else
                                at ? [at, false] : place_list(name, want, roomy ? false : fast, ring: ring)
                              end
-            fast = true if at # a pool's area moves as its block does (#reserve_pool_areas)
+            fast = true if at # a pool's area moves as its block does (#reserve_pool_block)
             # Placed before its counters are named, since where they go follows where it went.
             @lists[name] = ListLayout.new(capacity: capacity, ring: ring, mask: slots - 1, base: base,
                                           width: width, bytes: bytes, roomy: in_roomy, want: want, fast: fast, unsigned: unsigned)
@@ -680,24 +680,44 @@ module VBlank
           # holds and where its oldest is. For a pool it is every variable of its own — how many
           # are live, the first and last of its order, where each walk of it has got to — which
           # follow the list of which slots are live, the one every one of them is read beside.
-          def roomy_counter?(var)
+          def roomy_counter?(var) = @lists[counter_owner(var)]&.roomy || false
+
+          # The lists and pools marked `fast: true` that found no room, for the refusal at the end
+          # of the build (GBA#refuse_insisted_collections_without_room!).
+          def refused_collections = @refused_collections ||= []
+
+          # Each list's layout, by name.
+          def layouts = @lists
+
+          # The list the variable +var+ counts for, or nil: a list's own counters, and a pool's
+          # variables, which follow its list of live slots.
+          def counter_owner(var)
             owner = @counter_owners[var]
-            kind, parts = Messages::MadeNames.read(var) unless owner
-            owner = Messages::MadeNames.make(:pool_part, pool: parts[:pool], part: :active) if kind == :pool_part
-            @lists[owner]&.roomy || false
+            return owner if owner
+
+            kind, parts = Messages::MadeNames.read(var)
+            Messages::MadeNames.make(:pool_part, pool: parts[:pool], part: :active) if kind == :pool_part
           end
 
           # Which memory this one goes in. The quick one unless the author marked that it does not
-          # need to be there, or there is no longer room — and then the roomy one, which is
-          # eight times the size and about six times the wait on a read.
+          # need to be there, or there is no longer room — and then the roomy one, which is eight
+          # times the size and about six times the wait on a read. One marked `fast: true` goes
+          # there only where it has no room: it is noted (#refused_collections), and the build stops
+          # at its end.
           #
           # Nothing is moved to make space for another collection: the caller registers the
-          # collections a frame touches first (see Roomy), so whatever is left when the quick
-          # memory fills is the coldest thing the program has. Room for code is weighed before
-          # this runs (see {QuickMemoryPlan}), and a collection that gives way to code comes
-          # here already set to go to the roomy memory. Running out of both is a real
+          # insisted collections and then those a frame touches first (see Roomy), so whatever is
+          # left when the quick memory fills is the coldest thing the program has. Room for code is
+          # weighed before this runs (see {QuickMemoryPlan}), and a collection that gives way to
+          # code comes here already set to go to the roomy memory. Running out of both is a real
           # ceiling, and the message says which one gave way.
           def place_list(name, want, fast, ring: true)
+            if fast
+              claimed = @measured_near_bases&.[](name) # its room is claimed already
+              return [claimed, false] if claimed
+
+              refused_collections << name unless @memory.room_for?(want)
+            end
             if fast == false || !@memory.room_for?(want)
               addr = @memory.alloc_roomy(want, Memory::Purpose.list(name))
               return [addr, true] if addr
@@ -826,13 +846,15 @@ module VBlank
 
           # --- pools (Backends::PoolLayout) ---
           #
-          # A pool is kept in the layout its placement gives: where slot s of each of its lists is, in
-          # bytes from the list's first slot (PoolLayout::SlotPlace), and how wide its value is. Every
-          # read and write of a slot by an index (#emit_slot_address, #written_slot_offset, and the
-          # loads and stores at the slot's width) asks #slot_place for that, a pool's list and any other
-          # alike. The Advance keeps every pool as lists today (Console::Description#pool_layouts): each
-          # slot list a block of its own, slot s at s times its width. A walk of a pool kept so is
-          # stepped by the statements the tree gives it (IR::WalkShape#step_statements).
+          # A pool is kept in the layout its placement gives: where slot s of each of its lists is,
+          # in bytes from the list's first slot (PoolLayout::SlotPlace), and how wide its value is.
+          # Every read and write of a slot by an index (#emit_slot_address, #written_slot_offset,
+          # and the loads and stores at the slot's width) asks #slot_place for that, a pool's list
+          # and any other alike. The Advance chooses the layout for each pool
+          # (Console::Description#pool_layouts), most often a record for each thing in one block
+          # (#reserve_pool_block). A pool kept as lists has each slot list on its own, slot s at s
+          # times its width, and its walk is stepped by the statements the tree gives it
+          # (IR::WalkShape#step_statements).
           #
           # What the lists cost against the console's habit. An ARM game keeps a thing as a record and
           # holds its address in a register through the code that works on it, so a field is one LDR or
@@ -844,9 +866,9 @@ module VBlank
           # layout of records is an adapter of PoolLayout and a base register held through a walk's body.
           #
           # Kept at one stride (:tables, :records), a pool's areas are reserved one after another in
-          # one block before its lists are registered (#reserve_pool_areas), each list's slots at its
-          # place there, so one register on a thing's slot in the first area reaches every field of it
-          # at a distance written in the instruction (Statements#emit_stepped_walk).
+          # one block before its lists are registered (#reserve_pool_block), each list's slots at
+          # its place there, so one register on a thing's slot in the first area reaches every field
+          # of it at a distance written in the instruction (Statements#emit_stepped_walk).
           def place_pools(program)
             @slot_places = {}
             (program.pools || []).each do |shape|
@@ -857,7 +879,7 @@ module VBlank
           end
 
           # The placement +shape+ is kept in: the layout chosen for it, or :lists where its block
-          # found no room in either memory (#reserve_pool_areas).
+          # found no room in either memory (#reserve_pool_block).
           def pool_placement(program, shape)
             placement = PoolLayout.chosen(shape, Console::ADVANCE, PoolLayout.steps_on(program, shape)).place(shape)
             return placement if placement.layout == :lists || @pool_blocks&.key?(shape.name)
@@ -865,27 +887,39 @@ module VBlank
             PoolLayout::ADAPTERS.fetch(:lists).place(shape)
           end
 
-          # Each pool kept at one stride given its block, before any list is registered: the quick
-          # memory where it has room and the pool is not one +roomy+ names or the author marked
-          # cold, else the roomy one, else it keeps :lists. +roomy+ is the lists the plan sent to
-          # the roomy memory.
-          def reserve_pool_areas(program, roomy)
-            @pool_area_bases = {}
-            @pool_blocks = {}
+          # The block a pool kept at one stride takes: its shape, its layout's placement, the bytes,
+          # and whether the game marked one of its lists cold.
+          PoolBlock = ::Data.define(:shape, :placement, :bytes, :cold)
+
+          # The block each pool kept at one stride takes, in the order the pools were declared.
+          def pool_blocks_wanted(program)
             cold = program.walk.filter_map { |node| node.name if node.kind == :list_new && node.fast == false }
-            (program.pools || []).each do |shape|
+            (program.pools || []).filter_map do |shape|
               placement = PoolLayout.chosen(shape, Console::ADVANCE, PoolLayout.steps_on(program, shape)).place(shape)
               next if placement.layout == :lists
 
               bytes = Memory.whole_words(placement.areas.values.sum { |area| Memory.whole_words(area) })
-              block, in_roomy = pool_block_place(bytes, Memory::Purpose.pool(shape.name), prefer_roomy: shape.slot_lists.keys.any? { |list| roomy.include?(list) || cold.include?(list) })
-              next unless block
+              PoolBlock.new(shape: shape, placement: placement, bytes: bytes, cold: shape.slot_lists.keys.any? { |list| cold.include?(list) })
+            end
+          end
 
-              @pool_blocks[shape.name] = block
-              placement.areas.reduce(block) do |address, (area, area_bytes)|
-                placement.slots.each { |list, slot| @pool_area_bases[list] = [address + slot.offset, in_roomy] if slot.area == area }
-                address + Memory.whole_words(area_bytes)
-              end
+          # Gives a pool's +block+ its room before its lists are registered: the quick memory where
+          # it has room and the pool is not one +roomy+ names or the author marked cold, else the
+          # roomy one, else it keeps :lists. An +insisted+ one with no room in the quick memory is
+          # noted (#refused_collections).
+          def reserve_pool_block(block, roomy, insisted:)
+            @pool_area_bases ||= {}
+            @pool_blocks ||= {}
+            shape = block.shape
+            prefer_roomy = block.cold || shape.slot_lists.keys.any? { |list| roomy.include?(list) }
+            refused_collections << shape.name if insisted && !@memory.room_for?(block.bytes)
+            address, in_roomy = pool_block_place(block.bytes, Memory::Purpose.pool(shape.name), prefer_roomy: prefer_roomy)
+            return unless address
+
+            @pool_blocks[shape.name] = address
+            block.placement.areas.reduce(address) do |area_at, (area, area_bytes)|
+              block.placement.slots.each { |list, slot| @pool_area_bases[list] = [area_at + slot.offset, in_roomy] if slot.area == area }
+              area_at + Memory.whole_words(area_bytes)
             end
           end
 

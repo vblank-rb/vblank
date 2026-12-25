@@ -301,6 +301,18 @@ class TestPool < Minitest::Test
     assert_operator GBA.new.lower(builder.program).bytesize, :>, 0, "and it builds"
   end
 
+  # The two memories `fast:` picks between are the Advance's, so the Advance alone holds an insisted
+  # pool to its ceiling.
+  def test_an_insisted_pool_past_the_advances_ceiling_builds_on_the_consoles_with_one_work_memory
+    %i[ps1 dos].each do |console|
+      builder = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
+      builder.instance_eval { pool :swarm, x: 0, y: 0, vx: 0, vy: 0, capacity: 1000, fast: true }
+      builder.finalize_program
+
+      assert_equal [1000], lists_of(builder.program).map(&:capacity).uniq, "built for #{console}"
+    end
+  end
+
   # 1000 slots of four word fields: 16 bytes of fields, a byte saying whether the slot is
   # live, and four slot numbers of two bytes each (the free stack and the order they came in).
   def test_a_pool_that_is_too_big_says_the_size_it_would_be_built_at

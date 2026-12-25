@@ -71,6 +71,7 @@ require_relative "gba/mixer"
 require_relative "gba/save_chips"
 require_relative "gba/save"
 require_relative "gba/roomy"         # which collections go in the other, roomier memory
+require_relative "gba/insisted_lists" # the lists marked `fast: true`, and their refusal
 require_relative "gba/tile_vram"     # where the scenery's pictures and maps go, so they cannot collide
 require_relative "gba/background_tiles" # ...and what those pictures are, each stored once
 require_relative "gba/palette_banks" # sixteen colours to a picture, and the picture stored half the size
@@ -1027,7 +1028,8 @@ module VBlank
           # The throwaway measuring pass keeps the phase its caller named, since from the
           # outside it is that phase — it is not lowering the program, it is finding out how
           # big the routines come out.
-          @progress.step("Compiling") if fast_funcs.nil?
+          # A build lowered again (the rescue below) is still in that phase, so it is named once.
+          @progress.step("Compiling") if fast_funcs.nil? && lists_to_roomy.empty?
           # Nothing counted so far belongs to this pass. A backend lowered twice reports what
           # it emitted the second time, not the two runs added together.
           @attribution.reset
@@ -1315,6 +1317,7 @@ module VBlank
           emit_save_signature if @uses_save # the marker that maps the save chip (past all code/data)
           # Only now does every variable have a home, so only now is it known where the
           # quick memory's spare room begins — which is where the moved block goes.
+          refuse_insisted_collections_without_room! # first, since it names the list at fault
           refuse_variables_past_quick_memory!
           place_hot_code
           # :fast_addr, :hot_size, :routine_word and :quick_word are Placement's own fixup kinds —
@@ -1460,8 +1463,9 @@ module VBlank
         # The variables grow up from the base and the lists and buffers grow down from the
         # routines held at the top (TopOfQuickMemory), so a program with a great many of either
         # has to be told rather than quietly overwriting the other. Asked once every variable has
-        # its place, since a routine written late names some of its own; the measuring pass moves
-        # lists out to make room (Placement#measure_routines) before a game is told.
+        # its place, since a routine written late names some of its own, and after the insisted
+        # lists are refused; the measuring pass moves lists out to make room
+        # (Placement#measure_routines) before a game is told.
         def refuse_variables_past_quick_memory!
           over = @memory.overrun
           return unless over.positive?
@@ -2029,18 +2033,23 @@ module VBlank
         # every pass land in the memory that makes the processor wait. Which is the wrong
         # way round, and invisible from the program.
         #
-        # So the turns go: what a frame touches, then what it does not, then what the
-        # author marked as cold. See Roomy for how "what a frame touches" is read off the
-        # program rather than guessed at. A collection the plan gave the room away from (see
-        # {QuickMemoryPlan}) goes to the roomy memory whatever its turn.
+        # So the turns go: what the author insisted on (`fast: true`), then what a frame
+        # touches, then what it does not, then what the author marked as cold. Biggest first in
+        # each, and two of a size in the order the game declares them, so every machine builds
+        # the same cartridge. See Roomy for how "what a frame touches" is read off the program
+        # rather than guessed at. A collection the plan gave the room away from (see
+        # {QuickMemoryPlan}) goes to the roomy memory whatever its turn; an insisted one is
+        # never moved, and one that finds no room stops the build (see InsistedLists).
         def register_lists_hot_first(program, declarations)
           roomy = Roomy.new(program)
           in_words = @top.fill_face_at ? @faces.corner_lists_in_words(program, declarations) : Set.new
-          ranked = declarations.sort_by do |node, _ring|
-            asked = node.fast
-            [asked == false ? 2 : (asked || roomy.hot?(node.name) ? 0 : 1), -node.capacity]
-          end
-          @lists.reserve_pool_areas(program, @lists_to_roomy)
+          ranked = declarations.each_with_index.sort_by do |(node, _ring), declared|
+            turn = if node.fast then 0
+                   elsif node.fast == false then 3
+                   else roomy.hot?(node.name) ? 1 : 2
+                   end
+            [turn, -node.capacity, declared]
+          end.map(&:first)
           @lists.written_slot_lists = Lists.lists_read_at_written_slots(program)
           # A list scenes declare with different capacities is made anew at each one
           # (Reference#exec_list_new): it keeps room for the most, and the one it holds now in a
@@ -2049,15 +2058,58 @@ module VBlank
                                    .transform_values { |made| made.map { |node, _ring| node.capacity }.uniq }
           @lists.lists_of_varying_capacity = capacities.select { |_name, held| held.length > 1 }.keys.to_set
           unsigned = lists_kept_unsigned_half(program)
-          ranked.each do |node, ring|
+          width_of = ->(node) { unsigned.include?(node.name) ? :half : node.width || :word }
+          @insisted_lists = insisted_lists(program, declarations)
+          insisted, others = ranked.partition { |node, _ring| node.fast }
+          wanted = @lists.pool_blocks_wanted(program)
+          pinned = insisted.map { |node, _ring| InsistedLists.collection_of(node.name) }.to_set
+          first, rest = wanted.partition { |block| pinned.include?([:pool, block.shape.name]) }
+          register = lambda do |node, ring|
             at = @primitives.var_addr(Faces::CORNER_WORDS.first) if in_words.include?(node.name)
-            kept_unsigned = unsigned.include?(node.name)
-            @lists.register_list(node.name, capacities.fetch(node.name).max, ring: ring,
-                                                           width: kept_unsigned ? :half : node.width || :word,
+            @lists.register_list(node.name, capacities.fetch(node.name).max, ring: ring, width: width_of.call(node),
                                                            fast: node.fast, roomy: @lists_to_roomy.include?(node.name), at: at,
-                                                           unsigned: kept_unsigned)
+                                                           unsigned: unsigned.include?(node.name))
           end
+          # Every collection the game marked `fast: true` takes its room first, a pool's block with
+          # the lists, and then the rest in the order they always had.
+          first.sort_by { |block| -block.bytes }.each { |block| @lists.reserve_pool_block(block, @lists_to_roomy, insisted: true) }
+          insisted.each { |node, ring| register.call(node, ring) }
+          rest.each { |block| @lists.reserve_pool_block(block, @lists_to_roomy, insisted: false) }
+          others.each { |node, ring| register.call(node, ring) }
           @lists.place_pools(program)
+        end
+
+        # What a refusal for no room says of the lists +declarations+ marks `fast: true`, each on
+        # the line the game declared it, the one that asks the most where one is declared twice.
+        def insisted_lists(program, declarations)
+          insisted = declarations.map(&:first).select(&:fast)
+          lines = insisted.each_with_index.sort_by { |node, declared| [node.capacity, -declared] }.to_h do |node, _declared|
+            [InsistedLists.collection_of(node.name), node.source]
+          end
+          InsistedLists.new(names: insisted.map(&:name), lines: lines.merge(program.collection_lines),
+                            arrays: program.array_names, parts: program.array_parts,
+                            fixed: (program.fraction_lists || []).map(&:first) + program.fixed_width_lists,
+                            larger: larger_declarations(declarations))
+        end
+
+        # By name, the declaration of a list that asks for more items than every one marked
+        # `fast: true`: a list keeps room for the most.
+        def larger_declarations(declarations)
+          declarations.map(&:first).group_by(&:name).filter_map do |name, made|
+            asked = made.select(&:fast).map(&:capacity).max
+            most = made.max_by(&:capacity)
+            [name, most] if asked && most.capacity > asked
+          end.to_h
+        end
+
+        # Stops the build where a collection marked `fast: true` found no room, or where the
+        # variables named after it ran into it. Asked once every variable has its place, so the
+        # figure for what is free is the true one.
+        def refuse_insisted_collections_without_room!
+          message = @insisted_lists&.refusal(claims: @memory.claims, left: @memory.free - @memory.overrun,
+                                             refused: @lists.refused_collections, layouts: @lists.layouts,
+                                             counter_owner: ->(var) { @lists.counter_owner(var) })
+          raise LoweringError, message if message
         end
 
         # The kinds of node that read or write a list only through #emit_load_element and its store,
