@@ -278,7 +278,13 @@ module VBlank
         changes = setup_changes_away_from_their_lines(statements)
         return if changes.empty?
 
-        changed = ->(name, after: -1) { changes.any? { |node, at| at > after && node.own_variables_written.include?(name) } }
+        changed = lambda do |name, after: -1|
+          changes.find { |node, at| at > after && node.own_variables_written.include?(name) }
+        end
+        refuse = lambda do |variable, (_, at, loading)|
+          refuse_shared_number_loaded!(statements[at].source) if loading
+          refuse_shared_number_changed!(variable)
+        end
         drawn_at = statements_drawing(statements)
         draws = drawn_at.keys.to_set
         (@ruby_compiler_shared_starts || {}).each do |start, sources|
@@ -289,12 +295,12 @@ module VBlank
             draws << copy
             drawn_at[copy] = drawn_at[source]
           end
-          refuse_shared_number_changed!(source) if changed.call(source)
-          refuse_shared_number_changed!(copy) if copy && changed.call(copy, after: drawn_at[source])
+          (found = changed.call(source)) && refuse.call(source, found)
+          copy && (found = changed.call(copy, after: drawn_at[source])) && refuse.call(copy, found)
         end
         # A place may read the draw's own variable and have no line that puts the number in it.
         held = draws.find { |name| changed.call(name) && @ruby_compiler_places.places_holding(name, worked_out: true).size > 1 }
-        refuse_shared_number_changed!(held) if held
+        refuse.call(held, changed.call(held)) if held
       end
 
       # The variable of each number `rand` drew => which of +statements+ draws it.
@@ -306,15 +312,21 @@ module VBlank
 
       # The lines setup runs that change a number somewhere other than where they are written: those
       # of a `repeat`, an `every` or a routine it calls, and a verb on a line of its own. Each with
-      # which of +statements+ runs it. A line that draws a number, or gives a second place one, is
-      # not such a change.
+      # which of +statements+ runs it, and whether a save's routine holds it. A line that draws a
+      # number, or gives a second place one, is not such a change.
       private def setup_changes_away_from_their_lines(statements)
         statements.each_with_index.flat_map do |statement, at|
-          nodes_run_by(statement, {}).map(&:first).reject do |node|
+          nodes_run_by(statement, {}).reject do |node, _|
             draw_lines.key?(node) || @ruby_compiler_shared_starts&.key?(node) ||
               (node.equal?(statement) && %i[set list_set].include?(node.kind))
-          end.map { |node| [node, at] }
+          end.map { |node, loading| [node, at, loading] }
         end
+      end
+
+      private def refuse_shared_number_loaded!(place)
+        raise Refused.at(place, "A `load` in setup that changes a number which a second place holds too",
+                         why: "The console cannot tell if the second place got the number before the load or after it.",
+                         fix: "To fix this, load it in the game loop, on the first pass.")
       end
 
       private def refuse_shared_number_changed!(variable)

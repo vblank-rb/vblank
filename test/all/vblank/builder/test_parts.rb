@@ -795,6 +795,25 @@ class TestParts < Minitest::Test
     assert_raises(ArgumentError) { built { screen :tiled; instance_eval(&block) } }.message
   end
 
+  def test_a_load_in_setup_that_changes_a_shared_number_is_refused_at_the_load
+    error = assert_raises(StandardError) do
+      built do
+        screen :tiled, backdrop: :black
+        r = rand(3..3)
+        x = r
+        files = save_data(:f, copies: 1) { keep x }
+        files[0].load
+        game_loop do
+          x += 1
+          r += 1
+        end
+      end
+    end
+
+    assert_match(/A `load` in setup that changes a number/, error.message)
+    assert_match(/files\[0\]\.load/, File.readlines(__FILE__)[error.message[/test_parts\.rb:(\d+)/, 1].to_i - 1])
+  end
+
   def test_an_unknown_part_is_a_friendly_error
     message = refused do
       part :play
