@@ -11,7 +11,8 @@ module VBlank
     # A `Random` is the game's own random numbers (the `rand` verb, `.claude/dsl/randomness.md`), and `rand` on one
     # draws from them. The console has one stream, so a game may use one `Random`. A `Random` made in setup starts the
     # stream at its seed, before the game runs. One made in per-frame code is a new generator each pass, as in Ruby:
-    # the stream is seeded where `Random.new(seed)` is written.
+    # the stream is seeded where `Random.new(seed)` is written. The `rand` every object has,
+    # `Kernel.rand` and `Random.rand` draw from the same stream.
     #
     # `Time.now`, `Time.new`, `Date.today` and `DateTime.now` read the console's clock
     # (`.claude/dsl/clock.md`). A method is accepted only where the clock gives Ruby's answer for it. Everything else
@@ -48,6 +49,12 @@ module VBlank
         found if [Random, Time, Date, DateTime].any? { |kind| found.equal?(kind) }
       end
 
+      # Does the constant +name+, written inside +nesting+, name +mod+ itself, as Ruby looks it up?
+      def names_module?(name, nesting, mod)
+        owner = nesting.find { |each| each.const_defined?(name, false) } || nesting.first || Object
+        owner.const_defined?(name) && owner.const_get(name).equal?(mod)
+      end
+
       # Does +receiver+ answer to a stand-in?
       def answers?(receiver)
         case receiver
@@ -77,6 +84,9 @@ module VBlank
         # --- the class's own methods ---
 
         def stand_in_class_call(node, kind, name, arguments, keywords)
+          # `Random.rand` raises for 0, a number below it and nil, where `Kernel.rand` draws, so it
+          # is asked as a `Random` of the game's is.
+          return stand_in_random_call(node, nil, name, arguments, keywords) if kind.equal?(Random) && name == :rand
           return stand_in_random_new(node, name, arguments, keywords) if kind.equal?(Random)
 
           reads = StandIns::NOW.fetch(kind)
@@ -158,6 +168,36 @@ module VBlank
 
         # --- the game's own random numbers ---
 
+        # Is +node+ a call of Ruby's own `rand`, on the object itself or on `Kernel`? The game
+        # block's `rand` is the verb, a class of the game's may write one of its own, and a module
+        # of the game's may be named `Kernel`.
+        def kernel_rand?(node)
+          return false unless node.name == :rand && node.block.nil?
+
+          case node.receiver
+          when nil, Prism::SelfNode then core_method?(@self, :rand, Kernel)
+          when Prism::ConstantReadNode then StandIns.names_module?(node.receiver.name, @found.nesting, Kernel)
+          when Prism::ConstantPathNode then node.receiver.parent.nil? && node.receiver.name == :Kernel
+          end
+        end
+
+        def kernel_rand_call(node)
+          arguments, keywords = arguments(node)
+          draw_as_kernel(node, arguments, keywords)
+        end
+
+        # Draws as Kernel#rand does: a whole number counts from 0 whatever its sign, and 0, nil or
+        # nothing gives a fraction. A `Random` of the game's is asked otherwise (#draw_random).
+        def draw_as_kernel(node, arguments, keywords)
+          unless keywords.empty? && arguments.size <= 1
+            stand_in_refusal(node, "`rand` with more than one value", "Ruby's `rand` takes one number or range.",
+                             "To fix this, give one whole number or a range of whole numbers.")
+          end
+          given = arguments.first
+          given = given.abs if given.is_a?(Integer)
+          draw_random(node, given, given.nil? || (given.is_a?(Integer) && given.zero?))
+        end
+
         def stand_in_random_call(node, random, name, arguments, keywords)
           unless name == :rand && keywords.empty? && arguments.size <= 1
             stand_in_refusal(node, "`#{name}` of a `Random`",
@@ -204,6 +244,12 @@ module VBlank
           if given.is_a?(Integer)
             stand_in_refusal(node, "`rand` of #{given}", "Ruby needs a number above 0 here.", "To fix this, give a number above 0.") unless given.positive?
             given = 0...given
+          end
+          if given.is_a?(DSL::Value) || given.is_a?(Walk::PlayedRange)
+            stand_in_refusal(node, "`rand` below a number the game changes",
+                             "The console draws from a number the build knows.",
+                             "To fix this, give a number that stays the same as the game plays, or keep a draw " \
+                             "below it with `%`: `rand(1000) % n`.")
           end
           unless given.is_a?(Range)
             stand_in_refusal(node, "`rand` of #{Kinds::Variable.class_words(given)}",

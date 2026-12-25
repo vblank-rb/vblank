@@ -142,9 +142,9 @@ class TestStandIns < Minitest::Test
   end
 
   def test_the_class_methods_of_random_are_refused
-    refused("Random.rand", /`Random.rand` cannot run on the console.*\nTo fix this/m, on: :compiled) do
+    refused("Random.bytes", /`Random.bytes` cannot run on the console.*\nTo fix this/m, on: :compiled) do
       drawn = 0
-      game_loop { drawn = Random.rand(6) }
+      game_loop { drawn = Random.bytes(6) }
     end
   end
 
@@ -180,6 +180,59 @@ class TestStandIns < Minitest::Test
       start_numbers
       drawn = 0
       game_loop { drawn = 1 }
+    end
+  end
+
+  # `Random.rand` raises for these in Ruby, where `Kernel.rand` draws.
+  def test_random_rand_of_nothing_above_zero_is_refused
+    ["0", "-6", "nil"].zip([0, -6, nil]).each do |written, number|
+      refused("Random.rand(#{written})", /`rand` of .*cannot run on the console/m, on: :compiled) do
+        drawn = 0
+        game_loop { drawn = Random.rand(number) }
+      end
+    end
+  end
+
+  # `rand` in a class of the game's is Ruby's own.
+  class Dice
+    def initialize = @top = 5
+
+    def below
+      @top += 1
+      rand(@top)
+    end
+
+    def up_to
+      @top += 1
+      rand(0..@top)
+    end
+
+    def kept_below
+      @top += 1
+      rand(1000) % @top
+    end
+  end
+
+  def test_rand_below_a_number_the_game_changes_is_refused
+    words = /`rand` below a number the game changes cannot run.*stays the same/m
+    refused("rand of a number", words, on: :compiled) do
+      dice = Dice.new
+      drawn = 0
+      game_loop { drawn = dice.below }
+    end
+    refused("rand of a range", words, on: :compiled) do
+      dice = Dice.new
+      drawn = 0
+      game_loop { drawn = dice.up_to }
+    end
+  end
+
+  # What the refusal offers in its place is built.
+  def test_a_draw_kept_below_a_changing_number_with_a_remainder_is_built
+    built_program(:compiled) do
+      dice = Dice.new
+      drawn = 0
+      game_loop { drawn = dice.kept_below }
     end
   end
 

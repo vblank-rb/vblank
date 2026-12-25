@@ -5829,6 +5829,56 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Every object of Ruby has `rand`, as have `Kernel` and `Random`. Each range here has one number,
+  # so what is drawn is known.
+  class AnswerDraws
+    attr_reader :sum
+
+    def initialize = @sum = 0
+
+    def step
+      @sum += rand(7..7)
+      @sum += self.rand(30...31)
+      @sum += Random.rand(200..200)
+      @sum += Kernel.rand(1000..1000)
+      @sum += ::Kernel.rand(3000..3000)
+      @sum += rand(1) + rand(-1)
+      @sum += 10_000 if rand < 1
+      @sum += 20_000 if rand(0) < 1
+      @sum += 40_000 if Random.rand < 1
+    end
+  end
+
+  def test_rand_in_a_method_of_a_plain_class
+    agrees("rand in a class of the game's", reads: %i[out], passes: 3) do
+      draws = AnswerDraws.new
+      out = 0
+      game_loop do
+        draws.step
+        out = draws.sum
+      end
+    end
+  end
+
+  # A game may name a module of its own `Kernel`, and its `rand` is then its own.
+  module OwnKernel
+    module Kernel
+      def self.rand(number) = number * 10
+    end
+
+    class Tens
+      def of(number) = Kernel.rand(number)
+    end
+  end
+
+  def test_a_games_own_module_named_kernel_draws_nothing
+    agrees("the game's own Kernel.rand", reads: %i[m], passes: 3, on: COMPILER) do
+      tens = OwnKernel::Tens.new
+      m = 0
+      game_loop { m += tens.of(5) }
+    end
+  end
+
   def test_equality_questions_on_game_numbers
     agrees("uniq and index", reads: %i[m n]) do
       a = 3

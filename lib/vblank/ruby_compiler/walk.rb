@@ -1567,6 +1567,8 @@ module VBlank
         keep_variable_settings_as_variables(node)
 
         refuse_reflection!(node)
+        return kernel_rand_call(node) if kernel_rand?(node)
+
         if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
           return library_walk? && @played_depth.zero? ? raise_while_building(node) : raise_as_stop(node)
         end
