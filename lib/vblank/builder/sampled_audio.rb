@@ -81,7 +81,8 @@ module VBlank
       # * `brr:` and `brr_loop:` - a recording in the Super Nintendo sound chip's own format, as
       #   bytes or a data pack slot, and how many bytes into it its loop starts. The Super
       #   Nintendo plays those bytes as they are, and every other build plays what the chip
-      #   decodes.
+      #   decodes. A Super Nintendo does not play the block that ends a recording without a loop, nor
+      #   the few samples before it, so end such a recording with two silent blocks.
       #--
       # See Audio::SNESRecording for `brr:`. With `length:`, the recording's own length can be a
       # number of the pack (`length: pack[:lengths].number(3)`), so one that reads back to an

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "stringio"
 
 # Recordings on a Super Nintendo. The Advance's processor mixes every recording a game plays into
 # one stream; the S-DSP plays each on a voice of its own, reading it from the sound unit's memory
@@ -145,6 +146,47 @@ class TestSNESSamples < Minitest::Test
 
     assert_equal [0, 0], [run.dsp_registers.getbyte(VOICE + ENVX), run.dsp_registers.getbyte((5 << 4) + ENVX)]
     assert_empty run.active_samples
+  end
+
+  # How many of the chip's output samples sound at more than a hundredth of full, over half a
+  # second, for a recording of +pcm+ made at 8192 a second and played once.
+  private def samples_heard(pcm)
+    rom = VBlank.build("END", console: :snes, out: StringIO.new, err: StringIO.new) do
+      screen :tiled
+      draw_text "E", 8, 8, :white
+      tone = sample :tone, pcm: pcm, rate: 8192
+      frame = 0
+      game_loop do
+        tone.play if frame == 2
+        frame += 1
+      end
+    end
+    reader = VBlank::Diagnostics::Verifier.new(rom, frames: 0)
+    reader.step(30)
+    heard = reader.audio_samples.each_slice(2).count { |left, _right| left.abs > 300 }
+    reader.close
+    heard
+  end
+
+  # The chip mutes a voice at the block that ends a recording without looping, so silence follows
+  # the sound of such a recording (Samples::MUTED_TAIL_SAMPLES). All that is heard of +pcm+ is
+  # what is heard with far more silence after it, where nothing of the sound can be lost.
+  private def assert_heard_to_the_end(pcm, what)
+    whole = samples_heard(pcm + ([0] * 64))
+
+    assert_operator whole, :>, 0, "#{what}: heard at all, with silence after it"
+    assert_equal whole, samples_heard(pcm), what
+  end
+
+  # Sixteen samples are one block, about 2 ms.
+  def test_a_recording_of_one_block_is_heard
+    assert_heard_to_the_end([127] * 16, "one block")
+  end
+
+  def test_the_last_block_of_a_longer_recording_is_heard
+    assert_heard_to_the_end(([0] * 64) + ([127] * 16), "a loud last block after silence")
+    assert_heard_to_the_end([127] * 320, "twenty loud blocks")
+    assert_heard_to_the_end(([0] * 64) + ([127] * 20), "a last block part full")
   end
 
   # A recording beside a song: each frame moves the recordings on before the music plays, as the

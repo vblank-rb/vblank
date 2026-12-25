@@ -13,11 +13,12 @@ module ClippingGames
   # second with a crest long enough to stand there for some samples.
   FULL_SCALE_SQUARE = Ractor.make_shareable((([127] * 32) + ([-128] * 32)) * 64)
   FULL_SCALE_SINE = Ractor.make_shareable(sine(127))
+  STANDING_AT_FULL = Ractor.make_shareable([127] * 4096) # a sum over it is past the limit at any moment
   SLOW_FULL_SCALE_SINE = Ractor.make_shareable(sine(127, period: 100))
 
-  # A burst of about 6 ms and a square of about 16, at the rate they play at: each starts and ends
+  # A burst of about 2 ms and a square of about 16, at the rate they play at: each starts and ends
   # inside one frame.
-  BURST = Ractor.make_shareable([127] * 48)
+  BURST = Ractor.make_shareable([127] * 16)
   SHORT_SQUARE = Ractor.make_shareable((([127] * 32) + ([-128] * 32)) * 2)
 
   # +under+ played once and, a frame on, +bursts+ plays of BURST over it.
@@ -57,8 +58,8 @@ module ClippingGames
     alone = clipping_of(recording_game(console, pcm: SHORT_SQUARE, voices: 3))
     assert_operator alone.samples, :>, 20, "three recordings that start and end inside one frame"
 
-    over = clipping_of(bursts_over_game(console, under: FULL_SCALE_SINE, bursts: 3))
-    assert_operator over.samples, :>, 0, "three bursts that start and end inside one frame, over a long recording"
+    over = clipping_of(bursts_over_game(console, under: STANDING_AT_FULL, bursts: 2))
+    assert_operator over.samples, :>, 0, "two bursts that start and end inside one frame, over a long recording"
   end
 
   # +voices+ plays of one recording started together, so their waves add crest to crest; with

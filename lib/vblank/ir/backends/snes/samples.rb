@@ -45,6 +45,13 @@ module VBlank
           HIGHEST = 7 # The highest
           LOOP = 3 # The end of a recording, looped back to its loop point
           END_ONLY = 1 # The end of a recording played once
+          # The silent samples that follow the sound of a recording played once. The chip mutes a
+          # voice at a block that ends a recording without looping (fullsnes, "SNES APU DSP BRR
+          # Samples", code 1: End+Mute, Release, Env=000h), and it acts as it reads that block,
+          # which is ahead of what is heard: it decodes into a buffer of twelve samples. So what is
+          # lost is the sixteen of the end block and up to twelve before it, and all of those must
+          # be silence.
+          MUTED_TAIL_SAMPLES = BLOCK_SAMPLES + 12
           ROW = 4  # A table row: start, loop
           MOST_RANGE = 12 # The largest shift a block takes before fullsnes's decoding goes wrong
           # What a byte of a game's recording is multiplied by: half of what the Advance's mix reads
@@ -144,11 +151,11 @@ module VBlank
           # DSP loops only by whole blocks from a block's start, so the samples after the loop point
           # are moved round until the loop starts on a block, and the loop is repeated until it fills
           # whole blocks: the same sound, the loop kept as many times over as it takes to be a
-          # multiple of sixteen samples — sixteen times for a loop of an odd length. One played once ends on its last
-          # block, the rest of which is silence.
+          # multiple of sixteen samples — sixteen times for a loop of an odd length. One played
+          # once ends in silence (MUTED_TAIL_SAMPLES), which takes a block or two more.
           def recording(bytes, back)
             samples = bytes.unpack("c*")
-            return [brr_blocks(samples, ending: END_ONLY), 0] if back.zero?
+            return [brr_blocks(with_silent_tail(samples), ending: END_ONLY), 0] if back.zero?
 
             intro = samples[0, samples.size - back]
             loop = samples.last(back)
@@ -156,6 +163,13 @@ module VBlank
             intro += loop.cycle.take(turn)
             loop = loop.rotate(turn % back) * (BLOCK_SAMPLES / BLOCK_SAMPLES.gcd(back))
             [brr_blocks(intro, ending: 0) + brr_blocks(loop, ending: LOOP), intro.size / BLOCK_SAMPLES * BLOCK_BYTES]
+          end
+
+          # +samples+ with silence added until MUTED_TAIL_SAMPLES of it end them. #brr_blocks fills
+          # the last block with more.
+          def with_silent_tail(samples)
+            silent = samples.reverse.take_while(&:zero?).size
+            samples + Array.new([MUTED_TAIL_SAMPLES - silent, 0].max, 0)
           end
 
           # A recording the game gave in BRR (an Audio::SNESRecording), played reading back +back+
