@@ -93,6 +93,22 @@ class CopiedBoard
   end
 end
 
+# A long method that asks another long method about each square, and reads its answer.
+class CopiedAsker
+  attr_reader :found
+
+  def initialize(board)
+    @board = board
+    @found = 0
+  end
+
+  def ask(square)
+    best = @board.look_at(square)
+    60.times { @found += 1; @found &= 0x7FF }
+    @found += best + square
+  end
+end
+
 # A short method handed each number: its copies are many, and each is small.
 class CopiedTally
   attr_reader :total
@@ -115,6 +131,22 @@ class CopiedSums
   def take_in(number)
     60.times { @total += 1; @total &= 0x7FF }
     @total += number
+  end
+end
+
+# A long method that draws for the player at this machine alone.
+class CopiedMarker
+  attr_reader :sum
+
+  def initialize(game)
+    @game = game
+    @sum = 0
+  end
+
+  def show(square)
+    60.times { @sum += 1; @sum &= 0x7FF }
+    @sum += square
+    @game.drawing_for_local_player { |me| @game.draw_rect_at(@sum & 63, 20, 2, 2, :red) if me == 1 }
   end
 end
 
@@ -242,6 +274,25 @@ class TestCopiedRoutines < Minitest::Test
     agrees("31 squares looked at", reads: %i[m t], passes: 4, on: COMPILER, &looking_at_each_square)
   end
 
+  # The builder knows each view by its own line, and looks for a player number outside them once the
+  # copies are one routine.
+  def test_a_view_in_a_method_made_one_routine_builds_for_a_computer
+    game = proc do
+      screen :bitmap
+      marker = CopiedMarker.new(self)
+      t = 0
+      game_loop do
+        40.times { |i| marker.show(i) }
+        t = marker.sum
+      end
+    end
+
+    for_computer = VBlank::Cartridge::Options.new(for_computer: true)
+    program = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game), options: for_computer).program
+
+    assert_equal 1, routines(program, "show", of: "CopiedMarker").size
+  end
+
   def test_each_number_keeps_a_routine_with_the_shortcut_off
     off = VBlank::RubyCompiler::Shortcuts.without(:copied_routines_merged)
 
@@ -265,6 +316,27 @@ class TestCopiedRoutines < Minitest::Test
 
     assert_equal 1, routines(built_program(:compiled, &game), "look_at").size
     agrees("each square's answer, weighed", reads: %i[found], passes: 4, on: COMPILER, &game)
+  end
+
+  # Each copy of the caller was built with a copy of the callee of its own, and reads that copy's
+  # answer from a variable of its own.
+  def test_a_method_that_reads_the_answer_of_a_copied_method_is_one_routine_too
+    game = proc do
+      board = CopiedBoard.new
+      asker = CopiedAsker.new(board)
+      found = turn = 0
+      game_loop do
+        turn += 1
+        board.stir(turn)
+        31.times { |i| asker.ask(i + 5) }
+        found = asker.found
+      end
+    end
+    program = built_program(:compiled, &game)
+
+    assert_equal %w[CopiedBoard_look_at], routines(program, "look_at").map { |routine| routine.name.to_s }
+    assert_equal %w[CopiedAsker_ask], routines(program, "ask", of: "CopiedAsker").map { |routine| routine.name.to_s }
+    agrees("each square asked about", reads: %i[found], passes: 4, on: COMPILER, &game)
   end
 
   def test_numbers_worked_out_from_the_squares_number_stay_rubys

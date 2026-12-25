@@ -44,6 +44,22 @@ class TestCopiedRoutinesIR < Minitest::Test
     assert_merged_plays_alike(build, reads: %i[total other])
   end
 
+  # The compiler can hold one read of a variable in two places of a program: in the routine that
+  # answers in it, and in the line that uses the answer.
+  def test_a_read_a_routine_shares_with_its_caller_still_reads_the_callers_variable
+    build = lambda do
+      answer = var_ref(:__kept_1)
+      routine = lambda do |name, number, held, read|
+        func(name, set(held, binop(:+, var_ref(:total), int(number))), *filler(number), add(:total, read))
+      end
+      program(set(:total, int(0)), set(:other, int(0)),
+              routine.call(:first, 3, :__kept_1, answer), routine.call(:second, 50, :__kept_2, var_ref(:__kept_2)),
+              loop_(call(:first), call(:second), add(:other, answer), wait_vblank))
+    end
+
+    assert_merged_plays_alike(build, reads: %i[total other])
+  end
+
   def test_routines_whose_variables_are_held_two_ways_stay_two
     routine = lambda do |name, number, held|
       func(name, set(held, binop(:+, var_ref(:total), int(number))), *filler(number), add(:total, var_ref(held)))

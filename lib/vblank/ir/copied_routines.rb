@@ -82,6 +82,7 @@ module VBlank
                            .group_by { |name| origins.fetch(name) }.values.select { |names| worth_reading?(names) }
           @temporaries = (temporaries - outside.to_a - read_later.to_a).to_set
           @flows = RoutineFlows.new(program, @temporaries.to_a) unless @groups.empty?
+          @merged_since_flows_read = Set.new
           @made = 0
           @removed = Set.new
           @handed = Set.new
@@ -91,12 +92,13 @@ module VBlank
         def run
           return [] if @groups.empty?
 
+          separate_grouped_routines
           callees # read before any routine is made one, which changes what calls what
           @calls = @program.walk.select { |node| node.kind == :call }.group_by(&:target)
           # A routine's callees first: a call made one routine sets its numbers in the lines of its
           # caller, where they are numbers that differ from one copy of the caller to the next.
           @groups.sort_by { |names| names.map { |name| depth_of(name) }.max }.each { |names| merge_group(names) }
-          @program.children.delete_if { |node| node.kind == :func && @removed.include?(node.name) }
+          delete_removed_routines
           named = Set.new
           @program.walk { |node| node.attrs.each_value { |value| named << value if value.is_a?(Symbol) } }
           @unnamed.uniq.reject { |name| named.include?(name) }
@@ -108,6 +110,47 @@ module VBlank
         # number to.
         def named_by_number
           @program.walk.flat_map { |node| node.kind == :call ? [] : node.callees }
+        end
+
+        # Gives each routine that may be made one a copy of every value that another line of the
+        # program holds too. The compiler can hold one read of a variable both in the routine that
+        # sets it and in the caller's line that uses it, and a new name written into the routine's
+        # must not reach the caller's, which may read its answer after a later call has written the
+        # new one. Every other node stays the one it was: the builder knows some by the node itself
+        # (the lines of a `drawing_for_local_player` block).
+        def separate_grouped_routines
+          grouped = @groups.flatten.to_set
+          routines, others = @program.children.partition { |node| node.kind == :func && grouped.include?(node.name) }
+          held = Set.new.compare_by_identity
+          others.each { |node| node.walk { |each| held << each } }
+          routines.each { |routine| copy_values_held_elsewhere(routine, held) }
+        end
+
+        # Puts a copy in place of each value under +node+ that is in +held+ already, and adds the
+        # others to it.
+        def copy_values_held_elsewhere(node, held)
+          held << node
+          node.children.each { |child| copy_values_held_elsewhere(child, held) }
+          node.attrs.each do |name, value|
+            own = value_of_its_own(value, held)
+            node.set_operand(name, own) unless own.equal?(value)
+          end
+        end
+
+        # +value+, what an operand holds, or where +held+ has it, or a value in it, one with a copy
+        # of that.
+        def value_of_its_own(value, held)
+          case value
+          when Node
+            return value.copy if held.include?(value)
+
+            copy_values_held_elsewhere(value, held)
+            value
+          when Array
+            own = value.map { |each| value_of_its_own(each, held) }
+            own.each_with_index.all? { |each, at| each.equal?(value[at]) } ? value : own
+          else value
+          end
         end
 
         # Would making one of all of +names+ take out as much as a merge must? Most games have no
@@ -154,7 +197,25 @@ module VBlank
           end
         end
 
+        def delete_removed_routines
+          @program.children.delete_if { |node| node.kind == :func && @removed.include?(node.name) }
+        end
+
+        # Reads the flows again where one of the routines +names+ calls a routine made since they
+        # were read. A caller shares with its callee the variable the callee answers in, and each
+        # copy of the caller has another one, so the callers read as unlike. Once the callee is one
+        # routine, the answer is copied out of it after each call (#call_one), and the variable it
+        # is copied to is the caller's own.
+        def read_flows_after_merges(names)
+          return if names.none? { |name| callees.fetch(name).any? { |callee| @merged_since_flows_read.include?(callee) } }
+
+          delete_removed_routines
+          @flows = RoutineFlows.new(@program, @temporaries.to_a)
+          @merged_since_flows_read.clear
+        end
+
         def merge_group(names)
+          read_flows_after_merges(names)
           outlines = names.to_h { |name| [name, outline_of(name)] }
           names.group_by { |name| outlines.fetch(name).shape }.each_value do |alike|
             # Copies that call one another, or themselves through any chain, stay apart.
@@ -200,6 +261,7 @@ module VBlank
           name = :"#{method}_shape#{shape += 1}" while @funcs.key?(name)
           func.set_operand(:name, name)
           @funcs[name] = func
+          @merged_since_flows_read << name
           names.each { |old| @calls.fetch(old, []).each { |call| call.set_operand(:target, name) } }
           callees[name] = callees.delete(kept)
           callees.each_value { |list| list.map! { |callee| names.include?(callee) ? name : callee }.uniq! }
