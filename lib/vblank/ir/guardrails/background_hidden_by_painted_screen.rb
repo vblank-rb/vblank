@@ -9,6 +9,12 @@ module VBlank
         # It is a warning, not an error: a menu that puts a map up as it leaves for a tiled screen
         # plays right.
         #
+        # > The `background` line of :<name> can run while a painted screen is up. If it does, a Game
+        # > Boy Color shows nothing of the background over that screen. It shows when a tiled screen is
+        # > up again.
+        #
+        # To fix this, call that line only from a scene with a tiled screen.
+        #
         #--
         # Which lines can run on which screen is Backends::PaintedPutUps's answer.
         #++
