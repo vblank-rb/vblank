@@ -67,7 +67,9 @@ module VBlank
             end
 
             def paints?(node)
-              PAINTING_KINDS.include?(node.kind) && (node.kind != :background || painted_screen_for?(node))
+              return false unless PAINTING_KINDS.include?(node.kind)
+
+              node.kind != :background || (painted_screen_for?(node) && !@handover.runs_only_on_tiles?(node))
             end
 
             # The statements whose painting each scene's squares need (nil for outside every scene):

@@ -477,7 +477,8 @@ module VBlank
                                              scrolls_view: lowering.scrolls_view?, holds_big_views: lowering.holds_big_views?,
                                              rects_by_edges: lowering.paints_rects_by_edges?,
                                              rects_by_size: lowering.paints_rects_by_size?,
-                                             painted_at_corner: lowering.puts_painted_at_corner?)
+                                             painted_at_corner: lowering.puts_painted_at_corner?,
+                                             paint_records: lowering.paints_records?)
           data = [*lowering.art.sections, *(lowering.music.any? ? lowering.music.sections : []), *clips&.sections]
           Lowered.new(lowering: lowering, memory: memory, sections: runtime + game + data)
         end

@@ -166,7 +166,7 @@ module VBlank
             # +map_count+ is how many maps of the screen's squares the game's scenes show between them
             # (GBC::SquareColors#maps).
             def emit(asm, memory, painting:, map_count: 1, bar: false, rects_by_edges: false, rects_by_size: false,
-                     at_corner: false)
+                     at_corner: false, records: false)
               emit_screen(asm, memory, painting: painting, bar: bar, at_corner: at_corner)
               return emit_nothing_painted(asm) unless painting
 
@@ -182,6 +182,7 @@ module VBlank
               emit_far_edge(asm) if rects_by_size
               emit_rect(asm, memory, quick, rects_by_edges: rects_by_edges, rects_by_size: rects_by_size)
               emit_bits(asm, memory, quick)
+              emit_records(asm, memory) if records
               emit_patches(asm, memory, quick)
               emit_scan(asm, memory, quick)
               emit_map(asm, memory, map_count)
@@ -1242,6 +1243,89 @@ module VBlank
               asm.ret
             end
 
+            # The cells of a background on a painted screen (Lowering::Picture#paint_background):
+            # for each record of a table, one picture of one colour, painted as rt_paint_bits
+            # paints it. Its numbers are how many records there are and where the table is. The
+            # records come first in the table, then the rows they name.
+            #
+            # The count, the next record, the table's start and its bank are kept on the stack,
+            # since rt_paint_bits uses the quick memory the numbers arrive in.
+            def emit_records(asm, memory)
+              arg = ->(i) { Calls.arg(memory, i, 6) }
+              asm.label("rt_paint_records")
+              asm.load_hl_sp(2) # the table: its address, then its bank
+              asm.load(:a, [:hli])
+              asm.load(:e, :a)
+              asm.load(:a, [:hli])
+              asm.load(:d, :a)
+              asm.load(:c, [:hl])
+              asm.push(:bc) # the bank, in the low byte
+              asm.push(:de) # the table's start
+              asm.push(:de) # the next record
+              asm.load_hl_sp(12) # the count, above what was just pushed
+              asm.load(:a, [:hli])
+              asm.load(:e, :a)
+              asm.load(:d, [:hl])
+              asm.push(:de)
+
+              asm.label("rt_paint_records_next")
+              asm.load_hl_sp(6)
+              asm.load(:a, [:hl])
+              asm.select_rom_bank
+              asm.load_hl_sp(2)
+              asm.load(:a, [:hli])
+              asm.load(:h, [:hl])
+              asm.load(:l, :a)
+              # Where across and down, each a number of four bytes, then the colour's place.
+              [0, 1].each do |i|
+                asm.load(:a, [:hli])
+                asm.load_high(arg.call(i), :a)
+                asm.xor_a(:a)
+                (1..3).each { |byte| asm.load_high(arg.call(i) + byte, :a) }
+              end
+              asm.load(:a, [:hli])
+              asm.load_high(arg.call(2), :a)
+              asm.load(:a, [:hli]) # DE = where the rows are from the table's start
+              asm.load(:e, :a)
+              asm.load(:a, [:hli])
+              asm.load(:d, :a)
+              asm.load(:a, [:hli]) # the bytes a row
+              asm.load_high(arg.call(4), :a)
+              asm.load(:a, [:hli]) # the rows
+              asm.load_high(arg.call(5), :a)
+              asm.xor_a(:a)
+              asm.load_high(arg.call(5) + 1, :a)
+              asm.load(:b, :h)
+              asm.load(:c, :l)
+              asm.load_hl_sp(2)
+              asm.load([:hl], :c)
+              asm.inc(:hl)
+              asm.load([:hl], :b)
+              asm.load_hl_sp(4) # the rows' address and bank, as rt_paint_bits takes a picture
+              asm.load(:a, [:hli])
+              asm.add_a(:e)
+              asm.load_high(arg.call(3), :a)
+              asm.load(:a, [:hl])
+              asm.adc_a(:d)
+              asm.load_high(arg.call(3) + 1, :a)
+              asm.load_hl_sp(6)
+              asm.load(:a, [:hl])
+              asm.load_high(arg.call(3) + 2, :a)
+              asm.call("rt_paint_bits_taken")
+              asm.load_hl_sp(0)
+              asm.load(:a, [:hl])
+              asm.sub_a(1)
+              asm.load([:hli], :a)
+              asm.load(:e, :a)
+              asm.load(:a, [:hl])
+              asm.sbc_a(0)
+              asm.load([:hl], :a)
+              asm.or_a(:e)
+              asm.jump(:nz, "rt_paint_records_next")
+              4.times { asm.pop(:de) }
+              asm.jump("rt_bank_back")
+            end
+
             # The rows of one tile a picture of one colour covers, painted by rt_paint_bits_rows_N for
             # a picture N pixels to the left of the tile's edge: B rows, from the picture's byte for
             # the first at DE into the tile's row at HL. A row's eight pixels in the tile are the
@@ -1334,6 +1418,7 @@ module VBlank
               asm.load_hl_sp(2)
               asm.load(:b, 24)
               asm.call("rt_take_args")
+              asm.label("rt_paint_bits_taken") # the numbers already where rt_take_args puts them
               [[0, x], [1, y]].each do |i, to|
                 asm.load(:hl, arg.call(i))
                 asm.call("rt_paint_fits_half")

@@ -448,6 +448,7 @@ module VBlank
           # rt_paint_rect. Asked once the game's routines are made.
           def paints_rects_by_edges? = @paints_rects_by_edges || false
           def paints_rects_by_size? = @paints_rects_by_size || false
+          def paints_records? = @paints_records || false
 
           # Whether the game reads a cell picked by a number from a banked table
           # (Picture#emit_banked_word_at_de), so its runtime carries rt_far_word. Asked once the

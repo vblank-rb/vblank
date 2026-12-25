@@ -348,6 +348,22 @@ module VBlank
         background.parent&.kind != :program || (crosses_screens? && after_wait?(background))
       end
 
+      # Whether a screen of tiles is up every time +line+ runs. It is so for a line of the program's
+      # own whose last `screen` line above it names tiles, with no other `screen` line between the
+      # two, in the program or in a routine they call, and none in a handler, which runs between
+      # any two lines.
+      def runs_only_on_tiles?(line)
+        return false unless line.parent&.kind == :program
+
+        above = @program.children.take_while { |node| !node.equal?(line) }
+        named = above.rindex { |node| node.kind == :screen }
+        return false unless named && self.class.tiles?(above[named].mode)
+
+        between = above.drop(named + 1).reject { |node| node.kind == :func }
+                       .flat_map { |node| Reach.statements_under(node) }
+        !reaches?(between + Reach.statements_from(*Reach.handlers(@program))) { |node| node.kind == :screen }
+      end
+
       # Whether a cell of +background+ can be changed before a line has put it up, so that a
       # lowering has to keep the change until the line runs. It cannot where the setting up
       # runs the line ahead of every change: a line of the program's own, or of a routine those

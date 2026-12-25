@@ -155,6 +155,91 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     assert_console_shows tiles_then_painted_game, frame: 10
   end
 
+  # A title of one painted screen, then tiles and a background of a whole screen of them or more.
+  def test_a_whole_screen_of_tiles_goes_up_after_a_painted_title
+    [[20, 18], [32, 32]].each do |across, down|
+      assert_console_shows full_map_game(across, down, on: :tiles), frame: 10
+    end
+  end
+
+  # The same background painted into the title's own picture.
+  def test_a_whole_screen_of_tiles_is_painted_on_a_painted_screen
+    [[20, 18], [32, 32]].each do |across, down|
+      assert_console_shows full_map_game(across, down, on: :painted), frame: 10
+    end
+  end
+
+  # More cells than one table holds: thirty tiles of three colours each over the whole screen.
+  def test_a_painted_screen_of_many_different_tiles
+    assert_console_shows many_tiles_game, frame: 10
+  end
+
+  # The last `screen` line above the background names tiles, and one in a loop after it paints.
+  def test_a_background_after_a_loop_that_paints_again_is_painted
+    assert_console_shows painted_again_game, frame: 10
+  end
+
+  private def painted_again_game
+    console = game_console
+    VBlank.game("AGAIN", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      screen :tiled
+      wait_vblank
+      repeat(1) { screen :bitmap }
+      background :field, tiles: :t, map: ["a a ", " a a"]
+      game_loop {}
+    end
+  end
+
+  private def many_tiles_game
+    keys = ("A".."Z").to_a + ("0".."3").to_a
+    rows = Array.new(18) { |row| Array.new(20) { |col| keys[((row * 20) + col) % keys.length] }.join }
+    console = game_console
+    VBlank.game("MANY", consoles: [console]) do
+      names = keys.each_with_index.map do |key, n|
+        name = :"tile#{n}"
+        image(name, "#" => :red, "o" => :green, "x" => :blue, "." => :transparent) do
+          Array.new(8) { |y| Array.new(8) { |x| "#ox."[(((x + n) * (y + (n / 4) + 1)) + (x * (n % 5)) + y) % 7 % 4] }.join }
+               .join("\n")
+        end
+        [key, name]
+      end
+      tiles :t, names.to_h
+      screen :bitmap
+      background :field, tiles: :t, map: rows
+      game_loop {}
+    end
+  end
+
+  # A map of +across+ by +down+ tiles, mixed, with cells left empty. One tile starts some way
+  # in from its left edge, and each has two colours and see-through pixels.
+  private def full_map_game(across, down, on:)
+    console = game_console
+    rows = Array.new(down) { |row| Array.new(across) { |col| "ab ba"[(row * 2 + col) % 5] }.join }
+    VBlank.game("FULLMAP", consoles: [console]) do
+      image(:a, "#" => :red, "o" => :green, "." => :transparent) do
+        ["#o......", ".#o.....", "..#o....", "...#o...", "....#o..", ".....#o.", "......#o", "o......#"].join("\n")
+      end
+      image(:b, "#" => :green, "o" => :red, "." => :transparent) do
+        ["...#####", "...#ooo.", "...#o...", "...#....", "........", "........", "........", "........"].join("\n")
+      end
+      tiles :t, "a" => :a, "b" => :b
+      screen :bitmap
+      if on == :painted
+        background :field, tiles: :t, map: rows
+      else
+        fill_rect 0, 0, 40, 40, :green
+        wait_vblank
+        wait_vblank
+        screen :tiled
+        background :field, tiles: :t, map: rows
+      end
+      game_loop {}
+    end
+  end
+
   private def color(name) = VBlank::Graphics::Color.resolve(name)
 
   private def tiles_then_painted_game

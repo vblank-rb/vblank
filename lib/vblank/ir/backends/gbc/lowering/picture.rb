@@ -1051,9 +1051,21 @@ module VBlank
             # screen's tiles — moved right within its first byte by as much as it stands past a
             # multiple of eight — so the runtime has no shifting to do.
             def paint_bits(x, y, color, points)
+              rows = bit_rows(points, folded(x))
+              runtime_call("rt_paint_bits", [place_plus(x, rows.left), place_plus(y, rows.top), color,
+                                                 BankedAddress.new(drawing_table("bits", 1, rows.bytes, banked: true)),
+                                                 Build.int(rows.stride), Build.int(rows.height)])
+            end
+
+            # A picture of a bit a pixel: how far from the point it is drawn at its top left is, the
+            # bytes a row takes, how many rows it has, and the bytes.
+            BitRows = Data.define(:left, :top, :stride, :height, :bytes)
+
+            # +points+ as rows of bytes, for a picture drawn at column +column+ of the screen, or nil
+            # where the program does not give the column.
+            def bit_rows(points, column)
               left = points.map(&:first).min
               top = points.map(&:last).min
-              column = folded(x)
               lined_up = column ? (column + left) % 8 : 0
               width = points.map(&:first).max - left + 1 + lined_up
               height = points.map(&:last).max - top + 1
@@ -1063,9 +1075,7 @@ module VBlank
                 col = dx - left + lined_up
                 bytes[((dy - top) * stride) + 1 + (col / 8)] |= 0x80 >> (col % 8)
               end
-              runtime_call("rt_paint_bits", [place_plus(x, left - lined_up), place_plus(y, top), color,
-                                                 BankedAddress.new(drawing_table("bits", 1, bytes, banked: true)), Build.int(stride),
-                                                 Build.int(height)])
+              BitRows.new(left: left - lined_up, top: top, stride: stride, height: height, bytes: bytes)
             end
 
             def place_plus(place, by) = by.zero? ? place : Build.binop(:+, place, Build.int(by))
@@ -1225,19 +1235,27 @@ module VBlank
             # still run with a scene's tiles up, and the interpreter looks at the screen up as it
             # runs (Reference#exec_background).
             def emit_background_by_screen_up(node)
-              tiles = fresh("line_on_tiles")
-              done = fresh("line_done")
-              @asm.load(:a, [@memory[Runtime::Paint::SCREEN_KIND]])
-              @asm.cp_a(Runtime::Paint::PAINTED)
-              @asm.jump(:nz, tiles)
-              emit_background_painted(node)
-              @asm.jump(done)
-              @asm.label(tiles)
+              if @handover.runs_only_on_tiles?(node) # the screen is never a painted one here
+                emit_background_over_tiles(node)
+              else
+                tiles = fresh("line_on_tiles")
+                done = fresh("line_done")
+                @asm.load(:a, [@memory[Runtime::Paint::SCREEN_KIND]])
+                @asm.cp_a(Runtime::Paint::PAINTED)
+                @asm.jump(:nz, tiles)
+                emit_background_painted(node)
+                @asm.jump(done)
+                @asm.label(tiles)
+                emit_background_over_tiles(node)
+                @asm.label(done)
+              end
+              emit_background_up_note(node)
+            end
+
+            def emit_background_over_tiles(node)
               background_put_up(node, again: true)
               emit_sprites_shown_after_put_up
               emit_replay_kept_cells(node)
-              @asm.label(done)
-              emit_background_up_note(node)
             end
 
             # Does any `screen` of the game put tiles up?
@@ -1420,6 +1438,7 @@ module VBlank
             # A background's line on a painted screen. A line that can run after the setting up
             # paints the map the game named last, as the interpreter does (#emit_for_map_shown).
             def emit_background_painted(bg)
+              return if @handover.runs_only_on_tiles?(bg)
               return paint_background(bg, bg.map) unless put_up_again?(bg)
 
               emit_for_map_shown(bg) { |which| paint_background(bg, bg.every_map.fetch(which)) }
@@ -1427,23 +1446,88 @@ module VBlank
 
             # Reference#stamp_background on a painted screen: each cell's tile painted where the cell
             # is, its see-through pixels leaving what is there, and nothing past the screen's edge.
+            #
+            # The cells are data, one record for each colour of each cell, and one routine of the
+            # runtime walks them (rt_paint_records). Code written out for each cell would fill a
+            # bank of the cartridge with a map the size of the screen.
             def paint_background(bg, map)
-              width = Console::GBCHardware::SCREEN_WIDTH
-              height = Console::GBCHardware::SCREEN_HEIGHT
-              map.each_with_index do |row, r|
-                Array(row).each_with_index do |tile, c|
-                  x = c * bg.tile_w
-                  y = r * bg.tile_h
-                  next if tile.nil? || tile.negative? || x >= width || y >= height
+              paint_record_tables(cell_paints(bg, map)).each do |count, table|
+                runtime_call("rt_paint_records", [Build.int(count), BankedAddress.new(table)])
+                @paints_records = true
+              end
+            end
 
-                  image = @cache.image(@pictures.fetch(bg.tiles.fetch(tile)))
-                  points = Hash.new { |by_color, color| by_color[color] = [] }
-                  (image.width * image.height).times do |at|
-                    points[image.color_at(at)] << at.divmod(image.width).reverse unless image.tile_see_through_at?(at)
+            # One picture of a bit a pixel to put down: where its top left goes, the colour's place
+            # in the square, and its rows.
+            CellPaint = Data.define(:x, :y, :color, :rows)
+
+            # What +map+ paints on the screen, a CellPaint for each colour of each cell's tile.
+            def cell_paints(bg, map)
+              tiles = {}
+              paints = map.each_with_index.flat_map do |row, r|
+                Array(row).each_with_index.flat_map do |tile, c|
+                  next [] if tile.nil? || tile.negative?
+
+                  x = c * bg.tile_w
+                  tiles[[tile, x % 8]] ||= tile_rows(bg, tile, x % 8)
+                  tiles[[tile, x % 8]].map do |color, rows|
+                    CellPaint.new(x: x + rows.left, y: (r * bg.tile_h) + rows.top, color: color, rows: rows)
                   end
-                  points.each { |color, drawn| paint_bits(Build.int(x), Build.int(y), Build.int(@art.paint_place(color)), drawn) }
                 end
               end
+              paints.select { |paint| paint.x < Console::GBCHardware::SCREEN_WIDTH && paint.y < Console::GBCHardware::SCREEN_HEIGHT }
+            end
+
+            # The colours +tile+ of +bg+ draws, each with its rows, for a cell +column+ pixels past
+            # a tile of the screen.
+            def tile_rows(bg, tile, column)
+              image = @cache.image(@pictures.fetch(bg.tiles.fetch(tile)))
+              points = Hash.new { |by_color, color| by_color[color] = [] }
+              (image.width * image.height).times do |at|
+                points[image.color_at(at)] << at.divmod(image.width).reverse unless image.tile_see_through_at?(at)
+              end
+              points.map { |color, drawn| [@art.paint_place(color), bit_rows(drawn, column)] }
+            end
+
+            # The bytes of one record of a table of cells: where across and down, the colour's
+            # place, where its rows are from the table's start (two bytes), and the rows' stride
+            # and height.
+            PAINT_RECORD_BYTES = 7
+            # The most bytes one table of cells holds: it is read with one bank of the cartridge in
+            # view, and a bank holds 16384 bytes.
+            PAINT_TABLE_BYTES = 8192
+
+            # +paints+ as the tables rt_paint_records reads, a list of [how many records, the table].
+            def paint_record_tables(paints)
+              tables = [[]]
+              bytes = 0
+              held = {}
+              paints.each do |paint|
+                added = PAINT_RECORD_BYTES + (held.key?(paint.rows.bytes) ? 0 : paint.rows.bytes.length)
+                if bytes + added > PAINT_TABLE_BYTES
+                  tables << []
+                  held = {}
+                  bytes = 0
+                  added = PAINT_RECORD_BYTES + paint.rows.bytes.length
+                end
+                held[paint.rows.bytes] = true
+                tables.last << paint
+                bytes += added
+              end
+              tables.reject(&:empty?).map { |table| [table.length, paint_record_table(table)] }
+            end
+
+            # The records of +paints+, then their rows, each picture of rows kept once.
+            def paint_record_table(paints)
+              rows = []
+              rows_at = {}
+              records = paints.flat_map do |paint|
+                at = rows_at[paint.rows.bytes] ||= ((paints.length * PAINT_RECORD_BYTES) + rows.length).tap do
+                  rows.concat(paint.rows.bytes)
+                end
+                [paint.x, paint.y, paint.color, at & 0xFF, at >> 8, paint.rows.stride, paint.rows.height]
+              end
+              drawing_table("paint records", 1, records + rows, banked: true)
             end
 
             # The Color's one background layer, numbered for SceneryWrites#emit_put_up_keeping_cells
