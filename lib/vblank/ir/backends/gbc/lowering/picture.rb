@@ -151,6 +151,59 @@ module VBlank
             # paints its screen (Runtime::Picture::PAINTED_CELLS_ROOM).
             def sets_cells? = @reachable.any? { |node| node.kind == :set_tile }
 
+            # The steps that put a map up: a background's line, another of its maps handed to it,
+            # and a change of the kind of screen.
+            PUTS_A_MAP_UP_KINDS = %i[background show_map screen].freeze
+            # The steps that change cells of a map.
+            CHANGES_CELLS_KINDS = %i[set_tile set_tile_block].freeze
+            # The steps after which more of a big map is worked out: a view moved, or cells changed.
+            CHANGES_BIG_VIEW_KINDS = [:scroll_background, :camera, *CHANGES_CELLS_KINDS].freeze
+
+            # Can the display be switched off once the game has shown its first frame?
+            # Two copies can outlast a blank and switch it off for that: a map copied whole
+            # (Runtime::Picture#emit_map_rows) and a screen's tiles brought in
+            # (#emit_rooms). The sound timer's code is chosen by this answer alone
+            # (Runtime.sections), so a new way to queue either copy goes here.
+            #
+            # The setting up runs with the display off until its first wait, so a line of the
+            # program's own above that wait does not count. Any other line can run at any
+            # time. Whether a copy asked for later needs the display off depends on what else
+            # its blank holds, which is known only as the game runs.
+            def switches_display_off_after_start?
+              return false unless own_maps? # a game with none copies nothing
+
+              after_start?(PUTS_A_MAP_UP_KINDS) || rebuilds_screen_as_scene_arrives? ||
+                copies_big_view_after_start?
+            end
+
+            # Has the game a map or tiles of its own, past the empty grid every game has?
+            private def own_maps? = @art.rooms.any? || @art.grids.size > 1 || !big_map_places.nil?
+
+            # Is there a line of one of these +kinds+ that runs once the first frame is up?
+            private def after_start?(kinds)
+              @reachable.any? do |node|
+                next false unless kinds.include?(node.kind)
+
+                node.parent&.kind != :program || @handover.after_wait?(node)
+              end
+            end
+
+            # A scene taking over puts a map up again where the game has changed its cells, and
+            # brings in tiles of its own.
+            private def rebuilds_screen_as_scene_arrives?
+              return false unless @reachable.any? { |node| node.kind == :case }
+
+              @art.rooms.any? || @reachable.any? { |node| CHANGES_CELLS_KINDS.include?(node.kind) }
+            end
+
+            # A big map's view is worked out whole, and copied as a grid is, where it moves further
+            # than the cells listed for the blank hold, or more of its cells change than the list
+            # holds (Runtime::BigMaps's rt_big_prepare and rt_big_set). Both go by numbers the game
+            # works out, so the build cannot tell a view that steps from one that jumps.
+            private def copies_big_view_after_start?
+              !big_map_places.nil? && after_start?(CHANGES_BIG_VIEW_KINDS)
+            end
+
             # Does a reachable `set_tile` sit inside a counted loop of the same routine?
             def sets_cells_in_loop?
               @reachable.any? do |node|

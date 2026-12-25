@@ -16,10 +16,12 @@ module VBlank
           # runs at is every 512 of the screen's dots (Pan Docs, "Timer and Divider Registers"), and
           # it raises an interrupt as it goes past 255. The screen and the timer run off the one
           # crystal, so the runtime keeps each wake's place in whole numbers
-          # (IR::SoundTimeline#wake_clock) and the two never drift apart. It is started as the first
-          # frame is shown, and each interrupt counts on from the overflow before it, so the time an
-          # interrupt takes to be answered is not added to the next. A wake is answered within a
-          # count of its moment.
+          # (IR::SoundTimeline#wake_clock) and the two do not drift apart while the screen stays on.
+          # A change of map can switch the display off, which starts a new frame and leaves the
+          # timer out of step with it, so the timer is then set again from where the screen is
+          # (#emit_screen_off). It is started as the first frame is shown, and each interrupt counts
+          # on from the overflow before it, so the time an interrupt takes to be answered is not
+          # added to the next. A wake is answered within a count of its moment.
           #
           # ### What a wake hears
           #
@@ -706,6 +708,281 @@ module VBlank
               asm.or_a(h::INT_TIMER)
               asm.load_high(h::IE, :a)
               asm.ret
+            end
+
+            # ### A display switched off and on
+            #
+            # A change of map switches the display off, in the blank, and the display starts a new
+            # frame at its first line as it comes back (Pan Docs, "LCD Control"): that frame is
+            # longer or shorter than the others by where it was switched off and for how long,
+            # while the timer counts on. So the timer is stopped as the display goes off, and set
+            # again from where the screen is as it comes back: the first drawn line, which is a
+            # blank's lines past the last blank however long the display was off. What is left
+            # over of a count stays in SLACK, as at the start, so nothing adds up. A wake whose
+            # moment is in the lines the restart skips comes at once.
+            #
+            # Called with interrupts held off, in the blank. The block is run as soon as the
+            # display is off, and lets them on again: a wake held up by then is taken with it off.
+            def emit_screen_off(asm, memory, label)
+              unless memory.restarts_screen_timer?
+                asm.load_high(Console::GBCHardware::LCDC, :a)
+                return yield
+              end
+
+              # A write to TAC can count once while the bit the timer counts on is high, which is
+              # DIV's bit 1 here (Pan Docs, "Timer obscure behaviour"), so it is waited out low. The
+              # timer is stopped before the display goes off, so that no wake of the time it is off
+              # comes first. A holds what the display is to be told.
+              asm.push(:af)
+              asm.label(label)
+              asm.load_high(:a, Console::GBCHardware::DIV)
+              asm.and_a(2)
+              asm.jump_relative(:nz, label)
+              asm.load_high(Console::GBCHardware::TAC, :a) # A is nought: stopped
+              asm.pop(:af)
+              asm.load_high(Console::GBCHardware::LCDC, :a)
+              yield
+              asm.push(:hl) # the far call takes it, and A and DE
+              asm.call_banked("rt_timer_screen_gone")
+              asm.pop(:hl)
+            end
+
+            # The display back on. Where the game has a timer that was stopped as it went off, the
+            # routine that sets it again does it.
+            def emit_screen_on(asm, memory)
+              unless memory.restarts_screen_timer?
+                asm.load_high(:a, Console::GBCHardware::LCDC)
+                asm.set(7, :a)
+                return asm.load_high(Console::GBCHardware::LCDC, :a)
+              end
+
+              asm.push(:de) # the far call takes both, and A
+              asm.push(:hl)
+              asm.call_banked("rt_timer_screen_on")
+              asm.pop(:hl)
+              asm.pop(:de)
+            end
+
+            # rt_timer_screen_on, in a bank: the display on, and the timer set from there. SLACK is
+            # worked in as the units from the first drawn line to the wake the alarm was set for,
+            # and ends as what SLACK is at the start: how far past that wake its count lands.
+            def emit_screen_restart(asm, memory, plan)
+              h = Console::GBCHardware
+              clock = plan.clock
+              count = DOTS_A_COUNT * clock.unit
+              slack = memory[SLACK]
+              asm.label("rt_timer_screen_on")
+              asm.load(:a, [memory[ON]])
+              asm.and_a(:a)
+              asm.jump(:z, "rt_timer_screen_switch_on")
+              asm.push(:bc)
+              emit_distance_to_alarm(asm, memory, plan)
+              asm.xor_a(:a)
+              asm.load([memory[LEFT]], :a)
+              asm.load([memory[LEFT] + 1], :a)
+              emit_jump_unless_ahead(asm, slack, "rt_timer_screen_due")
+
+              # Ahead: the counts that reach it, sixteen at a time and then one.
+              [[16, "rt_timer_screen_sixteens"], [1, "rt_timer_screen_counts"]].each do |counts, label|
+                asm.label(label)
+                emit_jump_unless_above(asm, slack, (counts - 1) * count, "#{label}_done")
+                emit_sub32(asm, slack, counts * count)
+                asm.load(:hl, memory[LEFT])
+                asm.load(:a, [:hl])
+                asm.add_a(counts)
+                asm.load([:hli], :a)
+                asm.load(:a, [:hl])
+                asm.adc_a(0)
+                asm.load([:hl], :a)
+                asm.jump_relative(label)
+                asm.label("#{label}_done")
+              end
+              emit_negate32(asm, slack)
+              asm.xor_a(:a)
+              asm.load_high(h::TMA, :a)
+              asm.load_high(h::TIMA, :a)
+              asm.call("rt_timer_arm")
+              asm.load(:e, 0)
+              asm.jump_relative("rt_timer_screen_run")
+
+              # Due, in the lines skipped: it comes on the first count, and E counts make up what
+              # it is behind by, taken off the next wait as the timer's interrupt takes off what
+              # has gone by (rt_timer_arm).
+              asm.label("rt_timer_screen_due")
+              asm.load(:e, 0)
+              asm.label("rt_timer_screen_behind")
+              asm.inc(:e)
+              emit_add32(asm, slack, count)
+              emit_jump_unless_ahead(asm, slack, "rt_timer_screen_behind")
+              emit_negate32(asm, slack)
+              emit_add32(asm, slack, count)
+              asm.load_high(:a, h::IE)
+              asm.and_a(~h::INT_TIMER & 0xFF)
+              asm.load_high(h::IE, :a)
+              asm.xor_a(:a)
+              asm.load_high(h::TMA, :a)
+              asm.load(:a, 0xFF)
+              asm.load_high(h::TIMA, :a)
+
+              asm.label("rt_timer_screen_run")
+              asm.load_high(:a, h::IF)
+              asm.and_a(~h::INT_TIMER & 0xFF)
+              asm.load_high(h::IF, :a)
+              asm.call("rt_timer_screen_switch_on")
+              asm.load_high(h::DIV, :a) # so the first count is a whole one
+              asm.load(:a, TIMER_RUNNING)
+              asm.load_high(h::TAC, :a)
+              asm.load(:a, :e)
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_screen_done")
+              asm.label("rt_timer_screen_raise")
+              asm.load_high(:a, h::IF)
+              asm.and_a(h::INT_TIMER)
+              asm.jump_relative(:z, "rt_timer_screen_raise")
+              asm.load(:a, :e)
+              asm.load_high(h::TIMA, :a)
+              asm.load_high(:a, h::IE)
+              asm.or_a(h::INT_TIMER)
+              asm.load_high(h::IE, :a)
+              asm.label("rt_timer_screen_done")
+              asm.pop(:bc)
+              asm.ret
+
+              asm.label("rt_timer_screen_switch_on")
+              asm.load_high(:a, h::LCDC)
+              asm.set(7, :a)
+              asm.load_high(h::LCDC, :a)
+              asm.ret
+            end
+
+            # rt_timer_screen_gone, in a bank: the display is off. A wake on the blank the screen
+            # is in, not yet come, as the count that reaches it was not up, is due now and not at
+            # the first drawn line: the timer is run to its next count for it, and stopped again.
+            # A wake there is one of the pass the blank ends, so it cannot wait.
+            def emit_screen_gone(asm, memory, plan)
+              h = Console::GBCHardware
+              frame, into = plan.switching ? [ALARM_FRAME, ALARM_INTO] : [FRAME, INTO_FRAME]
+              asm.label("rt_timer_screen_gone")
+              asm.load(:a, [memory[ON]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_screen_gone_done")
+              unless plan.switching
+                asm.load(:a, [memory[HELD_FOR_BLANK]]) # one waiting puts the next wake a wake on
+                asm.load(:hl, memory[WAITING_WAKES])
+                asm.or_a([:hl])
+                asm.jump_relative(:nz, "rt_timer_screen_gone_done")
+              end
+              asm.load(:hl, memory[into])
+              asm.load(:a, [:hli])
+              3.times do
+                asm.or_a([:hl])
+                asm.inc(:hl)
+              end
+              asm.jump_relative(:nz, "rt_timer_screen_gone_done")
+              asm.load(:a, [memory[frame]])
+              asm.load(:hl, memory[Frame::FRAMES])
+              asm.cp_a([:hl])
+              asm.jump_relative(:nz, "rt_timer_screen_gone_done")
+              asm.load_high(:a, h::IE)
+              asm.and_a(~h::INT_TIMER & 0xFF)
+              asm.load_high(h::IE, :a)
+              asm.xor_a(:a)
+              asm.load([memory[LEFT]], :a)
+              asm.load([memory[LEFT] + 1], :a)
+              asm.load_high(h::TMA, :a)
+              asm.load(:a, 0xFF)
+              asm.load_high(h::TIMA, :a)
+              asm.load(:a, TIMER_RUNNING)
+              asm.load_high(h::TAC, :a)
+              asm.label("rt_timer_screen_gone_raise")
+              asm.load_high(:a, h::IF)
+              asm.and_a(h::INT_TIMER)
+              asm.jump_relative(:z, "rt_timer_screen_gone_raise")
+              asm.xor_a(:a)
+              asm.load_high(h::TAC, :a)
+              asm.load_high(:a, h::IE)
+              asm.or_a(h::INT_TIMER)
+              asm.load_high(h::IE, :a) # its interrupt is taken here, with the display off
+              asm.label("rt_timer_screen_gone_done")
+              asm.ret
+            end
+
+            # SLACK = the units from the first drawn line of the frame the screen is in to the
+            # wake the alarm was set for. A game that changes its clock keeps that wake's place;
+            # in another it is the next wake to be played, past the ones waiting to be.
+            def emit_distance_to_alarm(asm, memory, plan)
+              clock = plan.clock
+              slack = memory[SLACK]
+              blank_lines = Console::GBCHardware::LINES - Console::GBCHardware::SCREEN_HEIGHT
+              frame, into = plan.switching ? [ALARM_FRAME, ALARM_INTO] : [FRAME, INTO_FRAME]
+              emit_copy32(asm, memory[into], slack)
+              emit_sub32(asm, slack, blank_lines * clock.line)
+              unless plan.switching
+                asm.load(:a, [memory[HELD_FOR_BLANK]])
+                asm.load(:hl, memory[WAITING_WAKES])
+                asm.add_a([:hl])
+                asm.load(:b, :a)
+                asm.label("rt_timer_screen_waiting")
+                asm.load(:a, :b)
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_timer_screen_waited")
+                asm.dec(:b)
+                emit_add32(asm, slack, clock.wake)
+                asm.jump_relative("rt_timer_screen_waiting")
+                asm.label("rt_timer_screen_waited")
+              end
+              # The frames from the one the screen is in to the wake's: few, so one at a time.
+              asm.load(:a, [memory[frame]])
+              asm.load(:hl, memory[Frame::FRAMES])
+              asm.sub_a([:hl])
+              asm.load(:b, :a)
+              asm.label("rt_timer_screen_frames")
+              asm.load(:a, :b)
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_screen_framed")
+              asm.bit(7, :b)
+              asm.jump_relative(:nz, "rt_timer_screen_frame_back")
+              asm.dec(:b)
+              emit_add32(asm, slack, clock.frame)
+              asm.jump_relative("rt_timer_screen_frames")
+              asm.label("rt_timer_screen_frame_back")
+              asm.inc(:b)
+              emit_sub32(asm, slack, clock.frame)
+              asm.jump_relative("rt_timer_screen_frames")
+              asm.label("rt_timer_screen_framed")
+            end
+
+            # A jump to +otherwise+ unless the signed 32 bits at +address+ are above nought.
+            def emit_jump_unless_ahead(asm, address, otherwise)
+              asm.load(:a, [address + 3])
+              asm.bit(7, :a)
+              asm.jump(:nz, otherwise)
+              asm.load(:hl, address)
+              asm.load(:a, [:hli])
+              3.times do
+                asm.or_a([:hl])
+                asm.inc(:hl)
+              end
+              asm.jump(:z, otherwise)
+            end
+
+            # A jump to +otherwise+ unless the 32 bits at +address+, not below nought, are above
+            # +number+.
+            def emit_jump_unless_above(asm, address, number, otherwise)
+              asm.load(:a, [address + 3])
+              asm.bit(7, :a)
+              asm.jump(:nz, otherwise)
+              emit_compare32(asm, address, number + 1)
+              asm.jump(:c, otherwise)
+            end
+
+            def emit_negate32(asm, address)
+              asm.load(:hl, address)
+              4.times do |byte|
+                asm.load(:a, 0)
+                byte.zero? ? asm.sub_a([:hl]) : asm.sbc_a([:hl])
+                asm.load([:hli], :a)
+              end
             end
 
             # The timer's interrupt, and the setting of it. rt_timer_arm sets it for as many of the

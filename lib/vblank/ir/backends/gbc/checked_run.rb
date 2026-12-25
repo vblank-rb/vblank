@@ -347,19 +347,18 @@ module VBlank
             first_blank = steady_first_blank(blanks, spacing)
             # A wake the interpreter's run did not reach has no log to be held to.
             ran_to = [self.class.frames_at(blanks.last, blanks) - 1, frames_through_last_pass].min * @interpreter_frame
-            # Beside a recording the wakes come due by the screen's lines (Runtime::LineWakes), so
-            # they and the blanks are where the screen put them, a display switched off and on
-            # included. With none, the runtime places the timer's wakes against frames of one
-            # length, and so does this.
-            screen_places = (screen_clock(blanks) if sound_timer_has_recording?)
+            # The wakes and the blanks are where the screen put them, a display switched off and
+            # on included: a wake keeps its place in the frame across the restart, whether the
+            # screen's lines find it (beside a recording, Runtime::LineWakes) or the timer, which
+            # the runtime sets again as the display comes back (rt_timer_screen_on).
+            screen_places = screen_clock(blanks)
             cycles = interpreter_wake_moments(timeline, ran_to).map do |moment|
-              frames = Rational(moment, @interpreter_frame)
-              screen_places ? screen_places.cycle_at(frames) : first_blank + ((frames - 1) * spacing)
+              screen_places.cycle_at(Rational(moment, @interpreter_frame))
             end
             order = TimerWakeOrder.new(sound_arrivals, sound_raises, line_cycles: spacing / Console::GBCHardware::LINES,
                                                                       lines_held_before_blank: lines_held_before_blank,
                                                                       frame_start: first_blank, screen: screen_places,
-                                                                      by_raises: !screen_places,
+                                                                      by_raises: !sound_timer_has_recording?,
                                                                       records_missed: sound_records_missed)
             order.difference(cycles) || wake_entries_difference(order, cycles.size)
           end

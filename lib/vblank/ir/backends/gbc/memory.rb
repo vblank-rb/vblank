@@ -87,6 +87,7 @@ module VBlank
             @narrow_lists = Set.new
             @sound_view = false
             @switches_banks = false
+            @restarts_screen_timer = false
             @in_view_only = false
             @places = {}
             @claims = []
@@ -124,6 +125,12 @@ module VBlank
           def switches_banks! = @switches_banks = true
 
           def switches_banks? = @switches_banks
+
+          # Notes a game whose sound timer is stopped and set again round each switch of the
+          # display (Runtime::DriverTimer#emit_screen_restart).
+          def restarts_screen_timer! = @restarts_screen_timer = true
+
+          def restarts_screen_timer? = @restarts_screen_timer
 
           # Every place +block+ asks for must be in the half always in view (#reserve).
           def always_in_view

@@ -174,6 +174,8 @@ module VBlank
           # +scrolls_view+ means it scrolls a background or a camera (Lowering::Picture#scrolls_view?), and
           # +holds_big_views+ that it puts a big map up where its scroll follows at once
           # (Lowering::Picture#holds_big_views?).
+          # +switches_display_off+ means the game can switch the display off after its first frame
+          # (Lowering::Picture#switches_display_off_after_start?).
           # +shadow_map+ means it keeps a copy of each map in work memory (Lowering::Picture#shadow_map?), which every
           # cell it changes and every map put up is stored into (Picture::SHADOW_BANK).
           def sections(memory, main:, art:, music_level: nil, songs: false, rows_bent: false, music: nil, frame_begins: nil, runs: [],
@@ -184,7 +186,7 @@ module VBlank
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
                        sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil, loads: [],
                        walks_by_share: false, bank_runtime_routines: false, painted_at_corner: false, paint_records: false,
-                       scrolls_view: false, scrolls_view_down: false, holds_big_views: false)
+                       scrolls_view: false, scrolls_view_down: false, holds_big_views: false, switches_display_off: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
@@ -201,6 +203,11 @@ module VBlank
             banked = SM83.new("banked runtime", home: :banked) if bank_runtime_routines && (walks_colors || saves)
             saving = banked if saves
             args_at = Calls.args_at(far: !saving.nil?)
+            # Switching the display off while playing restarts its frame, so the sound timer is set
+            # again (+switches_display_off+, Lowering::Picture). Must be set before the picture's
+            # code is written, which asks it.
+            timer = music&.driver_timer
+            memory.restarts_screen_timer! if timer && !timer.blank && !clips && switches_display_off
             Boot.emit(asm, main: "rt_main", clips: !shown.nil?, backdrop: art.backdrop_at_power_on, memory: memory, aside: aside)
             Boot.emit_display_off(asm)
             Boot.emit_clear(asm)
@@ -238,6 +245,11 @@ module VBlank
                                     carries: music&.carries? || false, clock_step: music&.effect_clock_step,
                                     tempo_step: music&.effect_tempo_step, count_at_song_start: music&.effect_count_at_song_start,
                                     on_tune_tempo: !music&.tune_tempo_steps.nil?, timer: music&.driver_timer, blank: music&.blank_plan) }
+            if memory.restarts_screen_timer?
+              restarts = SM83.new("screen restart", home: :banked)
+              DriverTimer.emit_screen_restart(restarts, memory, music.driver_timer)
+              DriverTimer.emit_screen_gone(restarts, memory, music.driver_timer)
+            end
             Saving.emit(saving || asm, memory, args_at: args_at) if saves
             memory.in_sound_view { Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) } if shown
             Rumble.emit(asm, memory) if Rumble.any?(memory)
@@ -248,7 +260,7 @@ module VBlank
             emit_frame_begins(asm, frame_begins)
             [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory),
                                    timer: DriverTimer.any?(memory) && !LineWakes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps, recording: Clips.any?(memory)),
-             *aside&.section, *shares&.section, *banked&.section]
+             *aside&.section, *shares&.section, *banked&.section, *restarts&.section]
           end
 
           # Where the runtime writes down each bank it puts in view, for SM83.new: nil for what no

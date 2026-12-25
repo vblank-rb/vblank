@@ -480,6 +480,7 @@ module VBlank
                                              scrolls_view: lowering.scrolls_view?,
                                              scrolls_view_down: lowering.scrolls_view_down?,
                                              holds_big_views: lowering.holds_big_views?,
+                                             switches_display_off: lowering.switches_display_off_after_start?,
                                              rects_by_edges: lowering.paints_rects_by_edges?,
                                              rects_by_size: lowering.paints_rects_by_size?,
                                              painted_at_corner: lowering.puts_painted_at_corner?,

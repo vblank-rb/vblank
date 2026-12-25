@@ -1956,9 +1956,7 @@ module VBlank
               asm.jump_relative(:z, "rt_picture_display_left_on")
               asm.xor_a(:a)
               asm.load([memory[MAP_DISPLAY_OFF]], :a)
-              asm.load_high(:a, h::LCDC)
-              asm.set(7, :a)
-              asm.load_high(h::LCDC, :a)
+              DriverTimer.emit_screen_on(asm, memory)
               asm.label("rt_picture_display_left_on")
               asm.pop(:af)
               asm.ret
@@ -3784,7 +3782,7 @@ module VBlank
               asm.bit(7, :a)
               asm.ret(:nz)
 
-              emit_map_rows(asm, memory[MAP_JOB], "rt_picture_map_rows", memory[MAP_DISPLAY_OFF])
+              emit_map_rows(asm, memory, memory[MAP_JOB], "rt_picture_map_rows", memory[MAP_DISPLAY_OFF])
 
               # A change of the kind of screen takes everything down: the grid with nothing in it
               # (GBC::Art's first) goes up, at the scroll's start.
@@ -3883,9 +3881,7 @@ module VBlank
               asm.jump_relative(:z, "rt_upload_display_on")
               asm.xor_a(:a)
               asm.load([memory[ROOMS] + ROOM_DISPLAY_OFF], :a)
-              asm.load_high(:a, h::LCDC)
-              asm.set(7, :a)
-              asm.load_high(h::LCDC, :a)
+              DriverTimer.emit_screen_on(asm, memory)
               asm.label("rt_upload_display_on")
               asm.pop(:af)
               asm.ret
@@ -3921,7 +3917,11 @@ module VBlank
               asm.load_high(:a, h::LCDC)
               asm.bit(7, :a)
               asm.jump_relative(:z, "rt_tiles_chunk") # off already
-              emit_display_off_in_blank(asm)
+              emit_display_off_in_blank(asm, memory)
+              if in_bank && memory.restarts_screen_timer? # the list's bank, which the far call put away
+                asm.load_bank_of(:a, "art_rooms")
+                asm.select_rom_bank
+              end
               asm.load(:a, 1)
               asm.load([memory[ROOMS] + ROOM_DISPLAY_OFF], :a)
               asm.label("rt_tiles_chunk")
@@ -3979,9 +3979,10 @@ module VBlank
             # sound can take the blank's interrupt late, so that the blank is over by here: then
             # the next one is waited for, and the frame with it. Interrupts are held off from the
             # look to the switch, or a wake between them could outlast the blank. Lines 144 to 152
-            # are looked for; the last reads nought, and counts as too late. A, the flags and
-            # nothing else are spent.
-            def emit_display_off_in_blank(asm)
+            # are looked for; the last reads nought, and counts as too late. A sound timer set
+            # again as the display comes back is stopped first (DriverTimer.emit_screen_off).
+            # A and the flags are spent.
+            def emit_display_off_in_blank(asm, memory)
               h = Console::GBCHardware
               asm.label("rt_tiles_look")
               asm.di
@@ -3994,8 +3995,7 @@ module VBlank
               asm.label("rt_tiles_off")
               asm.load_high(:a, h::LCDC)
               asm.res(7, :a)
-              asm.load_high(h::LCDC, :a)
-              asm.ei
+              DriverTimer.emit_screen_off(asm, memory, "rt_tiles_timer_stops") { asm.ei }
             end
 
             # The table of where each grid is (art_grids) put in view, where it is kept in a bank
@@ -4047,7 +4047,7 @@ module VBlank
             # longer. Rows are copied only in the blank (STAT's mode), since the display is never
             # switched off while it draws: started while it draws — a pass that ended late — or
             # on the blank's last line, the rows wait for the next blank, and the frame with them.
-            def emit_map_rows(asm, job, label, display_off)
+            def emit_map_rows(asm, memory, job, label, display_off)
               h = Console::GBCHardware
               asm.label(label)
               asm.load(:a, [job])
@@ -4082,8 +4082,7 @@ module VBlank
               asm.label("#{label}_display_off")
               asm.load_high(:a, h::LCDC)
               asm.res(7, :a)
-              asm.load_high(h::LCDC, :a)
-              asm.ei
+              DriverTimer.emit_screen_off(asm, memory, "#{label}_timer_stops") { asm.ei }
               asm.load(:a, 1)
               asm.load([display_off], :a)
               asm.load(:b, Art::GRID_CELLS)
@@ -4260,7 +4259,7 @@ module VBlank
               asm.ret
 
               emit_map_job(asm, memory[BAR_JOB], "rt_bar_map_job", "rt_bar_map_rows")
-              emit_map_rows(asm, memory[BAR_JOB], "rt_bar_map_rows", memory[MAP_DISPLAY_OFF])
+              emit_map_rows(asm, memory, memory[BAR_JOB], "rt_bar_map_rows", memory[MAP_DISPLAY_OFF])
             end
 
             # A bar that covers sprites (StatusBar#covers_sprites=). The Color's window has no say over

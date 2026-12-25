@@ -347,7 +347,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   # A change of scene that turns the display off puts the next blank late, and it is still the next
   # frame: a recording brought round after one is at the blank the interpreter brings it round at.
   def test_a_recording_is_brought_round_at_its_blank_across_changes_of_scene_that_turn_the_display_off
-    run = GBC::CheckedRun.new.run(scene_swapping_recording_program, frames: 120)
+    run = GBC::CheckedRun.new.run(scene_swapping_program, frames: 120)
     gaps = run.blank_cycles.each_cons(2).map { |from, to| to - from }
 
     assert_operator gaps.max, :>, gaps.min + 10_000, "no change of scene turned the display off"
@@ -359,7 +359,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   def test_a_cartridge_that_loses_a_blank_with_the_display_on_is_refused
     error = losing_a_blank do
       assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-        GBC::CheckedRun.new.run(scene_swapping_recording_program(swaps: false), frames: 60)
+        GBC::CheckedRun.new.run(scene_swapping_program(swaps: false), frames: 60)
       end
     end
 
@@ -371,7 +371,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   def test_a_cartridge_that_loses_a_blank_between_changes_of_scene_is_refused
     error = losing_a_blank do
       assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-        GBC::CheckedRun.new.run(scene_swapping_recording_program, frames: 60)
+        GBC::CheckedRun.new.run(scene_swapping_program, frames: 60)
       end
     end
 
@@ -382,7 +382,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   def test_a_cartridge_that_takes_a_blank_twice_is_refused
     error = doubling_a_blank do
       assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-        GBC::CheckedRun.new.run(scene_swapping_recording_program(swaps: false), frames: 60)
+        GBC::CheckedRun.new.run(scene_swapping_program(swaps: false), frames: 60)
       end
     end
 
@@ -418,7 +418,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   def test_a_cartridge_that_switches_the_display_off_while_it_draws_is_refused
     error = switching_off_on_line(60) do
       assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-        GBC::CheckedRun.new.run(scene_swapping_recording_program, frames: 60)
+        GBC::CheckedRun.new.run(scene_swapping_program, frames: 60)
       end
     end
 
@@ -428,7 +428,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   # Builds a cartridge whose screens bring their tiles in with the display switched off on +line+.
   private def switching_off_on_line(line, &block)
     hardware = VBlank::Console::GBCHardware
-    while_swapped(GBC::Runtime::Picture, :emit_display_off_in_blank, lambda do |asm|
+    while_swapped(GBC::Runtime::Picture, :emit_display_off_in_blank, lambda do |asm, _memory|
       asm.label("rt_test_off_line")
       asm.load_high(:a, hardware::LY)
       asm.cp_a(line)
@@ -504,14 +504,80 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   # which a change of scene stops and starts again. The wakes, the calls and the blanks are held
   # to the screen as the switches of the display put it.
   def test_a_driver_beside_a_recording_is_followed_over_changes_of_scene
-    run = GBC::CheckedRun.new.run(scene_swapping_recording_program(driver: true), frames: 80)
+    run = GBC::CheckedRun.new.run(scene_swapping_program(driver: true), frames: 80)
 
     assert_operator run.display_switches.size, :>, 8, "no change of scene turned the display off"
     assert_operator run.sound_entries_made.count { |entry, _| entry.first == :note }, :>, 20
   end
 
+  # With no recording the timer finds the wakes: the runtime sets it again as the display comes
+  # back, so a wake keeps its place in the frame.
+  def test_a_driver_on_the_sound_timer_keeps_its_place_over_changes_of_scene
+    run = GBC::CheckedRun.new.run(scene_swapping_program(driver: true, recording: false), frames: 200)
+
+    assert_operator run.display_switches.size, :>, 20
+  end
+
+  # Cycles to a count of the sound timer at double speed, and more than the little the runtime
+  # and the interrupt take from the screen's place to the raise.
+  TIMER_COUNT = 1024
+  TIMER_LATENCY = 128
+
+  # A wake that falls in the lines the restarted frame skips comes at once: this driver wakes
+  # often enough for some to. The checked run lets a timer's wake be late by up to a wake, so
+  # each raise is held to the place of its wake here, to a count of the timer.
+  def test_a_quick_driver_keeps_its_place_to_a_count_over_changes_of_scene
+    program = scene_swapping_program(driver: true, recording: false, rate: 240)
+    run = GBC::CheckedRun.new.run(program, frames: 120)
+    switched_on = run.display_switches.filter_map { |cycle, on| cycle if on }
+
+    assert_operator switched_on.size, :>, 5
+    late = raises_past_their_places(run, program, since: switched_on[2])
+    assert_operator late.size, :>, 300
+    assert_operator late.min, :>=, 0
+    assert_operator late.max, :<=, TIMER_COUNT + TIMER_LATENCY
+  end
+
+  # A change of clock puts wakes on the blank itself, where the display is switched off before the
+  # timer's count for one can be up.
+  def test_a_driver_that_changes_its_clock_keeps_its_place_over_changes_of_scene
+    program = scene_swapping_program(driver: true, recording: false, clock_changes: true)
+    run = GBC::CheckedRun.new.run(program, frames: 120)
+
+    assert_operator run.display_switches.size, :>, 10
+  end
+
+  # A view jumped about a map bigger than the console's grid is copied in whole, as a map put up
+  # is, and the display goes off for it.
+  def test_a_driver_on_the_sound_timer_keeps_its_place_over_jumps_of_a_big_maps_view
+    [60, 90, 150].product([3, 5]).each do |rate, every|
+      run = GBC::CheckedRun.new.run(jumping_view_program(rate: rate, every: every), frames: 120)
+
+      assert_operator run.display_switches.size, :>, 20, "#{rate} wakes a second, a jump every #{every} passes"
+    end
+  end
+
+  def test_a_cartridge_that_does_not_set_its_timer_again_at_a_change_of_scene_is_refused
+    hardware = VBlank::Console::GBCHardware
+    plain = {
+      emit_screen_off: ->(asm, _memory, _label) { asm.load_high(hardware::LCDC, :a) },
+      emit_screen_on: lambda do |asm, _memory|
+        asm.load_high(:a, hardware::LCDC)
+        asm.set(7, :a)
+        asm.load_high(hardware::LCDC, :a)
+      end
+    }
+    error = without_timer_correction(plain) do
+      assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        GBC::CheckedRun.new.run(scene_swapping_program(driver: true, recording: false), frames: 200)
+      end
+    end
+
+    assert_match(/disagree/, error.message)
+  end
+
   def test_a_driver_beside_a_recording_is_followed_over_the_load_of_its_one_scene
-    run = GBC::CheckedRun.new.run(scene_swapping_recording_program(driver: true, swaps: false), frames: 80)
+    run = GBC::CheckedRun.new.run(scene_swapping_program(driver: true, swaps: false), frames: 80)
 
     assert_operator run.sound_entries_made.count { |entry, _| entry.first == :note }, :>, 20
   end
@@ -536,7 +602,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   def test_a_cartridge_that_loses_a_blank_beside_a_driver_is_refused
     error = losing_a_blank do
       assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-        GBC::CheckedRun.new.run(scene_swapping_recording_program(driver: true), frames: 60)
+        GBC::CheckedRun.new.run(scene_swapping_program(driver: true), frames: 60)
       end
     end
 
@@ -546,11 +612,38 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   def test_a_cartridge_that_takes_a_blank_twice_beside_a_driver_is_refused
     error = doubling_a_blank do
       assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-        GBC::CheckedRun.new.run(scene_swapping_recording_program(driver: true), frames: 60)
+        GBC::CheckedRun.new.run(scene_swapping_program(driver: true), frames: 60)
       end
     end
 
     assert_match(/took two blank interrupts for one/, error.message)
+  end
+
+  # How far past its wake's place on the screen each raise of the timer since +since+ came, in
+  # cycles: raise number n is wake number n's.
+  private def raises_past_their_places(run, program, since:)
+    line_cycles = 2 * VBlank::Console::COLOR.cycles_a_line
+    first_on = run.display_switches.rindex { |cycle, on| on && cycle <= run.blank_cycles.first }
+    switches = run.display_switches.drop(first_on)
+    requests = GBC::CheckedRun.blank_requests(switches, run.blank_cycles.last)
+    requests = requests.drop(requests.rindex { |request| request <= run.blank_cycles.first })
+    screen = GBC::ScreenClock.new(requests.first, line_cycles: line_cycles, requests: requests, switches: switches)
+    timeline = VBlank::IR::SoundTimeline.of(program)
+    run.sound_raises.each_with_index.filter_map do |raised, index|
+      next if raised < since
+
+      raised - screen.cycle_at(Rational(timeline.timer_wake(index + 1), VBlank::Console::COLOR.cycles_a_frame))
+    end
+  end
+
+  # +block+ with the runtime's methods in +plain+ in place of those that set the timer again
+  # round a switch of the display.
+  private def without_timer_correction(plain, &block)
+    driver = GBC::Runtime::DriverTimer
+    name, body = plain.first
+    return yield if plain.empty?
+
+    while_swapped(driver, name, body) { without_timer_correction(plain.drop(1).to_h, &block) }
   end
 
   EARLY_LINES = 20
@@ -586,7 +679,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
       __real_emit_step(asm, memory, plan)
     end) do
       assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-        GBC::CheckedRun.new.run(scene_swapping_recording_program(driver: true), frames: 60)
+        GBC::CheckedRun.new.run(scene_swapping_program(driver: true), frames: 60)
       end
     end
   end
@@ -596,7 +689,7 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   # blanks to be a frame apart, or the screen to draw through the time it was off, would find these
   # entries moved.
   def test_a_game_that_changes_scenes_beside_a_recording_played_over_and_over_passes
-    run = GBC::CheckedRun.new.run(scene_swapping_recording_program(driver: true, replays: true), frames: 80)
+    run = GBC::CheckedRun.new.run(scene_swapping_program(driver: true, replays: true), frames: 80)
 
     assert_operator run.display_switches.count { |_, on| !on }, :>, 5
   end
@@ -606,7 +699,8 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   # on a timer plays a song beside it. With +replays+, the recording is played again on each pass
   # after its first and the scenes change every third pass, so a call of it is stamped on many
   # lines of the screen, the lines after the display came back included.
-  private def scene_swapping_recording_program(swaps: true, driver: false, replays: false)
+  private def scene_swapping_program(swaps: true, driver: false, recording: true, rate: SoundMomentsGame::WAKES,
+                                     clock_changes: false, replays: false)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     tune = SoundMomentsGame.tune
     builder.instance_eval do
@@ -619,20 +713,47 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
       scene :second do
         background :second_ground, tiles: :second_tiles, map: second_map
       end
-      sound_driver interrupts_per_second: SoundMomentsGame::WAKES if driver
+      sound_driver interrupts_per_second: rate if driver
       music = songs :music, [tune] if driver
-      hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 }
+      hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 } if recording
       passes = 0
       which = 0
       game_loop do
         passes += 1
         music.play 0 if driver && passes == 1
-        hum.play(loop: true) if passes == 3 || (replays && passes > 3)
+        sound_driver_clock :timer if clock_changes && passes % 50 == 3
+        sound_driver_clock :frames if clock_changes && passes % 50 == 28
+        hum.play(loop: true) if recording && (passes == 3 || (replays && passes > 3))
         which ^= 1 if swaps && passes % (replays ? 3 : 11) == 0
         case which
         when 0 then call :first
         when 1 then call :second
         end
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  private def jumping_view_program(rate:, every:)
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    tune = SoundMomentsGame.tune
+    builder.instance_eval do
+      screen :tiled
+      image(:red_block, "#" => :red) { (["########"] * 8).join("\n") }
+      image(:blue_block, "#" => :blue) { (["########"] * 8).join("\n") }
+      tiles :blocks, "x" => :red_block, "o" => :blue_block
+      cells = Array.new(64) { |y| Array.new(64) { |x| ((x + y) % 3).zero? ? "x" : "o" }.join }
+      world = background :world, tiles: :blocks, map: cells
+      sound_driver interrupts_per_second: rate
+      music = songs :music, [tune]
+      passes = 0
+      spot = 0
+      game_loop do
+        passes += 1
+        music.play 0 if passes == 1
+        spot = (spot + 1) % 4 if (passes % every) == 0
+        world.scroll_to spot * 96, spot * 64
       end
     end
     builder.finalize_program
