@@ -24,6 +24,9 @@ module VBlank
     # read from its tree: a local of a method or block is written only by the lines inside it.
     #
     # What the walk does not build yet stops with Refused.not_built_yet, naming the line.
+    #
+    # Method: online partial evaluation (Jones, Gomard and Sestoft, 4.4.7 and 7.2): the walk is
+    # the specializer, computing each value now or writing code that computes it as the game plays.
     class Walk
       include Branches
       include Loops

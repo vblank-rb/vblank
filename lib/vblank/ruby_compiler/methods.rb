@@ -12,6 +12,9 @@ module VBlank
     # a Struct's or Data's members have no tree to walk, and are reads and writes of the field
     # they name. A field per-frame code writes is a place the game plays (Places#write_field),
     # keyed by the path setup's locals reach its object by, and any other reads as setup left it.
+    #
+    # Method: partial evaluation's unfolding (Jones, Gomard and Sestoft): a method is read again
+    # at each call. Ours joins the copies of its code after (IR::CopiedRoutines).
     module Methods
       # How deep calls of the game's own methods may go while one is walked. A method that calls
       # itself would be walked for ever, since the walk has no stack the game runs.

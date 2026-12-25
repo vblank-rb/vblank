@@ -10,6 +10,9 @@ module VBlank
     # Only a method that the builder's own modules or a DSL handle's own class defines is a verb.
     # What every object has from Object and Kernel (reflection, `extend`, `tap`, `freeze`) is none,
     # so it never runs while building.
+    #
+    # Method: partial evaluation (Jones, Gomard and Sestoft): Ruby itself runs a pure call on known
+    # values, and runs a verb on any values, known in play or before, which writes its code.
     module Calls
       # The modules whose methods are the builder's verbs: Builder itself and the concern modules
       # written inside it that it includes, the effect packs VBlank ships (Effects::VERBS, written
