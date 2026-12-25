@@ -277,6 +277,7 @@ module VBlank
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted),
                                              saves: SaveLayout.named_by?(program), list_moves: SaveListMoves.moved_in?(program),
                                              six_buttons: Runtime::Frame.reads_six_buttons?(program),
+                                             tick_handlers: program.walk.any? { |node| node.kind == :on_timer },
                                              packs_lists: lowering.packs_lists?, narrow_song_notes: (lowering.narrow_song_notes? if songs))
           z80_songs = Runtime::ClockDriver.wanted? && Runtime::ClockDriver.reads_rom? && songs ? [lowering.z80_song_section] : []
           linked = Linker.new(runtime + game + z80_songs).link

@@ -108,7 +108,7 @@ module VBlank
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
                          poses: false, blocks: false, bends: false, narrow_maps: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
                          wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false,
-                         only_channel_fades: false)
+                         only_channel_fades: false, tick_handlers: false)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
             asm = M68000.new("runtime")
@@ -116,7 +116,8 @@ module VBlank
                            counting: (Frame.counting_block(memory) if count_at), second: second_pad_places(memory),
                            team_player: Frame.team_player?(memory))
             Int32.emit(asm, fractions: fractions)
-            Frame.emit(asm, memory, sound: sound, samples: !plays.nil?, count_at: count_at, six_buttons: six_buttons)
+            Frame.emit(asm, memory, sound: sound, samples: !plays.nil?, count_at: count_at, six_buttons: six_buttons,
+                                    tick_handlers: tick_handlers)
             Lists.emit(asm, memory, pack: packs_lists)
             Picture.emit(asm, memory, picture: picture, columns: columns, camera: camera, colors: colors, backdrop: backdrop,
                                       scene_backdrops: scene_backdrops,

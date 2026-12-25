@@ -512,4 +512,19 @@ class TestTimer < Minitest::Test
     assert_equal 1, i[:seen]
     assert_equal 10, i[:snap]
   end
+
+  # The checked run compares the sound log at every frame, so a sound that reaches a console's
+  # chips a pass after its tick fails at the frame of the tick.
+  def test_a_sound_made_on_a_tick_is_heard_on_the_frame_of_the_tick
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      timer(:beat, per_second: 10).on_tick { beep 440 }
+      game_loop {}
+    end
+    b.finalize_program
+
+    assert_equal %i[enabled beep], game_player.run(b.program, frames: 8).audio.map(&:first)
+  end
 end

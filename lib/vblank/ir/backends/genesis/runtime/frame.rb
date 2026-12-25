@@ -272,11 +272,13 @@ module VBlank
             # the buttons with the Z80 kept off the cartridge (ControllerRead).
             # +count_at+ is where a game that reads how many frames it has shown since power-on keeps that
             # count, and nil for any other. +six_buttons+ for a game that reads X or Y (#emit_pad_now).
-            def emit(asm, memory, sound: false, samples: false, count_at: nil, six_buttons: false)
+            # +tick_handlers+ for a game with a timer that runs code of the game's own on its ticks.
+            def emit(asm, memory, sound: false, samples: false, count_at: nil, six_buttons: false, tick_handlers: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory), ticks: Sound.blank_ticks?(memory),
                                          clock_driver: ClockDriver.wanted? && !samples && Wakes.queued?(memory))
-              emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), held: Sound.blank_ticks?(memory), samples: samples)
+              emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), held: Sound.blank_ticks?(memory),
+                                                                     tick_handlers: tick_handlers, samples: samples)
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory), samples: samples)
               emit_buttons(asm, memory, at, six_buttons, samples: samples)
               emit_stopping(asm, at, memory, samples: samples)
@@ -375,11 +377,16 @@ module VBlank
             #
             # +numbered+ for a game whose reader names the last pass it compares by number
             # (LAST_PASS).
-            def emit_wait(asm, at, sound, numbered, held: false, samples: false)
+            #
+            # Where requests wait in the queue (+held+), a timer's handler asks after the queue was
+            # applied, since it runs as part of what moves on here. With +tick_handlers+ the queue
+            # is applied again, so a sound made on a tick is heard at the tick, not a pass later.
+            def emit_wait(asm, at, sound, numbered, held: false, tick_handlers: false, samples: false)
               asm.label("rt_wait_vblank")
               emit_apply_held_requests(asm, at, "rt_wait_vblank_nothing_held") if held
               asm.addq(:l, 1, at.call(PASSES))
               asm.jsr(asm.abs_l("rt_frame_begins_unless_last"))
+              emit_apply_held_requests(asm, at, "rt_wait_vblank_no_tick_asks") if held && tick_handlers
               asm.jsr(asm.abs_l("rt_tint_prepare"))
               asm.jsr(asm.abs_l("rt_picture_prepare"))
               asm.move(:w, asm.imm(1), at.call(WAITING))
