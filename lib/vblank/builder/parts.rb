@@ -32,8 +32,9 @@ module VBlank
     #
     # * A variable goes back to the number setup gave it. That is so for a number drawn with `rand`
     #   while setting up too: it gets back the number it drew, not a new one. For a new number each
-    #   game, write `x = rand(1..6)` again after `start_over`. What a `save_data` copy loaded while
-    #   setting up is not what setup gave, and is not put back.
+    #   game, write `x = rand(1..6)` again after `start_over`. Whatever comes from a save goes back
+    #   to its declared start, even where a later line of setup stepped what a `save_data` copy
+    #   loaded, and a name that setup only ever made from a saved number goes back to 0.
     # * An Array is made again as declared.
     # * An Array of Structs is emptied.
     # * An `every` or `after` counts from 0 again, so an `after` fires again.
@@ -273,12 +274,33 @@ module VBlank
       end
 
       # The lines setup runs that write +name+, in the order it runs them, those of the routines it
-      # calls among them. A save's routines are left out: what a copy loads is not what setup gave.
+      # calls among them. What a line writes from a save is left out, whether a copy's load wrote it
+      # or a later line worked it out from what a load wrote: a new game has what was declared.
       def setup_writes_of(name)
+        saved = Set.new
         setup_statements.flat_map do |statement|
-          nodes_run_by(statement, {}).select { |node| node.own_variables_written.include?(name) }
-                                     .map { |node| SetupWrite.new(statement: statement, node: node) }
+          nodes_run_by(statement, {}).filter_map do |node, loading|
+            from_save = loading || reads_from_save?(node, saved)
+            note_from_save(node, saved, from_save)
+            SetupWrite.new(statement: statement, node: node) if !from_save && node.own_variables_written.include?(name)
+          end
         end
+      end
+
+      # Does +node+ read a number that came from a save: one of +names+, a save_var, or what a
+      # save_data peek stands for?
+      def reads_from_save?(node, names)
+        read = IR::Accesses.names(node.variables_read, node.lists_read)
+        !read.equal?(IR::ANY) && read.any? { |each| names.include?(each) || persisted?(each) || save_made_name?(each) }
+      end
+
+      # The variables and lists +node+ writes, noted in +saved+ as holding what came from a save, or
+      # a variable as no longer holding it.
+      def note_from_save(node, saved, from_save)
+        written = IR::Accesses.names(node.own_variables_written, node.own_lists_written)
+        return if written.equal?(IR::ANY)
+
+        from_save ? saved.merge(written) : saved.subtract(written)
       end
 
       # Statements whose bodies run when called or when something happens, not where they stand.
@@ -292,17 +314,21 @@ module VBlank
         [*@boot_inits, *above.reject { |statement| ROUTINE_KINDS.include?(statement.kind) }]
       end
 
-      def nodes_run_by(statement, called)
+      # The nodes running +statement+ runs, those of the routines it calls after the line that calls
+      # them, each with whether it is inside a routine of a save's.
+      def nodes_run_by(statement, called, loading: false)
         statement.walk.flat_map do |node|
           routines = node.callees.filter_map do |target|
-            next if called.key?(target) || Messages::MadeNames.read(target)&.first.to_s.start_with?("save_")
+            next if called.key?(target)
 
             called[target] = true
             @program.children.find { |child| child.kind == :func && child.name == target }
           end
-          [node, *routines.flat_map { |routine| nodes_run_by(routine, called) }]
+          [[node, loading], *routines.flat_map { |routine| nodes_run_by(routine, called, loading: loading || save_made_name?(routine.name)) }]
         end
       end
+
+      def save_made_name?(name) = Messages::MadeNames.read(name)&.first.to_s.start_with?("save_")
 
       # Does a line that runs after setup change +name+: in the game loop, a routine or a timer's
       # handler? Another `start_over`'s routine only puts it back.

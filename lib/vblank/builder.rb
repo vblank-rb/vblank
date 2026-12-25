@@ -841,6 +841,7 @@ module VBlank
       @saves&.expand_kept_parts! # every part's members are known now
       check_saves_keep_everything!
       lay_out_save_records
+      emit_bodies(emitted, default_screen_mode, holding_back: true) # the saves' routines, which start_over reads
       emit_bodies(emitted, default_screen_mode)
       restore_pinned_declarations # every routine is built by now, so nothing more is taken back
       finalize_array_pixel_lists # ...and every Array a run shows has the list it will have

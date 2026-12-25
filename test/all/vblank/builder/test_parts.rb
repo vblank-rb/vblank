@@ -215,12 +215,56 @@ class TestParts < Minitest::Test
         end
       end
     end
-    save = VBlank::IR::SaveImage.new
-    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call, frames: 40)
-    second = game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:a))).run(game.call, frames: 10)
+    second = saved_then_started_over(game)
 
     assert_operator second[:found], :>, 4, "the save holds what the first run made of x"
     assert_equal 4, second[:back]
+  end
+
+  # What a line of setup makes of a loaded number is from the save too; what a line sets without it
+  # is not.
+  def test_start_over_after_a_load_puts_back_the_declared_start_of_a_stepped_number
+    game = lambda do
+      built do
+        screen :tiled, backdrop: :black
+        part :play
+        x = 3
+        other = 1
+        part :saved
+        files = save_data(:f, copies: 1) { keep x }
+        files[0].load
+        x += 1
+        other = x
+        other = 8
+        passes = 0
+        found = 0
+        back = 0
+        back_other = 0
+        game_loop do
+          passes += 1
+          found = x if passes == 1
+          x += 1
+          other += 1
+          files[0].save if pressed(:b)
+          if pressed(:a)
+            start_over :play
+            back = x
+            back_other = other
+          end
+        end
+      end
+    end
+    second = saved_then_started_over(game)
+
+    assert_operator second[:found], :>, 4, "the save holds what the first run made of x"
+    assert_equal [3, 8], [second[:back], second[:back_other]]
+  end
+
+  # The second of two runs of +game+ with one save memory: the first saves, the second starts over.
+  private def saved_then_started_over(game)
+    save = VBlank::IR::SaveImage.new
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call, frames: 40)
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:a))).run(game.call, frames: 10)
   end
 
   def test_start_over_leaves_what_is_kept_between_games
