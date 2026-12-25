@@ -44,6 +44,9 @@ module CompilerFaults
 
   FAULTS = [
     # A fact that outlives what made it true.
+    fault("the line that counts the passes goes with a walk taken back", "per_frame_verbs",
+          "@ruby_compiler_pass_lines[mark.container.children[index_of_mark(mark.container.children, mark) + 1]] = true", "nil",
+          "walks_taken_back"),
     fault("a walk taken back for a color mix keeps the lines it recorded", "loops",
           "@builder.undo_to(mark)\n        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }\n        e\n",
           "@scopes.each_with_index { |scope, at| scope.replace(saved[at]) }\n        e\n", "color_of_known_numbers"),

@@ -383,6 +383,73 @@ class TestWalksTakenBack < Minitest::Test
     end
   end
 
+  # Keeps foes that are let go as it plays. Its first line asks a question whose right side is
+  # walked and taken back, or is the test of a loop.
+  WaveFoe = Struct.new(:hp)
+
+  class Wave
+    attr_reader :found
+
+    def initialize
+      @found = 0
+      @turn = 0
+      @luck = 1
+      @foes = Array.new(3, capacity: 12) { |i| WaveFoe.new(i + 1) }
+    end
+
+    def lucky?(number)
+      @luck = (@luck + number) % 9
+      @luck > 2
+    end
+
+    def met? = @foes.any? { |foe| foe.hp.zero? || lucky?(foe.hp) }
+
+    def cleared?(most)
+      @foes.reject! { |foe| foe.hp > most }
+      @foes.empty?
+    end
+
+    def step
+      @found += 1 if met? && (@turn == 2 || cleared?(@turn))
+      @foes << WaveFoe.new(@turn + 1) if @foes.size < 5
+      @turn = (@turn + 1) % 5
+    end
+
+    def grown?
+      @foes << WaveFoe.new(@turn + 1)
+      @turn += 1
+      @foes.size < 5
+    end
+
+    def clear
+      @foes.reject! { |foe| foe.hp < 900 }
+      @found += @turn
+    end
+  end
+
+  # Room for a foe let go is free in the next pass, which the game knows by a count of its passes.
+  # The count goes up at the top of the pass, where the first line starts too, and stays there
+  # whatever is done with that line.
+  def test_foes_let_go_leave_room_for_more_for_as_long_as_the_game_plays
+    agrees("a first line with a walk taken back", reads: %i[found], passes: 60, on: COMPILER) do
+      wave = Wave.new
+      found = 0
+      game_loop do
+        wave.step
+        found = wave.found
+      end
+    end
+    agrees("a while as the first line", reads: %i[found], passes: 40, on: COMPILER) do
+      wave = Wave.new
+      found = 0
+      game_loop do
+        nil while wave.grown?
+        wave.clear
+        found = wave.found
+      end
+    end
+  end
+
   # An object of a class with a room, made by setup and first met on the right side of an `||`. Its
   # place in the room, and what it holds, are set at power-on from wherever it is first met.
   class Coin

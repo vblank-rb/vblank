@@ -653,6 +653,7 @@ module VBlank
         @ruby_compiler_room_classes = room_classes
         @ruby_compiler_rooms = {}
         @ruby_compiler_pass_starts = []
+        @ruby_compiler_pass_lines = {}.compare_by_identity
         @ruby_compiler_pass = nil
         @ruby_compiler_part_resets = []
         @ruby_compiler_watched_locals = watched_locals
@@ -2374,8 +2375,27 @@ module VBlank
         counter = reserve_free_variable_name(:object_room_pass)
         record_collection_from_array(counter, "the objects the game makes")
         @ruby_compiler_pass = var(counter, 0)
-        @ruby_compiler_pass_starts.each { |mark| record_at(mark) { @ruby_compiler_pass.write_increase(1) } }
+        @ruby_compiler_pass_starts.each do |mark|
+          record_at(mark) { @ruby_compiler_pass.write_increase(1) }
+          @ruby_compiler_pass_lines[mark.container.children[index_of_mark(mark.container.children, mark) + 1]] = true
+        end
         @ruby_compiler_pass
+      end
+
+      # The statements recorded since +mark+, as Builder#take_statements_since takes them, but for
+      # the lines of the pass itself (#room_pass_number), which stay where the pass starts.
+      #
+      # Those lines were put at the top of the pass, which is where the first line of the game loop
+      # starts too. Taken along, they would go into a routine that a walk taken back throws away,
+      # into every round of a `while` written there, or to where a room's lists are made, which
+      # runs once.
+      def take_statements_since(mark)
+        taken = super
+        return taken if @ruby_compiler_pass_lines.empty?
+
+        staying, taken = taken.partition { |statement| @ruby_compiler_pass_lines.key?(statement) }
+        mark.container.children.push(*staying)
+        taken
       end
 
       # The variable that holds where a room's search for a free slot starts: the slot after the
