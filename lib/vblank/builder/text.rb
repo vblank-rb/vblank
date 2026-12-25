@@ -621,7 +621,7 @@ module VBlank
       def draw_fixed_number(number, x, y, color, digits, font, leading_zeros)
         text = leading_zeros ? number.to_s.rjust(digits, "0") : number.to_s
         col = [digits - text.length, 0].max * font_table.get(font).cell_w
-        record(Build.draw_text(text, x + col, y, color, font: font, written_as: @verb_owns_text))
+        record(Build.draw_text(text, x + col, y, color, font: font, written_as: @verb_owns_text || :draw_number))
       end
 
       # A number only known at run time. Work it out once into a hidden var, then

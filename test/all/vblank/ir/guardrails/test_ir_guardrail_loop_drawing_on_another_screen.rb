@@ -261,6 +261,8 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
         blit [:a, :b], 8, 8, showing: state if loop_lines == :blit_showing
         draw_text "12", 40, 40, font: :numerals if loop_lines == :picture_text
         draw_number state, 60, 60, font: :numerals, digits: 2 if loop_lines == :picture_number
+        draw_number 42, 60, 80, :red if loop_lines == :fixed_number
+        draw_number state, 60, 100, :red if loop_lines == :number
         menu(:pick, at: [40, 80]) { |m| m.item("GO") { state = 1 } } if loop_lines == :menu
       end
     end
@@ -274,7 +276,8 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
 
   def test_each_line_is_named_by_the_verb_the_game_wrote_and_warned_of_one_time
     { sprite: "sprite", scene_sprite: "sprite", blit_showing: "blit", picture_text: "draw_text",
-      picture_number: "draw_number", menu: "menu" }.each do |lines, verb|
+      picture_number: "draw_number", fixed_number: "draw_number", number: "draw_number",
+      menu: "menu" }.each do |lines, verb|
       text = said_of(loop_lines: lines)
 
       assert_includes text, "this `#{verb}` while a tear-free screen", lines.to_s
