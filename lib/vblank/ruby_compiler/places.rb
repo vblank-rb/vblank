@@ -1868,11 +1868,11 @@ module VBlank
         start = Places.field_start(object, name)
         return @variables[key] if @variables.key?(key)
 
-        drawn = SetupWrites.draw?(start)
+        drawn = copied_number?(start)
         start = copy_of_shared_variable(start, object, name) if shared_variable?(start)
 
         owners = field_part_owners(key, object, name, place)
-        join_drawn_number(start.name, owners) if drawn
+        join_drawn_number(start.name, owners, label) if drawn
         @played_field_names << name
         @variables[key] = @builder.with_part_owners(owners) do
           kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
@@ -1883,12 +1883,15 @@ module VBlank
       # The drawn number in the item +handle+ of the Array +array+, which a line at +place+ writes,
       # put in the parts the Array is in.
       def join_drawn_item(array, handle, place)
-        join_drawn_number(handle.name, array_part_owners(array, place)) if SetupWrites.draw?(handle)
+        return unless copied_number?(handle)
+
+        as = place_label([*path_of(array), array.index { |item| item.equal?(handle) }.to_s])
+        join_drawn_number(handle.name, array_part_owners(array, place), as)
       end
       public :join_drawn_item
 
-      private def join_drawn_number(name, owners)
-        @builder.with_part_owners(owners) { @builder.add_drawn_number_to_parts(name) }
+      private def join_drawn_number(name, owners, as)
+        @builder.with_part_owners(owners) { @builder.add_drawn_number_to_parts(name, as: as) }
       end
 
       private def shared_variable?(value) = DSL::Value === value && value.handle? && held_twice?(value)
@@ -2957,7 +2960,7 @@ module VBlank
         start = number_before_block_set(key, start) unless sets
         drawn = SetupWrites.draw?(start)
         start = copy_of_draw(start) if drawn && shared_variable?(start)
-        join_drawn_number(start.name, @builder.setup_part_owners(key, place)) if drawn
+        join_drawn_number(start.name, @builder.setup_part_owners(key, place), key.name) if drawn
 
         # A `var` line's handle is declared already, in the part its line is in.
         owners = start.is_a?(DSL::Value) && start.handle? ? [] : @builder.setup_part_owners(key, place)

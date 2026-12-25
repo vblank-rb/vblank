@@ -213,7 +213,7 @@ module VBlank
             end
 
             variable = target && @ruby_compiler_places.kept_variable(target)
-            saves.replace_kept_place(kept, kept_handle(variable))
+            saves.replace_kept_place(kept, kept_handle(variable), as: target&.name)
           end
           @ruby_compiler_kept_places = nil
         end

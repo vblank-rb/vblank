@@ -92,7 +92,7 @@ module VBlank
       # is the record's name, or the SaveList that holds them until it is given to a record.
       private def kept_entries(record, things)
         things.each_with_index.map do |thing, at|
-          held = plain_value?(thing) || table_read_without_name?(thing)
+          held = plain_value?(thing) || drawn_number?(thing) || table_read_without_name?(thing)
           plain = held && !thing.is_a?(KeptPart) && !pool_part?(thing)
           next thing unless plain
 
@@ -101,6 +101,9 @@ module VBlank
           KeptPlace.new(record: record, value: thing, at: at, count: things.size, line: line)
         end
       end
+
+      # Is +thing+ a number `rand` drew while setting up, which a place of setup holds?
+      private def drawn_number?(thing) = DSL::Value === thing && thing.name.to_s.start_with?("__rand_")
 
       # Puts +entries+ (#kept_entries) in what record +name+ keeps, after the ones it keeps already.
       private def keep_entries(name, entries)
@@ -167,7 +170,7 @@ module VBlank
       # +kept+, a KeptPlace standing in its record, replaced by +handle+ (or by each of an Array of
       # handles), the variable of the place the builder read it from, or refused where +handle+ is
       # nil: the value was read from no place.
-      def replace_kept_place(kept, handle)
+      def replace_kept_place(kept, handle, as: nil)
         record = kept.record.is_a?(DSL::SaveList) ? kept.record.record_name : kept.record
         refuse_unplaced_keep!(record, kept.value, line: kept.line) unless handle
         # A list never given to a record keeps nothing.
@@ -176,6 +179,8 @@ module VBlank
         keeping = @save_data_keeping.fetch(record)
         at = keeping.index { |each| each.equal?(kept) }
         handles = handle.instance_of?(Array) ? handle : [handle]
+        # A copy the compiler made is numbered in the order the game's lines ask for one.
+        handles.each { |each| name_in_shape(each.name, as) if as && each.respond_to?(:name) && each.name.to_s.start_with?("__kept_") }
         keeping[at, 1] = handles.map { |each| claim_kept_item!(record, each) }
       end
 
@@ -265,6 +270,8 @@ module VBlank
             next if !member.saved || @port.handle.unsaved_variable?(name) || @save_data_kept[name] == record
 
             settled << claim_kept!(record, part_member_item(member))
+            next name_in_shape(name, member.drawn) if member.drawn
+
             @save_data_unnamed << name if member.framework
           end
         end
@@ -299,7 +306,10 @@ module VBlank
       end
 
       # The name a kept thing has in its record's shape: its own, or nothing for one the framework named.
-      private def save_shape_name(name) = @save_data_unnamed.include?(name) ? nil : name
+      private def save_shape_name(name) = @save_data_unnamed.include?(name) ? nil : (@save_data_shape_names&.[](name) || name)
+
+      # The kept variable +name+, which the build named, goes by +as+ in its record's shape.
+      private def name_in_shape(name, as) = (@save_data_shape_names ||= {})[name] = as
 
       # A pool, or one field of one, is kept as the lists and variables it is made of, which
       # are only all known once the program is built (see DSL::Pool#saved_lists_and_vars) — so it is

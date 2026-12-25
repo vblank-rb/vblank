@@ -11,6 +11,8 @@ require "first_pass_presses"
 # The Advance's cartridge playing the same game in the emulator is in
 # test/lowering/gba/vblank/builder/test_parts_cartridge.rb.
 
+DrawnSpot = Struct.new(:x)
+
 # The game both files play, and how they play it.
 module PartGames
   include FirstPassPresses
@@ -258,6 +260,173 @@ class TestParts < Minitest::Test
 
     assert_operator second[:found], :>, 4, "the save holds what the first run made of x"
     assert_equal [3, 8], [second[:back], second[:back_other]]
+  end
+
+  # A `keep` of a name, a field or a list of things keeps each place's own number, also where the
+  # place shares a drawn number with another.
+  def test_a_record_keeps_the_number_of_the_place_named_where_it_shares_a_draw
+    game = lambda do
+      built do
+        screen :tiled, backdrop: :black
+        stepped = rand(3..3)
+        drawn = rand(4..4)
+        shared = drawn
+        spot = drawn
+        place = DrawnSpot.new(drawn)
+        passes = 0
+        found = []
+        found_stepped = 0
+        found_shared = 0
+        found_field = 0
+        found_listed = 0
+        files = save_data(:f, copies: 1) { keep stepped, shared, place.x }
+        listed = save_list
+        listed.keep spot
+        listed.keep_in files
+        stepped += 1
+        game_loop do
+          passes += 1
+          if passes == 1
+            files[0].load
+            found_stepped = stepped
+            found_shared = shared
+            found_field = place.x
+            found_listed = spot
+          end
+          same = drawn + 1
+          stepped += 10
+          shared += 10
+          place.x += 10
+          spot += 10
+          files[0].save if pressed(:b)
+        end
+      end
+    end
+    save = VBlank::IR::SaveImage.new
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call, frames: 40)
+    second = game_player(save: save).run(game.call, frames: 4)
+    fresh = [4, 4, 4, 4]
+
+    %i[found_stepped found_shared found_field found_listed].zip(fresh).each do |name, start|
+      assert_operator second[name], :>, start + 9, "#{name} is what the first run saved"
+    end
+  end
+
+  # A number only a load writes is still changed in play, so a new game puts back the number drawn.
+  def test_start_over_puts_back_a_drawn_number_only_a_load_changes
+    game = lambda do |steps|
+      built do
+        screen :tiled, backdrop: :black
+        part :play
+        x = rand(3..3)
+        part :saved
+        files = save_data(:f, copies: 1) { keep x }
+        found = 0
+        back = 0
+        passes = 0
+        game_loop do
+          passes += 1
+          if passes == 1 && !steps
+            files[0].load
+            found = x
+          end
+          x += 1 if steps
+          files[0].save if steps && pressed(:b)
+          if pressed(:a)
+            start_over :play
+            back = x
+          end
+        end
+      end
+    end
+    save = VBlank::IR::SaveImage.new
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call(true), frames: 40)
+    second = game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:a))).run(game.call(false), frames: 10)
+
+    assert_operator second[:found], :>, 3, "the save holds what the first game made of x"
+    assert_equal 3, second[:back]
+  end
+
+  # A record that keeps a part names each number as the game does, so a game whose lines move
+  # around loads each number into its own place.
+  def test_a_kept_part_loads_each_drawn_number_into_its_own_place_after_lines_move
+    game = lambda do |gold_first|
+      built do
+        screen :tiled, backdrop: :black
+        passes = 0
+        found_lives = 0
+        found_gold = 0
+        part :play
+        lives = rand(3..3)
+        gold = rand(100..100)
+        files = save_data(:f, copies: 1) { keep part: :play }
+        game_loop do
+          passes += 1
+          if gold_first
+            gold += 10
+            lives += 1
+          else
+            lives += 1
+            gold += 10
+          end
+          if passes == 1
+            files[0].load
+            found_lives = lives
+            found_gold = gold
+          end
+          files[0].save if pressed(:b)
+        end
+      end
+    end
+    save = VBlank::IR::SaveImage.new
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call(false), frames: 40)
+    second = game_player(save: save).run(game.call(true), frames: 4)
+
+    assert_operator second[:found_lives], :<, 100
+    assert_operator second[:found_gold], :>=, 100
+    assert_operator second[:found_lives], :>, 4, "the save was read"
+  end
+
+  # A `keep` of names that share a drawn number names each as the game does, so moving lines of the
+  # loop loads each into its own place.
+  def test_a_record_loads_copies_of_drawn_numbers_into_their_own_places_after_lines_move
+    game = lambda do |gold_first|
+      built do
+        screen :tiled, backdrop: :black
+        passes = 0
+        found_lives = 0
+        found_gold = 0
+        few = rand(3..3)
+        lives = few
+        many = rand(100..100)
+        gold = many
+        files = save_data(:f, copies: 1) { keep lives, gold }
+        game_loop do
+          passes += 1
+          if gold_first
+            gold += 10
+            lives += 1
+          else
+            lives += 1
+            gold += 10
+          end
+          same = few + many
+          if passes == 1
+            files[0].load
+            found_lives = lives
+            found_gold = gold
+          end
+          files[0].save if pressed(:b)
+        end
+      end
+    end
+    save = VBlank::IR::SaveImage.new
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call(false), frames: 40)
+    second = game_player(save: save).run(game.call(true), frames: 4)
+
+    assert_operator second[:found_lives], :<, 100
+    assert_operator second[:found_gold], :>=, 100
+    assert_operator second[:found_lives], :>, 4, "the save was read"
   end
 
   # The second of two runs of +game+ with one save memory: the first saves, the second starts over.

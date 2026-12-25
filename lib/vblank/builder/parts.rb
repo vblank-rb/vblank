@@ -80,7 +80,8 @@ module VBlank
       # :pool (the pool) or :shown (a SpriteShown). +framework+ is true for state the framework made
       # and named for itself (a timer's count, a sprite's place), and +saved+ false for state a
       # save_data record keeping the part leaves out (SaveRecords#expand_kept_parts!). +drawn+ is
-      # true for a number `rand` drew while setting up: named by the build, but the game's.
+      # true for a number `rand` drew while setting up: named by the build, but the game's. Where
+      # the member is asked for (#members_of_part) it is the name the game has for it.
       Member = Data.define(:kind, :thing, :framework, :saved, :drawn) do  # :nodoc:
         def initialize(kind:, thing:, framework: false, saved: true, drawn: false) = super
       end
@@ -142,7 +143,10 @@ module VBlank
       def members_of_part(name)  # :nodoc:
         return nil unless part_names.include?(name) || scene_names.include?(name)
 
-        part_members.fetch(name, [])
+        # A drawn number is found where the game's lines first use it, so those go by their names:
+        # a save then reads the same after lines of the game move.
+        drawn, rest = part_members.fetch(name, []).partition(&:drawn)
+        rest + drawn.map { |member| member.with(drawn: @drawn_names.fetch(member.thing)) }.sort_by(&:drawn)
       end
 
       # Every list the game made for objects it kept in an Array, a member of the parts that hold
@@ -159,8 +163,11 @@ module VBlank
 
       # A number `rand` drew while setting up is kept in a variable the build named, which a place
       # of setup holds, so the parts of that place take it here, as `var` gives them a variable.
-      # Asked by the plain Ruby compiler as it makes the place (RubyCompiler::Places).
-      def add_drawn_number_to_parts(name) # :nodoc:
+      # Asked by the plain Ruby compiler as it makes the place (RubyCompiler::Places), with
+      # +as+, what the game calls the place.
+      def add_drawn_number_to_parts(name, as:) # :nodoc:
+        @drawn_names ||= {}
+        @drawn_names[name] = [@drawn_names[name], as.to_sym].compact.min
         add_part_member(:var, name, framework: true, drawn: true)
       end
 
@@ -176,6 +183,9 @@ module VBlank
         member = Member.new(kind: kind, thing: thing, framework: framework, saved: saved, drawn: drawn)
         part_owners_here.each do |owner|
           members = (part_members[owner] ||= [])
+          # A number a place holds may be a variable the game declared, which is put back once.
+          next if drawn && members.any? { |each| each.kind == kind && each.thing == thing }
+
           members << member unless members.include?(member)
         end
       end
