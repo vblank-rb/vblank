@@ -187,6 +187,10 @@ module VBlank
         require_build_record! # a cartridge with no record cannot name its own routines
         result = Diagnostics::Profiler.run(self, frames: frames, settle: settle, keys: keys, scene: scene,
                               from: from, press: press, lines: lines)
+        unless scene || from # neither is reached from power-on, where the listening starts
+          held = ->(frame) { frame < settle ? Array(keys) : Array(keys) | Array(press) }
+          result = result.with(sound_cut_off: Diagnostics::Clipping.measure(self, frames: settle + frames, keys: held))
+        end
         case format
         when :human then Diagnostics::Profiler.render(result, out: out, rom: self)
         when :json

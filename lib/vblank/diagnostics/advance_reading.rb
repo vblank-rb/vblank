@@ -294,6 +294,35 @@ module VBlank
         table ? table.newest_mix { |address| mem8(address) } : []
       end
 
+      # The mix is where the Advance's recordings are cut off: it holds their sum to a byte, and the
+      # hardware then plays that one stream on both speakers. One recording cannot go past the
+      # byte, so only a frame with two or more heard has a limit. Read after each frame.
+      def last_mixer_speakers
+        limits = record_sounds_playing(recordings_heard) >= 2 ? MIX_LIMITS : Clipping::NO_LIMITS
+        [Clipping::Speaker.new(samples: last_frame_mix, limits: limits)]
+      end
+
+      MIX_LIMITS = Clipping::Limits.new(high: 127, low: -128)
+
+      # A recording can start and end inside one frame, and its slot is free again when the frame
+      # is read. So each slot's mark is watched: a write that leaves one taken is a sound started.
+      def watch_cut_off
+        table = voice_table! or return
+        ensure_rendered!
+        table.mark_addresses.each { |address| @probe.watch(address) }
+        @changes_before_frame = @probe.changes.size
+      end
+
+      # How many recordings the frame just played had in it, not turned all the way down: those
+      # in a slot now, and those that took one during the frame and have left it.
+      private def recordings_heard
+        table = voice_table! or return 0
+        ensure_rendered!
+        written = @probe.changes.drop(@changes_before_frame.to_i)
+        @changes_before_frame = @probe.changes.size
+        table.count_audible(written.reject { |change| change.now.zero? }.map(&:address)) { |address| mem32(address) }
+      end
+
       # Just the names of the samples sounding, in the mixer's order — directly comparable with
       # the interpreter's Reference#active_samples, which is what lets a test check the two
       # backends agree about sound with one equality.

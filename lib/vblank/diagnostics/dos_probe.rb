@@ -111,6 +111,19 @@ module VBlank
       # frame ran, taken when it ended, so a frame's samples are its own.
       def audio_by_frame = @last_audio.dup
 
+      # Keeps each time the processor reaches one of +offsets+ in the program's code, for
+      # #take_arrival_count. The code is +data_segment+ paragraphs before the data.
+      def watch_code(offsets, data_segment:)
+        code_at = DOSMemory.linear(@core, 0) - (data_segment << 4)
+        @core.watch_arrivals(offsets.to_h { |offset| [code_at + offset, []] })
+      end
+
+      # How many times a watched place was reached since this was last asked.
+      def take_arrival_count
+        dropped, arrivals = @core.take_arrivals
+        dropped + arrivals.size
+      end
+
       def read8(offset) = DOSMemory.read8(@core, offset)
       def read16(offset) = DOSMemory.read16(@core, offset)
       def read32(offset) = DOSMemory.read32(@core, offset)

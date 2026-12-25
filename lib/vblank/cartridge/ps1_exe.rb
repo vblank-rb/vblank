@@ -36,7 +36,6 @@ module VBlank
       TEXT_AT = 0x4C
       TITLE_LENGTH = 64
 
-
       attr_reader :bytes
 
       # What the build worked out about the program, for the tools that read a running one back, or nil.
@@ -113,13 +112,16 @@ module VBlank
 
         result = Diagnostics::PS1Profiler.run(self, frames: frames, settle: settle || Diagnostics::PS1Profiler::SETTLE,
                                                     keys: keys)
+        cut_off = Diagnostics::Clipping.measure(self, frames: result.measured_frames.end, keys: keys)
         case format
         when :human
           Diagnostics::BuildNotes.render(self, out)
           Diagnostics::PS1Profiler.render(result, out: out)
+          Diagnostics::Clipping.render(cut_off, out: out)
           Diagnostics::RoutineSizes.render(routine_sizes, out, whole: "a program of #{bytes.bytesize / 1024} KB")
         when :json
-          out.puts(JSON.generate(result.to_h.merge(Diagnostics::BuildNotes.as_json(self))
+          out.puts(JSON.generate(result.to_h.merge(Diagnostics::Clipping.as_json(cut_off))
+                                            .merge(Diagnostics::BuildNotes.as_json(self))
                                             .merge(Diagnostics::RoutineSizes.as_json(routine_sizes))))
         else raise ArgumentError, "unknown profile format #{format.inspect} (use :human or :json)"
         end

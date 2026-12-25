@@ -14,6 +14,44 @@ module VBlank
 
       private def list_layout = IR::Backends::SNES::Runtime::Lists
 
+      # The sound chip's sum is held at the top and then turned down by each side's main volume,
+      # registers $0C and $1C, so each side's limit is its main volume's share of the top. One
+      # voice alone is not a sum, so only a frame with two or more heard has a limit. Read after
+      # each frame.
+      def last_mixer_speakers
+        registers = sound_registers
+        return speakers_held_to(Clipping::NO_LIMITS) if record_sounds_playing(voices_heard(registers)) < 2
+
+        speakers_held_to(*[0x0C, 0x1C].map { |register| limits_at_main_volume(registers.getbyte(register)) })
+      end
+
+      # The register that starts voices, a bit a voice (fullsnes, "SNES APU DSP Voice Register").
+      KEY_ON = 0x4C
+
+      # A voice can start and end inside one frame, its envelope at nought again when the frame is
+      # read, so the writes that start voices are listed.
+      def watch_cut_off = watch_sound
+
+      # How many voices the frame just played had in it, not turned all the way down: those whose
+      # envelope, register $x8, is above nought now, and those started during the frame. A voice's
+      # volume on the two sides is registers $x0 and $x1.
+      private def voices_heard(registers)
+        started = sound_writes.select { |write| write.address == KEY_ON }.reduce(0) { |all, write| all | write.value }
+        (0...8).count do |voice|
+          at = voice << 4
+          (started[voice] == 1 || registers.getbyte(at | 8).positive?) && (registers.getbyte(at) | registers.getbyte(at | 1)).positive?
+        end
+      end
+
+      # +register+ is a signed byte: below nought turns the wave over, at the same loudness.
+      private def limits_at_main_volume(register)
+        volume = (register >= 128 ? register - 256 : register).abs
+        return Clipping::NO_LIMITS if volume.zero?
+
+        top = (32_767 * volume) >> 7
+        Clipping::Limits.new(high: top, low: -top, stand: 1)
+      end
+
       # Every write to the sound unit from now on, a test's way to see each note a game strikes and when
       # (Verifier#watch_sound): after each #step, #sound_writes lists what that step wrote, the S-DSP's
       # registers and the game's ports to the sound unit, a value written twice included, each with the

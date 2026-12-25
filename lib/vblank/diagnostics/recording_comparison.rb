@@ -9,7 +9,7 @@ module VBlank
     #                          moments are where the noise floor is read, and where loudness and tone
     #                          are not compared (40 is the usual: a sound 40 dB down is near silence)
     #   loudness_db_apart      how far apart the two may be in loudness at any moment, once their whole
-    #                          loudness is matched: a sound too quiet, clipped or flattened
+    #                          loudness is matched: a sound too quiet or too loud at that moment
     #   gain_db_apart          how far apart their whole loudness may be, the gain that matching them takes
     #                          (left out, it is loudness_db_apart): a port at half the volume
     #   gain_db_expected       the one gain the two are known to differ by, in decibels the second is louder (it
@@ -73,7 +73,10 @@ module VBlank
     #
     # What is measured, each the standard way:
     #
-    # - LOUDNESS: each moment's power in decibels, the envelope a too-quiet or clipped sound shows in.
+    # - LOUDNESS: each moment's power in decibels, the envelope a sound too quiet or too loud at some
+    #   moment shows in. It does not show a sound cut off at a mixer's limit: a wave can lose much of
+    #   its height there and stay alike in loudness and in tone at the tolerances a game gives.
+    #   Diagnostics::Clipping counts that.
     # - TONE: the mel-spectrum distance. The band is split into MEL_BANDS bands spaced as the ear hears
     #   pitch (the mel scale, 2595 log10(1 + f/700)), each moment's power in each band taken in
     #   decibels, and the distance is the root mean square of the two recordings' differences over the

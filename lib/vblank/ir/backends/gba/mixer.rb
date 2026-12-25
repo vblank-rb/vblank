@@ -302,6 +302,18 @@ module VBlank
               end
             end
 
+            # Where each slot keeps whose it is, nought for a free one. A test watches these to
+            # hear of a sound that takes a slot and leaves it within a frame.
+            def mark_addresses = Array.new(count) { |slot| base + (slot * SLOT_BYTES) + SLOT_ACTIVE }
+
+            # How many slots have a loudness above nought and are either taken now or among
+            # +lately+, the #mark_addresses of slots taken a moment ago. The block reads as #read's.
+            def count_audible(lately)
+              mark_addresses.each_with_index.count do |mark, slot|
+                (lately.include?(mark) || !yield(mark).zero?) && !yield(base + (slot * SLOT_BYTES) + SLOT_VOL).zero?
+              end
+            end
+
             def owner(mark)
               return :game if mark == OWNER_GAME
               return effect_marks.fetch(mark) if effect_marks.key?(mark)

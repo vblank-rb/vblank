@@ -130,13 +130,16 @@ module VBlank
 
         result = Diagnostics::GBCProfiler.run(self, frames: frames, settle: settle || Diagnostics::GBCProfiler::SETTLE,
                                                     keys: keys)
+        cut_off = Diagnostics::Clipping.measure(self, frames: result.measured_frames.end, keys: keys)
         case format
         when :human
           Diagnostics::BuildNotes.render(self, out)
           Diagnostics::GBCProfiler.render(result, out: out)
+          Diagnostics::Clipping.render(cut_off, out: out)
           Diagnostics::RoutineSizes.render(routine_sizes, out, whole: "a cartridge of #{bank_count} banks")
         when :json
-          out.puts(JSON.generate(result.to_h.merge(Diagnostics::RoutineSizes.as_json(routine_sizes))
+          out.puts(JSON.generate(result.to_h.merge(Diagnostics::Clipping.as_json(cut_off))
+                                            .merge(Diagnostics::RoutineSizes.as_json(routine_sizes))
                                             .merge(bank_count: bank_count)
                                             .merge(Diagnostics::BuildNotes.as_json(self))))
         else raise ArgumentError, "unknown profile format #{format.inspect} (use :human or :json)"

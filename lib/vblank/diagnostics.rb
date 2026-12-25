@@ -19,6 +19,7 @@ require_relative "diagnostics/fast_fourier"      # Samples as the frequencies th
 require_relative "diagnostics/frame_pitch"       # The pitch a stretch of one voice's sound is heard at
 require_relative "diagnostics/pitch_fit"         # How far a sound with no one pitch is under another, in cents
 require_relative "diagnostics/recorded_sound"    # The sound of a run, its older part in a scratch file
+require_relative "diagnostics/clipping"          # Sound cut off at the most a mixer puts out, counted off a run
 require_relative "diagnostics/sound_names"       # Which effects a cartridge started each frame, and its song, by name
 require_relative "diagnostics/played_cartridge_file" # A reader's cartridge file and its emulator, shut in order
 require_relative "diagnostics/verifier"          # Real pixels and real sound read back through the emulator

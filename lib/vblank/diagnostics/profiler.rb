@@ -117,7 +117,7 @@ module VBlank
                            :late_passes, :split_hints, :list_touches, :variable_touches, :late_hand_overs,
                            :pages_shown_at_once, :pages_shown_part_way, :power_on_pass, :colors_short,
                            :sprites_left_out, :gap_overruns, :routine_lines, :gaps_into_picture,
-                           :gap_writes_missed, :went_wrong) do
+                           :gap_writes_missed, :went_wrong, :sound_cut_off) do
         # +split_hints+ are the parts of routines that missed the quick memory worth making a
         # `func` of (see SplitHints), busiest first. +list_touches+ is how many times the run read
         # or wrote each list, by its name, and +variable_touches+ each variable that was touched, by its name.
@@ -140,10 +140,12 @@ module VBlank
         # changes the emulator had no room to keep, so a list cut short says so. +went_wrong+ is
         # the number of what stopped the game in the run (IR::Backends::CartridgeFaults, kept where
         # GBA::FaultStops keeps it), nought where nothing did, nil for a game that cannot stop so.
+        # +sound_cut_off+ is what a run from power-on heard of sound cut off (Clipping::Reading),
+        # nil where none listened: a scene held or a saved moment is not reached from power-on.
         def initialize(split_hints: [], list_touches: {}, variable_touches: {}, late_hand_overs: [], pages_shown_at_once: 0,
                        pages_shown_part_way: 0, power_on_pass: nil, colors_short: nil, sprites_left_out: nil,
                        gap_overruns: [], routine_lines: [], gaps_into_picture: [], gap_writes_missed: 0,
-                       went_wrong: nil, **rest) = super
+                       went_wrong: nil, sound_cut_off: nil, **rest) = super
 
         # Whether the game stopped in the run, as a push onto a full list stops it.
         def stopped? = !went_wrong.nil? && went_wrong.nonzero?
@@ -177,6 +179,7 @@ module VBlank
             sound_drops: sound_drops&.measured? ? { dropped: sound_drops.dropped,
                                                     music_held: sound_drops.music_held,
                                                     voices: sound_drops.voices } : nil,
+            sound_cut_off: sound_cut_off&.to_h,
             video_copies: video_copies.map do |copy|
               { source: copy.source, copies: copy.copies, bytes: copy.bytes, bytes_per_frame: copy.bytes_per_frame }
             end,
@@ -1113,6 +1116,8 @@ module VBlank
         flicker_line(result.flicker, printer)
         tick_rate_lines(result.tick_rates, printer)
         sound_drop_lines(result.sound_drops, printer)
+        cut_off = Clipping.message(result.sound_cut_off)
+        printer.puts("  #{cut_off}", severity: :bad) if cut_off
         colors_short_line(result.colors_short, printer)
         sprites_left_out_line(result.sprites_left_out, printer)
         video_copy_lines(result.video_copies, printer)

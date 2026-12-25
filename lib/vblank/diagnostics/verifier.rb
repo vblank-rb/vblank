@@ -1140,6 +1140,36 @@ module VBlank
         @sound.bytes.unpack("s<*")
       end
 
+      # Each speaker's samples over the frame played last, with the limits the console's mixer held
+      # them to: what Clipping counts from. A console whose mixer holds its sum below the top of
+      # what the emulator hands over answers in its own reading module.
+      def last_mixer_speakers = speakers_held_to(Clipping::FULL_SCALE)
+
+      # Keeps +playing+, how many sounds the frame just played had in it, as its reader counts
+      # them, and gives the most that may have played on it: what one frame started can be heard
+      # on the next, so the frame before counts too. Called once after each frame.
+      private def record_sounds_playing(playing)
+        most = [playing, @sounds_playing_before.to_i].max
+        @sounds_playing_before = playing
+        most
+      end
+
+      # Called once before the first frame Clipping::Counter is to count, for a console whose
+      # reader has to ask the emulator to watch for a cut.
+      def watch_cut_off = nil
+
+      # Adds what the frame just played had cut off to +counter+, as frame +frame+. Called after
+      # each #step of one frame.
+      def count_cut_off(counter, frame) = counter.add(frame, last_mixer_speakers)
+
+      # The frame's samples as two Clipping::Speaker, each held to its own limits.
+      private def speakers_held_to(left, right = left)
+        samples = last_frame_samples
+        [left, right].each_with_index.map do |limits, side|
+          Clipping::Speaker.new(samples: samples.values_at(*(side...samples.size).step(2)), limits: limits)
+        end
+      end
+
       # The samples of the frame played last, the two speakers side by side.
       def last_frame_samples
         ensure_rendered!

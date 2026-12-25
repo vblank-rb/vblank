@@ -13,6 +13,19 @@ module VBlank
       include CountedPasses
       include RuntimeLists
 
+      # The sound chip's sum is held at the top and then turned down by the main volume, which its
+      # register keeps halved: 3FFFh is as loud as it goes. The emulator then
+      # hands over three quarters of what the chip made, room for its own resampling (Beetle PSX,
+      # spu.c), so each limit is that three quarters.
+      def last_mixer_speakers
+        register = IR::Backends::PS1::SPUWrites.main_volume_register(@rom.built&.source_program&.main_volume)
+        return speakers_held_to(Clipping::NO_LIMITS) if register.zero?
+
+        limit = ->(top) { (((top * 2 * register) >> 15) * 3 + 2) >> 2 }
+        # A sample at the limit is one the chip held: one voice cannot reach it.
+        speakers_held_to(Clipping::Limits.new(high: limit.call(32_767), low: limit.call(-32_768), stand: 1))
+      end
+
       private def list_layout = IR::Backends::PS1::Runtime::Lists
 
       # Lists of 256 colours, kept in video RAM (nothing is drawn with one yet).
