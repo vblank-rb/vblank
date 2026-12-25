@@ -204,7 +204,7 @@ module PackAtStartPictures
       letters = pack[:letters]
       font :lettering, glyphs: { "A" => letters.pixels(0, 30), "B" => letters.pixels(30, 24), "1" => letters.pixels(54, 36),
                                  "2" => letters.pixels(90, 30) }, height: 6
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         clear_screen :blue
         draw_text "AB", 10, 10, :red, font: :lettering
@@ -230,7 +230,7 @@ module PackAtStartPictures
       letters = pack[:letters]
       digits = ("0".."9").to_h { |digit| [digit, letters.pixels(digit.to_i * 6, 6 * (2 + (digit.to_i % 2)))] }
       font :digits, glyphs: digits.merge(" " => letters.pixels(60, 24)), height: 6
-      shown = var :shown, 1
+      shown = 1
       numbers = lambda do
         draw_number shown, 10, 10, :white, digits: 3, font: :digits
         draw_number shown, 10, 30, :red, digits: 3, leading_zeros: true, font: :digits
@@ -321,7 +321,7 @@ module PackAtStartTests
       tiles :walls, names.each_with_index.to_h { |name, at| [at, name] }
       background :room, tiles: :walls, map: [(0...BIG_TILES).to_a]
       filler = table :filler, pack[:filler]
-      step = var :step, 0
+      step = 0
       game_loop do
         wait_vblank
         draw_rect_at filler[step] & 127, 40, 4, 4, :white

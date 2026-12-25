@@ -137,7 +137,7 @@ module MadeUpOriginal
       image :wall_b, width: 8, height: 8, colors: colors, places: second
       tiles :walls, 0 => :wall_a, 1 => :wall_b
       background :room, tiles: :walls, map: [[0, 1, 0, 1], [1, 0, 1, 0]]
-      step = var :step, 0
+      step = 0
       game_loop do
         wait_vblank
         draw_rect_at speeds[step], 40, 4, 4, :white

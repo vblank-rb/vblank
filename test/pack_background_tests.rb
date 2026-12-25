@@ -229,7 +229,7 @@ module PackBackgroundGames
     builder.instance_eval do
       if walked
         walks = banks.to_h { |at| [:"palette_#{at}", color_walk(:"palette_#{at}", from: :black, steps: COLOR_WALK_STEPS)] }
-        step = var :step, 0
+        step = 0
         game_loop do
           world.draw_with(walks, showing: step)
           wait_vblank

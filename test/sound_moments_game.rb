@@ -48,7 +48,7 @@ module SoundMomentsGame
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       effects = sound_effects :sfx, { chime: hit, bell: hit }
       tunes = songs :music, music
-      count = var(:count, 0)
+      count = 0
       game_loop do
         song_on.each { |pass, rows| tunes.play 0, sent_after_rows: rows if count == pass }
         stop_on.each { |pass| stop_music if count == pass }

@@ -132,7 +132,7 @@ module MadeUpOriginalLayouts
       tiles :walls, 0 => :wall_a, 1 => :wall_b
       background :room, tiles: :walls, map: [[0, 1, 0, 1], [1, 0, 1, 0]]
       marker = sprite :marker, at: [0, 60]
-      step = var :step, 0
+      step = 0
       game_loop do
         wait_vblank
         marker.move_to speeds[step] & 0xFF, 60 + offsets[step] + ((words[step] >> 24) & 7) + (words[step] & 7)

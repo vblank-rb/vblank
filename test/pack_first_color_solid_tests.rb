@@ -99,7 +99,7 @@ module PackFirstColorSolidGames
   # The loop of a game that only waits, and with +belt+ shows its next picture each pass.
   def self.emit_waiting_loop(builder, belt: nil)
     builder.instance_eval do
-      step = var :step, 0
+      step = 0
       game_loop do
         belt&.show(step % PackFirstColorSolidGames::BELT_LENGTH)
         wait_vblank
@@ -119,7 +119,7 @@ module PackFirstColorSolidGames
           name
         end]
       end
-      step = var :step, 0
+      step = 0
       game_loop do
         world.draw_with(steps, showing: step)
         belt&.show(step % PackFirstColorSolidGames::BELT_LENGTH)

@@ -37,10 +37,11 @@ module ComparisonGames
   def walker(speed: 2, turns_red_at: 100_000, red_for: 100_000, counts_by: 1, specks: 0, spare_variables: 0, logo_for: 0)
     VBlank.build("WALKER", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
+      # `var`: variables under made-up names that nothing reads or writes.
       spare_variables.times { |spare| var :"spare#{spare}", 0 }
-      ticks = var :ticks, 0
-      x = var :x, 20
-      paces = var :paces, 0
+      ticks = 0
+      x = 20
+      paces = 0
       play = lambda do
         ticks += 1
         if held(:right)

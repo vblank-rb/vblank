@@ -14,7 +14,7 @@ module WebPage
   private def walking_game
     VBlank.game "PAGE <&>", consoles: %i[gba] do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         x += 1 if held(:right)
         clear_screen :black
@@ -27,7 +27,7 @@ module WebPage
   private def ticking_game
     VBlank.game "TICKING", consoles: %i[gba] do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         x += 1
         clear_screen :black

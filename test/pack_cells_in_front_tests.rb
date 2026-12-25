@@ -94,7 +94,7 @@ module PackCellsInFrontGames
                                      across: ACROSS, cells_in_front: true, set_cells: pack[:changes]
       image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
       sprite :walker, at: SPRITE_AT
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, 0 if passes == NEAR_WRITTEN_PASS
@@ -205,7 +205,7 @@ module PackCellsInFrontGames
         patch_after.times { wait_vblank }
         background :patch, tiles: :bricks, map: Array.new(PATCH_ROW, "  ") + ["##"]
       end
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, word if written && passes == WRITTEN_PASS
         passes += 1
@@ -578,8 +578,8 @@ module PackCellsInFrontUnderABackgroundTests
       if scenes
         scene(:first) { status_bar :score, tiles: :over, map: ["####"], top: screen_height - 8 }
         scene(:second) {}
-        stage = var :stage, 0
-        passes = var :passes, 0
+        stage = 0
+        passes = 0
         game_loop do
           passes += 1
           stage = 1 if passes == 3

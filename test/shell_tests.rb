@@ -73,7 +73,7 @@ module ShellTests
                    size: [16, 8]
       sprite :hero, at: [120, 100]
       heights = table :heights, pack[:heights]
-      step = var :step, 0
+      step = 0
       game_loop do
         draw_rect_at heights[step] * 4, 40, 4, 4, :white
         step = (step + 1) & 15
@@ -143,7 +143,7 @@ module ShellTests
         end
       end
       frames = table :frames, pack[:frames]
-      step = var :step, 0
+      step = 0
       game_loop do
         draw_rect_at frames[step] * 4, 40, 4, 4, :white
         step = (step + 1) & 63
