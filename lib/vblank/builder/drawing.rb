@@ -1684,7 +1684,8 @@ module VBlank
       # change to any variable the shape did not declare.
       def refuse_light_shape_with_side_effects!(shade, own)
         [*shade.children, shade.left, shade.right].flat_map { |part| part.walk.to_a }.each do |node|
-          written = IR::LightScenes.written_var(node)
+          # A repeat also writes its own counter, which is no variable of the game's.
+          written = node.own_variables_written.first if node.category == :var
           if written == Randomness::RNG_STATE
             raise ArgumentError, "The light's shape picks a number at random. The random numbers are one stream " \
                                  "that the whole game shares, and a shape cannot move it. To fix this, pick " \
@@ -1727,8 +1728,7 @@ module VBlank
 
         in_shade = @spotlight_shade.walk.to_set
         program.walk.reject { |node| in_shade.include?(node) }.each do |node|
-          named = node.kind == :copy ? [node.src, node.dest] : [IR::LightScenes.written_var(node), (node.name if node.kind == :var_ref)]
-          shared = (named & @light_shape_own).first
+          shared = (node.own_variables_named & @light_shape_own).first
           next unless shared
 
           raise ArgumentError,

@@ -231,10 +231,8 @@ module VBlank
             # Every node of +bend+'s block and its answer.
             def bend_nodes(bend) = [*bend.body, bend.offset].grep(Node).flat_map { |part| part.walk.to_a }
 
-            # The variables the steps among +nodes+ write: what each sets, and a loop's count.
-            def bend_writes(nodes)
-              nodes.flat_map { |node| [LightScenes.written_var(node), (node.index if node.kind == :repeat)] }.compact
-            end
+            # The variables the steps among +nodes+ write.
+            def bend_writes(nodes) = Accesses.names(*nodes.map(&:own_variables_written))
 
             # Can +bend+'s rows be worked out with the row held (#emit_bend_rows_held)? Only with
             # no other count held, as the rows are worked out at a wait, outside every loop, and with

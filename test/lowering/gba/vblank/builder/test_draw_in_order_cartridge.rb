@@ -32,6 +32,27 @@ class TestDrawInOrderCartridge < Minitest::Test
     assert_equal [true, false], red_in_front
   end
 
+  # Instructions of the game's own can write anything, the number that says a sprite is shown
+  # included, so a game that holds them and draws in an order still builds.
+  def test_an_order_in_a_game_with_instructions_of_its_own_builds
+    rom = VBlank.build("RAWORDER", console: :gba, out: StringIO.new, err: StringIO.new) do
+      screen :tiled
+      image(:block, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      hero = sprite(:hero, at: [40, 40], facing: { right: :block })
+      guard = sprite(:guard, at: [44, 44], facing: { right: :block })
+      draw_in_order hero, guard
+      entry { nop }
+      t = 0
+      game_loop do
+        t += 1
+        hero.hide if t == 50
+      end
+    end
+
+    v = assert_emulator_loads_rom(rom, frames: 4)
+    assert_equal 1, v.sprites(:hero).length
+  end
+
   # The cartridge copies an order a slot a sprite from the builder's own list, so an order list the
   # game writes itself is refused as the cartridge is built, rather than drawn otherwise than the
   # interpreter draws it.

@@ -110,6 +110,36 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
     Check.new.detect(program)
   end
 
+  # A scene the light is off in can read a number the light's shape is worked out from, so long as
+  # it does not change it: here the number picks which scene runs next.
+  def test_a_dark_scene_that_picks_a_scene_by_a_number_of_the_light_does_not_move_it
+    program = VBlank.game("PICKS", consoles: %i[gba]) do
+      screen :tiled
+      layers :ground, :ui
+      image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :tile
+      layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
+      reach = 40
+      light = spotlight at: [120, 80], radius: 40, outside: :nothing
+      light.shape { |row| reach - (row - 80).abs }
+      scene(:left) { }
+      scene(:right) { }
+      scene(:title) do
+        fade :black, 50, under: :ui
+        call({ 0 => :left, 1 => :right }, number: reach)
+      end
+      scene(:playing) { iris_out from: 150, by: 4 }
+      mode = 0
+      game_loop do
+        call({ 0 => :title, 1 => :playing }, number: mode)
+        mode += 1 if pressed(:start)
+        reach += 1 if mode == 1
+      end
+    end.program(console: :gba)
+
+    assert_empty Check.new.detect(program)
+  end
+
   # The display's mixing is set a frame at a time, so a scene that sees through a layer and a
   # scene with the light can take turns with it: the light is off while the first is up.
   def test_a_light_in_one_scene_and_a_see_through_layer_in_another_is_fine

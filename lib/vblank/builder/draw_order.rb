@@ -361,21 +361,26 @@ module VBlank
       end
 
       # Whether +active+, an object's, is 1 on every pass: the number 1, or a variable every
-      # statement of the program that changes it sets to 1.
+      # statement of the program that changes it sets to 1. A statement that can change any
+      # variable is one of those that changes it.
       def always_shown?(active)
         return active.value == 1 if active.kind == :int
         return false unless active.kind == :var_ref
 
-        (@variable_writes ||= variable_writes).fetch(active.name, []).all? do |write|
+        writes = (@variable_writes ||= variable_writes)
+        [active.name, IR::ANY].flat_map { |name| writes.fetch(name, []) }.all? do |write|
           write.kind == :set && write.value.kind == :int && write.value.value == 1
         end
       end
 
-      # Every statement of the program that changes a variable, by the variable's name.
+      # Every statement of the program that changes a variable, by the variable's name: under
+      # IR::ANY, the statements that can change any.
       def variable_writes
         @program.walk.each_with_object(Hash.new { |all, name| all[name] = [] }) do |node, writes|
-          name = IR::LightScenes.written_var(node)
-          writes[name] << node if name
+          written = node.own_variables_written
+          next writes[IR::ANY] << node if written.equal?(IR::ANY)
+
+          written.each { |name| writes[name] << node }
         end
       end
 

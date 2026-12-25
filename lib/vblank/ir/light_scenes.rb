@@ -55,7 +55,8 @@ module VBlank
         moved = light_vars(light)
         routines = routines_of(program)
         dark(program).select do |scene, _|
-          statements_run_by(routines, [routines[scene]], names).any? { |node| writes_any?(node, moved) }
+          ran = statements_run_by(routines, [routines[scene]], names)
+          ran.any? { |node| node.own_variables_written.intersect?(moved) }
         end
       end
 
@@ -102,22 +103,9 @@ module VBlank
       # Every variable read in +parts+ of +light+, but the row it is worked out for and what it
       # works out once a row on its way to the edges, which are its own.
       def vars_read(light, parts)
-        nodes = parts.flat_map { |part| part.walk.to_a }
-        read = nodes.filter_map { |node| node.kind == :copy ? node.src : (node.name if node.kind == :var_ref) }
-        own = light.children.flat_map { |child| child.walk.to_a }.filter_map { |node| written_var(node) }
+        read = Accesses.names(*parts.flat_map { |part| part.walk.map(&:own_variables_read) })
+        own = Accesses.names(*light.children.flat_map { |child| child.walk.map(&:own_variables_written) })
         read - [light.row, *own]
-      end
-
-      # Does the statement +node+ change one of +vars+?
-      def writes_any?(node, vars) = vars.include?(written_var(node))
-
-      # The variable the statement +node+ changes, or nil. Every statement that changes one
-      # names it as its `var`, but a copy, which names it as where it copies to.
-      def written_var(node)
-        return unless node.statement?
-        return node.dest if node.kind == :copy
-
-        node.var if node.respond_to?(:var)
       end
 
       def routines_of(program) = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }

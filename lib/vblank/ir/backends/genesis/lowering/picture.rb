@@ -519,7 +519,7 @@ module VBlank
                 refuse_pick_after_wait!(loop_node, shared)
                 loop_node.children.reject { |node| Frames.scene_dispatch?(node) }.flat_map { |node| Frames.dispatches_inside(node) }.each do |dispatch|
                   ran = statements_run_before(loop_node, dispatch)
-                  change = ran.find { |node| writes_scene_number?(node, dispatch.var) }
+                  change = ran.find { |node| node.own_variables_written.include?(dispatch.var) }
                   raise LoweringError, hand_over_inside_test_message(dispatch, change, shared) if change
 
                   wait = ran.find { |node| node.kind == :wait_vblank }
@@ -529,14 +529,12 @@ module VBlank
               end
             end
 
-            def writes_scene_number?(node, var) = LightScenes.written_var(node) == var && node.kind != :case
-
             # The first write of +var+ a timer's handler makes, in it or a routine it calls, with the timer's
             # name; nil when none does.
             def timer_write_of(var)
               Nodes::OnTimer.of(@program).each do |timer, handler|
                 statements = handler.walk.to_a + statements_of_routines_called(handler)
-                change = statements.find { |node| writes_scene_number?(node, var) }
+                change = statements.find { |node| node.own_variables_written.include?(var) }
                 return [timer, change] if change
               end
               nil
