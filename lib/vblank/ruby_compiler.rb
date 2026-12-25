@@ -227,6 +227,9 @@ module VBlank
 
       attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes, :watched_locals
 
+      # The folder of the file the game's block is in.
+      def game_folder = File.dirname(File.expand_path(setup.source_location.first))
+
       # What the game keeps outside its build, as its first build found it (OutsideState).
       def outside = GameBlock.kept(@token).outside
 
@@ -324,6 +327,9 @@ module VBlank
         self
       end
 
+      # The unpacking's block has no setup of its own: the folder is the one it was made with.
+      def game_folder = @game_folder
+
       def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
         rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
         UnpackingBlock.made(@settings, @game_folder, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze)
@@ -381,7 +387,7 @@ module VBlank
     def serializing_build(block, &)
       return yield unless block.is_a?(GameBlock)
 
-      building_alone { Source.checking_files_once { SetupNotice.watching(&) } }
+      building_alone { Source.checking_files_once { SetupNotice.watching(block.game_folder, &) } }
     end
 
     # Runs the block while no other thread of this Ractor builds a game on the compiler: a test that plays a game as
