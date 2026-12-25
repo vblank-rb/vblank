@@ -137,7 +137,7 @@ module PackFirstColorSolidGames
   # The program and the pack file its build made. With +turning+ the tiles of BELT take turns
   # through their pictures, one a pass.
   private def solid_built(from, color_screen, solid: true, set_cells: nil, written: false, walked: false, black_moves: false,
-                                  sprite_behind: false, cells_in_front: false, turning: false, bar: false,
+                                  sprite_behind: false, cells_in_front: false, sprite_on_top: false, turning: false, bar: false,
                                   background_in_front: false, bar_in_front: false, marker: true,
                                   options: VBlank::Cartridge::Options.new)
     cells = color_screen.cells.length
@@ -172,10 +172,10 @@ module PackFirstColorSolidGames
         image(:marker, "#" => :green) { (["########"] * 8).join("\n") }
         layer(:behind) { sprite :marker, at: [0, 0] }
         layer(:front) { declare.call }
-      elsif cells_in_front && !background_in_front && marker
-        # Every cell is marked in front; the green sprite of 8x8 is declared after it, so it is in
-        # front of the background but under its cells marked in front. With +background_in_front+,
-        # or +marker+ false, the game has no sprite.
+      elsif (cells_in_front && !background_in_front && marker) || sprite_on_top
+        # The green sprite of 8x8 is declared after the background, so it is in front of it. With
+        # +cells_in_front+ every cell is marked in front, and the sprite is under them, but not with
+        # +background_in_front+, or +marker+ false, whose games have no sprite.
         declare.call
         image(:marker, "#" => :green) { (["########"] * 8).join("\n") }
         sprite :marker, at: [0, 0]

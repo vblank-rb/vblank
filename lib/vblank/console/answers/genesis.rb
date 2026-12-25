@@ -130,8 +130,18 @@ module VBlank
           camera_follows: works,
 
           # --- pictures and sprites ---
-          image: works("a sprite's picture and a background's tile hold fifteen colours and see-through, from " \
-                       "lists of sixteen. The four lists are shared by the sprites and the backgrounds."),
+          image: works("a sprite's picture and a background's tile hold fifteen colours and see-through, " \
+                     "from lists of sixteen. The four lists are shared by the sprites and the " \
+                     "backgrounds.", limits: [
+            refused_part(:many_colors,
+                         "a sprite's picture shows 15 colours and see-through.", because: :hardware,
+                         source: "plutiedev, \"Tiles and palettes\""),
+            refused_part(:many_colors_background,
+                         "a background tile shows 15 colours and see-through.", because: :hardware,
+                         source: "plutiedev, \"Tiles and palettes\""),
+            refused_part(:painted_array,
+                         "this build does not make a picture that is painted from a list yet.", because: :not_made)
+          ]),
           color: works("a colour has nine bits on a Genesis: three each of red, green and blue. A game names " \
                        "a colour in fifteen bits, and the Genesis shows the top three bits of each channel, " \
                        "as the interpreter does for the Genesis."),
@@ -172,34 +182,38 @@ module VBlank
           mirror: works,
           upside_down: works,
           blit: works,
-          sprite: works("a sprite is made of the console's pieces. A piece is up to 32×32 pixels, so a picture " \
-                        "of 32×32 or smaller is one piece, and the build covers a bigger picture with few pieces. " \
-                        "A sprite whose poses are drawn from different lists of colors shows each pose in the " \
-                        "colors of its own list, and it can follow those lists (`draw_with({ hero: :hero })`). " \
-                        "It can also draw all those lists with one other list " \
-                        "(`draw_with({ hero: :white, cape: :white })`). " \
-                        "Each list that it follows uses one of the four palettes. Sprites that show the same " \
-                        "poses use one table of them. " \
-                        "The build draws a pose read from the frames of a data pack as the pieces of its frame. " \
-                        "Each piece of the frame is one piece of the console. The video memory keeps each 8×8 " \
-                        "square of picture one time. Every sprite and background that shows the square uses it, " \
-                        "mirrored or upside down too. So a screen drawn from one slot of tiles uses each tile of " \
-                        "the slot one time. If the pictures of a screen " \
-                        "need more squares than the video memory holds, a sprite whose pose changes keeps room for " \
-                        "one pose, as on the Advance. When the sprite changes pose, the console copies that pose in " \
-                        "from the cartridge between two frames. Poses from the frames of a data pack work the same " \
-                        "way. If the pictures do not fit even so, the build stops. It says how many squares they " \
-                        "need and which pictures use the most. " \
-                        "The Genesis shows 80 pieces at once, and 20 pieces and 320 pixels of sprites on any one " \
-                        "row of the screen. A piece spends its whole width of those 320 pixels, its clear pixels and " \
-                        "the pixels off the screen too. If there are more, some are not shown: past 20 pieces on a " \
-                        "row, the pieces furthest back; past 320 pixels, the rest of the pieces furthest back; past " \
-                        "80 pieces, the pieces in front, on the whole screen. No error shows " \
-                        "as the game runs. `scale`, `face_angle` and `turn` are refused: a Genesis cannot " \
-                        "turn or resize a sprite. Draw the turns as poses. A sprite with `over_picture: true` shows " \
-                        "over a painted screen, as on the Advance. The painted picture uses one of the four lists of " \
-                        "colours and most of the video memory. So the sprites over it have three lists, and room for " \
-                        "350 different 8×8 squares of picture. If they need more, the build stops and says so."),
+          sprite: works("a sprite is made of the console's pieces. A piece is up to 32×32 pixels, so a " \
+                      "picture of 32×32 or smaller is one piece, and the build covers a bigger picture " \
+                      "with few pieces. A sprite whose poses are drawn from different lists of colors " \
+                      "shows each pose in the colors of its own list, and it can follow those lists " \
+                      "(`draw_with({ hero: :hero })`). It can also draw all those lists with one other " \
+                      "list (`draw_with({ hero: :white, cape: :white })`). Each list that it follows " \
+                      "uses one of the four palettes. Sprites that show the same poses use one table of " \
+                      "them. The build draws a pose read from the frames of a data pack as the pieces " \
+                      "of its frame. Each piece of the frame is one piece of the console. The video " \
+                      "memory keeps each 8×8 square of picture one time. Every sprite and background " \
+                      "that shows the square uses it, mirrored or upside down too. So a screen drawn " \
+                      "from one slot of tiles uses each tile of the slot one time. If the pictures of a " \
+                      "screen need more squares than the video memory holds, a sprite whose pose " \
+                      "changes keeps room for one pose, as on the Advance. When the sprite changes " \
+                      "pose, the console copies that pose in from the cartridge between two frames. " \
+                      "Poses from the frames of a data pack work the same way. If the pictures do not " \
+                      "fit even so, the build stops. It says how many squares they need and which " \
+                      "pictures use the most. The Genesis shows 80 pieces at once, and 20 pieces and " \
+                      "320 pixels of sprites on any one row of the screen. A piece spends its whole " \
+                      "width of those 320 pixels, its clear pixels and the pixels off the screen too. " \
+                      "If there are more, some are not shown: past 20 pieces on a row, the pieces " \
+                      "furthest back; past 320 pixels, the rest of the pieces furthest back; past 80 " \
+                      "pieces, the pieces in front, on the whole screen. No error shows as the game " \
+                      "runs. A sprite with `over_picture: true` shows over a painted screen, as on the " \
+                      "Advance. The painted picture uses one of the four lists of colours and most of " \
+                      "the video memory. So the sprites over it have three lists, and room for 350 " \
+                      "different 8×8 squares of picture. If they need more, the build stops and says " \
+                      "so.", limits: [
+            refused_part(:turning,
+                         "a Genesis cannot turn or resize a sprite. To fix this, draw the turns as poses.", because: :hardware,
+                         source: "plutiedev, \"Rotating sprites\"")
+          ]),
           draw_in_order: works,
           hide_sprites: works("on the next frame, no sprite shows. On the frame after, every sprite shows where it is."),
           picture_groups: works,
@@ -228,7 +242,15 @@ module VBlank
                             "than 1120, each 1120 are written while the pass runs, in the order the game " \
                             "changed them. `held: true` changes nothing on a Genesis. With " \
                             "`cells_in_front: true`, each cell that the map marks is in front of every " \
-                            "sprite, as the console draws a cell with its priority bit set."),
+                            "sprite, as the console draws a cell with its priority bit set.", limits: [
+            refused_part(:solid_first_color_recolored,
+                         "this build does not change the colours of a background that shows its first colour yet.", because: :not_made),
+            refused_part(:solid_first_color_in_front,
+                         "this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, " \
+                         "where a sprite is in the game or another background is in front of it.", because: :not_made),
+            refused_part(:sprite_behind,
+                         "this build does not draw a sprite behind a background yet.", because: :not_made)
+          ]),
           status_bar: works("the bar is the window, a layer the console keeps beside its two backgrounds. " \
                             "`set_tile` with `now: true` is refused: a Genesis writes its video memory only " \
                             "between frames, so a change shows on the frame after the pass."),

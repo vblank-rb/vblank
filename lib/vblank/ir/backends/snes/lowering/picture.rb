@@ -661,7 +661,7 @@ module VBlank
             def each_recolored_picture
               painted = @tile_runs.filter_map(&:picture)
               @objects.each_value do |obj|
-                if !obj.recolors.empty? && obj.poses.intersect?(painted)
+                if !obj.recolors.empty? && obj.poses.intersect?(painted) && !Console::Answers.refusal_lifted?(:sprite, :painted_draw_with)
                   refuse_unmade!("a picture painted from a list and drawn with other colours (`draw_with`)")
                 end
                 obj.recolors.each do |list|

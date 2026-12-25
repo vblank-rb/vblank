@@ -106,26 +106,35 @@ module VBlank
           camera_follows: works,
 
           # --- pictures and sprites ---
-          image: works("a picture is kept in memory, a byte a pixel, each a number into the card's palette of 256 " \
-                       "colours. Pictures share the palette where their colours fit. A game whose pictures need more " \
-                       "colours than the palette holds is refused when it is built. A game whose pictures do not fit " \
-                       "in the 640K of memory beside the program is refused when it is built."),
+          image: works("a picture is kept in memory, a byte a pixel, each a number into the card's " \
+                     "palette of 256 colours. Pictures share the palette where their colours fit. A " \
+                     "game whose pictures need more colours than the palette holds is refused when it " \
+                     "is built. A game whose pictures do not fit in the 640K of memory beside the " \
+                     "program is refused when it is built.", limits: [
+            refused_part(:painted_array,
+                         "this build does not make a game that paints a sprite's picture from a list yet.", because: :not_made)
+          ]),
           color: works("a colour has fifteen bits, as on the Advance. The card shows six bits of each channel, so " \
                        "every colour the game names is shown whole."),
           rgb: works("see `color`."),
           rgb8: works("see `color`."),
           colors: works("a list of colours holds 256 places on DOS, which is the card's whole palette."),
-          recolor: works("the card has one palette for the whole screen, so each picture drawn with the list is kept " \
-                         "once for each set of colours, and a sprite shows the set the list holds when it is next placed."),
+          recolor: works("the card has one palette for the whole screen, so each picture drawn with the " \
+                       "list is kept once for each set of colours, and a sprite shows the set the list " \
+                       "holds when it is next placed."),
           color_walk: works,
           colors_in_use: works,
           colors_name_of: works,
           mirror: works,
           upside_down: works,
           blit: works,
-          sprite: works("a sprite is a picture the processor draws each frame, any size up to 256 × 256, front-most " \
-                        "last. The limit is time: the build counts 256 shown at once. A sprite that turns or resizes " \
-                        "is drawn by the processor too."),
+          sprite: works("a sprite is a picture the processor draws each frame, any size up to 256 × 256, " \
+                      "front-most last. The limit is time: the build counts 256 shown at once. A sprite " \
+                      "that turns or resizes is drawn by the processor too. A sprite whose poses are drawn from " \
+                      "different lists of colors shows each pose in the colors of its own list.", limits: [
+            refused_part(:followed_lists,
+                         "this build does not make a sprite whose pictures have different `colors:` lists follow them yet.", because: :not_made)
+          ]),
           draw_in_order: works,
           hide_sprites: works,
           picture_groups: works,
@@ -139,7 +148,17 @@ module VBlank
                             "a background is a picture kept in memory, drawn by the processor at its scroll. " \
                             "`show_only_inside` holds it to a rectangle, `above_row:` keeps it to the rows above a row, with " \
                             "`alone:` as on any console, and a background that turns or resizes is drawn by the " \
-                            "processor too."),
+                            "processor too.", limits: [
+            refused_part(:changing_background_lists,
+                         "this build does not make a background drawn from several lists of colours the game changes yet.", because: :not_made),
+            refused_part(:solid_first_color_behind_sprite,
+                         "this build does not draw a sprite behind a background that shows its first colour yet.", because: :not_made),
+            refused_part(:cells_in_front,
+                         "this build does not draw single cells of a background in front of the sprites yet.", because: :not_made),
+            refused_part(:solid_first_color_turning_tiles,
+                         "this build does not make tiles that take turns on a background that shows its first colour yet.",
+                         because: :not_made)
+          ]),
           status_bar: works("the bar is drawn by the processor from its top row down, over the backdrop, and the " \
                             "backgrounds are drawn only above it."),
           canvas: works,

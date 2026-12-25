@@ -58,9 +58,6 @@ module VBlank
         def refused? = verdict == :refused
         def wrong? = verdict == :wrong
 
-        # The whole verb is refused only because the build does not make it yet.
-        def unmade? = refused? && because == :not_made
-
         # What a reader sees: :yes, :partly or :no.
         def shown
           return :no unless works?
@@ -194,11 +191,42 @@ module VBlank
       # The answer for +verb+, or nil for a verb nobody has decided yet.
       def answer(verb) = self::ANSWERS[verb.to_sym]
 
-      # A line a console cannot do, the words it is refused in, why (REASONS), and the verb.
-      Refusal = Data.define(:node, :words, :because, :verb)
+      # A line a console cannot do, the words it is refused in, why (REASONS), and the verb and
+      # the part of it (PARTS, or nil) that the line asks for.
+      Refusal = Data.define(:node, :words, :because, :verb, :part)
 
       # An answer that only points at another verb's: "see `pixelate`."
       SEE_ANOTHER = /\Asee `([a-z_]+\??)`\.\z/
+
+      # The [verb, part]s that the part +key+ of +verb+ needs (PART_NEEDS).
+      def part_needs(verb, key) = PART_NEEDS.fetch([verb, key], [])
+
+      # What a reader is to see of the part +key+ of +verb+ on this console, as a PartAnswer: no
+      # where the verb or the part's own limit refuses it, or a part it needs is refused.
+      def part_answer(verb, key)
+        verdict = answer(verb)
+        limit = verdict.limit(key)
+        refused = limit && limit.verdict != :works ? limit : (verdict unless verdict.works?)
+        if refused
+          words = refused.equal?(verdict) ? words_of(verb) : refused.words
+          return PartAnswer.new(key: key, part: PARTS.fetch(key), shown: :no, words: words,
+                                because: refused.because, source: refused.source, needs: nil)
+        end
+
+        part_answer_from_needs(verb, key)
+      end
+
+      # The PartAnswer of a part with nothing against it of its own: that of the first part it
+      # needs that is refused, or yes.
+      private def part_answer_from_needs(verb, key)
+        part_needs(verb, key).each do |need_verb, need_key|
+          need = part_answer(need_verb, need_key)
+          next if need.shown == :yes
+
+          return need.with(key: key, part: PARTS.fetch(key), needs: Need.new(verb: need_verb, key: need_key, part: need.part))
+        end
+        PartAnswer.new(key: key, part: PARTS.fetch(key), shown: :yes, words: nil, because: nil, source: nil, needs: nil)
+      end
 
       # The words +verb+ is answered in. An answer that only points at another verb's (SEE_ANOTHER)
       # is that verb's words, so a refusal says why and never "see" something the author cannot
@@ -255,7 +283,7 @@ module VBlank
         decided = question.can.nil? && verdict.refused?
         return unless question.can == false || decided || limit&.verdict == :refused
 
-        Refusal.new(node: node, words: refusal_words(question, console), verb: question.verb,
+        Refusal.new(node: node, words: refusal_words(question, console), verb: question.verb, part: question.part,
                     because: limit&.because || verdict.because || :hardware)
       end
 

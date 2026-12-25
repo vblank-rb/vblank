@@ -75,6 +75,7 @@ module VBlank
           def detect(program, as_built: program)
             console = program.described_console
             return sprites_following_lists(program, console, as_built) if console.poses_keep_own_lists?
+            return [] if Console::Answers.refusal_lifted?(:sprite, :pose_lists)
 
             pictures = program.walk.select { |node| node.kind == :bitmap }
             lists = pictures.to_h { |node| [node.name, colors_compared(node.colors, program.start_file)] }
@@ -121,7 +122,7 @@ module VBlank
           # The poses are told apart in +as_built+, the program as the build made it: once the file
           # is read into it, such a pose is a picture of the one list its frame picked.
           def sprites_following_lists(program, console, as_built)
-            return [] if console.poses_follow_lists?
+            return [] if console.poses_follow_lists? || Console::Answers.refusal_lifted?(:sprite, :followed_lists)
 
             bank_lists_by_pose = as_built.walk.select { |node| node.kind == :bitmap }.to_h { |node| [node.name, frame_bank_lists(node)] }
             following = Stacking.objects_in_draw_order(program).select(&:follows_each)

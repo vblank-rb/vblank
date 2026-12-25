@@ -167,7 +167,8 @@ module VBlank
                 scenery = screenful.scenery.reject(&:bar?)
                 screenful.objects.each do |obj|
                   level = screenful.depths[obj.name]
-                  refuse_unmade!("a sprite behind a background") if scenery.any? { |bg| screenful.depths.of_scenery(bg) > level }
+                  behind = scenery.any? { |bg| screenful.depths.of_scenery(bg) > level }
+                  refuse_unmade!("a sprite behind a background") if behind && !Console::Answers.refusal_lifted?(:background, :sprite_behind)
                   IR::Stacking.layer_choices(obj).each do |choice|
                     chosen = screenful.depths.of[choice.name]
                     next unless chosen && scenery.any? { |bg| screenful.depths.of_scenery(bg) > chosen }

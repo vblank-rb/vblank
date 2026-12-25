@@ -396,7 +396,7 @@ module VBlank
             @ordered.fetch(words) do
               if words.length > OWN_COLORS
                 raise TooMuch, "A list of colours a sprite is drawn with holds #{words.length} colours, and a Genesis " \
-                               "list shows #{OWN_COLORS} and see-through. To fix this, use #{OWN_COLORS} colours or fewer."
+                               "list shows #{OWN_COLORS} colours and see-through. To fix this, use #{OWN_COLORS} colours or fewer."
               end
 
               line = (0...PALETTES).find { |p| @palettes[p] && !held_here?(p) && @palettes[p].first(words.length) == words } ||
@@ -790,7 +790,7 @@ module VBlank
           def palette_for(colors, what, taker:)
             if colors.length > OWN_COLORS
               raise TooMuch, "A picture of the #{what} uses #{colors.length} colours, and on a tiled screen a " \
-                             "Genesis tile shows #{OWN_COLORS} and see-through. To fix this, draw it in #{OWN_COLORS} " \
+                             "Genesis tile shows #{OWN_COLORS} colours and see-through. To fix this, draw it in #{OWN_COLORS} " \
                              "colours or fewer."
             end
 
@@ -904,7 +904,7 @@ module VBlank
             return if colors.length <= OWN_COLORS
 
             raise TooMuch, "A list of colours the game changes holds #{colors.length} colours, and a Genesis " \
-                           "list shows #{OWN_COLORS} and see-through. To fix this, use #{OWN_COLORS} colours or fewer."
+                           "list shows #{OWN_COLORS} colours and see-through. To fix this, use #{OWN_COLORS} colours or fewer."
           end
         end
       end

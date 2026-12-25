@@ -125,8 +125,14 @@ module VBlank
           camera_follows: works,
 
           # --- pictures and sprites ---
-          image: works("a sprite's picture holds fifteen colours and see-through, and a background's tiles " \
-                       "sixteen colours, from lists of sixteen."),
+          image: works("a sprite's picture holds fifteen colours and see-through, and a background's " \
+                     "tiles sixteen colours, from lists of sixteen.", limits: [
+            refused_part(:many_colors,
+                         "a sprite's picture shows 15 colours and see-through.", because: :hardware,
+                         source: "fullsnes, \"SNES PPU Sprites (OBJs)\": objects are always 16 colour"),
+            refused_part(:many_colors_background,
+                         "a background tile of this build shows 15 colours and see-through.", because: :not_made)
+          ]),
           color: works,
           rgb: works,
           rgb8: works,
@@ -137,43 +143,52 @@ module VBlank
                         "build first uses the tiles of the picture for each copy, with a palette for each " \
                         "list. It cannot do this for a list that shows two colours where the picture has one. " \
                         "If the sprites still do not fit, the build keeps one set of pictures for all those lists."),
-          recolor: works("a list told to hold other colours keeps a palette to itself, so a game can change " \
-                         "eight lists of backgrounds on each screen and eight of sprites. A list of sprites counts " \
-                         "only on the screens whose sprites draw with it, and the colours of a sprite's own " \
-                         "picture count only on the screens that show it. A background that draws " \
-                         "with more than one list the game changes is not made yet: the build refuses it and says so."),
+          recolor: works("a list told to hold other colours keeps a palette to itself, so a game can " \
+                       "change eight lists of backgrounds on each screen and eight of sprites. A list of " \
+                       "sprites counts only on the screens whose sprites draw with it, and the colours " \
+                       "of a sprite's own picture count only on the screens that show it."),
           color_walk: works,
           colors_in_use: works,
           colors_name_of: works,
           mirror: works,
           upside_down: works,
           blit: works,
-          sprite: works("a sprite is made of the console's pieces, 128 pieces at once. On any one row of the " \
-                        "screen it shows 32 pieces, and 34 strips of them 8 pixels wide. If there are more, some " \
-                        "are not shown: past 32 pieces on a row, the pieces furthest back; past 34 strips, the " \
-                        "right side of the pieces in front; past 128 pieces, the pieces in front, on the whole " \
-                        "screen. A sprite whose poses are drawn from different lists of colors " \
-                        "shows each pose in the colors of its own list. It can draw all those lists with one " \
-                        "other list (`draw_with({ hero: :white, cape: :white })`). It cannot follow those lists " \
-                        "(`draw_with({ hero: :hero })`): this build does not make that yet, and refuses it. A square of 16×16 in a picture is one piece, so a screen of " \
-                        "big sprites fits. A picture given with `pieces:` is those pieces, one each, 16×16 " \
-                        "pieces too, wherever they sit. No error " \
-                        "shows as the game runs when a piece is not shown. The build warns when the sprites one screen declares pass " \
-                        "128, and when it gives up the squares of 16×16 to fit the tiles. On a screen whose " \
-                        "pictures do not all fit as squares, the pictures that fit keep their squares, and the " \
-                        "build names the pictures that do not and the rows they add. It does not count " \
-                        "pools or letters of text. `scale`, `face_angle` and `turn` are refused: a Super " \
-                        "Nintendo cannot turn or resize a sprite. Draw the turns as poses. A sprite with " \
-                        "`over_picture: true` shows over a painted screen. The painted screen uses most of the " \
-                        "video memory, so those sprites have room for 124 different 8×8 squares of picture. Each " \
-                        "list of colours that they use takes 16 of the 256 colours of the painted screen. If the " \
-                        "game paints too many colours or its sprites use too many squares, the build stops and " \
-                        "says so. The build refuses such a sprite on a Super FX cartridge: it does not make that yet. " \
-                        "`in_front: true` is refused: this build does not yet draw a sprite over a background cell " \
-                        "marked in front."),
+          sprite: works("a sprite is made of the console's pieces, 128 pieces at once. On any one row of " \
+                      "the screen it shows 32 pieces, and 34 strips of them 8 pixels wide. If there are " \
+                      "more, some are not shown: past 32 pieces on a row, the pieces furthest back; " \
+                      "past 34 strips, the right side of the pieces in front; past 128 pieces, the " \
+                      "pieces in front, on the whole screen. A sprite whose poses are drawn from " \
+                      "different lists of colors shows each pose in the colors of its own list. It can " \
+                      "draw all those lists with one other list (`draw_with({ hero: :white, cape: " \
+                      ":white })`). A square of 16×16 in a picture is one piece, so a screen of big " \
+                      "sprites fits. A picture given with `pieces:` is those pieces, one each, 16×16 " \
+                      "pieces too, wherever they sit. No error shows as the game runs when a piece is " \
+                      "not shown. The build warns when the sprites one screen declares pass 128, and " \
+                      "when it gives up the squares of 16×16 to fit the tiles. On a screen whose " \
+                      "pictures do not all fit as squares, the pictures that fit keep their squares, " \
+                      "and the build names the pictures that do not and the rows they add. It does not " \
+                      "count pools or letters of text. A sprite with `over_picture: true` shows over a " \
+                      "painted screen. The painted screen uses most of the video memory, so those " \
+                      "sprites have room for 124 different 8×8 squares of picture. Each list of colours " \
+                      "that they use takes 16 of the 256 colours of the painted screen. If the game " \
+                      "paints too many colours or its sprites use too many squares, the build stops and " \
+                      "says so. The build refuses such a sprite on a Super FX cartridge: it does not " \
+                      "make that yet.", limits: [
+            refused_part(:turning,
+                         "a Super Nintendo cannot turn or resize a sprite. To fix this, draw the turns as poses.", because: :hardware,
+                         source: "fullsnes, \"SNES PPU Sprites (OBJs)\", \"OAM (Object Attribute Memory)\""),
+            refused_part(:in_front,
+                         "this build does not make that yet: it draws no sprite over a background cell " \
+                         "marked in front. To fix this, take away `in_front: true`.", because: :not_made),
+            refused_part(:followed_lists,
+                         "this build does not make a sprite whose pictures have different `colors:` lists follow them yet.", because: :not_made),
+            refused_part(:painted_draw_with,
+                         "this build does not make a picture painted from a list and drawn with other colours (`draw_with`) yet.", because: :not_made)
+          ]),
           draw_in_order: works,
           hide_sprites: works("on the next frame, no sprite shows. On the frame after, every sprite shows where it is."),
-          picture_groups: works,
+          picture_groups: refused("this build does not make groups of pictures yet. To fix this, build the game for the " \
+                        "Game Boy Advance alone for now (`consoles: %i[gba]`).", because: :not_made),
           pool: works("its sprites count towards the 128."),
           box: works,
 
@@ -217,7 +232,17 @@ module VBlank
                             "when that scene leaves. A block with no statement and no `?` takes none of the frame " \
                             "while that scene is away. Any other block runs as usual, because it can change a number. " \
                             "`held: true` changes nothing: a Super Nintendo writes its video memory only between " \
-                            "frames, so the cells a pass changes with `set_tile` already show together."),
+                            "frames, so the cells a pass changes with `set_tile` already show together.", limits: [
+            refused_part(:changing_background_lists,
+                         "this build does not make a background that draws with several lists of colors that the game changes yet.", because: :not_made),
+            refused_part(:solid_first_color_behind_sprite,
+                         "this build does not draw a sprite behind a background that shows its first colour yet.", because: :not_made),
+            refused_part(:solid_first_color_recolored,
+                         "this build does not change the colours of a background that shows its first colour yet.", because: :not_made),
+            refused_part(:solid_first_color_in_front,
+                         "this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, " \
+                         "where a sprite is in the game or another background is in front of it.", because: :not_made)
+          ]),
           status_bar: works("beside one background, the bar is one of the two background layers. Beside two " \
                             "backgrounds, or beside a sprite behind a background, the bar is on the third layer. " \
                             "That layer has tiles of four colours. Then each " \

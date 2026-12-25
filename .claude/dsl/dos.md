@@ -78,7 +78,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `iris_shut?` — works: see `iris_in`.
 - `pulse` — works: the processor draws the sprite bigger or smaller.
 - `camera_follows` — works: the same as on the Advance.
-- `image` — works: a picture is kept in memory, a byte a pixel, each a number into the card's palette of 256 colours. Pictures share the palette where their colours fit. A game whose pictures need more colours than the palette holds is refused when it is built. A game whose pictures do not fit in the 640K of memory beside the program is refused when it is built.
+- `image` — **partly**: a picture is kept in memory, a byte a pixel, each a number into the card's palette of 256 colours. Pictures share the palette where their colours fit. A game whose pictures need more colours than the palette holds is refused when it is built. A game whose pictures do not fit in the 640K of memory beside the program is refused when it is built.
+  - A picture the game paints (`from:` an Array) — **refused**: this build does not make a game that paints a sprite's picture from a list yet.
 - `color` — works: a colour has fifteen bits, as on the Advance. The card shows six bits of each channel, so every colour the game names is shown whole.
 - `rgb` — works: see `color`.
 - `rgb8` — works: see `color`.
@@ -90,14 +91,19 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `mirror` — works: the same as on the Advance.
 - `upside_down` — works: the same as on the Advance.
 - `blit` — works: the same as on the Advance.
-- `sprite` — works: a sprite is a picture the processor draws each frame, any size up to 256 × 256, front-most last. The limit is time: the build counts 256 shown at once. A sprite that turns or resizes is drawn by the processor too.
+- `sprite` — **partly**: a sprite is a picture the processor draws each frame, any size up to 256 × 256, front-most last. The limit is time: the build counts 256 shown at once. A sprite that turns or resizes is drawn by the processor too. A sprite whose poses are drawn from different lists of colors shows each pose in the colors of its own list.
+  - Following the list of each pose (`draw_with({ hero: :hero })`) — **refused**: this build does not make a sprite whose pictures have different `colors:` lists follow them yet.
 - `draw_in_order` — works: the same as on the Advance.
 - `hide_sprites` — works: the same as on the Advance.
 - `picture_groups` — works: the same as on the Advance.
 - `pool` — works: the same as on the Advance.
 - `box` — works: the same as on the Advance.
 - `tiles` — works: the same as on the Advance.
-- `background` — works: with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. A sprite behind such a background is refused: this build does not make it yet. a background is a picture kept in memory, drawn by the processor at its scroll. `show_only_inside` holds it to a rectangle, `above_row:` keeps it to the rows above a row, with `alone:` as on any console, and a background that turns or resizes is drawn by the processor too.
+- `background` — **partly**: with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. A sprite behind such a background is refused: this build does not make it yet. a background is a picture kept in memory, drawn by the processor at its scroll. `show_only_inside` holds it to a rectangle, `above_row:` keeps it to the rows above a row, with `alone:` as on any console, and a background that turns or resizes is drawn by the processor too.
+  - A background with more than one list the game changes — **refused**: this build does not make a background drawn from several lists of colours the game changes yet.
+  - A sprite behind a background that shows its first colour — **refused**: this build does not draw a sprite behind a background that shows its first colour yet.
+  - Cells in front of the sprites (`cells_in_front: true`) — **refused**: this build does not draw single cells of a background in front of the sprites yet.
+  - Tiles that take turns on a background that shows its first colour — **refused**: this build does not make tiles that take turns on a background that shows its first colour yet.
 - `status_bar` — works: the bar is drawn by the processor from its top row down, over the backdrop, and the backgrounds are drawn only above it.
 - `canvas` — works: the same as on the Advance.
 - `tile_pictures` — works: the same as on the Advance.

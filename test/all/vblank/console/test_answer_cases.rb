@@ -12,20 +12,29 @@ class TestAnswerCases < Minitest::Test
   RED_EVERYWHERE = Ractor.make_shareable({ [80, 72] => :red })
   DOT = Ractor.make_shareable({ [80, 72] => :red })
   NO_LIGHTS = "the made-up console has no lights. To fix this, take the light out."
+  NO_GLIDES = "the made-up console glides no notes. To fix this, take the glide out."
 
-  # A verb the made-up console gets wrong, one it refuses for hardware it lacks, and one whose
-  # words only point at that one's.
+  # A verb the made-up console gets wrong, one it refuses for hardware it lacks, one whose words
+  # only point at that one's, and one with two parts refused that another verb's parts need.
   module MadeUp
     extend VBlank::Console::Answers
 
     PLAIN = "as on the Advance."
+    NEEDS = Ractor.make_shareable({
+      %i[draw_text subtract] => [%i[pixel see_through]],
+      %i[draw_text written_now] => [%i[pixel see_through], %i[pixel glides]]
+    })
 
     ANSWERS = Ractor.make_shareable({
       clear_screen: wrong("it comes out another colour."),
       draw_text: works,
       iris_in: refused(NO_LIGHTS, because: :hardware),
-      iris_out: refused("see `iris_in`.", because: :hardware)
+      iris_out: refused("see `iris_in`.", because: :hardware),
+      pixel: works(limits: [refused_part(:see_through, NO_LIGHTS, because: :hardware, source: "made up"),
+                            refused_part(:glides, NO_GLIDES, because: :not_made)])
     })
+
+    def self.part_needs(verb, key) = NEEDS.fetch([verb, key], [])
   end
 
   # A phrase of what the made-up console's lifted build says.
@@ -139,6 +148,46 @@ class TestAnswerCases < Minitest::Test
     error = assert_raises(Minitest::Assertion) { a_case.call }
 
     assert_includes error.message, "outside"
+  end
+
+  # A part with no limit of its own, one of whose needs is refused, is refused in the words of the
+  # part it needs.
+  def test_a_part_that_needs_a_refused_part_is_held_to_that_parts_words
+    @table = MadeUp
+    @stops = [stop_at_check("`see_through` is here, and a made-up console cannot: #{NO_LIGHTS}"),
+              VBlank::BuildError.new(STOPS)]
+
+    assert_answer(:draw_text, limit: :subtract, shows: DOT, without: bare, stops: STOPS, &square)
+  end
+
+  # The need is mended in the build and the table still refuses it.
+  def test_a_part_whose_need_the_build_makes_fails
+    @table = MadeUp
+    @stops = [nil]
+
+    error = assert_raises(Minitest::Assertion) do
+      assert_answer(:draw_text, limit: :subtract, shows: DOT, without: bare, stops: STOPS, &square)
+    end
+
+    assert_includes error.message, "answered refused"
+    assert_includes error.message, "`pixel` (see_through)"
+  end
+
+  # With two needs refused, each must stop the build where the other is lifted, so a need that is
+  # not one fails.
+  def test_each_refused_need_of_a_part_is_held_to_the_build
+    @table = MadeUp
+    a_case = -> { assert_answer(:draw_text, limit: :written_now, shows: DOT, without: bare, stops: STOPS, &square) }
+    lights = stop_at_check("`see_through` is here, and a made-up console cannot: #{NO_LIGHTS}")
+    glides = stop_at_check("`glides` is here. On a made-up console, #{NO_GLIDES}")
+    @stops = [lights, VBlank::BuildError.new(STOPS), glides]
+    a_case.call
+    return if computer_run?
+
+    @stops = [lights, VBlank::BuildError.new(STOPS), lights]
+    error = assert_raises(Minitest::Assertion) { a_case.call }
+
+    assert_includes error.message, "`pixel` (glides)"
   end
 
   def test_a_lifted_build_wrong_where_the_part_shows_is_proved

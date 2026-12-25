@@ -253,7 +253,9 @@ module VBlank
       # the sprites, as one told `first_color_solid: true` does. A console whose build draws no
       # first colour refuses the picture instead (Console::Questions), so nothing changes there.
       private def finalize_solid_pictures
-        return unless @console.draws_solid_first_colour
+        # With the refusal lifted (Console::Answers.lifting_refusals) the picture is asked for
+        # whole, so its backgrounds are marked as on a console that draws its first colour.
+        return unless @console.draws_solid_first_colour || Console::Answers.refusal_lifted?(:background, :solid_first_color)
 
         nodes = @program.walk.to_a
         solid = nodes.select { |node| node.kind == :bitmap && node.declared_first_color_solid }.to_set(&:name)

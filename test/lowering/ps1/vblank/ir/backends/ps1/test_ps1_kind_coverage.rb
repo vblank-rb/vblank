@@ -68,13 +68,6 @@ class TestPS1KindCoverage < Minitest::Test
         background :ground, tiles: :field, map: ["ll"]
         game_loop { wait_vblank }
       end,
-      picture_groups: on_tiles do
-        rooms = picture_groups :rooms, { 0 => %i[hero], 1 => %i[stripe] }
-        look = var :look, 0
-        rooms.show look
-        boat = sprite :boat, facing: { hero: :hero, stripe: :stripe }, at: [40, 40]
-        game_loop { boat.face %i[hero stripe], showing: look }
-      end,
       sound_driver_clock: on_tiles { sound_driver interrupts_per_second: 60; game_loop { sound_driver_clock :timer } },
       save_var: on_tiles { best = save_var(:best, 0); game_loop { best += 1 } },
       save_data: on_tiles do

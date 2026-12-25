@@ -54,15 +54,13 @@ module VBlank
         built_for_computer? built_for? feature? wait_vblank halt debug_halt pixel fill_rect
         draw_rect_at clear_screen draw_column_at inside camera camera_follows fade tint fade_out
         fade_in flash_screen fade_level pixelate pixelate_out pixelate_in pixelate_size spotlight
-        iris_out iris_in iris_shut? pulse shake_screen redraw_on_change grid image sprite
-        upside_down colors recolor colors_in_use colors_name_of color_walk picture_groups
-        hide_sprites rgb rgb8 color tiles canvas tile_pictures background status_bar layers layer
-        draw_in_order place viewer draw_place screen_spot change_picture shading box draw_text
-        draw_number text_width text_height font menu list data_pack table_groups shell_screen
-        pool enable_sound define_sound beep noise wave stop_wave song play_song stop_music
-        hold_music release_music music_volume fade_music_out fade_music_in sample songs
-        sound_effects instrument adlib_song adlib_effect sound_driver legacy_sound
-        sound_driver_clock clock entry
+        iris_out iris_in iris_shut? pulse shake_screen redraw_on_change grid colors_in_use tiles canvas
+        tile_pictures background status_bar layers layer draw_in_order place viewer draw_place
+        screen_spot change_picture shading box draw_text draw_number text_width text_height font
+        menu list data_pack table_groups shell_screen pool enable_sound define_sound beep noise
+        wave stop_wave song play_song stop_music hold_music release_music music_volume
+        fade_music_out fade_music_in sample songs sound_effects instrument adlib_song
+        adlib_effect sound_driver legacy_sound sound_driver_clock clock entry
       ])
     end
   end

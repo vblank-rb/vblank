@@ -7,6 +7,8 @@ require "test_helper"
 # refuses in plain words is refused in the same words here, naming the verb and the line, rather
 # than reaching a lowering and failing far from the line.
 class TestCheckedPlayer < Minitest::Test
+  BuildChecks = VBlank::Testing::BuildChecks
+
   # A sound's loudness is a setting written in the program; a variable there is the author's slip.
   def test_a_game_number_where_a_verb_takes_a_written_one_is_refused_naming_the_verb
     b = Builder.new
@@ -45,5 +47,45 @@ class TestCheckedPlayer < Minitest::Test
 
     assert_match(/test_checked_player\.rb:\d+/, error.message, "it names the test")
     assert_match(/game_console/, error.message, "it says what to build for")
+  end
+
+  # What a console's build does not make yet, a verb or a part of one, is a skip on a cartridge's
+  # run: the game is not wrong, and the build cannot make it. What the console cannot do is not.
+  def test_a_part_the_consoles_build_does_not_make_yet_is_a_skip
+    skip_raised = assert_raises(Minitest::Skip) { BuildChecks.refuse_unmade!(sprite_in_front(:snes)) }
+
+    assert_includes skip_raised.message, "`sprite` (in_front)"
+    assert_nil BuildChecks.refuse_unmade!(turned_sprite(:gbc))
+  end
+
+  # A computer's player plays the computer's build, so what only the console's own build does not
+  # make yet stops nothing there, and what the console cannot do still does.
+  def test_a_computers_player_is_stopped_by_hardware_and_not_by_what_is_not_made
+    BuildChecks.refuse_unbuildable!(sprite_in_front(:snes), computer: true)
+
+    assert_raises(VBlank::IR::Guardrails::ValidationError) { BuildChecks.refuse_unbuildable!(sprite_in_front(:snes)) }
+    assert_raises(VBlank::IR::Guardrails::ValidationError) { BuildChecks.refuse_unbuildable!(turned_sprite(:gbc), computer: true) }
+  end
+
+  private def sprite_in_front(console)
+    VBlank.game("IN FRONT", consoles: [console]) do
+      screen :tiled
+      image :box, "#" => :red do
+        "########\n" * 8
+      end
+      sprite :box, at: [0, 0], in_front: true
+      game_loop {}
+    end.program(console: console)
+  end
+
+  private def turned_sprite(console)
+    VBlank.game("TURNED", consoles: [console]) do
+      screen :tiled
+      image :box, "#" => :red do
+        "########\n" * 8
+      end
+      box = sprite :box, at: [0, 0]
+      game_loop { box.face_angle 90 }
+    end.program(console: console)
   end
 end

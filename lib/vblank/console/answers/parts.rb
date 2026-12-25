@@ -9,7 +9,8 @@ module VBlank
       # in a verb's words. Every question that asks for one use of a verb names its part here
       # (Questions::Question), so that one refusal can be lifted and proved on its own.
       PARTS = Ractor.make_shareable({
-        many_colors: "A picture of sixteen or more colors",
+        many_colors: "A sprite's picture of sixteen or more colors",
+        many_colors_background: "A background tile of sixteen or more colors",
         long_list: "A list of more than four places",
         solid_first_color: "`first_color_solid: true`",
         painted_array: "A picture the game paints (`from:` an Array)",
@@ -41,7 +42,29 @@ module VBlank
         above_row: "A background held above a row (`above_row:`)",
         cells_in_front: "Cells in front of the sprites (`cells_in_front: true`)",
         sprites_in_blocks: "Sprites in blocks too (`pixelate` with no `sprites: false`)",
+        solid_first_color_behind_sprite: "A sprite behind a background that shows its first colour",
+        solid_first_color_recolored: "Changing the colours of a background that shows its first colour",
+        solid_first_color_in_front: "Cells in front on a background that shows its first colour",
+        solid_first_color_turning_tiles: "Tiles that take turns on a background that shows its first colour",
+        sprite_behind: "A sprite behind a background",
+        painted_draw_with: "A picture the game paints, drawn with other colours (`draw_with`)",
         shaped_recording: "A recording with a shape (`envelope:`)"
+      })
+
+      # The parts that use other parts, each [verb, part] to the [verb, part]s it needs: a game
+      # that uses the first uses the others too, so a console that refuses one of those refuses
+      # the part, with no limit of its own. A table writes only what a console cannot do of the
+      # part itself, and #part_answer works out the rest. Where two needs are refused, the first
+      # is the one a reader is told.
+      PART_NEEDS = Ractor.make_shareable({
+        %i[sprite in_front] => [%i[background cells_in_front]],
+        %i[sprite followed_lists] => [%i[sprite pose_lists]],
+        %i[sprite painted_draw_with] => [%i[image painted_array]],
+        %i[background walking_background_lists] => [%i[background changing_background_lists]],
+        %i[background solid_first_color_behind_sprite] => [%i[background solid_first_color], %i[background sprite_behind]],
+        %i[background solid_first_color_recolored] => [%i[background solid_first_color]],
+        %i[background solid_first_color_in_front] => [%i[background cells_in_front], %i[background solid_first_color]],
+        %i[background solid_first_color_turning_tiles] => [%i[background solid_first_color]]
       })
     end
   end

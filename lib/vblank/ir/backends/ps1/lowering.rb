@@ -247,9 +247,12 @@ module VBlank
           # program itself.
           def sections
             refuse_unmade_painted_pictures!
+            # A turned sprite on a screen of tiles is refused below as not made yet
+            # (#refuse_unmade_picture!).
             @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet,
                                       makes_sprites_under_solid: false,
-                                      makes_solid_cells_in_front: false)
+                                      makes_solid_cells_in_front: false,
+                                      parts_refused_by_lowering: tiled? ? [%i[sprite turning]] : [])
             refuse_unmade_parts!
             refuse_unmade_picture!
             assign_planes

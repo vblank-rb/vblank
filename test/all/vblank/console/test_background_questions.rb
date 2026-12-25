@@ -63,4 +63,35 @@ class TestBackgroundQuestions < Minitest::Test
       end
     end
   end
+
+  # A background with one tile, and +line+ written of it in the loop.
+  private def field_game(**settings, &line)
+    b = VBlank::Builder.new
+    b.instance_eval do
+      screen :tiled
+      image :dot, width: 8, height: 8, data: Array.new(64, :red)
+      tiles :ground, "#" => :dot
+      field = background :field, tiles: :ground, map: ["##"], **settings
+      game_loop { line&.call(field) }
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # A refusal of one setting says what is at fault with that setting, not the console's whole
+  # answer for backgrounds, which starts with another one.
+  def test_a_refused_setting_is_not_told_the_answer_for_another
+    held = field_game(above_row: 8, alone: true)
+    hidden = field_game { |field| field.hide }
+    boxed = field_game { |field| field.show_only_inside(0, 0, 8, 8) }
+
+    { gba: [held], gbc: [held, hidden, boxed], genesis: [held, hidden, boxed], ps1: [held] }.each do |console, programs|
+      programs.zip(["above_row:", "hide", "show_only_inside"]) do |program, setting|
+        message = refusal_on(console, program)
+
+        assert_includes message, setting, console
+        refute_includes message, "first_color_solid", console
+      end
+    end
+  end
 end

@@ -181,10 +181,12 @@ module VBlank
         when :box_background
           if node.whole
             Question.new(verb: :background, words: "This line switches a background off and on (`hide`, `show`)",
-                         can: !console.background_box.nil?, part: :hide_and_show)
+                         can: !console.background_box.nil?, part: :hide_and_show,
+                         reason: "this build does not make that yet. To fix this, take away `hide` and `show`.")
           else
             Question.new(verb: :background, words: "This line shows a background only inside a box (`show_only_inside`)",
-                         can: !console.background_box.nil?, part: :show_only_inside)
+                         can: !console.background_box.nil?, part: :show_only_inside,
+                         reason: "it cannot hide its background outside a box. To fix this, take away `show_only_inside`.")
           end
         when :song
           if node.voices.any? { |part| IR::Tunes.part_kind(part) == :fm }
@@ -218,12 +220,20 @@ module VBlank
             Question.new(verb: :sprite, words: "This sprite turns or resizes (`scale`, `face_angle`, `turn`, `pulse`)",
                          can: console.turning_sprites, part: :turning)
           elsif node.in_front
-            Question.new(verb: :sprite, words: "This sprite is drawn in front of a background's cells marked in front (`in_front: true`)",
-                         can: console.sprites_over_cells_in_front, reason: console.no_sprite_over_cells_reason, part: :in_front)
+            in_front_question(console)
           end
         when :picture_groups then Question.new(:picture_groups, "This game has groups of pictures (`picture_groups`)", nil)
         when :sprite_tiles then Question.new(:sprite_tiles, "This game has a set of sprite tiles it loads (`sprite_tiles`)", nil)
         end
+      end
+
+      # A sprite told `in_front: true`. On a console with no cells in front of the sprites there is
+      # nothing for it to be over, so what it asks is the background's.
+      def in_front_question(console)
+        words = "This sprite is drawn in front of a background's cells marked in front (`in_front: true`)"
+        return Question.new(verb: :background, words: words, can: false, part: :cells_in_front) unless console.cells_in_front
+
+        Question.new(verb: :sprite, words: words, can: console.sprites_over_cells_in_front, part: :in_front)
       end
 
       # A picture whose own `image` was told `first_color_solid: true`: what a background told so
@@ -231,20 +241,17 @@ module VBlank
       def solid_picture_question(node, console)
         return unless node.declared_first_color_solid
 
-        Question.new(verb: :image, words: "Picture :#{node.name} shows its list's first colour at place 0 " \
+        Question.new(verb: :background, words: "Picture :#{node.name} shows its list's first colour at place 0 " \
                                           "(`first_color_solid: true`)",
                      can: console.draws_solid_first_colour, part: :solid_first_color)
       end
 
-      # What a background asks of the console by its settings: held above a row, and, from the data
-      # pack, cells drawn in front of the sprites or each bank's first colour at place 0. Where it
-      # asks more than one, the first this console cannot do is the question.
+      # What a background asks of the console by its settings: from the data pack, cells drawn in
+      # front of the sprites or each bank's first colour at place 0, and held above a row. Where it
+      # asks more than one, the first this console cannot do is the question, so a setting of the
+      # pack's is named before the row.
       def background_settings_question(node, console)
         questions = []
-        if node.above_row
-          questions << Question.new(verb: :background, words: "This background shows only above a row (`above_row:`)",
-                                    can: console.holds_background_above_row, part: :above_row)
-        end
         if node.cells_in_front?
           questions << Question.new(verb: :background, words: "Background :#{node.name} draws some of its cells in front of the sprites " \
                                                               "(`cells_in_front: true`)",
@@ -255,7 +262,15 @@ module VBlank
                                                               "tiles (`first_color_solid: true`)",
                                     can: console.draws_solid_first_colour, part: :solid_first_color)
         end
-        questions.find { |question| question.can == false } || questions.first
+        if node.above_row
+          questions << Question.new(verb: :background, words: "This background shows only above a row (`above_row:`)",
+                                    can: console.holds_background_above_row, part: :above_row,
+                                    reason: "this build does not make that yet. To fix this, take away `above_row:`.")
+        end
+        # One question a background, the first it is refused for. A refusal lifted to prove it is
+        # passed over, so the next one the background meets is still asked.
+        refused = questions.find { |question| question.can == false && !Answers.refusal_lifted?(question.verb, question.part) }
+        refused || questions.first
       end
 
       # What the program's own settings ask: how many players it takes, and the main volume it names

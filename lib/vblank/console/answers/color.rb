@@ -129,26 +129,39 @@ module VBlank
           camera_follows: works,
 
           # --- pictures and sprites ---
-          image: works("a sprite's picture holds three colours and see-through. A background tile that gives its " \
-                       "pixels as places in a list of four colours, and has no see-through pixel, holds all four. " \
-                       "Every tile from one list uses the same colours, so the screen holds eight such lists. Any " \
-                       "other background tile holds three colours and the backdrop, which is black. The build " \
-                       "refuses a picture with more, and names its colours."),
+          image: works("a sprite's picture holds three colours and see-through. A background tile that " \
+                     "gives its pixels as places in a list of four colours, and has no see-through " \
+                     "pixel, holds all four. Every tile from one list uses the same colours, so the " \
+                     "screen holds eight such lists. Any other background tile holds three colours and " \
+                     "the backdrop, which is black. The build refuses a picture with more, and names " \
+                     "its colours.", limits: [
+            refused_part(:many_colors,
+                         "a sprite's picture holds 3 colours and see-through.", because: :hardware,
+                         source: "Pan Docs, \"Palettes\": each object palette holds three colours and see-through"),
+            refused_part(:many_colors_background,
+                         "a background tile holds 3 and the backdrop, or the 4 colours of a list of its own.", because: :hardware,
+                         source: "Pan Docs, \"Tile Data\": a tile is 2 bits a pixel"),
+            refused_part(:pose_banks,
+                         "this build does not make a pose whose pieces are drawn from several banks of colors yet.", because: :not_made)
+          ]),
           color: works,
           rgb: works,
           rgb8: works,
           colors: works("a list of colours holds four places on a Game Boy Color, the first see-through " \
-                        "on a sprite. The console holds eight lists for sprites. A game can use more: " \
-                        "each list borrows one of the eight when a sprite that wears it is drawn. More " \
-                        "than eight lists on the screen at once do not fit, and a sprite that finds no " \
-                        "free list shows another list's colours. A profile of the game says how many " \
-                        "times a sprite showed another list's colours. Sprites that show the same " \
-                        "colours share one of the eight. In a game with more than 254 lists of " \
-                        "colours, the same colours can use two of the eight. If the profile shows that " \
-                        "a sprite showed wrong colours, show sprites with fewer different colours on " \
-                        "the screen at the same time."),
-          recolor: works("a background that draws with more than one list the game changes is not made yet: the " \
-                         "build refuses it and says so."),
+                      "on a sprite. The console holds eight lists for sprites. A game can use more: " \
+                      "each list borrows one of the eight when a sprite that wears it is drawn. More " \
+                      "than eight lists on the screen at once do not fit, and a sprite that finds no " \
+                      "free list shows another list's colours. A profile of the game says how many " \
+                      "times a sprite showed another list's colours. Sprites that show the same colours " \
+                      "share one of the eight. In a game with more than 254 lists of colours, the same " \
+                      "colours can use two of the eight. If the profile shows that a sprite showed " \
+                      "wrong colours, show sprites with fewer different colours on the screen at the " \
+                      "same time.", limits: [
+            refused_part(:long_list,
+                         "a list of colours holds four places on a Game Boy Color, so a sprite's picture holds 3 colours and see-through from one list.", because: :hardware,
+                         source: "Pan Docs, \"Palettes\"")
+          ]),
+          recolor: works,
           color_walk: works,
           colors_name_of: works,
           colors_in_use: works("a set can name eight lists or fewer, because the console holds eight lists " \
@@ -157,24 +170,31 @@ module VBlank
           upside_down: works,
           blit: works("on a painted screen, its colours count towards the four colours of each square that it covers."),
           sprite: works("a sprite is made of the console's 8×8 pieces, forty at once and ten on any one " \
-                        "row of the screen. If there are more, the pieces furthest back are not shown: " \
-                        "past forty, on the whole screen; past ten, on that row. A sprite whose poses are drawn from different lists of colors shows " \
-                        "each pose in the colors of its own list. It can draw all those lists with one " \
-                        "other list (`draw_with({ hero: :white, cape: :white })`). It cannot follow those lists " \
-                        "(`draw_with({ hero: :hero })`): this build does not make that yet, and refuses it. If the game says `sprite_piece_size: { gbc: [8, 16] }` where it is " \
-                        "named, every piece is 8×16: two 8×8 squares one above the other are one of the forty, " \
-                        "and a square with none under it is one too, with an empty lower half. " \
-                        "`scale`, `face_angle` and `turn` are refused: a Game Boy " \
-                        "Color cannot turn or resize a sprite. Draw the turns as poses. The console holds " \
-                        "256 tiles of sprite pictures at once. When a game needs more, the pictures that " \
-                        "only one scene's sprites show come in as that scene takes over. The display " \
-                        "is off while they come in, and the scene takes over on the same frame as when " \
-                        "every picture fits. A scene that needs more " \
-                        "than 256 tiles, with the pictures that every scene shows, is refused. A sprite with " \
-                        "`over_picture: true` is shown over a painted screen, as on the Advance. The sprites are " \
-                        "then copied to the console in each blank. So less of each blank is left to copy " \
-                        "the painted screen's tiles. `in_front: true` is refused: a Game Boy Color draws a background cell " \
-                        "marked in front over every sprite."),
+                      "row of the screen. If there are more, the pieces furthest back are not shown: " \
+                      "past forty, on the whole screen; past ten, on that row. A sprite whose poses are " \
+                      "drawn from different lists of colors shows each pose in the colors of its own " \
+                      "list. It can draw all those lists with one other list (`draw_with({ hero: " \
+                      ":white, cape: :white })`). If the game says `sprite_piece_size: { gbc: [8, 16] " \
+                      "}` where it is named, every piece is 8×16: two 8×8 squares one above the other " \
+                      "are one of the forty, and a square with none under it is one too, with an empty " \
+                      "lower half. The console holds 256 tiles of sprite pictures at once. When a game " \
+                      "needs more, the pictures that only one scene's sprites show come in as that " \
+                      "scene takes over. The display is off while they come in, and the scene takes " \
+                      "over on the same frame as when every picture fits. A scene that needs more than " \
+                      "256 tiles, with the pictures that every scene shows, is refused. A sprite with " \
+                      "`over_picture: true` is shown over a painted screen, as on the Advance. The " \
+                      "sprites are then copied to the console in each blank. So less of each blank is " \
+                      "left to copy the painted screen's tiles.", limits: [
+            refused_part(:turning,
+                         "a Game Boy Color cannot turn or resize a sprite. To fix this, draw the turns as poses.", because: :hardware,
+                         source: "Pan Docs, \"OAM\", \"Byte 3 — Attributes/Flags\""),
+            refused_part(:in_front,
+                         "a Game Boy Color draws a background cell marked in front over every sprite. To " \
+                         "fix this, take away `in_front: true`.", because: :hardware,
+                         source: "Pan Docs, \"Tile Maps\", \"BG Map Attributes\""),
+            refused_part(:followed_lists,
+                         "this build does not make a sprite whose pictures have different `colors:` lists follow them yet.", because: :not_made)
+          ]),
           draw_in_order: works,
           hide_sprites: works("on the next frame, no sprite shows. On the frame after, every sprite shows where it is."),
           picture_groups: works("the Color copies a group's pictures into its sprite memory when the group comes " \
@@ -218,7 +238,10 @@ module VBlank
                             "walks between areas is refused. `held: true` changes nothing: a Game Boy Color " \
                             "already keeps the cells a pass changes with `set_tile` and writes them in the gap " \
                             "between frames. A pass keeps 160 cells, and the gap has time for about 60 of them. " \
-                            "The others show as the display allows on the next frame."),
+                            "The others show as the display allows on the next frame.", limits: [
+            refused_part(:changing_background_lists,
+                         "this build does not make a background that draws with several lists of colors that the game changes yet.", because: :not_made)
+          ]),
           status_bar: works("the bar is a layer of its own beside the one background, so a game with a bar " \
                             "still has its background. The bar's tiles and the background's tiles share the " \
                             "room for 512 tiles. A game with a bar cannot have a `screen :bitmap`, because the " \

@@ -473,10 +473,12 @@ module VBlank
         #    change and still be for this console.
         #
         # +not_lowered_yet+ is the lowering's table of kinds by part, and +not_made_yet+ its error for
-        # one (an error that includes Backends::NotMadeYet).
+        # one (an error that includes Backends::NotMadeYet). +parts_refused_by_lowering+ are
+        # parts of a verb, each as [verb, part] (Console::Answers::PARTS), that the lowering refuses
+        # itself after this as not made yet, so step 4 leaves them to it.
         def refuse_unbuildable!(not_lowered_yet:, not_made_yet:, makes_followed_lists: true, makes_poses_of_banks: false,
                                 makes_sprites_under_solid: true, makes_recolored_solid: true,
-                                makes_solid_cells_in_front: true)
+                                makes_solid_cells_in_front: true, parts_refused_by_lowering: [])
           Backends.refuse_start_file_on_cartridge!(@program, @console, @error)
           refuse_hardware_only_kinds!
           refuse_kinds_not_made_yet!(not_lowered_yet, not_made_yet)
@@ -485,7 +487,7 @@ module VBlank
           refuse_unmade_sprites_under_solid!(not_made_yet) unless makes_sprites_under_solid
           refuse_unmade_recolored_solid!(not_made_yet) unless makes_recolored_solid
           refuse_unmade_solid_cells_in_front!(not_made_yet) unless makes_solid_cells_in_front
-          refuse_what_console_lacks!
+          refuse_what_console_lacks!(parts_refused_by_lowering)
           refuse_routines_that_call_themselves!
         end
 
@@ -640,10 +642,11 @@ module VBlank
         # and one that names no console, or another, is asked about as this one's. It reads every
         # step of the program, and a build's tries share one plan (BuildCache), so a program found
         # to ask for nothing the console lacks is not asked again.
-        def refuse_what_console_lacks!
+        def refuse_what_console_lacks!(parts_refused_by_lowering = [])
           return if @console_lacks_nothing
 
-          refused = Console.for(@console.name).answers.refusals(@program.walk.to_a, @console).first
+          refused = Console.for(@console.name).answers.refusals(@program.walk.to_a, @console)
+                           .find { |refusal| !parts_refused_by_lowering.include?([refusal.verb, refusal.part]) }
           asked = @program.console == @console.name ? @program : @program.copy.tap { |copy| copy.console = @console.name }
           refusal = refused&.words || Guardrails::Checks::LayerRefusals.message(asked) ||
                     Guardrails::Checks::TooManySprites.new.refusal_message(asked) ||

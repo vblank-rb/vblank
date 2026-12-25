@@ -145,36 +145,50 @@ module VBlank
           camera_follows: works("see `camera`."),
 
           # --- pictures and sprites ---
-          image: works("a picture is kept in video RAM. A picture of 16 colours or fewer takes 4 bits a pixel, and one of " \
-                       "256 or fewer takes 8, each pixel a number into a list of its colours. Pictures share a list where " \
-                       "their colours fit in one. A picture of more colours takes 16 bits a pixel. A game whose pictures " \
-                       "do not fit in video RAM beside the screen is refused when it is built."),
+          image: works("a picture is kept in video RAM. A picture of 16 colours or fewer takes 4 bits a " \
+                     "pixel, and one of 256 or fewer takes 8, each pixel a number into a list of its " \
+                     "colours. Pictures share a list where their colours fit in one. A picture of more " \
+                     "colours takes 16 bits a pixel. A game whose pictures do not fit in video RAM " \
+                     "beside the screen is refused when it is built.", limits: [
+            refused_part(:painted_array,
+                         "this build does not make a game that paints a picture from a list yet.", because: :not_made),
+            refused_part(:pose_banks,
+                         "this build does not make a pose whose pieces are drawn from several banks of colors yet.", because: :not_made)
+          ]),
           color: works("a colour has fifteen bits, as on the Advance."),
           rgb: works("see `color`."),
           rgb8: works("see `color`."),
           colors: works("a list of colours holds 256 places on a PlayStation, the first see-through."),
-          recolor: works("on a screen drawn from tiles, the list's colours are written into the lists of colours the " \
-                         "graphics chip reads, so everything drawn with it changes on the same pass. On a painted " \
-                         "screen, a list changes the sprites that draw with it. The build makes sprites over a painted " \
-                         "screen (`over_picture: true`) drawn with another list. It does not make a list that " \
-                         "changes as the game runs there yet: it refuses it and says so."),
+          recolor: works("on a screen drawn from tiles, the list's colours are written into the lists of " \
+                       "colours the graphics chip reads, so everything drawn with it changes on the same " \
+                       "pass. On a painted screen, a list changes the sprites that draw with it. The " \
+                       "build makes sprites over a painted screen (`over_picture: true`) drawn with " \
+                       "another list.", limits: [
+            refused_part(:painted_changing_list,
+                         "this build does not make a game that changes a list of colours on a painted screen yet.", because: :not_made)
+          ]),
           color_walk: works,
           colors_in_use: works,
           colors_name_of: works,
           mirror: works,
           upside_down: works,
           blit: works,
-          sprite: works("a sprite is a picture the graphics chip draws each frame, any size up to 256 × 256. There is " \
-                        "no limit of sprites on a row of the screen. The build does not make a sprite that turns or " \
-                        "resizes yet: it refuses it and says so. A sprite whose poses are drawn from different lists of colors shows each " \
-                        "pose in the colors of its own list. It can follow those lists (`draw_with({ hero: :hero })`), " \
-                        "or draw them all with one other list (`draw_with({ hero: :white, cape: :white })`). On a painted screen, a sprite with `over_picture: true` is " \
-                        "drawn over a copy of the picture as it goes to the screen, so the picture stays as the game " \
-                        "painted it. A sprite without it is painted into the picture, and what it covers is put " \
-                        "back as it moves."),
+          sprite: works("a sprite is a picture the graphics chip draws each frame, any size up to 256 × " \
+                      "256. There is no limit of sprites on a row of the screen. A sprite whose poses " \
+                      "are drawn from different lists of colors shows each pose in the colors of its " \
+                      "own list. It can follow those lists (`draw_with({ hero: :hero })`), or draw them " \
+                      "all with one other list (`draw_with({ hero: :white, cape: :white })`). On a " \
+                      "painted screen, a sprite with `over_picture: true` is drawn over a copy of the " \
+                      "picture as it goes to the screen, so the picture stays as the game painted it. A " \
+                      "sprite without it is painted into the picture, and what it covers is put back as " \
+                      "it moves.", limits: [
+            refused_part(:turning,
+                         "this build does not make a sprite that turns or resizes yet. To fix this, draw the turns as poses.", because: :not_made)
+          ]),
           draw_in_order: works,
           hide_sprites: works,
-          picture_groups: works(NOT_MADE),
+          picture_groups: refused("this build does not make groups of pictures yet. To fix this, build the game for the " \
+                        "Game Boy Advance alone for now (`consoles: %i[gba]`).", because: :not_made),
           pool: works,
           box: works,
 
@@ -195,7 +209,16 @@ module VBlank
                             "refuses each of them and says so. On a painted screen, a background is painted into the " \
                             "picture where it is put up. The build does not make one there that moves or changes yet. A " \
                             "game can show a painted screen and one drawn from tiles at different times; the build does " \
-                            "not make a fade or a tint in such a game yet. It refuses each of these and says so."),
+                            "not make a fade or a tint in such a game yet. It refuses each of these and says so.", limits: [
+            refused_part(:solid_first_color_behind_sprite,
+                         "this build does not draw a sprite behind a background that shows its first colour yet.", because: :not_made),
+            refused_part(:solid_first_color_in_front,
+                         "this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, " \
+                         "where a sprite is in the game or another background is in front of it.", because: :not_made),
+            refused_part(:solid_first_color_turning_tiles,
+                         "this build does not make tiles that take turns yet. A game that paints a picture from a list is refused.",
+                         because: :not_made)
+          ]),
           status_bar: works,
           canvas: works(NOT_MADE),
           tile_pictures: works(NOT_MADE),
@@ -332,7 +355,7 @@ module VBlank
         # subtracts the other way round (PS1Hardware::SEMI_TRANSPARENCY_MODES, psx-spx: mode 2 is
         # what is behind less the layer).
         def self.see_through_refusal(layer, words)
-          Answers::Refusal.new(node: layer, words: words, because: :hardware, verb: :layers)
+          Answers::Refusal.new(node: layer, words: words, because: :hardware, verb: :layers, part: nil)
         end
 
         def self.see_through_refusals(layers)
@@ -412,7 +435,7 @@ module VBlank
         # step of the part; test_ps1_kind_coverage.rb holds the parts to the lowering's.
         VERBS_NOT_MADE_YET = Ractor.make_shareable({
           "fades, lights and screen effects" => %i[spotlight iris_in iris_out],
-          "sprites and tiled backgrounds" => %i[canvas tile_pictures picture_groups pulse],
+          "sprites and tiled backgrounds" => %i[canvas tile_pictures pulse],
           "save memory" => %i[save_var save_data save_list saves_keep_everything],
           "a sound driver clock that changes" => %i[sound_driver_clock]
         })

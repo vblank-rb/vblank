@@ -670,7 +670,7 @@ module VBlank
           def painted_sprite_palette(name, colors, scene: nil)
             if colors.length > PLACES
               raise LoweringError, "the sprite picture #{name.inspect} is painted from a list with #{colors.length} " \
-                                   "colours, and a Game Boy Color sprite holds #{OWN_COLORS} and see-through. To fix " \
+                                   "colours, and a Game Boy Color sprite holds #{OWN_COLORS} colours and see-through. To fix " \
                                    "this, give `colors:` #{PLACES} colours or fewer."
             end
 
@@ -1848,7 +1848,7 @@ module VBlank
             return if colors <= OWN_COLORS
 
             raise LoweringError, "the sprite picture #{name.inspect} has #{colors} colours, and a Game Boy Color " \
-                                 "sprite holds #{OWN_COLORS} and see-through. To fix this, draw it in " \
+                                 "sprite holds #{OWN_COLORS} colours and see-through. To fix this, draw it in " \
                                  "#{OWN_COLORS} colours."
           end
 

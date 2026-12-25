@@ -13,6 +13,12 @@ require "test_helper"
 #   wrong. A build that fails at something else proves nothing.
 # - wrong: the game builds and draws the part wrong.
 #
+# A case of a part is held to what Console::Answers gives a reader for that part
+# (#part_answer). Where the part has nothing against it of its own and needs a part the console
+# refuses, the case's game is held to that part's refusal, so the "no" is proved by this game,
+# and it fails when the need is made and the table is not changed. Each other refused need must
+# stop the build too, so a need that is not one fails.
+#
 # Whatever the answer, the interpreter must show what the case names, as this run's console, at
 # least one colour of it must not be the empty screen's, and the game `without:` the verb or the
 # part must not show it. So an answer changed in the table fails its case, whichever way it was
@@ -53,21 +59,24 @@ module AnswerCases
   # +says+ is a phrase of the build's own refusal, for a part another of the build's checks
   # refuses; the answer's words must have the phrase too. +stops+ is a phrase of what the build
   # says where it stops with the refusal lifted, where that is not +says+. Each is one phrase, or
-  # one for each console by name where their builds say different things. +also_lifts+ are
-  # refusals the case's game asks for beside its own, each as [verb, part], which must be lifted
-  # with it.
+  # one for each console by name where their builds say different things. Where the part is
+  # refused for a part it needs, they are phrases of that part's refusal.
   private def assert_answer(verb, shows:, without:, limit: nil, frames: 6, says: nil, stops: nil, program: nil,
-                            also_lifts: [], &game)
+                            &game)
     answers = console_answers
-    answer = answers.answer(verb) or flunk "the #{game_console} table has no answer for `#{verb}`. Add a row to it."
-    shortfall = limit && answer.limit(limit)
+    answers.answer(verb) or flunk "the #{game_console} table has no answer for `#{verb}`. Add a row to it."
+    refused_verb, refused_part = refusing_part(answers, verb, limit)
+    answer = answers.answer(refused_verb)
+    shortfall = refused_part && answer.limit(refused_part)
     ruling = shortfall || answer
-    what = "`#{verb}`#{" (#{limit})" if limit}"
+    what = part_name(verb, limit)
+    what = "#{what}, which needs #{part_name(refused_verb, refused_part)}," unless [verb, limit] == [refused_verb, refused_part]
     made = case_game(program, game)
     plain = program ? case_game(without, nil) : case_game(nil, without)
-    lifted = [[verb, limit], *also_lifts]
-    words = shortfall ? ruling.words : answers.words_of(verb)
-    says = phrase_of(says, words: words)
+    needs = every_need(answers, verb, limit)
+    lifted = [[verb, limit], *needs]
+    words = shortfall ? ruling.words : answers.words_of(refused_verb)
+    says = phrase_of(says, words: (words if ruling.verdict == :refused))
     stops = phrase_of(stops) || says
     # The answer key has the refusal too where it answers as the console, so it is asked past it.
     VBlank::Console::Answers.lifting_refusals(ruling.verdict == :refused ? lifted : []) do
@@ -79,7 +88,41 @@ module AnswerCases
     when :refused
       assert_console_refuses(made, plain, frames, lifted: lifted, says: says || words[0, 60], names: (verb unless limit),
                                                   stops: stops, because: ruling.because, what: what)
+      assert_console_refuses_each_need(made, answers, needs - [[refused_verb, refused_part]], lifted: lifted, what: what)
     when :wrong then assert_console_comes_out_wrong(made, plain, frames, what: what)
+    end
+  end
+
+  # The [verb, part] whose refusal is what a reader sees for +limit+ of +verb+: itself, or the
+  # part it needs.
+  private def refusing_part(answers, verb, limit)
+    needed = limit && answers.part_answer(verb, limit).needs
+    needed ? refusing_part(answers, needed.verb, needed.key) : [verb, limit]
+  end
+
+  # Every [verb, part] that +limit+ of +verb+ needs, and that those need.
+  private def every_need(answers, verb, limit)
+    answers.part_needs(verb, limit).flat_map { |need| [need, *every_need(answers, *need)] }
+  end
+
+  private def part_name(verb, limit) = "`#{verb}`#{" (#{limit})" if limit}"
+
+  # Each of +needs+ the console refuses stops the case's game in its own words where every other
+  # refusal of the case is lifted.
+  private def assert_console_refuses_each_need(game, answers, needs, lifted:, what:)
+    return if VBlank::Testing.computer_run?
+
+    needs.each do |need|
+      part = answers.part_answer(*need)
+      next if part.shown == :yes
+
+      fault = "#{what} needs #{part_name(*need)}, and the build does not refuse the case's game for that. " \
+              "Take the need out of PART_NEEDS, or make the case use the part."
+      VBlank::Console::Answers.lifting_refusals(lifted - [need]) do
+        error = stop_of_build(game, *BUILD_STOPS)
+        flunk fault unless error
+        assert_includes squish(error.message), squish(part.words[0, 60]), fault
+      end
     end
   end
 

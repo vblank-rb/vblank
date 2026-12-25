@@ -64,16 +64,18 @@ module VBlank
           camera_follows: works,
 
           # --- pictures and sprites ---
-          image: works, color: works, rgb: works, rgb8: works, colors: works,
-          recolor: works("a background that draws with more than one list the game changes has one group of 16 " \
-                         "background colors for each of those lists. When a list changes, the build copies its colors " \
-                         "into that group. A background that walks between areas is refused there: this build does " \
-                         "not make it yet."),
+          image: works,
+          color: works, rgb: works, rgb8: works, colors: works,
+          recolor: works("a background that draws with more than one list the game changes has one group " \
+                       "of 16 background colors for each of those lists. When a list changes, the build " \
+                       "copies its colors into that group."),
           colors_in_use: works, colors_name_of: works, color_walk: works, mirror: works, upside_down: works, blit: works,
-          sprite: works("a sprite with `over_picture: true` on a painted screen is the console's own sprite. The " \
-                        "painted picture uses half of the sprites' memory, so their pictures have 16K, not 32K. " \
-                        "A sprite whose poses are drawn from different lists of colors is refused: this build " \
-                        "draws all the poses of one sprite from one list. Use one sprite for the poses of each list."),
+          sprite: works("a sprite with `over_picture: true` on a painted screen is the console's own " \
+                      "sprite. The painted picture uses half of the sprites' memory, so their pictures " \
+                      "have 16K, not 32K.", limits: [
+            refused_part(:pose_lists,
+                         "this build draws all the pictures of one sprite from one list of colors. Use one sprite for the pictures of each list.", because: :not_made)
+          ]),
           draw_in_order: works, hide_sprites: works, picture_groups: works, pool: works, box: works,
 
           # --- backgrounds and layers ---
@@ -96,7 +98,14 @@ module VBlank
                             "screen, or a fade under a layer, because these need the same windows. With " \
                             "`held: true`, the cells a pass changes with `set_tile` wait in work memory and go " \
                             "into video memory together in the gap between frames, so they all show on the next " \
-                            "frame. Up to 1024 changes wait. A pass that makes more writes the waiting ones at once."),
+                            "frame. Up to 1024 changes wait. A pass that makes more writes the waiting ones at once.", limits: [
+            refused_part(:walking_background_lists,
+                         "a background that walks between areas can draw with one list that the game changes. This build does not make more yet.", because: :not_made),
+            refused_part(:solid_first_color,
+                         "this build does not show a background's first colour at place 0 yet. To fix this, take away `first_color_solid: true`.", because: :not_made),
+            refused_part(:cells_in_front,
+                         "an Advance keeps one priority for a whole background, and this build does not make single cells in front of the sprites yet.", because: :not_made)
+          ]),
           status_bar: works("the bar takes one of the four background layers. A game with a bar cannot also " \
                             "have a light, a fade held to part of the screen, or a fade under a layer, because " \
                             "these need the same part of the display."),
@@ -194,7 +203,7 @@ module VBlank
               next unless screenful.objects.any? { |node| node.layer == layer.name || node.layers&.include?(layer.name) }
 
               return [Answers::Refusal.new(node: layer, words: background_and_sprite_message(layer, screenful.scene),
-                                           because: :hardware, verb: :layers)]
+                                           because: :hardware, verb: :layers, part: nil)]
             end
           end
           []
