@@ -760,14 +760,24 @@ class TestSoundPickedByAName < Minitest::Test
     end
   end
 
-  def test_sound_off_is_refused_at_the_line
-    refused("beep of a picked name with sound off", /Sound is off/, on: :compiled) do
-      screen :bitmap
-      n = 0
-      game_loop do
-        n += 1
-        beep(n.even? ? :high : :low)
+  # A game with no `enable_sound` has its sound switched on for it (TestSoundSwitchedOn), a name
+  # picked as it plays among the sounds that do so.
+  def test_a_picked_name_sounds_with_no_enable_sound
+    game = proc do |line|
+      proc do
+        screen :bitmap
+        define_sound :a, frequency: 440
+        define_sound :b, frequency: 880
+        n = 0
+        game_loop do
+          n += 1
+          instance_exec(n, &line) if n < 20
+        end
       end
     end
+    picked = game.call(proc { |n| beep(n.even? ? :a : :b) })
+    written = game.call(proc { |n| if n.even? then beep(:a) else beep(:b) end })
+
+    assert_sounds_alike picked, written
   end
 end

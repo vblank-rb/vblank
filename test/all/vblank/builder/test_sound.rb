@@ -60,15 +60,6 @@ class TestSound < Minitest::Test
   # Error handling
   # ========================================================================
 
-  def test_beep_without_enable_sound_raises
-    assert_raises(ArgumentError) do
-      build do
-        beep 440
-        halt
-      end
-    end
-  end
-
   def test_beep_unknown_preset_raises
     assert_raises(ArgumentError) do
       build do
@@ -100,16 +91,6 @@ class TestSound < Minitest::Test
   # noise — the percussion / explosion voice
   # ========================================================================
 
-  def test_noise_before_enable_sound_raises
-    err = assert_raises(ArgumentError) do
-      build do
-        noise :hit
-        halt
-      end
-    end
-    assert_match(/enable_sound before noise/, err.message)
-  end
-
   def test_noise_pitch_given_a_number_or_text_is_a_friendly_error
     [0, 1.5, -3, "low"].each do |pitch|
       error = assert_raises(ArgumentError, pitch.inspect) do
@@ -125,16 +106,6 @@ class TestSound < Minitest::Test
   # ========================================================================
   # wave — the programmable wave voice (channel 3)
   # ========================================================================
-
-  def test_wave_before_enable_sound_raises
-    err = assert_raises(ArgumentError) do
-      build do
-        wave :sine, :C4
-        halt
-      end
-    end
-    assert_match(/enable_sound before wave/, err.message)
-  end
 
   def test_wave_with_an_unknown_note_raises
     err = assert_raises(ArgumentError) do

@@ -53,10 +53,10 @@ module VBlank
     # A game whose music already exists as numbers, such as tunes decoded from another cartridge,
     # hands it over with `songs` and plays it by number instead.
     #--
-    # Songs play on channel 1 (with sweep) so they don't clash with beep/SFX on channel 2; they
-    # share the @sound_enabled flag with Sound. A concern of Builder, mixed in so
-    # song/play_song/stop_music are flat DSL verbs. This is Builder::Music (the verbs), distinct
-    # from VBlank::Audio::Music (the note/tempo notation the `song` block is written in).
+    # Songs play on channel 1 (with sweep) so they don't clash with beep/SFX on channel 2. A
+    # concern of Builder, mixed in so song/play_song/stop_music are flat DSL verbs. This is
+    # Builder::Music (the verbs), distinct from VBlank::Audio::Music (the note/tempo notation the
+    # `song` block is written in).
     #++
     module Music
       # Writes a tune with notes and rests, and gives it a name to play by.
@@ -133,7 +133,6 @@ module VBlank
       # frame played right here.
       #++
       def play_song(name, now: false, sent_after_rows: nil, **renamed_options)
-        raise ArgumentError, "Sound is off. Call enable_sound before play_song." unless @sound_enabled
         unless @songs.key?(name)
           raise ArgumentError, "The song :#{name} is not defined. Define it with `song :#{name} do ... end`."
         end

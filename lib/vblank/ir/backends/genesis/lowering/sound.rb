@@ -45,8 +45,11 @@ module VBlank
               end
             end
 
-            # Whether +program+ makes any sound.
-            def self.sounds?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
+            # Whether +program+ makes any sound, or has a song. A song carries its player, which
+            # calls the sound routines, so a game that declares one and never plays it carries them.
+            def self.sounds?(program)
+              program.walk.any? { |node| node.kind == :song || STATEMENT_KINDS.include?(node.kind) }
+            end
 
             # Whether +program+ plays songs, and so carries their player (Runtime::Music).
             def self.songs?(program)

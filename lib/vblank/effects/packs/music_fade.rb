@@ -140,7 +140,7 @@ module VBlank
         # > this, call `fade_music_in` at the place where the music must come back.
         #
         # The volume stays at nothing for every song after the fade, so the game plays on in
-        # silence, which sounds the same as a game with its sound switched off. Call
+        # silence, which sounds the same as a game with no sound. Call
         # `fade_music_in` where the music must come back. Setting `music_volume` back up yourself
         # counts too, and the warning is not given.
         #

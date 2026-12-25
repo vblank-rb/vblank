@@ -261,18 +261,6 @@ class TestMusic < Minitest::Test
     end
   end
 
-  def test_play_song_without_enable_sound_raises
-    assert_raises(ArgumentError) do
-      build do
-        song :bgm do
-          note :C4, :quarter
-        end
-        play_song :bgm
-        halt
-      end
-    end
-  end
-
   # ========================================================================
   # Note frequency math
   # ========================================================================

@@ -41,9 +41,12 @@ module VBlank
             # What the plays are to the author, for a cartridge too full for them.
             PLAYS = W65816::Holding.new(what: "the game's recordings", fix: "play fewer different recordings")
 
-            # Whether +program+ makes any sound: a program with none of these kinds is built without
-            # the sound unit.
-            def self.sounds?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
+            # Whether +program+ makes any sound, or has a song: a program with neither is built
+            # without the sound unit. A song carries its player, which calls the sound routines,
+            # so a game that declares one and never plays it carries them too.
+            def self.sounds?(program)
+              program.walk.any? { |node| node.kind == :song || STATEMENT_KINDS.include?(node.kind) }
+            end
 
             # Whether +program+'s songs play from the program on the sound unit (Runtime::SoundProgram),
             # where the console's own games played theirs, rather than from the console's processor

@@ -150,8 +150,6 @@ module Piano
 
     # One note, pitched across the keys by `instrument`; the mixer lets the
     # two hands' notes sound at once.
-    # Sound is switched on by name: without it a Super Nintendo and a PlayStation stay silent.
-    enable_sound
     sound_driver
     piano = instrument :piano, from: "assets/piano.wav", note: :C4
 

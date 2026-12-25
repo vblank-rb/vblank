@@ -95,7 +95,7 @@ class TestSNESBeep < Minitest::Test
     sounding && (envelope.drop(sounding).index(&:zero?) || envelope.size)
   end
 
-  # The DSL refuses a beep before enable_sound; a program built by hand can still reach one.
+  # The DSL switches the sound on for a game that beeps; a program built by hand can leave it off.
   def test_a_beep_before_enable_sound_leaves_the_sound_unit_muted
     build = VBlank::IR::Build
     quiet = build.program(build.loop_(build.beep(:blip), build.wait_vblank))

@@ -210,6 +210,7 @@ module VBlank
       @songs = {}              # name → Music::SongContext or Score (for build-time validation)
       @song_lists = {}         # name → the songs a `songs` list holds, in order
       @sound_enabled = false
+      @early_sound_plays = []  # plays written before any `enable_sound` (Sound#note_early_sound_play)
       @debug_halted = false
       @repeat_seq = 0          # counts repeat loops, to name each one's hidden index var
       @game_whiles = 0         # how many game `while` loops are open now
@@ -875,6 +876,7 @@ module VBlank
       note_waits_every_pass
       finalize_places_at_wait # before the boot sets, which it has nothing to do with
       complete_bounded_names # every line that writes a variable is in the program or set at power-on
+      switch_sound_on_for_reached_plays # once every routine and call is built, before the boot sets
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -3383,6 +3385,7 @@ module VBlank
     def attach(node)
       refuse_statement_in_scene_setup!(node)
       node.source ||= caller_source_location
+      note_early_sound_play(node)
       container = @container_stack.last
       refuse_endless_recording!(node) if container.children.size >= MOST_STATEMENTS_IN_ONE_PLACE
       container.add_child(node)

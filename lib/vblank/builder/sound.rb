@@ -4,7 +4,7 @@ module VBlank
   class Builder
     # Sound effects
     #
-    # `enable_sound` turns the sound on, and then `beep`, `noise` and `wave` make a sound. A
+    # `beep`, `noise` and `wave` make a sound. A
     # `beep` is a short, plain tone such as a paddle hit or a pickup. A `noise` is a drum or a
     # crash, made from hiss instead of a pitched tone. A `wave` is a held tone with a richer
     # sound. `define_sound` names a beep you want to use again.
@@ -42,22 +42,23 @@ module VBlank
     # noise :explosion
     # ```
     #
-    # Without `enable_sound` every sound is silent, and calling one is an error. Songs are in
-    # their own verbs, `song` and `play_song`.
+    # A game that plays a sound has its sound switched on for it. `enable_sound` is for a game
+    # that wants to set how it is played. Songs are in their own verbs, `song` and `play_song`.
     #--
     # The sound-effect verbs: turn the audio hardware on, name reusable presets, and fire one-off
-    # beeps on the square-wave channel. Music (songs) is its own concern; these share only the
-    # @sound_enabled flag the builder sets up. A concern of Builder, mixed in so
-    # enable_sound/define_sound/beep are flat DSL verbs.
+    # beeps on the square-wave channel. Music (songs) is its own concern. A concern of Builder,
+    # mixed in so enable_sound/define_sound/beep are flat DSL verbs.
     #++
     module Sound
       # The rates `enable_sound mix_rate:` takes, in samples a second.
       MIX_RATES_HZ = (1000..65_536)  # :nodoc:
 
-      # Turns the sound on. Write it once, at the top of the game.
+      # Turns the sound on, and sets how it is played. Write it once, at the top of the game.
       #
-      # Without it every sound is silent, and calling one is an error. A game that hands over its
-      # sounds as data, such as recordings, turns the sound on by itself.
+      # A game that plays a beep, a noise, a wave, a song or a recording does not need it: its
+      # sound is on from the start. Write it to name one of the two settings below, and write it at
+      # the top of the game or not at all. A sound a game plays above the line can be silent on
+      # some consoles, and the build warns of it.
       #
       # ```ruby
       # enable_sound
@@ -130,14 +131,68 @@ module VBlank
         made
       end
 
-      # Sounds handed over as data turn the sound on themselves, as a recording does: a game that
-      # names them plainly means to hear them. At power-on, since a list can be declared in a scene.
+      # A list of songs or sound effects handed over as data turns the sound on as it is declared:
+      # a game that names them plainly means to hear them. At power-on, since a list can be
+      # declared in a scene.
       private def turn_sound_on
         return if @sound_enabled
 
         @sound_enabled = true
         @sound_on_by_itself = true
         at_boot(Build.enable_sound)
+      end
+
+      # The statements that play a sound.
+      SOUND_PLAYING_KINDS = Ractor.make_shareable(%i[beep noise wave play_song play_sample play_from_list play_sound_effect])
+
+      # A line that plays a sound and was written before the game's `enable_sound`, both as
+      # statements of the program (Guardrails::Checks::SoundBeforeEnableSound).
+      SoundBeforeEnable = Data.define(:play, :enable)
+
+      # The sounds the run reaches that were written before the `enable_sound` it reaches, one for
+      # each line that plays. Known once the program is finished. A warning asks, not a game.
+      def sounds_before_enable_sound = @sounds_before_enable_sound || [] # :nodoc:
+
+      # Keeps +node+ where it plays a sound and no `enable_sound` is written yet.
+      private def note_early_sound_play(node)
+        @early_sound_plays << node if !@sound_enabled && SOUND_PLAYING_KINDS.include?(node.kind)
+      end
+
+      # Switches the sound on at power-on for a game that plays one and has no `enable_sound`
+      # where it runs. Without that, what a game hears differs by console: the Advance plays a
+      # recording with its sound never switched on, and the Super Nintendo, the Genesis and the
+      # PlayStation do not.
+      #
+      # Only what a run can reach counts (IR::Reach). A play in a routine nothing calls switches
+      # nothing on, and neither does an `enable_sound` there. An `enable_sound` a run does reach,
+      # even late in play, is left to switch the sound on where the game wrote it.
+      private def switch_sound_on_for_reached_plays
+        written = statements_a_run_reaches
+        return pair_early_sound_plays(written) if (written + @boot_inits).any? { |node| node.kind == :enable_sound }
+        return unless (written + @boot_inits).any? { |node| SOUND_PLAYING_KINDS.include?(node.kind) }
+
+        at_boot(Build.enable_sound)
+      end
+
+      # Pairs each early play that is among +reached+ with the game's `enable_sound` there. None
+      # where the sound is on from the start anyway, as a list of songs or effects has it: an
+      # early play is heard then.
+      private def pair_early_sound_plays(reached)
+        return if @boot_inits.any? { |node| node.kind == :enable_sound }
+
+        enable = reached.find { |node| node.kind == :enable_sound }
+        in_program = Set.new.compare_by_identity.merge(reached)
+        early = @early_sound_plays.select { |play| in_program.include?(play) }.uniq(&:source)
+        @sounds_before_enable_sound = early.map { |play| SoundBeforeEnable.new(play: play, enable: enable) }
+      end
+
+      # The program's statements, those of every routine a run can call, and those a timer's
+      # handler and a bend hold, which stand from power-on.
+      private def statements_a_run_reaches
+        handlers = @program.walk.select { |node| %i[on_timer scroll_rows].include?(node.kind) }
+        funcs = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+        called = IR::Reach.routines(@program, also: handlers).map { |name| funcs.fetch(name) }
+        IR::Reach.statements_from(@program, *handlers, *called)
       end
 
       # Gives a name to a beep, so that `beep` can play it by name.
@@ -185,8 +240,6 @@ module VBlank
       # A beep plays on sound channel 2 (square wave, no sweep).
       #++
       def beep(tone, duty: nil, decay: nil, volume: nil)
-        raise ArgumentError, "Sound is off. Call enable_sound before beep." unless @sound_enabled
-
         refuse_no_pitch!(:beep, tone)
         refuse_part_volume!(:beep, volume)
         use_default_sound_driver
@@ -216,8 +269,6 @@ module VBlank
       #++
       def noise(preset = nil, pitch: nil, decay: nil, volume: nil, metallic: nil)
         DSL::Condition.refuse_as_option!(:noise, :metallic, metallic)
-        raise ArgumentError, "Sound is off. Call enable_sound before noise." unless @sound_enabled
-
         refuse_part_volume!(:noise, volume)
         refuse_no_noise_pitch!(pitch)
 
@@ -249,8 +300,6 @@ module VBlank
       #++
       def wave(shape, pitch, volume: :full)
         use_default_sound_driver
-        raise ArgumentError, "Sound is off. Call enable_sound before wave." unless @sound_enabled
-
         # ...checked here so a bad waveform is said at the line that wrote it. Spelled out
         # because a bare `Sound` inside this concern is the concern itself.
         VBlank::Audio::Sound.wave_steps!(shape) if shape.is_a?(Array)
