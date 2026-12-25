@@ -13,7 +13,8 @@ round of a build. Most games now do neither. With YJIT turned on as well, three 
 YJIT on itself, which had slowed its build down, and against that it saves 62%. No C extension was
 needed. A line or call hook made in C goes through the same door in Ruby and does the same harm.
 
-Everything here was measured on Ruby 4.1.0-preview2, on an Apple computer. Build times are given in
+Everything here was measured on Ruby 4.1.0-preview2, on an Apple computer, but for the part on ZJIT,
+which was measured again on 4.1.0. Build times are given in
 processor cycles where they can be, as seconds change with what else the machine is doing.
 Ruby's source was read at commit `30054fe83a`. The words to know:
 
@@ -303,9 +304,16 @@ events active the program runs at full speed.
 
 ## ZJIT, Ruby's newer compiler
 
-**This is true of Ruby 4.1.0-preview2, and is to be measured again on the 4.1 release**, since ZJIT
-is changing quickly. There, ZJIT is harmed by the same three things, and is also slow for a build by
-itself.
+**On Ruby 4.1.0 a build is still quicker with YJIT.** ZJIT changed much between the last preview and
+the release. Building one game, checkers, for two consoles took, in processor seconds:
+
+| | No JIT | ZJIT, its own number | ZJIT, 30,000 | YJIT, 30,000 |
+|---|---|---|---|---|
+| 4.1.0-preview2 | 10.1 | 146.6 | 26.1 | 8.0 |
+| 4.1.0 | 10.0 | 13.0 | 8.9 | 8.0 |
+
+The rest of this part is what was found in the preview, and why it was so slow there. The release's
+source was not read again.
 
 - **A trace throws its code away too.** `rb_zjit_tracing_invalidate_all` is called at the same two
   places as YJIT's.
@@ -325,7 +333,7 @@ With the marks avoided, each was measured once, in processor seconds:
 | The 157 example cartridges | 40 | not run | not run | 46 | 39 |
 
 So with the marks gone, what is left is the cost of compiling, and ZJIT wins back almost nothing.
-The builds stay with YJIT for now.
+The builds stay with YJIT.
 
 ## What is left
 

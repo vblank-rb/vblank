@@ -27,7 +27,7 @@ Every game says which consoles it is for, and a build makes a cartridge for each
 
 ## Install
 
-You need Ruby 4.1 or later. While 4.1 is not released, use its preview: with [mise](https://mise.jdx.dev), type `mise use ruby@4.1.0-preview2` in the folder you work in. VBlank is not on rubygems.org yet, so it is built from its source:
+You need Ruby 4.1 or later: with [mise](https://mise.jdx.dev), type `mise use ruby@4.1.0` in the folder you work in. VBlank is not on rubygems.org yet, so it is built from its source:
 
 ```bash
 brew install mgba sdl3                     # on a Mac

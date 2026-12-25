@@ -21,7 +21,7 @@ module VBlank
       end
 
       # Was +block+ made of a method (`part.method(:add).to_proc`), and not written as a block or
-      # lambda? Such a Proc has no code of its own or, on Ruby 4.1.0-preview2, the method's. A
+      # lambda? Such a Proc has no code of its own or, since Ruby 4.1, the method's. A
       # `def` opens no block where it is written, but a method made by `define_method` has a
       # block's code, so that one is told by being the code of a method of the Proc's `self` while
       # none of the locals around it is in the Proc's binding. A block or lambda the game wrote has

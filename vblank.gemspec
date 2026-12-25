@@ -52,14 +52,13 @@ Gem::Specification.new do |spec|
   spec.executables   = ["vblank"]
   spec.require_paths = ["lib"]
   spec.extensions    = ["ext/vblank/Rakefile"]
-  # ".a" lets a 4.1 preview in: RubyGems orders 4.1.0.preview2 before 4.1.0.
-  spec.required_ruby_version = ">= 4.1.0.a"
+  spec.required_ruby_version = ">= 4.1"
 
   # `vblank run` reaches SDL3 through Fiddle. It comes with Ruby, but a game's bundle can load only
   # what a gem names.
   spec.add_dependency "fiddle"
   # The plain Ruby compiler walks Prism's trees and copies their nodes, so it is held to the series
-  # it is tested on, the one Ruby 4.0 ships. Gemfile.lock is not committed, so this range is all a
+  # it is tested on. Gemfile.lock is not committed, so this range is all a
   # fresh install goes by.
   spec.add_dependency "prism", "~> 2.1"
   # Runs ext/vblank/Rakefile when the gem is installed.

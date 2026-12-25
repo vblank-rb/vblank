@@ -11,7 +11,7 @@ module VBlank
     #
     # ### Why a thread and not a Ractor
     #
-    # It played in a Ractor once, on another core. In Ruby 4.1.0-preview2 that took gigabytes: while
+    # It played in a Ractor once, on another core. In Ruby 4.1.0 that takes gigabytes: while
     # a second Ractor is alive, each first call of a method copies the whole call-cache table of its
     # class (vm_populate_cc and rb_vm_cc_table_dup in vm_insnhelper.c), so a routine calling
     # thousands of different methods made memory grow with the square of that number, and the
