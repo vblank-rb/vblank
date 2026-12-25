@@ -110,7 +110,7 @@ module VBlank
       # Do the screens the scenes and the boot run on cross a display system? Not asked of the
       # `screen` lines the setting up runs through on its way to the game loop.
       def scenes_cross_display_systems?
-        (@func_mode.values + [@default_mode]).map { |mode| display_system(mode) }.uniq.size > 1
+        (@scene_funcs.map { |scene| mode_of(scene) } + [@default_mode]).map { |mode| display_system(mode) }.uniq.size > 1
       end
 
       # Is the display switched as each scene takes over? A program whose scenes do not
@@ -154,9 +154,23 @@ module VBlank
       # statement is what lets a bitmap title screen and a tiled play scene live in
       # one program and be judged apart.
       def mode_at(node)
-        func = node.parent
-        func = func.parent while func && func.kind != :func
-        func ? mode_of(func.name) : default_mode
+        func = routine_of(node)
+        return mode_of(func.name) if func
+
+        line = node
+        line = line.parent while line.parent && line.parent.kind != :program
+        mode_of_statement(line)
+      end
+
+      # Is +node+ a line no scene runs, in a game that starts on a painted screen? A `screen` line
+      # of the setting up can have changed to tiles before it runs. Such a game builds, and the
+      # line is left out on the tiles rather than refused. A routine with a `screen` line of its
+      # own names its screen, and a scene's lines are judged by the scene's.
+      def painted_game_line_outside_scenes?(node)
+        return false unless BITMAP_MODES.include?(@default_mode)
+
+        func = routine_of(node)
+        !func || (@main_body_routines.include?(func.name) && declared_mode(func.children).nil?)
       end
 
       # The statement subtrees that draw in buffered mode: the main body when the
@@ -175,6 +189,11 @@ module VBlank
       end
 
       private
+
+      def routine_of(node)
+        node = node.parent while node && node.kind != :func
+        node
+      end
 
       def initialize(program)
         @program = program
@@ -284,13 +303,20 @@ module VBlank
       def display_system(mode) = BITMAP_MODES.include?(mode) ? :bitmap : mode
 
       # The routines the main body calls other than by a scene dispatch take the screen of the
-      # statement that calls them. The game loop's calls go first: a routine both call runs every
-      # pass, and keeps the loop's screen.
+      # statement that calls them. A painted screen of the setting up goes first: what such a
+      # routine paints must be written for that screen, and is left out on a screen of tiles. Then
+      # the game loop's calls, since a routine it shares with the rest of the setting up runs every
+      # pass.
       def assign_main_body_call_modes!
         scenes = scene_targets
+        scene_reached = @func_mode.keys
         loops, setting_up = main_body.partition { |node| node.kind == :loop }
-        loops.each { |statement| assign_call_modes!(statement, scenes, first_wins: false) }
-        setting_up.each { |statement| assign_call_modes!(statement, scenes, first_wins: true) }
+        painted, tiled = setting_up.partition { |node| BITMAP_MODES.include?(mode_of_statement(node)) }
+        changed = display_system(@loop_mode) != display_system(@default_mode)
+        painted.each { |statement| assign_call_modes!(statement, scenes, first_wins: true) }
+        loops.each { |statement| assign_call_modes!(statement, scenes, first_wins: changed) }
+        tiled.each { |statement| assign_call_modes!(statement, scenes, first_wins: true) }
+        @main_body_routines = @func_mode.keys - scene_reached
       end
 
       def assign_call_modes!(statement, scenes, first_wins:)

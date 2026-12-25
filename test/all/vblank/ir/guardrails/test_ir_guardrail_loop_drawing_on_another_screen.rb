@@ -68,6 +68,93 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
     refute_includes text, "Draw it from the scene of the painted screen"
   end
 
+  # What a routine draws is judged as the loop's own lines are, so it builds with the same warning.
+  def test_a_routine_the_loop_calls_after_a_painted_title_is_warned_of_as_the_loop_is
+    text = warned_of(routine_game(from: :loop))
+
+    %w[fill_rect pixel blit].each { |verb| assert_includes text, "this `#{verb}` while a tiled screen" }
+  end
+
+  def test_a_routine_a_tiled_scene_calls_is_still_refused
+    out = StringIO.new
+
+    assert_raises(VBlank::StoppedByChecks) do
+      routine_game(from: :scene).build_rom(console: :gba, out: out, err: out, profile: false)
+    end
+    assert_includes out.string.gsub(/\s+/, " "), "`fill_rect` cannot draw on a tiled screen"
+  end
+
+  def test_painting_in_the_setting_up_after_the_screen_changes_to_tiles_is_warned_of
+    %i[setup line].each do |from|
+      assert_includes warned_of(routine_game(from: from)), "This `fill_rect` runs after `screen :tiled`", from.to_s
+    end
+  end
+
+  def test_a_setting_up_that_ends_back_on_the_painted_screen_is_not_warned_of
+    game = VBlank.game("BACKTOPAINTED", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["aa"] * 2
+      wait_vblank
+      screen :bitmap
+      game_loop { fill_rect 0, 0, 16, 16, :blue }
+    end
+
+    refute_includes warned_of(game), "tiled screen"
+  end
+
+  def test_a_routine_the_loop_calls_on_a_painted_screen_after_a_tiled_one_builds
+    game = VBlank.game("TILEDFIRST", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :tiled
+      background :field, tiles: :t, map: ["aa"] * 2
+      wait_vblank
+      screen :bitmap
+      func(:paint) { fill_rect 0, 0, 16, 16, :blue }
+      game_loop { call :paint }
+    end
+
+    refute_includes warned_of(game), "tiled screen"
+  end
+
+  private def warned_of(game)
+    out = StringIO.new
+    game.build_rom(console: :gba, out: out, err: out, profile: false)
+    out.string.gsub(/\s+/, " ")
+  end
+
+  # A painted title, then tiles. +from+ says who draws: the game loop's routine, a tiled scene's, a
+  # routine the setting up calls, or a line of the setting up.
+  private def routine_game(from:)
+    VBlank.game("TITLEROUTINE", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["aa"] * 2
+      func(:paint) do
+        fill_rect 0, 0, 16, 16, :blue
+        pixel 40, 40, :blue
+        blit :a, 60, 60
+      end
+      call :paint if from == :setup
+      fill_rect 0, 0, 16, 16, :blue if from == :line
+      state = 0
+      scene(:room) { call :paint if from == :scene }
+      game_loop do
+        case state
+        when 0 then call :room
+        end
+        call :paint if from == :loop
+      end
+    end
+  end
+
   private def title_game
     VBlank.game("TITLEDRAW", consoles: %i[gba]) do
       image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }

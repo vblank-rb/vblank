@@ -34,6 +34,12 @@ module VBlank
         # > backgrounds and sprites only, so a <console> does not show this drawing there. Draw it from
         # > the scene of the painted screen that must show it.
         #
+        # For a painting line of the setting up after `screen :tiled`:
+        #
+        # > This `<verb>` runs after `screen :tiled`. That screen shows backgrounds and sprites
+        # > only, so a <console> does not show this drawing there. Draw it before the
+        # > `screen :tiled` line.
+        #
         # Where the game loop has no painted screen at all, the last sentence is "To show something
         # there, use a background or a sprite." For a `sprite` declared on a painted screen, then:
         #
@@ -76,9 +82,10 @@ module VBlank
             return [] unless program.kind == :program && program.described_build.loop_draws_for_own_screen_only
 
             screens = screens_of(program)
-            program.walk.select { |node| draws?(node) && screens.put_ups.runs_outside_scenes?(node) }
-                   .flat_map { |node| findings(node, screens) }
-                   .uniq { |finding| finding.node.source || finding.node.object_id }
+            lines = program.walk.select { |node| draws?(node) }
+            in_loop, rest = lines.partition { |node| screens.put_ups.runs_outside_scenes?(node) }
+            (in_loop.flat_map { |node| findings(node, screens) } + setup_findings(rest, screens))
+              .uniq { |finding| finding.node.source || finding.node.object_id }
           rescue Modes::Conflict
             [] # one routine reached from two kinds of screen, which the build refuses
           end
@@ -104,8 +111,33 @@ module VBlank
 
           def draws?(node) = node.kind == :background || Backends::PaintedPutUps::PAINTING_KINDS.include?(node.kind)
 
+          # The painted drawing of the setting up that runs after a `screen` line has changed to
+          # tiles.
+          def setup_findings(lines, screens)
+            modes = screens.modes
+            lines.filter_map do |node|
+              next if node.kind == :background || !modes.painted_game_line_outside_scenes?(node)
+              next if Modes::BITMAP_MODES.include?(modes.mode_at(node))
+
+              warn_of(node, setup_message(node, modes.mode_at(node), screens.title))
+            end
+          end
+
+          def setup_message(node, mode, title)
+            line = mode == Modes::AFFINE ? "screen :rotozoom" : "screen :tiled"
+            "This `#{Messages::PlainWords.verb_written(node)}` runs after `#{line}`. That screen shows " \
+              "backgrounds and sprites only, so a #{title} does not show this drawing there. Draw it before " \
+              "the `#{line}` line."
+          end
+
+          # A loop's line is judged as one of the screen the game starts on, where that is painted.
+          def built_for(node, modes)
+            painted = node.kind != :background && modes.painted_game_line_outside_scenes?(node)
+            painted ? modes.default_mode : modes.mode_at(node)
+          end
+
           def findings(node, screens)
-            built_for = screens.modes.mode_at(node)
+            built_for = built_for(node, screens.modes)
             return never_shown_findings(node, screens) if sprite_never_shown?(node, built_for, screens)
             return [] unless screen_not_showing(node, built_for, screens.up)
 

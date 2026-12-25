@@ -121,7 +121,97 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     assert_equal color(:blue), field.pixel(20, 4), "the field is whole"
   end
 
+  def test_a_setting_up_that_goes_painted_then_tiles_then_painted_ends_on_the_painted_screen
+    assert_console_shows back_to_painted_game, frame: 10
+  end
+
+  def test_a_routine_the_loop_calls_after_a_painted_title_puts_up_its_background
+    assert_console_shows routine_background_game, frame: 12
+  end
+
+  # A Game Boy Advance leaves this drawing out on the tiles (its own test says what it shows).
+  # Every other console draws it.
+  def test_routines_the_loop_calls_that_paint_after_a_painted_title_build_and_play
+    built = painting_routine_game
+
+    assert built.program(console: game_console) # the build's checks, which refused this game
+    skip_on_gbc "the Color build draws nothing painted over its tiles"
+    assert_console_shows built, frame: 10 unless game_console == :gba && !VBlank::Testing.checked?
+  end
+
+  def test_a_routine_the_loop_calls_paints_the_screen_the_setting_up_ends_on
+    assert_console_shows tiles_then_painted_game, frame: 10
+  end
+
   private def color(name) = VBlank::Graphics::Color.resolve(name)
+
+  private def tiles_then_painted_game
+    console = game_console
+    VBlank.game("TILESPAINT", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :tiled
+      background :field, tiles: :t, map: ["a" * 4] * 2
+      wait_vblank
+      screen :bitmap
+      func(:paint) { fill_rect 40, 40, 16, 16, :green }
+      game_loop { call :paint }
+    end
+  end
+
+  # A routine the loop calls draws a dot with +blit+ and fills a box, through another routine, and
+  # one the setting up calls after `screen :tiled` fills another.
+  private def painting_routine_game
+    console = game_console
+    VBlank.game("PAINTROUTINE", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["a" * 4] * 2
+      func(:box) { fill_rect 40, 40, 16, 16, :blue }
+      func(:paint) do
+        call :box
+        blit :a, 60, 60
+      end
+      func(:once) { fill_rect 80, 80, 8, 8, :green }
+      call :once
+      game_loop { call :paint }
+    end
+  end
+
+  private def back_to_painted_game
+    console = game_console
+    VBlank.game("BACKTOPAINT", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["a" * 4] * 2
+      wait_vblank
+      screen :bitmap
+      game_loop { fill_rect 40, 40, 16, 16, :green }
+    end
+  end
+
+  private def routine_background_game
+    console = game_console
+    VBlank.game("ROUTINEBG", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      wait_vblank
+      screen :tiled
+      func(:raise_field) { background :field, tiles: :t, map: ["a" * 4] * 8 }
+      tick = 0
+      game_loop do
+        tick += 1
+        call :raise_field if tick == 4
+      end
+    end
+  end
 
   # A sprite on a painted title, then a field of blue tiles under where it was. The game loop
   # moves the sprite.

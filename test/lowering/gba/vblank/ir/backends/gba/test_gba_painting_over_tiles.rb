@@ -30,11 +30,57 @@ class TestGBAPaintingOverTiles < Minitest::Test
     assert_equal 240 * 160, pixels_of(title_then_tiles_game, :red)
   end
 
-  private def title_then_tiles_game
+  # The same drawn by a routine: one the loop calls, one the title calls too, and one only the
+  # setting up calls after the screen has changed. Then lines of the setting up.
+  def test_painting_after_a_painted_title_leaves_the_tile_pictures_whole
+    %i[loop title_and_loop setup line].each do |from|
+      %i[plain tear_free].each do |title|
+        game = routine_game(from: from, title: title)
+
+        assert_equal 240 * 160, pixels_of(game, :red), "#{from} after a #{title} title"
+      end
+    end
+  end
+
+  def test_a_routine_the_title_and_the_loop_call_paints_the_title
+    %i[plain tear_free].each do |title|
+      game = routine_game(from: :title_and_loop, title: title)
+
+      assert_equal 240 * 160, pixels_of(game, :blue, frames: 10), "#{title} title"
+    end
+  end
+
+  private def routine_game(from:, title:)
+    VBlank.game("GBAROUTINE", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:dot, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "#" => :a
+      func(:paint) do
+        fill_rect 0, 0, 240, 160, :blue
+        pixel 40, 40, :blue
+        blit :dot, 60, 60
+      end
+      screen :bitmap, tear_free: title == :tear_free
+      call :paint if from == :title_and_loop
+      20.times { wait_vblank }
+      screen :tiled
+      background :field, tiles: :t, map: ["#" * 30] * 20
+      call :paint if from == :setup
+      fill_rect 0, 0, 240, 160, :green if from == :line
+      game_loop { call :paint if %i[loop title_and_loop].include?(from) }
+    end
+  end
+
+  # The loop's own line, in a colour the painted screen never draws.
+  def test_the_loop_after_a_tear_free_title_builds_and_leaves_the_tile_pictures_whole
+    assert_equal 240 * 160, pixels_of(title_then_tiles_game(tear_free: true), :red)
+  end
+
+  private def title_then_tiles_game(tear_free: false)
     VBlank.game("GBATITLETILES", consoles: %i[gba]) do
       image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :t, "#" => :a
-      screen :bitmap
+      screen :bitmap, tear_free: tear_free
       wait_vblank
       screen :tiled
       background :field, tiles: :t, map: ["#" * 30] * 20
@@ -78,10 +124,10 @@ class TestGBAPaintingOverTiles < Minitest::Test
     end
   end
 
-  private def pixels_of(game, color)
+  private def pixels_of(game, color, frames: 30)
     wanted = Color.resolve(color)
     said = StringIO.new
-    reader = VBlank::Diagnostics::Verifier.new(game.build_rom(out: said, err: said, profile: false), frames: 30)
+    reader = VBlank::Diagnostics::Verifier.new(game.build_rom(out: said, err: said, profile: false), frames: frames)
     (0...160).sum { |y| (0...240).count { |x| reader.pixel_gba(x, y) == wanted } }
   end
 end

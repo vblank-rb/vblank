@@ -38,7 +38,7 @@ module VBlank
           # +node+'s code, which the block writes, run only while a painted screen is up where
           # Layout#paints_beside_tiles? asks for that: one test of which screen is up.
           def emit_keeping_off_tiles(node)
-            return yield unless @layout.paints_beside_tiles?(node)
+            return yield unless @layout.paints_beside_tiles?(node, @lowering.mode)
 
             tiles = @emitter.gensym
             @primitives.load_var(ACC, MODE_STATE)
@@ -155,11 +155,16 @@ module VBlank
               tiled && stamps_background?(node, mode) && put_ups.game_loop_runs_outside_scenes?(node)
             end
 
-            # Is +node+ drawing that the game loop can run while a tiled screen is up? A tiled
-            # screen keeps its tile pictures and maps in the memory the painting goes to, so such a
-            # line is skipped while one is up (Drawing#emit_keeping_off_tiles), whichever screen it
-            # was built for.
-            def paints_beside_tiles?(node) = modes.crosses_display_systems? && put_ups.drawn_by_loop?(node)
+            # Is +node+, lowered for +mode+, painted drawing that can run while a tiled screen is
+            # up: a line of the game loop, or one that runs after a `screen` line has changed to
+            # tiles? A tiled screen keeps its tile pictures and maps in the memory the painting goes
+            # to, so such a line is skipped while one is up (Drawing#emit_keeping_off_tiles).
+            def paints_beside_tiles?(node, mode)
+              return false unless modes.crosses_display_systems?
+
+              put_ups.drawn_by_loop?(node) ||
+                (PaintedPutUps::PAINTING_KINDS.include?(node.kind) && !IR::Modes::BITMAP_MODES.include?(mode))
+            end
 
             # How many rows of the painted screen's memory the console shows: every row, or the
             # small picture's alone in a game of big pixels. A whole-screen fill fills these and

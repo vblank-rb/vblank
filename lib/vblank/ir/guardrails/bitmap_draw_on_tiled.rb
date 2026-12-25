@@ -63,6 +63,7 @@ module VBlank
               next unless TiledDisplay::BITMAP_DRAWS.include?(node.kind)
               mode = modes.mode_at(node)
               next unless TILE_HARDWARE_MODES.include?(mode)
+              next if modes.painted_game_line_outside_scenes?(node) # left out, and LoopDrawingOnAnotherScreen warns
 
               Finding.new(check: NAME, severity: :error,
                           message: message(TiledDisplay.verb_for(node), mode), node: node)

@@ -51,4 +51,24 @@ class TestIRGuardrailSpriteOverPictureBesideTiles < Minitest::Test
     error = assert_raises(VBlank::IR::ProgramError, VBlank::BuildError) { game_player.run(program, frames: 2) }
     assert_match(/painted screens only/, error.message)
   end
+
+  # A sprite over the picture on the title only: a routine the game loop calls is no screen of
+  # tiles beside it.
+  def test_a_routine_the_loop_calls_after_a_title_with_a_sprite_over_it_builds
+    game = VBlank.game("OVERTITLE", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      sprite :a, at: [8, 8], over_picture: true
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["aa"] * 2
+      ticks = 0
+      func(:count) { ticks += 1 }
+      game_loop { call :count }
+    end
+    out = StringIO.new
+
+    assert game.build_rom(console: :gba, out: out, err: out, profile: false)
+  end
 end
