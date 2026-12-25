@@ -180,6 +180,7 @@ module VBlank
            IR::Guardrails::Checks::PlayedTextLarge.new(large_played_texts),
            IR::Guardrails::Checks::OutsideDataCopied.new(copied_outside_data),
            IR::Guardrails::Checks::ChangingNumberHandedOn.new(changing_numbers_handed_on),
+           IR::Guardrails::Checks::WordsMadeFromChangedName.new(words_made_from_changed_names),
            IR::Guardrails::Checks::LayerHoldsNothing.new(sprites),
            IR::Guardrails::Checks::StackNotHonored.new(sprites)]
       end
@@ -227,6 +228,11 @@ module VBlank
       # The lines of setup that hand on a number the game changes later
       # (RubyCompiler::ChangingNumbers), and none for a builder that is not on the compiler.
       def changing_numbers_handed_on = RubyCompiler.compiling?(@builder) ? @builder.changing_numbers_handed_on : []
+
+      # The lines of setup whose words were made from a name the game changes
+      # (RubyCompiler::ReadingVerbs::SetupWordTests), and none for a builder that is not on the
+      # compiler.
+      def words_made_from_changed_names = RubyCompiler.compiling?(@builder) ? @builder.words_made_from_changed_names : []
 
       # The big data a game on the plain Ruby compiler keeps outside it that each build copies
       # (RubyCompiler::OutsideState#copied_data), and none for a builder that is not on the

@@ -1097,7 +1097,6 @@ module VBlank
         claim_kept_places!
         refuse_changed_shown_arguments!
         refuse_tested_shows!
-        refuse_played_setup_words!
         @ruby_compiler_in_setup = false
       end
 

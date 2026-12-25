@@ -100,13 +100,19 @@ module VBlank
       # in +setup+ (a Source::Found, the game block and the file it is in) or a block inside it, or
       # nil where the line holds none.
       def site(location, name, setup)
-        return nil unless File.expand_path(location.path) == File.expand_path(setup.file)
-
-        found = calls_at(location, name).select { |each| own_call?(each.call) && in_setup?(each.scopes, setup.node) }
+        found = setup_calls(location, name, setup)
         found = sites_starting_at_column(found, location) if found.size > 1
         raise Refused.at(place_of(location), "Two calls of `#{name}` on one line", why: "The compiler cannot tell the two apart.", fix: "To fix this, write each call on a line of its own.") if found.size > 1
 
         found.first
+      end
+
+      # Each Site of a call of +name+ on the line of +location+ that is written in +setup+ or in a
+      # block inside it.
+      def setup_calls(location, name, setup)
+        return [] unless File.expand_path(location.path) == File.expand_path(setup.file)
+
+        calls_at(location, name).select { |each| own_call?(each.call) && in_setup?(each.scopes, setup.node) }
       end
 
       # Of +found+, the Sites on one line, those that start where the call at +location+ does.
@@ -497,7 +503,7 @@ module VBlank
           site = ReadingVerbs.site(location, name, setup)
           unless site
             written = only || ReadingVerbs.written_out?(location, name)
-            @ruby_compiler_method_frame = [name, location] unless written
+            @ruby_compiler_method_frame = [name, location, caller_locations] unless written
             return nil
           end
 
@@ -510,7 +516,7 @@ module VBlank
             InitializeWatch.current.note_open_structs
           end
           reading_locals_of(frame) do
-            setup_arguments(name, site, location, given.dup, settings.dup, setup.node, only: only)
+            setup_arguments(name, site, location, given.dup, settings.dup, setup, only: only)
           end
         end
 
@@ -584,7 +590,8 @@ module VBlank
 
         # +given+ and +settings+, with each argument of +name+ at +site+ that the verb goes on reading walked as game code,
         # +setup+ being the game block's node.
-        def setup_arguments(name, site, location, given, settings, setup, only: nil)
+        def setup_arguments(name, site, location, given, settings, found, only: nil)
+          setup = found.node
           place = ReadingVerbs.place_of(location)
           setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup) }
           walk = setup_walk(site, location.path, argument_binding)
@@ -597,21 +604,28 @@ module VBlank
 
             walked_any = true
             splat = node.is_a?(Prism::AssocSplatNode)
+            words = SetupWords.new(place: place, node: node, setup: found, frame: scene_initialize_frame(location), followed: false) if words?(name, what)
             if ReadingVerbs.locals_read(node).any? { |depth, _local| depth < setup_depth } || SetupWatch.asks_its_frame?(node)
               # Ruby handed the verb no such keyword, so the `**` holds nothing to read again.
               next if splat && !as_ruby_gave.key?(what)
 
               ReadingVerbs.refuse_splatted_keywords!(name, place) if splat
-              refuse_played_block_local!(name, node, site, location.path, setup_depth, place)
-              if words?(name, what) && given[what].is_a?(String)
-                refuse_unproved_block_words!(node, site, words_source(location.path, setup), setup_depth, place)
+              if words && given[what].is_a?(String)
+                # A block of setup hands each call its own String, drawn as Ruby holds it.
+                note_setup_words(words.with(node: node, followed: false))
+                note_words_of_block_parameters(node, site, found, setup_depth, location)
+              else
+                refuse_played_block_local!(name, node, site, location.path, setup_depth, place)
               end
               # A keyword walked from a `**` before this one is not the one Ruby handed the verb.
               settings[what] = as_ruby_gave[what] unless what.is_a?(Integer)
               next
             end
 
-            if splat
+            if words && given[what].is_a?(String)
+              words = words.with(node: node)
+              walked = walk_setup_words(walk, words)
+            elsif splat
               keywords = (handed_on[node] ||= setup_argument(walk, node, name, place))
               next unless keywords.key?(what)
 
@@ -619,10 +633,13 @@ module VBlank
             else
               walked = setup_argument(walk, node, name, place, test: what == :showing)
             end
-            refuse_nil_read_again!(walked, node, name, place) unless STATEMENT_ARGUMENTS.key?(name)
-            refuse_words_worked_out!(node, site, words_source(location.path, setup), given[what], place) if words?(name, what) && !Kinds.played?(walked)
+            refuse_nil_read_again!(walked, node, name, place) unless STATEMENT_ARGUMENTS.key?(name) || (words && given[what].is_a?(String))
             note_constant_argument(name, what, place, location.path, site, node, argument_binding, setup) if ReadingVerbs.constant_value?(walked)
-            note_shown_reads(node, name, place)
+            note_shown_reads(node, name, place, location.path, words: words?(name, what))
+            if words && given[what].is_a?(String)
+              walked = words_followed(words, walked) or next
+            end
+
             what.is_a?(Integer) ? given[what] = walked : settings[what] = walked
           end
           drop_conditions_ruby_made_for(site.call, location.path) if walked_any
@@ -693,75 +710,13 @@ module VBlank
                            fix: "To fix this, set a second name in `game_loop`, like `shown = #{node.slice} || 0`, and give `shown` here.")
         end
 
-        # Refuses the words +node+ gives at +site+ unless they are proved fixed (FixedWords): setup
-        # made them one time, and words made from a number the game changes show it as it was. An
-        # interpolation written on the line itself is walked as game code and follows its numbers,
-        # so only the words put into it must be proved.
-        def refuse_words_worked_out!(node, site, source, handed, place)
-          proved = if node.is_a?(Prism::InterpolatedStringNode)
-                     interpolated_words_fixed?(node, site, source)
-                   else
-                     fixed_words?(node, site, source, handed)
-                   end
-          return if proved
-
-          raise Refused.at(place, "`draw_text` given words that setup works out",
-                           why: "The words can hold a number that the game changes, and the line shows the number as it was.",
-                           fix: "To fix this, write the words out as one String. Show a number with `draw_number`.")
-        end
-
-        # Where words are read from: the game's +file+, the node of the setup that holds them (the
-        # game block, or an `initialize`), and the Binding they are read through.
-        WordsSource = Data.define(:file, :setup, :binding) do
-          def receiver = binding.receiver
-        end
-
-        def words_source(file, setup) = WordsSource.new(file: file, setup: setup, binding: argument_binding)
-
         # Is +what+ of the verb +name+ the words it shows?
         def words?(name, what) = name == :draw_text && what == 0
 
-        # Is +node+, written at +site+ of +source+, proved to give words that never change, and
-        # +held+, what Ruby has there, among them?
-        def fixed_words?(node, site, source, held)
-          place = FixedWords::Place.new(file: source.file, scopes: site.scopes, nesting: site.nesting,
-                                        object_class: object_class_of(source.receiver))
-          proof = words_proof(source)
-          return false unless proof.fixed?(node, place, held)
-
-          note_setup_words(proof.taken, Source.place(source.file, node))
-          true
-        end
-
-        def words_proof(source)
-          setup = Source.tree_of(@ruby_compiler_setup)
-          played = lambda do |klass, name|
-            klass == object_class_of(source.receiver) && @ruby_compiler_places.played_field?(source.receiver, name)
-          end
-          FixedWords.new(game_file: setup.file, game_block: setup.node, game_self: @ruby_compiler_setup_binding.receiver,
-                         field_played: played, row_read: ->(node) { walked_value(node, source) })
-        end
-
-        # The class whose instance +receiver+ is, or nil for the game itself.
-        def object_class_of(receiver) = receiver.is_a?(Builder) ? nil : receiver.class
-
-        # Is each String the interpolation +node+ puts in proved fixed? A number it puts in is
-        # walked and followed.
-        def interpolated_words_fixed?(node, site, source)
-          node.parts.grep(Prism::EmbeddedStatementsNode).all? do |part|
-            inner = part.statements&.body&.last
-            next true unless inner
-            next interpolated_words_fixed?(inner, site, source) if inner.is_a?(Prism::InterpolatedStringNode)
-
-            given = walked_value(inner, source)
-            !given.is_a?(String) || fixed_words?(inner, site, source, given)
-          end
-        end
-
         # What the walk of +node+, a part of a setup line, gives, or nil where it refuses it.
-        def walked_value(node, source)
+        def walked_value(node, file)
           mark = undo_mark
-          walking_whole { setup_walk(ReadingVerbs.site_of(source.file, node), source.file, source.binding).setup_argument(node) }
+          walking_whole { setup_walk(ReadingVerbs.site_of(file, node), file, argument_binding).setup_argument(node) }
         rescue Refused
           nil
         ensure
@@ -779,88 +734,13 @@ module VBlank
           played ||= played_block_inputs?(site, file, setup_depth)
           return unless played
 
-          raise_changing_block_local!(name, 0, place)
+          raise_changing_block_local!(name, place)
         end
 
-        def raise_changing_block_local!(name, what, place)
-          one = words?(name, what) ? "words" : "number"
-          fix = words?(name, what) ? "write one `#{name}` line for each String" : "write a line of its own for each number"
-          raise Refused.at(place, "`#{name}` given a local of a block inside setup, where the #{one} can change as the game plays,",
-                           why: "The line reads its #{one} again on each frame, and the block hands it the #{one} one time.",
-                           fix: "To fix this, #{fix}, outside the block.")
-        end
-
-        # Refuses the words +node+ gives in a block of setup unless they are proved fixed: a local
-        # of the block, set only by the block's own lines from fixed values
-        # (#block_local_words_fixed?), where every list the blocks around it go over holds no
-        # words, or words proved fixed (#fixed_words?).
-        def refuse_unproved_block_words!(node, site, source, setup_depth, place)
-          depth, = ReadingVerbs.local_read(node)
-          proved = !depth.nil? && depth < setup_depth && block_words_fixed?(node, site, source, setup_depth)
-          raise_changing_block_local!(:draw_text, 0, place) unless proved
-        end
-
-        def block_words_fixed?(node, site, source, setup_depth)
-          calls = (0...setup_depth).map { |at| block_call(site, source.file, at) }
-          depth, name = ReadingVerbs.local_read(node)
-          return false unless calls.all? && block_local_words_fixed?(depth, name, site, source, calls)
-
-          calls.each_with_index.all? do |block_call, at|
-            block_call.inputs.all? { |input| input_words_fixed?(input, block_call.site, source, calls.drop(at + 1)) }
-          end
-        rescue Stopped
-          false
-        end
-
-        # Is what a block of setup is handed, +input+ at +site+, proved to hold no word that
-        # changes? +calls+ is the BlockCall of each block around +site+: a local of one of those
-        # blocks (`rows.each { |row| row.each ... }`) is in no frame, so it is proved where written.
-        def input_words_fixed?(input, site, source, calls)
-          return made_fixed?(input, site, source, calls) if ReadingVerbs.locals_read(input).any? { |depth, _name| depth < calls.size }
-
-          given = walked_value(input, source)
-          FixedWords.strings_held(given).empty? || fixed_words?(input, site, source, given)
-        end
-
-        # Is each line that sets the block local +name+, +depth+ scopes out from +site+, a line of
-        # the block's own, run each time, that gives it words from fixed values, and does no line
-        # add to it? A parameter with no such line is what the block's call hands it, which is asked
-        # at that call. +calls+ is the BlockCall of each block around +site+, innermost first.
-        def block_local_words_fixed?(depth, name, site, source, calls)
-          scope = site.scopes[depth]
-          return false if FixedWords.writes_into?(scope, name)
-
-          own = scope.body.is_a?(Prism::StatementsNode) ? scope.body.body : []
-          # A value the block's own line sets is written in that block.
-          around = site.with(scopes: site.scopes.drop(depth))
-          ReadingVerbs.written_locals(scope).select { |write| write.name == name }.all? do |write|
-            own.any? { |line| line.equal?(write) } && write.respond_to?(:value) && made_fixed?(write.value, around, source, calls.drop(depth))
-          end
-        end
-
-        # Is +node+, a value a line of the block around +site+ sets, made from words written out and
-        # fixed numbers?
-        def made_fixed?(node, site, source, calls)
-          case node
-          when Prism::StringNode then true
-          when Prism::InterpolatedStringNode
-            node.parts.grep(Prism::EmbeddedStatementsNode).all? do |part|
-              inner = part.statements&.body&.last
-              !inner || made_fixed?(inner, site, source, calls)
-            end
-          else
-            block_locals = ReadingVerbs.locals_read(node).select { |depth, _name| depth < calls.size }
-            inside = calls.first.with(at: -1, site: site)
-            return fixed_words?(node, site, source, walked_value(node, source)) || number_fixed?(node, inside, source, calls.size) if block_locals.empty?
-
-            block_locals.all? { |depth, name| block_local_words_fixed?(depth, name, site, source, calls) } &&
-              fixed_input?(inside, source.file, node, calls.size)
-          end
-        end
-
-        # Is +node+ sure to give no words and no number the game changes?
-        def number_fixed?(node, inside, source, setup_depth)
-          fixed_input?(inside, source.file, node, setup_depth) && FixedWords.strings_held(walked_value(node, source)).empty?
+        def raise_changing_block_local!(name, place)
+          raise Refused.at(place, "`#{name}` given a local of a block inside setup, where the number can change as the game plays,",
+                           why: "The line reads its number again on each frame, and the block hands it the number one time.",
+                           fix: "To fix this, write a line of its own for each number, outside the block.")
         end
 
         # The call the block +at+ scopes out from +site+ is handed to (+call+), where it is written
@@ -999,12 +879,12 @@ module VBlank
         # What an argument a verb of ARGUMENTS was handed read as setup left it, noted where the verb took it: each local
         # and field of `self` it names with what it held, and every object those and the constants it names reach, as
         # they were (Places#reach).
-        ShownReads = Data.define(:name, :place, :binding, :locals, :fields, :reached)
+        ShownReads = Data.define(:name, :place, :binding, :locals, :fields, :reached, :words_node, :file)
 
         # Notes what +node+, an argument of +name+ at +place+, reads (ShownReads), for #refuse_changed_shown_arguments!.
         # The walk refused a call that reaches places by a name given as a value (Walk::REFLECTION), so its tree names
         # each place it starts from.
-        def note_shown_reads(node, name, place)
+        def note_shown_reads(node, name, place, file, words: false)
           reads = SetupWatch.reads_of(node)
           binding = argument_binding
           locals = reads.locals.filter_map { |local| [local, binding.local_variable_get(local)] if binding.local_variable_defined?(local) }
@@ -1012,7 +892,8 @@ module VBlank
           roots = [*locals, *fields].map { |named, held| [held, [named]] }
           roots.concat(reads.looked_up.filter_map { |written| SetupWatch.looked_up_root(binding, written) })
           @ruby_compiler_places.fix_paths(roots.map(&:first)) if binding.receiver.is_a?(DSL::Scene)
-          @ruby_compiler_shown_arguments << ShownReads.new(name: name, place: place, binding: binding, locals: locals, fields: fields, reached: @ruby_compiler_places.reach(roots))
+          @ruby_compiler_shown_arguments << ShownReads.new(name: name, place: place, binding: binding, locals: locals, fields: fields, reached: @ruby_compiler_places.reach(roots),
+                                                           words_node: (node if words), file: file)
         end
 
         # An argument a verb of ARGUMENTS was given as a value the game never changes, as far as its
@@ -1068,12 +949,13 @@ module VBlank
         # the game works out. An object that shows its own number while its scene has no hold of
         # it yet is one. Asked once the build is settled (RubyCompiler.next_build).
         def refuse_constant_arguments_now_played!
+          refuse_words_reading_changed!
+          find_words_made_from_changed_names
           @ruby_compiler_constant_arguments&.each do |argument|
-            next unless walked_as_played?(argument)
+            next if words?(argument.name, argument.what) || !walked_as_played?(argument)
 
-            thing, one = words?(argument.name, argument.what) ? %w[words words] : ["a number", "number"]
-            raise Refused.at(argument.place, "`#{argument.name}` given #{thing} that the game changes, where the compiler cannot follow it,",
-                             why: "The line would show the #{one} as it is when the game is built.",
+            raise Refused.at(argument.place, "`#{argument.name}` given a number that the game changes, where the compiler cannot follow it,",
+                             why: "The line would show the number as it is when the game is built.",
                              fix: "To fix this, first keep what the line reads in the scene or a local of setup. " \
                                   "Then write the line.")
           end
@@ -1101,21 +983,27 @@ module VBlank
             changed = shown.locals.reject { |local, held| same_setup_number?(local, binding.local_variable_get(local), held) } +
                       shown.fields.reject { |field, held| Places.field_start(binding.receiver, field).equal?(held) }
             next if changed.empty? && @ruby_compiler_places.changed_part(shown.reached).nil?
+            # Words are drawn as they were at the line, unless it writes a number that changed.
+            next if shown.words_node && !changed_number_written?(shown, changed)
 
-            raise changed_later_refusal(shown, changed)
+            raise changed_later_refusal(shown)
           end
         end
 
-        # The refusal of +shown+, where +changed+ is each name that setup set again, with what it
-        # held. With none, something it names was changed where it is, as `upcase!` changes words.
-        def changed_later_refusal(shown, changed)
-          held = changed.empty? ? [*shown.locals, *shown.fields] : changed
-          if shown.name == :draw_text && held.any? { |_name, each| FixedWords.strings_held(each).any? }
-            return Refused.at(shown.place, "`draw_text` given words that setup changes on a later line",
-                              why: "The line shows the words as they are here, and the game starts from what setup leaves.",
-                              fix: "To fix this, change the words before this line.")
-          end
+        # Did a number that the words of +shown+ are made from change: a name among +changed+ that
+        # held one, or one an interpolation puts in from where an object was changed?
+        def changed_number_written?(shown, changed)
+          return true if changed.any? { |_name, held| held.is_a?(Numeric) }
+          return false unless shown.words_node.is_a?(Prism::InterpolatedStringNode)
 
+          shown.words_node.parts.grep(Prism::EmbeddedStatementsNode).any? do |part|
+            inner = part.statements&.body&.last
+            inner && walked_value(inner, shown.file).is_a?(Numeric)
+          end
+        end
+
+        # The refusal of +shown+, a number that setup changed after the line.
+        def changed_later_refusal(shown)
           Refused.at(shown.place, "`#{shown.name}` given a number that setup changes on a later line",
                      why: "The line shows the number as it is here, and the game starts from what setup leaves.",
                      fix: "To fix this, give the number its first value before this line.")
@@ -1176,7 +1064,7 @@ module VBlank
         # method's own next line, where its locals and `self` are in hand, whether the number can change as the game
         # plays, and refuses it where it can. A local of the method may hold what its caller handed it, so it can.
         def check_method_frame
-          name, location = @ruby_compiler_method_frame
+          name, location, callers = @ruby_compiler_method_frame
           return unless name
 
           @ruby_compiler_method_frame = nil
@@ -1185,7 +1073,7 @@ module VBlank
             next unless point.path == location.path
 
             trace.disable
-            refuse_played_in_method!(name, location, point.binding)
+            refuse_played_in_method!(name, location, point.binding, callers)
           end
         end
 
@@ -1215,14 +1103,7 @@ module VBlank
                            fix: "To fix this, write the words out as one String on the line. Show a number with `draw_number`.")
         end
 
-        # Are the words +node+ gives, written at +site+ of a method that setup calls, proved fixed
-        # where +binding+, the method's frame, holds them?
-        def method_words_fixed?(node, site, file, binding)
-          source = WordsSource.new(file: file, setup: Source.tree_of(@ruby_compiler_setup).node, binding: binding)
-          fixed_words?(node, site, source, walked_value(node, source))
-        end
-
-        def refuse_played_in_method!(name, location, binding)
+        def refuse_played_in_method!(name, location, binding, callers)
           place = ReadingVerbs.place_of(location)
           sites = ReadingVerbs.calls_at(location, name)
           raise Refused.at(place, "Two calls of `#{name}` on one line", why: "The compiler cannot tell the two apart.", fix: "To fix this, write each call on a line of its own.") unless sites.one?
@@ -1236,13 +1117,13 @@ module VBlank
           end
           read = ReadingVerbs.read_arguments(name, sites.first.call, place)
           what, = read.find do |each, node|
-            # Words are followed nowhere in a method, so they must be proved fixed there; a part's
-            # own parameter is one the proof reads the callers of.
-            copied = words?(name, each) ? !method_words_fixed?(node, sites.first, location.path, binding) : reads_handed_copy?(node, binding)
+            copied = !words?(name, each) && reads_handed_copy?(node, binding)
             copied || SetupWatch.asks_its_frame?(node) || played_input?(sites.first, location.path, node, binding)
           end
-          read.each { |each, node| note_constant_argument(name, each, place, location.path, sites.first, node, binding) } unless what
-          return unless what
+          unless what
+            read.each { |each, node| note_constant_argument(name, each, place, location.path, sites.first, node, binding) }
+            return note_words_of_method_parameters(name, sites.first, read, callers)
+          end
 
           # Words written with numbers in them are followed where the line is moved to. Words a name
           # holds are shown only where they are proved not to change, wherever the line is.

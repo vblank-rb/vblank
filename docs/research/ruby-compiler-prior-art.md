@@ -230,7 +230,7 @@ whole run and one that follows the order of lines.
 
 ### 1. Known at build time, or changing in play
 
-*Files: `places.rb`, `walk.rb`'s core, `setup_writes.rb`, `fixed_words.rb`, `stale_reads.rb`,
+*Files: `places.rb`, `walk.rb`'s core, `setup_writes.rb`, `setup_word_tests.rb`, `stale_reads.rb`,
 `changing_numbers.rb`, `setup_watch.rb`.*
 
 **The method.** A partial evaluator splits values into *static* (known now) and *dynamic* (known

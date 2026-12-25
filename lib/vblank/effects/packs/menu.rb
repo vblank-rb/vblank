@@ -147,6 +147,15 @@ module VBlank
                   "`showing: :music`. Got #{showing.inspect}."
           end
 
+          # Ruby's own values show as written. Any other is one of the compiler's, for a value that
+          # the game changes, whose `inspect` tells an author nothing.
+          def row_label_got(label)
+            plain = [String, Numeric, Symbol, NilClass, TrueClass, FalseClass, Array, Hash]
+            return "Got #{label.inspect}." if [label].flatten.all? { |each| plain.any? { |kind| each.is_a?(kind) } }
+
+            "Got a value that the game can change. To change what the row says, give it a list of Strings and `showing:`."
+          end
+
           # What the row can say, always as a list. One thing needs nothing to choose
           # between; several do, so a list without `showing:` is refused rather than
           # drawn all at once on top of itself.
@@ -162,7 +171,7 @@ module VBlank
             unless label.is_a?(Array) && label.length >= 2 && label.all?(String)
               raise ArgumentError,
                     "A menu row needs its words as a String. A row that changes needs two or " \
-                    "more Strings in a list. Got #{label.inspect}."
+                    "more Strings in a list. #{row_label_got(label)}"
             end
             return label if showing
 

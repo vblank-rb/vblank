@@ -12,8 +12,7 @@ require "test_helper"
 # sprites were.
 class TestIRGuardrailTooManySprites < Minitest::Test
   Guardrails = VBlank::IR::Guardrails
-  # Written out: `draw_text` refuses words made with `*`.
-  THIRTY_LETTERS = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  THIRTY_LETTERS = "A" * 30
 
   private def validator
     Guardrails::Validator.new(checks: [Guardrails::Checks::TooManySprites.new])

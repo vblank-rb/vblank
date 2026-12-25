@@ -6326,6 +6326,716 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- words setup makes on a tiled screen ---
+  #
+  # A line of setup follows a number written in the call, and draws any String made before the call
+  # as Ruby holds it.
+
+  # Thirty letters, worked out.
+  WORDS_OF_TIMES = "A" * 30
+
+  def test_words_ruby_repeats_are_drawn
+    agrees("\"A\" * 30", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      draw_text "A" * 30, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_a_constant_holds_that_ruby_repeated_are_drawn
+    agrees("a constant of \"A\" * 30", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      draw_text WORDS_OF_TIMES, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_ruby_joins_are_drawn
+    agrees("join", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      w = %w[PRESS START].join(" ")
+      draw_text w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_ruby_adds_together_are_drawn
+    agrees("a + \" START\"", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      a = "PRESS"
+      draw_text a + " START", 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_ruby_upcases_are_drawn
+    agrees("upcase", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      draw_text "hi".upcase, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_picked_from_a_list_of_words_are_drawn
+    agrees("names[1]", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      names = %w[ONE TWO]
+      draw_text names[1], 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_ruby_pads_are_drawn
+    agrees("ljust", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      draw_text "HI".ljust(6, "."), 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_ruby_formats_are_drawn
+    agrees("format", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      draw_text format("%03d", 7), 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_ruby_makes_with_a_block_are_drawn
+    agrees("map with a block, and with &:", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      names = %w[one two]
+      draw_text names.map(&:upcase).join("/"), 0, 0, :white
+      draw_text names.map { |name| name + "!" }.join, 0, 8, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_made_of_a_block_s_own_words_are_drawn
+    agrees("each_with_index, w + \"!\"", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      mark = "!"
+      %w[ONE TWO].each_with_index { |w, i| draw_text w + mark + i.to_s, 0, i * 8, :white }
+      game_loop { n += 1 }
+    end
+  end
+
+  # A Struct whose fields setup fills with words.
+  WordsRow = Struct.new(:title)
+
+  def test_words_a_name_set_more_than_once_holds_are_drawn
+    agrees("w = w * 3, w += \"!\"", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      w = "A"
+      w = w * 3
+      w += "!"
+      draw_text w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_an_instance_variable_set_more_than_once_holds_are_drawn
+    agrees("@w += \"!\"", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      @w = "A"
+      @w += "!"
+      draw_text @w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_a_method_of_the_game_gives_are_drawn
+    agrees("def title", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      def title = "AB"
+      draw_text title, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_a_method_of_the_game_makes_from_what_it_is_handed_are_drawn
+    agrees("def greet(name)", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      def greet(name) = "HI " + name
+      draw_text greet("BOB"), 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_a_method_of_several_lines_gives_are_drawn
+    agrees("a method of several lines", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      def boxed
+        w = +"B"
+        w << "A"
+        w + "C"
+      end
+      draw_text boxed, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_a_block_of_several_lines_makes_are_drawn
+    agrees("a block of two lines", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      w = %w[A B].map do |c|
+        d = c + "!"
+        d * 2
+      end.join
+      draw_text w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_array_new_makes_are_drawn
+    agrees("Array.new(3) { \"A\" }.join", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      draw_text Array.new(3) { "A" }.join, 0, 0, :white
+      draw_text Array.new(2, "-").join, 0, 8, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_a_struct_s_field_setup_fills_holds_are_drawn
+    agrees("a Struct's field", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      row = WordsRow.new("ONE")
+      draw_text row.title, 0, 0, :white
+      other = WordsRow.new("X")
+      other.title = "TWO"
+      draw_text other.title, 0, 8, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  # A count of rounds that the game never changes.
+  WORDS_ROUNDS = 3
+
+  def test_words_added_in_a_block_of_the_game_itself_are_drawn
+    agrees("game.part, and a list's size", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      game = self
+      list = %w[A B]
+      w = +"A"
+      game.part(:hud) { w << "B" }
+      list.size.times { w << "C" }
+      draw_text w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_added_to_a_fixed_number_of_times_are_drawn
+    agrees("3.times { w += \"B\" }", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      w = "A"
+      3.times { w += "B" }
+      draw_text w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+    agrees("3.times { w << \"B\" }", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      w = +"A"
+      3.times { w << "B" }
+      draw_text w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+    agrees("WORDS_ROUNDS.times", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      w = +"A"
+      WORDS_ROUNDS.times { w << "B" }
+      WORDS_ROUNDS.times { w += "C" }
+      draw_text w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+    agrees("%w[B C].each { |c| w += c }", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      w = "A"
+      %w[B C].each { |c| w += c }
+      draw_text w, 0, 0, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_of_a_multiple_assignment_are_drawn
+    agrees("a, b = \"A\", \"B\"", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      a, b = "A", "B"
+      draw_text a, 0, 0, :white
+      draw_text b + a, 0, 8, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_words_a_method_with_a_default_gives_are_drawn
+    agrees("def mark(a = \"X\")", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      def mark(a = "X", b = a + "Y") = b + "!"
+      draw_text mark, 0, 0, :white
+      draw_text mark("Z"), 0, 8, :white
+      game_loop { n += 1 }
+    end
+  end
+
+  # Words made before the call are drawn as Ruby holds them, whatever they were made from.
+
+  def test_words_made_from_a_changed_number_before_the_call_show_as_ruby_holds_them
+    agrees('label = "S #{score}"', reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      label = "S #{score}"
+      draw_text label, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("w += score.to_s", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      w = "A"
+      w += score.to_s
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("set under a test of score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      w = "A"
+      w = "B" if score > 3
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("a, b = \"A\", score.to_s", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      a, b = "A", score.to_s
+      draw_text b + a, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+  end
+
+  def test_words_a_method_of_the_game_makes_from_a_changed_number_show_as_ruby_holds_them
+    agrees("a method that reads @score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      @score = 0
+      def label = "S #{@score}"
+      draw_text label, 0, 0, :white
+      game_loop do
+        n += 1
+        @score += 1
+      end
+    end
+    agrees("a method that calls one that reads @score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      @score = 0
+      def label = "S #{@score}"
+      def title = label + "!"
+      draw_text title, 0, 0, :white
+      game_loop do
+        n += 1
+        @score += 1
+      end
+    end
+    agrees("a method that calls itself", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      def stars(count) = count > 0 ? stars(count - 1) + "A" : ""
+      draw_text stars(3), 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("a default that reads @score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      @score = 3
+      def mark(a = @score.to_s) = a + "!"
+      draw_text mark, 0, 0, :white
+      game_loop do
+        n += 1
+        @score += 1
+      end
+    end
+    agrees("a lambda's words", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      status = -> { "S #{score}" }
+      draw_text status.call, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("a lambda that reads nothing", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      title = -> { "AB" }
+      draw_text title.call, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+  end
+
+  def test_words_a_block_of_setup_makes_from_a_changed_number_show_as_ruby_holds_them
+    agrees("a block with a line that reads score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      w = %w[A B].map do |c|
+        d = c + score.to_s
+        d * 2
+      end.join
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("w + label in each", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      label = "S #{score}"
+      %w[ONE TWO].each_with_index { |w, i| draw_text w + label, 0, i * 8, :white }
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+  end
+
+  def test_words_of_a_block_over_a_list_a_method_writes_into_show_as_ruby_holds_them
+    agrees("names.each, names written by a method", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      names = %w[ONE TWO]
+      change = ->(list) { list[1] = "SIX" }
+      names.each_with_index { |w, i| draw_text w, 0, i * 8, :white }
+      game_loop do
+        n += 1
+        change.call(names)
+      end
+    end
+  end
+
+  # What stays refused: a call whose own argument reads what the game changes, in a form the line
+  # does not follow. The refusal names what is read.
+
+  def test_words_added_to_a_changed_number_in_the_call_are_refused
+    refused("a + score.to_s", /`draw_text` given words that read `score`, which the game changes/) do
+      screen :tiled
+      score = 0
+      a = "S "
+      draw_text a + score.to_s, 0, 0, :white
+      game_loop { score += 1 }
+    end
+    refused('"S " + score.to_s', /`draw_text` given words that read `score`, which the game changes/) do
+      screen :tiled
+      score = 0
+      draw_text "S " + score.to_s, 0, 0, :white
+      game_loop { score += 1 }
+    end
+    refused("format", /`draw_text` given words that read `score`, which the game changes/) do
+      screen :tiled
+      score = 0
+      draw_text format("S %d", score), 0, 0, :white
+      game_loop { score += 1 }
+    end
+  end
+
+  def test_words_picked_by_a_changed_number_in_the_call_are_refused
+    refused("names[pick]", /`draw_text` given words that read `pick`, which the game changes/) do
+      screen :tiled
+      pick = 0
+      names = %w[ONE TWO]
+      draw_text names[pick], 0, 0, :white
+      game_loop { pick = 1 - pick }
+    end
+    refused("score > 5 ? \"A\" : \"B\"", /`draw_text` given words that read `score`, which the game changes/) do
+      screen :tiled
+      score = 0
+      draw_text score > 5 ? "A" : "B", 0, 0, :white
+      game_loop { score += 1 }
+    end
+  end
+
+  def test_words_of_a_list_the_game_writes_into_are_refused
+    refused("names[1], names written", /`draw_text` given words that read `names`, which the game changes/) do
+      screen :tiled
+      names = %w[ONE TWO]
+      draw_text names[1], 0, 0, :white
+      game_loop { names[1] = "SIX" }
+    end
+    refused("names[0], names[1] written", /`draw_text` given words that read `names`, which the game changes/) do
+      screen :tiled
+      names = %w[ONE TWO]
+      draw_text names[0], 0, 0, :white
+      game_loop { names[1] = "SIX" }
+    end
+    refused("names.join, names written", /`draw_text` given words that read `names`, which the game changes/) do
+      screen :tiled
+      names = %w[ONE TWO]
+      draw_text names.join(" "), 0, 0, :white
+      game_loop { names[1] = "SIX" }
+    end
+    refused("names[1], written by a lambda", /`draw_text` given words that read `names`, which the game changes/) do
+      screen :tiled
+      names = %w[ONE TWO]
+      change = ->(list) { list[1] = "SIX" }
+      draw_text names[1] + "!", 0, 0, :white
+      game_loop { change.call(names) }
+    end
+    refused("a Hash a lambda writes", /`draw_text` given words that read `names`, which the game changes/) do
+      screen :tiled
+      names = { a: "ONE" }
+      change = ->(table) { table[:a] = "TWO" }
+      draw_text names[:a], 0, 0, :white
+      game_loop { change.call(names) }
+    end
+  end
+
+  def test_words_a_name_or_a_field_the_game_sets_again_holds_are_refused
+    refused("label set again in the loop", /`draw_text` given words that read `label`, which the game changes/) do
+      screen :tiled
+      label = "ONE"
+      draw_text label, 0, 0, :white
+      game_loop { label = "TWO" }
+    end
+    refused("@label set again in the loop", /`draw_text` given words that read `@label`, which the game changes/) do
+      screen :tiled
+      @label = "ONE"
+      draw_text @label, 0, 0, :white
+      game_loop { @label = "TWO" }
+    end
+    refused("a field the game writes", /`draw_text` given words that read `row.title`, which the game changes/) do
+      screen :tiled
+      row = WordsRow.new("ONE")
+      draw_text row.title, 0, 0, :white
+      game_loop { row.title = "TWO" }
+    end
+    refused("a field the game writes through a list", /`draw_text` given words that read `row.title`, which the game changes/) do
+      screen :tiled
+      row = WordsRow.new("ONE")
+      rows = [row]
+      draw_text row.title, 0, 0, :white
+      game_loop { rows[0].title = "TWO" }
+    end
+  end
+
+  def test_words_repeated_a_changed_number_of_times_in_the_call_are_refused
+    refused("\"P\" * (lives + 1)", /`draw_text` given words that read `lives`, which the game changes/) do
+      screen :tiled
+      lives = 3
+      draw_text "P" * (lives + 1), 0, 0, :white
+      game_loop { lives -= 1 }
+    end
+    refused("Array.new with score", /`draw_text` given words that read `score`, which the game changes/) do
+      screen :tiled
+      score = 0
+      draw_text Array.new(3) { score.to_s }.join, 0, 0, :white
+      game_loop { score += 1 }
+    end
+    refused("map with a changed number", /`draw_text` given words that read `score`, which the game changes/) do
+      screen :tiled
+      score = 0
+      draw_text [1, 2].map { |i| "#{i}:#{score}" }.join, 0, 0, :white
+      game_loop { score += 1 }
+    end
+    refused("a number in a block of setup", /`draw_text` given words that read `score`, which the game changes/) do
+      screen :tiled
+      score = 0
+      2.times { |i| draw_text "#{i} #{score}", 0, i * 8, :white }
+      game_loop { score += 1 }
+    end
+  end
+
+  def test_words_a_struct_s_field_setup_fills_from_a_changed_number_show_as_ruby_holds_them
+    agrees("a field setup fills from score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 0
+      row = WordsRow.new("S #{score}")
+      draw_text row.title, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+  end
+
+  def test_words_added_to_a_changed_number_of_times_before_the_call_show_as_ruby_holds_them
+    agrees("score.to_s.length.times", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 100
+      w = +"A"
+      score.to_s.length.times { w << "B" }
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("each over a list holding score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = +"A"
+      [score].each { |k| k.times { w << "B" } }
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("score.times { w += \"B\" }", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = "A"
+      score.times { w += "B" }
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("score.times { w << \"B\" }", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = +"A"
+      score.times { w << "B" }
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("a loop inside a fixed loop", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = +"A"
+      2.times { score.times { w << "B" } }
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("0.upto(score)", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = +"A"
+      0.upto(score) { w << "B" }
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("each over a range up to score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = +"A"
+      (1..score).each { w << "B" }
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("a for up to score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = +"A"
+      for _ in 1..score do w << "B" end
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("a while on score", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = +"A"
+      i = 0
+      while i < score
+        w << "B"
+        i += 1
+      end
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        score += 1
+      end
+    end
+    agrees("score.times, score rolled", reads: %i[n], passes: 2) do
+      screen :tiled
+      n = 0
+      score = 3
+      w = +"A"
+      score.times { w << "B" }
+      draw_text w, 0, 0, :white
+      game_loop do
+        n += 1
+        roll :score, 1..4
+      end
+    end
+  end
+
   # The EQUALITY_QUESTIONS cases on a Ruby Array of two Structs, one with a field game code changes:
   # Ruby compares Structs by their fields.
   private def struct_equality_question(name)

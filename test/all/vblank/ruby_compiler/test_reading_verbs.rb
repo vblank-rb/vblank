@@ -961,11 +961,17 @@ class TestReadingVerbs < Minitest::Test
         game_loop { harbor.update }
       end
     end
-    refused("a word changed through `it`", /given a local of a block inside setup, where the words can change/) do
+    changed = proc do
+      screen :tiled
+      draw_text "ABC", 8, 8, :white
+      game_loop {}
+    end
+    through_it = proc do
       screen :tiled
       harbor = scene AnswerHarborChangingItsWord
       game_loop { harbor.update }
     end
+    assert_equal pictures(:compiled, [8, 8, 40, 8], &changed).drop(2), pictures(:compiled, [8, 8, 40, 8], &through_it).drop(2)
   end
 
   def test_a_number_read_again_that_can_be_nil_is_refused
@@ -1156,8 +1162,14 @@ class TestReadingVerbs < Minitest::Test
     end)
   end
 
-  def test_words_made_in_a_method_or_a_block_from_a_changing_number_are_refused
-    refused("a method of a scene class", /`draw_text` given words in a method that setup calls/, on: :compiled) do
+  # A method's parameter holds the number it was handed, which the game does not change.
+  def test_words_a_method_makes_from_a_number_handed_to_it_show_as_ruby_holds_them
+    answer = proc do
+      screen :tiled
+      draw_text "S 0", 8, 8, :white
+      game_loop {}
+    end
+    game = proc do
       screen :tiled
       clock = AnswerClock.new(0)
       title = scene AnswerNumberWordsScene, clock
@@ -1166,7 +1178,42 @@ class TestReadingVerbs < Minitest::Test
         title.update
       end
     end
-    refused("a block of setup", /`draw_text` given a local of a block inside setup, where the words can change/, on: :compiled) do
+    assert_equal pictures(:compiled, [8, 8, 40, 8], &answer).drop(2), pictures(:compiled, [8, 8, 40, 8], &game).drop(2)
+  end
+
+  # Words that a method or a block of setup writes from what it is handed are drawn as Ruby holds
+  # them, whether or not the game changes what was handed.
+  def test_words_made_of_what_a_method_or_a_block_is_handed_show_as_ruby_holds_them
+    answer = proc do
+      screen :tiled
+      ["P 1", "P 2", "P 3", "SWORD 40", "SWORD 40", "BOW 25", "S 0", "HP 3", "L 0"].each_with_index do |words, at|
+        draw_text words, 8, at * 8, :white
+      end
+      game_loop {}
+    end
+    game = proc do
+      screen :tiled
+      score = 0
+      hp = 3
+      def label(number, row) = draw_text("P #{number}", 8, row, :white)
+      def item(name, price, row) = draw_text("#{name} #{price}", 8, row, :white)
+      label(1, 0)
+      2.times { |i| label(i + 2, 8 + (i * 8)) }
+      item("SWORD", 40, 24)
+      { "SWORD" => 40, "BOW" => 25 }.each_with_index { |(name, price), i| draw_text "#{name} #{price}", 8, 32 + (i * 8), :white }
+      item("S", score, 48)
+      item("HP", hp, 56)
+      [score].each { |n| draw_text "L #{n}", 8, 64, :white }
+      game_loop do
+        score += 1
+        hp -= 1
+      end
+    end
+    assert_equal pictures(:compiled, [8, 0, 80, 72], &answer).drop(2), pictures(:compiled, [8, 0, 80, 72], &game).drop(2)
+  end
+
+  def test_words_a_block_of_setup_makes_from_a_changing_number_in_the_call_are_refused
+    refused("a block of setup", /`draw_text` given words that read `score`, which the game changes/, on: :compiled) do
       screen :tiled
       score = 0
       2.times { |i| draw_text "N#{score + i}", 8, 8 + (i * 8), :white }
@@ -1604,21 +1651,23 @@ class TestReadingVerbs < Minitest::Test
     refused("draw_number hud.shown", /draw_number follows a variable/, on: :compiled, &working_out)
   end
 
-  def test_words_setup_works_out_are_refused
-    refused("score > 5 ? \"A\" : \"B\"", /`draw_text` given words that setup works out/, on: :compiled) do
+  def test_words_setup_works_out_show_as_ruby_holds_them
+    answer = proc do
       screen :tiled
-      score = 0
-      label = score > 5 ? "HIGH" : "LOW"
-      draw_text label, 8, 8, :white
-      game_loop { score += 1 }
+      draw_text "LOW", 8, 8, :white
+      draw_text "S 0", 8, 16, :white
+      game_loop {}
     end
-    refused("label = \"S \#{score}\"", /`draw_text` given words that setup works out/, on: :compiled) do
+    game = proc do
       screen :tiled
       score = 0
+      level = score > 5 ? "HIGH" : "LOW"
       label = "S #{score}"
-      draw_text label, 8, 8, :white
+      draw_text level, 8, 8, :white
+      draw_text label, 8, 16, :white
       game_loop { score += 1 }
     end
+    shows_alike([8, 8, 40, 16], answer, game, changes: false)
   end
 
   def test_words_a_local_holds_written_out_are_shown
@@ -1666,15 +1715,20 @@ class TestReadingVerbs < Minitest::Test
     shows_alike([8, 8, 80, 8], from_row, written, changes: false)
   end
 
-  def test_words_worked_out_and_put_in_a_row_are_refused
-    words = /`draw_text` given words that setup works out/
-    refused("label.title", words, on: :compiled) do
+  def test_words_worked_out_and_put_in_a_row_show_as_ruby_holds_them
+    answer = proc do
+      screen :tiled
+      draw_text "S 0", 8, 8, :white
+      game_loop {}
+    end
+    game = proc do
       screen :tiled
       score = 0
       label = AnswerCut.new("S #{score}", 1)
       draw_text label.title, 8, 8, :white
       game_loop { score += 1 }
     end
+    shows_alike([8, 8, 40, 8], answer, game, changes: false)
   end
 
   # Each shape setup can change a number in after the line took it.

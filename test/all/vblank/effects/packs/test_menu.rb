@@ -460,6 +460,23 @@ class TestMenu < Minitest::Test
     assert_match(/two or more Strings/, error.message)
   end
 
+  # A name the game sets again holds words the menu cannot take as one String.
+  def test_a_row_given_words_the_game_changes_says_so_in_plain_words
+    error = assert_raises(ArgumentError) do
+      VBlank.game("MENUWORDS", consoles: [game_console]) do
+        screen :tiled
+        word = "ONE"
+        game_loop do
+          menu(:main, at: [2, 2]) { |r| r.item(word) {} }
+          word = "TWO"
+        end
+      end.program(console: game_console)
+    end
+
+    assert_match(/Got a value that the game can change\. To change what the row says, give it a list of Strings and `showing:`/, error.message)
+    refute_match(/#<|VBlank::/, error.message)
+  end
+
   def test_a_showing_that_is_not_a_variable_is_a_friendly_error
     error = assert_raises(ArgumentError) do
       build_program do
