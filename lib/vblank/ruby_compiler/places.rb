@@ -1878,7 +1878,12 @@ module VBlank
         @variables[key].tap { |variable| note_field_marks(variable, object, name) }
       end
 
-      private def shared_variable?(value) = DSL::Value === value && value.handle? && places_holding(value.name).size > 1
+      private def shared_variable?(value) = DSL::Value === value && value.handle? && held_twice?(value)
+
+      # Does a second place depend on the variable of the handle +value+? For a draw that is also a
+      # place holding a number worked out from it (`x * 2` in a Struct's field), which is worked out
+      # where the game reads it.
+      private def held_twice?(value) = places_holding(value.name, worked_out: SetupWrites.draw?(value)).size > 1
 
       # A variable of its own for a local that holds a draw another place holds too. In Ruby each
       # keeps the number it was given, so a place the game writes writes a copy and the draw's
@@ -2430,9 +2435,15 @@ module VBlank
       end
 
       # Every place setup's locals reach that holds the `var` line's number +variable+, as a message names it: a local
-      # of the game block, or a part's field or an item.
-      def places_holding(variable)
-        holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
+      # of the game block, or a part's field or an item. With +worked_out+, also each place that
+      # holds a number worked out from +variable+.
+      def places_holding(variable, worked_out: false)
+        holds = lambda do |value|
+          next false unless value.is_a?(DSL::Value)
+          next value.name == variable if value.handle?
+
+          worked_out && value.node.walk.any? { |node| node.kind == :var_ref && node.name == variable }
+        end
         places = objects_by_local_name.select { |_name, held| held.any?(&holds) }.keys.map(&:to_s)
         places.concat(builder_fields_holding(&holds).map(&:to_s))
         reached = reach_everything
@@ -2445,7 +2456,7 @@ module VBlank
       # Does another place hold a number that an item of +array+ drew with `rand`? In Ruby each
       # place keeps its own, so such an Array the game changes keeps its numbers in a list
       # (ArrayRoom), and one whose draws are all its own writes each item's variable.
-      def shares_draw?(array) = array.any? { |item| SetupWrites.draw?(item) && places_holding(item.name).size > 1 }
+      def shares_draw?(array) = array.any? { |item| SetupWrites.draw?(item) && held_twice?(item) }
 
       # The builder's own instance variables (`@held`) that hold what +holds+ is true of: a field of
       # the game block is a place of its own to Ruby, though no part of the game is behind it.

@@ -638,6 +638,48 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_struct_field_worked_out_from_a_draw_keeps_it
+    agrees("Pt.new(0, x * 2), x += 1", reads: %i[a b], passes: 4) do
+      a = 0
+      b = 0
+      x = rand(4..4)
+      q = AnswerPlain.new(0, x * 2)
+      game_loop do
+        a = q.y
+        x += 1
+        b = x
+      end
+    end
+  end
+
+  def test_an_array_item_worked_out_from_a_draw_keeps_it
+    agrees("row = [x * 2, 0], x += 1", reads: %i[a b], passes: 3) do
+      a = 0
+      b = 0
+      x = rand(4..4)
+      row = [x * 2, 0]
+      game_loop do
+        a = row[0]
+        x += 1
+        b = x
+      end
+    end
+  end
+
+  def test_a_hash_item_worked_out_from_a_draw_keeps_it
+    agrees("h = { y: x * 2 }, x += 1", reads: %i[a b], passes: 3) do
+      a = 0
+      b = 0
+      x = rand(4..4)
+      h = { y: x * 2 }
+      game_loop do
+        a = h[:y]
+        x += 1
+        b = x
+      end
+    end
+  end
+
   def test_an_array_item_changed_above_the_loop_leaves_the_draw
     agrees("repeat(2) { row[0] += 1 }", reads: %i[a b], passes: 2) do
       a = 0
