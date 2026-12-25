@@ -11,6 +11,9 @@ module VBlank
       # The variables the framework keeps the frame count in, first of every program's (IR::Frames).
       FRAME_VARIABLES = [Frames::COUNT, Frames::SEEN, Frames::STEP].freeze
 
+      # The kinds of statement that hold a handler (#handlers).
+      HANDLER_KINDS = %i[on_timer scroll_rows shade_outside].freeze
+
       module_function
 
       # The statements under +root+ and everything they hold, stopping at a routine's declaration,
@@ -31,6 +34,10 @@ module VBlank
       end
 
       def statements_from(*roots) = roots.flat_map { |root| statements_under(root) }
+
+      # What a timer's ticks, a bend's rows and a light's rows run: each between any two
+      # statements of the game.
+      def handlers(program) = program.walk.select { |node| HANDLER_KINDS.include?(node.kind) }
 
       # The routines named by the statements in +nodes+.
       def routines_named(nodes)

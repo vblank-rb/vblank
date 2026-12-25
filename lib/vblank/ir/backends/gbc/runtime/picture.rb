@@ -46,6 +46,10 @@ module VBlank
             # (rt_background_put_up_kept, rt_bar_put_up_kept) copies nothing while its grid is the one there.
             GRID_KEPT = "rt picture grid kept"
             BAR_KEPT = "rt picture bar kept"
+            # Reserved where a cell of a background can be changed before its line runs
+            # (Lowering::Picture#keep_cell_before_line), so the runtime carries the routines that
+            # keep it
+            KEPT_BEFORE_LINE = "rt picture cells kept before line"
             # The rows of the console's grid that can hold cells, the rest of its rows empty: those
             # of the grid last put up (the rows its maps reach, GBC::Art#grid), and those its put up
             # reaches, which is more while it is still being copied in (#emit_background).
@@ -3253,6 +3257,126 @@ module VBlank
               asm.jump("rt_background_put_up")
             end
 
+            # The cells changed before a background's line runs, which are not on the screen yet.
+            #
+            # rt_cells_keep_taken(col, row, size, cell), its numbers written as
+            # rt_background_cell_taken's are and HL the start of a place a map row follows row in,
+            # two bytes a cell, writes the cell there. A cell off the map writes nothing.
+            #
+            # rt_cells_replay, HL such a place, B its rows and C its columns, puts each cell of it
+            # marked as kept (bit 4 of its second byte, which the console ignores in a cell's
+            # colours: Pan Docs, "BG Map Attributes") on the grid, as a cell changed now, and
+            # unmarks it.
+            #
+            # rt_cells_forget, HL the place and BC its bytes, unmarks all of it.
+            def emit_kept_cells(asm, memory)
+              arg = ->(i) { Calls.arg(memory, i, 4) }
+              asm.label("rt_cells_keep_taken")
+              [0, 1].each do |i| # the column and the row: from nought, and short of the map's size
+                asm.load_high(:a, arg.call(i) + 1)
+                asm.load(:b, :a)
+                asm.load_high(:a, arg.call(i) + 2)
+                asm.or_a(:b)
+                asm.load(:b, :a)
+                asm.load_high(:a, arg.call(i) + 3)
+                asm.or_a(:b)
+                asm.ret(:nz)
+                asm.load_high(:a, arg.call(2) + i)
+                asm.load(:c, :a)
+                asm.load_high(:a, arg.call(i))
+                asm.cp_a(:c)
+                asm.ret(:nc)
+              end
+              asm.load(:de, 0) # DE = the row's cells before it
+              asm.load_high(:a, arg.call(1))
+              asm.load(:b, :a)
+              asm.load_high(:a, arg.call(2))
+              asm.load(:c, :a)
+              asm.label("rt_cells_keep_row")
+              asm.load(:a, :b)
+              asm.or_a(:a)
+              asm.jump_relative(:z, "rt_cells_keep_column")
+              asm.load(:a, :e)
+              asm.add_a(:c)
+              asm.load(:e, :a)
+              asm.load(:a, :d)
+              asm.adc_a(0)
+              asm.load(:d, :a)
+              asm.dec(:b)
+              asm.jump_relative("rt_cells_keep_row")
+              asm.label("rt_cells_keep_column")
+              asm.load_high(:a, arg.call(0))
+              asm.add_a(:e)
+              asm.load(:e, :a)
+              asm.load(:a, :d)
+              asm.adc_a(0)
+              asm.load(:d, :a)
+              asm.add_hl(:de)
+              asm.add_hl(:de) # two bytes a cell
+              asm.load_high(:a, arg.call(3))
+              asm.load([:hli], :a)
+              asm.load_high(:a, arg.call(3) + 1)
+              asm.load([:hl], :a)
+              asm.ret
+              emit_replay_kept_cells(asm)
+              emit_forget_kept_cells(asm)
+            end
+
+            private def emit_replay_kept_cells(asm)
+              asm.label("rt_cells_replay")
+              asm.load(:de, Console::GBCHardware::TILE_MAP0)
+              asm.label("rt_cells_replay_row")
+              asm.push(:bc)
+              asm.push(:de)
+              asm.label("rt_cells_replay_cell")
+              asm.inc(:hl) # the cell's second byte, which says it is kept
+              asm.load(:a, [:hl])
+              asm.and_a(0x10)
+              asm.jump_relative(:z, "rt_cells_replay_next")
+              asm.load(:a, [:hl])
+              asm.and_a(0xEF)
+              asm.load([:hl], :a) # not kept any more
+              asm.push(:hl)
+              asm.push(:de)
+              asm.push(:bc)
+              asm.load(:b, :a) # BC the cell
+              asm.dec(:hl)
+              asm.load(:c, [:hl])
+              asm.load(:h, :d)
+              asm.load(:l, :e)
+              asm.call("rt_background_cell_at_hl")
+              asm.pop(:bc)
+              asm.pop(:de)
+              asm.pop(:hl)
+              asm.label("rt_cells_replay_next")
+              asm.inc(:hl)
+              asm.inc(:de)
+              asm.dec(:c)
+              asm.jump_relative(:nz, "rt_cells_replay_cell")
+              asm.pop(:de)
+              asm.load(:a, :e) # the grid's row below, HL staying the place's
+              asm.add_a(32)
+              asm.load(:e, :a)
+              asm.load(:a, :d)
+              asm.adc_a(0)
+              asm.load(:d, :a)
+              asm.pop(:bc)
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_cells_replay_row")
+              asm.ret
+            end
+
+            private def emit_forget_kept_cells(asm)
+              asm.label("rt_cells_forget")
+              asm.xor_a(:a)
+              asm.load([:hli], :a)
+              asm.dec(:bc)
+              asm.load(:a, :b)
+              asm.or_a(:c)
+              asm.jump_relative(:nz, "rt_cells_forget")
+              asm.ret
+            end
+
             def emit_background(asm, memory, bar: false, grids_in_bank: false, shadow: false, drops_cells: false)
               h = Console::GBCHardware
               emit_background_cell(asm, memory, shadow: shadow)
@@ -3266,6 +3390,7 @@ module VBlank
                                                     shadow: shadow)
               end
               emit_background_put_up_kept(asm, memory) if memory.reserved?(GRID_KEPT)
+              emit_kept_cells(asm, memory) if memory.reserved?(KEPT_BEFORE_LINE)
               asm.label("rt_background_put_up_unscrolled")
               asm.xor_a(:a)
               asm.load([memory[SCROLL]], :a)

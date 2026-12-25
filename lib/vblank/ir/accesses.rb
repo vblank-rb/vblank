@@ -64,7 +64,7 @@ module VBlank
       # program's handlers. A timer's ticks, a bend's rows and a light's rows run between any
       # two statements of the game, so what they write is written under any body.
       def self.over(program, statements)
-        handlers = program.walk.select { |node| %i[on_timer scroll_rows shade_outside].include?(node.kind) }
+        handlers = Reach.handlers(program)
         under = Reach.statements_from(*statements, *handlers)
         funcs = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
         called = Reach.routines_called_from(program, [*statements, *handlers])

@@ -72,7 +72,8 @@ class TestBackgroundBeforeItsLine < Minitest::Test
 
   # A room of tiles, and from pass 8 to pass 20 a menu: a painted one, or with +painted+ false a
   # scene of tiles with no background. The game loop calls the routine that declares the field at
-  # pass +line_at+.
+  # pass +line_at+, before the scene of that pass. The line must run before the menu paints: a Color
+  # shows nothing of a background put up over a painted screen, and the build warns of it.
   private def menu_game(painted:, line_at:)
     console = game_console
     VBlank.game("LATEBG", consoles: [console]) do
@@ -91,8 +92,8 @@ class TestBackgroundBeforeItsLine < Minitest::Test
         tick += 1
         state = 1 if tick == 8
         state = 0 if tick == 20
-        call({ 0 => :room, 1 => :menu }, number: state)
         call :raise_field if tick == line_at
+        call({ 0 => :room, 1 => :menu }, number: state)
       end
     end
   end

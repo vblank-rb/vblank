@@ -839,24 +839,18 @@ module VBlank
             # every tiled screen shows is put up again then (Reference#put_up_always_up). A
             # tear-free screen is the same one page: a Color only ever shows a picture whole, and
             # the interpreter keeps one page for it too (Console::Description's painted_pages).
-            def emit_screen(node)
-              emit_screen_change(node.mode, named: true)
-            end
+            def emit_screen(node) = emit_screen_change(node.mode)
 
-            # +named+ for a screen the game names, by a `screen` line or a scene's own, and not for the
-            # one a scene without a line arrives on.
-            def emit_screen_change(mode, named:)
+            def emit_screen_change(mode)
               painted = mode == :bitmap
               runtime_call("rt_screen", [Build.int(painted ? Runtime::Paint::PAINTED : Runtime::Paint::TILED)])
-              if painted
-                emit_bends_shown(nil) # a painted screen has no background to bend
-              else
-                emit_put_up_again_where_changed
-              end
-              emit_flag_set(@screen_named) if named && @screen_named
+              return emit_bends_shown(nil) if painted # a painted screen has no background to bend
+
+              emit_put_up_again_where_changed
             end
 
-            # After rt_screen: where it changed the display, what every screen shows goes up again.
+            # After rt_screen: where it changed the display, what every screen shows goes up again,
+            # if it has been put up (Reference#put_up_always_up).
             def emit_put_up_again_where_changed
               always = @handover.always_up
               return if always.map_choices.empty? && always.scenery.empty?
@@ -868,7 +862,10 @@ module VBlank
                 load_constant(0)
                 store(var)
               end
-              always.scenery.each { |bg| emit_put_up_after_screen_change(bg) }
+              always.scenery.each do |bg|
+                emit_forget_kept_cells(bg)
+                emit_where_up(bg) { background_put_up(bg) }
+              end
               emit_bar_shown_early_noted
               @asm.label(unchanged)
             end
@@ -881,7 +878,7 @@ module VBlank
               runtime_call("rt_paint_map", [Build.int(@art.square_map_of(scene))]) if @art.square_maps.length > 1
               arrival = @handover.arrival(scene)
               screen = arrival_screen(arrival)
-              emit_screen_change(screen, named: !arrival.screen.nil?)
+              emit_screen_change(screen)
               emit_tile_room(arrival_room(scene)) # its own tiles, before its grids name them
               emit_lend_scene(scene)
               arrival.scenery.each { |bg| emit_held_background_colors(bg) }
@@ -1187,11 +1184,12 @@ module VBlank
             # picture here instead, as the interpreter stamps it (#paint_background).
             def emit_background(node)
               return emit_background_by_screen_up(node) if painted_screen_for?(node) && @up_notes[node] && shows_tiles?
-              return paint_background(node) if painted_screen_for?(node)
+              return emit_background_painted(node) if painted_screen_for?(node)
 
               return if @handover.on_arrival?(node)
 
               background_put_up(node, again: put_up_again?(node))
+              emit_replay_kept_cells(node)
               emit_background_up_note(node)
               emit_bar_beside(node)
             end
@@ -1205,10 +1203,11 @@ module VBlank
               @asm.load(:a, [@memory[Runtime::Paint::SCREEN_KIND]])
               @asm.cp_a(Runtime::Paint::PAINTED)
               @asm.jump(:nz, tiles)
-              paint_background(node)
+              emit_background_painted(node)
               @asm.jump(done)
               @asm.label(tiles)
               background_put_up(node, again: true)
+              emit_replay_kept_cells(node)
               @asm.label(done)
               emit_background_up_note(node)
             end
@@ -1219,15 +1218,34 @@ module VBlank
             def noted_backgrounds = @handover.always_up.scenery.reject(&:bar?).select { |bg| put_up_again?(bg) }
 
             # The backgrounds every screen shows whose lines can run after the setting up. Each is
-            # up only once its line has run (Reference#exec_background), so a byte each says it has,
-            # and one more says the game has named a screen (#emit_put_up_after_screen_change).
+            # up only once its line has run (Reference#exec_background), so a byte each says it has.
             def keep_background_up_notes
               @up_notes = {}.compare_by_identity
               noted_backgrounds.each_with_index do |bg, index|
                 @up_notes[bg] = @memory.reserve("whether background #{index}, #{bg.name.inspect}, is up", 1)
               end
-              @screen_named = @memory.reserve("whether the game has named a screen", 1) unless @up_notes.empty?
+              keep_cells_before_line_places
             end
+
+            # Where the cells changed before a background's line runs are kept, for those the game
+            # can change before it (#keep_cell_before_line). A line the setting up runs ahead of
+            # every change needs no place (IR::SceneHandover#cell_change_can_precede_line?). A map
+            # bigger than the grid is kept whole already (#changed_big_place), so it takes a flag
+            # that says the copy is made. Any other takes two bytes a cell of its own.
+            def keep_cells_before_line_places
+              @kept_before_line = {}.compare_by_identity
+              noted_backgrounds.select { |bg| cells_changed?(bg) && @handover.cell_change_can_precede_line?(bg) }.each do |bg|
+                @memory.reserve(Runtime::Picture::KEPT_BEFORE_LINE, 1)
+                @kept_before_line[bg] =
+                  if big?(bg)
+                    @memory.reserve("whether the changed map of #{bg.name.inspect} is made before its line", 1)
+                  else
+                    @memory.reserve("the cells of #{bg.name.inspect} changed before its line", kept_cells_bytes(bg))
+                  end
+              end
+            end
+
+            def kept_cells_bytes(bg) = bg.every_map.map { |map| TileMap.size_of(map).reduce(:*) * 2 }.max
 
             def emit_flag_set(address)
               @asm.load(:a, 1)
@@ -1245,34 +1263,88 @@ module VBlank
               emit_flag_set(@up_notes.fetch(bg)) if @up_notes[bg]
             end
 
-            # A change of screen puts up every background with no scene, as the interpreter does
-            # (Reference#put_up_always_up). The first screen the game names is no such change there,
-            # so a background whose line has not run stays down. A painting game powers on painted,
-            # and the Color does change at that screen, which takes down what a routine put up.
-            def emit_put_up_after_screen_change(bg)
-              note = @up_notes[bg] or return background_put_up(bg)
+            # A change of +bg+: the block's where the background is up, and +before_line+'s where
+            # its line has not run. A change made before the line shows nothing and is kept for the
+            # line, as the interpreter keeps it (Reference#change_cell): the console's grid is what
+            # is on the screen, so it cannot hold it.
+            def emit_change_where_up(bg, before_line)
+              note = @up_notes[bg] or return yield
 
-              put = fresh("put_up_again")
-              done = fresh("put_up_done")
-              emit_jump_on_flag(@screen_named, :nz, put)
-              emit_jump_on_flag(note, :z, done)
-              @asm.label(put)
-              background_put_up(bg)
-              emit_background_up_note(bg)
+              before = fresh("before_line")
+              done = fresh("change_done")
+              emit_jump_on_flag(note, :z, before)
+              yield
+              @asm.jump(done)
+              @asm.label(before)
+              before_line.call
               @asm.label(done)
             end
 
-            # A change to the cells of a background whose line has not run puts it up first. The
-            # console's grid is the only place a changed cell is held, so without this the change
-            # is lost when the line runs. The background then shows from this change, not its line.
-            def emit_put_up_for_change(bg)
-              note = @up_notes[bg] or return
+            # Writes +cell+ at +col+, +row+ where +bg+'s cells changed before its line are kept. A
+            # map bigger than the grid is changed in its copy in memory, made from the map the game
+            # named at the first such change. Any other is changed in a place of its own, each cell
+            # marked (#emit_replay_kept_cells).
+            def keep_cell_before_line(bg, col, row, cell)
+              return unless @kept_before_line[bg] # no change can run before the line
+              return keep_big_cell_before_line(bg, col, row, cell) if big?(bg)
 
-              up = fresh("up_already")
-              emit_jump_on_flag(note, :nz, up)
-              background_put_up(bg, again: true)
-              emit_background_up_note(bg)
-              @asm.label(up)
+              marked = Build.binop(:|, cell, Build.int(0x1000))
+              each_shown_map_size(bg) do |cols, rows|
+                emit_cell_numbers(col, row, cols | (rows << 8), marked)
+                @asm.load(:hl, @kept_before_line.fetch(bg))
+                @asm.call("rt_cells_keep_taken")
+              end
+            end
+
+            def keep_big_cell_before_line(bg, col, row, cell)
+              made = @kept_before_line.fetch(bg)
+              ready = fresh("copy_made")
+              emit_jump_on_flag(made, :nz, ready)
+              emit_for_map_shown(bg) do |which|
+                runtime_call("rt_big_copy_in", [Build.int(big_map_of(bg, which)), Build.int(changed_big_place(bg))])
+              end
+              emit_flag_set(made)
+              @asm.label(ready)
+              each_shown_map_size(bg) do |cols, rows|
+                emit_cell_numbers(col, row, cols | (rows << 8), cell)
+                @asm.load(:hl, changed_big_place(bg))
+                @asm.call("rt_cells_keep_taken")
+              end
+            end
+
+            # The cells changed before +bg+'s line, put on the grid as the line first puts it up.
+            def emit_replay_kept_cells(bg)
+              place = @kept_before_line[bg]
+              return if place.nil? || big?(bg) # a big map goes up from its changed copy (#big_put_up_again)
+
+              done = fresh("cells_replayed")
+              emit_jump_on_flag(@up_notes.fetch(bg), :nz, done)
+              emit_for_map_shown(bg) do |which|
+                cols, rows = TileMap.size_of(bg.every_map.fetch(which))
+                @asm.load(:bc, (rows << 8) | cols)
+                @asm.load(:hl, place)
+                @asm.call("rt_cells_replay")
+              end
+              @asm.label(done)
+            end
+
+            # The cells kept before +bg+'s line, dropped: for a map named before the line, which
+            # replaces them, and for a change of screen, which puts the declared map back
+            # (Reference#put_up_always_up).
+            def emit_forget_kept_cells(bg)
+              place = @kept_before_line[bg] or return
+
+              done = fresh("cells_kept_none")
+              emit_jump_on_flag(@up_notes.fetch(bg), :nz, done)
+              if big?(bg)
+                @asm.xor_a(:a)
+                @asm.load([place], :a)
+              else
+                @asm.load(:bc, kept_cells_bytes(bg))
+                @asm.load(:hl, place)
+                @asm.call("rt_cells_forget")
+              end
+              @asm.label(done)
             end
 
             # Skips the block for a background whose line has not run.
@@ -1317,12 +1389,20 @@ module VBlank
             # Which screen each scene shows (IR::Modes), worked out once a build.
             def screen_modes = @cache.facts.screen_modes
 
+            # A background's line on a painted screen. A line that can run after the setting up
+            # paints the map the game named last, as the interpreter does (#emit_for_map_shown).
+            def emit_background_painted(bg)
+              return paint_background(bg, bg.map) unless put_up_again?(bg)
+
+              emit_for_map_shown(bg) { |which| paint_background(bg, bg.every_map.fetch(which)) }
+            end
+
             # Reference#stamp_background on a painted screen: each cell's tile painted where the cell
             # is, its see-through pixels leaving what is there, and nothing past the screen's edge.
-            def paint_background(bg)
+            def paint_background(bg, map)
               width = Console::GBCHardware::SCREEN_WIDTH
               height = Console::GBCHardware::SCREEN_HEIGHT
-              bg.map.each_with_index do |row, r|
+              map.each_with_index do |row, r|
                 Array(row).each_with_index do |tile, c|
                   x = c * bg.tile_w
                   y = r * bg.tile_h
@@ -1408,11 +1488,26 @@ module VBlank
               return emit_big_put_up_from_memory(bg) if bg.parent&.kind == :program
 
               emit_put_up_keeping_cells(bg, BACKGROUND_LAYER) do |kept|
-                next big_put_up(bg, 0, "rt_big_put_up") unless kept
-
-                emit_big_put_up_from_memory(bg)
+                kept ? emit_big_put_up_from_memory(bg) : emit_big_first_put_up(bg)
               end
             end
+
+            # The first put up of a big map the game changes: as the map shown, or from its copy
+            # where a change before the line made one (#keep_big_cell_before_line).
+            def emit_big_first_put_up(bg)
+              made = @kept_before_line[bg] or return emit_big_put_up_as_shown(bg)
+
+              plain = fresh("no_copy_made")
+              done = fresh("first_put_up_done")
+              emit_jump_on_flag(made, :z, plain)
+              emit_big_put_up_from_memory(bg)
+              @asm.jump(done)
+              @asm.label(plain)
+              emit_big_put_up_as_shown(bg)
+              @asm.label(done)
+            end
+
+            def emit_big_put_up_as_shown(bg) = emit_for_map_shown(bg) { |which| big_put_up(bg, which, "rt_big_put_up") }
 
             # A big map the game changes put up from its copy in memory, as the map shown.
             def emit_big_put_up_from_memory(bg)
@@ -1551,13 +1646,13 @@ module VBlank
             def emit_show_map(node) = each_declaration(node) { |bg| emit_show_map_for_declaration(bg, node) }
 
             def emit_show_map_for_declaration(bg, node)
-              if big?(bg) && cells_changed?(bg)
-                emit_put_up_for_change(bg) # the map it names is held only in the copy a put-up makes
-                return emit_show_changed_big_map(bg, node)
-              end
-
+              forget = -> { emit_forget_kept_cells(bg) } # the map named replaces the cells changed
               # The line puts up the map named last (#emit_for_map_shown): nothing shows before it.
-              emit_where_up(bg) { emit_show_map_call(bg, node) }
+              emit_change_where_up(bg, forget) do
+                next emit_show_changed_big_map(bg, node) if big?(bg) && cells_changed?(bg)
+
+                emit_show_map_call(bg, node)
+              end
             end
 
             def emit_show_map_call(bg, node)
@@ -1884,10 +1979,7 @@ module VBlank
                 return written && emit_set_tile(written)
               end
               if node.picked?
-                return each_declaration(node) do |bg|
-                  emit_put_up_for_change(bg)
-                  emit_set_picked_tile_on(bg, node)
-                end
+                return each_declaration(node) { |bg| emit_set_picked_tile_on(bg, node) }
               end
 
               each_declaration(node) do |bg|
@@ -1895,8 +1987,10 @@ module VBlank
                 # that scene: this declaration's part of the line writes nothing.
                 next unless node.tile.nil? || node.tile.negative? || node.tile < bg.tiles.length
 
-                emit_put_up_for_change(bg)
-                emit_set_tile_for_declaration(bg, node)
+                tile = node.tile
+                cell = tile.nil? || tile.negative? ? 0 : grid_cell_of(bg, tile)
+                keep = -> { keep_cell_before_line(bg, node.col, node.row, Build.int(cell)) }
+                emit_change_where_up(bg, keep) { emit_set_tile_for_declaration(bg, node) }
               end
             end
 
@@ -1957,7 +2051,12 @@ module VBlank
                 @asm.inc(:a) # 0xFF in both bytes, NO_CELL, comes round to nought
                 @asm.jump(:z, outside)
               end
-              emit_picked_cell_change(bg, node)
+              keep = lambda do
+                cell = Build.var_ref(keep_step_local(:picked_cell_kept))
+                store(cell.name)
+                keep_cell_before_line(bg, node.col, node.row, cell)
+              end
+              emit_change_where_up(bg, keep) { emit_picked_cell_change(bg, node) }
               @asm.label(outside)
             end
 

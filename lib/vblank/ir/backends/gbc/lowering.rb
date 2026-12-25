@@ -1283,15 +1283,20 @@ module VBlank
 
             index = node.index
             if (cells = stepped_cells_in(node, turns))
-              emit_put_up_for_change(declared_background!(node.children.first))
-              emit_stepped_cells(cells)
-              # The loop's own numbers, left as its turns would have left them: the column where the
-              # last turn stopped, and the row the last turn was on.
-              if cells.column
-                statement(Build.set(cells.column, Build.int(turns % cells.size)))
-                statement(Build.set(cells.row, Build.int((turns - 1) / cells.size)))
+              # Before the background's line runs, the turns are written one at a time, each cell
+              # kept for it.
+              keep = -> { super(node) }
+              emit_change_where_up(declared_background!(node.children.first), keep) do
+                emit_stepped_cells(cells)
+                # The loop's own numbers, left as its turns would have left them: the column where
+                # the last turn stopped, and the row the last turn was on.
+                if cells.column
+                  statement(Build.set(cells.column, Build.int(turns % cells.size)))
+                  statement(Build.set(cells.row, Build.int((turns - 1) / cells.size)))
+                end
+                statement(Build.set(index, Build.int(turns - 1)))
               end
-              return statement(Build.set(index, Build.int(turns - 1)))
+              return
             end
             return super unless counts_down?(node)
 

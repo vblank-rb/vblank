@@ -340,7 +340,52 @@ module VBlank
       # its background into the one picture where the statement is written, like any drawing.
       def on_arrival?(background) = !background.scene.nil? && drawn_from_tiles?(background.scene)
 
+      # Whether a cell of +background+ can be changed before a line has put it up, so that a
+      # lowering has to keep the change until the line runs. It cannot where the setting up
+      # runs the line ahead of every change: a line of the program's own, or of a routine those
+      # lines call, under no test or loop, and no change in a handler, which can run between
+      # any two statements. Any other order is taken to allow it.
+      def cell_change_can_precede_line?(background)
+        changes = ->(node) { node.kind == :set_tile && node.name == background.name }
+        return true if reaches?(Reach.statements_from(*Reach.handlers(@program)), &changes)
+
+        first_of_line_and_change(@program.children, background, {}, changes) != :line
+      end
+
       private
+
+      # Whether the block is true of one of +statements+, or of a statement of a routine they call.
+      def reaches?(statements, asked = {}, &wanted)
+        statements.any?(&wanted) ||
+          Reach.routines_named(statements).any? do |name|
+            next false if asked[name] || !@funcs.key?(name)
+
+            asked[name] = true
+            reaches?(Reach.statements_under(@funcs.fetch(name)), asked, &wanted)
+          end
+      end
+
+      # Which of the two +lines+ come to first, in the order they run: :line, the line of
+      # +background+ run for certain, or :change, a statement that can change its cells. Nil for
+      # neither. A routine called is read where it is called, once (+read+).
+      def first_of_line_and_change(lines, background, read, changes)
+        lines.each do |line|
+          # A declaration is not run where it is written; the handlers are asked about apart.
+          next if line.kind == :func || Reach::HANDLER_KINDS.include?(line.kind)
+          return :line if line.equal?(background)
+
+          if line.kind == :call && @funcs.key?(line.target)
+            next if read[line.target]
+
+            read[line.target] = true
+            first = first_of_line_and_change(@funcs.fetch(line.target).children, background, read, changes)
+            return first if first
+          elsif reaches?(Reach.statements_under(line), &changes)
+            return :change
+          end
+        end
+        nil
+      end
 
       # The scenery every screen shows, by name, where a screen of tiles can put it up again on its
       # way back from a screen of another kind.
