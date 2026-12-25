@@ -18,7 +18,10 @@ module VBlank
     #
     # A variable the build makes for itself is named by its number, and a bound that leaves one
     # check out of the next build gives every variable after it another number. So such a variable
-    # is known from build to build by where it was made (#name_across_builds).
+    # is known from build to build by where it was made (#name_across_builds). A walk that is taken
+    # back takes back how many it made there too (#forget_variables_made_since): the right side of
+    # an `||` is walked once or twice by what the build knows, and a count that kept both would
+    # give one variable's bound to another.
     #
     # Method: interval analysis (Cousot and Cousot, 1977), kept to what one line shows, where
     # IR::Backends::NumberRanges proves more and can take its place.
@@ -50,7 +53,17 @@ module VBlank
           @ruby_compiler_hidden_sites ||= {}
           @ruby_compiler_hidden_made ||= Hash.new(0)
           @ruby_compiler_hidden_sites[made.name] = [*site, @ruby_compiler_hidden_made[site] += 1].freeze
+          (@ruby_compiler_hidden_sites_in_order ||= []) << site
         end
+      end
+
+      # How many variables of its own the build has made, for #forget_variables_made_since.
+      def hidden_variables_made = @ruby_compiler_hidden_sites_in_order&.size || 0 # :nodoc:
+
+      # Takes back the count of the variables made since there were +count+ of them. The walk that
+      # made them is taken back, and the walk in its place makes them again by the same names.
+      def forget_variables_made_since(count) # :nodoc:
+        @ruby_compiler_hidden_sites_in_order&.slice!(count..)&.each { |site| @ruby_compiler_hidden_made[site] -= 1 }
       end
 
       # What the variable +name+ is known by from one build of the game to the next.
@@ -65,34 +78,56 @@ module VBlank
       # Asks each bound this build was given and each it wanted of the lines that write the
       # variable.
       def complete_bounded_names # :nodoc:
-        names = (@ruby_compiler_hidden_sites || {}).invert
-        # A bound given for a variable that this build did not make was used by nothing.
-        given = @ruby_compiler_places.bounded_names.transform_keys { |known| known.is_a?(Array) ? names[known] : known }.except(nil)
-        asked = @ruby_compiler_bounds_asked || []
+        given = @ruby_compiler_places.bounded_names
+        asked = (@ruby_compiler_bounds_asked || []).map { |name| name_across_builds(name) }
         @ruby_compiler_bounds_asked = nil
         return if given.empty? && asked.empty?
 
         built = @ruby_compiler_built_writes
         now_written = built && writes_by_variable
-        writes = now_written && built.merge(now_written) { |_, before, after| before + after }
-        bounds = writes ? bounds_of_writes([*given.keys, *asked], writes) : {}
-        given.each do |name, below|
-          now = bounds[name]
-          holds = now && now <= below
-          fact = holds ? Places::BoundedName.new(name: name_across_builds(name), below: below) : unproven_bound(name)
-          @ruby_compiler_places.note_found(fact)
-        end
-        asked.each do |name|
-          next if given.key?(name) || @ruby_compiler_places.known?(unproven_bound(name))
+        writes = now_written ? built.merge(now_written) { |_, before, after| before + after } : {}
+        named = variables_by_known_name([*given.keys, *asked], writes)
+        bounds = bounds_of_writes(named.values.flatten, writes)
+        # A bound given for a variable that this build did not make was used by nothing.
+        given.each { |known, below| note_given_bound(known, below, named[known], bounds) if named.key?(known) }
+        asked.uniq.each do |known|
+          next if given.key?(known) || @ruby_compiler_places.known?(unproven_bound(known))
 
-          below = bounds[name]
-          @ruby_compiler_places.note_found(Places::BoundedName.new(name: name_across_builds(name), below: below)) if below
+          below = bound_of_all(named[known], bounds)
+          @ruby_compiler_places.note_found(Places::BoundedName.new(name: known, below: below)) if below
         end
       end
 
       private
 
-      def unproven_bound(name) = Places::UnprovenLoop.new(index: name_across_builds(name), proof: :set)
+      def unproven_bound(known) = Places::UnprovenLoop.new(index: known, proof: :set)
+
+      def note_given_bound(known, below, variables, bounds)
+        now = bound_of_all(variables, bounds)
+        holds = now && now <= below
+        @ruby_compiler_places.note_found(holds ? Places::BoundedName.new(name: known, below: below) : unproven_bound(known))
+      end
+
+      # The variables of this build that each of +known+, names as they are known across builds,
+      # stands for: those that a line of +writes+ writes or, where none does, the last one made. Two
+      # variables have shared a name where one lent to a call in a walk taken back was lent again to
+      # a later call. PerFrameVerbs#undo_to gives those back now, but nothing proves that no two can
+      # share one another way, so a bound of the name has to hold for each of them.
+      def variables_by_known_name(known, writes)
+        wanted = known.to_set
+        made = wanted.grep(Symbol).to_h { |name| [name, [name]] }
+        (@ruby_compiler_hidden_sites || {}).each { |name, site| (made[site] ||= []) << name if wanted.include?(site) }
+        made.transform_values do |names|
+          written = names.select { |name| writes.key?(name) }
+          written.empty? ? names.last(1) : written
+        end
+      end
+
+      # The number each of +variables+ is below, or nil where one has no bound.
+      def bound_of_all(variables, bounds)
+        found = variables.map { |name| bounds[name] }
+        found.max if found.all?
+      end
 
       # Each variable's name, and the statements that write it or may: the game's lines and those
       # that set it up at power-on, where a saved variable is loaded with whatever number the

@@ -17,13 +17,14 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
 
     attr_reader :visits, :found
 
-    def initialize(lines, asked, most_visits: 1_000)
+    def initialize(lines, asked, most_visits: 1_000, known_as: {})
       @program = VBlank::IR::Build.program(*lines)
       @boot_inits = []
       @ruby_compiler_places = self
       @ruby_compiler_places_below = {}
       @ruby_compiler_built_writes = {}
       @ruby_compiler_bounds_asked = asked
+      @ruby_compiler_hidden_sites = known_as
       @most_visits = most_visits
       @visits = 0
       @found = []
@@ -166,6 +167,55 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
     assert_operator Thread.current[:builds], :<=, 3
   end
 
+  # Asks two ways from a square, in a test whose right side is walked once where the build knows the
+  # places it reads and twice where it does not. The line that moves @late is met a build after the
+  # rest, so there is a build that knows every bound and still has something to find.
+  class Steps
+    NEXT = Array.new(33 * 4) { |i| (i * 7) % 33 }.freeze
+    SIDE = [0, 1, 2, 1, 2].freeze
+
+    attr_reader :found
+
+    def initialize
+      @cells = Array.new(33) { |i| i % 5 }
+      @found = 0
+      @late = 0
+    end
+
+    def clear?(square, way)
+      over = NEXT[(square * 4) + way]
+      return false if @cells[over] == 2
+      return false if SIDE[@cells[over]] != 3 - SIDE[@cells[square]]
+
+      @cells[NEXT[(over * 4) + way]] == 0 # rubocop:disable Style/NumericPredicate
+    end
+
+    def look(square)
+      @late += 1 if @found > 3
+      @found += 1 if clear?(square, 1) || clear?(square, 3)
+    end
+  end
+
+  # What the build knows of `over` in the second call is about the `over` of the walk that stays,
+  # not the one of the walk that was taken back, in every build.
+  def test_a_walk_taken_back_does_not_give_its_bounds_to_other_variables
+    Thread.current[:builds] = 0
+    warnings_of do
+      Thread.current[:builds] += 1
+      screen :bitmap
+      steps = Steps.new
+      turn = 0
+      game_loop do
+        steps.look(turn)
+        turn = (turn + 1) % 32
+        clear_screen :black
+        draw_rect_at steps.found % 200, 8, 1, 1, :white
+      end
+    end
+
+    assert_operator Thread.current[:builds], :<=, 4
+  end
+
   # Reads a table at a sum of two numbers the method is handed, neither known to have a bound yet.
   class Pair
     ROWS = Array.new(32) { |n| n % 8 }.freeze
@@ -281,6 +331,22 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
 
     assert_match(/`held` can be given nil/, warnings_of(&game).join)
   end
+
+  # Two variables made where the same line is walked twice can be known by one name from build to
+  # build. The name has a bound only where both have, and the higher of the two.
+  def test_a_name_that_two_variables_share_has_a_bound_that_holds_for_both
+    build = VBlank::IR::Build
+    of_four = build.set(:one, build.int(3))
+    of_six = build.set(:other, build.int(5))
+    of_any = build.set(:other, build.var_ref(:unbounded))
+    known_as = { one: [:copy, 1], other: [:copy, 1] }
+
+    assert_equal({ [:copy, 1] => 6 }, BoundsAsked.new([of_four, of_six], [:one], known_as: known_as).bounds)
+    assert_equal({ [:copy, 1] => 6 }, BoundsAsked.new([of_six, of_four], [:other], known_as: known_as).bounds)
+    assert_empty BoundsAsked.new([of_four, of_any], [:one], known_as: known_as).bounds
+    assert_empty BoundsAsked.new([of_four, of_any], [:one], known_as: known_as.to_a.reverse.to_h).bounds
+  end
+
   # The build's first round reads the divisor as the 4 setup left, and finds `at` below 4. A round
   # that knows the line below changes it does not, so the bound is asked again and given up.
   def test_a_bound_a_later_round_of_the_build_does_not_find_again_is_given_up
