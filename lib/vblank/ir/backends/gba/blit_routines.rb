@@ -106,9 +106,11 @@ module VBlank
           # is written. +modes+ is the screen mode each routine of the program is in, +each_stamp+
           # the cells a bitmap background stamps (Drawing#background_stamps).
           def prepare(program, modes:, each_stamp:)
-            each_drawing(program, modes, modes.default_mode, nil) do |node, mode, area|
-              @lowering.in_mode(mode) do
-                in_area(area) { pictures_drawn_by(node, mode, each_stamp).each { |picture| emit_routine_once(picture) } }
+            program.children.each do |statement|
+              each_drawing(statement, modes, modes.mode_of_statement(statement), nil) do |node, mode, area|
+                @lowering.in_mode(mode) do
+                  in_area(area) { pictures_drawn_by(node, mode, each_stamp).each { |picture| emit_routine_once(picture) } }
+                end
               end
             end
           end

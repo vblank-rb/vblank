@@ -937,7 +937,9 @@ module VBlank
               setting_up = false
             end
             start = @emit.pos
-            setting_up ? @drawing.emitting_setup { @lowering.statement(stmt) } : @lowering.statement(stmt)
+            @lowering.in_mode(@modes.mode_of_statement(stmt)) do
+              setting_up ? @drawing.emitting_setup { @lowering.statement(stmt) } : @lowering.statement(stmt)
+            end
             push = setting_up && stmt.kind == :repeat && stmt.walk.find { |node| node.kind == :list_push }
             @setting_up_spans[VBlank::Messages::MadeNames.make(:setup_fill, list: push.name)] ||= start...@emit.pos if push
           end

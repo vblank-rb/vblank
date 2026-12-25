@@ -6,6 +6,7 @@ require "test_helper"
 # A change from a painted screen back to tiles puts up again what every screen shows, so it is
 # where a background whose line has not run could go up.
 class TestBackgroundBeforeItsLine < Minitest::Test
+  include VBlank::Testing::Pictures
   VBlank::Testing::InRactors.share_constants(self)
 
   NEVER = 1000
@@ -67,7 +68,50 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     end
   end
 
+  # A `screen` line of the setting up changes the screen where it is written: what was painted
+  # is gone, and a background line after it is on the screen of tiles.
+  def test_a_background_after_a_painted_title_in_the_setting_up_shows
+    [0, 1].each do |waits|
+      assert_console_shows title_game(waits: waits), frame: 12
+    end
+  end
+
+  def test_the_painted_title_is_gone_while_the_setting_up_waits_on_tiles
+    assert_console_shows title_game(waits: 10), frame: 8
+    assert_console_shows late_block_game(waits: 10), frame: 8
+  end
+
   private def color(name) = VBlank::Graphics::Color.resolve(name)
+
+  # The picture at frame +frame+ is the interpreter's: the cartridge's on the Advance's run, and
+  # the lowered game's on a checked run, on every pass up to it. The games asked about hold still
+  # around the frame asked for, so it does not matter on which frame a pass ends.
+  private def assert_console_shows(built, frame:)
+    program = built.program(console: game_console)
+    return assert_backends_agree(program, frames: frame) if VBlank::Testing.checked?
+
+    console, = console_picture(program, frame, "BGPICTURE", [])
+    oracle = VBlank::IR::Backends::Reference.new.run(program, frames: frame).screen.shown
+
+    assert_empty mismatched_pixels(oracle, console).first(3), "the pictures differ at frame #{frame}"
+  end
+
+  # A painted square for a frame, then tiles, then +waits+ waits and the line of the background.
+  private def title_game(waits:)
+    console = game_console
+    VBlank.game("TITLE", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      fill_rect 0, 0, 40, 40, :green
+      wait_vblank
+      screen :tiled
+      waits.times { wait_vblank }
+      background :field, tiles: :t, map: ["a" * 10] * 8
+      tick = 0
+      game_loop { tick += 1 }
+    end
+  end
 
   # A painted screen for a frame, then tiles, then +waits+ waits and the line of the background in
   # the game block. A room of tiles and a painted menu take turns after it.

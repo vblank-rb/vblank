@@ -226,6 +226,7 @@ module VBlank
           # game with no backgrounds sends no table of colours that would carry it.
           def emit_screen(node)
             emit_late_pages_setting(IR::LatePages.setting_of(node))
+            return emit_change_of_screen(node) if changes_screen_while_setting_up?(node)
             return if @layout.modes.switched_per_scene? || scene_handover.scene_screen?(node)
 
             backdrop = scene_handover.backdrop_of(node) # nil: it follows a list, and stays as the list has it
@@ -263,6 +264,36 @@ module VBlank
             return @background_drawing.emit_display_control_written(value | initial_forced_blank_bit) if late.zero?
 
             emit_display_control_keeping(value & ~late, late)
+          end
+
+          # Is +node+ a `screen` line of the setting up that names another kind of screen than the
+          # one up? Its statements are lowered for the screen they run on
+          # (IR::Modes#mode_of_statement).
+          def changes_screen_while_setting_up?(node)
+            return false unless @emitting_setup && @layout.modes.crosses_display_systems?
+            return false unless IR::SceneHandover::DISPLAYS.key?(node.mode)
+
+            IR::SceneHandover.crossing?(IR::Modes::SCREEN_OF_MODE.fetch(@lowering.mode), node.mode)
+          end
+
+          # A `screen` line of the setting up that names another kind of screen changes it where it
+          # is written, as a scene taking over does (#emit_scene_mode): what was painted is gone,
+          # the tile pictures go up, and so does what has been put up. The picture stays switched
+          # off if no line before this one waited for the screen.
+          def emit_change_of_screen(node)
+            mode = @layout.modes.mode_named_by(node)
+            line = node
+            line = line.parent until line.parent.kind == :program
+            held = scene_handover.after_wait?(line) ? 0 : initial_forced_blank_bit
+            backdrop = scene_handover.backdrop_of(node) # nil: it follows a list, and stays as the list has it
+            @scene_entry.emit_unless_holds(MODE_STATE, mode_state_marker(mode)) do
+              emit_painted_screen_wiped(mode, backdrop)
+              enter_mode(mode, held)
+              next unless IR::SceneHandover.tiles?(node.mode)
+
+              emit_backdrop_color(backdrop) if scene_handover.backdrops? && backdrop
+              emit_always_up
+            end
           end
 
           # A game that never calls `screen` DRAWS ON A BITMAP SCREEN, as if its first line were
@@ -934,7 +965,7 @@ module VBlank
           def emit_scene_mode(name)
             mode = scene_handover.arrival(name).mode
             @scene_entry.emit_unless_holds(MODE_STATE, mode_state_marker(mode)) do
-              emit_painted_screen_wiped(name, mode)
+              emit_painted_screen_wiped(mode, scene_handover.arrival(name).backdrop)
               enter_mode(mode)
               emit_always_up if IR::SceneHandover.tiles?(IR::Modes::SCREEN_OF_MODE.fetch(mode))
             end
@@ -946,11 +977,10 @@ module VBlank
           # both of a tear-free screen's pages. One painted screen reached from the other keeps the
           # picture, as the interpreter does (Reference#exec_screen). A game that never leaves its
           # painted screens pays nothing, and one that does pays a fill on the pass it crosses.
-          def emit_painted_screen_wiped(scene, mode)
+          def emit_painted_screen_wiped(mode, backdrop)
             return unless @layout.modes.crosses_display_systems?
             return unless [IR::Modes::DIRECT, IR::Modes::BUFFERED].include?(mode)
 
-            backdrop = scene_handover.arrival(scene).backdrop
             direct = mode == IR::Modes::DIRECT
             @scene_entry.emit_unless_holds(MODE_STATE, direct ? MODE_BUFFERED : MODE_DIRECT) do
               direct ? emit_screen_filled(backdrop) : @buffered.emit_both_pages_filled(backdrop)
@@ -1268,12 +1298,12 @@ module VBlank
           # that switches the hardware into it.
           def mode_state_marker(mode) = MODE_MARKERS.fetch(mode, MODE_DIRECT)
 
-          def enter_mode(mode)
+          def enter_mode(mode, held = 0)
             case mode
-            when :tiled then enter_tiled_mode
-            when :affine then enter_affine_mode
-            when :buffered then enter_buffered_mode
-            else enter_direct_mode
+            when :tiled then enter_tiled_mode(held)
+            when :affine then enter_affine_mode(held)
+            when :buffered then enter_buffered_mode(held)
+            else enter_direct_mode(held)
             end
           end
 

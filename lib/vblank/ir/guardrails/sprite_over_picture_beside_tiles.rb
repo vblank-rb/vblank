@@ -33,7 +33,9 @@ module VBlank
 
           def detect(program)
             sprite = IR::SpritesOverPicture.first_in(program)
-            return [] unless sprite && Modes.resolve(program).crosses_display_systems?
+            # A painted title above the game loop, left once for tiles, is no switching back and
+            # forth, so it does not count.
+            return [] unless sprite && Modes.resolve(program).scenes_cross_display_systems?
 
             name = sprite.declared || sprite.name
             [Finding.new(check: NAME, severity: :error, node: sprite,

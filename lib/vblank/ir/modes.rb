@@ -67,8 +67,11 @@ module VBlank
       # Is +name+ a scene's func, by the prefix the builder gives one?
       def self.scene_func?(name) = name.to_s.start_with?("_scene_")
 
-      # The boot screen mode: the mode declared at the top level, or :direct.
+      # The boot screen mode: the first mode declared at the top level, or :direct.
       attr_reader :default_mode
+
+      # The screen the game loop runs on: the one the setting up ends on.
+      attr_reader :loop_mode
 
       # func name -> :direct | :buffered, for every func reachable from an entry
       # point (unreached funcs, which never render, are absent).
@@ -81,17 +84,17 @@ module VBlank
       # Does any scene double-buffer? When false, a program stays entirely on the
       # single-buffered path (no palette, no page flips).
       def any_buffered?
-        @default_mode == BUFFERED || @func_mode.value?(BUFFERED)
+        modes_reached.include?(BUFFERED)
       end
 
       # Does any scene run in tiled mode?
       def any_tiled?
-        @default_mode == TILED || @func_mode.value?(TILED)
+        modes_reached.include?(TILED)
       end
 
       # Does any scene run on the affine (rotate/scale) background layer?
       def any_affine?
-        @default_mode == AFFINE || @func_mode.value?(AFFINE)
+        modes_reached.include?(AFFINE)
       end
 
       # Does the program cross a display-system boundary — bitmap, tiled, and affine
@@ -101,8 +104,13 @@ module VBlank
       # for (the mode register plus the VRAM/OAM layout), not just flip a page. A
       # program that stays on one system is left on its existing path.
       def crosses_display_systems?
-        systems = (@func_mode.values + [@default_mode]).map { |m| BITMAP_MODES.include?(m) ? :bitmap : m }
-        systems.uniq.size > 1
+        modes_reached.map { |mode| display_system(mode) }.uniq.size > 1
+      end
+
+      # Do the screens the scenes and the boot run on cross a display system? Not asked of the
+      # `screen` lines the setting up runs through on its way to the game loop.
+      def scenes_cross_display_systems?
+        (@func_mode.values + [@default_mode]).map { |mode| display_system(mode) }.uniq.size > 1
       end
 
       # Is the display switched as each scene takes over? A program whose scenes do not
@@ -111,14 +119,13 @@ module VBlank
       def switched_per_scene? = any_buffered? || crosses_display_systems?
 
       # Every mode some part of the program draws in, the boot mode among them.
-      def modes_in_use = (@func_mode.values + [@default_mode]).uniq
+      def modes_in_use = modes_reached.uniq
 
       # Whether the program mixes modes — some scene direct, some buffered. A
       # single-mode program can be judged as a whole; a mixed one has to be judged
       # scene by scene, since each mode has its own drawing budget.
       def mixes_direct_and_buffered?
-        seen = @func_mode.values + [@default_mode]
-        seen.include?(DIRECT) && seen.include?(BUFFERED)
+        modes_reached.include?(DIRECT) && modes_reached.include?(BUFFERED)
       end
 
       # The resolved mode of a func: what it was reached as, or the boot mode for a
@@ -126,6 +133,13 @@ module VBlank
       def mode_of(name)
         @func_mode.fetch(name, @default_mode)
       end
+
+      # The screen a statement of the main body runs on: the boot mode until a `screen` line of the
+      # setting up changes it, and #loop_mode for the game loop. A routine's own is in #func_mode.
+      def mode_of_statement(statement) = @statement_modes.fetch(statement.object_id, @default_mode)
+
+      # The mode the `screen` statement +screen+ names.
+      def mode_named_by(screen) = declared_mode([screen])
 
       # Which of +nodes+ belong to a scene drawn on the tiled screen.
       #
@@ -155,8 +169,7 @@ module VBlank
       # lowering still emits it in that mode — leaving its colors out would make the
       # build ask the table for a color it was never given.
       def buffered_scopes
-        scopes = []
-        scopes.concat(main_body) if @default_mode == BUFFERED
+        scopes = main_body.select { |statement| mode_of_statement(statement) == BUFFERED }
         @funcs.each { |name, func| scopes << func if mode_of(name) == BUFFERED }
         scopes
       end
@@ -170,7 +183,8 @@ module VBlank
         @func_mode = {}
         @scene_funcs = []
         @default_mode = boot_mode
-        scene_targets.each { |target| assign_func_mode!(target, @default_mode, scene: true) }
+        walk_setting_up
+        scene_targets.each { |target| assign_func_mode!(target, @loop_mode, scene: true) }
         # A plain `call` sitting directly in the main loop — chiefly `once_a_frame`'s
         # hidden routine, but any bare per-frame helper the same way — is not a scene:
         # it doesn't own the display, it runs every real frame regardless of which
@@ -184,13 +198,17 @@ module VBlank
         # scene's own display: its hidden routine's preamble re-enters its own mode
         # every frame, right after the real scene already presented that frame's
         # sprites, clearing them before the console ever shows them.
-        (main_body_call_targets - scene_targets).each { |target| assign_func_mode!(target, @default_mode, scene: false) }
+        assign_main_body_call_modes!
         @func_mode.freeze
         @scene_funcs.freeze
       end
 
-      def assign_func_mode!(name, inherited, scene:)
+      # +first_wins+ leaves a routine that already has a mode as it is, rather than stopping the
+      # build where the two differ.
+      def assign_func_mode!(name, inherited, scene:, first_wins: false)
         func = @funcs[name] or return
+        return if first_wins && @func_mode.key?(name)
+
         mode = declared_mode(func.children) || inherited
         @scene_funcs << name if scene && !@scene_funcs.include?(name)
 
@@ -205,7 +223,7 @@ module VBlank
         end
 
         @func_mode[name] = mode
-        call_targets(func).each { |target| assign_func_mode!(target, mode, scene: false) }
+        call_targets(func).each { |target| assign_func_mode!(target, mode, scene: false, first_wins: first_wins) }
       end
 
       # The screen mode a run of statements declares, via a `screen` node among
@@ -240,21 +258,57 @@ module VBlank
         BITMAP_MODES.include?(looped) ? looped : DIRECT
       end
 
+      # The setting up runs down the program, so a `screen` line there that names another kind of
+      # screen changes it for every line after. The game loop runs on the screen the setting up
+      # ends on.
+      def walk_setting_up
+        mode = @default_mode
+        setting_up, loops = main_body.partition { |node| node.kind != :loop }
+        @statement_modes = {}
+        @setup_modes = [mode]
+        setting_up.each do |statement|
+          @statement_modes[statement.object_id] = mode
+          statement.walk.each do |node|
+            next unless node.kind == :screen && SCREEN_OF_MODE.value?(node.mode)
+
+            declared = declared_mode([node])
+            next if display_system(declared) == display_system(mode)
+
+            @setup_modes << (mode = declared)
+          end
+        end
+        @loop_mode = mode
+        loops.each { |statement| @statement_modes[statement.object_id] = mode }
+      end
+
+      def display_system(mode) = BITMAP_MODES.include?(mode) ? :bitmap : mode
+
+      # The routines the main body calls other than by a scene dispatch take the screen of the
+      # statement that calls them. The game loop's calls go first: a routine both call runs every
+      # pass, and keeps the loop's screen.
+      def assign_main_body_call_modes!
+        scenes = scene_targets
+        loops, setting_up = main_body.partition { |node| node.kind == :loop }
+        loops.each { |statement| assign_call_modes!(statement, scenes, first_wins: false) }
+        setting_up.each { |statement| assign_call_modes!(statement, scenes, first_wins: true) }
+      end
+
+      def assign_call_modes!(statement, scenes, first_wins:)
+        statement.walk.reject { |node| node.kind == :case }.flat_map(&:callees).each do |target|
+          next if scenes.include?(target)
+
+          assign_func_mode!(target, mode_of_statement(statement), scene: false, first_wins: first_wins)
+        end
+      end
+
+      # Every mode named: the routines', the boot mode, and each the setting up changes to.
+      def modes_reached = @func_mode.values + @setup_modes
+
       # The funcs a scene dispatch (case node) in the main body picks — the real mode-switch
       # entry points, the only routines that "own" the display the way a scene does.
       def scene_targets
         targets = []
         main_body.each { |node| node.walk { |n| n.clauses.each { |_value, target| targets << target } if n.kind == :case } }
-        targets
-      end
-
-      # Every func called from somewhere in the main body other than by a scene dispatch — this
-      # catches `once_a_frame`'s hidden routine and any other bare per-frame helper, and a
-      # routine picked by number, alongside a scene dispatch's own targets (a scene can itself be
-      # reached by a plain `call` too, e.g. a game with no scene dispatch at all).
-      def main_body_call_targets
-        targets = []
-        main_body.each { |node| node.walk { |n| targets.concat(n.callees) unless n.kind == :case } }
         targets
       end
 

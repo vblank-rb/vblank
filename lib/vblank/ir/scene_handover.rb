@@ -360,8 +360,6 @@ module VBlank
         first_of_line_and_change(@program.children, background, {}, changes) != :line
       end
 
-      private
-
       # Whether +line+, one of the program's own, follows a line that waits for the screen.
       def after_wait?(line)
         lines = @program.children
@@ -369,6 +367,8 @@ module VBlank
                                 lines.length
         lines.index { |node| node.equal?(line) } > @first_waiting_line
       end
+
+      private
 
       # Whether the block is true of one of +statements+, or of a statement of a routine they call.
       def reaches?(statements, asked = {}, &wanted)
