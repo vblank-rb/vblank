@@ -105,7 +105,7 @@ class TestInput < Minitest::Test
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       Builder.new.instance_eval do
         screen :tiled, backdrop: :black
-        before_the_loop = var :before_the_loop, 0
+        before_the_loop = 0
         before_the_loop = 1 if pressed(:start)
         game_loop { halt }
       end

@@ -22,6 +22,7 @@ class TestSavePlaces < Minitest::Test
     built(save_memory: save_memory) do
       screen :tiled, backdrop: :black
       records.each do |name, spec|
+        # `var`: a variable for each record, under a name made from the record's.
         kept = spec[:bytes] ? list(:"#{name}_list", capacity: spec[:bytes], width: :byte) : var(:"#{name}_var", 0)
         save_data(name, copies: spec.fetch(:copies, 1)) { keep kept }
       end

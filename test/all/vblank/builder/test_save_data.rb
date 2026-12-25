@@ -1005,6 +1005,7 @@ class TestSaveData < Minitest::Test
     assert_match(/is record 17, and a game can have 16/, message)
   end
 
+  # `var`: `peek` is handed the variable itself, whose name the refusal says.
   def test_a_copy_the_record_does_not_have_is_a_friendly_error
     assert_match(/has 3 copies, counted from 0, so it has no copy 3/,
                  refused { h = 0; save_data(:f, copies: 3) { keep h }[3].save })
@@ -1061,6 +1062,7 @@ class TestSaveData < Minitest::Test
       files = save_data(:file) { keep hearts }
     end
     builder.finalize_program
+    # `var`: `keep` is handed a variable's handle after the record is laid out.
     lives = builder.instance_eval { var :lives, 3 }
     message = assert_raises(ArgumentError) { files.keep lives }.message
     assert_match(/save_data :file is already laid out/, message)

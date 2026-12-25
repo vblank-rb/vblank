@@ -75,6 +75,9 @@ end
 #
 # The `var` lines in this file stay: the trees are hand-built, where a plain number is not a game
 # number.
+#
+# The `var` lines in this file stay: each refusal is of a number the game keeps, and a plain
+# number that no loop writes is a constant.
 class TestTextPlacement < Minitest::Test
   include TextPlacementGames
 

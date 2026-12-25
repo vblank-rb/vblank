@@ -36,6 +36,9 @@ end
 # A save record keeping a plain number, on the plain Ruby compiler: `keep` is handed the number
 # Ruby holds, and reads from the line which place that number is in. What a save and a load put
 # back is the interpreter's answer; between saves the game changes the number as Ruby would.
+#
+# The `var` lines in this file stay: the cases put a `var` line's number beside plain numbers,
+# to be kept in the order written.
 class TestSaveDataPlainNumbers < Minitest::Test
   include RubyAnswers
   include FirstPassPresses

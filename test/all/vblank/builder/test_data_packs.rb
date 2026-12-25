@@ -359,6 +359,7 @@ class TestDataPacks < Minitest::Test
         pack = data_pack(from: from, version: "1") do |slots|
           slots.numbers :sums, count: 1, width: :half, signed: false
           slots.fill_from_copy do |_copy, filled|
+            # `var`: an unpacking is what declares and asks for its variables this way.
             var(:total, 4)
             filled[:sums][0] = var(:total, 4) + 6
           end

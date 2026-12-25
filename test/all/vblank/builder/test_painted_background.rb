@@ -18,8 +18,8 @@ module PaintedBackgroundGames
       image(:sand, "#" => :yellow) { (["########"] * 8).join("\n") }
       tiles :sign, "#" => :stripe
       tiles :ground, "#" => :sand
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
         screen :bitmap, tear_free: tear_free
         background :sign, tiles: :sign, map: ["#" * 8] * 8
@@ -52,8 +52,8 @@ module PaintedBackgroundGames
       tiles :sign, "#" => :stripe
       background :sign, tiles: :sign, map: ["#" * 8] * 8
       fill_rect 100, 100, 8, 8, :green
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene :title do
       end
       scene :field do

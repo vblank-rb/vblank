@@ -47,7 +47,7 @@ class TestSpriteOverPicture < Minitest::Test
       image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
       clear_screen :blue
       sprite :hero, at: [80, 60], over_picture: true
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         fill_rect 80, 60, 8, 8, :red if pass == 2
         pass += 1

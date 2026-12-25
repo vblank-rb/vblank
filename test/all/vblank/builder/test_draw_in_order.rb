@@ -753,7 +753,7 @@ class TestDrawInOrder < Minitest::Test
       image(:block_green, "#" => :green) { block }
       red = sprite :block_red, at: at
       green = sprite :block_green, at: [at[0] + 4, at[1]]
-      half = kept == :var ? var(:half, 0.0) : 0.0
+      half = kept == :var ? var(:half, 0.0) : 0.0 # `var` on purpose: the two are compared
       order = lambda do
         if by_block
           draw_in_order(red, green, take_turns: :first) { half }

@@ -139,7 +139,7 @@ class TestInside < Minitest::Test
     err = assert_raises(ArgumentError) do
       Builder.new.instance_eval do
         screen :bitmap
-        edge = var :edge, 100
+        edge = var :edge, 100 # `var`: a number the game keeps, which the refusal is about
         inside(0, 0, 240, edge) { pixel 1, 1, :red }
       end
     end

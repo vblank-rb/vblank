@@ -67,6 +67,9 @@ end
 #
 # The `var` lines in this file stay: the trees are hand-built, and a number is drawn by its `var`
 # name.
+#
+# The `var` lines in this file stay: `draw_number :score` reads a number by its name, and a
+# plain number that no loop writes is not one the game keeps.
 class TestTiledText < Minitest::Test
   include VBlank::Console::Hardware
   include TiledTextGames
