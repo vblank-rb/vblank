@@ -36,6 +36,14 @@ class TestFramesSincePowerOnOnThePlayStation < Minitest::Test
     assert_equal seen.due, seen.reading
   end
 
+  # Sending the song's sounds to the sound chip, and spinning, take frames before the game's first
+  # pass. They are shown frames too.
+  def test_a_screen_held_to_a_frame_changes_on_it_with_or_without_songs
+    changed = green_frames(:ps1, hold: GREEN_FROM_FRAME, busy: BUSY, songs_in_every_build: true)
+
+    assert_equal 1, changed.values.uniq.size, "the frame each build's screen changed on, counted from power-on: #{changed}"
+  end
+
   private
 
   # A counting game (`passes`, and `first` read on the first pass) that keeps a table of +words+ words.
@@ -55,13 +63,5 @@ class TestFramesSincePowerOnOnThePlayStation < Minitest::Test
     end
     b.finalize_program
     b.program
-  end
-
-  # Sending the song's sounds to the sound chip, and spinning, take frames before the game's first
-  # pass. They are shown frames too.
-  def test_a_screen_held_to_a_frame_changes_on_it_with_or_without_songs
-    changed = green_frames(:ps1, hold: GREEN_FROM_FRAME, busy: BUSY, songs_in_every_build: true)
-
-    assert_equal 1, changed.values.uniq.size, "the frame each build's screen changed on, counted from power-on: #{changed}"
   end
 end

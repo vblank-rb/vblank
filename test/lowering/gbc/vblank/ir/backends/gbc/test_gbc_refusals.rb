@@ -137,21 +137,6 @@ class TestGBCRefusals < Minitest::Test
     assert_match(/each letter of text is a sprite with code of its own/, error.message)
   end
 
-  private
-
-  # The amount the ghosts layer is seen through: a plain 40, or a number the game keeps and changes.
-  def ghost_program(worked_out:)
-    color_program do
-      screen :tiled
-      image(:ghost, "#" => :white) { "########\n" * 8 }
-      layers :world, :ghosts
-      # `var`: declared only for the case that reads it.
-      see = var(:see, 40) if worked_out
-      layer(:ghosts, transparency: worked_out ? see : 40) { sprite :ghost, at: [40, 40] }
-      game_loop { wait_vblank }
-    end
-  end
-
   # A picture made of pieces is drawn from them, and the Color shows forty at once.
   def test_a_picture_of_more_pieces_than_the_color_shows_is_refused
     pieces = Array.new(41) { |n| [(n % 20) * 8, (n / 20) * 8, Array.new(64, 1)] }
@@ -184,6 +169,21 @@ class TestGBCRefusals < Minitest::Test
 
     assert_match(/tested pixel by pixel/, error.message)
     assert_match(/give the sprite a hitbox:/, error.message)
+  end
+
+  private
+
+  # The amount the ghosts layer is seen through: a plain 40, or a number the game keeps and changes.
+  def ghost_program(worked_out:)
+    color_program do
+      screen :tiled
+      image(:ghost, "#" => :white) { "########\n" * 8 }
+      layers :world, :ghosts
+      # `var`: declared only for the case that reads it.
+      see = var(:see, 40) if worked_out
+      layer(:ghosts, transparency: worked_out ? see : 40) { sprite :ghost, at: [40, 40] }
+      game_loop { wait_vblank }
+    end
   end
 
   private def messages_program

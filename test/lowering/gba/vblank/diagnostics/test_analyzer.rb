@@ -231,19 +231,6 @@ class TestAnalyzer < Minitest::Test
     assert_nil Analyzer.measure_program(b.program).per_pass
   end
 
-  private
-
-  # Build a game loop that draws +n+ full screens a frame and measure what one pass costs.
-  def measure_pass(clears)
-    b = Builder.new
-    b.instance_eval do
-      screen :bitmap
-      game_loop { clears.times { clear_screen :blue } }
-    end
-    b.finalize_program
-    Analyzer.measure_passes(b.program)
-  end
-
   # ---- measuring a program must not change it ----
   #
   # Reading a frame rate means counting frames, which means adding something to count them.
@@ -280,6 +267,19 @@ class TestAnalyzer < Minitest::Test
     Analyzer.boot_into(program, :state, 1)
 
     assert_equal before, program.to_h
+  end
+
+  private
+
+  # Build a game loop that draws +n+ full screens a frame and measure what one pass costs.
+  def measure_pass(clears)
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      game_loop { clears.times { clear_screen :blue } }
+    end
+    b.finalize_program
+    Analyzer.measure_passes(b.program)
   end
 
   def counting_program
