@@ -103,4 +103,18 @@ class TestMethodNames < Minitest::Test
     end
     assert_none found, "These names are abbreviations. Spell out what they hold or do:"
   end
+
+  # A large class here is many modules mixed into one (the builder, a console's lowering), each kept
+  # under the class. Where two of them define one name, the one mixed in later answers the other's
+  # calls too, and Ruby says nothing.
+  def test_no_two_modules_of_one_class_define_the_same_method
+    classes = ObjectSpace.each_object(Class).select { |each| each.name&.start_with?("VBlank::") }
+    found = classes.flat_map do |mixed|
+      defined = mixed.included_modules.select { |part| part.name&.start_with?("#{mixed.name}::") }.flat_map do |part|
+        (part.instance_methods(false) + part.private_instance_methods(false)).map { |name| [name, part.name] }
+      end
+      defined.group_by(&:first).values.select { |both| both.size > 1 }.map { |both| "#{both.map(&:last).join(' and ')}  #{both.dig(0, 0)}" }
+    end
+    assert_none found, "These names are defined twice in one class, so one replaces the other. Rename one:"
+  end
 end
