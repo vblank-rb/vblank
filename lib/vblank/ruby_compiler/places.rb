@@ -1426,7 +1426,7 @@ module VBlank
 
         owners = @builder.setup_part_owners(key, place)
         @variables[key] = @builder.with_part_owners(owners) do
-          Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze)
+          @builder.noting_lasting_places { Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze) }
         end
       end
 
@@ -1924,7 +1924,7 @@ module VBlank
         join_drawn_number(start.name, owners, label) if drawn
         @played_field_names << name
         @variables[key] = @builder.with_part_owners(owners) do
-          kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
+          kept_start(@builder.noting_lasting_places { Kinds::Variable.started(@builder, label, start, place, site: [key].freeze) }, start, place, [key].freeze)
         end
         @variables[key].tap { |variable| note_field_marks(variable, object, name) }
       end
@@ -3081,7 +3081,7 @@ module VBlank
         # A `var` line's handle is declared already, in the part its line is in.
         owners = start.is_a?(DSL::Value) && start.handle? ? [] : @builder.setup_part_owners(key, place)
         @variables[key] = @builder.with_part_owners(owners) do
-          kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place, [key].freeze)
+          kept_start(@builder.noting_lasting_places { Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze) }, start, place, [key].freeze)
         end
         if sets
           store_numbers_set_again(@variables[key], sets)

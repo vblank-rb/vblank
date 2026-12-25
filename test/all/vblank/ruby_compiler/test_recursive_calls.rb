@@ -3,10 +3,8 @@
 require "test_helper"
 require "ruby_answers"
 
-# A routine that calls itself, with no local of the pass across the call, builds on the compiler
-# and answers as Ruby does (PerFrameVerbs#refuse_recursive_calls! refuses only the calls a local
-# lives across). The cartridge consoles' builds refuse any routine that calls itself, so this plays
-# on the interpreter's run; the refusals every run gives are test/all/vblank/ruby_compiler/test_methods.rb's.
+# A `func` that calls itself from plain Ruby answers as Ruby does. Methods that call themselves are
+# in test_self_calls.rb.
 class TestRecursiveCalls < Minitest::Test
   include RubyAnswers
 

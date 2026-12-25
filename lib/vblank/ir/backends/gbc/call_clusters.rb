@@ -98,8 +98,8 @@ module VBlank
 
           # How many times a pass each section runs, by name: once where no other routine calls it,
           # else what its callers make of it. Worked out callers first, without recursion, so a long
-          # chain of calls is no deeper than a short one. A routine that calls itself is refused
-          # before anything is lowered; one caught in such a ring is never reached and runs once.
+          # chain of calls is no deeper than a short one. A routine that calls itself, or is
+          # called from one alone, is never reached and counts as run once.
           def runs_by_section
             out_of = @calls.group_by { |call| call.caller.name }
             waiting = @calls.each_with_object(Hash.new(0)) { |call, into| into[call.callee.name] += 1 }

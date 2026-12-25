@@ -45,8 +45,7 @@ module VBlank
         end
 
         # What one call of the routine +name+ names, the routines it calls included. A routine that
-        # calls itself is refused before anything is lowered (LoweringPlan#refuse_unbuildable!), so
-        # one met again while it is being counted adds nothing.
+        # calls itself adds nothing where it is met again while it is being counted.
         def routine_counts(name)
           return {} unless @funcs.key?(name) && !@counting.include?(name)
 

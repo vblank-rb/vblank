@@ -1323,7 +1323,7 @@ module VBlank
         declaration!
         category :control
         operands name: :name, fast: :flag, loads_first: :flag, on_chip: :flag, measure_holding: :list,
-                 glyph_rows: :list
+                 glyph_rows: :list, reentrant: :flag
         accesses_nothing
       end
 

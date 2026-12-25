@@ -20,11 +20,12 @@ module VBlank
         # D0, D1, D2... Nothing is kept in a register from one statement to the next, so a statement
         # never has to know what came before it.
         #
-        # Where things live. The game's variables, and each routine's own numbers — a loop's count, a
-        # `case`'s reading — are places in work RAM (Memory) fixed while the program is built, so a
-        # routine cannot call itself, and a program in which one can is refused. A5 points at the
-        # middle of work RAM, and every place is named as a distance from it. Every routine is called
-        # with JSR and returns with RTS, so it can be anywhere in the cartridge.
+        # Where things live. The game's variables, and each routine's own numbers — a loop's count,
+        # a `case`'s reading — are places in work RAM (Memory) fixed while the program is built, so
+        # a program saves the numbers of a routine that calls itself (IR::SelfCalls), and one that
+        # does not is refused. A5 points at the middle of work RAM, and every place is named as a
+        # distance from it. Every routine is called with JSR and returns with RTS, so it can be
+        # anywhere in the cartridge.
         #
         # It makes the kinds in its two tables, and refuses by name a program that reaches one it does
         # not make yet (NOT_LOWERED_YET), and one a Genesis cannot do at all in the words its

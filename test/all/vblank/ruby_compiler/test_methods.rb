@@ -640,20 +640,17 @@ class TestMethods < Minitest::Test
     end
   end
 
-  def test_a_method_that_calls_itself_is_refused_for_now
-    game = VBlank.game("ITSELF", consoles: %i[gba]) do
-      screen :bitmap
+  def test_a_method_of_one_object_that_calls_itself_answers_as_ruby_does
+    agrees("looper.down(k)", reads: %i[k m], passes: 4, on: COMPILER) do
       looper = Object.new
-      def looper.down(n) = n.zero? ? 0 : down(n - 1)
+      def looper.down(n) = n.zero? ? 7 : down(n - 1) + 2
       k = 0
+      m = 0
       game_loop do
         k += 1
-        looper.down(k)
+        m = looper.down(k)
       end
     end
-
-    error = assert_raises(VBlank::RubyCompiler::Refused) { game.program }
-    assert_match(/A method that calls itself/, error.message)
   end
 
   # --- parameters are locals of the method's own ---
@@ -867,10 +864,10 @@ class TestMethods < Minitest::Test
     end
   end
 
-  # A routine's locals are one set for the game, so a `call` back into the routine while one of
-  # them still holds a number the game works out would overwrite it; Ruby gives each call its own.
-  def test_a_call_back_into_a_routine_whose_local_lives_across_it_is_refused_for_now
-    refused("n = d * 10 + 1; call :deeper; m = m * 100 + n", /`call` that can come back to the routine it is in/, on: :compiled) do
+  # A routine called back while one of its locals holds a number the game works out keeps each
+  # call's own, as Ruby does.
+  def test_a_call_back_into_a_routine_keeps_the_local_of_each_call
+    agrees("n = d * 10 + 1; call :deeper; m = m * 100 + n", reads: %i[d m], passes: 2, on: COMPILER) do
       d = 0
       m = 0
       func :deeper do
@@ -889,8 +886,8 @@ class TestMethods < Minitest::Test
     end
   end
 
-  def test_a_call_back_through_another_routine_with_an_object_living_across_it_is_refused_for_now
-    refused("c = CompiledPoint.new(d, 0); c.x += 1; call :other", /`call` that can come back to the routine it is in/, on: :compiled) do
+  def test_a_call_back_through_another_routine_keeps_the_object_of_each_call
+    agrees("c = CompiledPoint.new(d, 0); c.x += 1; call :other", reads: %i[d m], passes: 2, on: COMPILER) do
       d = 0
       m = 0
       func :first do

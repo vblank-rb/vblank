@@ -18,8 +18,8 @@ module VBlank
         # back 1 the caller hands back 1 too (Statements::Resume), and when it is called again it calls the
         # callee again, which carries on from its own counter. The driver plays the game by calling the
         # main routine once a frame until it hands back 0. A routine's locals become globals of its own,
-        # since a step after a wait still reads them; no routine calls itself (LoweringPlan refuses
-        # it), so one of each is enough.
+        # since a step after a wait still reads them; no routine that calls itself waits
+        # (IR::SelfCalls refuses it), so one of each is enough.
         #
         # So between frames the whole place a game has reached is in its globals, and a game whose
         # globals are written out and read back into a fresh run plays on as the first would have.
@@ -47,7 +47,6 @@ module VBlank
         # printers each print the steps their own way, and none of them has to know which routines
         # wait.
         class Resumable
-
           WAIT = "rg_wait_vblank"
           CALL_ROUTINE = "rg_call_routine"
           MAIN = "rg_game_main"

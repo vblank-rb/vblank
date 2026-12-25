@@ -428,7 +428,7 @@ module VBlank
         following = siblings[siblings.index { |child| child.equal?(call.node) } + 1]
         record_at(Builder::StatementMark.new(container: call.node.parent, last: call.node)) do
           picked.write_value(state_number(call.name, call.line)) if call.name && (!kept || (first && given))
-          record_scene_by_name(picked, nil, false, call.line)
+          record_scene_by_name(picked, nil, call.line)
         end
         by_name = @ruby_compiler_scenes_by_name.last
         complete_scene_by_name(by_name)

@@ -38,6 +38,7 @@ their titles. Another 50 or so are about Ruby that was refused and need not have
 | 11 | Errors naming the line | None found | 1,100 | in 2 | Our own |
 | 12 | What runs after a line | Control flow successors | 60 | 0 | Weaker: a trace for the rest |
 | 13 | A trial walk, taken back | Backtracking, tentative parsing | 100 | 1 | Our own |
+| 14 | A method that calls itself | Hybrid stack model | 450 | 0 | Standard, with two changes |
 
 The bugs of 10 include every slow, large or memory-hungry build, since reading code again was a
 common cause. Mending 10 was tried and set aside (below), so it is not on the shortlist.
@@ -447,6 +448,34 @@ does not stand inside the branch. Ours leaves the trial at the first line that d
 walk taken back has to leave nothing: names, lent variables, starts. **Judgement: our own.** The
 known loops still walk their rounds to the end and could be left early the same way.
 
+### 14. A method that calls itself
+
+*Files: `self_calls.rb`, `ir/self_calls.rb`.*
+
+**The method.** A small processor reaches a fixed place much faster than a place on a stack, so
+compilers for one give each function's numbers fixed places, and a function that is called again
+before it has finished then writes over its own. Microchip's XC8 calls this the *compiled stack*,
+and has a [hybrid][35]: a function that is recursive goes on a stack in memory, and every other keeps
+its fixed places. [SDCC][36] (section 3.6) does the same for its small targets, where the author marks
+such a function `__reentrant`. For a program that calls too deep, [cc65][37] has a check of the
+stack an author can turn on, and [RPython][38] puts one in every circle of calls by itself.
+
+**Judgement: standard, with two changes of our own.** Our routines keep their fixed places, and the
+calls that can come back are found by the build, as XC8 finds them. The check of the depth is in
+each such call. Ours differs in where a call's numbers go:
+
+- They are saved around the inner call, and only those the routine still needs after it. The rest of
+  the routine reads its fixed places, at full speed.
+- Each number has a list of its own, read at the depth, and not a place in a frame on one stack.
+  Every console's build could read a list already, so none needed anything new.
+- Which numbers are a call's own is told by the walk that made each: one made outside the circle of
+  routines that call each other was lent in (an object's field, a lambda's local), and is never saved.
+- A routine takes its arguments at fixed places, so a call that hands on its own in another order is
+  the parallel copy of a compiler's moves between registers: each source that a write would lose is
+  copied first.
+
+How deep the calls may go is a sum over the smallest return stack, not a setting.
+
 ## Other tools looked at
 
 - **[Sorbet's compiler][31]** calls back into the Ruby interpreter for what it cannot compile. A
@@ -466,6 +495,7 @@ known loops still walk their rounds to the end and could be left early the same 
 - Bacon and Rajan's paper on counting could not be fetched. Nim's manual stands in for it.
 - Jones, Gomard and Sestoft's book was read only in the sections named. Numba's branch pruning and
   LLVM's MemorySSA were looked at, and nothing here rests on them.
+- The llvm-mos wiki's page on its calling convention refused to be fetched. Nothing here rests on it.
 - The measurement covers the Advance and small examples. No large game was built for it.
 - The experiments of shortlist 3, 4 and 6 have not been tried. Those of 1 and 2 have.
 
@@ -503,3 +533,7 @@ known loops still walk their rounds to the end and could be left early the same 
 [32]: https://docs.micropython.org/en/latest/reference/speed_python.html
 [33]: https://www.cs.utexas.edu/~lin/cs380c/wegman.pdf
 [34]: https://bford.info/packrat/
+[35]: https://onlinedocs.microchip.com/oxy/GUID-BB433107-FD4E-4D28-BB58-9D4A58955B1A-en-US-9/GUID-8EA945CD-3F24-413C-B27F-9CFD067D04AB.html
+[36]: https://sdcc.sourceforge.net/doc/sdccman.pdf
+[37]: https://cc65.github.io/doc/cc65.html
+[38]: https://github.com/pypy/pypy/blob/main/rpython/translator/transform.py

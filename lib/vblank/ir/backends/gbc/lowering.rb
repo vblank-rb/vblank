@@ -20,7 +20,8 @@ module VBlank
         #
         # Where things live. The game's variables, and each routine's own numbers — a loop's count, a
         # `case`'s reading — are places in work memory (Memory), fixed while the program is built, so
-        # a routine cannot call itself, and a program in which one can is refused. Tables go in the
+        # a program saves the numbers of a routine that calls itself (IR::SelfCalls), and one that
+        # does not is refused. Tables go in the
         # part of the cartridge always in view; routines go in the banks, and one in another bank is
         # called through bank 0 (Runtime::Calls's rt_far_call).
         #
@@ -951,10 +952,7 @@ module VBlank
             # And the lists of whole words proven to hold 0..65535 (NumberRanges#unsigned_half_lists),
             # kept in two bytes read back with no sign (Lowering#unsigned_list?).
             def list_widths
-              @list_widths ||= begin
-                ranges = @cache.plan.number_ranges
-                ranges.list_widths.merge(ranges.unsigned_half_lists.to_h { |name| [name, :half] })
-              end
+              @list_widths ||= @cache.plan.number_ranges.list_widths_with_unsigned
             end
 
             # The lists kept in two bytes read back with no sign.
@@ -1041,7 +1039,7 @@ module VBlank
 
             Reach.routines_named(held).any? do |name|
               routines.fetch(name) do
-                routines[name] = false # a routine that calls itself is refused before this
+                routines[name] = false # its answer to a call of its own, while it is asked
                 routines[name] = @funcs.key?(name) && runs_every_pass?(@funcs.fetch(name), routines)
               end
             end

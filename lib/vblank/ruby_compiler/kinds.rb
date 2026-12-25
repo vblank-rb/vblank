@@ -74,6 +74,22 @@ module VBlank
         end
       end
 
+      # The variables that +variable+ keeps its value in: where it keeps an object, those of each
+      # field, and those of the fields of an object a field holds.
+      def self.variable_names(variable)
+        return item_variable_names(variable.read) if variable.is_a?(HeldArray)
+        return [*variable.handle&.name, *variable.beside_names] unless variable.is_a?(MadeVariable)
+
+        [*variable.fields.each_value.flat_map { |field| variable_names(field) }, *variable.beside_names]
+      end
+
+      # The variables of the numbers in +array+, held by a kept object (Making#lasting_field).
+      def self.item_variable_names(array)
+        return [] unless array.is_a?(Walk::PlayedArray)
+
+        array.items.flat_map { |item| item.is_a?(DSL::Value) ? [*item.name] : item_variable_names(item) }
+      end
+
       # A field of an object an unpacking routine makes, kept in variables, that holds an object or
       # a handle as it is: the game itself (`@b`), a handle of the routine (`@copy`, `@pack`), a
       # table, a list or another made object. None of those is a number the console can keep, so the
@@ -824,7 +840,7 @@ module VBlank
         # and `saves_keep_everything` passes it over.
         def note_set_each_pass
           @set_each_pass = true
-          @builder.note_set_each_pass(@handle.name)
+          @builder.note_set_each_pass(@handle.name) if @handle
           @builder.note_set_each_pass(@absent.name) if @absent
           @builder.note_set_each_pass(@tag.name) if @tag
           note_slots_set_each_pass
@@ -1278,6 +1294,7 @@ module VBlank
           super(builder, builder.var(builder.reserve_free_variable_name(name), start), :object, site: site, or_nil: or_nil)
           @room = room
           @counted = counted
+          note_set_each_pass unless counted
           return unless counted && room.is_a?(PoolRoom)
 
           room.note_held_past_pass
@@ -1443,6 +1460,7 @@ module VBlank
         def keep_nil_beside!(start)
           @or_nil = true
           @absent = Variable.absent_variable(@builder, MadeVariable.field_label(@name, :value), start)
+          @builder.note_set_each_pass(@absent.name) if @set_each_pass
           self
         end
 
@@ -1499,7 +1517,15 @@ module VBlank
           new(builder, made.kind, fields, made.sites, site: site, name: name).tap do |variable|
             variable.start_beside_nil!(place)
             builder.nil_answers.flow_to_made_place(made, variable.nil_spot)
+            variable.note_set_each_pass unless lasting
           end
+        end
+
+        # An object has no variable of its own: its fields have, and its flag for nil.
+        def note_set_each_pass
+          @set_each_pass = true
+          @fields.each_value(&:note_set_each_pass)
+          @builder.note_set_each_pass(@absent.name) if @absent
         end
 
         # Keeps a flag for nil where the place was found to hold nil.

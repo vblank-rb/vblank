@@ -32,6 +32,20 @@ module VBlank
           STACK_BYTES = 0x200
           LOW_END = STACK_TOP - STACK_BYTES
 
+          # The most stack one call of a routine takes: the routine's return address, and for one in
+          # another bank the far call's own and the caller's bank (Runtime::Calls::FAR_ARGS_AT).
+          CALL_STACK_BYTES = 6
+
+          # The stack left for the rest of a game, a quarter of it: the calls that lead to a routine
+          # that calls itself, what that one calls, and an interrupt at the deepest point. The most
+          # that any game in examples/ used in all was 79 bytes (400 frames of each, no button
+          # pressed). Nothing stops a game that uses more than this beside its deepest calls: its
+          # stack would run into the numbers kept below it.
+          OTHER_STACK_BYTES = STACK_BYTES / 4
+
+          # How deep routines that call themselves can go (IR::SelfCalls::MOST_CALLS).
+          DEEPEST_CALLS = (STACK_BYTES - OTHER_STACK_BYTES) / CALL_STACK_BYTES
+
           # The banked half, as bank 1 leaves it in view.
           HIGH_START = 0xD000
           HIGH_END = 0xE000

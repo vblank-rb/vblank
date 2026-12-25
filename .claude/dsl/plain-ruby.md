@@ -28,6 +28,11 @@ A method of the game's, or of a class of its own, is compiled like any other lin
 - `ensure` at the end of a method, where each of its lines sets a variable to a value written
   out or to what another variable holds, such as `@busy = false`.
 - `attr_accessor` on a class of your own.
+- **A method that calls itself**, or two that call each other, as a search or a flood fill does. Each call has locals
+  of its own, as in Ruby. At most 64 calls can be inside one another, the same on every console; one more stops the
+  game with a message that names the line. The picture holds still while such a search thinks. To split a long one
+  over passes, keep in an Array what is left to do, and do a part of it on each pass of the game loop. What the caller
+  hands in is the caller's, as in Ruby: a change an inner call makes to an object, or to a local of a lambda, stays.
 
 These do not build yet, and each is refused naming its line:
 
@@ -40,6 +45,13 @@ These do not build yet, and each is refused naming its line:
 | `rescue` in a method | test for the fault first, and `return` |
 | any other `ensure`, and `begin` with `ensure` | write those lines last, and again before each `return` |
 | `catch` and `throw` | `return` from a method |
+| in a method that calls itself, an Array or a Hash the method makes and reads again after the inner call | make one Array above the game loop, with room for each depth: `@moves[(depth * 8) + n]` |
+| a method that calls itself and gives back an object, an Array or a Hash, one made before included | give back a number, such as the object's place in its Array, a name, true, false or nil |
+| a lambda or a proc that calls itself | a `def` that calls itself |
+| a method that calls itself from inside the block of `once_a_frame`, `each_pass` or `inside` | make the call outside the block |
+| `wait_vblank` in a method that calls itself | keep in an Array what is left to do, and do a part on each pass |
+| a method that calls itself from both the game and a timer's `on_tick` | call it from one of them, and set a variable in the other |
+| a method that calls itself from both the game and a `scroll_each_row` block | work the numbers out in the game loop, and read them in the block |
 | `redo` | a `while` that goes round until the turn is good |
 
 ## Built now, or played later

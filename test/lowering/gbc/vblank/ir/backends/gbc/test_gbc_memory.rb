@@ -214,6 +214,13 @@ class TestGBCMemory < Minitest::Test
     assert_operator passed, :>, COLOR.largest_list_bytes, "the two lists share both halves"
   end
 
+  # The Color's return stack is the smallest of the consoles', so what it holds is how deep methods
+  # that call themselves may go on every one.
+  def test_most_calls_is_what_the_colors_stack_holds
+    assert_equal GBC::Runtime::Calls::FAR_ARGS_AT, Memory::CALL_STACK_BYTES
+    assert_equal VBlank::IR::SelfCalls::MOST_CALLS, Memory::DEEPEST_CALLS
+  end
+
   # The Color's build keeps a list of small numbers in a byte each, whatever width the game gave it.
   def test_the_check_counts_a_list_as_narrow_as_the_build_keeps_it
     rom = VBlank.build("SMALL NUMBERS", console: :gbc, out: StringIO.new, err: StringIO.new) do

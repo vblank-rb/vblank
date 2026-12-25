@@ -235,9 +235,9 @@ module VBlank
           def self.boundary_plan(program) = FrameBoundaryCalls.plan(program)
           private_class_method :boundary_plan
 
-          # A handler whose calls go round in a circle has no deepest chain to count either, so it
-          # gets room for a deep one.
-          UNBOUNDED_INTERRUPT_BYTES = 1024
+          # A handler whose calls go round in a circle can go as deep as any such circle may
+          # (IR::SelfCalls::MOST_CALLS), and calls others from there.
+          UNBOUNDED_INTERRUPT_BYTES = (IR::SelfCalls::MOST_CALLS * STACK_BYTES_PER_CALL) + STACK_FLOOR_BYTES
 
           # The trees the console runs on an announcement: every bending background's block
           # and every timer's tick body. There is no one node standing for all of it the way

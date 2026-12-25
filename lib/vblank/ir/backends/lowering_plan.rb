@@ -263,7 +263,7 @@ module VBlank
 
         # Whether the routine +name+ can reach a frame boundary of the game's own: a wait, or a game loop,
         # in it or in a routine it calls. A routine is taken as not waiting while its own calls are asked
-        # about, so one that calls itself (refused elsewhere, #refuse_routines_that_call_themselves!) ends.
+        # about, so one that calls itself, which never waits (IR::SelfCalls), ends.
         def waits?(name)
           (@waits ||= {}).fetch(name) do
             @waits[name] = false
@@ -469,8 +469,8 @@ module VBlank
         #    made yet are refused after all of these, by its lowering);
         # 4. what the console cannot do at all (#refuse_what_console_lacks!), the words the game's own
         #    build has already refused it in, since the build's checks run before any lowering;
-        # 5. a routine that calls itself (#refuse_routines_that_call_themselves!), which the game can
-        #    change and still be for this console.
+        # 5. a routine that calls itself in a program that does not save its numbers
+        #    (#refuse_routines_that_call_themselves!), which no game is.
         #
         # +not_lowered_yet+ is the lowering's table of kinds by part, and +not_made_yet+ its error for
         # one (an error that includes Backends::NotMadeYet). +parts_refused_by_lowering+ are
@@ -659,10 +659,14 @@ module VBlank
         end
 
         # A routine's own numbers are kept at fixed places, so a routine that can come round to
-        # calling itself again would write over its own numbers while it still needs them.
+        # calling itself again would write over its own numbers while it still needs them. A
+        # program from a game saves them itself (IR::SelfCalls) and marks each such routine; one
+        # that does not is refused.
         def refuse_routines_that_call_themselves!
           calls = @called.to_h { |name| [name, Reach.routines_named(Reach.statements_under(@funcs.fetch(name))).uniq & @called] }
           @called.each do |start|
+            next if @funcs.fetch(start).reentrant
+
             seen = []
             waiting = calls.fetch(start).dup
             until waiting.empty?

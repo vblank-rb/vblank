@@ -143,6 +143,7 @@ faster way is" warning in the design is not built.
 | `kinds.rb` | What kind of value a place holds, and the variable that holds it |
 | `branches.rb`, `loops.rb` | Tests and locals; loops, `break` and `next` |
 | `methods.rb` | Calls on the game's own objects, and their fields |
+| `self_calls.rb` | A method that calls itself, made into one routine. `../ir/self_calls.rb` keeps each call's numbers |
 | `making.rb`, `object_room.rb` | Objects made while playing, and the slots they live in |
 | `array_room.rb`, `row_liveness.rb` | Arrays on the console, and when an Array's row is free |
 | `nil_places.rb` | Places that may hold `nil` |

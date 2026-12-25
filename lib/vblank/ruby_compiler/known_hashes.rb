@@ -168,6 +168,7 @@ module VBlank
         end
         note_made_hash_items_scratch(node, hash, items)
         (played_present_keys(hash) - items.keys).each { |key| start_key_absent(node, hash, key) }
+        note_hash_made_in_play(node, hash, items)
       end
 
       # The item variables of a Hash made at +node+. Where the Hash lives no longer than the call
@@ -188,6 +189,23 @@ module VBlank
             @builder.note_made_variable_source(item.handle.name, place(node).to_s)
           end
         end
+      end
+
+      # Each call of a method that calls itself makes a Hash of its own (IR::SelfCalls). One used by
+      # its call alone is kept as the call's locals are. One that may live on is not: its items are
+      # noted, so that a call that still reads them after an inner call is refused.
+      def note_hash_made_in_play(node, hash, items)
+        added = played_present_keys(hash)
+        held = items.keys.select { |key| @places.played_field?(hash, key) && !kept_as_object?(items.fetch(key)) }
+        fields = [*added.map { |key| Places::HashPresent.new(key) }, *held, *added].uniq
+        return if fields.empty?
+
+        names = fields.flat_map { |field| Kinds.variable_names(@places.write_field(hash, field, place(node))) }
+        return names.each { |name| @builder.note_set_each_pass(name) } if hash_dies_with_its_call?(node)
+
+        @builder.hashes_made_in_play << IR::SelfCalls::MadeInPlay.new(
+          kind: "a Hash", names: names, made_by: [@builder.statement_mark.last], emptied: true, place: place(node)
+        )
       end
 
       # Is the Hash the literal at +node+ makes a local of its method that nothing but `[]` and

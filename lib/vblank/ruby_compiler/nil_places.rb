@@ -141,7 +141,7 @@ module VBlank
           @name = name
           @counted = counted
           kind = builder.held_kind(site, place)
-          @held = kind && variable_of(kind)
+          @held = kind && held_variable(kind)
           note_held_set_each_pass
         end
 
@@ -207,7 +207,7 @@ module VBlank
 
           kind = kind_given(value, place)
           kind == :choice ? @builder.choices.note_choice_found(@site) : @builder.note_held_kind(@site, kind)
-          @held = variable_of(kind)
+          @held = held_variable(kind)
           note_held_set_each_pass
           # It held nil before, as code walked again will read it.
           @held.become_or_nil!(place) if kind == :choice
@@ -221,7 +221,7 @@ module VBlank
 
           kind = ThingKind.new(pool_name: pool_of(value).name)
           @builder.note_held_kind(@site, kind)
-          @held = variable_of(kind)
+          @held = held_variable(kind)
           note_held_set_each_pass
         end
 
@@ -229,7 +229,7 @@ module VBlank
         # it is read, so a load has nothing to put back in the variable it keeps. One of setup's
         # (+counted+) lasts.
         def note_held_set_each_pass
-          @held.note_set_each_pass if !@counted && @held.is_a?(Variable) && @held.handle
+          @held.note_set_each_pass if !@counted && @held.is_a?(Variable)
         end
 
         # The pool of the thing +value+ is, or of the thing it may be.
@@ -284,6 +284,9 @@ module VBlank
 
         # A variable of +kind+, holding nil at power-on, or nil where +kind+ names a class whose room
         # no line has made in this build yet, and no build before told of (the next one will).
+        # The variable that holds what the place is given. That of a place setup made lasts.
+        def held_variable(kind) = @counted ? @builder.noting_lasting_places { variable_of(kind) } : variable_of(kind)
+
         def variable_of(kind)
           return ChoiceVariable.new(@builder, @name, @site, counted: @counted) if kind == :choice
           # Nil, a String and a whole number in one place: nil and the String are values of the

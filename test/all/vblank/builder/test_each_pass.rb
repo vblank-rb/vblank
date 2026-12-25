@@ -86,6 +86,31 @@ class TestEachPass < Minitest::Test
     assert_equal [0, 0, 1, 2, 3, 4], steps_by_turn(program, 6)
   end
 
+  # The routine that starts a job comes round to itself here, two jobs deep.
+  def test_two_jobs_whose_steps_start_each_other
+    program = game do
+      screen :bitmap
+      steps = 0
+      each_pass(:there) do |job|
+        steps += 1
+        job.stop
+        each_pass(:back).start
+      end
+      each_pass(:back) do |job|
+        steps += 10
+        job.stop
+        each_pass(:there).start
+      end
+      turn = 0
+      game_loop do
+        turn += 1
+        each_pass(:there).start if turn == 2
+      end
+    end
+
+    assert_equal [0, 0, 11, 22, 33, 44], steps_by_turn(program, 6)
+  end
+
   def test_each_pass_needs_a_block_to_make_a_step
     error = assert_raises(ArgumentError) { Builder.new.instance_eval { each_pass } }
 

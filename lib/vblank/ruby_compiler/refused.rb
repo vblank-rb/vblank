@@ -214,7 +214,7 @@ module VBlank
         words = @held_back ? super.lines.insert(2, "#{@held_back}\n").join : super
         return words if @reached_from.nil?
 
-        "#{words}\nCalled from #{@reached_from.join(', from ')}."
+        "#{words}\nCalled from #{@reached_from.chunk_while { |line, next_line| line == next_line }.map(&:first).join(', from ')}."
       end
 
       # The error for +what+ (a phrase, with code in backticks) at +place+ ("game.rb:42").

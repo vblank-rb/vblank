@@ -247,6 +247,9 @@ module VBlank
         # The routine `start_over :play` calls: part :play's things back as declared.
         start_over: Kind.new(spelling: "__start_over_%{part}", parts: { part: ANY },
                              words: ->(parts) { "putting part :#{parts[:part]} back as declared, for a new game" }),
+        # Where the calls of a routine that calls itself keep one of its numbers, a place for each
+        # call (IR::SelfCalls).
+        saved_number: Kind.new(spelling: "__saved_%{variable}", parts: { variable: ANY }, words: nil),
         # What a full room of objects does on a game built by the plain Ruby compiler
         # (RubyCompiler::RoomSearch).
         object_room_search: Kind.new(spelling: "__object_room_%{part}_%{room}", parts: { part: "freed|loop", room: ANY },
@@ -303,6 +306,7 @@ module VBlank
         when :place_part then "place :#{parts[:place]}"
         when :start_list then "the copy start_over keeps of #{collection_words(parts[:list], arrays)}"
         when :fixed_faces then "an Array given to `draw_place` as faces:"
+        when :saved_number then "the numbers that methods calling themselves keep"
         when :unpacking_part then "the data pack"
         else "list :#{list_name}"
         end

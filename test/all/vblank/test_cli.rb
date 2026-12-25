@@ -1678,14 +1678,17 @@ class TestCLI < Minitest::Test
       File.write(File.join(dir, "again.rb"), <<~GAME)
         require "vblank"
         VBlank.game("AGAIN", consoles: %i[gba gbc]) do
-          func(:again) { call :again }
-          game_loop { call :again }
+          seconds = 0
+          game_loop do
+            rumble frames: 4
+            seconds = clock.hour
+          end
         end
       GAME
       out, status = cli("build", "again.rb", "--console", "gbc", dir: dir)
 
       refute status.success?, out
-      assert_match(/can call itself again/, out)
+      assert_match(/has no rumble motor/, out)
       assert_match(/take :gbc out of consoles:/, out)
       refute_match(/--console gba/, out)
       refute_match(/\.rb:\d+:in/, out, "should not leak a backtrace")

@@ -139,7 +139,6 @@ module VBlank
         not_yet("SA-1 chip on the cartridge"),
         not_yet("Cartridge size measured for each build"),
         driven("Numbers, 32-bit maths, lists, tables, scenes, timers and random numbers", :timer, :rand),
-        not_yet("A routine that calls itself"),
         driven("Profiling and films")
       ])
 
@@ -243,7 +242,6 @@ module VBlank
         driven("Cartridge checked in an emulator"),
         not_yet("Cartridge check on every build"),
         not_yet("A build warning for a scene whose sprites wear more than eight colour lists"),
-        not_yet("A routine that calls itself"),
         not_yet("Numbers kept in one or two bytes without naming a width"),
         driven("Work memory in eight banks")
       ])

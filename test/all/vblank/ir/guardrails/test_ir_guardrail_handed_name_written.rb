@@ -45,6 +45,26 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
     assert_match(/:lives/, said)
   end
 
+  # A local of the pass is a variable only the build knows the name of, and in Ruby a method that
+  # gives its parameter a new number leaves it as it was too.
+  def test_a_local_of_the_pass_handed_on_and_written_says_nothing
+    said = build_warnings do
+      def helper(a)
+        a += 1
+        a * 2
+      end
+
+      def outer(x)
+        x += 1
+        helper(x) + x
+      end
+      shown = 0
+      game_loop { shown = outer(shown) % 7 }
+    end
+
+    refute_match(/__/, said)
+  end
+
   def test_a_local_taken_from_a_hash_and_written_is_said
     said = build_warnings do
       states = { left: var(:left_state, 0) } # `var`: a number kept in a Hash

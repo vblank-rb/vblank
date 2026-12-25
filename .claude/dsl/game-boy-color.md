@@ -31,7 +31,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `once_a_frame` — works: the same as on the Advance.
 - `hold_frame` — works: the same as on the Advance.
 - `frames_since_power_on` — works: the number includes the frames that the console uses to set up the game.
-- `each_pass` — works: a step can start its own job again. A step that starts its own job through a routine it calls, or two jobs whose steps start each other, is refused for now: the Game Boy Color build cannot make a routine that calls itself yet.
+- `each_pass` — works: the same as on the Advance.
 - `every` — works: the same as on the Advance.
 - `after` — works: the same as on the Advance.
 - `repeat` — works: the same as on the Advance.

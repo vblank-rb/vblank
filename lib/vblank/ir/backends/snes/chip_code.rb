@@ -23,8 +23,8 @@ module VBlank
         # (Runtime::ChipSums, which says how).
         #
         # A call is link and a jump, and a routine that calls keeps its return address in a word of its
-        # own. So a routine cannot call itself, and a program in which one can is refused before
-        # this is reached (LoweringPlan#refuse_routines_that_call_themselves!).
+        # own. So a routine cannot call itself, and a program in which one does is refused before
+        # this is reached (Lowering::Chip#refuse_chip_self_call!).
         #
         # All of it is one section, so it is all in one bank of the cartridge. The chip jumps with
         # 16-bit addresses inside a bank, and its quick memory takes no notice of which bank a byte

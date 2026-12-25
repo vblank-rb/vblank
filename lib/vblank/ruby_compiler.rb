@@ -114,9 +114,10 @@ require_relative "ruby_compiler/handle_numbers"    # What a handle's method or v
 require_relative "ruby_compiler/words_calls"        # What per-frame code asks of one of several known Strings
 require_relative "ruby_compiler/made_name_calls"   # `call :"level#{n}"`, a pick among the routines it can name
 require_relative "ruby_compiler/stand_ins"        # Random, Time and Date in per-frame code
-# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls,
-# array_records, object_array_calls, array_reorders, drawn_arrays, patterns, array_making,
-# nil_calls, nil_operators, choice_calls and stand_ins: the walk includes them.
+require_relative "ruby_compiler/self_calls"       # A method that calls itself, walked into a routine of its own
+# Must load after branches, loops, methods, self_calls, procs, once, order, exits, making,
+# array_calls, array_records, object_array_calls, array_reorders, drawn_arrays, patterns,
+# array_making, nil_calls, nil_operators, choice_calls and stand_ins: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank
@@ -452,7 +453,6 @@ module VBlank
       return block.rebuilt_with(known: block.known | carried) if carried
 
       # Every routine is recorded by now, so every call that can come back is known.
-      builder.refuse_recursive_calls!
       builder.refuse_drawn_moves_in_walks!
       builder.refuse_unplaceable_parts!
       builder.refuse_rooms_between_lines!
@@ -532,6 +532,11 @@ module VBlank
       end
 
       block.rebuilt_with(known: block.known | written)
+    rescue SelfCallingMethods::Found => e
+      raise IR::InvariantError, "#{e.method_found.name} is known to call itself already" if block.known.include?(e.method_found)
+      carried = known_past_unfit_walk(block, e.builder) and return block.rebuilt_with(known: carried)
+
+      block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known) | [e.method_found])
     rescue Once::MadeAsPlayed => e
       raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
       played_onces = block.played_onces.merge(e.site => e.note).freeze

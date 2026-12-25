@@ -383,6 +383,12 @@ module VBlank
 
       public def set_each_pass?(name) = @set_each_pass.include?(name) # :nodoc:
 
+      # The variables that a call of a method makes and is done with: each local of game code, and
+      # what stands beside it to say that it is nil, or which kind it holds.
+      private def locals_of_game_code = @set_each_pass.to_a
+
+      private def kept_by_once = (@once_kept_words || {}).keys
+
       # The variable +name+ keeps what a `once` or `||=` made as the game plays gave, or that it
       # ran: it lasts from pass to pass, though it was made as a local of the pass is. +words+ say
       # which line keeps it, for a message.

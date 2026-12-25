@@ -950,7 +950,7 @@ module VBlank
 
         fields = given.fields.keys.to_h do |name|
           field = Kinds::MadeVariable.field_label(label, name)
-          [name, Kinds::Variable.made(@builder, field, lasting_field(node, field, made_field(node, given, name)), place(node), lasting: true)]
+          [name, @builder.noting_lasting_places { Kinds::Variable.made(@builder, field, lasting_field(node, field, made_field(node, given, name)), place(node), lasting: true) }]
         end
         Kinds::Made.new(given.kind, fields, placed: true)
       end
@@ -985,7 +985,7 @@ module VBlank
       def lasting_item(node, label, item)
         return lasting_field(node, label, item) unless item.is_a?(DSL::Value)
 
-        Kinds::Variable.made(@builder, label, item, place(node), lasting: true).read
+        @builder.noting_lasting_places { Kinds::Variable.made(@builder, label, item, place(node), lasting: true) }.read
       end
       private :lasting_item
     end

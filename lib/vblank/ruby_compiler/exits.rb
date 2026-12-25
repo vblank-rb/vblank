@@ -114,6 +114,8 @@ module VBlank
 
       def keep_exit_answer(node, answer)
         return if answer.equal?(Loops::ENDS_BY_LEAVING)
+
+        refuse_object_given_back!(node, answer)
         return @exit.answer.write(answer, place(node)) if @exit.answer
         return keep_handle_answer(node, answer) if answer_handle?(answer) && !kept_handle_picked?(answer, place(node))
 

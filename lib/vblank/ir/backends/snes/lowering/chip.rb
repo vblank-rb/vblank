@@ -44,6 +44,7 @@ module VBlank
             # refused by name. A routine nothing calls never runs, and is not refused.
             def refuse_what_chip_cannot_run!
               @chip_routines.each do |name|
+                refuse_chip_self_call!(name) if @funcs.fetch(name).reentrant
                 Reach.statements_under(@funcs.fetch(name)).each do |node|
                   next if Nodes.of_role(:declaration).include?(node.kind)
 
@@ -59,6 +60,13 @@ module VBlank
               raise LoweringError, "The routine #{name.inspect} runs on the Super FX chip. It calls the routine " \
                                    "#{target.inspect}, and that routine does not run on the chip. To fix this, add " \
                                    "on_chip: true to #{target.inspect}, or move the call out of #{name.inspect}."
+            end
+
+            # The chip keeps where each routine goes back to in one place (ChipCode).
+            def refuse_chip_self_call!(name)
+              raise LoweringError, "The routine #{name.inspect} runs on the Super FX chip, and it calls itself. The chip " \
+                                   "cannot do that. To fix this, take on_chip: true off #{name.inspect}, or do the work " \
+                                   "in a loop."
             end
 
             def refuse_chip_step!(name, node)

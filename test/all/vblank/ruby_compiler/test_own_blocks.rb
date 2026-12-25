@@ -325,7 +325,6 @@ class TestOwnBlocks < Minitest::Test
     "a local that may be nil" => [/`x`, which holds/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; x = nil; x = 3 if m > 2; m += part.once_each { x.nil? ? 1 : 2 } } }],
     "a block that may give nil" => [/that gives|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; n = part.once_each { m > 2 ? nil : m }; m += n.nil? ? 1 : 2 } }],
     "a reader" => [/A block given to `n`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.n { 2 } } }],
-    "a routine that comes back while a local lives" => [/can come back to the routine it is in/, proc { part = OwnBlockPart.new; m = 0; func(:a) { x = m + 1; part.once_each { call :b }; m += x }; func(:b) { call :a if m < 3 }; game_loop { call :a } }],
     "a Symbol" => [/`&:succ`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one(1, &:succ) } }],
     "a Symbol to a walk that hands two values" => [/`&:step` given to `each_with_index`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += 1; parts.each_with_index(&:step) } }],
     "a Symbol to a walk of Hash pairs" => [/`&:step` given to `each`/, proc { by = { OwnBlockPart.new => 1 }; m = 0; game_loop { m += 1; by.each(&:step) } }],
@@ -338,6 +337,21 @@ class TestOwnBlocks < Minitest::Test
     "a break that gives an object" => [/A `break` that gives/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; part.once_each { break AnswerOwnBlock.new(m) } } }],
     "an Array to take apart" => [/taken apart/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one([1, 2]) { |a, b| a + b } } }]
   }.freeze
+
+  def test_a_routine_that_comes_back_while_a_local_lives_answers_as_ruby_does
+    agrees("a block calls back", reads: %i[m], passes: 3, on: COMPILER) do
+      part = OwnBlockPart.new
+      m = 0
+      func(:a) do
+        x = m + 1
+        m += 1
+        part.once_each { call :b }
+        m += x
+      end
+      func(:b) { call :a if m.remainder(4) != 0 }
+      game_loop { call :a }
+    end
+  end
 
   REFUSED.each do |name, (words, game)|
     define_method(:"test_#{name.tr(' ', '_')}_is_refused") { refused(name, words, on: :compiled, &game) }

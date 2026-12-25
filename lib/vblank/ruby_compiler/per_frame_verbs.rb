@@ -595,9 +595,8 @@ module VBlank
 
       # A `call` per-frame code makes: the routine it is written in (+from+, a `func` or `scene`
       # name, or nil outside one), the routines it may run (+to+, names, or ANY_ROUTINE for a name
-      # the game works out), whether a local of the pass holds a value the game works out across it
-      # (+live+), and where it is.
-      RoutineCall = Data.define(:from, :to, :live, :place)
+      # the game works out), and where it is.
+      RoutineCall = Data.define(:from, :to, :place)
 
       # The calls per-frame code makes, each a RoutineCall.
       def routine_calls = @ruby_compiler_routine_calls
@@ -605,8 +604,8 @@ module VBlank
       # What a `call` of a name the game works out may run.
       ANY_ROUTINE = :any
 
-      def note_routine_call(from, to, live, place)
-        @ruby_compiler_routine_calls << RoutineCall.new(from: from, to: to, live: live, place: place)
+      def note_routine_call(from, to, place)
+        @ruby_compiler_routine_calls << RoutineCall.new(from: from, to: to, place: place)
         array_pools.note_call_in_walk(to)
         # A call made inside a walk of an Array drawn as sprites, which a routine it runs may move
         # (#refuse_drawn_moves_in_walks!).
@@ -641,21 +640,6 @@ module VBlank
         end
       end
 
-      # Refuses a `call` that can come back to the routine it is written in, through any chain of
-      # calls, while a local of that routine holds a value the game works out. The routine's
-      # locals are one set of variables for the game, where Ruby gives every call its own, so the
-      # inner call would overwrite what the outer one reads after.
-      def refuse_recursive_calls!
-        edges = Hash.new { |hash, name| hash[name] = Set.new }
-        @ruby_compiler_routine_calls.each { |each_call| edges[each_call.from].merge(Array(each_call.to)) if each_call.from }
-        @ruby_compiler_routine_calls.each do |each_call|
-          next unless each_call.live && each_call.from && routine_reaches?(edges, each_call.to, each_call.from)
-
-          raise Refused.not_built_yet(each_call.place, "A `call` that can come back to the routine it is in, " \
-                                                       "while a local of that routine holds a value the game works out,")
-        end
-      end
-
       # Starts this builder on the compiler, with the game's +settings+ (Settings), the places
       # +known+ to be played from the start (Places::Key), and the onces made as the game plays,
       # +played_onces+ (a Once::Note by its Once::Site), and the making sites whose objects change
@@ -671,6 +655,7 @@ module VBlank
         @ruby_compiler_once = {}
         @ruby_compiler_pool_rooms = {}
         @ruby_compiler_routine_calls = []
+        @ruby_compiler_self_calling = SelfCallingMethods::Routines.new(known.grep(SelfCallingMethods::CallsItself))
         @ruby_compiler_room_classes = room_classes
         @ruby_compiler_rooms = {}
         @ruby_compiler_pass_starts = []
@@ -1166,6 +1151,7 @@ module VBlank
         children = mark.container.children
         start = index_of_mark(children, mark) + 1
         return unless at_least_statements?(children, start, HOIST_AT_STATEMENTS)
+        return if calls_back?(children.drop(start))
 
         body = keep_open_area(take_statements_since(mark))
         own = (@variables.to_a.drop(variables_before) & (@pass_locals || [])) | reused
@@ -1185,6 +1171,180 @@ module VBlank
           register_pool_routine(name, body)
         end
         record(IR::Build.call(name))
+      end
+
+      # Do +statements+ call a method that calls itself, and so may be part of it? They stay in it:
+      # a routine of their own would take room on the console's return stack at every depth.
+      def calls_back?(statements)
+        self_calling_routines.any? && statements.any? { |statement| statement.walk.any? { |node| node.callees.any? { |name| self_calling_routines.routine?(name) } } }
+      end
+
+      # The methods of the game that call themselves, and the routines made of them.
+      def self_calling_routines = @ruby_compiler_self_calling
+
+      # A method the walk is in more than once, or is in and about to walk again as +found+ (a
+      # Source::Found): its file, line and name, or nil where no `def` is walked twice.
+      def method_walked_twice(found)
+        walked = @ruby_compiler_call_lefts.compact.map { |left| [left.definition_file, left.definition] }
+        walked << [found.file, found.node]
+        seen = Set.new
+        file, node = walked.reverse.find do |file, node|
+          node.is_a?(Prism::DefNode) && !seen.add?([file, node.location.start_offset])
+        end
+        file && [file, node.location.start_line, node.name]
+      end
+
+      # +name+ noted as a routine the build makes, so a call of it names one, before its body is
+      # walked: #undo_to drops it with what was recorded since its mark.
+      def note_made_routine(name) = @ruby_compiler_hoisted[name] = []
+
+      # Is the routine +name+ still one the build makes: not taken back with what was recorded?
+      def made_routine?(name) = @ruby_compiler_hoisted.key?(name)
+
+      def drop_made_routine(name) = @ruby_compiler_hoisted.delete(name)
+
+      # The statements recorded since +mark+, made the routine +name+.
+      def move_into_routine(mark, name)
+        body = keep_open_area(take_statements_since(mark))
+        @unique_names << name
+        @container_stack.first.add_child(IR::Build.func(name, *body))
+        register_pool_routine(name, body)
+      end
+
+      def call_routine(name) = record(IR::Build.call(name))
+
+      # Runs the block and keeps every variable it makes: each holds a number one routine hands
+      # another, so no call saves it and no other number shares it.
+      def keeping_new_variables
+        before = variables_named
+        made = yield
+        @variables.to_a.drop(before).each { |name| keep_pass_local(name) }
+        made
+      end
+
+      # What the block gives, run with locals of its own, as the variables and the walk of a routine
+      # that calls itself are made: it takes no local a walk around it finished with and leaves it
+      # none, and shares no routine hoisted outside it (#hoist_into_routine), either way. A call of
+      # the routine writes what it writes while whoever calls it holds its locals, from lines the
+      # walk has not reached.
+      def with_locals_of_own
+        free = @ruby_compiler_free_locals
+        shapes = @ruby_compiler_hoisted_shapes
+        @ruby_compiler_free_locals = Hash.new { |hash, key| hash[key] = [] }
+        @ruby_compiler_hoisted_shapes = {}
+        keeping_call_locals { yield }.first
+      ensure
+        @ruby_compiler_free_locals = free
+        @ruby_compiler_hoisted_shapes = shapes
+      end
+
+      # How a message names the routine +name+: a method that calls itself by its own name.
+      def routine_words(name) = self_calling_routines.words(name) || super
+
+      # The calls the walk is in the middle of (SelfCallingMethods#walking_call).
+      def open_calls = @ruby_compiler_open_calls ||= []
+
+      def variables_between_calls = self_calling_routines.variables_between_calls
+
+      def routines_of_methods = self_calling_routines.names
+
+      def note_walked_variables
+        @ruby_compiler_walked_variables = @variables.to_a
+      end
+
+      def variables_walked = @ruby_compiler_walked_variables || []
+
+      def variables_of_routines = @ruby_compiler_variables_of_routines ||= {}
+
+      # Runs the block, which walks code of the routine +name+, and notes the variables it makes or
+      # takes for a local (#local_copy_for). +name+ is nil for code of no routine. A walk of another
+      # routine inside this one is noted to both, since a local of this one may be made a variable
+      # by the walk that writes it.
+      def noting_routine_variables(name)
+        return yield unless name
+
+        noted = (variables_of_routines[name] ||= Set.new)
+        taken = (@ruby_compiler_taken_locals ||= [])
+        taken.push(noted)
+        before = variables_named
+        begin
+          yield
+        ensure
+          noted.merge(@variables.to_a.drop(before))
+          taken.pop
+        end
+      end
+
+      # Runs the block, which writes several variables for the line at +place+, so that each of
+      # its statements reads what a variable held before the first of them: one that a statement
+      # writes and a later one reads is copied first. The copies nothing needs are left out later
+      # (IR::UnneededCopies).
+      def reading_before_writing(place)
+        mark = statement_mark
+        before = variables_named
+        yield
+        writes = take_statements_since(mark)
+        copies = overwritten_reads(writes, @variables.to_a.first(before).to_set).to_h do |name|
+          [name, Kinds::Variable.made(self, :handed, value_handle_for(name), place).handle.name]
+        end
+        writes.each { |statement| record(copies.empty? ? statement : statement_reading(statement, copies)) }
+      end
+
+      # The variables among +known+ that one of +statements+ reads after an earlier one wrote it.
+      private def overwritten_reads(statements, known)
+        written = Set.new
+        statements.each_with_object(Set.new) do |statement, lost|
+          statement.walk { |part| lost << part.name if part.kind == :var_ref && written.include?(part.name) }
+          statement.walk do |part|
+            name = IR::KeptWidths.written_by(part)
+            written << name if name && known.include?(name)
+          end
+        end
+      end
+
+      # A copy of +statement+ that reads, for each variable named in +copies+, the one beside it.
+      private def statement_reading(statement, copies)
+        fresh = statement.copy
+        fresh.walk.to_a.each do |part|
+          part.operand_nodes.each do |held|
+            part.replace_operand(held, IR::Build.var_ref(copies[held.name])) if held.kind == :var_ref && copies.key?(held.name)
+          end
+        end
+        fresh
+      end
+
+      # Runs the block, which makes places that last past the pass, and notes their variables.
+      def noting_lasting_places(&) = noting_variables(@ruby_compiler_lasting_variables ||= Set.new, &)
+
+      # Runs the block, which walks a method that calls itself, and notes the variables it makes.
+      def noting_self_calling_variables(&) = noting_variables(@ruby_compiler_self_calling_variables ||= Set.new, &)
+
+      private def noting_variables(into)
+        before = variables_named
+        yield.tap { into.merge(@variables.to_a.drop(before)) }
+      end
+
+      # The variables made for a value while a method that calls itself was walked, that are no
+      # place that lasts: each has to be a number of a call, or one a call hands another.
+      def variables_of_each_call
+        made = (@ruby_compiler_self_calling_variables || Set.new) & (@variables_with_no_var_line | @nil_flag_numbers.keys)
+        (made - (@ruby_compiler_lasting_variables || Set.new) - kept_by_once - variables_between_calls).to_a
+      end
+
+      def routines_moved_out = @ruby_compiler_hoisted.keys.reject { |name| self_calling_routines.routine?(name) }
+
+      # The Hashes that game code makes as it plays and may hand on, each as IR::SelfCalls takes it.
+      def hashes_made_in_play = @ruby_compiler_hashes_in_play ||= []
+
+      def made_in_play
+        lists = @made_arrays.all_rooms.select(&:made_by).map do |room|
+          IR::SelfCalls::MadeInPlay.new(kind: "an Array", names: room.list_names, made_by: [room.made_by], emptied: true,
+                                        place: room.record.place)
+        end
+        pools = @array_pools.all_pools.select { |pool| pool.makings.any? }.map do |pool|
+          IR::SelfCalls::MadeInPlay.new(kind: "an Array", names: pool.roots.keys, made_by: pool.makings, emptied: false, place: pool.place)
+        end
+        lists + pools + hashes_made_in_play
       end
 
       # The routines made from one method on one object, each call's numbers worked into its copy,
@@ -1209,14 +1369,6 @@ module VBlank
       end
 
       def copied_routines_merged? = @ruby_compiler_copies_merged == true
-
-      # The variables the build made to hold a number part way through a method: no line of the
-      # game can name one, so a routine's own may be another's once the two are one routine.
-      private def temporaries_of_the_build
-        made = @variables.select { |name| name.start_with?(IR::Build::KEPT_VARIABLE_PREFIX, "__repeat_") }
-        [*@pass_locals, *@field_copies, *made].uniq - @kept_pass_locals.to_a
-      end
-
       # A routine hoisted out of lines that call a routine of a pool is a routine of the pool too:
       # it works on the instance the pool is walking, as the lines it was taken from do. Those
       # lines are in a routine of the pool, or in a walk of the pool inside a plain routine, where
@@ -1317,6 +1469,7 @@ module VBlank
         free = @ruby_compiler_free_locals[key]
         handle = free&.any? ? value_handle_for(free.pop) : local_copy_variable(like: like)
         @nil_answers.note_variable_lent(handle.name)
+        @ruby_compiler_taken_locals&.each { |noted| noted << handle.name }
         frame << [key, handle.name]
         handle
       end
@@ -1709,13 +1862,13 @@ module VBlank
       # Records the dispatch that runs the scene whose name +handle+ holds. Which scenes the game
       # declares is known once its setup has run (#convert_scene_name_dispatches), so it is
       # completed then.
-      def record_scene_by_name(handle, routine, live, place)
+      def record_scene_by_name(handle, routine, place)
         stop = DSL::Condition.new(self, IR::Build.int(0)).open_branch
         made = made_name_of(handle)
         record_stop(no_routine_message(place, any_symbol_words(made)), values: any_symbol_values(made))
         close_branch
         dispatch = record(IR::Build.case_(handle.node.name, []))
-        call = RoutineCall.new(from: routine, to: nil, live: live, place: place)
+        call = RoutineCall.new(from: routine, to: nil, place: place)
         by_name = SceneByName.new(handle: handle, stop: stop, dispatch: dispatch, call: call, made: made)
         @ruby_compiler_scenes_by_name << by_name
         @ruby_compiler_late_scenes_by_name << by_name if @ruby_compiler_scenes_known
@@ -1855,6 +2008,17 @@ module VBlank
         @ruby_compiler_calls = outside
         @ruby_compiler_call_places = outside_places
         @ruby_compiler_call_lefts = outside_lefts
+      end
+
+      # Runs the block while the walk runs the block of game code written at +node+, giving how
+      # many runs of it are now one inside another: a lambda that calls itself is the only way to
+      # more than one.
+      def running_block(node)
+        runs = @ruby_compiler_running_blocks ||= Hash.new(0).compare_by_identity
+        runs[node] += 1
+        yield runs[node]
+      ensure
+        runs[node] -= 1
       end
 
       # What a variable the walk makes for +name+ at +place+ is known by from one build of the game
@@ -3583,7 +3747,7 @@ module VBlank
         dispatch = name_dispatch_node(by_name, arms, scenes)
         swap_node(current, dispatch)
         @ruby_compiler_name_dispatches[by_name] = [dispatch, [*scenes, *funcs]]
-        note_routine_call(call.from, [*scenes, *funcs], call.live, call.place)
+        note_routine_call(call.from, [*scenes, *funcs], call.place)
       end
 
       # The words of +by_name+'s stop, which name each Symbol it may be given that is no routine.
@@ -3735,7 +3899,9 @@ module VBlank
         proc do |*given|
           builder.keeping_walk_error do
             builder.add_rehearsed_declarations if routine
-            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
+            builder.noting_routine_variables(builder.recording_routine_name) do
+              builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
+            end
           end
           nil
         end

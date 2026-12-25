@@ -44,6 +44,9 @@ module VBlank
       # (PerFrameVerbs#variable_site): an expression starts where its own left side does.
       Spot = Data.define(:location)
 
+      # How a refusal names the kinds only a side of a chain has (#joined_kind).
+      JOINED_KIND_WORDS = { object: "an object", mixed: "a value of more than one kind" }.freeze
+
       # What joining two sides gives where it wants a branch.
       NOT_JOINED = Object.new.freeze
 
@@ -400,7 +403,10 @@ module VBlank
       end
 
       def refuse_two_kinds!(node, kinds)
-        words = kinds.map { |kind| Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.kind_words(kind) } }
+        refuse_object_beside_self_call!(node, kinds.intersect?(%i[object array]))
+        words = kinds.map do |kind|
+          JOINED_KIND_WORDS.fetch(kind) { Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.kind_words(kind) } }
+        end
         refuse_not_built!(node, "`#{node.slice}` that gives #{words.first} on some passes and #{words.last} on others, kept for its value,")
       end
 

@@ -948,8 +948,8 @@ class TestChoices < Minitest::Test
     end
   end
 
-  def test_a_method_that_calls_itself_is_refused_and_soon
-    refused("@n > 0 && deep?(x - 1)", /calls itself/, on: :compiled) do
+  def test_a_method_that_calls_itself_answers_as_ruby_does
+    agrees("@n > 0 && deep?(x - 1)", reads: %i[k m], passes: 5, on: COMPILER) do
       @self_calling = ChoiceDeep.new(self)
       @other = ChoiceMenu.new(self)
       @one = @self_calling
@@ -960,7 +960,7 @@ class TestChoices < Minitest::Test
         m += 1 if @self_calling.deep?(k)
       end
     end
-    refused("@after.equal?(one) || @after.holds?(one)", /calls itself/, on: :compiled) do
+    agrees("@after.equal?(one) || @after.holds?(one)", reads: %i[k m], passes: 6, on: COMPILER) do
       @first = ChoiceDeep.new(self)
       @second = ChoiceDeep.new(self)
       @first.after = @second

@@ -773,6 +773,16 @@ module VBlank
       def walk_method(node, receiver, method, arguments, keywords = {}, block: nil,
                       inline: false)
         Calls.refuse_method_over_walked!(method)
+        itself = !inline && known_to_call_itself(method)
+        return call_self_calling(node, receiver, method, itself, arguments, keywords, block: block) if itself
+
+        return walk_method_in_place(node, receiver, method, arguments, keywords, block: block, inline: inline) if block || inline
+
+        walking_call(method, receiver, [*arguments, *keywords.flatten]) { walk_method_in_place(node, receiver, method, arguments, keywords) }
+      end
+
+      # #walk_method, for a call whose method is walked where the call is written.
+      def walk_method_in_place(node, receiver, method, arguments, keywords, block: nil, inline: false)
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
         mark = @builder.statement_mark
@@ -811,17 +821,22 @@ module VBlank
         "#{owner}_#{method.original_name}".gsub(/\W+/, "_")
       end
 
-      # What the block gives of a new walk of +found+, code of the game's that the call at +node+ reaches, and of
-      # +arguments+ and +keywords+ as that walk is handed them, taken by this walk. +binding+ and +self_object+ are
-      # the new walk's.
-      def in_called_walk(node, found, binding, self_object, arguments, keywords = {})
-        raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
+      # What the block gives of a new walk of +found+, code of the game's that the call at +node+
+      # reaches, and of +arguments+ and +keywords+ as that walk is handed them, taken by this walk.
+      # +binding+ and +self_object+ are the new walk's. +for_routine+ is the KnownFields of a walk
+      # made for a routine that calls itself (SelfCallingMethods): it starts knowing no field's
+      # number, and may be called inside a loop. +routine+ is the routine the walk is part of.
+      def in_called_walk(node, found, binding, self_object, arguments, keywords = {}, for_routine: nil, routine: @routine)
+        if @calls_deep >= MOST_CALLS_DEEP
+          note_calls_itself!(node, found)
+          raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,")
+        end
 
         being_made = [*arguments, *keywords.values].find { |given| given.is_a?(Kinds::Made) && given.building? }
         refuse_not_built!(node, "#{Kinds::Variable.kind_words(being_made.kind).sub(/\Aa/, 'A')} handed to `#{node.name}` while its `initialize` runs") if being_made
         walk = Walk.new(@builder, found, binding, @places, @settings,
-                        self_object: self_object, calls_deep: @calls_deep + 1, repeating: repeating_depth,
-                        routine: @routine, outer_live: live_locals?, known_fields: @known_fields)
+                        self_object: self_object, calls_deep: @calls_deep + 1, repeating: repeating_depth + (for_routine ? 1 : 0),
+                        routine: routine, known_fields: for_routine || @known_fields)
         walk.called_from(node, @found.file, @found.node, @self)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
@@ -912,7 +927,10 @@ module VBlank
       # new number: the name moves on and the variable stays as it was, which the build warns of
       # (IR::Guardrails::Checks::HandedNameWritten).
       def note_handed_parameter_written(name, given)
-        return if library_walk? || !given.is_a?(DSL::Value) || !given.handle?
+        # A variable the build made (a local's, or one a routine takes an argument in) is none of
+        # the game's, and a warning could not name it.
+        return if library_walk? || !given.is_a?(DSL::Value) || !given.handle? || given.hidden?
+        return if @builder.variables_between_calls.include?(given.name)
 
         write = first_local_write(@found.node.body, name)
         @builder.record_handed_name_write(name, given.name, source: place(write)) if write

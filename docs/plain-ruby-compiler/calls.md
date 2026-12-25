@@ -67,6 +67,29 @@ the profile line (`rom.profile`) says which a loop became. `break`, `break value
 and `next` and `break` in `game_loop` mean Ruby's jumps. `begin`, `rescue`, `ensure` and `retry`
 are compiled for the errors the game raises and for the errors Ruby raises as the game plays (the stop kind, below).
 
+**A method that calls itself.** Walking such a method where it is called would never end, unless a number the build
+knows ends it, and then it is walked out, a copy for each depth. Where the walk comes to a method it is already in,
+handed the same known things, it stops, and the game is read again knowing that method calls itself
+(`SelfCallingMethods`). Its body is then one routine, which takes what it is handed in variables and gives its answer in
+one more. Before any console sees the program, `IR::SelfCalls` goes over every routine that can come back to itself, a
+`func` of the game's too. A routine's numbers are at fixed places, so around each call that can come back it puts the
+numbers the routine still needs in lists, a list for each number read at the depth of the calls, and takes them back
+after. Only a call's own numbers are put away: a field or a game variable is one number for every call, as in Ruby.
+So is what was made outside the circle of routines and lent in, the fields of an object handed down or a local that a
+handed lambda changes: the build knows which variables each routine's walk made, and saves no other the walks made.
+A call that hands on what it took in another order (`go(w, q)` in `go(q, w)`) copies first what a write would lose.
+
+The depth is at most 64, on every console: a game must not stop on one and play on another. It is what the smallest
+return stack holds, the Game Boy Color's, less a quarter for the rest of a game (`GBC::Memory::DEEPEST_CALLS`). A call
+past it stops the game, naming the line. Five things are refused: an Array or a Hash that a call makes and reads after
+the inner call, since there is one of it for every call; an answer that is an object, an Array or a Hash, since the
+variable an answer comes back in is made to hold a number before the body is walked; a wait for the frame inside such a
+method, since the builds for a computer keep one place for where each routine is waiting; such methods run by a timer
+or a row bend and by the game both, since either could run in the middle of putting numbers away; and a call of the method from
+inside the block of `once_a_frame`, `each_pass` or `inside`, since a call that comes back would open the block again
+inside itself. An object, or nil beside a number, is a call's own as any local is: its fields and its flag for nil are
+put away with the rest.
+
 **A method handed many known numbers** (in each round of a loop written out, say) is walked once for each, so its
 numbers are all worked out in Ruby, and then the routines that came out alike are made one. Where two differ only in
 numbers written in places a variable can stand, or in the names of the variables each made for itself, one routine

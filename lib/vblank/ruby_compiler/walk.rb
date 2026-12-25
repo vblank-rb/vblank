@@ -31,6 +31,7 @@ module VBlank
       include Branches
       include Loops
       include Methods
+      include SelfCallingMethods
       include HandleNumbers
       include Procs
       include OwnBlocks
@@ -101,11 +102,10 @@ module VBlank
       # +self_object+ is `self` where the walk is of a game object's method, and +calls_deep+ how
       # many of the game's methods are being walked around it. +repeating+ is how many loops the
       # game runs, and verbs' blocks run on some rounds, are open in the walks around it. +routine+
-      # is the `func` or `scene` the code is in, and +outer_live+ whether a local of a walk around
-      # this one holds a value the game works out (#live_locals?). +known_fields+ is the KnownFields
-      # a method's walk shares with the walk that calls it.
+      # is the `func` or `scene` the code is in. +known_fields+ is the KnownFields a method's walk
+      # shares with the walk that calls it.
       def initialize(builder, found, binding, places, settings, self_object: builder, calls_deep: 0, repeating: 0,
-                     routine: nil, outer_live: false, known_fields: KnownFields.new)
+                     routine: nil, known_fields: KnownFields.new)
         @builder = builder
         @found = found
         @binding = binding
@@ -124,7 +124,6 @@ module VBlank
         @calls_deep = calls_deep
         @repeating = repeating
         @routine = routine
-        @outer_live = outer_live
         @answered = nil
         @call_node = nil
         @caller_file = nil
@@ -516,24 +515,8 @@ module VBlank
 
       def repeating? = repeating_depth.positive?
 
-      # Does a local of the pass, here or in a walk around this one, hold a value the game works
-      # out: a variable, an object, or a played value? Such a local lives across a `call` made now,
-      # and a known one is written into the code rather than kept.
-      def live_locals?
-        @outer_live || @scopes.any? { |scope| scope.each_value.any? { |slot| live_local_value?(slot.value) } }
-      end
-      protected :live_locals?
-
-      def live_local_value?(held)
-        case held
-        when Kinds::Variable, Branches::Unset, Kinds::Made, PlayedArray, PlayedRange, MadeArrayRoom, PooledArray then true
-        else played?(held)
-        end
-      end
-
-      # `call` at +node+, given +arguments+: noted for the build's check that no call comes back to
-      # the routine it is in while a local of it lives across
-      # (PerFrameVerbs#refuse_recursive_calls!).
+      # `call` at +node+, given +arguments+: noted with the routines it may run
+      # (PerFrameVerbs::RoutineCall).
       def note_routine_call(node, arguments)
         named = arguments.first
         targets =
@@ -542,7 +525,7 @@ module VBlank
           when Array then named.grep(Symbol)
           else PerFrameVerbs::ANY_ROUTINE
           end
-        @builder.note_routine_call(@routine, targets, live_locals?, place(node))
+        @builder.note_routine_call(@routine, targets, place(node))
         forget_known_fields!
       end
 
@@ -2502,7 +2485,7 @@ module VBlank
       end
 
       def note_scene_updates(node, scenes)
-        @builder.note_routine_call(@routine, scenes.map { |scene| @builder.scene_object_name(scene) }, live_locals?, place(node))
+        @builder.note_routine_call(@routine, scenes.map { |scene| @builder.scene_object_name(scene) }, place(node))
         @places.note_call(@builder.statement_mark.last, @routine)
         forget_known_fields!
         nil
@@ -2739,7 +2722,7 @@ module VBlank
         refuse_not_built!(node, "`call` of a Symbol that no place of the game keeps") unless state.handle.handle?
         refuse_not_built!(node, "The answer of `call` of a Symbol the game works out") unless unused?(node)
 
-        @builder.record_scene_by_name(state.handle, @routine, live_locals?, place(node))
+        @builder.record_scene_by_name(state.handle, @routine, place(node))
         forget_known_fields!
         nil
       end

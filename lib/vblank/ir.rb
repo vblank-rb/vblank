@@ -50,6 +50,7 @@ require_relative "ir/pass_estimate"         # About how much work a pass is, and
 require_relative "ir/copied_routines"       # Copies of a method that differ only in numbers, made one routine
 require_relative "ir/handed_over_slots"     # Numbers a routine hands another, given one variable between them
 require_relative "ir/scratch_slots"         # The build's numbers that can share a place
+require_relative "ir/self_calls"            # Routines that call themselves keep each call's numbers
 require_relative "ir/liveness"              # What a kept copy's life looks like, for a lowering to place it by
 require_relative "ir/parity"
 require_relative "ir/affine"

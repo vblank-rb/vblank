@@ -604,10 +604,10 @@ module VBlank
           # The label of the routine the game names +name+ (a `func`, or a scene).
           def self.routine_label(name) = "routine #{name}"
 
-          # Each routine a run can reach, after the program itself: its statements and a return. Its labels
-          # and the numbers of its own are named for it (#fresh_label, #keep_local), and those numbers are
-          # kept in the data segment and not on the stack, which is why a routine cannot call itself
-          # (LoweringPlan#refuse_routines_that_call_themselves!).
+          # Each routine a run can reach, after the program itself: its statements and a return. Its
+          # labels and the numbers of its own are named for it (#fresh_label, #keep_local), and
+          # those numbers are kept in the data segment and not on the stack, which is why a program
+          # has to save those of a routine that calls itself (IR::SelfCalls).
           def emit_routines
             @plan.called.each do |name|
               @routine = Lowering.routine_label(name)

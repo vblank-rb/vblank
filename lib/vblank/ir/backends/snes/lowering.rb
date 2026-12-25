@@ -22,7 +22,8 @@ module VBlank
         #
         # Where things live. The game's variables, and each routine's own numbers — a loop's count, a
         # `case`'s reading — are places in the first 8K of work RAM (Memory), fixed while the program
-        # is built, so a routine cannot call itself, and a program in which one can is refused. Lists
+        # is built, so a program saves the numbers of a routine that calls itself (IR::SelfCalls),
+        # and one that does not is refused. Lists
         # are in the rest of work RAM. Every routine is called with JSL and returns with RTL, so it can
         # be in any bank of the cartridge.
         #

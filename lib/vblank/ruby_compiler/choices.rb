@@ -478,6 +478,7 @@ module VBlank
           name = builder.compiled_places.name_beside_setup(name) unless counted
           super(builder, builder.var(builder.reserve_free_variable_name(name), start), :choice, site: site, or_nil: builder.or_nil?(site))
           @counted = counted
+          note_set_each_pass unless counted
           builder.choices.note_undecided(site) unless builder.choices.choice?(site)
         end
 

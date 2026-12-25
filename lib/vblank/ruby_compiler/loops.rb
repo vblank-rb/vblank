@@ -390,12 +390,15 @@ module VBlank
         items = size.nil? ? refuse_not_built!(node, "`next` on an Enumerator of unknown size") : enumerator.dup.to_a.freeze
         position = @builder.enumerator_position(enumerator)
         unless position
-          position = @builder.var(@builder.reserve_free_variable_name(:enumerator_at), 0)
+          position = @builder.noting_lasting_places { @builder.var(@builder.reserve_free_variable_name(:enumerator_at), 0) }
           @builder.note_variable_with_no_var_line(position.name)
           @builder.note_enumerator_position(enumerator, position)
           # Made on each pass that reaches its line, an Enumerator starts at its first item there.
           start_mark = @builder.paired_enumeration_mark(enumerator)
-          @builder.record_at(start_mark) { position.write_value(0) } if start_mark
+          if start_mark
+            @builder.note_set_each_pass(position.name)
+            @builder.record_at(start_mark) { position.write_value(0) }
+          end
         end
         forever = @loops.reverse.find { |frame| frame.answer.forever }
         done = position >= items.size

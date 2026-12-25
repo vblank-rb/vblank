@@ -1097,3 +1097,71 @@ class AnswerNilNumberFalse
     @sum = answer + ((given || 5) * 10_000)
   end
 end
+
+# A part whose method calls itself on itself.
+class AnswerStepper
+  def initialize(step) = @step = step
+
+  def climb(n)
+    return @step if n <= 0
+
+    climb(n - 1) + @step
+  end
+end
+
+# A Struct walked in an Array, whose method calls itself.
+AnswerWalker = Struct.new(:size) do
+  def weight(n)
+    return size if n <= 0
+
+    weight(n - 1) + size + n
+  end
+end
+
+# A link of a chain, whose method calls itself on the next link.
+AnswerLink = Struct.new(:value, :after) do
+  def sum(link)
+    return 0 if link.nil?
+
+    link.value + sum(link.after)
+  end
+end
+
+# A count that a method of its own adds to by calling itself, and that answers what it reached.
+class AnswerDownTally
+  attr_reader :total
+
+  def initialize(total) = @total = total
+
+  def down(n)
+    return if n <= 0
+
+    @total += n
+    down(n - 1)
+  end
+end
+
+# A place that holds one point.
+AnswerBag = Struct.new(:held)
+
+# Two methods that call themselves, one walked inside the other's walk: `pick` is a routine for a
+# setup point handed to it and another for a passed one.
+class AnswerWalked
+  def initialize = @spot = AnswerPoint.new(2, 3, 0)
+
+  def start(n) = pick(n, 1, 1, AnswerPoint.new(n, 1, 0)) % 9001
+
+  def spread(n, mark, one, other)
+    return 7 if n <= 0
+
+    [1, 2].sum { spread(n - 2, 1, one, one) } % 997
+  end
+
+  def pick(n, low, depth, held)
+    return 7 if n <= 0
+
+    pick(n - 1, 0, 1, held)
+    spread(n, depth, @spot, held)
+    [pick(n - 2, low, n, @spot), low].min % 997
+  end
+end

@@ -402,6 +402,8 @@ module VBlank
       # The variable the branch's answer goes into, given +given+ on one side.
       def keep_answer(node, answer, given, name = :answer)
         return answer if given.equal?(Loops::ENDS_BY_LEAVING)
+
+        refuse_object_beside_self_call!(node, @answers_self_call_of && object_answer?(given))
         return answer.write(given, place(node)) if answer
 
         Kinds::Variable.made(@builder, name, given, place(node))
@@ -502,7 +504,7 @@ module VBlank
       def record_scenes_picked(node, subject, arms)
         return false unless @builder.record_scene_dispatch(subject, arms)
 
-        arms.each { |_, name| @builder.note_routine_call(@routine, [name], live_locals?, place(node)) }
+        arms.each { |_, name| @builder.note_routine_call(@routine, [name], place(node)) }
         forget_known_fields!
         true
       end

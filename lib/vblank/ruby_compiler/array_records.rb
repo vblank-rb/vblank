@@ -57,7 +57,7 @@ module VBlank
         refuse_nil_field!(node, array)
         first = tables.values.first
         start = Kinds::Made.new(array.first.class, Kinds::MadeVariable.fields_of(array.first))
-        held = Kinds::MadeVariable.absent(@builder, :record, Kinds::MadeKind.of(start), nil)
+        held = @builder.noting_lasting_places { Kinds::MadeVariable.absent(@builder, :record, Kinds::MadeKind.of(start), nil) }
         # The place keeps what the last pass wrote, so it starts as nil on every pass.
         held.write_absent(1)
         inside, at = place_in_array(node, first, given)

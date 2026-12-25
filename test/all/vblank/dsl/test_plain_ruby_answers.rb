@@ -9159,6 +9159,539 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A method that calls itself is walked into a routine of its own, and each call keeps its own
+  # arguments and locals, as Ruby's does.
+  def test_self_call_a_method_that_calls_itself_twice_and_adds_the_answers
+    agrees("a tree counted by two inner calls", reads: %i[a b k], passes: 3) do
+      def count(n)
+        return 1 if n > 7
+
+        1 + count(n * 2) + count((n * 2) + 1)
+      end
+      a = b = k = 0
+      game_loop do
+        k += 1
+        a = count(k)
+        b = count(k) + (100 * count(k + 1))
+      end
+    end
+  end
+
+  def test_self_call_a_local_and_an_argument_are_kept_across_the_inner_call
+    agrees("a local read and an argument changed after the inner call", reads: %i[a b k], passes: 3) do
+      def weigh(n)
+        return 0 if n <= 0
+
+        tens = n * 10
+        weigh(n - 1) + tens
+      end
+
+      def step_down(n)
+        return 0 if n <= 0
+
+        n -= 1
+        inner = step_down(n)
+        (inner * 3) + n
+      end
+      a = b = k = 0
+      game_loop do
+        k += 2
+        a = weigh(k)
+        b = step_down(k)
+      end
+    end
+  end
+
+  def test_self_call_a_loop_around_the_inner_call_keeps_its_own_count
+    agrees("each, times and while around the inner call", reads: %i[a b c k], passes: 3) do
+      def walk_each(n)
+        return 1 if n <= 0
+
+        total = 0
+        (1..3).each { |i| total = (total * 2) + walk_each(n - 1) + i }
+        total
+      end
+
+      def walk_times(n)
+        return 1 if n <= 0
+
+        total = 0
+        3.times { |i| total += walk_times(n - i - 1) * (i + 1) }
+        total
+      end
+
+      def walk_while(n)
+        return 1 if n <= 0
+
+        total = 0
+        i = 0
+        while i < 3
+          total += walk_while(n - 1) + i
+          i += 1
+        end
+        total
+      end
+      a = b = c = k = 0
+      game_loop do
+        k += 1
+        a = walk_each(k)
+        b = walk_times(k)
+        c = walk_while(k)
+      end
+    end
+  end
+
+  def test_self_call_two_methods_that_call_each_other
+    agrees("ping and pong", reads: %i[a b k], passes: 4) do
+      def ping(n) = n <= 0 ? 0 : 1 + pong(n - 1)
+      def pong(n) = n <= 0 ? 0 : 10 + ping(n - 1)
+      a = b = k = 0
+      game_loop do
+        k += 1
+        a = ping(k)
+        b = pong(k * 2)
+      end
+    end
+  end
+
+  def test_self_call_return_from_inside_a_loop_of_a_method_that_calls_itself
+    agrees("return out of a loop", reads: %i[a k], passes: 5) do
+      def first_over(n, most)
+        return -1 if n > 40
+
+        (1..4).each do |i|
+          return n + i if n + i > most
+        end
+        first_over((n * 2) + 1, most)
+      end
+      a = k = 0
+      game_loop do
+        k += 5
+        a = first_over(1, k)
+      end
+    end
+  end
+
+  def test_self_call_fractions_through_a_method_that_calls_itself
+    agrees("halving a fraction", reads: %i[a b k], passes: 3) do
+      def halved(x, n)
+        return x if n <= 0
+
+        y = x * 0.5
+        halved(y, n - 1) + y
+      end
+      a = b = 0.0
+      k = 0
+      game_loop do
+        k += 1
+        a = halved(8.0, k)
+        b = halved(3.5, k + 1)
+      end
+    end
+  end
+
+  def test_self_call_true_false_and_nil_from_a_method_that_calls_itself
+    agrees("answers that are true, false or nil", reads: %i[a b c k], passes: 4) do
+      def even_down?(n)
+        return true if n == 0
+        return false if n == 1
+
+        even_down?(n - 2)
+      end
+
+      def found(n)
+        return nil if n <= 0
+        return n if n % 7 == 0
+
+        found(n - 1)
+      end
+      a = b = c = k = 0
+      game_loop do
+        k += 3
+        a = even_down?(k) ? 1 : 2
+        b = found(k) || -1
+        c = found(k % 5).nil? ? 5 : 6
+      end
+    end
+  end
+
+  def test_self_call_a_name_handed_to_a_method_that_calls_itself
+    agrees("two sides taking turns", reads: %i[a b k], passes: 4) do
+      def score(side, depth)
+        return side == :red ? 1 : 2 if depth <= 0
+
+        other = side == :red ? :black : :red
+        (score(other, depth - 1) * 10) + score(side, depth - 2)
+      end
+      a = b = k = 0
+      game_loop do
+        k += 1
+        a = score(:red, k)
+        b = score(:black, k)
+      end
+    end
+  end
+
+  def test_self_call_a_fill_that_spreads_over_an_array
+    agrees("a flood fill", reads: %i[cells filled k], passes: 3) do
+      def spread(cells, at)
+        return 0 if at < 0 || at >= 16
+        return 0 unless cells[at] == 0
+
+        cells[at] = 2
+        count = 1
+        count += spread(cells, at - 1) if at % 4 > 0
+        count += spread(cells, at + 1) if at % 4 < 3
+        count += spread(cells, at - 4)
+        count + spread(cells, at + 4)
+      end
+      cells = [0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1]
+      filled = k = 0
+      game_loop do
+        k += 1
+        cells.each_with_index { |cell, at| cells[at] = 0 if cell == 2 }
+        filled = spread(cells, k)
+      end
+    end
+  end
+
+  def test_self_call_a_method_called_for_what_it_does
+    agrees("a walk whose answer nothing reads", reads: %i[total k], passes: 3) do
+      def walk(n)
+        @seen = 0
+        return if n <= 0
+
+        total_of(n)
+        walk(n - 1)
+        walk(n - 2)
+      end
+
+      def total_of(n)
+        @total += n
+      end
+      @total = 0
+      total = k = 0
+      game_loop do
+        k += 1
+        walk(k)
+        total = @total
+      end
+    end
+  end
+
+  # A method of a part, of a scene, and of each Struct of an Array calls itself: which object each
+  # call is on is its own too.
+  def test_self_call_a_part_s_method
+    agrees("a part counts down through itself", reads: %i[m n k], passes: 3) do
+      first = AnswerStepper.new(2)
+      second = AnswerStepper.new(5)
+      m = n = k = 0
+      game_loop do
+        k += 1
+        m = first.climb(k)
+        n = second.climb(k + 1)
+      end
+    end
+  end
+
+  def test_self_call_a_method_of_each_struct_of_an_array
+    agrees("each mover walks down", reads: %i[total k], passes: 3) do
+      movers = [AnswerWalker.new(1), AnswerWalker.new(4), AnswerWalker.new(9)]
+      total = k = 0
+      game_loop do
+        k += 1
+        total = 0
+        movers.each { |mover| total += mover.weight(k) }
+      end
+    end
+  end
+
+  def test_self_call_a_part_handed_to_a_call_of_itself
+    agrees("a chain of parts walked", reads: %i[m k], passes: 4) do
+      last = AnswerLink.new(3, nil)
+      middle = AnswerLink.new(2, last)
+      first = AnswerLink.new(1, middle)
+      m = k = 0
+      game_loop do
+        k += 1
+        last.value += k
+        m = first.sum(first)
+      end
+    end
+  end
+
+  # In Ruby each call has an Array of its own. The build keeps one, so it refuses a method that
+  # still reads its Array after an inner call.
+  def test_self_call_an_array_made_by_each_call
+    refused("moves collected at each depth", /`best` calls itself, and makes an Array that it still reads/) do
+      def best(n)
+        return n if n <= 0
+
+        tries = []
+        tries << n
+        tries << (n * 3)
+        deeper = best(n - 1)
+        tries[0] + tries[1] + deeper
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = best(k)
+      end
+    end
+  end
+
+  # A long method is one routine for the calls that build the same lines. The method that calls
+  # itself is walked once, so a routine it shared with lines outside would write a local of a
+  # caller the walk had not met.
+  def test_self_call_a_long_method_it_calls_leaves_the_callers_local_alone
+    agrees("a long method called outside and inside a method that calls itself", reads: %i[a c k], passes: 3) do
+      @sum = 0
+      @step = 0
+
+      def work
+        t = @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        @sum += t
+        0
+      end
+
+      def walk(n)
+        return 0 if n <= 0
+
+        work + walk(n - 1) + 1
+      end
+
+      def keep(x)
+        y = x + 5
+        walk(2)
+        y
+      end
+      a = b = c = k = 0
+      game_loop do
+        k += 1
+        @step = k
+        work
+        b = walk(k)
+        c = keep(k)
+        a = @sum + b
+      end
+    end
+  end
+
+  # What says that a local is nil is one of a call's own numbers, as the local is.
+  def test_self_call_a_local_that_is_an_object_or_nil
+    agrees("an object or nil", reads: %i[a b c k], passes: 6) do
+      def seen(n)
+        return 1 if n <= 0
+
+        p = nil
+        p = AnswerPlain.new(n, 1) if n.odd?
+        d = seen(n - 1)
+        d + (p ? p.x : 50)
+      end
+
+      def safe(n)
+        return 1 if n <= 0
+
+        p = nil
+        p = AnswerPlain.new(n, 1) if n.odd?
+        d = safe(n - 1)
+        d + (p&.x || 50)
+      end
+
+      def asked(n)
+        return 1 if n <= 0
+
+        p = n.odd? ? AnswerPlain.new(n, 1) : nil
+        d = asked(n - 1)
+        d + (p.nil? ? 50 : p.x)
+      end
+      a = b = c = k = 0
+      game_loop do
+        k += 1
+        a = seen(k)
+        b = safe(k)
+        c = asked(k)
+      end
+    end
+  end
+
+  def test_self_call_a_local_record_or_nil_and_a_field_that_can_be_nil
+    agrees("a Data or nil, and a field or nil", reads: %i[a b k], passes: 6) do
+      def held(n)
+        return 1 if n <= 0
+
+        p = nil
+        p = AnswerFixedPoint.new(n, 1) if n.odd?
+        d = held(n - 1)
+        d + (p ? p.x : 50)
+      end
+
+      def field(n)
+        return 1 if n <= 0
+
+        p = AnswerPlain.new(n, nil)
+        p.y = n * 3 if n.odd?
+        d = field(n - 1)
+        d + (p.y || 50) + p.x
+      end
+      a = b = k = 0
+      game_loop do
+        k += 1
+        a = held(k)
+        b = field(k)
+      end
+    end
+  end
+
+  def test_self_call_a_local_object_or_nil_set_in_a_loop
+    agrees("an object or nil set in a loop", reads: %i[a k], passes: 6) do
+      def last_odd(n)
+        return 1 if n <= 0
+
+        p = nil
+        n.times { |i| p = AnswerPlain.new(i, n) if i.odd? }
+        d = last_odd(n - 1)
+        d + (p ? p.x + p.y : 50)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = last_odd(k)
+      end
+    end
+  end
+
+  def test_self_call_an_object_or_nil_handed_to_a_call_of_itself
+    agrees("an object or nil as an argument", reads: %i[a k], passes: 6) do
+      def carry(p, n)
+        return 0 if n <= 0
+
+        q = n.odd? ? AnswerPlain.new(n, 2) : nil
+        d = carry(q, n - 1)
+        d + (p ? p.x : 7) + (q ? q.y : 3)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = carry(nil, k)
+      end
+    end
+  end
+
+  def test_self_call_a_local_number_name_or_true_that_is_nil_at_some_depths
+    agrees("a number, a name, a flag or nil", reads: %i[a b c d k], passes: 6) do
+      def number(n)
+        return 1 if n <= 0
+
+        v = nil
+        v = n * 2 if n.odd?
+        d = number(n - 1)
+        d + (v || 50)
+      end
+
+      def name(n)
+        return 1 if n <= 0
+
+        v = nil
+        v = :red if n.odd?
+        d = name(n - 1)
+        d + (v == :red ? 2 : v ? 3 : 50)
+      end
+
+      def flag(n)
+        return 1 if n <= 0
+
+        v = nil
+        v = n > 2 if n.odd?
+        d = flag(n - 1)
+        d + (v.nil? ? 50 : v ? 2 : 3)
+      end
+
+      def mixed(n)
+        return 1 if n <= 0
+
+        v = n.odd? ? true : n
+        d = mixed(n - 1)
+        d + (v == true ? 100 : v)
+      end
+      a = b = c = d = k = 0
+      game_loop do
+        k += 1
+        a = number(k)
+        b = name(k)
+        c = flag(k)
+        d = mixed(k)
+      end
+    end
+  end
+
+  def test_self_call_a_nil_local_of_a_method_that_calls_itself_through_another
+    agrees("an object or nil kept across a call through another", reads: %i[a k], passes: 6) do
+      def even_turn(n)
+        return 1 if n <= 0
+
+        p = nil
+        p = AnswerPlain.new(n, 1) if n > 2
+        d = odd_turn(n - 1)
+        d + (p ? p.x : 50)
+      end
+
+      def odd_turn(n)
+        return 2 if n <= 0
+
+        q = n.odd? ? n : nil
+        d = even_turn(n - 1)
+        d + (q || 9)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = even_turn(k)
+      end
+    end
+  end
+
   def test_a_method_outside_every_class_given_an_object_or_number_that_may_be_nil
     agrees("what may be nil handed to a method outside every class", reads: %i[a k], passes: 4) do
       def shown(p, v)
@@ -9171,6 +9704,126 @@ class TestPlainRubyAnswers < Minitest::Test
         v = nil
         v = k if k > 2
         a = shown(q, v)
+      end
+    end
+  end
+
+  # Each argument is a variable of its own kind, though all are made on the one line that calls.
+  def test_self_call_one_argument_a_whole_number_and_another_a_fraction
+    agrees("a count beside a number halved on the way down", reads: %i[a k], passes: 5) do
+      def settle(n, v)
+        return v if n <= 0
+
+        settle(n - 1, n.even? ? v * 0.5 : v + 1)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = settle(k, k).to_i
+      end
+    end
+  end
+
+  # The loop is written out as one that only a `break` ends, and its test comes after the line
+  # that puts its index back.
+  def test_self_call_inside_a_loop_with_a_test_at_its_head
+    agrees("`until` and `while` around the inner call", reads: %i[a b k], passes: 4) do
+      def down(n)
+        total = 0
+        until n <= 0
+          total += down(n - 2) + 1
+          n -= 1
+        end
+        total
+      end
+
+      def up(n)
+        total = 0
+        at = 0
+        while at < n
+          total += up(at - 1) + 1
+          at += 1
+        end
+        total
+      end
+      a = b = k = 0
+      game_loop do
+        k += 1
+        a = down(k)
+        b = up(k)
+      end
+    end
+  end
+
+  # An Array written where it is read, and done with there, is no Array a call keeps.
+  def test_self_call_an_array_written_out_and_read_at_once
+    agrees("sort, include?, min_by and an index", reads: %i[a b c d k], passes: 4) do
+      def middle(n)
+        return 0 if n <= 0
+
+        inner = middle(n - 1)
+        [inner, n, 3].sort[1]
+      end
+
+      def found(n)
+        return 0 if n <= 0
+
+        inner = found(n - 1)
+        inner + ([1, 3, n].include?(3) ? 1 : 0)
+      end
+
+      def nearest(n)
+        return 0 if n <= 0
+
+        inner = nearest(n - 1)
+        inner + [n, 4, 2].min_by { |each| (each - n).abs }
+      end
+
+      def picked(n)
+        return 0 if n <= 0
+
+        inner = picked(n - 1)
+        inner + [n, inner][n % 2]
+      end
+      a = b = c = d = k = 0
+      game_loop do
+        k += 1
+        a = middle(k)
+        b = found(k)
+        c = nearest(k)
+        d = picked(k)
+      end
+    end
+  end
+
+  # A helper's local is one variable for every line that walks it in one routine, unless a call
+  # of the routine comes between: then each needs its own.
+  def test_self_call_a_helper_whose_local_is_held_across_a_call_of_the_method
+    agrees("a helper called twice, its local read after the inner call", reads: %i[a b k], passes: 4) do
+      def deeper(n)
+        kept = n * 7
+        below = climb(n - 1)
+        kept + below
+      end
+
+      def scaled(n)
+        twice = n * 2
+        twice + 1
+      end
+
+      def climb(n)
+        return 0 if n <= 0
+
+        first = scaled(n)
+        second = deeper(n)
+        third = scaled(second)
+        (first + third) % 1000
+      end
+      a = b = k = 0
+      game_loop do
+        k += 1
+        a = climb(k)
+        b = climb(k + 2) + scaled(k)
       end
     end
   end

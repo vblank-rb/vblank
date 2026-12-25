@@ -26,9 +26,8 @@ class CopiedTree
 end
 
 # A method built once for each number it is handed, that calls itself through a routine of the
-# game (IR::CopiedRoutines). Several consoles refuse a routine that can call itself, so it is
-# asked where the Advance's games play.
-class TestCopiedRoutinesOnTheAdvance < Minitest::Test
+# game (IR::CopiedRoutines).
+class TestCopiedRoutinesThatCallThemselves < Minitest::Test
   include RubyAnswers
 
   # A run inside a run of one routine would write over the numbers the outer run was handed.

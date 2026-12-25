@@ -665,6 +665,19 @@ class TestSNESOnChip < Minitest::Test
     assert_match(/scene/, error.message)
   end
 
+  def test_a_chip_routine_that_calls_itself_is_refused_by_name
+    error = refusal_of do
+      left = var :left, 3
+      func(:count, on_chip: true) do
+        left -= 1
+        call :count if left > 0
+      end
+      game_loop { call :count }
+    end
+
+    assert_match(/:count runs on the Super FX chip, and it calls itself/, error.message)
+  end
+
   def test_a_drawing_in_a_chip_routine_is_refused_by_name
     error = refusal_of do
       screen :bitmap

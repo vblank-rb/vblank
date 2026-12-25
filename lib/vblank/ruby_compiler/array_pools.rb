@@ -840,6 +840,7 @@ module VBlank
           name = builder.compiled_places.name_beside_setup(name) unless counted
           super(builder, builder.var(builder.reserve_free_variable_name(name), start), :array, site: site, or_nil: or_nil || builder.or_nil?(site))
           @pool = pool
+          note_set_each_pass unless counted
           pool&.note_root(@handle.name, lasts: counted)
           @kind_given = nil
           builder.array_pools.note_undecided(site) unless pool

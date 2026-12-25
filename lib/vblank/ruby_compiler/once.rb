@@ -645,7 +645,7 @@ module VBlank
 
       # The flag of +record+, made the first time it is asked for.
       def once_flag(node, record, name)
-        record.ran ||= Kinds::Variable.started(@builder, name, false, place(node))
+        record.ran ||= @builder.noting_lasting_places { Kinds::Variable.started(@builder, name, false, place(node)) }
       end
 
       # Notes the variables that keep a once's answer and that it ran, where its answer is one the
@@ -660,28 +660,12 @@ module VBlank
 
       # The variables that keep +record+'s answer: its own, or the fields of the object it is.
       def answer_variable_names(record)
-        return lasting_names(record.variable) if record.variable
+        return Kinds.variable_names(record.variable) if record.variable
 
         answer = record.known
         return [] unless made?(answer) && answer.placed?
 
-        answer.fields.each_value.flat_map { |variable| lasting_names(variable) }
-      end
-
-      # The variables that +variable+ keeps its value in: where it keeps an object, those of each
-      # field, and those of the fields of an object a field holds.
-      def lasting_names(variable)
-        return item_names(variable.read) if variable.is_a?(Kinds::HeldArray)
-        return [*variable.handle&.name, *variable.beside_names] unless variable.is_a?(Kinds::MadeVariable)
-
-        [*variable.fields.each_value.flat_map { |field| lasting_names(field) }, *variable.beside_names]
-      end
-
-      # The variables of the numbers in +array+, held by a kept object (Making#lasting_field).
-      def item_names(array)
-        return [] unless array.is_a?(Walk::PlayedArray)
-
-        array.items.flat_map { |item| item.is_a?(DSL::Value) ? [*item.name] : item_names(item) }
+        answer.fields.each_value.flat_map { |variable| Kinds.variable_names(variable) }
       end
 
       # What a message says of the variables a plain `once` keeps. `||=` works out nil and false
@@ -856,7 +840,7 @@ module VBlank
       # use again, and which no save can name.
       def lasting_answer_variable(node, given)
         unless given.is_a?(DSL::Value)
-          return Kinds::Variable.made(@builder, :once_answer, given, place(node), lasting: true)
+          return @builder.noting_lasting_places { Kinds::Variable.made(@builder, :once_answer, given, place(node), lasting: true) }
         end
 
         start = if given.boolean?
@@ -864,7 +848,7 @@ module VBlank
                 else
                   given.fraction? ? 0.0 : 0
                 end
-        kept = Kinds::Variable.started(@builder, :once_answer, start, place(node))
+        kept = @builder.noting_lasting_places { Kinds::Variable.started(@builder, :once_answer, start, place(node)) }
         kept.tap { kept.write(given, place(node)) }
       end
 

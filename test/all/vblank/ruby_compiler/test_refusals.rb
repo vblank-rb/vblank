@@ -493,7 +493,7 @@ class TestRefusals < Minitest::Test
     refused("once two objects", /`once` in a method of a RefusedOnceA made as the game plays/, on: :compiled) { m = 0; a = RefusedOnceA.new(1); b = RefusedOnceA.new(2); game_loop { m += 1; 2.times { |i| x = (i == 0 ? a : b).lazy(self, m > 100 ? a : b); m += x.n } } }
     refused("once room", /A `once` made as the game plays that gives a RefusedOnceC the game keeps in a room,/, on: :compiled) { m = 0; @a = nil; game_loop { m += 1; @a = RefusedOnceC.new(m) if m == 2; @a.up if @a; x = once { @a }; m += x ? 1 : 2 } }
     refused("no loop room", /An object made as the game plays and kept past the pass, in a game whose per-frame code is/, on: :compiled) { m = 0; @a = RefusedOnceC.new(1); scene(:a) { @a = RefusedOnceC.new(m); @a.up }; call :a }
-    refused("call table rec", /A `call` that can come back to the routine it is in, while a local of that routine holds a/, on: :compiled) { m = 0; func(:a) { m += 1; x = m; call [:a, :b], number: m; m += x }; func(:b) { m += 2 }; game_loop { call :a } }
+    agrees("call table rec", reads: %i[m], passes: 3, on: COMPILER) { m = 0; func(:a) { m += 1; x = m; call [:a, :b], number: m % 2; m += x }; func(:b) { m += 2 }; game_loop { call :a } }
     agrees("var in part", reads: %i[m v], passes: 3, on: COMPILER) { m = var(:m, 0); v = var(:v, 3); a = RefusedOnceA.new(v); game_loop { m += 1; a.n += 1; m += a.n } }
   end
 
@@ -531,7 +531,7 @@ class TestRefusals < Minitest::Test
     refused("m % st", /A state handed to `%`/, on: :compiled) { m = 0; st = :a; game_loop { m += 1; st = :b if m > 2; m += m % st } }
     refused("m.modulo st", /`modulo` on Integer/, on: :compiled) { m = 0; st = :a; game_loop { m += 1; st = :b if m > 2; m += m.modulo(st) } }
     refused("m.remainder st", /`remainder` on Integer/, on: :compiled) { m = 0; st = :a; game_loop { m += 1; st = :b if m > 2; m += m.remainder(st) } }
-    refused("rec eq choice", /A method that calls itself, or calls more than 64 deep,/, on: :compiled) { m = 0; a = RefusedRestRecEq.new(1); b = RefusedRestB.new(2); @c = a; game_loop { m += 1; @c = m.even? ? a : b; m += 1 if @c == a } }
+    stops("rec eq choice", /`==` called itself more than 64 calls deep/, passes: 3, on: COMPILER) { m = 0; a = RefusedRestRecEq.new(1); b = RefusedRestB.new(2); @c = a; game_loop { m += 1; @c = m.even? ? a : b; m += 1 if @c == a } }
     refused("when undef eq in array", /A `when` on an Array, a Hash or a Set that holds an Array or an object of the game's/, on: :compiled) { m = 0; a = RefusedRestUEq.new(1); k = [a]; j = [RefusedRestUEq.new(2)]; game_loop { m += 1; case k when j then m += 1 end } }
   end
 
@@ -573,7 +573,7 @@ class TestRefusals < Minitest::Test
 
   def test_loops_rooms_and_onces
     refused("once no block", /`once` needs a block: write `once \{ \.\.\. \}`\./, on: :compiled) { m = 0; game_loop { m += 1; m += once } }
-    refused("call cycle local", /A `call` that can come back to the routine it is in, while a local of that routine holds a/, on: :compiled) { m = 0; func(:a) { x = m + 1; call :b; call :c; m += x }; func(:b) { m += 1; call :c }; func(:c) { call :b if m > 90; call :a if m < 3 }; game_loop { m += 1; call :a } }
+    agrees("call cycle local", reads: %i[m], passes: 3, on: COMPILER) { m = 0; func(:a) { x = m + 1; call :b; call :c; m += x }; func(:b) { m += 1; call :c }; func(:c) { call :b if m > 90; call :a if m < 3 }; game_loop { m += 1; call :a } }
     refused("once changes made", /A `once` made as the game plays whose answer is an Array that the game changes/, on: :compiled) { m = 0; game_loop { m += 1; q = [1, 2]; once { q << 4 }; m += q.size } }
     refused("once number then object", /A `once` made as the game plays that gives a different answer where it is reached again/, on: :compiled) { m = 0; a = RefusedFourthA.new(1); b = RefusedFourthV.new(2); game_loop { m += 1; y = a.lazy(self, m); x = a.lazy(self, b); m += 1 if x && y } }
     refused("value place and fields noname", /A change to the fields of an object of a class with no name that setup made, where a place/, on: :compiled) { m = 0; k = Class.new { def initialize(x) = @x = x; attr_accessor :x }; h = k.new(1); @k = h; game_loop { m += 1; @k = k.new(m) if m > 2; h.x += 1; m += @k.x } }

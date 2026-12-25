@@ -849,6 +849,7 @@ module VBlank
       emit_bodies(emitted, default_screen_mode, holding_back: true) # the saves' routines, which start_over reads
       emit_bodies(emitted, default_screen_mode)
       restore_pinned_declarations # every routine is built by now, so nothing more is taken back
+      note_walked_variables # and so is every variable a walk of the game makes
       finalize_array_pixel_lists # ...and every Array a run shows has the list it will have
       mark_checked_stops # ...and every kind byte that is written has been
       lay_effects_on_wakes_unless_count_named # every sound effect list is declared by now
@@ -929,6 +930,7 @@ module VBlank
       draw_random_numbers_into_copies # after the copies above, which may leave a draw's copy in place
       merge_copied_routines # before the sharing below, while each copy's variables are still its own
       share_pass_local_slots # last of the passes that leave a copy out: what is left is what shares
+      keep_numbers_across_self_calls # after the sharing, so what is saved is what the build keeps
       declare_save_memory
       resolve_save_data_peeks
       swap_save_stores_for_change_flags
@@ -1601,6 +1603,9 @@ module VBlank
     # that many after a walk of a verb's block stopped part way (RubyCompiler::Loops#verb_with_block).
     def container_depth = @container_stack.size # :nodoc:
 
+    # The name of the routine being recorded into, or nil outside every one.
+    def recording_routine_name = @container_stack.reverse_each.find { |node| node.kind == :func }&.name # :nodoc:
+
     # Stops recording into the places opened since the builder was recording into +depth+ of them.
     def close_containers_to(depth) # :nodoc:
       @container_stack.pop while @container_stack.size > depth
@@ -2105,6 +2110,60 @@ module VBlank
     # sets another.
     attr_accessor :unpacking_release_name
 
+    # A routine that can call itself keeps its own numbers across each call that comes back to it
+    # (IR::SelfCalls).
+    private def keep_numbers_across_self_calls
+      IR::SelfCalls.new(@program, own: numbers_of_a_call, made: made_in_play, moved_out: routines_moved_out,
+                                  new_variable: -> { hidden_variable(:copy).node.name }, each_call: variables_of_each_call, methods: routines_of_methods,
+                                  walked: variables_walked, made_in: variables_of_routines,
+                                  subject: ->(name) { routine_words(name) }, error: BuildError).apply!
+    end
+
+    # The variables there were once the walks of the game's code were done, and those the walk of
+    # each routine made, by its name (IR::SelfCalls). A game built by hand has walked none.
+    def variables_walked = []
+
+    def variables_of_routines = {}
+
+    # The Arrays and Hashes that game code makes as it plays (IR::SelfCalls::MadeInPlay). A game
+    # built by hand makes none.
+    def made_in_play = []
+
+    def note_walked_variables = nil
+
+    # The routines that hold part of the code of whatever calls them (RubyCompiler::PerFrameVerbs
+    # #hoist_into_routine). A game built by hand has none.
+    def routines_moved_out = []
+
+    # The variables that calls of routines hand numbers in. A game built by hand has none.
+    def variables_between_calls = []
+
+    # The variables the plain Ruby compiler made that each call of a method has to have for itself
+    # (RubyCompiler::PerFrameVerbs#variables_of_each_call). A game built by hand has none.
+    def variables_of_each_call = []
+
+    # The routines the plain Ruby compiler made of methods that call themselves. A game built by
+    # hand has none.
+    def routines_of_methods = []
+
+    # What each hidden variable is for that keeps its number from one pass to the next, or from one
+    # step of a scene to another. Every other is set before it is read (#hidden_variable).
+    LASTING_HIDDEN_VARIABLES = %i[part_started scene_up scene_ran].freeze
+
+    # The variables that each call of a method has for itself. What a `once` keeps is made as a
+    # local is, and is not one: it lasts.
+    private def numbers_of_a_call
+      lasting = @hidden_variable_notes.select { |note| LASTING_HIDDEN_VARIABLES.include?(note.why) }.map(&:name)
+      (temporaries_of_the_build | locals_of_game_code) - lasting - kept_by_once - variables_between_calls
+    end
+
+    # The variables the build made to hold a number part way through a method: no line of the
+    # game can name one, so a routine's own may be another's once the two are one routine.
+    private def temporaries_of_the_build
+      made = @variables.select { |name| name.start_with?(IR::Build::KEPT_VARIABLE_PREFIX, "__repeat_") }
+      [*@pass_locals, *@field_copies, *made].uniq - @kept_pass_locals.to_a
+    end
+
     # The copies and the locals the plain Ruby compiler kept that are never alive together, given
     # one variable between them (IR::SharedSlots), the variables given up forgotten. Copies the
     # console keeps in different widths stay apart: a small number that shared with a large one
@@ -2118,11 +2177,26 @@ module VBlank
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
       # A data pack's unpacking runs on the computer that builds the game, which keeps none narrow.
       proven = unpacking_builder? ? {} : Console.for(@console.name).proven_widths(@program)
-      dropped = IR::SharedSlots.share!(@program, kept, outside,
-                                       across_routines: share_slots_across_routines, narrow: proven.keys.to_set) do |name|
-        [@fraction_vars[name], @kept_widths[name], proven[name], nil_flag?(name)]
+      sides_of_calls(kept).each do |side|
+        dropped = IR::SharedSlots.share!(@program, side, outside,
+                                         across_routines: share_slots_across_routines, narrow: proven.keys.to_set) do |name|
+          [@fraction_vars[name], @kept_widths[name], proven[name], nil_flag?(name)]
+        end
+        forget_dropped_variables(dropped)
       end
-      forget_dropped_variables(dropped)
+    end
+
+    # +names+ parted by the circles of routines that call each other whose walks made each. A
+    # circle's own numbers are saved around its calls and one lent to it is not (IR::SelfCalls), so
+    # two that differ in any circle are never given one variable.
+    private def sides_of_calls(names)
+      made_in = variables_of_routines
+      return [names] if made_in.empty?
+
+      circles = IR::SelfCalls.circles_of(@program).map do |circle|
+        circle.flat_map { |routine| made_in.fetch(routine, []).to_a }.to_set
+      end
+      names.group_by { |name| circles.map { |made| made.include?(name) } }.values
     end
 
     # The sets before the game starts of +names+, pass locals, taken out of the program.
