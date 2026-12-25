@@ -160,7 +160,7 @@ module VBlank
       # of setup holds, so the parts of that place take it here, as `var` gives them a variable.
       # Asked by the plain Ruby compiler as it makes the place (RubyCompiler::Places).
       def add_drawn_number_to_parts(name) # :nodoc:
-        add_part_member(:var, name, framework: true, saved: false, drawn: true)
+        add_part_member(:var, name, framework: true, drawn: true)
       end
 
       private

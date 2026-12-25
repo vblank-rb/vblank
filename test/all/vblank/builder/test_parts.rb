@@ -147,6 +147,48 @@ class TestParts < Minitest::Test
     assert_equal 4, run[:back]
   end
 
+  # A record that keeps a part keeps a number setup drew, as it keeps one a line wrote: one a name
+  # holds, one two names held, and an Array's item.
+  def test_a_kept_part_keeps_a_number_setup_drew
+    game = lambda do
+      built do
+        screen :tiled, backdrop: :black
+        passes = 0
+        found = 0
+        copy = 0
+        item = 0
+        part :play
+        x = rand(3..3)
+        drawn = rand(4..4)
+        y = drawn
+        row = [rand(5..5), 0]
+        read_only = drawn
+        files = save_data(:f, copies: 1) { keep part: :play }
+        game_loop do
+          passes += 1
+          same = read_only + drawn
+          if passes == 1
+            files[0].load
+            found = x
+            copy = y
+            item = row[0]
+          end
+          x += 1
+          y += 1
+          row[0] += 1
+          files[0].save if pressed(:b)
+        end
+      end
+    end
+    save = VBlank::IR::SaveImage.new
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call, frames: 40)
+    second = game_player(save: save).run(game.call, frames: 10)
+
+    assert_operator second[:found], :>, 3
+    assert_operator second[:copy], :>, 4
+    assert_operator second[:item], :>, 5
+  end
+
   # What a copy loads while setting up is no part of what setup gave: a new game is the number
   # drawn, plus one, whatever the save held.
   def test_start_over_after_a_load_puts_back_what_setup_drew
