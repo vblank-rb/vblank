@@ -141,10 +141,39 @@ module VBlank
             @palette_tint.emit_record_bg_palette_source # ...the first area's, for a game that walks between areas
             @palette_tint.emit_changed_bg_lists_again # ...and the groups drawn from another list put back over it
             emit_boot_box_window
+            emit_maps_up_ahead_of_lines
             # The bar shown early, not up yet (Drawing#emit_bar_beside)
             return unless @layout.screen.handover.bar_shown_early
 
             @primitives.store_word_immediate(0, @primitives.var_addr(Drawing::BAR_SHOWN_EARLY))
+          end
+
+          # Send the declared map of each background whose line can follow a change of it
+          # (IR::SceneHandover#line_can_follow_change?). The line then only points the layer at
+          # its map, so the change is still there. Its layer is off, or shows nothing of the map,
+          # until the line runs.
+          def emit_maps_up_ahead_of_lines
+            handover = @layout.screen.handover
+            handover.always_up.scenery.each do |node|
+              next unless handover.line_can_follow_change?(node)
+
+              bg = @layout.screen.declared_background(node)
+              emit_declared_map(node, bg) if bg
+            end
+          end
+
+          # The map +node+ declares into its layer's own screen block, with no cell changed. For a
+          # map brought in a strip at a time, the first map is named and nothing is copied yet.
+          def emit_declared_map(node, bg)
+            unless bg.stream
+              return @uploads.emit_dma_blob(bg.map, VRAM_START + (bg.screen_block * SCREENBLOCK_BYTES), bg.map_units)
+            end
+
+            @emitter.emit_number(ACC, 0)
+            @primitives.store_var(ACC, IR::Nodes::Background.stream_vars(node.name).first)
+            # A map the game changes goes up as declared, copied again
+            # (MapStreaming#emit_kept_map_source).
+            emit_kept_map_forgotten(bg.stream) if bg.stream.kept
           end
 
           # Point one layer's hardware at its data: DMA its map into its own screen block,
@@ -156,23 +185,17 @@ module VBlank
           def emit_background_hardware(node)
             bg = @layout.screen.declared_background(node)
             emit_forget_held_tiles(node, bg)
+            map_up = @layout.screen.handover.line_can_follow_change?(node) # sent with the tile pictures
+            emit_declared_map(node, bg) unless map_up
             return emit_affine_background_hardware(bg) if bg.affine
 
             # What the layer is told beyond how it was declared: the scroll the game holds, and a
             # moved status bar's row (IR::SceneHandover#writes_on_put_up).
             writes = @layout.screen.handover.writes_on_put_up(node)
             scroll = writes.find { |write| write.kind == :scroll_background }
-            # A map brought in a strip at a time is put up as its first map (see MapStreaming),
-            # filled round the place the layer is about to be scrolled to.
-            if bg.stream
-              @emitter.emit_number(ACC, 0)
-              @primitives.store_var(ACC, IR::Nodes::Background.stream_vars(node.name).first)
-              # A map the game changes goes up as declared, copied again (MapStreaming#emit_kept_map_source).
-              emit_kept_map_forgotten(bg.stream) if bg.stream.kept
-              emit_stream_fill(bg, at: scroll && [scroll.x, scroll.y])
-            else
-              @uploads.emit_dma_blob(bg.map, VRAM_START + (bg.screen_block * SCREENBLOCK_BYTES), bg.map_units)
-            end
+            # A map brought in a strip at a time is filled round the place the layer is about to be
+            # scrolled to (see MapStreaming).
+            emit_stream_fill(bg, at: scroll && [scroll.x, scroll.y]) if bg.stream
             emit_layer_control(bg)
             # A layer nothing scrolls starts at its map's corner. A bent one's sideways place is its
             # table's on every line, so its rows are set there instead.
@@ -1815,7 +1838,6 @@ module VBlank
           # matrix is set at genuine mode entry instead (Drawing#enter_affine_mode, or here at
           # boot for a single-mode program — see Drawing#emit_screen).
           def emit_affine_background_hardware(bg)
-            @uploads.emit_dma_blob(bg.map, VRAM_START + (bg.screen_block * SCREENBLOCK_BYTES), bg.map_units)
             emit_layer_control(bg)
           end
 

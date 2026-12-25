@@ -81,7 +81,66 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     assert_console_shows late_block_game(waits: 10), frame: 8
   end
 
+  # What the game changes before the line of a background is run is there when the line runs.
+  def test_a_map_named_or_a_cell_set_before_the_line_is_there_when_it_runs
+    %i[map cell].each do |change|
+      assert_console_shows changed_early_game(change: change, lines_at: [6]), frame: 20
+    end
+  end
+
+  # ...of a map too big for a layer to hold whole too.
+  def test_a_change_to_a_big_map_before_its_line_is_there_when_it_runs
+    %i[map cell].each do |change|
+      assert_console_shows changed_early_game(change: change, lines_at: [6], across: 80), frame: 20
+    end
+  end
+
+  def test_a_change_after_a_painted_menu_and_before_the_line_is_there_when_it_runs
+    %i[map cell].each do |change|
+      assert_console_shows changed_early_game(change: change, lines_at: [14], menu_until: 8, change_at: 10), frame: 20
+    end
+  end
+
+  def test_a_line_that_runs_again_keeps_what_the_game_changed
+    %i[map cell].each do |change|
+      assert_console_shows changed_early_game(change: change, lines_at: [2, 6, 7]), frame: 20
+    end
+  end
+
   private def color(name) = VBlank::Graphics::Color.resolve(name)
+
+  # A room of tiles, after a painted menu up to pass +menu_until+ where that is given. The game
+  # hands the field its other map, or sets a cell of it, at pass +change_at+, and calls the
+  # routine that declares it at each pass of +lines_at+.
+  private def changed_early_game(change:, lines_at:, menu_until: nil, change_at: 3, across: 20)
+    console = game_console
+    rows = { x: ["ab" * (across / 2)] * 6, y: ["ba" * (across / 2)] * 6 }
+    VBlank.game("EARLYCHANGE", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      image(:c, "#" => :yellow) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a, "b" => :b, "c" => :c
+      screen :tiled
+      field = nil
+      func(:raise_field) { field = background :field, tiles: :t, map: rows }
+      if change == :map
+        func(:change_field) { field.show_map :y }
+      else
+        func(:change_field) { field.set_tile 0, 0, "c" }
+      end
+      state = menu_until ? 1 : 0
+      tick = 0
+      scene(:room) { screen :tiled }
+      scene(:menu) { screen :bitmap }
+      game_loop do
+        tick += 1
+        state = 0 if menu_until && tick == menu_until
+        lines_at.each { |at| call :raise_field if tick == at }
+        call({ 0 => :room, 1 => :menu }, number: state)
+        call :change_field if tick == change_at
+      end
+    end
+  end
 
   # The picture at frame +frame+ is the interpreter's: the cartridge's on the Advance's run, and
   # the lowered game's on a checked run, on every pass up to it. The games asked about hold still

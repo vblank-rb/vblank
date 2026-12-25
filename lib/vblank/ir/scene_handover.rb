@@ -353,11 +353,16 @@ module VBlank
       # runs the line ahead of every change: a line of the program's own, or of a routine those
       # lines call, under no test or loop, and no change in a handler, which can run between
       # any two statements. Any other order is taken to allow it.
-      def cell_change_can_precede_line?(background)
-        changes = ->(node) { node.kind == :set_tile && node.name == background.name }
-        return true if reaches?(Reach.statements_from(*Reach.handlers(@program)), &changes)
+      def cell_change_can_precede_line?(background) = change_can_precede_line?(background, %i[set_tile])
 
-        first_of_line_and_change(@program.children, background, {}, changes) != :line
+      # Whether a lowering whose line copies the declared map would lose what the game changed: a
+      # cell it set or a map it named, made before the line first runs or before it runs again.
+      # The interpreter keeps both (Reference#put_up_background). Only for scenery declared in no
+      # scene: a scene's own goes up as its scene takes over, as declared.
+      def line_can_follow_change?(background)
+        return false unless background.scene.nil? && map_changes?(background)
+
+        background.parent&.kind != :program || change_can_precede_line?(background, MAP_CHANGES)
       end
 
       # Whether +line+, one of the program's own, follows a line that waits for the screen.
@@ -369,6 +374,22 @@ module VBlank
       end
 
       private
+
+      # The statements that change which map a background shows, or a cell of it.
+      MAP_CHANGES = %i[set_tile set_tile_block show_map].freeze
+      private_constant :MAP_CHANGES
+
+      def map_changes?(background)
+        @changed_names ||= @program.walk.select { |node| MAP_CHANGES.include?(node.kind) }.to_set(&:name)
+        @changed_names.include?(background.name)
+      end
+
+      def change_can_precede_line?(background, kinds)
+        changes = ->(node) { kinds.include?(node.kind) && node.name == background.name }
+        return true if reaches?(Reach.statements_from(*Reach.handlers(@program)), &changes)
+
+        first_of_line_and_change(@program.children, background, {}, changes) != :line
+      end
 
       # Whether the block is true of one of +statements+, or of a statement of a routine they call.
       def reaches?(statements, asked = {}, &wanted)
