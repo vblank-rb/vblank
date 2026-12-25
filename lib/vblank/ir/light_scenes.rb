@@ -48,7 +48,8 @@ module VBlank
       end
 
       # The scenes among +dark+ that move the light, each with why it is dark: the scenes a
-      # guardrail refuses.
+      # guardrail refuses. A timer's handler that moves it is not counted, since it runs whichever
+      # scene is up and is no scene's own.
       def dark_scenes_moving_light(program)
         light = light_of(program) or return {}
         names = scenes(program)

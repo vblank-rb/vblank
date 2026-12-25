@@ -75,22 +75,15 @@ cartridge sizes recorded.
 
 ### 2. One table of what each statement reads and writes
 
-**Goes:** the hand-made lists. The seven statements that change one variable (`set`, `add`, `sub`,
-`negate`, `abs`, `negate_abs`, `clamp`) are written out in at least nine places, in the shared code
-and in three consoles. About 200 to 300 lines. **In its place:** each class in `ir/nodes.rb`
-already declares its operands. It would also declare which of them it reads and writes.
-`IR::RoutineFlows` already adds that up through calls, and becomes the one answer to "what does
-this call write".
+**Done.** Each class in `ir/nodes.rb` declares what it reads and writes (`IR::Accesses`). A test
+holds the declarations to what the interpreter does, and a kind that declares nothing can do
+anything. `IR::Accesses.over` adds it up through routines, scenes and handlers. A pass that asked
+which variables a statement names or writes now asks the node.
 
-**Evidence that it is needed.** `Reach::VARIABLES_OF` says which variables a statement names, for
-20 kinds of statement. `guardrails/iwram_budget.rb` has its own copy of that table, with 12. The
-other eight were added to one and not the other.
-
-**What could go wrong:** some lists are not the same question. "Keeps the loop's registers" is
-about one processor. Those stay.
-
-**Cheapest experiment:** a day. Declare it on the nodes, change no caller, and write one test that
-holds each old list to the new table. Each difference is a bug or a reason worth a comment.
+**What stays listed asks another question.** Which statements do nothing but write one variable
+(`Unchanging::VARIABLE_WRITERS`, held to the declarations by a test) or change a list
+(`KnownSizes::LIST_WRITERS`), which names a statement mentions at all, and what one processor's
+registers survive. `setup_writes.rb` and `per_frame_verbs.rb` keep their own.
 
 ### 3. One graph of which value goes where
 
@@ -445,7 +438,7 @@ Why traces are avoided is in
 - Jones, Gomard and Sestoft's book was read only in the sections named. Numba's branch pruning and
   LLVM's MemorySSA were looked at, and nothing here rests on them.
 - The measurement covers the Advance and small examples. No large game was built for it.
-- The experiments of shortlist 2, 3, 4 and 6 have not been tried. Only 1 has.
+- The experiments of shortlist 3, 4 and 6 have not been tried. Those of 1 and 2 have.
 
 [1]: https://github.com/pypy/pypy/blob/main/rpython/annotator/binaryop.py
 [2]: https://pp.ipd.kit.edu/uploads/publikationen/braun13cc.pdf
