@@ -77,11 +77,7 @@ module Dive
       @shoal.each do |fish|
         fish.x += fish.speed
         fish.y -= sank
-        if fish.speed > 0
-          fish.face :right
-        else
-          fish.face :left
-        end
+        fish.face(fish.speed > 0 ? :right : :left)
         fish.x = -SIZE if fish.x > SCREEN_W
         fish.x = SCREEN_W if fish.x < -SIZE
         fish.y = surface if fish.y > SCREEN_H # you came up past this one

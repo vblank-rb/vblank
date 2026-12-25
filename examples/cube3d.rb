@@ -96,11 +96,7 @@ module Cube3D
 
       # Hold START and the top and bottom show the crate's side boards: a face shows its picture
       # through a slot named for it, and the game points the slot at another picture as it runs.
-      if held(:start)
-        change_picture :crate, slot: :lid, to: :crate
-      else
-        change_picture :crate, slot: :lid, to: :lid
-      end
+      change_picture :crate, slot: :lid, to: held(:start) ? :crate : :lid
 
       clear_screen rgb(2, 2, 10) # space round the crate
       draw_place :crate, seen_by: eye

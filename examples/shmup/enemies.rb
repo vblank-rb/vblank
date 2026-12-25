@@ -88,11 +88,7 @@ module Shmup
         # Turn to face the ship it is diving at. `face` is the same verb a single sprite
         # takes, and each instance holds its own direction — so this one test, written
         # once, leaves three enemies leaning three different ways in the same frame.
-        if enemy.x < player.ship.x
-          enemy.face :right
-        else
-          enemy.face :left
-        end
+        enemy.face(enemy.x < player.ship.x ? :right : :left)
         respawn enemy if enemy.below_bottom?   # off the bottom: come round again
 
         # A live shot that lands: score it, take the shot out of play, send this one back.
