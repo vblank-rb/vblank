@@ -138,7 +138,7 @@ module VBlank
                 next unless pictures[obj.poses.first]
 
                 take_rows(on_row, obj, pictures, console, places)
-                blank = unreached_poses(obj)
+                blank = obj.unreached_poses
                 unreached[obj.name] = rows_taken(obj, blank, pictures, console, places) if blank
               end
               SceneRows.new(scene: scene, objects: objects, on_row: on_row,
@@ -151,11 +151,6 @@ module VBlank
                         node: blamed_on_row(of_scene.objects, of_scene.on_row.fetch(crowded.row), program),
                         message: crowded_words(crowded, console))
           end
-
-          # What a digit's place shows while its number is too short to reach it (the names of
-          # pictures, none where the place is hidden until then), or nil for a sprite that always
-          # shows what it shows.
-          def unreached_poses(obj) = (obj.words[1] if obj.words && obj.words.first.nil?)
 
           # Adds to each row of +on_row+ that +obj+ covers the most it takes of it. A console that
           # counts pixels of sprite on a row (the Genesis) takes one piece for each entry of its
@@ -271,7 +266,7 @@ module VBlank
           end
 
           def fixed?(obj)
-            [obj.x, obj.y].all? { |part| part.kind == :int } && (obj.pose.kind == :int || !obj.words.nil?)
+            [obj.x, obj.y].all? { |part| part.kind == :int } && (obj.pose.kind == :int || obj.glyph)
           end
         end
       end

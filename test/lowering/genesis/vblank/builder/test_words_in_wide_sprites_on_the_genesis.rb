@@ -538,6 +538,21 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
     assert_includes said, "44 sprites stand on row 8 "
   end
 
+  # A letter in one of two colours picks its picture as the game plays. The letters of a line
+  # drawn one at a time are still on their row, whichever they show.
+  def test_letters_in_two_colors_drawn_one_at_a_time_count_toward_their_row
+    said = warnings do
+      screen :tiled
+      FieldOfTiles.background(self, 1460)
+      lit = 0
+      draw_text JumbledLetters, 8, 8, [:red, :white], showing: lit == 1
+      draw_text "A", 200, 8, [:red, :white], showing: lit == 1
+      game_loop { lit = 1 }
+    end
+
+    assert_includes said, "21 sprites stand on row 8 "
+  end
+
   # Ten letters of 32 pixels fill the row, and one more stands at each side of the screen: a
   # pixel on it is counted, and wholly off it is not.
   def test_a_sprite_with_one_pixel_on_the_screen_counts_toward_its_row

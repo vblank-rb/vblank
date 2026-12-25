@@ -947,9 +947,9 @@ module VBlank
       # then, none where it is hidden.
       def hud_glyph_object(poses:, pose:, x:, y:, shown_while: Build.int(1), words: nil, unreached_poses: nil)
         name = :"__hud#{@sprite_seq += 1}"
-        # Where a console draws words in wider sprites, every glyph says it is one of the words,
-        # which the build's checks ask (a row past the console's sprites names its line).
-        words ||= [nil, *([unreached_poses] if unreached_poses)] if @console.text_sprite_width
+        # Where a console draws words in wider sprites, the check of a row's sprites asks which of
+        # them are glyphs, and what a number's place shows while the number is too short for it.
+        glyph = !@console.text_sprite_width.nil?
         # A HUD glyph is always shown, so active starts at 1 — and then picks up the two
         # things that can narrow it. gated_by_scene scopes it to when its scene is the live
         # one, so a scene's HUD comes and goes with the scene. gated_by_open_conditions carries the
@@ -957,7 +957,8 @@ module VBlank
         # instead of standing still. Neither needs anything toggled by hand.
         record(Build.object(name, poses: poses, pose: pose, x: Build.int(x), y: Build.int(y),
                                   active: gated_by_open_conditions(gated_by_scene(shown_while)),
-                                  scene: declaring_scene, words: words))
+                                  scene: declaring_scene, glyph: glyph, words: words,
+                                  unreached_poses: (unreached_poses if glyph)))
         @hud_objects << name
         name
       end

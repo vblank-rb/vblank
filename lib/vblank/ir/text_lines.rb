@@ -17,7 +17,7 @@ module VBlank
 
       # Every line of +program+ still drawn in wide sprites, in the order declared.
       def self.joined(program)
-        by_number = program.walk.select { |node| node.kind == :object && node.words&.first }.group_by { |node| node.words.first }
+        by_number = program.walk.select { |node| node.kind == :object && node.words }.group_by { |node| node.words.first }
         by_number.map { |number, sprites| Line.new(number: number, sprites: sprites) }
       end
 
@@ -50,7 +50,7 @@ module VBlank
         first.words.fetch(1).each_with_index.map do |(x, poses), at|
           letter = Build.object(:"#{first.name}_#{at}", poses: poses, pose: first.pose.copy, x: x, y: first.y.copy,
                                                         active: first.active.copy, scene: first.scene, layer: first.layer,
-                                                        words: [nil])
+                                                        glyph: true)
           letter.source = first.source
           letter
         end
