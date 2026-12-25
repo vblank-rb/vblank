@@ -42,9 +42,8 @@ module VBlank
           # rt_save_erase does nothing, battery-backed RAM needing no wiping before it is written. A
           # place outside the save stops the game in the interpreter's words (Faults.save_outside).
           module Saving
-            # A plain cartridge's save, the size a game that saves has there
-            # (Console::SNES_PLAIN_SAVE_MEMORIES).
-            SIZE = 0x8000
+            # A plain cartridge's save.
+            SIZE = Cartridge::SNESROM::PLAIN_SAVE_BYTES
 
             # The most a save can be: one whole bank, all of it reached through Y.
             BANK_BYTES = 0x10000

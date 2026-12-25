@@ -28,6 +28,7 @@
 # zig as well, as every native build does, and the JavaScript lowering's needs node.
 require "minitest/autorun"
 require_relative "../vblank"
+require_relative "testing/ractor_run"
 require_relative "testing/lowering"
 require_relative "testing/checked_player"
 require_relative "testing/picture_mismatch"
@@ -400,6 +401,37 @@ module Minitest
     attr_accessor :skip_mark
   end
 end
+
+module VBlank
+  module Testing
+    # Loads every console's and computer's build, with each console's test player. A run in Ractors
+    # wants them all on the main Ractor before a test starts, since a Ractor cannot load one.
+    def self.load_every_build
+      VBlank::IR::Autoloads.load_all
+      checked = VBlank::Console.kits.grep(VBlank::Console::CheckedKit)
+      checked.each { CartridgeCheckedPlayer.for(_1.name) }
+    end
+  end
+end
+
+module Minitest
+  # minitest reads the test options after this file has loaded, so it can run in Ractors where
+  # RACTOR_RUN is false: with an abbreviated --rac, a --ractor after a --no-ractor, or MT_RACTOR
+  # set since. It runs each extension's init after the options are read and before the first test,
+  # on the main Ractor, so minitest-ractor's plugin is asked there whether it takes the run.
+  def self.plugin_vblank_builds_init(options)
+    return unless defined?(::Minitest::Ractor::Plugin)
+
+    plugin = ::Minitest::Ractor::Plugin
+    taken = !plugin.declined?(options) && plugin.asked_for?(options, ENV)
+    VBlank::Testing.load_every_build if taken
+  end
+end
+Minitest.extensions << "vblank_builds"
+
+# A run known to be in Ractors as this file loads has every build from here, for a test file that
+# starts a Ractor as it loads. Any other run loads each build when it is first named.
+VBlank::Testing.load_every_build if VBlank::Testing::RACTOR_RUN
 
 # Must run after the files above, which define constants of their own, and before any Ractor starts: see RUBY_BEFORE_4_1's file.
 VBlank.share_frozen_constants_before_4_1

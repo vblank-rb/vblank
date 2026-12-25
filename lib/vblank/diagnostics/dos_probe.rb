@@ -9,7 +9,7 @@ module VBlank
     #
     # What differs underneath stops here. The picture is the one DOSBox shows, as 24-bit colours, and the
     # reader takes four bytes a pixel with red in the low byte. The reader gives keys as one number with a
-    # bit each, and the core takes the keys' own names (DOS::HeadlessRun::KEYS lists which is which).
+    # bit each, and the core takes the keys' own names (Console::DOSHardware::BUTTON_KEYS).
     class DOSProbe
       # THE PROGRAM PLAYS IN A FOLDER OF ITS OWN, as GAME.EXE: a DOS name is eight letters and three, which
       # a reader's file need not be, and the program keeps its save beside itself, as GAME.SAV. With
@@ -161,7 +161,7 @@ module VBlank
 
       def closed? = @closed == true
 
-      KEYS = IR::Backends::DOS::HeadlessRun::KEYS.merge(IR::Buttons::KEYBOARD_NAMES.to_h { |name| [name, name] }).freeze
+      KEYS = Console::DOSHardware::BUTTON_KEYS.merge(IR::Buttons::KEYBOARD_NAMES.to_h { |name| [name, name] }).freeze
 
       # The most frames a program may take to reach its gate.
       GATE_FRAMES = 600

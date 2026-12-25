@@ -151,7 +151,7 @@ module VBlank
       # (Cartridge::SNESROM.size_byte), so the two cannot differ. test_snes_saves.rb holds it to a
       # built header and to the save RAM bsnes gives the cartridge.
       SAVE_FILE = Verifier::SaveFileLayout.new(
-        whole: Cartridge::SNESROM.bytes_of_size_byte(Cartridge::SNESROM.size_byte(IR::Backends::SNES::Runtime::Saving::SIZE)),
+        whole: Cartridge::SNESROM.bytes_of_size_byte(Cartridge::SNESROM.size_byte(Cartridge::SNESROM::PLAIN_SAVE_BYTES)),
         clock_bytes: 0
       )
 

@@ -75,6 +75,7 @@ require_relative "ir/loop_jumps"            # Which loop a `break` or `next` bel
 require_relative "ir/steps_beside_turn"     # A column and a row stepped beside a loop's turn number, for `i % n` and `i / n`
 require_relative "ir/verifier"
 require_relative "ir/portability"
+require_relative "ir/autoloads"             # The builds loaded when first named
 require_relative "ir/backends"
 require_relative "ir/guardrails"
 require_relative "ir/program_checks"        # What every build and every test player asks of a program first

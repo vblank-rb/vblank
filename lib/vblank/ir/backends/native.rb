@@ -3,6 +3,11 @@
 require "digest"
 require "fileutils"
 require "tmpdir"
+# Must load the computer builds by their name before native/zig, which requires two of their files.
+# A file of theirs required first would load them all while it is half read (IR::Backends): a
+# require that goes round in a circle, or two threads each waiting for the other, which is what
+# two Ractors asking for the C and JavaScript builds at once came to.
+VBlank::IR::Backends.const_get(:Computer)
 require_relative "native/zig"
 require_relative "native/cartridge_start"
 require_relative "native/printer"

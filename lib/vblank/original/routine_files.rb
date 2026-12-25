@@ -138,12 +138,14 @@ module VBlank
       end
       private_class_method :note_constant_files
 
-      # Whether +name+ is an autoload of the game's not yet loaded. Only the main Ractor asks: asking
-      # from another Ractor while a file loads can crash Ruby (https://bugs.ruby-lang.org/issues/22622).
-      # There the constant is read instead, and Ruby loads it on the main Ractor; a file it cannot load
-      # is passed over like any constant that cannot be read.
+      # Whether +name+ is an autoload not yet loaded, VBlank's own or the game's. VBlank's are
+      # told in any Ractor (IR::Autoloads). Of the game's, only the main Ractor asks: asking from
+      # another Ractor while a file loads can crash Ruby
+      # (https://bugs.ruby-lang.org/issues/22622). There the constant is read instead, and Ruby
+      # loads it on the main Ractor; a file it cannot load is passed over like any constant that
+      # cannot be read.
       def self.pending_autoload?(mod, name)
-        Ractor.main? && mod.autoload?(name, false)
+        IR::Autoloads.pending?(mod, name) || (Ractor.main? && mod.autoload?(name, false))
       end
       private_class_method :pending_autoload?
 

@@ -190,6 +190,9 @@ module VBlank
 
     # Measuring chooses what goes in a quick memory, which only some consoles have.
     kit = Console.for(options.console)
+    # Before anything names the console's build: a Ractor that cannot load it is told so here
+    # (IR::Backends.console_build).
+    kit.load_lowering
     profile = false unless kit.measured_builds? && cartridge
     # ...and only a build that chooses. With `fast_code: false` nothing is chosen, so building the
     # game once and playing each scene would measure for a choice nobody makes, at the cost of a

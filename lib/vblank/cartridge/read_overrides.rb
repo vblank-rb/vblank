@@ -28,8 +28,15 @@ module VBlank
           RubyCompiler::KnownSeed.given? ||             # the build starts from another seed
           Original.copies_hidden? ||                    # no copy of an original is there
           Original::FilesRead.recording? ||             # the files read are to be noted
-          IR::Backends::SNES::EffectWakeCost.passed_over? # a bound is not checked
+          effect_bound_passed_over?                     # a bound is not checked
       end
+
+      # Nothing can pass a bound over before the Super Nintendo's build is loaded, and asking must
+      # not load it: a Ractor cannot (IR::Backends).
+      def self.effect_bound_passed_over?
+        !IR::Autoloads.pending?(IR::Backends, :SNES) && IR::Backends::SNES::EffectWakeCost.passed_over?
+      end
+      private_class_method :effect_bound_passed_over?
     end
   end
 end

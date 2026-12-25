@@ -654,6 +654,7 @@ module VBlank
 
       # This game's block run now, cached nowhere.
       def read(settings, console, variant, for_computer:)
+        Console.for(console).load_lowering # Before the game's code can name it (IR::Backends.console_build)
         EvaluatedGame.new(@block, options: @options.with(console: console, variant: variant, consoles: @consoles,
                                                          for_computer: for_computer),
                                   settings: settings, screen_as_asked: for_computer)

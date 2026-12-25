@@ -114,6 +114,23 @@ themselves as before.
 - A run stopped with ctrl-C or killed leaves its folder in the temporary directory, and the next
   run removes it.
 
+## A console's build is loaded when first asked for
+
+`require "vblank"` loads the Advance's build alone, and each other console's and computer's
+build is loaded by the first code that names it (`IR::Autoloads`), so every `vblank` command and
+each process of a run starts sooner. Loading one from a Ractor has crashed Ruby, so:
+
+- A run in Ractors (`Testing::RACTOR_RUN`) loads every build, and each console's test player, as
+  `vblank/testing` loads, on the main Ractor.
+- Any other run loads each when it is first named.
+- A Ractor of a test's own, or of an author's after a plain `require "vblank"`, that asks for a
+  build nobody has named is told to name it once before the Ractor starts
+  (`VBlank::IR::Backends::SNES`). `VBlank.build` asks first, by the console's kit
+  (`Console::Kit#load_lowering`), and `Original::RoutineFiles` passes over what is not loaded.
+  Another road that names a build inside such a Ractor loads it from there: name it first.
+- Code that a game of any console runs does not name another console's constants outright: ask
+  `IR::Autoloads.pending?(IR::Backends, :SNES)` first.
+
 ## Standard output is unbuffered, so a test in a Ractor can start a program
 
 `vblank/testing` sets `$stdout.sync`; the comment beside it says why. Taken out, a test in a

@@ -42,6 +42,11 @@ module VBlank
       SEGMENT_SIZE = 0x1_0000
       VIDEO_SEGMENT = 0xA000
 
+      # --- buttons ---
+      # The buttons a game names, as ruby-dos-emulator names the keys they are (Core::KEYS).
+      BUTTON_KEYS = Ractor.make_shareable({ a: :ctrl, b: :alt, start: :enter, select: :shift, l: :z, r: :x,
+                                            up: :up, down: :down, left: :left, right: :right })
+
       # --- video ---
       MODE_13H = 0x13
       MODE_X_COLUMNS = 320

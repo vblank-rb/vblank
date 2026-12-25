@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "prism"
+
 module VBlank
   module RubyCompiler
     # Whether code the walk never reached, because a refusal stopped it at a call, could change a

@@ -49,18 +49,8 @@ module VBlank
       # from, and +start_file+, the bytes it is handed as it starts (nil for none).
       Side = Data.define(:exe, :program, :start_file)
 
-      # A game built as C already, played as Native::HeadlessRun plays one it builds itself.
-      class CompiledRun < IR::Backends::Native::HeadlessRun
-        def initialize(exe)
-          super()
-          @exe = exe
-        end
-
-        private
-
-        def headless_program(_program) = @exe
-      end
-      private_constant :CompiledRun
+      # A game built as C already (CompiledRun), loaded when first played: it is the C build's run.
+      IR::Autoloads.declare(self, :CompiledRun, File.join(__dir__, "compiled_run"))
 
       # +game+ is the port (a Cartridge::Game), checked for each of +consoles+, every console it
       # names unless set. +tape+ is a Playthroughs::Tape of frames from power-on, played whole. Each

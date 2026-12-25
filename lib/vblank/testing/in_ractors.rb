@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/ractor"
+require_relative "ractor_run"
 require_relative "../ruby_before_4_1"  # RUBY_BEFORE_4_1, read by share_constant
 
 module VBlank
@@ -48,10 +49,7 @@ module VBlank
 
       share_diff_command
 
-      # Whether this process plays its tests in Ractors, read as it loads, since methods are made as
-      # the test files load and minitest-ractor reads its flag only once the run starts: --ractor
-      # among the test options, or MT_RACTOR set, and no --no-ractor.
-      RACTOR_RUN = (ARGV.include?("--ractor") || Minitest::Ractor::Plugin.opted_in?) && !ARGV.include?("--no-ractor")
+      RACTOR_RUN = Testing::RACTOR_RUN
 
       def self.included(test_class)
         super

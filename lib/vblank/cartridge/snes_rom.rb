@@ -93,6 +93,10 @@ module VBlank
 
       include ProfileNotes::WithRoutineSizes
 
+      # A plain cartridge's save, the size a game that saves has there
+      # (Console::SNES_PLAIN_SAVE_MEMORIES).
+      PLAIN_SAVE_BYTES = 0x8000
+
       # A size as the header holds it, a byte: the power of two of its kilobytes (32K is 5); and the
       # bytes a header's byte stands for. SNESReading's save file is the size the header gives.
       def self.size_byte(bytes) = Math.log2(bytes / 1024).to_i

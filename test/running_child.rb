@@ -10,14 +10,22 @@ module RunningChild
   RUBY_EXECUTABLE = RbConfig.ruby.freeze
   LIBRARY_FOLDER = VBlank.root.join("lib").to_s.freeze
 
+  # A child opens the file it prints to by itself, from its first argument. A spawn asked to
+  # redirect does it on Windows in this process while it starts the child, where the spawns of
+  # several Ractors take each other's. Its code is loaded from the file named second, once the
+  # output is open, so that code Ruby cannot read says why there.
+  RUN_CODE_FILE = "$stdout.reopen(ARGV.shift, 'w'); $stderr.reopen($stdout); $stdout.sync = true; load ARGV.shift"
+
   # Runs the Ruby +code+ in a process of its own, with this checkout's library, and hands back what
   # it printed. One still running after +seconds+ is stopped and the test fails: a lock that is
   # never got blocks its own process where a time limit inside it cannot reach.
   private def ruby_within(seconds, code, *args, env: {})
     Dir.mktmpdir do |dir|
       printed = File.join(dir, "printed")
-      child = Process.spawn(env, RUBY_EXECUTABLE, "-I", LIBRARY_FOLDER, "-e", code, *args,
-                            out: printed, err: %i[child out])
+      File.write(printed, "")
+      script = File.join(dir, "child.rb")
+      File.write(script, code)
+      child = Process.spawn(env, RUBY_EXECUTABLE, "-I", LIBRARY_FOLDER, "-e", RUN_CODE_FILE, printed, script, *args)
       status = status_within(child, seconds)
       flunk "still running after #{seconds} seconds:\n#{File.read(printed)}" unless status
 

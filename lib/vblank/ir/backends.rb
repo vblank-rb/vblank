@@ -48,18 +48,45 @@ require_relative "backends/cartridge_headless_run"
 require_relative "backends/cartridge_check"
 require_relative "backends/routine_size"
 require_relative "backends/gba"
-# Must load before native, js and ruby: each takes in the runtime features a game uses.
-require_relative "backends/runtime_features"
-# Must load before native, js and ruby: they print and play the statements it builds.
-require_relative "backends/computer"
-require_relative "backends/native"
-require_relative "backends/js"
-require_relative "backends/ruby"
-require_relative "backends/gbc"
-require_relative "backends/snes"
-require_relative "backends/genesis"
-require_relative "backends/ps1"
-require_relative "backends/dos"
+
+module VBlank
+  module IR
+    module Backends
+      # A console's build, by +name+ (:GBC, :SNES and so on), loaded now if it is not yet. +title+
+      # is the console's, for the words where it cannot be.
+      #
+      # Must not load one from a Ractor: loading from Ractors has crashed Ruby. A test run that
+      # plays its tests in Ractors has loaded them all (Testing); a Ractor of the author's own
+      # that asks for one nobody has named is told to name it first.
+      def self.console_build(name, title:)
+        raise VBlank::BuildError, build_not_loaded_message(name, title) if Autoloads.pending?(self, name) && !Ractor.main?
+
+        const_get(name)
+      end
+
+      def self.build_not_loaded_message(name, title)
+        "The #{title} build is not loaded, and a Ractor cannot load it. Name the build once before " \
+          "the Ractor starts, for example `VBlank::IR::Backends::#{name}`."
+      end
+
+      # The computer builds and the other consoles' builds are loaded when first asked for, by
+      # their constant: a game for the Advance alone, and every `vblank` command for one, loads
+      # none of them. A file of theirs is found by naming the constant, never required by path.
+      {
+        RuntimeFeatures: "runtime_features", # What the C, JavaScript and Ruby builds take in of a game
+        Computer: "computer",                # The statements the computer builds print and play
+        Native: "native",
+        JS: "js",
+        Ruby: "ruby",
+        GBC: "gbc",
+        SNES: "snes",
+        Genesis: "genesis",
+        PS1: "ps1",
+        DOS: "dos",
+      }.each { |name, file| Autoloads.declare(self, name, File.join(__dir__, "backends", file)) }
+    end
+  end
+end
 
 module VBlank
   module IR

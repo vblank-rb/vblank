@@ -285,14 +285,15 @@ module VBlank
       end
 
       def refuse_native_run_without_zig!
-        require_relative "../ir/backends/native/zig"
+        # With the library loaded, naming the build below loads this file as part of it.
+        require_relative "../ir/backends/native/zig" unless defined?(IR::Backends::Native)
         IR::Backends::Native::Zig.version
       rescue IR::Backends::Computer::Error => e
         abort "The native lowering's run needs zig. #{e.message}"
       end
 
       def refuse_js_run_without_node!
-        require_relative "../ir/backends/js/node"
+        require_relative "../ir/backends/js/node" unless defined?(IR::Backends::JS)
         IR::Backends::JS::Node.version
       rescue IR::Backends::JS::Node::Error => e
         abort "The JavaScript lowering's run needs node. #{e.message}"

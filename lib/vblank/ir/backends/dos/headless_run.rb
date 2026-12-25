@@ -19,9 +19,8 @@ module VBlank
         # channel. The reader gives each pixel the 15-bit colour the interpreter paints with: its palette
         # entry's six bits a channel, less the lowest bit (Runtime.dac_of widened each of the five to six).
         class HeadlessRun < CartridgeHeadlessRun
-          # The buttons a game names, as ruby-dos-emulator names the keys they are (Core::KEYS).
-          KEYS = Ractor.make_shareable({ a: :ctrl, b: :alt, start: :enter, select: :shift, l: :z, r: :x,
-                                         up: :up, down: :down, left: :left, right: :right })
+          # The buttons a game names, as ruby-dos-emulator names the keys they are.
+          KEYS = Console::DOSHardware::BUTTON_KEYS
 
           # A keyboard has no motor, so it never runs (Reference#motor_on?).
           def motor_on? = false

@@ -109,6 +109,10 @@ module VBlank
       def title = description.title
       def measured_builds? = false
 
+      # Loads the build that lowers this console's games, where it is not loaded yet
+      # (IR::Backends.console_build). The Advance's loads with the library.
+      def load_lowering = nil
+
       # Whether the console's build makes +program+'s mixed sound in the blank's handler, where the
       # console would otherwise make it at the display's first line
       # (Description#mix_lines_before_blank): the game's rows are fed to the display by its per-line
@@ -459,13 +463,14 @@ module VBlank
     class CheckedKit < Kit
       def builder = Cartridge::LoweredBuild.new(self)
       def checked_run = lowering::CheckedRun
+      def load_lowering = lowering
     end
 
     # The Game Boy Color's.
     class ColorKit < CheckedKit
       def answers = Answers::Color
       def answers_page = answers.reference(not_yet: IR::Backends::GBC::Lowering::NOT_LOWERED_YET)
-      def lowering = IR::Backends::GBC
+      def lowering = IR::Backends.console_build(:GBC, title: title)
       def cartridge = Cartridge::GBCROM
       def reading = Diagnostics::ColorReading
       def routine_lister = Diagnostics::SM83Listing
@@ -541,7 +546,7 @@ module VBlank
       end
 
       def answers_page = answers.reference(not_yet: IR::Backends::SNES::Lowering::NOT_LOWERED_YET)
-      def lowering = IR::Backends::SNES
+      def lowering = IR::Backends.console_build(:SNES, title: title)
       def cartridge = Cartridge::SNESROM
       def reading = Diagnostics::SNESReading
       def voices_playing_recordings = VOICE_NAMES # Its sound chip plays nothing but recordings
@@ -603,7 +608,7 @@ module VBlank
     class GenesisKit < CheckedKit
       def answers = Answers::Genesis
       def answers_page = answers.reference(not_yet: IR::Backends::Genesis::Lowering::NOT_LOWERED_YET)
-      def lowering = IR::Backends::Genesis
+      def lowering = IR::Backends.console_build(:Genesis, title: title)
       def cartridge = Cartridge::GenesisROM
       def reading = Diagnostics::GenesisReading
       def voices_playing_recordings = %i[fm6] # The FM chip's sixth voice, which gives way to the recordings
@@ -653,7 +658,7 @@ module VBlank
     class PS1Kit < CheckedKit
       def answers = Answers::PS1
       def answers_page = answers.reference(not_yet: IR::Backends::PS1::Lowering::NOT_LOWERED_YET)
-      def lowering = IR::Backends::PS1
+      def lowering = IR::Backends.console_build(:PS1, title: title)
       def cartridge = Cartridge::PS1EXE
       def every_voice_plays_recordings? = true # Its sound chip plays nothing but recordings
       def reading = Diagnostics::PS1Reading
@@ -714,7 +719,7 @@ module VBlank
                                                             IR::Backends::DOS::Lowering::Sound::PART_RECORDING_SHAPES,
                                                             IR::Backends::DOS::Lowering::Sound::PART_LONG_RECORDINGS,
                                                             IR::Backends::DOS::Music::PART])
-      def lowering = IR::Backends::DOS
+      def lowering = IR::Backends.console_build(:DOS, title: title)
       def cartridge = Cartridge::DOSEXE
       def reading = Diagnostics::DOSReading
       def load_emulator! = Diagnostics::Emulator.load_dos!

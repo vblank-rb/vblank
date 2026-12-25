@@ -239,38 +239,11 @@ module VBlank
       end
     end
 
-    # What a test's player is on the native lowering's run: the game played as C and checked
-    # against the interpreter on every frame (Computer::Check says what it compares).
-    class CheckedPlayer < IR::Backends::Native::CheckedRun
-      include DisagreementFailsTest
-      include PlaysRunConsole
-      include UnpackingPlayedToItsEnd
-    end
-
-    # The same, on the JavaScript lowering's run: the game played as JavaScript under node
-    # (JS::CheckedRun), checked against the interpreter on every frame by the same check.
-    class JSCheckedPlayer < IR::Backends::JS::CheckedRun
-      include DisagreementFailsTest
-      include PlaysRunConsole
-    end
-
-    # The same, on the Ruby lowering's run: the game played as Ruby (Ruby::CheckedRun), checked
-    # against the interpreter on every frame by the same check. What its runtime cannot do yet is a
-    # skip naming it, so the run's count of skips by reason says what is left to do.
-    class RubyCheckedPlayer < IR::Backends::Ruby::CheckedRun
-      include DisagreementFailsTest
-      include PlaysRunConsole
-
-      def run(program, max_steps: nil, frames: nil)
-        super
-      rescue IR::Backends::Ruby::RuntimeGap => e
-        raise MissingFeature, gap_reason(e)
-      end
-
-      private
-
-      def gap_reason(gap) = "Ruby's runtime does not have yet: #{gap.part}"
-    end
+    # The player of each computer build's run stands on that build, so it is loaded when first
+    # named, as the build is (IR::Autoloads).
+    IR::Autoloads.declare(self, :CheckedPlayer, File.join(__dir__, "native_player"))
+    IR::Autoloads.declare(self, :JSCheckedPlayer, File.join(__dir__, "js_player"))
+    IR::Autoloads.declare(self, :RubyCheckedPlayer, File.join(__dir__, "ruby_player"))
 
     # The same, on the run of a console whose own cartridge is played — the Game Boy Color's, the
     # Super Nintendo's: the game built as that console's cartridge and played in the emulator (the
@@ -288,8 +261,31 @@ module VBlank
     module CartridgeCheckedPlayer
       include DisagreementFailsTest
 
+      # One player class for each console asked for, made once. Making one loads the console's
+      # build, which only the main Ractor may (IR::Backends).
+      @players = Ractor.make_shareable({})
+
       # The player class for the console named +console+, a subclass of its kit's checked run.
-      def self.for(console) = PLAYERS.fetch(console)
+      def self.for(console) = @players[console] || make_player(console)
+
+      def self.make_player(console)
+        kit = Console.for(console)
+        raise KeyError, "key not found: #{console.inspect}" unless kit.is_a?(Console::CheckedKit)
+        raise BuildError, player_not_made_message(kit) unless Ractor.main?
+
+        player = Class.new(kit.checked_run) { include CartridgeCheckedPlayer }
+        player.extend(OfConsole)
+        player.console = kit.name
+        @players = Ractor.make_shareable(@players.merge(console => player))
+        player
+      end
+      private_class_method :make_player
+
+      def self.player_not_made_message(kit)
+        "The #{kit.title} player is not made, and a Ractor cannot make it. Make it once before the " \
+          "Ractor starts: `VBlank::Testing::CartridgeCheckedPlayer.for(:#{kit.name})`."
+      end
+      private_class_method :player_not_made_message
 
       # What the class of a player answers: the console it plays a game as, and a program as it
       # plays it.
@@ -331,15 +327,6 @@ module VBlank
 
       # The skip's reason for a refusal saying +message+: the question it names, or the whole message.
       def cannot_answer_reason(message) = "#{kit.title} cannot answer: #{message[/`(\w+\??)`/, 1] || message}"
-
-      # One player class for each console whose kit names a checked run, made once as the library
-      # loads.
-      PLAYERS = Ractor.make_shareable(Console.kits.grep(Console::CheckedKit).to_h do |console_kit|
-        player = Class.new(console_kit.checked_run) { include CartridgeCheckedPlayer }
-        player.extend(OfConsole)
-        player.console = console_kit.name
-        [console_kit.name, player]
-      end)
     end
   end
 end
