@@ -179,7 +179,9 @@ module VBlank
         case node
         when Prism::InstanceVariableReadNode then [Places.field_start(@game, node.name)]
         when Prism::LocalVariableReadNode
-          @binding&.local_variable_defined?(node.name) ? [@binding.local_variable_get(node.name)] : []
+          return [] unless @binding && ReadingVerbs.local_defined?(@binding, node.name)
+
+          [ReadingVerbs.local_held(@binding, node.name)]
         else []
         end
       end

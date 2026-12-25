@@ -127,10 +127,94 @@ module VBlank
             next unless depth < setup_depth && parameter_of?(site.scopes[depth], name)
 
             block = block_call(site, found.file, depth) or next
-            block.inputs.each do |input|
+            handed_to_name(site.scopes[depth], block, name).each do |input|
               note_handed_words(HandedWords.new(place: Source.place(found.file, block.call), node: input, setup: found,
                                                 frame: scene_initialize_frame(location), method_name: nil))
             end
+          end
+        end
+
+        # The calls whose block takes each row apart where it names several parameters.
+        ROW_CALLS = %i[each each_with_index map flat_map reverse_each].freeze
+
+        # What changes a String that a name holds, so that it holds more than it was handed.
+        APPENDING_CALLS = %i[<< concat insert prepend replace []=].freeze
+
+        # The nodes of what the block of +block+ (BlockCall) goes over that reach the parameter
+        # +name+ of +scope+, as far as the line shows. A block that takes each row apart is handed
+        # only the item at the name's place, or the key or the value of a pair of a Hash. A name
+        # the block writes may hold any of the row.
+        def handed_to_name(scope, block, name)
+          return block.inputs unless ROW_CALLS.include?(block.call.name) && !changed_in_block?(scope, name)
+
+          path = place_in_row(scope.parameters, block.call.name, name) or return []
+          return block.inputs if path.empty?
+
+          [*row_parts(block.inputs.first, path), *block.inputs.drop(1)]
+        end
+
+        # Does the block `scope` set +name+ again, or add to what it holds?
+        def changed_in_block?(scope, name)
+          nodes_under(scope) do |each|
+            case each
+            when Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode, Prism::LocalVariableOperatorWriteNode,
+                 Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode
+              each.name == name
+            when Prism::CallNode
+              APPENDING_CALLS.include?(each.name) &&
+                each.receiver.is_a?(Prism::LocalVariableReadNode) && each.receiver.name == name
+            end
+          end.any?
+        end
+
+        # The indexes that lead from a row to what +name+ is handed of it, one for each step into
+        # the row: empty where it is handed the whole row, and nil where it is handed the count
+        # of `each_with_index`.
+        def place_in_row(parameters, call_name, name)
+          if parameters.is_a?(Prism::NumberedParametersNode)
+            at = bound_names(parameters).index(name)
+            # With `each_with_index`, `_1` is the row and `_2` the count.
+            return (at.zero? ? [] : nil) if call_name == :each_with_index
+
+            return parameters.maximum == 1 ? [] : [at]
+          end
+          return [] unless parameters.is_a?(Prism::BlockParametersNode) && parameters.parameters
+
+          required = parameters.parameters.requireds
+          at = required.index { |each| place_within(each, name) } or return []
+          return (place_within(required[at], name) if at.zero?) if call_name == :each_with_index
+
+          alone = required.one? && !parameters.parameters.rest && parameters.parameters.optionals.empty?
+          [*(at unless alone), *place_within(required[at], name)]
+        end
+
+        # The indexes that lead into +parameter+, a name or names in brackets, to +name+: nil
+        # where it is not there.
+        def place_within(parameter, name)
+          unless parameter.is_a?(Prism::MultiTargetNode)
+            return ([] if parameter.respond_to?(:name) && parameter.name == name)
+          end
+
+          parameter.lefts.each_with_index do |each, at|
+            within = place_within(each, name)
+            return [at, *within] if within
+          end
+          after = [parameter.rest, *parameter.rights].compact
+          names = ->(part) { nodes_under(part) { |node| node.respond_to?(:name) && node.name == name }.any? }
+          [] if after.any?(&names)
+        end
+
+        # What each row of +rows+, an Array or a Hash written out, holds at the end of +path+.
+        def row_parts(rows, path)
+          taken = ->(row, steps) { steps.reduce(row) { |value, at| item_taken(value, at) } }
+          case rows
+          when Prism::ArrayNode then rows.elements.map { |row| taken.call(row, path) }
+          when Prism::HashNode
+            return [rows] unless rows.elements.all?(Prism::AssocNode)
+
+            at, *within = path
+            rows.elements.map { |pair| taken.call(at.zero? ? pair.key : pair.value, within) }
+          else [rows]
           end
         end
 
@@ -198,7 +282,7 @@ module VBlank
         def object_asked(call)
           case call.receiver
           when nil, Prism::SelfNode then argument_binding.receiver
-          when Prism::LocalVariableReadNode then held_by_name(call.receiver) if argument_binding.local_variable_defined?(call.receiver.name)
+          when Prism::LocalVariableReadNode then held_by_name(call.receiver) if argument_binding.local_variables.include?(call.receiver.name)
           when Prism::InstanceVariableReadNode then held_by_name(call.receiver)
           end
         end
@@ -290,7 +374,7 @@ module VBlank
         # What setup holds by the name +node+ reads, or nil where +node+ reads no name.
         def held_by_name(node)
           case node
-          when Prism::LocalVariableReadNode then argument_binding.local_variable_get(node.name)
+          when Prism::LocalVariableReadNode then ReadingVerbs.local_held(argument_binding, node.name)
           when Prism::InstanceVariableReadNode then Places.field_start(argument_binding.receiver, node.name)
           end
         end

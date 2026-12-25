@@ -1508,6 +1508,113 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # `_1`, `_2` and `it` in a block of setup are the names between the bars, written short.
+  def test_a_block_of_setup_reading_short_names_writes_into_an_item
+    agrees("a.each { _1[0] = 3 }", reads: %i[n], passes: 2) do
+      a = [[1, 2]]
+      a.each { _1[0] = 3 }
+      n = 0
+      game_loop { n = a[0][0] + a[0][1] }
+    end
+  end
+
+  def test_words_made_from_a_blocks_short_names_are_drawn_as_with_a_name
+    named = words_drawn do
+      screen :tiled
+      [["AB", 1]].each { |w, row| draw_text "#{w}#{row}", 0, row * 8, :white }
+      [3].each { |i| draw_text "S#{i}", 0, 24, :white }
+      game_loop {}
+    end
+    numbered = words_drawn do
+      screen :tiled
+      [["AB", 1]].each { draw_text "#{_1}#{_2}", 0, _2 * 8, :white }
+      [3].each { draw_text "S#{_1}", 0, 24, :white }
+      game_loop {}
+    end
+    with_it = words_drawn do
+      screen :tiled
+      [["AB", 1]].each { draw_text "#{it[0]}#{it[1]}", 0, it[1] * 8, :white }
+      [3].each { draw_text "S#{it}", 0, 24, :white }
+      game_loop {}
+    end
+
+    refute_equal 1, named.uniq.size, "nothing was drawn"
+    assert_equal named, numbered
+    assert_equal named, with_it
+  end
+
+  # A block that reads `it` inside another that does has an `it` of its own.
+  def test_a_block_reading_it_inside_another_reading_it_asks_of_its_own
+    agrees("it inside it, in setup", reads: %i[n], passes: 2) do
+      screen :bitmap
+      hp = var(:hp, 3)
+      kept = []
+      [hp].each do
+        kept << it
+        [5].each { draw_text "P#{it}", 0, 16, :white }
+      end
+      n = 0
+      game_loop { n += 1 }
+    end
+  end
+
+  def test_a_method_of_setup_reading_a_short_name_is_answered_as_with_a_name
+    words = /given a number in a method that setup calls/
+    refused("_1 in a method of a class", words) do
+      screen :tiled
+      AnswerShortDraw.show(self)
+      game_loop {}
+    end
+    refused("_1 in initialize", words) do
+      screen :tiled
+      AnswerShortDraw.new(self)
+      game_loop {}
+    end
+  end
+
+  def test_a_field_of_it_that_the_game_works_out_is_refused_above_the_loop
+    refused("case it.n", /A `case` on a value the game works out/) do
+      screen :bitmap
+      hp = var(:hp, 3)
+      [AnswerShortItem.new(hp)].each do
+        case it.n
+        when 1 then draw_rect_at 0, 0, 1, 1, :white
+        end
+      end
+      game_loop {}
+    end
+    refused("a search for it.n", /A search for a value the game works out/) do
+      screen :bitmap
+      hp = var(:hp, 3)
+      [AnswerShortItem.new(hp)].each { draw_rect_at 0, 0, 1, 1, :white if [5].include?(it.n) }
+      game_loop {}
+    end
+  end
+
+  def test_a_question_of_a_game_value_is_refused_with_a_short_name_too
+    refused("case _1", /A `case` on a value the game works out/) do
+      screen :bitmap
+      hp = var(:hp, 3)
+      [hp].each do
+        case _1
+        when 1 then draw_rect_at 0, 0, 1, 1, :white
+        end
+      end
+      game_loop {}
+    end
+    refused("text made with it", /Text made with a value the game works out/) do
+      screen :bitmap
+      hp = var(:hp, 3)
+      [hp].each { draw_text "#{it}", 0, 0, :white }
+      game_loop {}
+    end
+  end
+
+  private def words_drawn(&game)
+    screen = game_player.run(built_program(&game), frames: 2).screen
+    (0...40).flat_map { |y| (0...64).map { |x| screen.pixel(x, y) } }
+  end
+
   # --- numbers ---
 
   def test_max_and_min_of_game_numbers

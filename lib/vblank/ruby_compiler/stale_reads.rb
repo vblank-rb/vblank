@@ -88,9 +88,22 @@ module VBlank
         waiting = node.compact_child_nodes
         found = []
         while (each = waiting.pop)
-          found << each if each.is_a?(Prism::LocalVariableReadNode) || each.is_a?(Prism::InstanceVariableReadNode)
+          found << each if each.is_a?(Prism::LocalVariableReadNode) || each.is_a?(Prism::ItLocalVariableReadNode) || each.is_a?(Prism::InstanceVariableReadNode)
           waiting.concat(each.compact_child_nodes)
         end
+        found
+      end
+
+      # Each read of `it` in a block whose `it` hides another's, under +node+, with the line that
+      # block starts on. A watch of that line can run in the frame of the block around it, where
+      # `it` is that block's.
+      def self.inner_it_reads(node, outer: false, line: nil, found: {}.compare_by_identity)
+        if (node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)) && node.parameters.is_a?(Prism::ItParametersNode)
+          line = node.location.start_line if outer
+          outer = true
+        end
+        found[node] = line if line && node.is_a?(Prism::ItLocalVariableReadNode)
+        node.compact_child_nodes.each { |child| inner_it_reads(child, outer: outer, line: line, found: found) }
         found
       end
 

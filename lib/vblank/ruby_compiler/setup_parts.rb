@@ -226,12 +226,13 @@ module VBlank
       # (StaleReads.unhooked_questions, read from the lines of the game block the setting up runs).
       private def watch_unhooked_questions(setup)
         own = StaleReads.own_block_reads(@block)
+        inner = StaleReads.inner_it_reads(@block)
         game = nil # The game block's own binding: the first of its blocks to run
         entry = KeptTraces.current.watch(setup, :b_call) { |point| game ||= point.binding }
         lines = StaleReads.unhooked_questions(@block).group_by(&:line).filter_map do |lineno, questions|
           KeptTraces.current.watch(setup, :line, line: lineno) do |point|
             here = point.binding
-            questions.each { |question| refuse_question_of_game_value!(question, here, game, own) }
+            questions.each { |question| refuse_question_of_game_value!(question, here, game, own, inner) }
           end
         rescue ArgumentError
           nil
@@ -239,13 +240,16 @@ module VBlank
         [entry, *lines]
       end
 
-      private def refuse_question_of_game_value!(question, binding, game, own)
+      private def refuse_question_of_game_value!(question, binding, game, own, inner)
         question.reads.each do |read|
+          # An inner block's `it`, asked in the frame of the block around it, would be that one's.
+          next if inner[read.is_a?(Prism::CallNode) ? read.receiver : read] == question.line
+
           value = value_held_by(read, binding)
           next unless value.is_a?(DSL::Value)
           # A block's own name (`|turn|`) hides the game block's: a line outside the block holds the
           # game block's value, which is not the one asked of.
-          next if own.include?(read) && game&.local_variable_defined?(read.name) && game.local_variable_get(read.name).equal?(value)
+          next if own.include?(read) && game && ReadingVerbs.local_held(game, read.name).equal?(value)
 
           raise Refused.at("#{File.basename(@file)}:#{question.line}", "#{question.what} a value the game works out, above the game loop,",
                            why: "#{writing_line_words(value)}#{question.why}",
@@ -304,9 +308,9 @@ module VBlank
       end
 
       private def bare_name?(node)
-        return true if node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::InstanceVariableReadNode)
+        return true if ReadingVerbs.local_read(node) || node.is_a?(Prism::InstanceVariableReadNode)
 
-        node.is_a?(Prism::CallNode) && node.receiver.is_a?(Prism::LocalVariableReadNode) && node.arguments.nil? &&
+        node.is_a?(Prism::CallNode) && !ReadingVerbs.local_read(node.receiver).nil? && node.arguments.nil? &&
           node.block.nil? && !node.name.end_with?("?", "!", "=")
       end
 
@@ -315,13 +319,16 @@ module VBlank
       private def value_held_by(test, binding)
         case test
         when Prism::LocalVariableReadNode
-          binding.local_variable_get(test.name) if binding.local_variable_defined?(test.name)
+          ReadingVerbs.local_held(binding, test.name)
+        when Prism::ItLocalVariableReadNode
+          ReadingVerbs.local_held(binding, :it)
         when Prism::InstanceVariableReadNode
           binding.eval(test.slice)
         when Prism::CallNode
-          return unless bare_name?(test) && binding.local_variable_defined?(test.receiver.name)
+          return unless bare_name?(test)
 
-          field_of(binding.local_variable_get(test.receiver.name), test.name)
+          receiver = ReadingVerbs.local_read(test.receiver).last
+          field_of(ReadingVerbs.local_held(binding, receiver), test.name)
         end
       end
 
@@ -346,7 +353,7 @@ module VBlank
       private def watch_endless_number_loops(setup)
         endless_number_loop_lines.map do |lineno, name|
           KeptTraces.current.watch(setup, :line, line: lineno) do |point|
-            next unless point.binding.local_variable_defined?(name) && point.binding.local_variable_get(name).is_a?(Numeric)
+            next unless ReadingVerbs.local_held(point.binding, name).is_a?(Numeric)
 
             raise Refused.at("#{File.basename(@file)}:#{lineno}", "A loop on a number with no comparison",
                              why: "This loop's test is a number that the game keeps, with no comparison. In Ruby, every number is true, 0 too. So a `while` on it never stops.",
@@ -422,9 +429,7 @@ module VBlank
       # Remembers the variables the Hash in the local +name+ holds before its line runs, as
       # `readings[:filled] = list.length` gives one of them a number: the key keeps the variable.
       private def note_items_held(name, binding, line)
-        return unless binding.local_variable_defined?(name)
-
-        hash = binding.local_variable_get(name)
+        hash = ReadingVerbs.local_held(binding, name)
         return unless hash.instance_of?(Hash)
 
         hash.each { |key, held| @item_rebinds << [hash, key, held, binding, line] if rebound_variable?(held) }

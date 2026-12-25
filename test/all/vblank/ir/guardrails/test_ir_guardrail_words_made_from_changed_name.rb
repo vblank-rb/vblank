@@ -142,6 +142,151 @@ class TestIRGuardrailWordsMadeFromChangedName < Minitest::Test
     end
   end
 
+  # A block that takes each row apart puts into the words only what goes to the names it writes.
+  def test_nothing_is_warned_where_the_changed_number_goes_to_a_name_the_words_leave_out
+    pairs = said do
+      screen :tiled
+      score = 0
+      [["HI", score]].each { |w, n| draw_text w, 8, 8, :white }
+      game_loop { score += 1 }
+    end
+    hash = said do
+      screen :tiled
+      score = 0
+      { "HI" => score }.each { |w, n| draw_text w, 8, 8, :white }
+      game_loop { score += 1 }
+    end
+    numbered = said do
+      screen :tiled
+      score = 0
+      [["HI", score]].each { draw_text _1, 8, _2, :white }
+      game_loop { score += 1 }
+    end
+    nested = said do
+      screen :tiled
+      score = 0
+      [["HI", score]].each_with_index { |(w, n), i| draw_text w, 8, i * 8, :white }
+      game_loop { score += 1 }
+    end
+    counted = said do
+      screen :tiled
+      score = 0
+      [score].each_with_index { |n, i| draw_text "#{i}", 8, 8, :white }
+      game_loop { score += 1 }
+    end
+
+    [pairs, hash, numbered, nested, counted].each { |text| refute_match BLOCK_WARNING, text }
+  end
+
+  def test_the_name_handed_the_changed_number_is_warned_of
+    pairs = said do
+      screen :tiled
+      score = 0
+      [["HI", "S#{score}"]].each { |w, n| draw_text n, 8, 8, :white }
+      game_loop { score += 1 }
+    end
+    hash = said do
+      screen :tiled
+      score = 0
+      { "HI" => "S#{score}" }.each { |w, n| draw_text n, 8, 8, :white }
+      game_loop { score += 1 }
+    end
+    numbered = said do
+      screen :tiled
+      score = 0
+      [["HI", "S#{score}"]].each { draw_text _2, 8, 8, :white }
+      game_loop { score += 1 }
+    end
+    nested = said do
+      screen :tiled
+      score = 0
+      [["HI", "S#{score}"]].each_with_index { |(w, n), i| draw_text n, 8, i * 8, :white }
+      game_loop { score += 1 }
+    end
+
+    [pairs, hash, numbered, nested].each { |text| assert_equal "score", text[BLOCK_WARNING, 2] }
+  end
+
+  # Brackets inside brackets, or beside another name, take apart the row's item and not the row.
+  def test_the_name_handed_a_number_deeper_in_a_row_is_warned_of
+    nested = said do
+      screen :tiled
+      score = 0
+      [[["HI", "S#{score}"], 8]].each { |(w, n), y| draw_text n, 8, y, :white }
+      game_loop { score += 1 }
+    end
+    mapped = said do
+      screen :tiled
+      score = 0
+      [[["HI", "S#{score}"], 8]].map { |(w, n), y| draw_text n, 8, y, :white }
+      game_loop { score += 1 }
+    end
+    key = said do
+      screen :tiled
+      score = 0
+      { ["HI", "S#{score}"] => 8 }.each { |(w, n), y| draw_text n, 8, y, :white }
+      game_loop { score += 1 }
+    end
+    second = said do
+      screen :tiled
+      score = 0
+      [[8, ["HI", "S#{score}"], 4]].each { |y, (w, n)| draw_text n, 8, y, :white }
+      game_loop { score += 1 }
+    end
+
+    [nested, mapped, key, second].each { |text| assert_equal "score", text[BLOCK_WARNING, 2] }
+  end
+
+  def test_nothing_is_warned_of_the_other_name_deeper_in_a_row
+    nested = said do
+      screen :tiled
+      score = 0
+      [[["HI", "S#{score}"], 8]].each { |(w, n), y| draw_text w, 8, y, :white }
+      game_loop { score += 1 }
+    end
+    second = said do
+      screen :tiled
+      score = 0
+      [[8, ["HI", "S#{score}"], 4]].each { |y, (w, n)| draw_text w, 8, y, :white }
+      game_loop { score += 1 }
+    end
+
+    [nested, second].each { |text| refute_match BLOCK_WARNING, text }
+  end
+
+  # A name the block sets again may hold what any other name of the row did.
+  def test_a_name_the_block_sets_again_counts_the_whole_row
+    set_again = said do
+      screen :tiled
+      score = 0
+      [["HI", "S#{score}"]].each do |w, n|
+        w = w + n
+        draw_text w, 8, 8, :white
+      end
+      game_loop { score += 1 }
+    end
+    added_to = said do
+      screen :tiled
+      score = 0
+      [["HI", "S#{score}"]].each do |w, n|
+        w += n
+        draw_text w, 8, 8, :white
+      end
+      game_loop { score += 1 }
+    end
+    appended = said do
+      screen :tiled
+      score = 0
+      [["HI".dup, "S#{score}"]].each do |w, n|
+        w << n
+        draw_text w, 8, 8, :white
+      end
+      game_loop { score += 1 }
+    end
+
+    [set_again, added_to, appended].each { |text| assert_equal "score", text[BLOCK_WARNING, 2] }
+  end
+
   # One line back is all the build looks, so these say nothing.
   def test_nothing_is_warned_where_the_line_that_made_the_words_reads_no_number_itself
     lambda_words = said do

@@ -325,6 +325,20 @@ module VBlank
         end
       end
 
+      # What +binding+ holds by the local name +name+, or nil where it has none. Ruby keeps a
+      # block's short names (`_1`, `it`) apart from its locals, and asking for one as a local
+      # raises.
+      def local_held(binding, name)
+        return binding.implicit_parameter_get(name) if binding.implicit_parameters.include?(name)
+
+        binding.local_variable_get(name) if binding.local_variables.include?(name)
+      end
+
+      # Is +name+ a local or a short name that +binding+ has?
+      def local_defined?(binding, name)
+        binding.implicit_parameters.include?(name) || binding.local_variables.include?(name)
+      end
+
       # The names a block takes with no bars written, `it` or `_1` and up, from its +parameters+.
       # Empty for any other block.
       def implicit_names(parameters)
@@ -1056,7 +1070,7 @@ module VBlank
           return false unless test.is_a?(Prism::LocalVariableReadNode)
           return false if @ruby_compiler_places.played?(Places.key(file, site.scopes[test.depth], test.name))
 
-          held = argument_binding.local_variable_get(test.name)
+          held = ReadingVerbs.local_held(argument_binding, test.name)
           held != nil && held != false && held != true && !held.is_a?(Numeric) && !held.is_a?(DSL::Value)
         end
 
@@ -1086,7 +1100,10 @@ module VBlank
         # #played_input? finds.
         def reads_handed_copy?(node, binding)
           ReadingVerbs.locals_read(node).any? do |_depth, local|
-            !binding.local_variable_defined?(local) || HANDED_AS_COPIES.any? { |kind| binding.local_variable_get(local).is_a?(kind) }
+            next true unless ReadingVerbs.local_defined?(binding, local)
+
+            held = ReadingVerbs.local_held(binding, local)
+            HANDED_AS_COPIES.any? { |kind| held.is_a?(kind) }
           end
         end
 

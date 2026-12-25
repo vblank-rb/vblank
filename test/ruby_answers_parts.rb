@@ -109,6 +109,16 @@ AnswerCard = Struct.new(:x, :y, :index)
 # what a walk hands its block (move) and with `pool`'s own words (capacity, rate).
 AnswerBox = Struct.new(:left, :move, :capacity, :rate)
 
+# Setup draws a number from a method, the block naming it short.
+class AnswerShortDraw
+  def self.show(game) = [3].each { game.draw_number _1, 0, 0, :white }
+
+  def initialize(game) = [3].each { game.draw_number _1, 0, 8, :white }
+end
+
+# A thing with a number in a field, which a test or a search above the loop can ask of.
+AnswerShortItem = Struct.new(:n)
+
 # A point that cannot change: a new one is made with `with`.
 AnswerFixedPoint = Data.define(:x, :y)
 
