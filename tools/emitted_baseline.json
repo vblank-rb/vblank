@@ -190,7 +190,7 @@
       "data": 12
     },
     "grid_cursor@snes": {
-      "code": 15058,
+      "code": 14998,
       "data": 555
     },
     "hero": {
@@ -198,7 +198,7 @@
       "data": 0
     },
     "hero@snes": {
-      "code": 52126,
+      "code": 51772,
       "data": 13831
     },
     "jukebox": {
@@ -330,7 +330,7 @@
       "data": 18712
     },
     "piano@snes": {
-      "code": 9190,
+      "code": 9040,
       "data": 9826
     },
     "pixels": {
@@ -386,7 +386,7 @@
       "data": 7232
     },
     "scoreboard@snes": {
-      "code": 5678,
+      "code": 5630,
       "data": 4908
     },
     "scroll": {
@@ -482,7 +482,7 @@
       "data": 164
     },
     "sprite_mover@snes": {
-      "code": 15969,
+      "code": 15563,
       "data": 2407
     },
     "tiles": {
@@ -518,7 +518,7 @@
       "data": 6044
     },
     "tower@snes": {
-      "code": 12650,
+      "code": 12600,
       "data": 8099
     },
     "two_rooms": {

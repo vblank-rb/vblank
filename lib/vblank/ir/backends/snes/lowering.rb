@@ -4814,15 +4814,29 @@ module VBlank
             @kept_reads[kept_read_key(node)]
           end
 
-          # Where the two halves of +node+ can be read without working anything out: the number itself
-          # for one written in the program, the variable's place for a variable; or nil. A variable
-          # kept in two bytes has no high half to read (HalfVariables), so it is worked out.
+          # Where the two halves of +node+ can be read without working anything out: the number
+          # itself for one written in the program, the variable's place for a variable; or nil. A
+          # variable kept in two bytes has no high half to read (HalfVariables), so it is worked out
+          # unless it is never below nought (#positive_half_variable_halves).
           # #operand_halves, or the two halves of a word slot of a list at a fixed address
           # (#fixed_word_slot_halves): an item named by a number written in the program is read in
           # place, as a variable is, rather than worked out into R0 and moved again. Only where the
           # halves are read by an instruction with a long form (LDA, ADC, SBC, CMP, AND, ORA, EOR),
           # which an index loaded into X is not (#index_in_place).
-          def halves_in_place(node) = operand_halves(node) || fixed_word_slot_halves(node) || fixed_half_slot_halves(node)
+          def halves_in_place(node)
+            operand_halves(node) || positive_half_variable_halves(node) || fixed_word_slot_halves(node) || fixed_half_slot_halves(node)
+          end
+
+          # The two halves of a variable kept in two bytes and proven never below nought: the low
+          # one where it is, and nought written in the program for the high one, which is its sign
+          # spread upward. So a number beside it is compared with it or added to it in place, where
+          # working it out into R0 first is a load, a store, and a branch on its sign.
+          def positive_half_variable_halves(node)
+            name = variable_named(node)
+            return unless name && half_variable?(name) && proven_within?(Build.var_ref(name), 0..0x7FFF)
+
+            [low_half_of(name), @asm.imm(0)]
+          end
 
           def operand_halves(node)
             known = folded(node)
