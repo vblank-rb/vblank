@@ -225,7 +225,7 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: StringIO.new) do
         screen :bitmap
-        test.native_if_outside_the_block(self, var(:x, 5))
+        test.native_if_outside_the_block(self, var(:x, 5)) # `var`: a test on a number the game keeps
         halt
       end
     end

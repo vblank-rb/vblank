@@ -68,6 +68,7 @@ class TestCLI < Minitest::Test
   end
 
   # A game the Color's build refuses for want of memory is still listed, with the overflow marked, and the command fails.
+  # `var`: 1700 numbers, each kept on its own, which an Array of 1700 is not.
   def test_memory_lists_a_game_the_build_refuses_for_want_of_memory
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "full.rb"), <<~RUBY)

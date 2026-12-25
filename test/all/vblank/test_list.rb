@@ -622,6 +622,7 @@ class TestList < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       seen = list :seen, capacity: 120
+      # `var`: the numbers are kept in the order declared, so `count` is one of the last.
       90.times { |i| var :"spare#{i}", i }
       count = var :count, 0
       game_loop do

@@ -491,7 +491,7 @@ class TestProgress < Minitest::Test
     out = StringIO.new
     game = VBlank.game("FARMEAS", consoles: %i[gba]) do
       screen :bitmap
-      vars = Array.new(1200) { |n| var :"v#{n}", 0 }
+      vars = Array.new(1200) { |n| var :"v#{n}", 0 } # `var`: 1200 numbers, each kept on its own
       func(:count) { 200.times { vars[-1] += 1 } }
       game_loop { call :count }
     end
@@ -511,7 +511,7 @@ class TestProgress < Minitest::Test
     out = StringIO.new
     VBlank.build("FAR", console: :gba, out: StringIO.new, err: StringIO.new, progress: Progress.to(out)) do
       screen :bitmap
-      vars = Array.new(1200) { |n| var :"v#{n}", 0 }
+      vars = Array.new(1200) { |n| var :"v#{n}", 0 } # `var`: 1200 numbers, each kept on its own
       func(:count) { 200.times { vars[-1] += 1 } }
       game_loop { call :count }
     end

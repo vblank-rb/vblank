@@ -7,6 +7,9 @@ require "stringio"
 # the write moves the name and the variable stays as it was. That is what the language says, and
 # almost never what a line like `flag = 0` in a game meant, and the game builds and plays wrong
 # with nothing said. So the build says.
+#
+# The `var` lines in this file stay: the cases hand a game variable to a name, which is what
+# `var` gives.
 class TestIRGuardrailHandedNameWritten < Minitest::Test
   private def build_warnings(&game)
     err = StringIO.new

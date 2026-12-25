@@ -8,6 +8,9 @@ require "stringio"
 # goes, so leaving it in the cartridge slows the whole game by the factor the quick memory is
 # worth — and nothing about the symptom points at the cause, because the cause is the size
 # of code in the loop, not the work it does.
+#
+# The `var` lines in this file stay: a plain number gives another cartridge, one whose loop fits
+# in quick memory, and these tests are of a loop that does not.
 class TestFrameFromCartridgeGuardrail < Minitest::Test
   # A loop with a large piece of code in it that seldom runs. +cold_in_a_func+ moves that code
   # into a routine of its own, marked so the chooser leaves it in the cartridge — the fix the

@@ -387,7 +387,7 @@ class TestScreenFade < Minitest::Test
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       program do
         screen :bitmap
-        over = var :over, 0
+        over = var :over, 0 # `var`: a number the game keeps above the loop, which the refusal is about
         if over == 1
           clear_screen :red
         else
