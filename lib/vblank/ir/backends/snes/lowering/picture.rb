@@ -1074,7 +1074,7 @@ module VBlank
               elsif run.tile_side == BIG_TILE
                 make_big_run_art(run, number)
               else
-                first, palette = @art.background_run(run.colors, run.tiles.length, held: held_palette_of_run(run), scene: colors_scene_of_run(run), tile_scene: tiles_scene_of_run(run))
+                first, palette = @art.background_run(@art.run_colors_of(run), run.tiles.length, held: held_palette_of_run(run), scene: colors_scene_of_run(run), tile_scene: tiles_scene_of_run(run))
                 run.tiles.each_with_index { |image, k| @run_cells[image] = [first + k, palette] }
                 @run_places[number] = Runtime::Picture::BG_TILES + (first * Art::TILE_BYTES / 2)
                 @held_strips << [run.tiles.length * Art::TILE_BYTES, @run_places[number], 0] if run.held_in
@@ -2357,7 +2357,8 @@ module VBlank
             # What a table holds as the cartridge keeps it: a table of pictures held for the copying
             # engine in the console's form, and any other as the game gave it.
             def values_kept(table)
-              @tile_runs.any? { |run| run.held_in == table.name } ? @art.in_console_form(table.values) : table.values
+              held = @tile_runs.find { |run| run.held_in == table.name } or return table.values
+              @art.in_console_form(table.values, first_place: @art.first_place_of(held))
             end
 
             # Reference#exec_copy_owed_tiles: every run whose bit of the masks is set, in the order

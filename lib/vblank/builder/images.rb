@@ -250,10 +250,10 @@ module VBlank
 
       # The rest of `image ..., first_color_solid: true`, once the whole program is declared: a
       # sprite cannot show such a picture, and a background that draws one paints its place 0 under
-      # the sprites, as one told `first_color_solid: true` does. A console that draws colour 0
-      # see-through refuses the picture instead (Console::Questions), so nothing changes there.
+      # the sprites, as one told `first_color_solid: true` does. A console whose build draws no
+      # first colour refuses the picture instead (Console::Questions), so nothing changes there.
       private def finalize_solid_pictures
-        return unless @console.background_colour_zero_drawn
+        return unless @console.draws_solid_first_colour
 
         nodes = @program.walk.to_a
         solid = nodes.select { |node| node.kind == :bitmap && node.declared_first_color_solid }.to_set(&:name)

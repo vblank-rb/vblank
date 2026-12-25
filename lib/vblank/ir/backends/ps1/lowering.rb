@@ -247,7 +247,9 @@ module VBlank
           # program itself.
           def sections
             refuse_unmade_painted_pictures!
-            @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet)
+            @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet,
+                                      makes_sprites_under_solid: false,
+                                      makes_solid_cells_in_front: false)
             refuse_unmade_parts!
             refuse_unmade_picture!
             assign_planes

@@ -299,7 +299,8 @@ module VBlank
           # The game's code, as sections for the Linker: its data, every routine a run can reach, and
           # the program itself.
           def sections
-            @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet, makes_poses_of_banks: true)
+            @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet, makes_poses_of_banks: true,
+                                      makes_recolored_solid: false, makes_solid_cells_in_front: false)
             refuse_unsupported_save_memory!
             refuse_unmade_picture!
             refuse_unmade_tile_runs!

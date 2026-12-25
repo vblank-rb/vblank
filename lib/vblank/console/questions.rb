@@ -233,7 +233,7 @@ module VBlank
 
         Question.new(verb: :image, words: "Picture :#{node.name} shows its list's first colour at place 0 " \
                                           "(`first_color_solid: true`)",
-                     can: console.background_colour_zero_drawn, part: :solid_first_color)
+                     can: console.draws_solid_first_colour, part: :solid_first_color)
       end
 
       # What a background asks of the console by its settings: held above a row, and, from the data
@@ -253,7 +253,7 @@ module VBlank
         if node.first_color_solid
           questions << Question.new(verb: :background, words: "Background :#{node.name} shows each bank's first colour at place 0 of its " \
                                                               "tiles (`first_color_solid: true`)",
-                                    can: console.background_colour_zero_drawn, part: :solid_first_color)
+                                    can: console.draws_solid_first_colour, part: :solid_first_color)
         end
         questions.find { |question| question.can == false } || questions.first
       end

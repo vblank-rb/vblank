@@ -167,10 +167,11 @@ module VBlank
     # the sprites in front of them (`cells_in_front: true`), as a console whose map keeps a priority
     # bit in each cell does, or one that draws them again after the sprites. Where it is false the
     # build refuses such a background (Console::Questions).
-    # +background_colour_zero_drawn+ marks that colour 0 of a background palette is a colour like the
-    # others, as the Color's is (Pan Docs, "Palettes"), where on every other console it shows what is
-    # behind the background. Where it is false the build refuses a background from the data pack told
-    # `first_color_solid: true` (Console::Questions).
+    # +draws_solid_first_colour+ marks that the console's build shows a background's first colour at
+    # place 0 (`first_color_solid: true`): the Color's background palettes hold one (Pan Docs,
+    # "Palettes"), and the Super Nintendo, Genesis, PlayStation and DOS builds keep that colour in
+    # another place of the palette they draw. Where it is false the build refuses the setting
+    # (Console::Questions).
     # +sprites_over_cells_in_front+ marks that a sprite told `in_front: true` is drawn over those cells.
     # Where it is false the build refuses such a sprite: a console whose cell covers every sprite
     # (the Color's) has no sprite to put over it.
@@ -220,7 +221,7 @@ module VBlank
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles, :narrow_list_slots,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
-                              :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
+                              :draws_solid_first_colour, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
                               :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
                               :sound_phase_read, :unused_voice_db, :holds_colors_on_bitmap,
                               :own_build_name, :own_sentence_name,
@@ -426,7 +427,7 @@ module VBlank
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      no_sprite_over_cells_reason: nil,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
-                     cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
+                     cycles_a_line: nil, draws_solid_first_colour: false, save_snapshots_in_save_memory: false, mix_rates: nil,
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
                      timer_requests_wait_for_pass_end: false, timer_makes_at_call_requests: true,
                      blank_wake_makes_at_call_requests: false, timer_at_call_requests_unstamped: false,
@@ -673,7 +674,7 @@ module VBlank
                             holds_background_above_row: false, background_box: nil, cells_in_front: true, sprites_over_cells_in_front: false,
                             no_sprite_over_cells_reason: "it draws a background cell marked in front over every sprite. " \
                                                          "To fix this, take away `in_front: true`.",
-                            background_colour_zero_drawn: true,
+                            draws_solid_first_colour: true,
                             # The Color's 8K of work memory has no room beside the record's own lists
                             # for two snapshots of it (Builder::SaveJobs).
                             save_snapshots_in_save_memory: true,
@@ -763,6 +764,7 @@ module VBlank
                                      buttons: %i[a b select start right left up down r l x y].freeze, controllers: 4,
                                      holds_background_above_row: true, background_box: :own_window, glides_recordings: true, sets_main_volume: true, sprites: 128,
                                      cells_in_front: true,
+                                     draws_solid_first_colour: true,
                                      no_sprite_over_cells_reason: "its build does not make that yet. To fix this, take away " \
                                                                   "`in_front: true`.",
                                      # rt_paint_area keeps the area in memory, and a routine on a
@@ -888,6 +890,7 @@ module VBlank
     GENESIS = Description.new(name: :genesis, title: "Sega Genesis", screen_width: 320, screen_height: 224,
                               buttons: %i[a b c start right left up down x y].freeze, controllers: 5,
                               holds_background_above_row: false, background_box: nil, cells_in_front: true,
+                              draws_solid_first_colour: true,
                               sprites_over_cells_in_front: true, save_memories: GENESIS_SAVE_MEMORIES, glides_recordings: true,
                               sets_main_volume: false, sprites: 80, sprite_places: 80, fm_voices: 6,
                               # The area is kept in memory (Genesis::Lowering::Paint#emit_inside).
@@ -996,6 +999,7 @@ module VBlank
                                   # cells a map marks in front are sent again after the sprites
                                   # (PS1::Runtime::Tiles).
                                   cells_in_front: true, sprites_over_cells_in_front: true,
+                                  draws_solid_first_colour: true,
                                   # The area is kept in memory (PS1::Lowering::Paint#emit_inside).
                                   area_clips_called_routines: true,
                                   # The graphics chip draws every sprite each frame as a textured rectangle,
@@ -1098,6 +1102,7 @@ module VBlank
                           # screen's area is (the same as the PlayStation's).
                           # ...and kept to the rows above a row the same way, which costs nothing more.
                           holds_background_above_row: true, background_box: :own_window, glides_recordings: false,
+                          draws_solid_first_colour: true,
                           # The AdLib's chip has no main volume register, so the build lowers every voice's carrier level
                           # by it (OPL2.level_for, `main_volume:`), the beep's channel included.
                           sets_main_volume: true,

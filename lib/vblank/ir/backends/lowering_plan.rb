@@ -474,12 +474,17 @@ module VBlank
         #
         # +not_lowered_yet+ is the lowering's table of kinds by part, and +not_made_yet+ its error for
         # one (an error that includes Backends::NotMadeYet).
-        def refuse_unbuildable!(not_lowered_yet:, not_made_yet:, makes_followed_lists: true, makes_poses_of_banks: false)
+        def refuse_unbuildable!(not_lowered_yet:, not_made_yet:, makes_followed_lists: true, makes_poses_of_banks: false,
+                                makes_sprites_under_solid: true, makes_recolored_solid: true,
+                                makes_solid_cells_in_front: true)
           Backends.refuse_start_file_on_cartridge!(@program, @console, @error)
           refuse_hardware_only_kinds!
           refuse_kinds_not_made_yet!(not_lowered_yet, not_made_yet)
           refuse_unmade_followed_lists!(not_made_yet) unless makes_followed_lists
           refuse_unmade_poses_of_banks!(not_made_yet) unless makes_poses_of_banks
+          refuse_unmade_sprites_under_solid!(not_made_yet) unless makes_sprites_under_solid
+          refuse_unmade_recolored_solid!(not_made_yet) unless makes_recolored_solid
+          refuse_unmade_solid_cells_in_front!(not_made_yet) unless makes_solid_cells_in_front
           refuse_what_console_lacks!
           refuse_routines_that_call_themselves!
         end
@@ -523,6 +528,87 @@ module VBlank
             "The background #{background.name.inspect} draws with #{background.lists_followed.length} lists of colors that " \
             "the game changes with `recolor`. The #{@console.title} build does not make that yet. To fix this, tell the " \
             "background to draw with one of those lists only.", part: "a background that follows several lists of colours"
+          )
+        end
+
+        # A background that shows its first colour (Nodes::Background#first_color_solid) shows a
+        # sprite behind it wherever it has place 0, as on a Game Boy Color, where a sprite behind a
+        # background shows over its colour 0 (Pan Docs, "Tile Maps", "BG-to-OBJ Priority"). A build
+        # that keeps that colour in another place of the palette hides the sprite, so it refuses the
+        # game with +not_made_yet+.
+        def refuse_unmade_sprites_under_solid!(not_made_yet)
+          return if Console::Answers.refusal_lifted?(:background, :solid_first_color_behind_sprite)
+
+          hidden = IR::Stacking.screenfuls(@program).any? do |screenful|
+            solid = screenful.scenery.select(&:first_color_solid)
+            !solid.empty? && IR::Stacking.scenery_over_objects?(screenful.depths, scenery: solid, objects: screenful.objects)
+          end
+          return unless hidden
+
+          raise not_made_yet.new(
+            "This game puts a sprite behind a background that shows its first colour (`first_color_solid: true`). " \
+            "The #{@console.title} build does not make that yet. To fix this, take the sprite out from behind " \
+            "that background, or take away `first_color_solid: true`.", part: "a sprite behind a background that keeps its first colour"
+          )
+        end
+
+        # A background that shows its first colour with cells in front of the sprites shows a sprite
+        # under such a cell at place 0, as a Game Boy Color does. A build that keeps that colour in
+        # another place of the palette draws the cell's place 0 solid over the sprite. It draws such
+        # a cell by a place in the console's order that is over the other backgrounds too, so
+        # place 0 also covers a background in front. It refuses a game with both and a sprite that
+        # is not `in_front:`, or a background in front, with +not_made_yet+.
+        def refuse_unmade_solid_cells_in_front!(not_made_yet)
+          return if Console::Answers.refusal_lifted?(:background, :solid_first_color_in_front)
+
+          covered = IR::Stacking.screenfuls(@program).any? do |screenful|
+            behind = screenful.scenery.index { |bg| bg.first_color_solid && bg.cells_in_front? }
+            next false unless behind
+
+            screenful.objects.any? { |obj| !obj.in_front } ||
+              screenful.scenery.drop(behind + 1).any? { |bg| !bg.bar? } # a status bar is over by its rows
+          end
+          return unless covered
+
+          raise not_made_yet.new(
+            "This game has a background with both `first_color_solid: true` and `cells_in_front: true`, " \
+            "and a sprite or another background in front of it. The #{@console.title} build does not make " \
+            "that yet. To fix this, take away one of the two settings of the background.",
+            part: "a background that keeps its first colour and has cells in front"
+          )
+        end
+
+        # A background that shows its first colour and whose colours the game changes (`recolor`,
+        # `draw_with`): a build that writes each new list with colour 0 see-through loses that
+        # colour, so it refuses the game with +not_made_yet+.
+        def refuse_unmade_recolored_solid!(not_made_yet)
+          return if Console::Answers.refusal_lifted?(:background, :solid_first_color_recolored)
+
+          background = @program.walk.find do |node|
+            node.kind == :background && node.first_color_solid && (!Array(node.recolors).empty? || node.follows_several?)
+          end
+          return unless background
+
+          raise not_made_yet.new(
+            "This game changes the colours of a background that shows its first colour (`first_color_solid: true`), " \
+            "#{background.name.inspect}. The #{@console.title} build does not make that yet. To fix this, draw it " \
+            "with one list of colours, or take away `first_color_solid: true`.",
+            part: "a background that keeps its first colour and changes its colours"
+          )
+        end
+
+        # Tiles the game paints as it runs (`tile_pictures`) on a background that shows its first
+        # colour draw their place 0 too. A build whose painting keeps place 0 see-through loses that
+        # colour, so it refuses the game with +not_made_yet+.
+        def refuse_unmade_solid_painted_tiles!(not_made_yet)
+          return if Console::Answers.refusal_lifted?(:background, :solid_first_color_turning_tiles)
+          return unless @program.walk.any? { |node| node.kind == :tile_run && node.first_color_solid }
+
+          raise not_made_yet.new(
+            "This game has tiles that take turns (`tile_pictures`) on a background that shows its first colour " \
+            "(`first_color_solid: true`). The #{@console.title} build does not make that yet. To fix this, keep " \
+            "the tiles still, or take away `first_color_solid: true`.",
+            part: "tiles that take turns on a background that keeps its first colour"
           )
         end
 

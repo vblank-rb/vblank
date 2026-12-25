@@ -208,7 +208,8 @@ module VBlank
 
           # --- backgrounds and layers ---
           tiles: works("tiles of fifteen colours each and see-through, from one of the four lists."),
-          background: works("`first_color_solid: true` is refused: colour 0 of a Genesis background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. " \
+          background: works("with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. " \
+                            "Changing the colours of such a background (`recolor`, `draw_with`) is refused: this build does not make it yet, nor `cells_in_front: true` on it where a sprite is in the game or another background is in front. " \
                             "two backgrounds at a time, scrolled and changed as on the Advance. `above_row:` is " \
                             "refused: this build does not make it yet. `hide` and `show` are refused: this build " \
                             "does not make them yet. `show_only_inside` is refused: a Genesis " \

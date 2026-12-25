@@ -179,7 +179,9 @@ module VBlank
 
           # --- backgrounds and layers ---
           tiles: works("tiles of sixteen colours each."),
-          background: works("`first_color_solid: true` is refused: colour 0 of a Super Nintendo background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. " \
+          background: works("with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. " \
+                            "A sprite behind such a background is refused, and so is changing its colours (`recolor`, `draw_with`): " \
+                            "this build does not make them yet, nor `cells_in_front: true` on it where a sprite is in the game or another background is in front. " \
                             "With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. This build does not make it yet with a sprite behind a background, in a see-through layer, or on a background held above a row beside two others. " \
                             "two backgrounds at a time, and a status bar or a background held above a row beside " \
                             "them. A screen with three backgrounds and neither among them is refused before the " \

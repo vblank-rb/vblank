@@ -873,13 +873,24 @@ module VBlank
             [numbers, palette]
           end
 
-          # +values+, tiles as a painted run's list keeps them (32 bytes each, two places a byte, the
-          # left one low), as the bytes of the console's own form.
-          def in_console_form(values)
+          # +values+, tiles as a painted run's list keeps them (32 bytes each, two places a byte,
+          # the left one low), as the bytes of the console's own form. +first_place+ is the palette
+          # place the list's place 0 is drawn from: 0, see-through, or 1 where the run keeps its
+          # list's first colour (#first_place_of), which moves every place along by one.
+          def in_console_form(values, first_place: 0)
             values.each_slice(TILE_BYTES).flat_map do |tile|
-              TileBytes.of(tile.flat_map { |byte| [byte & 0x0F, (byte >> 4) & 0x0F] }).bytes
+              TileBytes.of(tile.flat_map { |byte| [byte & 0x0F, (byte >> 4) & 0x0F] }.map { |place| place + first_place }).bytes
             end
           end
+
+          # Where the palette places of +run+'s list start (#in_console_form). A background told to
+          # keep each list's first colour (Nodes::TileRun#first_color_solid) cannot draw it from
+          # place 0 of a palette, which is see-through, so its whole list is kept one place along.
+          def first_place_of(run) = run.first_color_solid ? 1 : 0
+
+          # The colours #background_run keeps for +run+: its list, after a place nothing draws where
+          # the first colour is one of them.
+          def run_colors_of(run) = run.first_color_solid ? [0, *run.colors] : run.colors
 
           # A sprite's picture +name+ of +width+ × +height+, painted from a list in +colors+: a piece
           # for each 8×8 tile, left to right and then top to bottom, as the list holds them.

@@ -2963,17 +2963,19 @@ module VBlank
             set_blend_for(bar.name, kept)
             paint_status_bar(bar)
           end
-          paint_first_colors_under_sprites(kept)
           levels = @picture.depths
+          under = scenery_up.reject(&:bar?).sort_by.with_index { |bg, i| [levels.of_scenery(bg), i] }
+          paint_first_color_under_sprites(under.first, kept)
           (0...levels.count).each do |level|
             # Scenery first, then the objects that share this level — an object is drawn
             # over the scenery it sits with, which is what lets a picture put scenery in
             # front of one object and behind another.
-            scenery_up.each do |bg|
-              next if bg.bar? || levels.of_scenery(bg) != level
+            under.each_with_index do |bg, at|
+              next if levels.of_scenery(bg) != level
 
               set_blend_for(bg.name, kept)
               paint_scenery_in_its_phase(bg)
+              paint_first_color_under_sprites(under[at + 1], kept)
             end
             @obj_layer.each do |obj|
               next unless obj[:level] == level
@@ -2991,19 +2993,14 @@ module VBlank
           @screen.set_paint_see_through(nil)
         end
 
-        # The pixels at place 0 of each background that keeps its first colour, painted before any level
-        # so every sprite is over them (#with_first_color_phase).
-        #
-        # Relies on such a background being the lowest scenery, with nothing of another background under
-        # it: true on the Color, which shows one background. A console that stacked a second one under it
-        # would have this paint it over that one's pixels, so it must be given a place of its own first.
-        def paint_first_colors_under_sprites(kept)
-          scenery_up.each do |bg|
-            next if bg.bar? || !bg.first_color_solid
+        # The pixels at place 0 of +bg+, a background that keeps its first colour, painted once
+        # the scenery under it is (first of all, for the lowest): every sprite is then over them
+        # (#with_first_color_phase), and they cover what is behind +bg+. Nothing for another +bg+.
+        def paint_first_color_under_sprites(bg, kept)
+          return unless bg&.first_color_solid
 
-            set_blend_for(bg.name, kept)
-            with_first_color_phase(:first_color_only) { paint_scenery(bg) }
-          end
+          set_blend_for(bg.name, kept)
+          with_first_color_phase(:first_color_only) { paint_scenery(bg) }
         end
 
         # +bg+ at its place in the stack: all of it, or for one that keeps its first colour the pixels

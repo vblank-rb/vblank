@@ -3,8 +3,8 @@
 require "pack_first_color_solid_tests"
 
 # A background from the data pack told `first_color_solid: true`, on every run that plays games as
-# the PlayStation. Colour 0 of its background palette is not a colour of its own, so its build refuses
-# the setting in words. The tests themselves are in test/pack_first_color_solid_tests.rb.
+# the PlayStation: a pixel of a bank's place 0 shows that bank's first colour, as the Game Boy Color
+# shows it. The tests themselves are in test/pack_first_color_solid_tests.rb.
 class TestPackBackgroundFirstColorOnThePlayStation < Minitest::Test
-  include PackFirstColorSolidRefusedTests
+  include PackFirstColorSolidTests
 end

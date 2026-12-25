@@ -161,7 +161,11 @@ module VBlank
               return nil unless showing.map { |bg| colors_scene_of(bg) }.uniq.length == 1
               return nil unless showing.all? { |bg| drawn_in_own_colors?(bg, run) }
 
-              table.values.flat_map { |byte| [byte & 0xF, (byte >> 4) & 0xF] }.uniq.reject(&:zero?).sort
+              drawn = table.values.flat_map { |byte| [byte & 0xF, (byte >> 4) & 0xF] }.uniq
+              # Place 0 is see-through and takes no colour, but not where the background keeps each
+              # list's first colour (Nodes::TileRun#first_color_solid): there it is drawn too.
+              drawn.reject!(&:zero?) unless run.first_color_solid
+              drawn.sort
             end
 
             def backgrounds_showing(run) = @backgrounds.select { |bg| bg.tiles.any? { |tile| run.tiles.include?(tile) } }

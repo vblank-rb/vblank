@@ -97,7 +97,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pool` — works: the same as on the Advance.
 - `box` — works: the same as on the Advance.
 - `tiles` — works: the same as on the Advance.
-- `background` — works: a background is a picture kept in memory, drawn by the processor at its scroll. `show_only_inside` holds it to a rectangle, `above_row:` keeps it to the rows above a row, with `alone:` as on any console, and a background that turns or resizes is drawn by the processor too.
+- `background` — works: with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. A sprite behind such a background is refused: this build does not make it yet. a background is a picture kept in memory, drawn by the processor at its scroll. `show_only_inside` holds it to a rectangle, `above_row:` keeps it to the rows above a row, with `alone:` as on any console, and a background that turns or resizes is drawn by the processor too.
 - `status_bar` — works: the bar is drawn by the processor from its top row down, over the backdrop, and the backgrounds are drawn only above it.
 - `canvas` — works: the same as on the Advance.
 - `tile_pictures` — works: the same as on the Advance.

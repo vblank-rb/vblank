@@ -2,8 +2,8 @@
 
 require "test_helper"
 
-# What `image ..., first_color_solid: true` refuses: a console that draws colour 0 of a background
-# see-through, a sprite that shows such a picture, and settings it cannot read.
+# What `image ..., first_color_solid: true` refuses: a console whose build does not draw a first
+# colour, a sprite that shows such a picture, and settings it cannot read.
 class TestImageFirstColorSolidRefusals < Minitest::Test
   LIST = %i[yellow red green blue].freeze
 
@@ -23,7 +23,7 @@ class TestImageFirstColorSolidRefusals < Minitest::Test
     VBlank::IR::ProgramChecks.findings_for!(program).raise_on_error!
   end
 
-  %i[gba snes genesis ps1].each do |console|
+  %i[gba].each do |console|
     define_method("test_a_#{console}_refuses_it_as_it_refuses_it_on_a_background") do
       error = assert_raises(VBlank::IR::Guardrails::ValidationError) { build(console) }
 

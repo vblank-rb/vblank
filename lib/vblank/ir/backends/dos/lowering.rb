@@ -182,6 +182,8 @@ module VBlank
             @plan.refuse_hardware_only_kinds!
             refuse_unmade_save_memory! # before the kinds: a chip's layout brings steps a file never needs
             @plan.refuse_kinds_not_made_yet!(NOT_LOWERED_YET, NotMadeYet)
+            @plan.refuse_unmade_sprites_under_solid!(NotMadeYet)
+            @plan.refuse_unmade_solid_painted_tiles!(NotMadeYet) # its painting keeps place 0 see-through
             @plan.refuse_routines_that_call_themselves!
             @plan.refuse_what_console_lacks!
             refuse_unmade_variant!

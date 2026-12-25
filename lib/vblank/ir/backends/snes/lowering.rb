@@ -344,7 +344,8 @@ module VBlank
           # the program itself.
           def sections
             @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet, makes_followed_lists: false,
-                                      makes_poses_of_banks: true)
+                                      makes_poses_of_banks: true, makes_sprites_under_solid: false,
+                                      makes_recolored_solid: false, makes_solid_cells_in_front: false)
             # The see-through amounts a Super Nintendo cannot mix: an even half is made, and
             # Picture#refuse_see_through_amounts! refuses another, explaining why.
             refuse_see_through_amounts!

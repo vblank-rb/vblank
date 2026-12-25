@@ -55,7 +55,7 @@ class TestBackgroundQuestions < Minitest::Test
     Dir.mktmpdir do |folder|
       program = held_game(folder, first_color_solid: true)
 
-      %i[snes dos].each do |console|
+      %i[gba].each do |console|
         message = refusal_on(console, program)
 
         assert_includes message, "first_color_solid: true"

@@ -14,8 +14,9 @@ require "pack_background_tests"
 module PackFirstColorSolidGames
   include PackBackgroundGames
 
-  # Eight banks of four, each starting with a colour that is not black, the backdrop.
-  SOLID_PALETTE = Array.new(32) { |at| ((at * 997) + 0x0421) & 0x7FFF }.freeze
+  # Eight banks of four, each starting with a colour that is not black, the backdrop, on any
+  # console: every first colour keeps some of its brightness with three bits a channel (Genesis).
+  SOLID_PALETTE = Array.new(32) { |at| ((at * 997) + 0x1CE7) & 0x7FFF }.freeze
   SOLID_SCREEN = ColorScreen.new(video: COLOR_VIDEO, cells: COLOR_CELLS, palette: SOLID_PALETTE, across: COLOR_ACROSS)
   # The cell at column 3 of row 1 is told, and written by the game: tile 2 of bank 3, not turned.
   TOLD_CELL = VBlank::Original::MapCell::Cell.new(tile: 2, bank: 3)
@@ -60,7 +61,7 @@ module PackFirstColorSolidGames
     if walked
       emit_walked_loop(builder, world, palette, kept: kept, black_moves: black_moves, banks: banks, belt: belt)
     else
-      emit_waiting_loop(builder)
+      emit_waiting_loop(builder, belt: belt)
     end
   end
 
@@ -76,10 +77,34 @@ module PackFirstColorSolidGames
     end
   end
 
-  # The loop of a game that only waits.
-  def self.emit_waiting_loop(builder)
+  # A background declared after the pack's, so it is in front of it: green posts in the left half
+  # of each tile of the top row, see-through in the right half.
+  def self.emit_background_in_front(builder)
     builder.instance_eval do
-      game_loop { wait_vblank }
+      image :post, width: 8, height: 8, data: Array.new(8, ([:green] * 4) + ([:transparent] * 4)).flatten
+      tiles :posts, "|" => :post
+      background :fence, tiles: :posts, map: ["||||"]
+    end
+  end
+
+  # A status bar of the same posts as #emit_background_in_front, from the second row of cells down.
+  def self.emit_bar_in_front(builder)
+    builder.instance_eval do
+      image :post, width: 8, height: 8, data: Array.new(8, ([:green] * 4) + ([:transparent] * 4)).flatten
+      tiles :posts, "|" => :post
+      status_bar :score, tiles: :posts, map: ["||||"], top: 8
+    end
+  end
+
+  # The loop of a game that only waits, and with +belt+ shows its next picture each pass.
+  def self.emit_waiting_loop(builder, belt: nil)
+    builder.instance_eval do
+      step = var :step, 0
+      game_loop do
+        belt&.show(step % PackFirstColorSolidGames::BELT_LENGTH)
+        wait_vblank
+        step += 1
+      end
     end
   end
 
@@ -113,6 +138,7 @@ module PackFirstColorSolidGames
   # through their pictures, one a pass.
   private def solid_built(from, color_screen, solid: true, set_cells: nil, written: false, walked: false, black_moves: false,
                                   sprite_behind: false, cells_in_front: false, turning: false, bar: false,
+                                  background_in_front: false, bar_in_front: false, marker: true,
                                   options: VBlank::Cartridge::Options.new)
     cells = color_screen.cells.length
     settings = { **(solid ? { first_color_solid: true } : {}), **(cells_in_front ? { cells_in_front: true } : {}),
@@ -146,15 +172,18 @@ module PackFirstColorSolidGames
         image(:marker, "#" => :green) { (["########"] * 8).join("\n") }
         layer(:behind) { sprite :marker, at: [0, 0] }
         layer(:front) { declare.call }
-      elsif cells_in_front
-        # Every cell is marked in front; the green sprite of 8x8 is declared after it, so it is in front of the
-        # background but under its cells marked in front.
+      elsif cells_in_front && !background_in_front && marker
+        # Every cell is marked in front; the green sprite of 8x8 is declared after it, so it is in
+        # front of the background but under its cells marked in front. With +background_in_front+,
+        # or +marker+ false, the game has no sprite.
         declare.call
         image(:marker, "#" => :green) { (["########"] * 8).join("\n") }
         sprite :marker, at: [0, 0]
       else
         declare.call
       end
+      PackFirstColorSolidGames.emit_background_in_front(self) if background_in_front
+      PackFirstColorSolidGames.emit_bar_in_front(self) if bar_in_front
       PackFirstColorSolidGames.emit_shared_bar(self, pack, world) if bar
       world.set_cell 3, 1, TOLD_CELL if written
       PackFirstColorSolidGames.emit_fade_loop(self, world, color_screen.palette, walked: walked, kept: true, black_moves: black_moves,
@@ -198,12 +227,19 @@ module PackFirstColorSolidTests
 
   private def map_of(program, screen, frames, player: game_player) = map_pixels(player.run(program, frames: frames).screen, screen)
 
+  # +rows+ of the interpreter's colours as this run's console shows them, to set beside what its
+  # build shows.
+  private def console_colors(rows)
+    console = VBlank::Console.described(game_console)
+    rows.map { |row| row.map { |color| console.shown(color) } }
+  end
+
   def test_place_zero_of_a_cell_shows_its_banks_first_colour
     Dir.mktmpdir do |folder|
       from = color_original(folder, SOLID_SCREEN)
       shown = map_of(solid_game(from, SOLID_SCREEN), SOLID_SCREEN, 3)
 
-      assert_equal map_of(solid_by_hand(SOLID_SCREEN), SOLID_SCREEN, 3, player: VBlank::IR::Backends::Reference.new), shown
+      assert_equal console_colors(map_of(solid_by_hand(SOLID_SCREEN), SOLID_SCREEN, 3, player: VBlank::IR::Backends::Reference.new)), shown
       # Cell 0 is tile 1 of bank 0, whose first pixel is place 0, and it is not the backdrop.
       refute_equal shown.first.last, shown.first.first, "the first pixel shows the bank's colour, not the backdrop"
       refute_equal map_of(solid_game(from, SOLID_SCREEN, solid: false), SOLID_SCREEN, 3), shown
@@ -258,6 +294,34 @@ module PackFirstColorSolidTests
                      "after #{frames} frames"
         map_of(program, SOLID_SCREEN, frames)
       end
+    end
+  end
+
+  # The same with the banks left as they are, so it is played where a build does not change the
+  # colors of such a background.
+  def test_tiles_taking_turns_show_their_banks_first_colour_at_place_zero
+    Dir.mktmpdir do |folder|
+      in_map = screen_with_told_cell(in_map: true)
+      from = color_original(folder, screen_with_told_cell(in_map: false))
+      program = solid_game(from, screen_with_told_cell(in_map: false), set_cells: [TOLD_CELL], written: true, turning: true)
+
+      (2..(BELT_LENGTH + 2)).each do |frames|
+        by_hand = solid_by_hand(screen_showing(in_map, (frames - 1) % BELT_LENGTH))
+
+        assert_equal map_of(program_played(by_hand), SOLID_SCREEN, frames, player: VBlank::IR::Backends::Reference.new),
+                     map_of(program_played(program), SOLID_SCREEN, frames, player: VBlank::IR::Backends::Reference.new),
+                     "after #{frames} frames"
+        map_of(program, SOLID_SCREEN, frames)
+      end
+    end
+  end
+
+  def test_a_background_not_told_first_color_solid_is_played_with_place_zero_showing_the_backdrop
+    Dir.mktmpdir do |folder|
+      shown = map_of(solid_game(color_original(folder, SOLID_SCREEN), SOLID_SCREEN, solid: false), SOLID_SCREEN, 3)
+
+      # The first pixel of cell 0 is place 0: see-through, so it is the backdrop past the map.
+      assert_equal shown.first.last, shown.first.first
     end
   end
 
@@ -359,6 +423,53 @@ module PackFirstColorSolidRefusedTests
 
       # The first pixel of cell 0 is place 0: see-through, so it is the backdrop that is past the map.
       assert_equal shown.first.last, shown.first.first
+    end
+  end
+end
+
+# A background told both `first_color_solid: true` and `cells_in_front: true`, on a console whose
+# build keeps the first colour in another place of the palette: a sprite under a cell marked in
+# front would not show at place 0, so the build refuses the game. The Color's run draws it
+# (test/console/gbc/vblank/builder/test_pack_background_first_color_in_front_on_the_color.rb).
+module PackFirstColorSolidInFrontRefusedTests
+  include PackFirstColorSolidGames
+
+  def test_first_color_solid_with_a_sprite_under_cells_in_front_is_refused_naming_the_console
+    Dir.mktmpdir do |folder|
+      program = solid_game(color_original(folder, SOLID_SCREEN), SOLID_SCREEN, cells_in_front: true)
+      built = program.copy.tap { |copy| copy.console = game_console }
+      error = assert_raises(VBlank::IR::Backends::NotMadeYet) do
+        VBlank::Console.for(game_console).builder.cartridge_for(built, title: "REFUSED")
+      end
+
+      assert_includes error.message, "`first_color_solid: true` and `cells_in_front: true`"
+      assert_includes error.message, VBlank::Console.described(game_console).title
+    end
+  end
+
+  # A cell in front is drawn over the sprites by a place in the console's order that is over the
+  # other backgrounds too, so place 0 kept as a colour would cover a background in front of it.
+  def test_first_color_solid_with_cells_in_front_behind_another_background_is_refused_naming_the_console
+    Dir.mktmpdir do |folder|
+      program = solid_game(color_original(folder, SOLID_SCREEN), SOLID_SCREEN, cells_in_front: true, background_in_front: true)
+      built = program.copy.tap { |copy| copy.console = game_console }
+      error = assert_raises(VBlank::IR::Backends::NotMadeYet) do
+        VBlank::Console.for(game_console).builder.cartridge_for(built, title: "REFUSED")
+      end
+
+      assert_includes error.message, "another background in front of it"
+      assert_includes error.message, VBlank::Console.described(game_console).title
+    end
+  end
+
+  # A status bar is over the backgrounds by its rows, not by that order, so it is not refused.
+  def test_first_color_solid_with_cells_in_front_under_a_status_bar_is_played
+    Dir.mktmpdir do |folder|
+      from = color_original(folder, SOLID_SCREEN)
+      program = solid_built(from, SOLID_SCREEN, cells_in_front: true, background_in_front: false, bar_in_front: true,
+                                               marker: false).first
+
+      game_player.run(program, frames: 3)
     end
   end
 end
