@@ -173,12 +173,14 @@ module VBlank
       # own through the count the copy keeps (an index tested each time), and copied on again by
       # the order's routine; read from the copy, it is one read at a fixed place and the sum.
       #
-      # A key that reads anything else of the thing (another field, its slot) is worked out
-      # during the copy as before, and so is one with anything in it but the thing's place,
-      # numbers written in the program and sums of them: a variable could have changed for a
-      # place the copy has not filled since, which would then sort by today's number rather
-      # than the one it had. The one difference left is a place no thing has filled yet, which
-      # reads the copy's noughts through the sum rather than a nought; nothing is drawn there.
+      # Any other key is worked out from the thing itself as the copy is made: one that reads
+      # another field or the slot, or a place kept with a fraction, since the copy holds only the
+      # pixel a thing is in and two places a quarter of a pixel apart would sort as level. So is a
+      # key with anything in it but the place, numbers written in the program and sums of them,
+      # since a variable could have changed for a place the copy has not filled since, which
+      # would then sort by today's number rather than the one it had. The one difference left is a
+      # place no thing has filled yet, which reads the copy's
+      # noughts through the sum rather than a nought; nothing is drawn there.
       def order_key_read_from_copy? # :nodoc:
         return @order_key_read_from_copy unless @order_key_read_from_copy.nil?
 
@@ -253,7 +255,8 @@ module VBlank
 
       private def cursor_field_read?(node)
         node.is_a?(IR::Node) && node.kind == :list_get && node.index.kind == :var_ref &&
-          node.index.name == stacking_cursor_var && COPIED_FIELDS.any? { |field| node.name == field_list(field) }
+          node.index.name == stacking_cursor_var &&
+          COPIED_FIELDS.any? { |field| node.name == field_list(field) && !field_bits(field) }
       end
 
       private def copied_field_read(read, rank)

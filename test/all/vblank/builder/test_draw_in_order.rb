@@ -4,6 +4,18 @@ require "test_helper"
 require "differential"
 require "compiled_program"
 
+# Things sixteen rows tall, red or blue, and thirty-two, blue, for orders of places kept with a
+# fraction.
+OrderedShort = Struct.new(:x, :y, :near) do
+  drawn_as :short
+end
+OrderedEdge = Struct.new(:x, :y, :near) do
+  drawn_as :edge
+end
+OrderedTall = Struct.new(:x, :y, :near) do
+  drawn_as :tall
+end
+
 # Sprites drawn in an order the game works out. A top-down game draws whichever character
 # stands lower on the screen in front: walk round below something and you are drawn over it,
 # walk round above it and it is drawn over you. The order changes every time two things pass
@@ -1323,6 +1335,118 @@ class TestDrawInOrder < Minitest::Test
       error = assert_raises(Reference::ProgramError) { game_player.run(prog, frames: 3) }
       assert_match(/draw order names sprite #{none} of the 2/, error.message)
     end
+  end
+
+  # --- places kept with a fraction ---
+
+  # Built for the console the run plays as, so its pools are laid out as that console's are.
+  private def console_built(&game)
+    compiled_program(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console), &game)
+  end
+
+  # A short red thing 44.5 down, its bottom at 60.5, and a tall blue one 20.5 down, its bottom at
+  # 52.5, each in an Array of its own, put in order +by+.
+  private def heights_program(by)
+    console_built do
+      screen :tiled
+      colors :red, %i[transparent red]
+      colors :blue, %i[transparent blue]
+      image(:short, width: 16, height: 16, colors: :red, places: [1] * 256)
+      image(:tall, width: 16, height: 32, colors: :blue, places: [1] * 512)
+      shorts = Array.new(capacity: 1)
+      talls = Array.new(capacity: 1)
+      shorts << OrderedShort.new(60.0, 44.5, 0.0)
+      talls << OrderedTall.new(68.0, 20.5, 0.0)
+      case by
+      when :none then draw_in_order(shorts, talls)
+      when :bottom then draw_in_order(shorts, talls, &:bottom)
+      when :top then draw_in_order(shorts, talls, &:top)
+      when :sum then draw_in_order(shorts, talls) { |t| t.bottom + t.near }
+      end
+      game_loop {}
+    end
+  end
+
+  # Two things of one size a quarter of a pixel apart, the red one +red+ down and the blue one
+  # +blue+, put in order +by+.
+  private def quarter_program(red, blue, by)
+    console_built do
+      screen :tiled
+      colors :red, %i[transparent red]
+      colors :blue, %i[transparent blue]
+      image(:short, width: 16, height: 16, colors: :red, places: [1] * 256)
+      image(:edge, width: 16, height: 16, colors: :blue, places: [1] * 256)
+      reds = Array.new(capacity: 1)
+      blues = Array.new(capacity: 1)
+      reds << OrderedShort.new(60.0, red, 0.0)
+      blues << OrderedEdge.new(68.0, blue, 0.0)
+      case by
+      when :none then draw_in_order(reds, blues)
+      when :top then draw_in_order(reds, blues, &:top)
+      end
+      game_loop {}
+    end
+  end
+
+  # Two things of one width a quarter of a pixel apart and almost on top of each other, the red
+  # one +red+ across and the blue one +blue+, put in order +by+.
+  private def across_program(red, blue, by)
+    console_built do
+      screen :tiled
+      colors :red, %i[transparent red]
+      colors :blue, %i[transparent blue]
+      image(:short, width: 16, height: 16, colors: :red, places: [1] * 256)
+      image(:edge, width: 16, height: 16, colors: :blue, places: [1] * 256)
+      reds = Array.new(capacity: 1)
+      blues = Array.new(capacity: 1)
+      reds << OrderedShort.new(red, 20.0, 0.0)
+      blues << OrderedEdge.new(blue, 20.0, 0.0)
+      case by
+      when :right then draw_in_order(reds, blues, &:right)
+      when :left then draw_in_order(reds, blues, &:left)
+      end
+      game_loop {}
+    end
+  end
+
+  # A declared sprite beside an Array, both numbers given as fractions.
+  private def sprite_beside_program
+    console_built do
+      screen :tiled
+      colors :red, %i[transparent red]
+      colors :blue, %i[transparent blue]
+      image(:short, width: 16, height: 16, colors: :red, places: [1] * 256)
+      image(:tall, width: 16, height: 32, colors: :blue, places: [1] * 512)
+      shorts = Array.new(capacity: 1)
+      shorts << OrderedShort.new(60.0, 44.5, 0.0)
+      tall = sprite :tall, at: [68, 20]
+      draw_in_order(shorts, tall) { |t| t.bottom.to_f }
+      game_loop {}
+    end
+  end
+
+  # Where the two of each game overlap.
+  private def overlap_shown(prog, row, column: 70) = game_player.run(prog, frames: 3).screen.pixel(column, row)
+
+  def test_the_lower_bottom_is_in_front_whatever_the_height_of_the_picture
+    %i[none bottom top sum].each do |by|
+      assert_equal RED, overlap_shown(heights_program(by), 48), "by #{by}: Ruby's sort puts the short thing last"
+    end
+  end
+
+  def test_places_less_than_a_pixel_apart_are_not_level
+    %i[none top].each do |by|
+      assert_equal RED, overlap_shown(quarter_program(20.25, 20.0, by), 28), "by #{by}: red is a quarter lower"
+      assert_equal BLUE, overlap_shown(quarter_program(20.0, 20.25, by), 28), "by #{by}: blue is a quarter lower"
+    end
+    %i[right left].each do |by|
+      assert_equal RED, overlap_shown(across_program(60.25, 60.0, by), 28), "by #{by}: red is a quarter further right"
+      assert_equal BLUE, overlap_shown(across_program(60.0, 60.25, by), 28), "by #{by}: blue is a quarter further right"
+    end
+  end
+
+  def test_a_declared_sprite_is_ordered_against_places_kept_with_a_fraction
+    assert_equal RED, overlap_shown(sprite_beside_program, 48)
   end
 
   def test_an_unknown_front_is_refused
