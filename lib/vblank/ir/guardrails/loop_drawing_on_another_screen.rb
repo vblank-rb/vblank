@@ -13,6 +13,10 @@ module VBlank
         # interpreter shows the drawing there. It is a warning, not an error: a loop that draws
         # only while its own kind of screen is up plays right.
         #
+        # A Game Boy Advance loses a line on each of those screens. A Game Boy Color paints both
+        # kinds of painted screen and shows a painted screen's sprites over tiles, so there only
+        # the painting over a tiled screen is lost.
+        #
         # > The game loop can draw this `<verb>` while a <kind> screen is up. There a <console> loses
         # > it, because the loop draws only for a <kind> screen. Draw it from the scene of the screen
         # > that must show it.
@@ -48,8 +52,10 @@ module VBlank
         # > `screen :tiled` line.
         #
         #--
-        # A console's build that writes a line for one screen (Console::Description
-        # #loop_draws_for_own_screen_only) writes the loop's for the game's own, which is mode_at.
+        # The check runs for a console that loses painting over tiles (Console::Description
+        # #loses_painting_on_tiles). A build that writes a line for one screen
+        # (#loop_draws_for_own_screen_only) writes the loop's for the game's own, which is mode_at,
+        # and so it loses lines on the other painted screen too.
         # A loop built for tiles writes as for a plain painted screen. A routine reached from
         # scenes of different kinds is refused already (Modes::Conflict), so only the loop's road
         # to a line is asked about here.
@@ -74,12 +80,13 @@ module VBlank
 
           # What one program's lines are asked against: how its routines are built (+modes+), what
           # its loop reaches (+put_ups+), the kinds of screen its scenes put up (+up+), the loop's
-          # calls of each routine (+calls+), the console's name for a person (+title+), and the line
-          # that picks the scene (+pick+, see #scene_pick) in +program+.
-          Screens = Data.define(:program, :modes, :put_ups, :up, :calls, :title, :pick)
+          # calls of each routine (+calls+), the console's name for a person (+title+), the line
+          # that picks the scene (+pick+, see #scene_pick) in +program+, and whether the build
+          # writes each line for one screen (+one_screen+).
+          Screens = Data.define(:program, :modes, :put_ups, :up, :calls, :title, :pick, :one_screen)
 
           def detect(program)
-            return [] unless program.kind == :program && program.described_build.loop_draws_for_own_screen_only
+            return [] unless program.kind == :program && program.described_build.loses_painting_on_tiles
 
             screens = screens_of(program)
             lines = program.walk.select { |node| draws?(node) }
@@ -99,6 +106,7 @@ module VBlank
                            .group_by(&:target)
             Screens.new(program: program, modes: modes, put_ups: put_ups, calls: calls,
                         title: program.described_console.title, pick: scene_pick(program, modes.scene_funcs),
+                        one_screen: program.described_build.loop_draws_for_own_screen_only,
                         up: (modes.scene_funcs.map { |scene| modes.mode_of(scene) } + [modes.loop_mode]).uniq)
           end
 
@@ -141,10 +149,10 @@ module VBlank
           def findings(node, screens)
             built_for = built_for(node, screens.modes)
             return never_shown_findings(node, screens) if sprite_never_shown?(node, built_for, screens)
-            return [] unless screen_not_showing(node, built_for, screens.up)
+            return [] unless screen_not_showing(node, built_for, screens, screens.up)
 
             lines_of(node, screens).filter_map do |line|
-              lost = screen_not_showing(node, built_for, screens_at(line, screens))
+              lost = screen_not_showing(node, built_for, screens, screens_at(line, screens))
               next unless lost
 
               warn_of(line, warning_message(node, writes_for(built_for), lost, screens))
@@ -155,7 +163,8 @@ module VBlank
 
           # Is +node+ a painted screen's sprite, where no screen of the game loop is painted?
           def sprite_never_shown?(node, built_for, screens)
-            sprite?(node) && Modes::BITMAP_MODES.include?(built_for) && !painted_screen_up?(screens)
+            screens.one_screen && sprite?(node) && Modes::BITMAP_MODES.include?(built_for) &&
+              !painted_screen_up?(screens)
           end
 
           def painted_screen_up?(screens) = screens.up.any? { |mode| SCREEN_WORDS.key?(mode) }
@@ -247,13 +256,13 @@ module VBlank
 
           # The mode, of the screens +node+ can run over, that does not show what it draws; nil
           # where each shows it.
-          def screen_not_showing(node, built_for, screens_up)
+          def screen_not_showing(node, built_for, screens, screens_up)
             painted = Modes::BITMAP_MODES.include?(built_for)
             return if node.kind == :background && !painted
 
             up = screens_under(node, screens_up)
             other = up.find { |mode| SCREEN_WORDS.key?(mode) && mode != writes_for(built_for) }
-            return other if other
+            return other if other && screens.one_screen
 
             up.find { |mode| !SCREEN_WORDS.key?(mode) } if painted && node.kind != :background
           end

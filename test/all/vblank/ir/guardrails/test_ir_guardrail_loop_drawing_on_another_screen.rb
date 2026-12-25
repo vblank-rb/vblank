@@ -145,17 +145,48 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
     assert warned_of(game)
   end
 
-  private def warned_of(game)
+  private def warned_of(game, console: :gba)
     out = StringIO.new
-    game.build_rom(console: :gba, out: out, err: out, profile: false)
+    game.build_rom(console: console, out: out, err: out, profile: false)
     out.string.gsub(/\s+/, " ")
+  end
+
+  # A Game Boy Color paints each painted screen, plain or tear-free, and nothing over tiles.
+  def test_a_color_build_warns_of_each_line_a_tiled_screen_loses
+    %i[loop setup line title_and_setup].each do |from|
+      said_on_each = %i[gba gbc].map do |console|
+        warned_of(routine_game(from: from, console: console), console: console)
+          .scan(/(?:this|This) `\w+`[^.]*?(?:tiled screen is up|`screen :tiled`)/)
+      end
+
+      refute_empty said_on_each.first, from.to_s
+      assert_equal said_on_each.first, said_on_each.last, from.to_s
+    end
+    text = said(own: :plain, up: :tiled, console: :gbc)
+    %w[fill_rect blit draw_text pixel].each { |verb| assert_includes text, "this `#{verb}` while a tiled screen" }
+    assert_includes text, "so a Game Boy Color does not show this drawing there"
+  end
+
+  # Its sprites are the console's own, so a painted screen's one shows over tiles too.
+  def test_a_color_build_says_nothing_of_a_sprite_over_tiles
+    text = warned_of(title_game(console: :gbc), console: :gbc)
+
+    assert_includes text, "this `fill_rect` while a tiled screen"
+    refute_includes text, "this `sprite`"
+  end
+
+  def test_a_color_build_says_nothing_of_the_other_painted_screen
+    [%i[plain tear_free], %i[tear_free plain]].each do |own, up|
+      refute_includes said(own: own, up: up, console: :gbc), "The game loop can", "own #{own}"
+    end
   end
 
   # A painted title, then tiles. +from+ says who draws: the game loop's routine, a tiled scene's, a
   # routine the setting up calls, or a line of the setting up.
-  private def routine_game(from:)
+  private def routine_game(from:, console: :gba)
     both = from == :title_and_setup
-    VBlank.game("TITLEROUTINE", consoles: %i[gba]) do
+    sky = both && console == :gba # a Game Boy Color shows one background at a time
+    VBlank.game("TITLEROUTINE", consoles: [console]) do
       image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :t, "a" => :a
       func(:paint) do
@@ -166,12 +197,12 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
       func(:raise_sky) { background :sky, tiles: :t, map: ["aa"] * 2 }
       screen :bitmap
       call :paint if both
-      call :raise_sky if both
+      call :raise_sky if sky
       wait_vblank
       screen :tiled
       background :field, tiles: :t, map: ["aa"] * 2
       call :paint if from == :setup || both
-      call :raise_sky if both
+      call :raise_sky if sky
       fill_rect 0, 0, 16, 16, :blue if from == :line
       state = 0
       scene(:room) { call :paint if from == :scene }
@@ -184,8 +215,8 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
     end
   end
 
-  private def title_game
-    VBlank.game("TITLEDRAW", consoles: %i[gba]) do
+  private def title_game(console: :gba)
+    VBlank.game("TITLEDRAW", consoles: [console]) do
       image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :t, "a" => :a
       screen :bitmap

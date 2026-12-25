@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "painting_after_a_title_tests"
 
 # A background that a routine declares is on the screen once that line has run, and not before.
 # A change from a painted screen back to tiles puts up again what every screen shows, so it is
 # where a background whose line has not run could go up.
 class TestBackgroundBeforeItsLine < Minitest::Test
   include VBlank::Testing::Pictures
+  include PaintingAfterATitleGame
   VBlank::Testing::InRactors.share_constants(self)
 
   NEVER = 1000
@@ -143,14 +145,10 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     assert_console_shows routine_background_game, frame: 12
   end
 
-  # A Game Boy Advance leaves this drawing out on the tiles (its own test says what it shows).
-  # Every other console draws it.
-  def test_routines_the_loop_calls_that_paint_after_a_painted_title_build_and_play
-    built = painting_routine_game
-
-    assert built.program(console: game_console) # the build's checks, which refused this game
-    skip_on_gbc "the Color build draws nothing painted over its tiles"
-    assert_console_shows built, frame: 10 unless game_console == :gba && !VBlank::Testing.checked?
+  # The picture is each console's own: test/painting_after_a_title_tests.rb holds it where the
+  # console paints over tiles, and a Color's and an Advance's own tests hold theirs.
+  def test_routines_that_paint_after_a_painted_title_build
+    assert painting_routine_game.program(console: game_console) # the build's checks, which refused this game
   end
 
   def test_a_routine_the_loop_calls_paints_the_screen_the_setting_up_ends_on
@@ -169,28 +167,6 @@ class TestBackgroundBeforeItsLine < Minitest::Test
       wait_vblank
       screen :bitmap
       func(:paint) { fill_rect 40, 40, 16, 16, :green }
-      game_loop { call :paint }
-    end
-  end
-
-  # A routine the loop calls draws a dot with +blit+ and fills a box, through another routine, and
-  # one the setting up calls after `screen :tiled` fills another.
-  private def painting_routine_game
-    console = game_console
-    VBlank.game("PAINTROUTINE", consoles: [console]) do
-      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
-      tiles :t, "a" => :a
-      screen :bitmap
-      wait_vblank
-      screen :tiled
-      background :field, tiles: :t, map: ["a" * 4] * 2
-      func(:box) { fill_rect 40, 40, 16, 16, :blue }
-      func(:paint) do
-        call :box
-        blit :a, 60, 60
-      end
-      func(:once) { fill_rect 80, 80, 8, 8, :green }
-      call :once
       game_loop { call :paint }
     end
   end
