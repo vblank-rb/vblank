@@ -19,7 +19,6 @@ class TestSoundRecording < Minitest::Test
   def test_a_held_note_is_recorded_on_the_cartridge_the_desktop_build_and_as_ruby
     builder = Builder.new
     builder.instance_eval do
-      enable_sound
       song(:held) { note :A4, :whole }
       play_song :held
       game_loop {}

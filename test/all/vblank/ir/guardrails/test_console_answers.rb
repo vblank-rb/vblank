@@ -95,7 +95,6 @@ class TestConsoleAnswers < Minitest::Test
 
   # The game's own wave beside a recording: it takes effect as the recording ends.
   CLIP_AND_WAVE = VBlank.game("CLIPWAVE", consoles: %i[gba gbc]) do
-    enable_sound
     sample(:hum, pcm: [60, -60] * 200).play
     wave :triangle, 440
     game_loop { stop_wave }
@@ -104,7 +103,6 @@ class TestConsoleAnswers < Minitest::Test
   # A song with a part on the wave voice beside a recording: the part stands aside while the
   # recording plays, so the Color plays both.
   CLIP_AND_SONG = VBlank.game("CLIPSONG", consoles: %i[gba gbc]) do
-    enable_sound
     song(:pad) { voice(:low, plays: :wave) { |v| v.note :A4, :whole } }
     play_song :pad
     sample(:hum, pcm: [60, -60] * 200).play

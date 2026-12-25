@@ -45,7 +45,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   # pass +level_at+ (nil: never).
   private def program_of(score, beep_at: nil, beep_decay: :fast, noise_at: nil, stop_wave_at: nil, level_at: nil, level: 50, second_beep_at: nil, waves: {}, wakes: WAKES, play_at: 2, late_beep_at: nil)
     game = VBlank.game("Z80 OWN", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       tunes = songs :music, [score]
       count = 0
@@ -322,7 +321,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   def test_a_wave_sends_the_fm_chip_the_setup_once_and_then_what_differs
     score = plain_score
     game = VBlank.game("Z80 WAVE SETUP", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [score]
       count = 0
@@ -414,7 +412,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     first = plain_score
     second = score_with(Score::Part.new(notes: (0..9).map { |step| note(step * 4, :E4, 4, volume: 9) }))
     game = VBlank.game("Z80 OWN SWITCH", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       tunes = songs :music, [first, second]
       count = 0
@@ -517,7 +514,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   private def waves_every_program(period, wakes)
     score = plain_score
     game = VBlank.game("Z80 WAVES EVERY #{period}", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       tunes = songs :music, [score]
       count = 0
@@ -555,7 +551,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   private def wave_game(wakes, name, &body)
     score = plain_score
     game = VBlank.game("Z80 #{name}", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       tunes = songs :music, [score]
       instance_exec(tunes, &body)
@@ -731,7 +726,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     score = plain_score
     table_size = lambda do |beeps, noises|
       game = VBlank.game("Z80 PSG ROWS", consoles: %i[genesis]) do
-        enable_sound
         sound_driver interrupts_per_second: WAKES
         songs :music, [score]
         game_loop do
@@ -774,7 +768,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   def test_a_wave_after_a_different_wave_sets_what_differs
     score = plain_score
     game = VBlank.game("Z80 WAVES AFTER OTHERS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 100
       tunes = songs :music, [score]
       count = 0
@@ -802,7 +795,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
     first = plain_score
     second = score_with(Score::Part.new(notes: (0..4).map { |step| note(step * 6, :E4, 4, volume: 9) }))
     game = VBlank.game("Z80 WAVE SONG SWITCH", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 100
       tunes = songs :music, [first, second]
       count = 0
@@ -834,7 +826,6 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   private def wave_then_beep_program(at, wakes: WAKES)
     score = plain_score
     game = VBlank.game("Z80 WAVE THEN BEEP", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       tunes = songs :music, [score]
       count = 0

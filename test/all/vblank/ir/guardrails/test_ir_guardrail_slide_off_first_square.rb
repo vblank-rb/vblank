@@ -15,7 +15,6 @@ class TestSlideOffFirstSquareGuardrail < Minitest::Test
     assert_raises(VBlank::BuildError) do
       VBlank.build("SLIDES", console: :gba, out: StringIO.new, err: err) do
         screen :bitmap
-        enable_sound
         instance_exec(&program)
         game_loop { wait_vblank }
       end
@@ -50,7 +49,6 @@ class TestSlideOffFirstSquareGuardrail < Minitest::Test
   def test_saying_no_slide_is_not_a_slide
     rom = VBlank.build("SLIDES", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       song(:tune) do
         voice(:lead) { |v| v.note :C5, :whole }
         voice(:bass) { |v| v.note :C3, :whole, slide_down: :none }
@@ -66,7 +64,6 @@ class TestSlideOffFirstSquareGuardrail < Minitest::Test
   def test_the_first_square_part_can_slide_with_another_beside_it
     rom = VBlank.build("SLIDES", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       song(:tune) do
         voice(:lead) { |v| v.note :C5, :whole, slide_up: :fast }
         voice(:bass) { |v| v.note :C3, :whole }

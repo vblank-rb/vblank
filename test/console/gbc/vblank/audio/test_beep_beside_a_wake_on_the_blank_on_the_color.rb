@@ -49,7 +49,6 @@ class TestBeepBesideAWakeOnTheBlankOnTheColor < Minitest::Test
     VBlank.game("BEEP WAKE", consoles: [:gbc]) do
       screen :bitmap
       clear_screen :black
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) do
         tempo 150

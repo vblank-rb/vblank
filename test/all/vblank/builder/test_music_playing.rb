@@ -17,7 +17,6 @@ class TestMusicPlaying < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song :title do
         tempo 60
         note :C4, :whole
@@ -63,7 +62,6 @@ class TestMusicPlaying < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, { jingle: jingle }
       game_loop do
         music.play :jingle

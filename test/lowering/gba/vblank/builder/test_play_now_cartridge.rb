@@ -45,7 +45,6 @@ class TestPlayNowCartridge < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :bitmap
-        enable_sound
         music = songs :music, [at_once]
         pass = 0
         game_loop do
@@ -73,7 +72,6 @@ class TestPlayNowCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [once]
       pass = 0
       game_loop do

@@ -51,7 +51,6 @@ class TestGenesisZ80ShippedBuild < Minitest::Test
     scores = [song]
     Driver.with_clock_driver_built(plays_songs: true, shipped: shipped) do
       VBlank.build("SHIPPED", console: :genesis, out: StringIO.new, err: StringIO.new) do
-        enable_sound
         sound_driver interrupts_per_second: WAKES
         tunes = songs :music, scores
         count = 0
@@ -69,7 +68,6 @@ class TestGenesisZ80ShippedBuild < Minitest::Test
     effects = { hit: hit_effect }
     Driver.with_clock_driver_built(plays_songs: true, holds_voices: true, shipped: shipped) do
       VBlank.build("SHIPPED FX", console: :genesis, out: StringIO.new, err: StringIO.new) do
-        enable_sound
         sound_driver interrupts_per_second: WAKES
         tunes = songs :music, scores
         sfx = sound_effects :sfx, effects

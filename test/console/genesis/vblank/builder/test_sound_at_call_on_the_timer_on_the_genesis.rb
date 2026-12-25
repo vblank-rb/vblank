@@ -52,7 +52,6 @@ class TestSoundAtCallOnTheTimerOnTheGenesis < Minitest::Test
     chime = chime_score
     program = VBlank.game("ROW CALL", consoles: %i[genesis]) do
       screen :tiled
-      enable_sound
       sound_driver interrupts_per_second: 120
       sfx = sound_effects :sfx, { chime: chime }
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
@@ -73,7 +72,6 @@ class TestSoundAtCallOnTheTimerOnTheGenesis < Minitest::Test
   def test_a_call_on_a_buttons_press_is_heard_as_the_interpreter_hears_it
     chime = chime_score
     program = VBlank.game("PAD CALL", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 120
       sfx = sound_effects :sfx, { chime: chime }
       presses = 0

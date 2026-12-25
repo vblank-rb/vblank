@@ -24,7 +24,6 @@ module MusicVolumeGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       # A recording that holds, so a long note does not run out before the test is over.
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100 if plays == :piano
       sample :pluck, pcm: [40, -40] * 100, rate: 8000, envelope: { release: 0.1 } if shaped_elsewhere
@@ -58,7 +57,6 @@ module MusicVolumeGames
   private def fading_note_game(fade_outs: {}, fade_ins: {})
     VBlank.game("FADING", consoles: [game_console]) do
       screen :bitmap
-      enable_sound
       song :hold do
         tempo 60
         volume 12
@@ -79,7 +77,6 @@ module MusicVolumeGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :drums do
         tempo 60
         voice(:kit, plays: :noise) do
@@ -130,7 +127,6 @@ class TestMusicVolume < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 120
         voice(:lead) { |v| v.decay :slow and v.rest :quarter and v.note(:C4, :whole, decay: :none) and v.note(:C4, :whole, decay: :none) }
@@ -207,7 +203,6 @@ class TestMusicVolume < Minitest::Test
   def test_music_faded_out_and_never_brought_back_is_caught
     found = warnings do
       screen :bitmap
-      enable_sound
       song(:tune) { note :C4, :whole }
       game_loop do
         play_song :tune
@@ -221,7 +216,6 @@ class TestMusicVolume < Minitest::Test
   def test_music_faded_out_and_brought_back_is_not_flagged
     found = warnings do
       screen :bitmap
-      enable_sound
       song(:tune) { note :C4, :whole }
       pass = 0
       game_loop do
@@ -239,7 +233,6 @@ class TestMusicVolume < Minitest::Test
   def test_music_brought_back_in_an_else_branch_is_not_flagged
     found = warnings do
       screen :bitmap
-      enable_sound
       song(:tune) { note :C4, :whole }
       over = 0
       game_loop do
@@ -260,7 +253,6 @@ class TestMusicVolume < Minitest::Test
   def test_music_faded_out_and_turned_back_up_is_not_flagged
     found = warnings do
       screen :bitmap
-      enable_sound
       song(:tune) { note :C4, :whole }
       pass = 0
       game_loop do
@@ -278,7 +270,6 @@ class TestMusicVolume < Minitest::Test
   def test_music_faded_out_and_turned_up_by_a_slider_is_not_flagged
     found = warnings do
       screen :bitmap
-      enable_sound
       song(:tune) { note :C4, :whole }
       pass = 0
       slider = 80
@@ -297,7 +288,6 @@ class TestMusicVolume < Minitest::Test
   def test_a_game_that_never_fades_its_music_is_not_flagged
     found = warnings do
       screen :bitmap
-      enable_sound
       song(:tune) { note :C4, :whole }
       game_loop { play_song :tune }
     end
@@ -310,7 +300,6 @@ class TestMusicVolume < Minitest::Test
   def test_the_music_volume_reads_back_how_loud_the_music_is_now
     program = VBlank.game("LOUD", consoles: [game_console]) do
       screen :bitmap
-      enable_sound
       pass = 0
       loud_at_start = 0
       silent_at = 0
@@ -334,7 +323,6 @@ class TestMusicVolume < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1

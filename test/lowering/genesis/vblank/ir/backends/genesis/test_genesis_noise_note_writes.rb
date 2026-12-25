@@ -16,7 +16,6 @@ class TestGenesisNoiseNoteWrites < Minitest::Test
     score = Score.new(tempo: TEMPO, ticks_per_beat: 1, length: 10, plays_once: true,
                       parts: [Score::Part.new(plays: :noise, decay: decay, notes: notes)])
     rom = VBlank.build("NOISE", console: :genesis, out: StringIO.new, err: StringIO.new) do
-      enable_sound
       music = songs :music, [score]
       count = 0
       game_loop do

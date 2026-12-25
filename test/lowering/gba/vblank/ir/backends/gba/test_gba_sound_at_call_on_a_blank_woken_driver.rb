@@ -45,7 +45,6 @@ class TestGBASoundAtCallOnABlankWokenDriver < Minitest::Test
     asked_on = pass + late
     VBlank.build("ATCALL", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound == :driver ? sound_driver(interrupts_per_second: rate, **settings) : legacy_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit, bell: bell }
@@ -214,7 +213,6 @@ class TestGBASoundAtCallOnABlankWokenDriver < Minitest::Test
     rate = FRAME_RATE
     VBlank.build("NAMING", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound == :driver ? sound_driver(interrupts_per_second: rate) : legacy_sound
       music = songs :music, [tune]
       count = 0

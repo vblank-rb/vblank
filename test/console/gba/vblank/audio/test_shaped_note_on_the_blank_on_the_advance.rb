@@ -18,7 +18,6 @@ class TestShapedNoteOnTheBlankOnTheAdvance < Minitest::Test
   private def struck_note(shaped:, bends_rows:)
     VBlank.game("BLANKWAKE", consoles: %i[gba]) do
       screen(bends_rows ? :tiled : :bitmap)
-      enable_sound
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896) # one wake a frame, on its blank
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
       envelope = shaped ? { attack: 0.05, release: 0.2 } : nil

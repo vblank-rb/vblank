@@ -64,7 +64,6 @@ class TestDroppedSounds < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       instrument :piano, pcm: [40, -40] * 400, rate: 8000, note: :C4
       song :tune do
         tempo 120

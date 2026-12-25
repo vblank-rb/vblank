@@ -158,7 +158,6 @@ class TestGenesisPaintedUploadWakes < Minitest::Test
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 60
       songs(:music, [tune]).play 0
       pass = 0
@@ -223,7 +222,6 @@ class TestGenesisPaintedUploadWakes < Minitest::Test
       screen :bitmap
       image(:block, "#" => :white, "." => :green) { "########\n" * 8 } if paint == :picture
       if rate
-        enable_sound
         sound_driver interrupts_per_second: rate
         music = songs :music, [tune]
         effects = sound_effects :sfx, { chime: chime }

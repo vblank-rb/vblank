@@ -31,7 +31,6 @@ class TestPickedListPlayCostOnTheColor < Minitest::Test
     effects = names.to_h { |name| [name, VBlank::Audio::Score.new(tempo: 150, parts: [part], length: 2)] }
     game = proc do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, effects
       n = 0
       game_loop do

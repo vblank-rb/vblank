@@ -60,7 +60,7 @@ extern const int32_t rg_game_beeps[];
 extern const int32_t rg_game_waves[];
 extern const int32_t rg_game_hits[];
 
-/* `enable_sound`, and beep number +which+ of the game's beeps (numbered by the lowering and by
+/* The sound switched on, and beep number +which+ of the game's beeps (numbered by the lowering and by
  * the test reading the log the same way, so the number is all that needs saying). */
 void rg_sound_enabled(void);
 void rg_sound_beep(int32_t which);

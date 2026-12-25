@@ -25,18 +25,15 @@ class TestGBASoundPhaseSteps < Minitest::Test
   LEVELS = 15
   MOST_FRAMES = 120
 
-  # A beep on pass +count+ == +at+ after +spins+ turns of setup. +sound_on+ is the pass sound is
-  # first switched on: nil for before the game loop, as a game does by default.
-  private def beep_after_setup(spins, sound_on: nil)
+  # A beep on the fourth pass after +spins+ turns of setup.
+  private def beep_after_setup(spins)
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     builder.instance_eval do
       count = 0
       repeat(spins) { count += 1 } if spins.positive?
-      enable_sound unless sound_on
       game_loop do
         count += 1
-        enable_sound if sound_on && count == spins + sound_on
-        beep PITCH, duty: :quarter, decay: :medium, volume: 15 if count == spins + (sound_on || 0) + 4
+        beep PITCH, duty: :quarter, decay: :medium, volume: 15 if count == spins + 4
       end
     end
     builder.finalize_program
@@ -148,20 +145,9 @@ class TestGBASoundPhaseSteps < Minitest::Test
     end
   end
 
-  # A game that first switches its sound on inside the game loop: the phase is the console's too,
-  # read from where that write falls, and never a default that is silently another.
-  [150, 450].each do |spins|
-    define_method(:"test_the_volume_steps_fall_where_the_advances_do_when_sound_is_switched_on_in_the_loop_after_#{spins}_turns_of_setup") do
-      ours, theirs, apart = steps_apart(beep_after_setup(spins, sound_on: 3))
-
-      assert_operator theirs.size, :>=, ours.size - 1
-      assert_operator apart.compact.max, :<=, TWO_WAVES_SECONDS, "steps: #{ours.first(6)} against #{theirs.first(6)}"
-    end
-  end
-
-  # A game that never switches its sound on has no phase to read: a check against the console says
+  # A game that plays no sound has no phase to read: a check against the console says
   # so in plain words, and does not hand the desktop build a default.
-  def test_a_game_that_never_switches_its_sound_on_has_no_phase_and_says_so
+  def test_a_game_that_plays_no_sound_has_no_phase_and_says_so
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     builder.instance_eval { game_loop { wait_vblank } }
     builder.finalize_program

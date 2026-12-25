@@ -375,7 +375,6 @@ class TestFrameEvents < Minitest::Test
     build_rom("TONE", code: "TTON") do
       screen :bitmap
       clear_screen :black
-      enable_sound
       wave :triangle, :C4
       game_loop {}
     end

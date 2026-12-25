@@ -114,7 +114,6 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     note = VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 1)
     tune = VBlank::Audio::Score.new(tempo: tempo, ticks_per_beat: 24, length: 96, parts: [VBlank::Audio::Score::Part.new(notes: [note])])
     VBlank.game("FAST", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       music = songs :music, [tune]
       game_loop do
@@ -284,7 +283,6 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     chime = VBlank::Audio::Score.new(tempo: 125, length: 2, plays_once: true, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5)])])
     build = lambda do |cartridge, err|
       VBlank.build("TIMER", console: :genesis, cartridge: cartridge, out: StringIO.new, err: err) do
-        enable_sound
         sound_driver interrupts_per_second: 100, effects_start: :on_next_tick
         effects = sound_effects :sfx, { chime: chime }
         game_loop do

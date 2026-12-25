@@ -22,7 +22,6 @@ module MusicKeepsTimeGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :scale do
         tempo 360 # a quarter is ten frames
         note :C4, :quarter
@@ -78,7 +77,6 @@ class TestMusicKeepsTime < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :first do
         tempo 360
         note :C4, :quarter
@@ -116,7 +114,6 @@ class TestMusicKeepsTime < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :scale do
         tempo 360
         note :C4, :quarter
@@ -147,11 +144,13 @@ class TestMusicKeepsTime < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :scale do
         note :C4, :quarter
       end
-      game_loop { stop_music }
+      game_loop do
+        stop_music
+        beep 440 if held(:a) # never held here: the sound is on, and nothing plays
+      end
     end
     b.finalize_program
     i = game_player.run(b.program, frames: 10)

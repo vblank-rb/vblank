@@ -55,7 +55,6 @@ class TestRubyScript < Minitest::Test
   # the recording and the .wav writer.
   def test_a_script_records_the_sound_to_a_wav
     game = VBlank.game("BEEPSCRIPT", consoles: %i[gba]) do
-      enable_sound
       define_sound :tone, frequency: 880, duty: :quarter, decay: :fast, volume: 12
       game_loop { beep :tone }
     end

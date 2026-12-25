@@ -20,7 +20,6 @@ class TestSoundDriverDefaultRate < Minitest::Test
   private def wakes_of(console, **settings)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     builder.instance_eval do
-      enable_sound
       sound_driver(**settings)
       sound_effects :sfx, { chime: VBlank::Audio::Score.new(plays_once: true, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5)])]) }
     end

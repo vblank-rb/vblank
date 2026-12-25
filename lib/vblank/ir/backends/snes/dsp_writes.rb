@@ -64,11 +64,11 @@ module VBlank
           # down by the two swings (HISS_SCALE), and a hiss is as loud as a beep at the same volume.
           #
           # FLG is shared. Its top three bits mute the sound unit, hold every voice off and stop the
-          # echo writing; its low five are the noise clock. So neither enable_sound nor a noise hit
-          # writes all of FLG: each changes only its own bits, which the sound unit's program does
-          # with the DSP's register in hand (Runtime::Sound's "set some bits" commands), written here
-          # as [SET_BITS, FLAGS, mask, bits]. A hit before enable_sound sets the clock and leaves the
-          # sound unit muted, as the Advance makes no sound before it either.
+          # echo writing; its low five are the noise clock. So neither switching the sound on nor a
+          # noise hit writes all of FLG: each changes only its own bits, which the sound unit's
+          # program does with the DSP's register in hand (Runtime::Sound's "set some bits"
+          # commands), written here as [SET_BITS, FLAGS, mask, bits]. A hit before then sets the
+          # clock and leaves the sound unit muted, as the Advance makes no sound before it either.
           #
           # Key-off is shared too, a bit a voice, and a voice's bit holds until something clears it: a
           # key-on under it plays nothing (fullsnes, "KON/KOFF Notes"). So a voice is let go by
@@ -112,7 +112,7 @@ module VBlank
           SOUND_OFF = 0xE0
           # Main volume where the game names none: the most there is (127, on both sides). The main
           # volume scales the whole mix after each voice's own volume (fullsnes, "MVOLL/MVOLR"), so
-          # a game that names one (`enable_sound main_volume:`, logged as [:enabled, volume]) is heard
+          # a game that names one (`sound: { main_volume: }`, logged as [:enabled, volume]) is heard
           # that many 127ths as loud, songs and effects alike.
           MAIN_VOLUME_LOUDEST = 0x7F
           # A voice's volume register at its loudest, which a recording's loudness is scaled to.
@@ -144,7 +144,8 @@ module VBlank
 
           # What the sound unit is told once its program has been sent, before the game runs: where
           # the sample table is, and every voice quiet with no echo, noise or pitch modulation. FLG
-          # is left as the sound unit starts it (muted and every voice held off) until enable_sound.
+          # is left as the sound unit starts it (muted and every voice held off) until the sound is
+          # switched on.
           def at_power_on(table_page)
             [[FLAGS, SOUND_OFF], [SAMPLE_TABLE, table_page], [ECHO_LEFT, 0], [ECHO_RIGHT, 0], [ECHO_ON, 0],
              [NOISE_ON, 0], [PITCH_MODULATION, 0], [KEY_OFF, 0]]

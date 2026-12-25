@@ -97,7 +97,6 @@ module FullDepthSoundTests
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :hum, pcm: [QUIET] * 64, bits: 16, rate: 8192, note: :C4, holds_from: 0
       music = songs :music, [tune]
       music.play 0

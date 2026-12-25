@@ -74,7 +74,6 @@ class TestGenesisZ80SongLevel < Minitest::Test
   private def program_of(score, levels: { 10 => 50, 24 => 100 }, hold_at: nil, release_at: nil, silent_stops: false, &moving)
     mover = moving
     game = VBlank.game("Z80 LEVEL", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES, silent_music_stops_ticks: silent_stops
       tunes = songs :music, [score]
       count = 0

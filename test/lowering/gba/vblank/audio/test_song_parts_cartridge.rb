@@ -49,7 +49,6 @@ class TestSongPartsCartridge < Minitest::Test
     tune = song_of(CHORD)
     rom = VBlank.build("SONGCOST", console: :gba, code: "ZSNC", maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       instance_exec(&tune)
       play_song :big
       game_loop { wait_vblank }

@@ -71,7 +71,6 @@ class TestRubyColorGames < Minitest::Test
   # A high hiss from the second frame on, for +console+.
   private def hissing_program(console)
     program_of(console) do
-      enable_sound
       count = 0
       game_loop do
         count += 1

@@ -41,7 +41,6 @@ module ScoreNoteVoicesGames
     b = options ? VBlank::Builder.new(options: options) : VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [song]
       game_loop do
         music.play 0
@@ -61,7 +60,6 @@ module ScoreNoteVoicesGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       effects = sound_effects :sfx, { hit: song }
       pass = 0
       game_loop do

@@ -321,7 +321,6 @@ class TestSNESCheckedRun < Minitest::Test
   private def passes_ending_in_the_blank
     program_of do
       screen :bitmap
-      enable_sound
       song(:tune) { voice(:lead) { 64.times { note :C4, :eighth; note :E4, :sixteenth } } }
       play_song :tune
       beep :high
@@ -345,7 +344,6 @@ class TestSNESCheckedRun < Minitest::Test
   private def passes_ending_in_the_blank_on_the_sound_program
     program_of do
       screen :bitmap
-      enable_sound
       song(:tune) { voice(:lead) { 64.times { note :C4, :eighth; note :E4, :sixteenth } } }
       play_song :tune
       work = 0
@@ -373,7 +371,6 @@ class TestSNESCheckedRun < Minitest::Test
     # In two halves: a loop over all eighty is built as the game's own, and `play` takes a name.
     first, rest = effects.keys.each_slice(40).to_a
     program = VBlank.game("LATE WAKE", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       pass = 0
       game_loop do
@@ -398,7 +395,6 @@ class TestSNESCheckedRun < Minitest::Test
   def test_a_wake_a_little_over_its_frame_fails_the_checked_run
     effects = (0...54).to_h { |n| [:"e#{n}", VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])])] }
     program = VBlank.game("LATE END", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       pass = 0
       game_loop do
@@ -418,7 +414,7 @@ class TestSNESCheckedRun < Minitest::Test
   # game drops any while the emulator's sound unit answers (test_snes_sound.rb has the cartridge's
   # counting).
   def test_writes_dropped_from_a_full_queue_or_never_answered_fail_the_checked_run
-    program = program_of { game_loop { enable_sound } }
+    program = program_of { game_loop { beep 440 } }
     from_queue = Class.new(SNES::CheckedRun) { def queue_drops = 2 }
     never_answered = Class.new(SNES::CheckedRun) { def writes_dropped = 2 }
 

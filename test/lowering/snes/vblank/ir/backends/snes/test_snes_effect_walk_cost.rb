@@ -31,7 +31,6 @@ class TestSNESEffectWalkCost < Minitest::Test
       [:"e#{number}", Score.new(tempo: 150, parts: [Score::Part.new(plays: :organ, notes: played)])]
     end
     VBlank.game("ASKED TOGETHER", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
       sfx = sound_effects :sfx, effects
       pass = 0

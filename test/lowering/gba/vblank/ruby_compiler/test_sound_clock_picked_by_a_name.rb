@@ -20,7 +20,6 @@ class TestSoundClockPickedByAName < Minitest::Test
   private def clocked(line)
     proc do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 128
       song(:theme) { note :C4, :sixteenth; note :G4, :sixteenth }
       n = 0

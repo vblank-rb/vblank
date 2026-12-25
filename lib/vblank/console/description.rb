@@ -155,8 +155,8 @@ module VBlank
     # and +glides_recordings+ that a recorded note can carry on at a new pitch (`glides: true`).
     #
     # +sets_main_volume+ marks that the console's build writes the main volume a game names
-    # (`enable_sound main_volume:`) to its sound chip, which scales everything the chip plays. Where it
-    # is false the build refuses such a game (Console::Questions), rather than play it louder.
+    # (`sound: { main_volume: }`) to its sound chip, which scales everything the chip plays. Where
+    # it is false the build refuses such a game (Console::Questions), rather than play it louder.
     #
     # +background_box+ sets how a background is held to a box the game moves (`show_only_inside`):
     # :shared_windows where the display's windows do it and the light, a status bar and a fade held

@@ -35,7 +35,6 @@ class TestSNESChipEnvelopes < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       @tone = instrument :tone, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100, envelope: envelope
       @plain = instrument :plain, pcm: [50, -50] * 4000, rate: 8000, note: :C4, holds_from: 100
       instance_exec(&plays)

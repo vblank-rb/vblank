@@ -43,7 +43,6 @@ module SoundMomentsGame
     hit = chime
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     b.instance_eval do
-      enable_sound
       sound_driver(**driver)
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       effects = sound_effects :sfx, { chime: hit, bell: hit }

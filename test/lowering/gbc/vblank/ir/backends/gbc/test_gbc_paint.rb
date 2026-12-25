@@ -210,7 +210,6 @@ class TestGBCPaint < Minitest::Test
   def painted_once_with_timed_sound(rate)
     proc do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: rate)
       song(:tune) do
         tempo 150

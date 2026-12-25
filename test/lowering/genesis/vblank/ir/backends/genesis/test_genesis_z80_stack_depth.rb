@@ -98,7 +98,6 @@ class TestGenesisZ80StackDepth < Minitest::Test
   private def program
     scores = [every_kind_of_part]
     game = VBlank.game("Z80 STACK", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores
       count = 0

@@ -19,7 +19,6 @@ class TestDOSFilmBeep < Minitest::Test
   private def beeping
     VBlank.game("DOSFILM", consoles: %i[dos]) do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1

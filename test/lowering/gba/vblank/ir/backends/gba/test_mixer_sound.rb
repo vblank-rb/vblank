@@ -28,7 +28,6 @@ class TestMixerSound < Minitest::Test
   private def rom
     VBlank.build("MIXSAME", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       loops = Array.new(5) do |n|
         sample :"loop#{n}", pcm: Array.new(3001 + (n * 17)) { |i| ((i * (n + 3)) % 200) - 100 }, rate: 8000
       end

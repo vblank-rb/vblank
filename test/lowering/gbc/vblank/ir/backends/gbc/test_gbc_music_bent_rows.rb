@@ -27,7 +27,6 @@ class TestGBCMusicBentRows < Minitest::Test
       end
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      enable_sound
       music = songs :music, [tune]
       music.play 0
       water.scroll_each_row { |row| row & 7 }
@@ -46,7 +45,6 @@ class TestGBCMusicBentRows < Minitest::Test
       end
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      enable_sound
       music = songs :music, [tune]
       music.play 0
       water.scroll_each_row { |row| row & 7 }
@@ -71,7 +69,6 @@ class TestGBCMusicBentRows < Minitest::Test
       end
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      enable_sound
       music = songs :music, [first, second]
       water.scroll_each_row { |row| row & 7 }
       count = 0
@@ -93,7 +90,6 @@ class TestGBCMusicBentRows < Minitest::Test
       end
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      enable_sound
       music = songs :music, [tune]
       water.scroll_each_row { |row| row & 7 }
       count = 0

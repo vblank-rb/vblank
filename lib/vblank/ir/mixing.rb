@@ -50,7 +50,7 @@ module VBlank
 
       # The rate the mix is asked to run at: the rate most of the program's recordings were made
       # at, so a game that records at one rate plays at its own pitch. What it really runs at is
-      # the nearest a backend's clock can keep. A game that names a rate (`enable_sound mix_rate:`)
+      # the nearest a backend's clock can keep. A game that names a rate (`sound: { mix_rate: }`)
       # asks for that one, which is how a game whose recordings' rates are read from its data pack
       # as it starts asks for the same mix whichever way it is built.
       def requested_rate(program)

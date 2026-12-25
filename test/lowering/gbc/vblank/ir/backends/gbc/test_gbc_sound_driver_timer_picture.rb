@@ -34,7 +34,6 @@ class TestGBCSoundDriverTimerPicture < Minitest::Test
       end
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music = songs :music, [tune]
       music.play 0
@@ -59,7 +58,6 @@ class TestGBCSoundDriverTimerPicture < Minitest::Test
       bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: top
       sprite :ball, at: [40, top - 4]
       bar.covers_sprites = true
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music = songs :music, [tune]
       music.play 0
@@ -81,7 +79,6 @@ class TestGBCSoundDriverTimerPicture < Minitest::Test
       tiles :field_tiles, "#" => :red_art
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
       ball = sprite :ball, at: [0, 0]
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music = songs :music, [tune]
       music.play 0

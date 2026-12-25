@@ -118,7 +118,6 @@ module PowerOnFrameGames
     b.instance_eval do
       screen :bitmap
       if song || songs_kept
-        enable_sound
         instrument :piano, pcm: [60, -60] * 400, rate: 8000, note: :C4
         tunes = songs(:music, [Score.new(tempo: 150, parts: [Part.new(notes: notes), Part.new(plays: :piano, notes: notes)])])
         tunes.play(0) if song

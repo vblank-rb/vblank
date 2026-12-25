@@ -614,7 +614,6 @@ class TestSceneClasses < Minitest::Test
   def self.screens_and_swimmers(game)
     game.instance_eval do
       screen :tiled, backdrop: :black
-      enable_sound
       define_sound :blip, frequency: 440
       { fish: :red, eel: :green, crab: :blue }.each { |name, color| image(name, "#" => color) { "########\n" * 8 } }
     end

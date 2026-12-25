@@ -69,7 +69,6 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
     effects = { chime: effect }
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES, effects_tempo: :song, tick_count_at_song_start: 255 / 256r
       list = sound_effects :sfx, effects
       music = songs :music, tunes

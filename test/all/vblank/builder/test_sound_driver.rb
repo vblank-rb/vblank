@@ -22,7 +22,6 @@ class TestSoundDriver < Minitest::Test
   private def refusal(effects, wakes: WAKES)
     assert_raises(ArgumentError) do
       Builder.new.instance_eval do
-        enable_sound
         sound_driver interrupts_per_second: wakes, tick_count_at_song_start: 0
         sound_effects :sfx, effects
       end
@@ -43,7 +42,6 @@ class TestSoundDriver < Minitest::Test
     chime = Score.new(parts: [Score::Part.new(notes: notes)], plays_once: true)
     error = assert_raises(ArgumentError) do
       Builder.new.instance_eval do
-        enable_sound
         sound_effects :sfx, { chime: chime }
         sound_driver interrupts_per_second: WAKES
       end
@@ -74,7 +72,6 @@ class TestSoundDriver < Minitest::Test
     tunes = [tune]
     builder = Builder.new
     builder.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: WAKES, tick_count_at_song_start: 0
       songs(:music, tunes).play 0
     end
@@ -102,7 +99,6 @@ class TestSoundDriver < Minitest::Test
 # a game that writes one builds.
   def test_an_effect_ticking_faster_than_the_wakes_builds
     Builder.new.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: 30
       part = Score::Part.new(notes: [Score::Note.new(at: 0, key: :A5)])
       sound_effects :sfx, { chime: Score.new(tempo: 125, plays_once: true, parts: [part]) }
@@ -112,7 +108,6 @@ class TestSoundDriver < Minitest::Test
   def test_a_song_ticking_faster_than_the_wakes_builds
     parts = tune.parts
     Builder.new.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: 30
       songs :music, { tune: Score.new(tempo: [[0, 100], [8, 300]], length: 96, parts: parts) }
     end
@@ -131,7 +126,6 @@ class TestSoundDriver < Minitest::Test
     effect = chime
     error = assert_raises(ArgumentError) do
       Builder.new.instance_eval do
-        enable_sound
         sound_driver interrupts_per_second: WAKES
         sound_effects(:sfx, { a: effect }).play(:a, now: true)
       end
@@ -144,7 +138,6 @@ class TestSoundDriver < Minitest::Test
     effect = chime
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       sound_effects(:sfx, { a: effect }).play(:a, now: true)
     end
@@ -157,7 +150,6 @@ class TestSoundDriver < Minitest::Test
     [[-1, false], [2, true]].each do |row, now|
       error = assert_raises(ArgumentError) do
         Builder.new.instance_eval do
-          enable_sound
           list = sound_effects :sfx, { chime: chime }
           list.play :chime, sent_after_rows: row, now: now
         end
@@ -172,7 +164,6 @@ class TestSoundDriver < Minitest::Test
     tunes = [tune]
     b = Builder.new
     b.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, { chime: chime }
       music = songs :music, tunes
@@ -187,7 +178,6 @@ class TestSoundDriver < Minitest::Test
   def test_a_music_fade_at_a_row_is_refused
     error = assert_raises(ArgumentError) do
       Builder.new.instance_eval do
-        enable_sound
         fade_music_out frames: 30, sent_after_rows: 10
       end
     end

@@ -38,7 +38,6 @@ class TestGBABlankAnsweredLate < Minitest::Test
   private def long_note(own_timers:)
     VBlank.game("LATEBLANK", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896) # one wake a frame, on its blank
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
       song(:tune) do

@@ -139,7 +139,6 @@ class TestGenesisZ80KeyWriteLateness < Minitest::Test
   # The key writes of the song played for 120 frames, as Z80WakeOrder::KeyWrite.
   private def key_writes(score = three_part_song, levels: {}, program_pad_bytes: 0, phase_fill: true)
     game = VBlank.game("Z80 LATE", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 50
       tunes = songs :music, [score]
       count = 0

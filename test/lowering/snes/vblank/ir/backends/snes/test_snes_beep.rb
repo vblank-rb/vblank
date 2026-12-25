@@ -11,7 +11,6 @@ class TestSNESBeep < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
 
   BEEPING = VBlank.game("BEEPS", consoles: %i[gba snes]) do
-    enable_sound
     n = 0
     define_sound :ping, frequency: 440, duty: :quarter, decay: :slow, volume: 9
     game_loop do
@@ -55,7 +54,6 @@ class TestSNESBeep < Minitest::Test
   # Hz) plays on the recording of 8 samples a wave: 8000 Hz is 8000 * 8 * $1000 / 32000 = $2000.
   def test_a_high_beep_plays_on_the_short_wave
     high = VBlank.game("HIGH", consoles: %i[gba snes]) do
-      enable_sound
       game_loop { beep 8000, duty: :half }
     end
     run = SNES::CheckedRun.new.run(high.program(console: :snes), frames: 2)
@@ -82,7 +80,6 @@ class TestSNESBeep < Minitest::Test
 
   private def frames_to_fade(volume, decay)
     game = VBlank.game("FADE", consoles: %i[gba snes]) do
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -96,7 +93,7 @@ class TestSNESBeep < Minitest::Test
   end
 
   # The DSL switches the sound on for a game that beeps; a program built by hand can leave it off.
-  def test_a_beep_before_enable_sound_leaves_the_sound_unit_muted
+  def test_a_beep_with_the_sound_off_leaves_the_sound_unit_muted
     build = VBlank::IR::Build
     quiet = build.program(build.loop_(build.beep(:blip), build.wait_vblank))
     run = SNES::CheckedRun.new.run(quiet, frames: 3)

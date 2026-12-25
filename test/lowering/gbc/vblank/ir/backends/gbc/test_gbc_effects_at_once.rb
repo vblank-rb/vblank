@@ -27,7 +27,6 @@ class TestGBCEffectsAtOnce < Minitest::Test
     end.to_h
     rate = WAKES
     proc do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 2
       list = sound_effects :sfx, effects
       count = 0
@@ -72,7 +71,6 @@ class TestGBCEffectsAtOnce < Minitest::Test
     effects = Array.new(count) { |n| [:"e#{n}", effect(n.zero? ? 12 : 3, [0], priority: n.zero? ? 1 : 0)] }.to_h
     rate = WAKES
     program = program_of do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       list = sound_effects :sfx, effects
       # `var`: handed to the block that asks for the effects, which reads it.
@@ -113,7 +111,6 @@ class TestGBCEffectsAtOnce < Minitest::Test
     asked = ask_them ? effects.keys.drop(1) : []
     rate = WAKES
     proc do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       fx = sound_effects :sfx, effects
       count = 0

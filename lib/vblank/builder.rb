@@ -93,7 +93,7 @@ module VBlank
   #++
   class Builder
     include Randomness # seed, randomize, roll, rand, chance
-    include Sound      # enable_sound, define_sound, beep
+    include Sound      # define_sound, beep
     include Music      # song, play_song, stop_music
     include Text       # draw_text, draw_number
     include PictureFonts # font pictures: / strip:, and text drawn in the game's own pictures
@@ -215,7 +215,6 @@ module VBlank
       @songs = {}              # name → Music::SongContext or Score (for build-time validation)
       @song_lists = {}         # name → the songs a `songs` list holds, in order
       @sound_enabled = false
-      @early_sound_plays = []  # plays written before any `enable_sound` (Sound#note_early_sound_play)
       @debug_halted = false
       @repeat_seq = 0          # counts repeat loops, to name each one's hidden index var
       @game_whiles = 0         # how many game `while` loops are open now
@@ -331,6 +330,7 @@ module VBlank
                                                                                     for_computer: options.for_computer),
                                for_computer: options.for_computer)
       @program.screen_size = screen_size if screen_size
+      set_sound_settings(options)
       @console = @program.described_console
       @container_stack = [@program]
       @expanded_paths = {}  # each raw file path the build asked about, with its absolute path (#expanded_path)
@@ -3456,7 +3456,6 @@ module VBlank
     def attach(node)
       refuse_statement_in_scene_setup!(node)
       node.source ||= caller_source_location
-      note_early_sound_play(node)
       container = @container_stack.last
       refuse_endless_recording!(node) if container.children.size >= MOST_STATEMENTS_IN_ONE_PLACE
       container.add_child(node)

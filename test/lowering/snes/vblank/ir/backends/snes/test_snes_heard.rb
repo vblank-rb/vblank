@@ -64,7 +64,6 @@ class TestSNESHeard < Minitest::Test
   def test_a_wave_note_under_a_music_volume_starts_quiet
     full, half = [100, 50].map do |level|
       game = VBlank.game("WAVEHEARD", consoles: %i[gba snes]) do
-        enable_sound
         song(:tune) { voice(:hum, plays: :triangle) { volume 15; note :A3, :whole } }
         music_volume level
         game_loop { play_song :tune }

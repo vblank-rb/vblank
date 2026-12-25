@@ -3,7 +3,7 @@
 require "test_helper"
 require "speakers"
 
-# The main volume (`enable_sound main_volume:`) as the color's cartridge writes it: NR50, a level for
+# The main volume (`sound: { main_volume: }`) as the color's cartridge writes it: NR50, a level for
 # each speaker from an eighth to eight eighths (GameBoySound.speaker_level says how a number of 127ths
 # is taken to it), read in the emulator and heard from its speaker.
 class TestGBCMainVolume < Minitest::Test
@@ -13,8 +13,7 @@ class TestGBCMainVolume < Minitest::Test
 
   # A held note of a song and a beep that holds, under +main_volume+ (nil: the game names none).
   private def song_and_beep(main_volume)
-    VBlank.game("MAINVOLUME", consoles: %i[gbc]) do
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
+    VBlank.game("MAINVOLUME", consoles: %i[gbc], sound: { main_volume: main_volume }) do
       define_sound :hum, frequency: 660, decay: :none, volume: 12
       song(:tune) { voice(:lead) { volume 15; note :A4, :whole } }
       beep :hum

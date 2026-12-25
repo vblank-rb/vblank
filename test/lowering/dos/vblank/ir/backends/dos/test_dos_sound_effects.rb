@@ -33,7 +33,6 @@ class TestDOSSoundEffects < Minitest::Test
     tune = long_song
     program_of do
       screen :bitmap
-      enable_sound
       sound_driver(**driver) if driver
       sfx = sound_effects :sfx, [effect] if effects_first
       music = songs :music, [tune]
@@ -67,7 +66,6 @@ class TestDOSSoundEffects < Minitest::Test
     effect = score([note(0, 72, 8)], priority: 1)
     program = program_of do
       screen :bitmap
-      enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, [effect]
       pass = 0
@@ -98,7 +96,6 @@ class TestDOSSoundEffects < Minitest::Test
     short = score([note(0, 72, 2)], priority: short_priority, group: :menu)
     program = program_of do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, [long, short]
       pass = 0
       game_loop do
@@ -128,7 +125,6 @@ class TestDOSSoundEffects < Minitest::Test
     now = played(song_with_effect(effect, now: true), 60)
     outside = program_of do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, [effect]
       pass = 0
       which = 9
@@ -154,7 +150,6 @@ class TestDOSSoundEffects < Minitest::Test
     effect = score([note(0, 72, 8)])
     program = program_of do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, [effect]
       game_loop { sfx.play 0, sent_after_rows: 20 }
     end
@@ -167,7 +162,6 @@ class TestDOSSoundEffects < Minitest::Test
     effect = score([note(0, 72, 4), note(6, 0, 2)], keeps_voices: true)
     program = program_of do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, [effect]
       game_loop { sfx.play 0 }
     end
@@ -185,7 +179,6 @@ class TestDOSSoundEffects < Minitest::Test
     others = Array.new(63) { |number| score([note(0, 60 + (number % 12), 4)], priority: number % 3) }
     program = program_of do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, [sounding] + others
       pass = 0
       work = 0
@@ -246,7 +239,6 @@ class TestDOSSoundEffects < Minitest::Test
     end
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 8000 / 96r
       sfx = sound_effects :sfx, effects
       pass = 0
@@ -308,7 +300,6 @@ class TestDOSSoundEffects < Minitest::Test
     effects = sixty_four_timed_effects(sounding_priority: 1)
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 480
       sfx = sound_effects :sfx, effects
       pass = 0
@@ -332,7 +323,6 @@ class TestDOSSoundEffects < Minitest::Test
     game = lambda do |turns|
       program_of do
         screen :bitmap
-        enable_sound
         sound_driver interrupts_per_second: 480, effects_at_once: 1
         sfx = sound_effects :sfx, effects
         pass = 0
@@ -357,7 +347,6 @@ class TestDOSSoundEffects < Minitest::Test
     effects = [score([note(0, 72, 24)], priority: 1), score([note(0, 60, 4)], priority: 0)]
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 480, effects_at_once: 1
       sfx = sound_effects :sfx, effects
       pass = 0
@@ -379,7 +368,6 @@ class TestDOSSoundEffects < Minitest::Test
     effect = score([note(0, 72, 8)], length: 8)
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 200, tick_count_at_song_start: 255 / 256r
       sfx = sound_effects :sfx, [effect]
       game_loop { sfx.play 0 }
@@ -397,7 +385,6 @@ class TestDOSSoundEffects < Minitest::Test
     tune = long_song
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 150
       music = songs :music, [tune, other]
       sfx = sound_effects :sfx, [effect]
@@ -424,7 +411,6 @@ class TestDOSSoundEffects < Minitest::Test
     tune = long_song
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 150
       music = songs :music, [tune, other]
       sfx = sound_effects :sfx, [effect]
@@ -448,7 +434,6 @@ class TestDOSSoundEffects < Minitest::Test
     tune = score([note(0, 60, 400), note(0, 64, 400)])
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 150
       music = songs :music, [tune]
       pass = 0
@@ -469,7 +454,6 @@ class TestDOSSoundEffects < Minitest::Test
                      tempo: [[0, 90], [40, 150], [90, 100]], ticks_per_beat: 4)
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 150
       music = songs :music, [tune]
       pass = 0
@@ -489,7 +473,6 @@ class TestDOSSoundEffects < Minitest::Test
     count = VBlank::IR::Backends::DOS::Runtime::Music::QUEUE_MOST + 1
     program = program_of do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 150
       sfx = sound_effects :sfx, [effect]
       game_loop { count.times { sfx.play 0 } }

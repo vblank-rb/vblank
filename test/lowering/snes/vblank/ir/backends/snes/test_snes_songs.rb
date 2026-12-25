@@ -24,7 +24,6 @@ class TestSNESSongs < Minitest::Test
 
   # Two parts, a quarter of eight frames each: A4 over A3, then a rest on the first part.
   TUNE = VBlank.game("TUNE", consoles: %i[gba snes]) do
-    enable_sound
     song :tune do
       tempo 450
       voice(:lead) do
@@ -96,7 +95,6 @@ class TestSNESSongs < Minitest::Test
   # until something clears it, and a key-on under it plays nothing (fullsnes, "KON/KOFF Notes").
   def test_a_beep_after_stop_music_sounds
     game = VBlank.game("BEEPAFTER", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) { voice(:lead) { note :A4, :whole } }
       define_sound :ping, frequency: 880, decay: :none
       n = 0
@@ -117,7 +115,6 @@ class TestSNESSongs < Minitest::Test
   # sounds on through stop_music, as on the Advance.
   def test_stop_music_leaves_a_beep_beside_the_tune_sounding
     game = VBlank.game("BEEPBESIDE", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) { voice(:lead) { note :A4, :whole } }
       define_sound :ping, frequency: 880, decay: :none
       n = 0
@@ -203,7 +200,6 @@ class TestSNESSongs < Minitest::Test
   # square part on the left, and a drum on the right, whose own entry writes its volumes after it.
   def test_a_note_from_one_speaker_has_no_volume_on_the_other_side
     game = VBlank.game("ONE SIDE", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) do
         tempo 150
         voice(:lead) { |v| v.pan :left; v.note :C5, :whole }
@@ -224,7 +220,6 @@ class TestSNESSongs < Minitest::Test
   # first voice's falls with nothing more written, and the second's climbs from nought.
   def test_a_note_that_fades_falls_and_one_that_swells_climbs
     game = VBlank.game("FADES", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) do
         tempo 150
         voice(:lead) { |v| v.decay 2; v.note :C5, :whole }
@@ -249,7 +244,6 @@ class TestSNESSongs < Minitest::Test
   # and the envelope stops at its top. When the music comes back the note climbs on from there.
   def test_a_note_that_swells_is_heard_and_stops_at_the_music_volume
     game = VBlank.game("HELD SWELL", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) { voice(:pad) { |v| v.volume 0; v.swell :fast; v.note :G4, :whole } }
       play_song :tune
       count = 0
@@ -289,7 +283,6 @@ class TestSNESSongs < Minitest::Test
   # past the frames the note was written for.
   def test_a_slide_goes_on_past_the_end_of_its_note_while_the_music_is_held
     program = VBlank.game("HELDSLIDE", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) { voice(:lead) { |v| 4.times { v.note :C5, :eighth, slide_down: :slow } } }
       play_song :tune
       pass = 0
@@ -308,7 +301,6 @@ class TestSNESSongs < Minitest::Test
 
   private def slide_game(**slide)
     VBlank.game("SLIDES", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) { voice(:lead) { |v| v.note :C5, :whole, **slide } }
       play_song :tune
       game_loop {}
@@ -396,7 +388,6 @@ class TestSNESSongs < Minitest::Test
   # its steps 0..15 kept to 0..7, a swing of 7 where the note's own (15, :full) swings 15.
   def test_a_wave_note_starts_at_the_levels_recording
     game = VBlank.game("WAVELEVEL", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) { voice(:hum, plays: :triangle) { volume 15; note :A3, :quarter; note :A3, :quarter } }
       music_volume 50
       game_loop { play_song :tune }
@@ -412,7 +403,6 @@ class TestSNESSongs < Minitest::Test
   # and a fade in. At the end the fade in has the level back at full: the square part's 12 is 96 ($60).
   def test_the_music_volume_through_stops_starts_and_fades
     game = VBlank.game("LEVELS", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         voice(:lead) { note :A4, :quarter; note :C5, :quarter }
         voice(:hum, plays: :sine) { note :A3, :half }
@@ -504,7 +494,6 @@ class TestSNESSongs < Minitest::Test
 
   private def volume_played(frames:)
     game = VBlank.game("VOLUME", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         voice(:lead) { note :A4, :whole }
         voice(:hum, plays: :wave) do

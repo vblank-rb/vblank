@@ -458,7 +458,6 @@ class TestVerbsInGameCode < Minitest::Test
   # was once the fade starts, holds at nothing, and steps back up when the fade in starts.
   def test_music_fades_out_and_in
     game = proc do
-      enable_sound
       song(:tune) { note :C4, :whole }
       t = 0
       game_loop do

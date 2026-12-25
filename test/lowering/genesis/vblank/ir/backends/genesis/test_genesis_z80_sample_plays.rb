@@ -74,7 +74,6 @@ class TestGenesisZ80SamplePlays < Minitest::Test
     stop_voice0, stop_voice1, stop_voice2 = passes_for(asks, :stop, :voice)
     stop_other0, stop_other1, stop_other2 = passes_for(asks, :stop, :other)
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       voice = sample :voice, pcm: pcm, rate: RATE, holds_from: holds_from
       other = sample :other, pcm: pcm.reverse, rate: RATE

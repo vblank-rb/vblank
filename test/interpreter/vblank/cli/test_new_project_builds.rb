@@ -52,6 +52,14 @@ class TestNewProjectBuilds < Minitest::Test
     end
   end
 
+  # The game written beeps and has no line that asks for its sound: the build switches it on.
+  def test_the_game_written_has_its_sound_on
+    in_project do |folder, _dir|
+      kinds = run!(folder, RUBY, "-e", 'require "./checkers"; Checkers.program.walk { |node| puts node.kind }')
+      assert_includes kinds.split, "enable_sound"
+    end
+  end
+
   [*VBlank::Console.kits.map { |kit| kit.name.to_s }, "all"].each do |consoles|
     define_method(:"test_the_project_for_#{consoles}_builds_and_passes_its_test") do
       in_project("--consoles", consoles) do |folder, _dir|

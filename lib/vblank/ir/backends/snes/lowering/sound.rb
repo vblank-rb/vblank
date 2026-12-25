@@ -55,18 +55,19 @@ module VBlank
             # console's player until the sound unit's covers it too, and the console's is removed.
             #
             # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part
-            # and a noise part, each note a pitch and nothing more but these: a square note's volume,
-            # shapes and fade or swell, a square or wave note's vibrato, the first square part's
-            # slide, and a drum hit's fade or swell; and, in a game that does not set the music volume, a
-            # note's pan and a wave or noise note's own volume (#plain_part?). The songs come round at their end, are started
-            # with `play_song` at the end of the pass, stopped with `stop_music` and held with
-            # `hold_music`. Then `enable_sound`; the music volume, `music_volume` and the fades
-            # (Runtime::SoundProgram, "The music volume"), which leave a note that changes by itself
-            # alone and hold a swelling one under them (CompactSongs, "Fades"); and sound effects of
-            # the same plain parts, with their ranks and groups, asked with `play_sound_effect` at the
-            # end of the pass, each in one list, as many as the program has room for
-            # (EffectPlan#fits?). Not on a board with a Super FX (+chip+), whose copy of the blank's
-            # interrupt in work RAM sends no mark.
+            # and a noise part, each note a pitch and nothing more but these: a square note's
+            # volume, shapes and fade or swell, a square or wave note's vibrato, the first square
+            # part's slide, and a drum hit's fade or swell; and, in a game that does not set the
+            # music volume, a note's pan and a wave or noise note's own volume (#plain_part?). The
+            # songs come round at their end, are started with
+            # `play_song` at the end of the pass, stopped with `stop_music` and held with
+            # `hold_music`. Then switching the sound on; the music volume, `music_volume` and the
+            # fades (Runtime::SoundProgram, "The music volume"), which leave a note that changes by
+            # itself alone and hold a swelling one under them (CompactSongs, "Fades"); and sound
+            # effects of the same plain parts, with their ranks and groups, asked with
+            # `play_sound_effect` at the end of the pass, each in one list, as many as the program
+            # has room for (EffectPlan#fits?). Not on a board with a Super FX (+chip+), whose copy
+            # of the blank's interrupt in work RAM sends no mark.
             #
             # And recorded parts (#plain_recorded_part?) of songs and sound effects, in a game whose
             # recordings nothing else plays, a song's at the music volume where the game sets one, each

@@ -22,7 +22,6 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
 
   private def game(beep_volume: 12)
     VBlank.build("VOICES", console: :snes, out: nil, err: nil) do
-      enable_sound
       song(:tune) do
         voice(:lead) do
           note :A4, :half

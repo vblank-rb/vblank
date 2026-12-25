@@ -47,7 +47,6 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
   private def game_of(song, effects: true)
     chime = unplayed_effect
     proc do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [song]
       sound_effects :sfx, { chime: chime } if effects
@@ -244,7 +243,6 @@ class TestGenesisZ80ChannelOwnership < Minitest::Test
   def test_stop_wave_keys_the_wave_voice_off_beside_effects_and_is_logged
     chime = unplayed_effect
     game = VBlank.game("Z80 STOP WAVE", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       sound_effects :sfx, { chime: chime }
       count = 0

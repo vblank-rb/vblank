@@ -165,7 +165,6 @@ class TestPS1WakeOrder < Minitest::Test
     tune = Game.tune
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      enable_sound
       sound_driver(**driver)
       music = songs :music, [tune]
       count = 0
@@ -296,7 +295,6 @@ class TestPS1WakeOrder < Minitest::Test
     tune = Game.tune
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      enable_sound
       sound_driver(interrupts_per_second: 120)
       music = songs :music, [tune]
       count = 0

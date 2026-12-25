@@ -165,7 +165,6 @@ class TestOneReaderPerCartridge < Minitest::Test
   private def humming
     VBlank.game "HUM", consoles: %i[gba] do
       screen :bitmap
-      enable_sound
       wave :triangle, :C4
       game_loop { wait_vblank }
     end

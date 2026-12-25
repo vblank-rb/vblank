@@ -37,7 +37,6 @@ class TestGenesisZ80RecordedGlides < Minitest::Test
   private def body_of(score, samples: 30_000, wakes_a_second: 50, pad: 0)
     pcm = (0...samples).map { |index| ((index * 5) % PERIOD) - 128 }
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       sample :voice, pcm: pcm, rate: RATE
       scratch_pad = (table :scratch_pad, Array.new(pad, 1), width: :byte) if pad.positive?

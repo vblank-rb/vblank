@@ -40,7 +40,6 @@ class TestRowSongAfterAPlainOneOnTheSuperNintendo < Minitest::Test
                                      parts: [VBlank::Audio::Score::Part.new(plays: :noise,
                                                                             notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 1)])])
     VBlank.game("ROWORDER", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       song(:tune) { |s| s.voice(:lead) { |v| 16.times { v.note :C5, :quarter } } }
       song(:other) { |s| s.voice(:lead) { |v| 16.times { v.note :G4, :quarter } } }
@@ -66,7 +65,6 @@ class TestRowSongAfterAPlainOneOnTheSuperNintendo < Minitest::Test
                                parts: [VBlank::Audio::Score::Part.new(notes: (0...96).step(8).map { |at| VBlank::Audio::Score::Note.new(at: at, key: key, length: 4) })])
     end
     VBlank.game("ROWLIST", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       music = songs :music, tunes
       count = 0
@@ -82,7 +80,6 @@ class TestRowSongAfterAPlainOneOnTheSuperNintendo < Minitest::Test
 
   private def game(row_on_pass:, then_plain: false)
     VBlank.game("ROWSONG", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       song(:tune) { |s| s.voice(:lead) { |v| 16.times { v.note :C5, :quarter } } }
       song(:other) { |s| s.voice(:lead) { |v| 16.times { v.note :G4, :quarter } } }

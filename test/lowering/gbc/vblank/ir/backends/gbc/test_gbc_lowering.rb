@@ -194,7 +194,6 @@ class TestGBCLowering < Minitest::Test
   # the speaker makes is not compared on the Color's run yet.
   def test_game_with_sound_plays_as_the_interpreter_plays_it
     game = compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
-      enable_sound
       define_sound :ping, frequency: 880, duty: :quarter, decay: :fast, volume: 12
       song(:tune) { note :C4, :quarter }
       pass = 0

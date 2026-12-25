@@ -38,7 +38,6 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
   private def program(lists, driver: {})
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
-      enable_sound
       sound_driver(**driver)
       played = lists.flat_map { |name, effects| (sound_effects name, effects).then { |list| effects.keys.map { |key| [list, key] } } }
       pass = 0
@@ -113,7 +112,6 @@ class TestSoundEffectTemposOnWakes < Minitest::Test
     one = Score.new(tempo: 90, ticks_per_beat: 4, plays_once: true, parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 1)])])
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
-      enable_sound
       sound_driver(**driver)
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { a: one }

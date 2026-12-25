@@ -89,7 +89,6 @@ class TestSNESProfile < Minitest::Test
   private def many_effects_game(playing:)
     score = VBlank::Audio::Score
     VBlank.game("MANY EFFECTS", consoles: %i[snes]) do
-      enable_sound
       instrument :tone, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       note = score::Note.new(at: 0, key: :C4, length: 240)
       sfx = sound_effects :sfx, (0...32).to_h { |n| [:"effect#{n}", score.new(parts: [score::Part.new(plays: :tone, notes: [note])], tempo: 150, ticks_per_beat: 4)] }

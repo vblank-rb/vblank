@@ -19,7 +19,6 @@ class TestGBASongShapesOnWakes < Minitest::Test
     tune = Score.new(tempo: 150, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5, length: 400)], **part)])
     VBlank.build("GBASHAPES", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
       music_volume level if level

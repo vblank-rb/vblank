@@ -7,14 +7,14 @@ module VBlank
         # The game's sound, written as calls into runtime/rg_sound.h — mixed into Lowering the way
         # Picture is.
         #
-        # What is played is a song's parts — on the console's two square-wave voices, its wave
-        # voice and its noise voice, on recordings through the mixer (runtime_features/mix/rg_mix.h), and
-        # on the FM chip's voices, of which only the log is made (the computer has no such chip) — as
-        # the interpreter's music player walks them, whether the game names the song or picks it
-        # from a list by number; the sound effects played over the song; the game's own
-        # recordings; and the beeps, `wave`, `stop_wave`, `noise` and `enable_sound` the game asks for
-        # itself. Each goes into the sound log a test reads, in the interpreter's words (see
-        # SoundLog).
+        # What is played is a song's parts — on the console's two square-wave voices, its wave voice
+        # and its noise voice, on recordings through the mixer (runtime_features/mix/rg_mix.h), and
+        # on the FM chip's voices, of which only the log is made (the computer has no such chip) —
+        # as the interpreter's music player walks them, whether the game names the song or picks it
+        # from a list by number; the sound effects played over the song; the game's own recordings;
+        # and the beeps, `wave`, `stop_wave` and `noise` the game asks for itself, and the sound
+        # being switched on. Each goes into the sound log a test reads, in the interpreter's words
+        # (see SoundLog).
         #
         # The rules of the voices are written into the game from Audio::Sound and IR::Tunes, as
         # numbers the runtime reads, rather than copied into the C: how fast each voice's clock
@@ -434,7 +434,7 @@ module VBlank
             raise LoweringError, "The recording #{sample.name.inspect} reads its rate from the #{@program.start_file.called} as the game " \
                                  "starts. On the #{console.title}, the sound is mixed at the rate that most recordings have, so " \
                                  "the build must know each rate. To fix this, name the rate the sound is mixed at, like " \
-                                 "`enable_sound mix_rate: 13379`. Or give `rate:` a number, or build the game all-in-one."
+                                 "`sound: { mix_rate: 13379 }` where the game is named. Or give `rate:` a number, or build the game all-in-one."
           end
 
           # ...and its `stop`, of one recording or, with no name, of every one the game plays.

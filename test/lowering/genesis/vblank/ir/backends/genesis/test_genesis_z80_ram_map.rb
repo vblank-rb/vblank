@@ -116,7 +116,6 @@ class TestGenesisZ80RamMap < Minitest::Test
 
   private def largest_program
     game = VBlank.game("Z80 LARGEST", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 50
       tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
                                       parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
@@ -161,7 +160,6 @@ class TestGenesisZ80RamMap < Minitest::Test
     tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
                                     parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
     game = VBlank.game("Z80 EFFECTS ROOM", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 50
       tunes = songs :music, [tune]
       sound_effects :sfx, { chime: tune }
@@ -221,7 +219,6 @@ class TestGenesisZ80RamMap < Minitest::Test
     tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
                                     parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
     game = VBlank.game("Z80 BOTH", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 50
       tunes = songs :music, [tune]
       sound_effects :sfx, { chime: tune }
@@ -254,7 +251,6 @@ class TestGenesisZ80RamMap < Minitest::Test
     tune = VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, length: 4, plays_once: true,
                                     parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 1)])])
     game = VBlank.game("Z80 LARGEST", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 50, effects_at_once: 2
       tunes = songs :music, [tune]
       sound_effects :sfx, { chime: tune }

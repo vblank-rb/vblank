@@ -22,7 +22,6 @@ class TestGBCChimeAfterAVaryingLoop < Minitest::Test
       tiles :stripes, "#" => :stripe
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       sound_driver(**driver)
-      enable_sound
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       water.scroll_each_row { |row| row & 7 }

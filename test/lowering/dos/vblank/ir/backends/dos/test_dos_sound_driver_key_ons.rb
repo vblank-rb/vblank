@@ -240,7 +240,6 @@ class TestDOSSoundDriverKeyOns < Minitest::Test
     tune = alternating_tune
     proc do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: TestDOSSoundDriverKeyOns::WAKES
       music = songs :music, [tune]
       count = 0

@@ -20,7 +20,6 @@ class TestGBCSoundDriverTimerSleep < Minitest::Test
     tune = score.new(tempo: 125, length: 8, parts: [score::Part.new(notes: notes.(:C4)), score::Part.new(notes: notes.(:E4)),
                                                      score::Part.new(plays: :noise, notes: notes.(:A5))])
     VBlank.game("TIMER SLEEP", consoles: %i[gbc]) do
-      enable_sound
       sound_driver interrupts_per_second: 60 if timer
       music = songs :music, [tune]
       music.play 0

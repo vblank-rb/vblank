@@ -54,7 +54,6 @@ module HeardAlikeTests
   # (a Genesis's square voices sound from both).
   private def tune_game(starts: START, loudness: 15, last: :quarter, second_note: :C5, speaker: nil, plays: nil, beep_at: nil)
     VBlank.build("HEARD", console: console, out: nil, err: nil) do
-      enable_sound
       song(:tune) do
         voice(:lead, **{ plays: plays }.compact) do
           pan speaker if speaker
@@ -506,7 +505,6 @@ module HeardVoiceTests
   # part or its second (so on the first voice or the second), each part as loud as given.
   private def two_part_game(lead_first: true, lead_loudness: 15, bass_loudness: 15, lead_length: :quarter, bass_note: :C4)
     VBlank.build("PARTS", console: console, out: nil, err: nil) do
-      enable_sound
       song(:tune) do
         lead = -> { voice(:lead) { volume lead_loudness; note :A4, lead_length; 8.times { rest :whole } } }
         bass = -> { voice(:bass) { volume bass_loudness; note bass_note, :whole; 8.times { rest :whole } } }

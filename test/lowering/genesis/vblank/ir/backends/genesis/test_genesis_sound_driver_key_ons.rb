@@ -162,7 +162,6 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
     tune = alternating_tune
     chime = Game.chime
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
@@ -386,7 +385,6 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
                      parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :B3, length: 1),
                                                      Score::Note.new(at: 1, key: :B4, length: 1)])])
     proc do
-      enable_sound
       sound_driver interrupts_per_second: Game::WAKES
       music = songs :music, [song]
       list = sound_effects :sfx, { blip: blip }

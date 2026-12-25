@@ -41,6 +41,10 @@ module VBlank
                                      "list of colours to move by steps. To fix this, write `screen :bitmap, " \
                                      "tear_free: true`, or leave out `by_channel:`."
 
+      # Why a console with no main volume refuses a game that names one for it.
+      NO_MAIN_VOLUME = "its sound chips have no main volume. To fix this, give the volume by console and name " \
+                       "only consoles that have one, as in `sound: { main_volume: { gba: 0.5 } }`."
+
       # Why a console with no FM chip refuses a song part that plays an FM instrument.
       NO_FM_CHIP = "it has no FM chip. Only the Sega Genesis has one. To fix this, give the part a recording, " \
                    "a square wave or the wave voice, or build the game for the Sega Genesis alone."
@@ -274,7 +278,7 @@ module VBlank
       end
 
       # What the program's own settings ask: how many players it takes, and the main volume it names
-      # (`enable_sound main_volume:`, kept on the program since it is said once for the whole game). A
+      # (`sound: { main_volume: }`, kept on the program since it is said once for the whole game). A
       # line answers one question, so where both are asked the one this console cannot do is it.
       def program_question(program, console)
         most = program.max_players
@@ -284,8 +288,8 @@ module VBlank
                                     can: most <= console.controllers, part: :more_controllers)
         end
         if program.main_volume
-          questions << Question.new(verb: :enable_sound, words: "This game sets the main volume of all its sound (`enable_sound main_volume:`)",
-                                    can: console.sets_main_volume, part: :main_volume)
+          questions << Question.new(verb: :"sound:", words: "This game sets the main volume of all its sound (`sound: { main_volume: }`)",
+                                    can: console.sets_main_volume, part: :main_volume, reason: NO_MAIN_VOLUME)
         end
         questions.find { |question| question.can == false } || questions.first
       end

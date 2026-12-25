@@ -43,7 +43,6 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
                        parts: [Part.new(notes: struck)])
     wakes = driver_wakes(:gbc, rate)
     VBlank.build("STRIKES", console: :gbc, out: nil, err: nil) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, { chime: effect }
       pass = 0
@@ -127,7 +126,6 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
     struck = (0...8).map { |n| Note.new(at: n * 3, key: :E5, length: 2, volume: 15) }
     effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 24, plays_once: true, parts: [Part.new(pan: :left, notes: struck)])
     cartridge = VBlank.build("STRIKES", console: :gbc, out: nil, err: nil) do
-      enable_sound
       sound_driver interrupts_per_second: 100
       music = songs :music, [drums]
       sfx = sound_effects :sfx, { chime: effect }
@@ -165,7 +163,6 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
     struck = (0...8).map { |n| Note.new(at: n * 3, key: :E5, length: 2, volume: 15) }
     effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 24, plays_once: true, parts: [Part.new(pan: :left, notes: struck)])
     cartridge = VBlank.build("STRIKES", console: :gbc, out: nil, err: nil) do
-      enable_sound
       sound_driver interrupts_per_second: 100 if on_timer
       sfx = sound_effects :sfx, { chime: effect }
       pass = 0
@@ -210,7 +207,6 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
       [:"e#{n}", Score.new(tempo: 125, ticks_per_beat: 24, length: 24, plays_once: true, parts: [Part.new(notes: notes)])]
     end.to_h
     proc do
-      enable_sound
       sound_driver interrupts_per_second: 100 # twice the effects' 50 ticks a second
       list = sound_effects :sfx, effects
       count = 0

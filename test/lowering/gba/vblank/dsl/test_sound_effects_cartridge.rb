@@ -245,7 +245,6 @@ class TestSoundEffectsCartridge < Minitest::Test
       effects = Array.new(8) { |n| every_ten_ticks(:C5, :E5, :G5, priority: n) }
       rom = VBlank.build("SFXCOST", console: :gba, code: "ZSFX", maker: "01", out: StringIO.new, err: StringIO.new) do
         screen :bitmap
-        enable_sound
         sfx = sound_effects :sfx, effects
         game_loop { effects.size.times { |n| sfx.play n } if playing }
       end

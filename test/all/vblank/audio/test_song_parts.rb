@@ -40,7 +40,6 @@ module SongPartsGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instance_exec(&tune)
       hum = sample :hum, pcm: [20, -20] * 4000, rate: 8000
       hum.play(loop: true)
@@ -57,7 +56,6 @@ module SongPartsGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :organ, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :pads do
         %i[C4 E4 G4 C5].each_with_index { |pitch, n| voice(:"pad_#{n}", plays: :organ) { note pitch, :whole } }
@@ -84,7 +82,6 @@ class TestSongParts < Minitest::Test
     assert_raises(VBlank::ROMError) do
       VBlank.build("SONGOVER", console: :gba, code: "ZSNO", maker: "01", out: StringIO.new, err: err) do
         screen :bitmap
-        enable_sound
         instrument :organ, pcm: [60, -60] * 400, rate: 8000, note: :C4
         song(:big) { too_many.times { |n| voice(:"pad_#{n}", plays: :organ) { note :C4, :quarter } } }
         zap = sample :zap, pcm: [60, -60] * 400, rate: 8000
@@ -105,7 +102,6 @@ class TestSongParts < Minitest::Test
     err = StringIO.new
     VBlank.build("SONGALL", console: :gba, code: "ZSNA", maker: "01", out: StringIO.new, err: err) do
       screen :bitmap
-      enable_sound
       instance_exec(&tune)
       zap = sample :zap, pcm: [60, -60] * 400, rate: 8000
       play_song :big

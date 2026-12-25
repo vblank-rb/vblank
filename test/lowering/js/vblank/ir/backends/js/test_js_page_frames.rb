@@ -65,13 +65,13 @@ class TestJSPageFrames < Minitest::Test
     tile = TILE
     VBlank.game "STILLROOM", consoles: %i[gba] do
       screen :tiled
-      enable_sound
       image(:red_art, "#" => :red) { tile }
       image(:door, "#" => :white) { tile }
       tiles :set, "#" => :red_art
       background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       sprite :door, at: [40, 40]
-      game_loop {}
+      # Its sound is on and mixed every pass, for a beep that no press here asks for.
+      game_loop { beep 440 if held(:b) }
     end
   end
 

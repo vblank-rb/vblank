@@ -86,7 +86,6 @@ class TestRactorSafety < Minitest::Test
 
     def cartridge
       VBlank.build("SONG", console: :snes, out: StringIO.new, err: StringIO.new) do
-        enable_sound
         instrument :hum, pcm: [0, 64, 0, -64] * 100, rate: 22_050
         score = VBlank::Audio::Score
         # A second note that glides from the first, then changes loudness, as Wolfenstein's

@@ -320,7 +320,6 @@ class TestFilmShell < Minitest::Test
   private def beeping_port(from)
     VBlank.game("MADE UP", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
         slots.fill_from_copy { |copy, into| copy.unpack_rle at: RLE_AT, into: into[:heights] }

@@ -2053,7 +2053,6 @@ class TestRoomyMemory < Minitest::Test
     notes = %i[C4 E4].each_with_index.map { |key, n| score::Note.new(at: n * 10, key: key) }
     game = VBlank.game("KEPT", consoles: %i[gba], save_memory: 128) do
       screen :tiled
-      enable_sound
       instrument :piano, pcm: [60, -60] * 400, rate: 8000, note: :C4
       music = songs :music, [score.new(tempo: 150, parts: [score::Part.new(plays: :piano, notes: notes)])]
       sfx = sound_effects :sfx, [score.new(tempo: 150, parts: [score::Part.new(plays: :piano, notes: notes)]),
@@ -2092,7 +2091,6 @@ class TestRoomyMemory < Minitest::Test
     game = VBlank.game("DRIVEN", consoles: %i[gba]) do
       screen :tiled
       sound_driver
-      enable_sound
       sfx = sound_effects :sfx, [score.new(tempo: 150, parts: [score::Part.new(plays: nil, notes: notes)])]
       game_loop { sfx.play 0 if pressed(:a) }
     end

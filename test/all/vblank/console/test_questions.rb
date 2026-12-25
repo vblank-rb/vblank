@@ -15,8 +15,7 @@ class TestQuestions < Minitest::Test
 
     printed = StringIO.new
     error = assert_raises(VBlank::BuildError) do
-      VBlank.build("MAINVOL", console: :genesis, out: StringIO.new, err: printed) do
-        enable_sound main_volume: 96
+      VBlank.build("MAINVOL", console: :genesis, sound: { main_volume: 96 }, out: StringIO.new, err: printed) do
         game_loop { nil }
       end
     end

@@ -10,7 +10,9 @@ require "test_helper"
 class TestDOSMusicChanges < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
-  private def program_of(&game) = VBlank.game("DOSGAME", consoles: %i[dos], &game).program(console: :dos)
+  private def program_of(sound: {}, &game)
+    VBlank.game("DOSGAME", consoles: %i[dos], sound: sound, &game).program(console: :dos)
+  end
 
   private def played(program, frames)
     run = DOS::CheckedRun.new
@@ -52,7 +54,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program_of do
       screen :bitmap
-      enable_sound
       test.wobbling_tune(self, **vibrato)
       game_loop { play_song :tune }
     end
@@ -102,7 +103,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice(:lead) do |v|
@@ -123,7 +123,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.wobbling_tune(self)
       game_loop do
         music_volume 40
@@ -138,9 +137,8 @@ class TestDOSMusicChanges < Minitest::Test
 
   def test_a_wobbling_note_beside_a_main_volume_still_swings
     test = self
-    program = program_of do
+    program = program_of(sound: { main_volume: 64 }) do
       screen :bitmap
-      enable_sound main_volume: 64
       test.wobbling_tune(self)
       game_loop { play_song :tune }
     end
@@ -153,7 +151,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.wobbling_tune(self, speed: 4, after: 0)
       pass = 0
       game_loop do
@@ -178,7 +175,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 120
         voice(:lead) { |v| 8.times { v.note :C5, :whole } }
@@ -214,7 +210,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.wobbling_tune(self, speed: 4, after: 0)
       sfx = sound_effects :sfx, [effect]
       pass = 0
@@ -238,7 +233,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program_of do
       screen :bitmap
-      enable_sound
       test.silent_note_tune(self, feature)
       game_loop { play_song :tune }
     end
@@ -311,7 +305,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program_of do
       screen :bitmap
-      enable_sound
       test.sliding_tune(self, direction, every, shift)
       game_loop { play_song :tune }
     end
@@ -372,9 +365,8 @@ class TestDOSMusicChanges < Minitest::Test
 
   def test_a_slide_goes_on_beside_a_music_volume_that_moves_and_under_a_hold
     test = self
-    program = program_of do
+    program = program_of(sound: { main_volume: 80 }) do
       screen :bitmap
-      enable_sound main_volume: 80
       test.sliding_tune(self, :down, 3, 5)
       pass = 0
       game_loop do
@@ -400,7 +392,6 @@ class TestDOSMusicChanges < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.sliding_tune(self, :down, 7, 6)
       sfx = sound_effects :sfx, [effect]
       pass = 0
@@ -422,7 +413,6 @@ class TestDOSMusicChanges < Minitest::Test
     game = lambda do |duty|
       program_of do
         screen :bitmap
-        enable_sound
         test.duty_tune(self, duty)
         game_loop { play_song :tune }
       end
@@ -464,9 +454,8 @@ class TestDOSMusicChanges < Minitest::Test
 
   private def swell_game(step, main_volume: nil, written: 0, &between)
     test = self
-    program_of do
+    program_of(sound: { main_volume: main_volume }) do
       screen :bitmap
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       test.swelling_tune(self, step, written: written)
       pass = 0
       game_loop do
@@ -561,7 +550,6 @@ class TestDOSMusicChanges < Minitest::Test
   def test_a_slide_goes_on_past_the_end_of_its_note_while_the_music_is_held
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 120
         voice(:lead) { |v| 4.times { v.note 880, :eighth, slide_down: { every: 3, shift: 5 } } }
@@ -585,7 +573,6 @@ class TestDOSMusicChanges < Minitest::Test
   def test_a_sliding_swelling_note_under_a_music_volume_climbs_from_the_loudness_it_is_struck_at
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 120
         voice(:pad) { |v| v.volume 8; v.note 440, :whole, swell: 3, slide_down: :slow }
@@ -643,7 +630,6 @@ class TestDOSMusicChanges < Minitest::Test
     swell = feature == :swell
     program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice(:lead) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { slide ? v.note(:C4, :sixteenth, slide_down: :slow) : v.note(:C4, :sixteenth, **(swell ? { swell: 3 } : {})) } }

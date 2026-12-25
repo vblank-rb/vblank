@@ -82,7 +82,6 @@ class TestGenesisSoundAtCallWakesDue < Minitest::Test
     notes = (0...40).map { |at| Score::Note.new(at: at * 4, key: %i[C4 E4 G4][at % 3], length: 3) }
     tune = Score.new(tempo: 150, length: 160, parts: [Score::Part.new(notes: notes)])
     VBlank.game("LATE", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
       count = 0

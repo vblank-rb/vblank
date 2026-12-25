@@ -155,7 +155,7 @@ module VBlank
           seed: works, randomize: works, roll: works, rand: works, chance: works, random_numbers: works,
 
           # --- sound and music ---
-          enable_sound: works("#{Answers::MAIN_VOLUME_EIGHTHS} The square, wave and noise voices can also play at " \
+          "sound:": works("#{Answers::MAIN_VOLUME_EIGHTHS} The square, wave and noise voices can also play at " \
                               "a half or a quarter of each step, so a quiet main volume is nearer. Recordings " \
                               "play at half or at all, whichever is nearer."),
           define_sound: works, beep: works, noise: works, wave: works, stop_wave: works,

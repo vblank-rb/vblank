@@ -356,7 +356,6 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   private def two_frame_pass_recording_program(with_song: true, play_after_work: false, song_with_recording: false)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
-      enable_sound
       if with_song
         song(:tune) do
           tempo 600
@@ -383,7 +382,6 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   private def two_frame_pass_effect_program(extra_effects: 0)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
-      enable_sound
       chime = VBlank::Audio::Score.new(tempo: 600, ticks_per_beat: 24, length: 24, plays_once: true,
                                        parts: [VBlank::Audio::Score::Part.new(notes: (0...4).map do |k|
                                          VBlank::Audio::Score::Note.new(at: k * 6, key: :A5, length: 3)
@@ -413,7 +411,6 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   private def late_call_song_program
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 600
         8.times { note :C4, :eighth }
@@ -433,7 +430,6 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
   private def two_frame_pass_song_program
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 600
         8.times { note :C4, :eighth }

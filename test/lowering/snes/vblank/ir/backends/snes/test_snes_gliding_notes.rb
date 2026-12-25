@@ -17,7 +17,6 @@ class TestSNESGlidingNotes < Minitest::Test
 
   private def played(notes, frames:)
     game = VBlank.game("CHECK1", consoles: %i[snes]) do
-      enable_sound
       instrument :tone, pcm: [60, -60] * (RATE / 2), rate: RATE, note: :C4
       sfx = sound_effects :sfx, { chirp: Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4) }
       passes = 0
@@ -64,7 +63,6 @@ class TestSNESGlidingNotes < Minitest::Test
     notes = [Score::Note.new(at: 0, hz: hz_of(0x1000), volume: 9, pan: -0.5, length: 40),
              *[2, 4, 6].map { |tick| Score::Note.new(at: tick, hz: hz_of(0x1000 + (tick * 0x40)), glides: true) }]
     game = VBlank.game("CHECK2", consoles: %i[snes]) do
-      enable_sound
       instrument :tone, pcm: [60, -60] * (RATE / 2), rate: RATE, note: :C4
       music = songs :music, [Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4)]
       passes = 0

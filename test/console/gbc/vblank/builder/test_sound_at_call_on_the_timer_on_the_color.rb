@@ -68,7 +68,6 @@ class TestSoundAtCallOnTheTimerOnTheColor < Minitest::Test
     target = timer_console
     console = VBlank::Console.described(target)
     VBlank.game("ROW SONG", consoles: [target]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame)
       song(:tune) { voice(:lead) { |v| v.note :C5, :whole } }
       song(:other) { voice(:lead) { |v| v.note :G4, :whole } }

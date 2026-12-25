@@ -38,7 +38,6 @@ class TestTunesFadedVolumeMatchesInterpreter < Minitest::Test
     VBlank.game("SWELL COUNT", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         voice(:pad) { |v| v.volume 0; v.swell step; v.note :G4, :whole }
       end
@@ -71,7 +70,6 @@ class TestTunesFadedVolumeMatchesInterpreter < Minitest::Test
     VBlank.game("DECAY LOG", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         tempo 150
         voice(:fading, **plays) { |v| v.decay :fast; v.note :C4, :whole }

@@ -30,7 +30,6 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
                                                            pan: (:left if console_player))])
     end
     VBlank.game("CROWDED", consoles: %i[gba snes], variants: variants) do
-      enable_sound
       sfx = sound_effects :sfx, scores.each_with_index.to_h { |score, i| [:"effect#{i}", score] }
       # `var` in this game: the test crowds work RAM with numbers of their own, some by made-up
       # names (an Array would be one list), and a plain number nothing writes is settled when the

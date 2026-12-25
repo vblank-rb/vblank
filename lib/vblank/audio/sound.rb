@@ -81,7 +81,7 @@ module VBlank
       LOUDNESS_TO_GAIN = GAIN_FRACTION - LOUDNESS_FRACTION # A loudness shifted up this far is its gain
       RAMP_SPLIT = 8
 
-      # The main volume a game names for all its sound (`enable_sound main_volume:`) is counted in
+      # The main volume a game names for all its sound (`sound: { main_volume: }`) is counted in
       # 127ths of the loudest, the Super Nintendo sound chip's own steps; each console's build takes
       # that to its chip's own range, and a computer's build scales its whole mix by it.
       MAIN_VOLUME_LOUDEST = 127

@@ -1635,7 +1635,6 @@ module PackGames
         b = VBlank::Builder.new(options: options)
         b.instance_eval do
           screen :bitmap
-          enable_sound
           pack = data_pack(from: from, version: "1") do |slots|
             slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT
             slots.numbers :shapes, at: ENVELOPE_AT, count: 3, width: :byte, signed: false
@@ -1656,7 +1655,6 @@ module PackGames
         b = VBlank::Builder.new(options: options)
         b.instance_eval do
           screen :bitmap
-          enable_sound
           pack = data_pack(from: from, version: "1") { |slots| BRRRecordings.declare_slots(slots) }
           clip = sample :clip, brr: pack[:clip], brr_loop: pack[:loops].number(0), rate: SOUND_RATE
           game_loop do
@@ -1681,7 +1679,6 @@ module PackGames
         b = VBlank::Builder.new(options: options)
         b.instance_eval do
           screen :bitmap
-          enable_sound
           pack = data_pack(from: from, version: "1") { |slots| BRRRecordings.declare_loud_slots(slots) }
           chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0x8E, adsr2: 0xE0)
           instrument :horn, brr: pack[:turns], brr_loop: BRRRecordings::QUIET_LOOP, rate: 8000, note: :C4, envelope: chip
@@ -1738,7 +1735,6 @@ module PackGames
       b = VBlank::Builder.new(options: options)
       b.instance_eval do
         screen :bitmap
-        enable_sound
         pack = data_pack(from: from, version: "1") do |slots|
           if views
             slots.numbers :records, at: 0, count: parts.length * MOST * PackNote::BYTES, width: :byte, signed: false
@@ -1886,10 +1882,9 @@ module PackGames
     GAMES = [
       game(:music_player_2000_song_read_by_the_unpacking, passes: 120, presses: { 1 => [:a] }) do |folder, options|
         from = m4a_original(folder)
-        b = VBlank::Builder.new(options: options)
+        b = VBlank::Builder.new(options: options.with(sound: { mix_rate: 13_379 }))
         b.instance_eval do
           screen :bitmap
-          enable_sound mix_rate: 13_379
           song = M4AAnswers::SONG_AT
           piano = M4AAnswers::GROUP_AT
           pack = data_pack(from: from, version: "1") do |slots|
@@ -1928,10 +1923,9 @@ module PackGames
       # part naming an instrument for every number its notes play (M4AAnswers::MIXED_PARTS).
       game(:music_player_2000_tracks_of_voices_kits_and_splits, passes: 90, presses: { 1 => [:a] }) do |folder, options|
         from = m4a_original(folder)
-        b = VBlank::Builder.new(options: options)
+        b = VBlank::Builder.new(options: options.with(sound: { mix_rate: 13_379 }))
         b.instance_eval do
           screen :bitmap
-          enable_sound mix_rate: 13_379
           song = M4AAnswers::MIXED_SONG_AT
           voices = M4AAnswers::MIXED_VOICES
           mixed = M4AAnswers::MIXED_PARTS
@@ -1979,7 +1973,6 @@ module PackGames
         b = VBlank::Builder.new(options: options)
         b.instance_eval do
           screen :bitmap
-          enable_sound
           song = M4AAnswers::ROUNDS_SONG_AT
           pack = data_pack(from: from, version: "1") do |slots|
             2.times { |track| slots.notes :"track_#{track}", count: NOTES }
@@ -2007,10 +2000,9 @@ module PackGames
       game(:music_player_2000_notes_bent_as_they_sound, passes: 70, presses: { 1 => [:a] },
                                                         differs: Difference.new(part: :refusal, what: "the all-in-one build is refused for its gliding notes", consoles: %i[dos])) do |folder, options|
         from = m4a_original(folder)
-        b = VBlank::Builder.new(options: options)
+        b = VBlank::Builder.new(options: options.with(sound: { mix_rate: 13_379 }))
         b.instance_eval do
           screen :bitmap
-          enable_sound mix_rate: 13_379
           song = M4AAnswers::BENDING_SONG_AT
           voices = { looped: M4AAnswers::GROUP_AT, one_shot: M4AAnswers::GROUP_AT + (12 * 7) }
           pack = data_pack(from: from, version: "1") do |slots|

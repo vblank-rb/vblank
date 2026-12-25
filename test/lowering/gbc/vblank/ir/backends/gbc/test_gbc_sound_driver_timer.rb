@@ -152,7 +152,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
   private def chiming_game
     chime = Game.chime
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       count = 0
@@ -190,7 +189,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
       end
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      enable_sound
       sound_driver interrupts_per_second: TestGBCSoundDriverTimer::FAST_WAKES
       music = songs :music, [tune]
       music.play 0
@@ -301,7 +299,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
   private def plain_game
     chime = Game.chime
     proc do
-      enable_sound
       sfx = sound_effects :sfx, { chime: chime }
       count = 0
       game_loop do
@@ -343,7 +340,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
   private def game_playing_three_voices(timer:)
     tune = three_voice_tune
     program_of do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES if timer
       music = songs :music, [tune]
       music.play 0
@@ -394,7 +390,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
     chime = Game.chime
     tune = Game.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
@@ -439,7 +434,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
     chime = Game.chime
     tune = Game.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
@@ -479,7 +473,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
     chime = Game.chime
     tune = Game.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
@@ -524,7 +517,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
     chime = Game.chime
     pass_asked = SLOW_PASS
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       count = 0
@@ -578,7 +570,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
     end.to_h
     total = TABLE_EFFECTS
     proc do
-      enable_sound
       sound_driver interrupts_per_second: 100
       list = sound_effects :sfx, effects
       count = 0
@@ -598,14 +589,12 @@ class TestGBCSoundDriverTimer < Minitest::Test
                        parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5, length: 2)])])
     if only_first
       proc do
-        enable_sound
         sound_driver interrupts_per_second: 100
         sfx = sound_effects :sfx, { chime: effect }
         game_loop { repeat(times) { |n| sfx.play :chime if n == 0 } }
       end
     else
       proc do
-        enable_sound
         sound_driver interrupts_per_second: 100
         sfx = sound_effects :sfx, { chime: effect }
         game_loop { repeat(times) { sfx.play :chime } }
@@ -635,7 +624,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
                        parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5, length: 2)])])
 
     built = VBlank.build("ASKS", console: :gbc, out: nil, err: nil) do
-      enable_sound
       sound_driver interrupts_per_second: 100
       sfx = sound_effects :sfx, { chime: effect }
       game_loop do
@@ -661,7 +649,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
   private def at_call_game
     tune = Game.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       music = songs :music, [tune]
       count = 0
@@ -685,7 +672,6 @@ class TestGBCSoundDriverTimer < Minitest::Test
   private def power_on_game(turns)
     chime = Game.chime
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       busy = 0

@@ -17,9 +17,9 @@ module VBlank
           # The chip is on from then but its sound is held in (SPU_UNMUTED clear) and its main volume is
           # nought.
           #
-          # Nothing sounds until `enable_sound`, as nothing does on the Advance: until then ON is nought and
-          # the writes here go nowhere, and a voice's loudness does not move. A sound before it is still in
-          # the sound log, as it is in the interpreter's.
+          # Nothing sounds until the sound is switched on, as nothing does on the Advance: until
+          # then ON is nought and the writes here go nowhere, and a voice's loudness does not move.
+          # A sound before it is still in the sound log, as it is in the interpreter's.
           #
           # A voice's loudness. A voice's volume register holds a loudness, so a note that fades or swells is
           # the runtime's work, as on the Genesis: each voice's volume is kept here, with the number of 64ths
@@ -31,7 +31,7 @@ module VBlank
           # the voices started and let go since the last wake are told to the chip at once
           # (SPUWrites says why).
           module Sound
-            ON = "rt sound on" # 1 once the game has called `enable_sound`
+            ON = "rt sound on" # 1 once the sound is switched on
             VOLUMES = "rt sound volumes" # A word for each voice: its volume, 0 to 15
             STEPS = "rt sound steps" # A word for each voice: the 64ths of a second between its steps, above nought when it climbs
             COUNTS = "rt sound counts" # A word for each voice: how far to its next step
@@ -131,7 +131,8 @@ module VBlank
             # there, which fits an instruction's 16 bits.
             def spu_at(register) = (h::SPU & 0xFFFF) + register
 
-            # rt_sound_on: `enable_sound`. The chip's sound let out, at its main volume's loudest.
+            # rt_sound_on: switches the sound on. The chip's sound let out, at its main volume's
+            # loudest.
             def emit_on(asm, at)
               asm.label("rt_sound_on")
               asm.li(:t0, 1)

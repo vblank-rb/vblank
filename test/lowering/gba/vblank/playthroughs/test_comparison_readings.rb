@@ -335,7 +335,6 @@ class TestComparisonReadings < Minitest::Test
   private def hero_game(speed, quiet_to: 50)
     VBlank.build("HERO", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
-      enable_sound
       image(:guy, "#" => :white) { (["#" * 8] * 8).join("\n") }
       image(:blue_t, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       tiles :ground, "B" => :blue_t

@@ -12,7 +12,6 @@ module VBlank
       # ```ruby sound=play frames=420
       # VBlank.game "FADING", consoles: %i[gba] do
       #   screen :tiled, backdrop: rgb(3, 4, 7)
-      #   enable_sound
       #   song :theme do
       #     tempo 120
       #     voice :lead do

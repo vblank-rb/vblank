@@ -24,7 +24,6 @@ module HoldMusicGames
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song :tune do
         tempo 150
         voice :lead do
@@ -179,7 +178,6 @@ class TestHoldMusic < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song :tune do
         tempo 150
         note :C4, :quarter

@@ -138,7 +138,6 @@ class TestGBCSpriteTileLoads < Minitest::Test
       keys = Array.new(group) { |i| (0x100 + i).chr(Encoding::UTF_8) }
       tiles :field, keys.each_with_index.to_h { |key, t| [key, lamps[:"t#{t}"]] }
       background :ground, tiles: :field, map: Array.new(17, keys.first * 20) + [keys.join.ljust(20, keys.first)]
-      enable_sound
       sound_driver
       hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 } if recording
       song(:tune) do
@@ -234,7 +233,6 @@ class TestGBCSpriteTileLoads < Minitest::Test
         rooms.show 0
         sprite :thing0, at: [100, 20]
       end
-      enable_sound
       # Without a recording the driver is woken once a frame. With one it keeps its own rate, which
       # takes more of each blank.
       sound_driver(**(recording ? {} : { interrupts_per_second: 4_194_304 / 70_224r }))
@@ -314,7 +312,6 @@ class TestGBCSpriteTileLoads < Minitest::Test
       set = sprite_tiles :ball_tiles, count: tiles, colors: :ball
       image :face, tiles_from: :ball_tiles, pieces: [[0, 0, 0]]
       sprite :face, at: [40, 20]
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) do
         tempo 150

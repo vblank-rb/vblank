@@ -143,7 +143,6 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
     effects = { a: once(tempo: 125, length: 9, keys: %i[A5 B5], step: 2, plays: :noise),
                 b: once(tempo: 125, length: 14, keys: %i[A5 B5], step: 2) }
     VBlank.game("STOPTIE", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       sfx = sound_effects :sfx, effects
       music = songs :music, tunes
@@ -179,7 +178,6 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
   private def beside_tick_game(works)
     chime = effect
     VBlank.game("TIE", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 67)
       sfx = sound_effects :sfx, { a: chime }
       count = 0
@@ -200,7 +198,6 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
   private def many_groups_game
     effects = (0...24).to_h { |at| [:"e#{at}", once(tempo: 125, length: 2, keys: %i[A5], step: 2, plays: :noise, group: :"g#{at}", priority: 1)] }
     VBlank.game("GROUPS", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 255)
       sfx = sound_effects :sfx, effects
       count = 0
@@ -225,7 +222,6 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
       once(tempo: tempo, length: length, keys: keys, step: step, plays_once: plays_once, priority: 5)
     end
     VBlank.game("TAKEN", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(800, 7)
       sfx = sound_effects :sfx, effects
       music = songs :music, tunes
@@ -252,7 +248,6 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
 
   private def twice_game
     VBlank.game("TWICE", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 40)
       song(:tune) { |s| s.voice(:lead) { |v| 16.times { v.note :C5, :quarter } } }
       count = 0

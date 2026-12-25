@@ -154,7 +154,6 @@ class TestProbe < Minitest::Test
     VBlank.game("NOTES", consoles: %i[gba gbc]) do
       screen :bitmap
       clear_screen :black
-      enable_sound
       count = 0
       game_loop do
         count += 1

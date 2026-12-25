@@ -34,7 +34,6 @@ class TestLiveGameUnwatched < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       x = 0
       game_loop do
         clear_screen :black

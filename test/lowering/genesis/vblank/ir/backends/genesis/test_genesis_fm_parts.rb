@@ -124,7 +124,6 @@ class TestGenesisFMParts < Minitest::Test
     bell = bell_instrument
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       song(:tune) { voice(:lead, plays: bell) { |v| v.pan :right; v.note :C4, :whole } }
       play_song :tune
       music_volume 50
@@ -142,7 +141,6 @@ class TestGenesisFMParts < Minitest::Test
     sine = sine_instrument
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       song(:tune) { tempo 150; voice(:lead, plays: sine) { |v| v.note :A4, :whole } }
       play_song :tune
       pass = 0
@@ -238,7 +236,6 @@ class TestGenesisFMParts < Minitest::Test
     organ = organ_instrument
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       part = VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 24)], plays: organ)
       blip = VBlank::Audio::Score.new(tempo: 150, priority: 1, parts: [part])
       list = sound_effects :sfx, { blip: blip }
@@ -256,7 +253,6 @@ class TestGenesisFMParts < Minitest::Test
     sine = sine_instrument
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 150
         voice(:one, plays: sine) { |v| v.note :A4, :whole }
@@ -288,7 +284,6 @@ class TestGenesisFMParts < Minitest::Test
     organ = organ_instrument
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       wave :sine, 440
       song(:tune) { voice(:lead, plays: organ) { |v| v.note :C4, :quarter } }
       play_song :tune
@@ -308,7 +303,6 @@ class TestGenesisFMParts < Minitest::Test
     b = VBlank::Builder.new
     list = nil
     b.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 150
         voice(:lead) { |v| v.note :E5, :whole }

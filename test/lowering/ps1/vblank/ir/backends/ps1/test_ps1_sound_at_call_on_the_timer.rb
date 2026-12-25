@@ -129,7 +129,6 @@ class TestPS1SoundAtCallOnTheTimer < Minitest::Test
 
   private def many_calls_game
     VBlank.game("MANY CALLS", consoles: %i[ps1]) do
-      enable_sound
       console = VBlank::Console.described(:ps1)
       sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame) * Rational(30, 7), effects_at_once: 1
       chime = VBlank::Audio::Score.new(
@@ -170,7 +169,6 @@ class TestPS1SoundAtCallOnTheTimer < Minitest::Test
   private def plain_game
     rate = FASTER * 60
     VBlank.game("PLAIN", consoles: %i[ps1]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) { voice(:lead) { |v| v.note :C5, :eighth } }
       game_loop { play_song :tune, sent_after_rows: 3 }

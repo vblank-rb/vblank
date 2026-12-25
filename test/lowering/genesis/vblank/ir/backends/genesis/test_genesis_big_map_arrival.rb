@@ -122,7 +122,6 @@ class TestGenesisBigMapArrival < Minitest::Test
     places = CELL_PLACES
     VBlank.game("BIG MAP", consoles: %i[genesis]) do
       screen :tiled
-      enable_sound
       music = songs :music, [tune]
       colors :palette_0, BANKS.first
       pictures = cells.uniq.to_h do |cell|

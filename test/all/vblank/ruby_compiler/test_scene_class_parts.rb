@@ -445,7 +445,6 @@ class TestSceneClassParts < Minitest::Test
     game = proc do
       screen :tiled
       TestSceneClassParts.block_picture(self)
-      enable_sound
       sprite :block, at: [0, 0]
       clock = PartsClock.new
       title = scene PartsScene, clock, 2, 1

@@ -45,7 +45,6 @@ class TestDOSWakeMomentsOwnSounds < Minitest::Test
     tune = SoundMomentsGame.tune
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :dos))
     builder.instance_eval do
-      enable_sound
       sound_driver(interrupts_per_second: 150)
       define_sound :click, frequency: 660, duty: :quarter, decay: :fast
       music = songs :music, [tune]

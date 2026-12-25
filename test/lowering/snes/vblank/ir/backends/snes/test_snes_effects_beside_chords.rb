@@ -19,7 +19,6 @@ class TestSNESEffectsBesideChords < Minitest::Test
   private def chords_game(work:, effect_envelope: nil, stops_tune: false)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * (RATE / 2), rate: RATE, note: :C4
       chord_notes = (0...96).step(2).map { |tick| Score::Note.new(at: tick, key: :C3) }
       parts = Array.new(7) { Score::Part.new(plays: :tone, envelope: { decay: 0.5, sustain: 0.5 }, notes: chord_notes) }

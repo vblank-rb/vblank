@@ -19,7 +19,6 @@ class TestSquareNoteHz < Minitest::Test
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [song]
       game_loop do
         music.play 0

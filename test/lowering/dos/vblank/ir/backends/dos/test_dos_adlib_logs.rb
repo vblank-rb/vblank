@@ -28,7 +28,6 @@ class TestDOSAdlibLogs < Minitest::Test
   private def singing(loop: false)
     program_of do
       screen :bitmap
-      enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
       pass = 0
       game_loop do
@@ -67,7 +66,6 @@ class TestDOSAdlibLogs < Minitest::Test
   def test_a_slow_pass_does_not_delay_the_writes
     program = program_of do
       screen :bitmap
-      enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
       pass = 0
       work = 0
@@ -100,7 +98,6 @@ class TestDOSAdlibLogs < Minitest::Test
   def test_a_song_that_is_stopped_lets_go
     program = program_of do
       screen :bitmap
-      enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
       pass = 0
       game_loop do
@@ -128,7 +125,6 @@ class TestDOSAdlibLogs < Minitest::Test
     song = [*SONG.first(8), [0xa0, 0x41, 0], [0xb0, 0x32, 400], [0xa0, 0x80, 0], [0xb0, 0x32, 100]]
     program_of do
       screen :bitmap
-      enable_sound
       tune = adlib_song :tune, writes: song, ticks_per_second: 700
       ping = adlib_effect :ping, instrument: INSTRUMENT, block: 5, pitches: PITCHES, ticks_per_second: 140
       pass = 0
@@ -143,7 +139,6 @@ class TestDOSAdlibLogs < Minitest::Test
   def test_an_effect_sends_its_instrument_then_a_pitch_a_tick
     program = program_of do
       screen :bitmap
-      enable_sound
       ping = adlib_effect :ping, instrument: INSTRUMENT, block: 5, pitches: [0x41, 0x44, 0x48, 0], ticks_per_second: 140
       pass = 0
       game_loop do
@@ -177,7 +172,6 @@ class TestDOSAdlibLogs < Minitest::Test
   def test_a_log_beside_a_beep_is_refused_in_plain_words
     program = program_of do
       screen :bitmap
-      enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
       game_loop do
         tune.play if pressed(:a)

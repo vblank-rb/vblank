@@ -21,7 +21,6 @@ class TestSNESSoundProgram < Minitest::Test
 
   # Two square parts, then a stop, a start again, and the song asked for every pass in between.
   TUNE = VBlank.game("TUNE", consoles: %i[gba snes]) do
-    enable_sound
     song :tune do
       tempo 450
       voice(:lead) do
@@ -66,7 +65,6 @@ class TestSNESSoundProgram < Minitest::Test
   # A game with a beep is one the sound program does not cover yet: it keeps the console's player.
   def test_a_game_with_a_sound_it_does_not_cover_keeps_the_console_player
     beeping = VBlank.game("BEEPS", consoles: %i[gba snes]) do
-      enable_sound
       song(:tune) { voice(:lead) { note :A4, :quarter } }
       game_loop do
         play_song :tune
@@ -282,7 +280,6 @@ class TestSNESSoundProgram < Minitest::Test
     tune = score.new(tempo: 150, priority: 5, length: 12, loop_from: 0, parts: [score::Part.new(volume: 10, notes: [note.call(0, :C4), note.call(8, :E4)])])
     blip = score.new(tempo: 150, parts: [score::Part.new(volume: 12, notes: [note.call(0, :G5), note.call(6, :A5)])])
     game = VBlank.game("RESTS", consoles: %i[gba snes]) do
-      enable_sound
       songs(:tn, { tune: tune })
       sfx = sound_effects :sfx, { blip: blip }
       music_volume 50
@@ -310,7 +307,6 @@ class TestSNESSoundProgram < Minitest::Test
     tune = score.new(tempo: 150, priority: 5, length: 16, loop_from: 0, parts: [score::Part.new(volume: 10, notes: [note.call(0, :C4, 4), note.call(12, :E4, 4)])])
     blip = score.new(tempo: 150, parts: [score::Part.new(volume: 12, notes: [note.call(0, :G5, 4), note.call(4, :A5, 2), note.call(9, :B5, 2)])])
     game = VBlank.game("REST THEN NOTE", consoles: %i[gba snes]) do
-      enable_sound
       songs(:tn, { tune: tune })
       sfx = sound_effects :sfx, { blip: blip }
       music_volume 50
@@ -340,7 +336,6 @@ class TestSNESSoundProgram < Minitest::Test
     sine = score.new(tempo: 150, length: 30, loop_from: 0, parts: [score::Part.new(plays: :sine, volume: 12, notes: [note.call(0, :G4, 30)])])
     blip = score.new(tempo: 150, parts: [score::Part.new(volume: 12, notes: [note.call(0, nil, 3), note.call(3, :A5, 2)])])
     game = VBlank.game("REST THEN SWITCH", consoles: %i[gba snes]) do
-      enable_sound
       songs(:tn, { square: square, sine: sine })
       sfx = sound_effects :sfx, { blip: blip }
       music_volume 50
@@ -505,7 +500,6 @@ class TestSNESSoundProgram < Minitest::Test
   # registers after every pass too.
   def test_a_drum_hit_at_its_own_volume_fades_from_that_volume
     program = VBlank.game("QUIET HITS", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 150
         voice :drum, plays: :noise do |v|
@@ -531,7 +525,6 @@ class TestSNESSoundProgram < Minitest::Test
   # the interpreter's after every pass.
   def test_a_drum_hit_at_its_own_volume_fades_from_that_volume_at_a_music_volume
     program = VBlank.game("QUIET HITS LEVEL", consoles: %i[gba snes]) do
-      enable_sound
       music_volume 60
       song :tune do
         tempo 150
@@ -577,7 +570,6 @@ class TestSNESSoundProgram < Minitest::Test
   # run holds the note that fades to everything else.
   def test_a_note_fading_after_a_slide_off_the_top_agrees_with_the_interpreter
     program = VBlank.game("SLIDE THEN FADE", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 150
         voice :lead do |v|
@@ -600,7 +592,6 @@ class TestSNESSoundProgram < Minitest::Test
   def test_a_note_wobbles_on_through_a_pass_thirty_frames_long
     turns = SlowPassGames.slow_pass_turns(:snes) * 20
     game = VBlank.game("LONG WOBBLE", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 150
         voice(:lead) do |v|
@@ -626,7 +617,6 @@ class TestSNESSoundProgram < Minitest::Test
     score = VBlank::Audio::Score
     effects = Array.new(32) { |n| [:"tone#{n}", score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5)])])] }.to_h
     game = VBlank.game("POWER ON", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       seen = 0
       game_loop do
@@ -804,7 +794,6 @@ class TestSNESSoundProgram < Minitest::Test
     keys = VBlank::Audio::Music::NOTE_FREQUENCIES.keys.first(49)
     sides = %i[left right center]
     program = VBlank.game("MANY ROWS", consoles: %i[gba snes]) do
-      enable_sound
       song :walk do
         tempo 900 # a sixteenth of a frame
         [nil, :sine].each do |plays|
@@ -863,7 +852,6 @@ class TestSNESSoundProgram < Minitest::Test
                                                                                          score::Note.new(at: 4, key: :G5, length: 3, pan: :left)])])
     boom = score.new(tempo: 150, priority: 10, parts: [score::Part.new(plays: :noise, pan: :right, notes: [score::Note.new(at: 0, key: :C3, length: 6)])])
     VBlank.game("PANNED", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 450 # an eighth of four frames
         voice :lead do |v|
@@ -927,7 +915,6 @@ class TestSNESSoundProgram < Minitest::Test
     thud = score.new(tempo: 150, priority: 10, parts: [score::Part.new(plays: :sine, volume: 12, notes: [score::Note.new(at: 0, key: :E4, length: 5, volume: 7)]),
                                                        score::Part.new(plays: :noise, notes: [score::Note.new(at: 2, key: :C3, length: 6, volume: 6)])])
     VBlank.game("OWN VOLUMES", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 450
         voice(:lead) { |v| 8.times { |i| v.note(i.even? ? :C5 : :E5, :eighth) } }
@@ -967,7 +954,6 @@ class TestSNESSoundProgram < Minitest::Test
     part = ->(plays, keys) { VBlank::Audio::Score::Part.new(plays: plays, notes: (0...40).map { |at| note.call(keys[at % 2], at) }) }
     first, second = [%i[C5 E5], %i[D5 F5]].map { |keys| VBlank::Audio::Score.new(tempo: 150, length: 40, plays_once: true, parts: kinds.map { |plays| part.call(plays, keys) }) }
     VBlank.game("RESTART AT END", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0 if kinds.include?(:organ)
       songs :music, { first: first, second: second }
       n = 0
@@ -999,7 +985,6 @@ class TestSNESSoundProgram < Minitest::Test
     tune = score.new(tempo: 150, length: 12, parts: [score::Part.new(notes: [note.call(:D5, 0, 4), note.call(:F5, 6, 4)])])
     ping = score.new(tempo: 150, priority: 10, parts: [score::Part.new(notes: [note.call(:B5, 0, 3), note.call(:G5, 4, 3)])])
     VBlank.game("ONCE", consoles: %i[gba snes]) do
-      enable_sound
       music = songs :music, from_list ? [once, tune] : { once: once, tune: tune }
       sfx = sound_effects :sfx, { ping: ping } if effect
       music_volume 60 if levels
@@ -1037,7 +1022,6 @@ class TestSNESSoundProgram < Minitest::Test
                                                            notes: [score::Note.new(at: 0, key: :A5), score::Note.new(at: 9, key: :E5)])],
                         length: 20)
     VBlank.game("SHAPES", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice :lead do |v|
@@ -1074,7 +1058,6 @@ class TestSNESSoundProgram < Minitest::Test
     score = VBlank::Audio::Score
     pluck = score.new(tempo: 150, parts: [score::Part.new(decay: :fast, notes: [score::Note.new(at: 0, key: :A5)])], length: 20)
     VBlank.game("FADES", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice :lead do |v|
@@ -1115,7 +1098,6 @@ class TestSNESSoundProgram < Minitest::Test
     score = VBlank::Audio::Score
     dive = score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :A5, slide_down: :fast)])], length: 20)
     VBlank.game("SLIDES", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice :lead do |v|
@@ -1151,7 +1133,6 @@ class TestSNESSoundProgram < Minitest::Test
                                                            notes: [score::Note.new(at: 0, key: :A5), score::Note.new(at: 16, key: :E5)])],
                        length: 30)
     VBlank.game("WOBBLES", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice :lead do |v|
@@ -1189,7 +1170,6 @@ class TestSNESSoundProgram < Minitest::Test
   # loop of +turns+ turns.
   def console_player_long_pass(turns)
     VBlank.game("LONG PASS", consoles: %i[gba snes]) do
-      enable_sound
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
       song :tune do
         tempo 900
@@ -1220,7 +1200,6 @@ class TestSNESSoundProgram < Minitest::Test
     effects = { ping: one.call(:G5), pong: one.call(:C4), lo: one.call(:D5, group: :ui, priority: 1),
                 mid: one.call(:F5, group: :ui, priority: 2), hi: one.call(:A5, group: :ui, priority: 3, length: 24) }
     VBlank.game("ASKS", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
@@ -1272,7 +1251,6 @@ class TestSNESSoundProgram < Minitest::Test
     score = VBlank::Audio::Score
     ping = score.new(tempo: 150, parts: [score::Part.new(notes: Array.new(24) { |i| score::Note.new(at: i * 2, key: i.even? ? :C5 : :E5) })])
     VBlank.game("LONG PASS", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:pad, plays: :wave) { 15.times { note :A3, :quarter } }
@@ -1311,7 +1289,6 @@ class TestSNESSoundProgram < Minitest::Test
                                                                                                     tone.new(at: 5, key: :C2)])])
     }
     VBlank.game("EFFECTS", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 450
         voice(:lead) { 8.times { |i| i == 5 ? rest(:eighth) : note(i.even? ? :C5 : :E5, :eighth) } }
@@ -1369,7 +1346,6 @@ class TestSNESSoundProgram < Minitest::Test
   # sets the volume again or lets go.
   def long_pass_requests(turns, asked)
     VBlank.game("LONG PASS", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
@@ -1433,7 +1409,6 @@ class TestSNESSoundProgram < Minitest::Test
   # volume set on passes 2, 6 and 11.
   def held_pair
     VBlank.game("PAIR", consoles: %i[gba snes]) do
-      enable_sound
       song :pair do
         tempo 60
         voice(:lead) { note :C5, :whole }
@@ -1457,7 +1432,6 @@ class TestSNESSoundProgram < Minitest::Test
   # again while held at 50 and let go at 55, faded in from 60, and set by hand at 100.
   def faded_band
     VBlank.game("FADED", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 450
         voice(:lead) { 8.times { |i| i == 5 ? rest(:eighth) : note(i.even? ? :C5 : :E5, :eighth) } }
@@ -1497,7 +1471,6 @@ class TestSNESSoundProgram < Minitest::Test
     pluck = score.new(tempo: 150, parts: [score::Part.new(decay: :fast, notes: [score::Note.new(at: 0, key: :A5)])], length: 20)
     dive = score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :A5, slide_down: :fast)])], length: 20)
     VBlank.game("LEVELED", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice(:lead) do |v|
@@ -1527,7 +1500,6 @@ class TestSNESSoundProgram < Minitest::Test
     score = VBlank::Audio::Score
     pluck = score.new(tempo: 150, parts: [score::Part.new(decay: :fast, notes: [score::Note.new(at: 0, key: :A5)])], length: 20)
     VBlank.game("SWELLED", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice :lead do |v|
@@ -1568,7 +1540,6 @@ class TestSNESSoundProgram < Minitest::Test
   # #test_a_swelling_note_starts_at_its_loudness's game: no music volume.
   def swelling_pair
     VBlank.game("SWELL PAIR", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice :lead do |v|
@@ -1590,7 +1561,6 @@ class TestSNESSoundProgram < Minitest::Test
   # #test_a_swell_held_under_the_music_volume_starts_at_its_loudness_and_never_jumps's game.
   def held_swell_game
     VBlank.game("HELD SWELL", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice :lead do |v|
@@ -1636,7 +1606,6 @@ class TestSNESSoundProgram < Minitest::Test
   # +holds_across+ adds the passes from 60 on of test_a_hold_is_let_go_by_a_change_of_song_and_by_a_stop.
   def band(holds_across: false)
     VBlank.game("BAND", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 450 # an eighth of four frames
         voice(:lead) { 8.times { |i| i == 5 ? rest(:eighth) : note(i.even? ? :C5 : :E5, :eighth) } }
@@ -1689,7 +1658,6 @@ class TestSNESSoundProgram < Minitest::Test
   # stamps a long pass's requests (Console::Description#sound_requests_wait_for_pass_end).
   def song_over_a_long_pass(turns, levels: false)
     VBlank.game("LONG PASS", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900 # an eighth of two frames
         voice(:lead) { 30.times { |i| note(i.even? ? :C5 : :E5, :eighth) } }
@@ -1719,7 +1687,6 @@ class TestSNESSoundProgram < Minitest::Test
   # 230 pitches, more than the pitch table's short rows, a frame each, then two notes from the loop.
   def long_song
     VBlank.game("LONGSONG", consoles: %i[gba snes]) do
-      enable_sound
       song :long do
         tempo 56 # a whole note of 257 frames, a quarter of 64
         voice(:held) do
@@ -1743,7 +1710,7 @@ class TestSNESSoundProgram < Minitest::Test
   end
 
   # A song stopped on pass 6 and started again after pass 300, and an entry the console logs itself
-  # on pass 200. The tree is built by hand, since the DSL turns the sound on once and enable_sound is
+  # on pass 200. The tree is built by hand, since the DSL turns the sound on once and that is
   # the only entry the console logs itself in a game on the sound program today.
   def song_after_a_long_silence
     build = VBlank::IR::Build
@@ -1767,7 +1734,6 @@ class TestSNESSoundProgram < Minitest::Test
   # A song beside +turns+ turns of a loop before the game's.
   def long_set_up_game(turns)
     game = VBlank.game("SET UP", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 450
         voice(:lead) do

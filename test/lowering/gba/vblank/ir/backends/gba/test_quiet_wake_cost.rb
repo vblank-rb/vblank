@@ -23,7 +23,6 @@ class TestQuietWakeCost < Minitest::Test
     rate = FRAME_RATE
     rom = VBlank.build("QUIETWAKE", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: rate) if driver
       music = songs :music, [tune]
       music.play 0

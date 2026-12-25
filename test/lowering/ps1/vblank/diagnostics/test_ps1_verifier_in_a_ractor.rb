@@ -34,7 +34,6 @@ class TestPS1VerifierInARactor < Minitest::Test
     def game
       proc do
         screen :tiled
-        enable_sound
         image(:box, "#" => :white) { "########\n" * 8 }
         image(:sea, "." => :blue) { "........\n" * 8 }
         tiles :set, "." => :sea

@@ -2033,15 +2033,15 @@ module VBlank
         # pictures are read from (a StartFile), or absent for a program that reads none.
         #
         # +mix_rate+ is the rate the game asked its recordings to be mixed at, in samples a second
-        # (`enable_sound mix_rate: 13379`), or absent where the mix runs at the rate most of its
+        # (`sound: { mix_rate: 13379 }`), or absent where the mix runs at the rate most of its
         # recordings were made at (IR::Mixing.requested_rate).
         #
         # +main_volume+ is how loud the sound chip plays everything, in 127ths of its loudest
-        # (`enable_sound main_volume: 96`, or a share), or absent where it plays at its loudest. It scales
-        # the chip's whole mix: the interpreter logs it as the sound is switched on ([:enabled, 96],
-        # Reference#exec_enable_sound), a console whose build sets it writes it then, taken to its
-        # chip's own steps, a computer's build scales its whole mix by it, and a console with no
-        # main volume refuses a game that names it (Console::Questions).
+        # (`sound: { main_volume: 96 }`, or a share), or absent where it plays at its loudest. It
+        # scales the chip's whole mix: the interpreter logs it as the sound is switched on
+        # ([:enabled, 96], Reference#exec_enable_sound), a console whose build sets it writes it
+        # then, taken to its chip's own steps, a computer's build scales its whole mix by it, and a
+        # console with no main volume refuses a game that names it (Console::Questions).
 
         # The most players the game takes on this build, or nil where it gave nothing.
         def max_players = players&.last

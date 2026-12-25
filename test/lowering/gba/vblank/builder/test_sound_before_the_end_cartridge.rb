@@ -89,7 +89,6 @@ class TestSoundBeforeTheEndCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sound == :sound_driver ? sound_driver : legacy_sound
       if asks == :song
         songs(:music, [SoundBeforeTheEndGames::TUNE]).play 0
@@ -107,7 +106,6 @@ class TestSoundBeforeTheEndCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver
       music = songs :music, [SoundBeforeTheEndGames::TUNE]
       wait_vblank

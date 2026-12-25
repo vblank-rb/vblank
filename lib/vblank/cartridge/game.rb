@@ -94,7 +94,7 @@ module VBlank
         @variants = refuse_unusable_variants!(variants)
         @slices = Slices.refuse_unusable!(slices, features: options.features)
         refuse_piece_size_not_for_consoles!
-        refuse_players_not_for_consoles!
+        refuse_settings_for_other_consoles!
         Console.refuse_unusable_console_settings!(console_settings_said, consoles: @consoles, title: title,
                                                                          named_in: "consoles:")
         @block = shareable_if_possible(block)
@@ -620,12 +620,16 @@ module VBlank
                              "sprite_piece_size:."
       end
 
-      # A number of players named for a console the game is not for is refused the same way.
-      def refuse_players_not_for_consoles!
-        key = @options.players.each_key.find { |name| !Players::KEYS.include?(name) && !@consoles.include?(name) } or return
+      # A number of players, or a setting of the sound, named for a console the game is not for is
+      # refused the same way.
+      def refuse_settings_for_other_consoles!
+        named = { "players:" => ByConsole.console_outside(@options.players, @consoles),
+                  "sound:" => @options.sound.console_outside(@consoles) }
+        setting, key = named.find { |_setting, console| console }
+        return if key.nil?
 
-        raise ArgumentError, "#{@title} names players: for the #{Console.described(key).title}, and the game is not " \
-                             "for it. To fix this, add :#{key} to consoles:, or remove it from players:."
+        raise ArgumentError, "#{@title} names #{setting} for the #{Console.described(key).title}, and the game is not " \
+                             "for it. To fix this, add :#{key} to consoles:, or remove it from #{setting}."
       end
 
       # The second fix for a game asked for a console whose screen is bigger than its own: a variant
@@ -711,12 +715,19 @@ module VBlank
     # author's word that they are safe here. `plain_ruby:` was removed and is refused
     # (VBlank.refuse_plain_ruby_setting!).
     #
+    # +sound+ is how all of the game's sound is played, `sound: { main_volume: 0.5 }`
+    # (see Cartridge::SoundSettings). A game that plays a sound has its sound on without it.
+    # The Sega Genesis has no main volume and refuses `main_volume:`; every other console takes it.
+    # Either setting can be given by console, `sound: { main_volume: { gba: 0.5, snes: 0.75 } }`,
+    # and a console not named plays as if the game gave none.
+    #
     # +division+ is how `/` and `%` round a whole number: `:floor`, Ruby's and the default, or
     # `:toward_zero`. +rooms+ is how many objects of each class made as the game plays it may keep
     # at once, `rooms: { Ball => 16 }` (RubyCompiler::ObjectRoom).
     def game(title, code: nil, maker: nil, frame_sync: :auto, fast_cartridge: nil, fast_code: nil,
              save_memory: nil, stack_room: nil, consoles: nil, menu: true, variants: {}, sprite_piece_size: {},
-             players: nil, features: {}, slices: {}, allow: [], plain_ruby: nil, division: nil, rooms: nil, &block)
+             players: nil, features: {}, slices: {}, allow: [], plain_ruby: nil, division: nil, rooms: nil,
+             sound: nil, &block)
       VBlank.refuse_plain_ruby_setting!(plain_ruby)
       unless block
         raise ArgumentError, %(VBlank.game needs a block: VBlank.game("NAME", consoles: %i[gba]) { ... })
@@ -729,7 +740,8 @@ module VBlank
 
       options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
                                        fast_code: fast_code, save_memory: save_memory, stack_room: stack_room,
-                                       sprite_piece_size: sprite_piece_size, players: players, features: features)
+                                       sprite_piece_size: sprite_piece_size, players: players, features: features,
+                                       sound: sound)
       block = VBlank.game_block(block, allow: allow, division: division, rooms: rooms)
       handle = Cartridge::Game.new(title, code: code, maker: maker, block: block, options: options, consoles: consoles,
                                           menu: menu, variants: variants, slices: slices)

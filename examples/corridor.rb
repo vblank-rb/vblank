@@ -129,7 +129,6 @@ module Corridor
       pace = built_for?(:snes) ? 3 : 1
       walk = WALK * pace
       turn = TURN_STEP * pace
-      enable_sound
       sound_driver
       define_sound :chime, frequency: 1400, duty: :half, decay: :fast
 

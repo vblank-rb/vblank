@@ -408,7 +408,7 @@ module VBlank
       REG_FIFO_B = 0x040000A4  # Direct Sound B's sample FIFO
 
       # SOUNDCNT_H bits for Direct Sound A:
-      PSG_VOLUME_FULL      = 0x0002  # Bits 0-1 = 2: the PSG channels at 100% (what enable_sound sets)
+      PSG_VOLUME_FULL      = 0x0002  # Bits 0-1 = 2: the PSG channels at 100% (set as the sound is switched on)
       DSOUND_A_VOLUME_FULL = 0x0004  # Bit 2: channel A at 100% volume (else 50%)
       DSOUND_A_RIGHT       = 0x0100  # Bit 8: mix A into the right speaker
       DSOUND_A_LEFT        = 0x0200  # Bit 9: ...and the left

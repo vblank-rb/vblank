@@ -56,7 +56,6 @@ class TestGenesisZ80RecordedGaps < Minitest::Test
     score = song
     VBlank.game("RECORDED GAPS", consoles: %i[genesis], players: players) do
       screen :tiled if picture == :sprites
-      enable_sound
       sound_driver interrupts_per_second: 50
       sample :voice, pcm: pcm, rate: RATE, holds_from: HOLDS_FROM
       if picture == :sprites

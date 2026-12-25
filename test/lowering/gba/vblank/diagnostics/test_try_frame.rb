@@ -12,7 +12,6 @@ class TestTryFrame < Minitest::Test
   private def beeping
     VBlank.build("BEEPING", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       passes = 0
       game_loop do
         wait_vblank

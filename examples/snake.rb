@@ -112,7 +112,6 @@ module Snake
   # check the game plays without crashing, and the console runs the ROM built from it.
   GAME = VBlank.game("SNAKE", consoles: %i[gba snes dos]) do
     screen :bitmap
-    enable_sound
     sound_driver
     here = Layout.new(width: screen_width, height: screen_height)
 

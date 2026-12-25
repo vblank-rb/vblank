@@ -23,7 +23,6 @@ module BeepOnlyWakeCode
     # The Super Nintendo's sound program does not play a `beep` yet: its effect game makes none.
     beeps = !(effect && console == :snes)
     VBlank.game("NOWAKES", consoles: [console]) do
-      enable_sound
       sound_driver interrupts_per_second: 125 if named
       sfx = sound_effects :sfx, { hit: hit } if effect
       game_loop do

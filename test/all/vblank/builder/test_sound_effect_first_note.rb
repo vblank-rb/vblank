@@ -35,7 +35,6 @@ class TestSoundEffectFirstNote < Minitest::Test
     rate = builder.console.sound_timer_rate
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       case sound
       when :old then legacy_sound
       when :timer then sound_driver

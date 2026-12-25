@@ -326,7 +326,6 @@ module SoundComparison
     # Must build the program before store_if_absent: a build calls store_if_absent itself, which
     # cannot be nested.
     program = program_of do
-      enable_sound
       song(:full) { volume FULL_VOLUME; note :A4, :whole }
       play_song :full
       game_loop {}
@@ -379,7 +378,6 @@ module SoundComparison
     # Must build the program before store_if_absent: a build calls store_if_absent itself, which
     # cannot be nested.
     program = program_of do
-      enable_sound
       song(:full) { volume FULL_VOLUME; note :A4, :whole }
       play_song :full
       game_loop {}

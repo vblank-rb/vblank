@@ -27,7 +27,6 @@ class TestNoteFall < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [song]
       game_loop do
         music.play 0

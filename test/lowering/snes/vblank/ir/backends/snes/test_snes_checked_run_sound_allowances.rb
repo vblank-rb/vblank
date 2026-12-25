@@ -48,7 +48,6 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
                       parts: [Score::Part.new(notes: (0...5).map { |n| Score::Note.new(at: n * 3, key: :E5, length: 1) })])
     wakes = (WAKES if driver)
     code = proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes if wakes
       if wakes
         song(:tune) do
@@ -103,7 +102,6 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
                       parts: [Score::Part.new(plays: :click, notes: [Score::Note.new(at: 0, key: :C4, length: 6)])])
     VBlank.game("RECORDINGS WRONG", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       fx = sound_effects :sfx, { click: click }
@@ -127,7 +125,6 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
                      parts: [Score::Part.new(plays: :pluck, notes: keys.each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) })])
     VBlank.game("PROGRAM KEYS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       music = songs :music, [song]
@@ -150,7 +147,6 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
                      parts: [Score::Part.new(plays: :pluck, notes: recorded), Score::Part.new(notes: plain)])
     VBlank.game("PROGRAM KEYS BOTH", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       music = songs :music, [song]
@@ -387,7 +383,6 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
                      parts: [Score::Part.new(plays: :pluck, notes: keys.each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) })])
     VBlank.game("BLANK CLOCK KEYS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       music = songs :music, [song]
       count = 0

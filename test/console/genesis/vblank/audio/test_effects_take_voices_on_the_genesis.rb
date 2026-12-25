@@ -46,7 +46,6 @@ class TestEffectsTakeVoicesOnTheGenesis < Minitest::Test
       sound_driver effects_take_voices_from_song: true if takes
       screen :bitmap
       clear_screen :black
-      enable_sound
       music = songs :music, tunes
       list = sound_effects :sfx, effects
       count = 0

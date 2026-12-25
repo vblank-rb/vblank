@@ -8,7 +8,6 @@ class TestGlidesRefused < Minitest::Test
 
   private def gliding_game(console, err:)
     VBlank.build("GLIDE", console: console, out: StringIO.new, err: err) do
-      enable_sound
       instrument :tone, pcm: [60, -60] * 400, rate: 8000, note: :C4
       score = Score.new(parts: [Score::Part.new(plays: :tone, notes: [Score::Note.new(at: 0, key: :C4),
                                                                       Score::Note.new(at: 24, key: :C5, glides: true)])])

@@ -146,7 +146,6 @@ module VBlank
         builder = Builder.new(options: Cartridge::Options.new(console: :dos))
         builder.instance_eval do
           screen :bitmap
-          enable_sound
           tune = adlib_song :tune, writes: log, ticks_per_second: ticks
           game_loop { after(2) { tune.play } }
         end

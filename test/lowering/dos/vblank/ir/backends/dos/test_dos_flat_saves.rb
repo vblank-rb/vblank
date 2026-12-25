@@ -16,7 +16,6 @@ class TestDOSFlatSaves < Minitest::Test
     variants = { dos: variant }
     VBlank.game("FLATSAVE", consoles: %i[dos], variants: variants) do
       screen :bitmap
-      enable_sound if sound
       best = save_var :best, 5
       pass = 0
       loop_pcm = ([100] * 8 + [-100] * 8) * 40 if sound

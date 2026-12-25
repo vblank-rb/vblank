@@ -53,9 +53,8 @@ class TestDOSRecordingCost < Minitest::Test
   PCM = ([100] * 8 + [-100] * 8) * 500
 
   private def recordings(voices, main_volume: nil)
-    VBlank.game("COST", consoles: %i[dos]) do
+    VBlank.game("COST", consoles: %i[dos], sound: { main_volume: main_volume }) do
       screen :bitmap
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       clips = Array.new(voices) { |number| sample :"clip#{number}", pcm: PCM, rate: 8000 }
       # One more, played and stopped at once, so a game with no voice sounding still has the card running.
       idle = sample :idle, pcm: PCM, rate: 8000
@@ -74,7 +73,6 @@ class TestDOSRecordingCost < Minitest::Test
   private def waves(playing)
     VBlank.game("COST", consoles: %i[dos]) do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1
@@ -87,7 +85,6 @@ class TestDOSRecordingCost < Minitest::Test
   private def hits(playing)
     VBlank.game("COST", consoles: %i[dos]) do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1

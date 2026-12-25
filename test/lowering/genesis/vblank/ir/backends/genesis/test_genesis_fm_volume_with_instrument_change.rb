@@ -17,7 +17,6 @@ class TestGenesisFMVolumeWithInstrumentChange < Minitest::Test
   private def game(plays, instruments, volume:, at:)
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       song(:tune) do
         voice(:lead, plays: plays) do |v|
           instruments.each_with_index { |instrument, n| v.note [:C4, :E4, :G4][n], :quarter, instrument: instrument }

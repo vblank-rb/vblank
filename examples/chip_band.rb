@@ -98,7 +98,6 @@ module ChipBand
 
   GAME = VBlank.game("CHIP BAND", consoles: %i[gba gbc dos]) do
     screen :bitmap
-    enable_sound
     sound_driver
 
     song :held do

@@ -71,7 +71,6 @@ module EffectStrikesHeard
     parts = sound == :wave ? [Part.new(plays: :wave, notes: low)] : [Part.new(notes: quiet), Part.new(notes: low)]
     effect = Score.new(tempo: rate, ticks_per_beat: 60, length: TICKS, plays_once: true, parts: parts)
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes if wakes
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       sfx = sound_effects :sfx, { chime: effect }
@@ -158,7 +157,6 @@ module EffectStrikesHeard
                              Part.new(notes: (0...240).map { |n| Note.new(at: n, key: :C3, length: 1, volume: 15) })])
     wakes = 2 * RELEASE_RATE
     VBlank.build("RELEASE", console: console, out: nil, err: nil) do
-      enable_sound
       sound_driver interrupts_per_second: wakes if on_timer
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { chime: effect }

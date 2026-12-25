@@ -26,7 +26,6 @@ module ShapeCountPlans
     tune = VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: notes, **part)])
     on = console
     game = VBlank.game("SHAPE PLAN", consoles: [on]) do
-      enable_sound
       sound_driver interrupts_per_second: 125
       music = songs :music, [tune]
       music.play 0

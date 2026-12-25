@@ -31,7 +31,6 @@ class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: NOMINAL, tick_count_at_song_start: 0 # the effects stay on the driver's count
       list = sound_effects :sfx, { chime: effect }
       count = 0

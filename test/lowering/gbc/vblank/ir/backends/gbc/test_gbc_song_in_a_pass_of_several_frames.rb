@@ -30,7 +30,6 @@ class TestGBCSongInAPassOfSeveralFrames < Minitest::Test
     song = tune
     VBlank.game("SLOWPASS", consoles: %i[gbc]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 8000 / 96r
       music = songs :music, [song]
       clear_screen :black

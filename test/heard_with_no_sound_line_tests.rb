@@ -2,10 +2,10 @@
 
 require "stringio"
 
-# A recording, a beep and a song, each in a game with no `enable_sound`, heard in a console's
-# emulator, and a song a game declares and never plays, which builds and is silent. A test class
-# that includes this names its console with #console.
-module HeardWithoutEnableSound
+# A recording, a beep and a song, each in a game with no line that asks for sound, heard in a
+# console's emulator, and a song a game declares and never plays, which builds and is silent. A test
+# class that includes this names its console with #console.
+module HeardWithNoSoundLine
   FRAMES_PLAYED = 60
   # The least a speaker swings, from its lowest sample to its highest, where a sound is heard: a
   # silent console holds one level, which is not always nought.

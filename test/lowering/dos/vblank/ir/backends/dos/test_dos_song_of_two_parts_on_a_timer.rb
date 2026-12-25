@@ -24,7 +24,6 @@ class TestDOSSongOfTwoPartsOnATimer < Minitest::Test
     tune = song
     game = VBlank.game("TWOPARTS", consoles: %i[dos]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 8000 / 96r
       music = songs :music, [tune]
       pass = 0

@@ -89,7 +89,6 @@ class TestRubyObjectsAPass < Minitest::Test
   private def tune
     built do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 60
         voice(:lead) { note :C4, :whole }
@@ -104,7 +103,6 @@ class TestRubyObjectsAPass < Minitest::Test
   private def recorded_tune
     built do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :tune do
         tempo 60

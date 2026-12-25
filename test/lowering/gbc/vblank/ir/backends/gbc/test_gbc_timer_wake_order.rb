@@ -76,7 +76,6 @@ class TestGBCTimerWakeOrder < Minitest::Test
       end
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music = songs :music, [tune]
       music.play 0
@@ -607,7 +606,6 @@ class TestGBCTimerWakeOrder < Minitest::Test
   private def title_then_play_game
     VBlank.game("TITLE THEN PLAY", consoles: %i[gbc]) do
       screen :bitmap
-      enable_sound
       sound_driver
       song(:gameplay) do
         tempo 140

@@ -145,7 +145,6 @@ class TestGBCBigMapArrival < Minitest::Test
     palette = PALETTE
     VBlank.game("BIG MAP", consoles: %i[gbc]) do
       screen :tiled
-      enable_sound
       music = songs :music, [tune]
       if pack_from
         pack = data_pack from: pack_from, version: "1" do |slots|

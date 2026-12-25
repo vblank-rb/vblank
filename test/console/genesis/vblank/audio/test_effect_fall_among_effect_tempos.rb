@@ -23,7 +23,6 @@ class TestEffectFallAmongEffectTempos < Minitest::Test
     effects = { falls: falling(100), other: plain(other_tempo) }
     VBlank.game("FALLTEMPOS", consoles: %i[genesis]) do
       screen :bitmap
-      enable_sound
       sound_driver
       sfx = sound_effects :sfx, effects
       pass = 0

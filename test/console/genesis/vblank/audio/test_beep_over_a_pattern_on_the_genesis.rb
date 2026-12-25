@@ -20,7 +20,6 @@ class TestBeepOverAPatternOnTheGenesis < Minitest::Test
     VBlank.game("BEEP OVER", consoles: [:genesis]) do
       screen :bitmap
       clear_screen :black
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) do
         tempo 150

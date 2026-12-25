@@ -23,7 +23,6 @@ module SongShapesOnWakes
     tune = score(effect: effect, **part)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     b.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: rate
       list = effect ? sound_effects(:sfx, { one: tune }) : songs(:music, [tune])
       music_volume music_level if music_level

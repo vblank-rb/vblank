@@ -19,7 +19,6 @@ class TestRecordingCallsHeardAtWake < Minitest::Test
     score = Score.new(tempo: 60, ticks_per_beat: 24, length: 400, plays_once: true,
                       parts: [Score::Part.new(notes: [Score::Note.new(at: 1, key: :C4, length: 300, volume: 9)])])
     VBlank.game("RECORDING WAKE", consoles: [console]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       voice = sample :voice, pcm: pcm, rate: 13_317
       tunes = songs :music, [score]

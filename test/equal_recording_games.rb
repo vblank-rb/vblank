@@ -24,7 +24,6 @@ module EqualRecordingGames
     b = console ? VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console)) : VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       first = sample :first, **said[:first]
       second = sample :second, **said[:second]
       third = sample :third, **said[:third]

@@ -41,7 +41,6 @@ class TestGenesisSongFallsOnWakes < Minitest::Test
   private def program_of(song, wakes:, held: nil)
     from, to = held
     game = VBlank.game("WAKE FALLS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       tunes = songs :music, [song]
       count = 0
@@ -172,7 +171,6 @@ class TestGenesisSongFallsOnWakes < Minitest::Test
     chime = Score.new(tempo: wakes * 60, fall_tempo: TICKS * 60, ticks_per_beat: 1, length: 60, plays_once: true,
                       parts: [Score::Part.new(notes: [note(0, 60, :C6)])])
     program = VBlank.game("FALLS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes, effects_take_voices_from_song: true
       tunes = songs :music, [tune]
       sfx = sound_effects :sfx, { chime: chime }
@@ -222,7 +220,6 @@ class TestGenesisSongFallsOnWakes < Minitest::Test
                       parts: [Score::Part.new(notes: [note(0, 60, :C6)])])
     [true, false].each do |effect_plays|
       program = VBlank.game("FALLS", consoles: %i[genesis]) do
-        enable_sound
         sound_driver interrupts_per_second: wakes
         tunes = songs :music, [tune]
         sfx = sound_effects :sfx, { chime: chime }
@@ -258,7 +255,6 @@ class TestGenesisSongFallsOnWakes < Minitest::Test
       ruler = score([], notes + ticks + 2, wakes).parts.last
       test = self
       program = VBlank.game("PACK FALLS", consoles: %i[genesis]) do
-        enable_sound
         sound_driver interrupts_per_second: wakes
         pack = data_pack(from: from, version: "1") { |slots| slots.voiced_notes :lead, at: 0, count: MOST }
         tunes = songs :music, [test.pack_score(pack[:lead].notes(falls: true), ruler, ruler.notes.size, wakes)]

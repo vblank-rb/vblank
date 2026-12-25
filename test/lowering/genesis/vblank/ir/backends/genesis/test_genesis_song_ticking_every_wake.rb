@@ -33,7 +33,6 @@ class TestGenesisSongTickingEveryWake < Minitest::Test
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: TestGenesisSongTickingEveryWake::WAKES_A_SECOND, **settings
       music = songs :music, [tune]
       effects = sound_effects :sfx, { chime: chime }

@@ -452,7 +452,6 @@ class TestCLI < Minitest::Test
         VBlank.game "LOUD", consoles: %i[gba], slices: { floor_one: { settings: { floors: "1" } } } do
           screen :bitmap
           _floors = Integer(setting(:floors))
-          enable_sound
           sample :clip, pcm: [1, -1] * 4000, rate: 8000
           game_loop { wait_vblank }
         end

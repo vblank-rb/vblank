@@ -111,7 +111,6 @@ class TestSongTooManyPartsGuardrail < Minitest::Test
     assert_raises(VBlank::ROMError) do
       VBlank.build("PARTS", console: :gba, code: "ZPRT", maker: "01", out: StringIO.new, err: err) do
         screen :bitmap
-        enable_sound
         instrument :organ, pcm: [60, -60] * 400, rate: 8000, note: :C4
         instance_exec(&program)
         game_loop { wait_vblank }

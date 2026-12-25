@@ -26,7 +26,6 @@ class TestSongTicksPerWake < Minitest::Test
     )
     VBlank.game("TICKSWAKE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music = songs :music, { tune: score }
       game_loop { music.play :tune }
@@ -79,7 +78,6 @@ class TestSongTicksPerWake < Minitest::Test
                                      parts: [VBlank::Audio::Score::Part.new(notes: notes)])
     VBlank.game("TICKSFX", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 30
       sfx = sound_effects :sfx, { chime: chime }
       pass = 0

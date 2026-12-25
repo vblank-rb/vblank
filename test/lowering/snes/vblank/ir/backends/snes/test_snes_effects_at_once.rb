@@ -32,7 +32,6 @@ class TestSNESEffectsAtOnce < Minitest::Test
     driver = { interrupts_per_second: WAKES, effects_at_once: limit, effects_start: (:on_next_tick if starts_on_tick), silent_music_stops_ticks: (true if counted) }.compact
     VBlank.game("AT ONCE", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(**driver)
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects
@@ -219,7 +218,6 @@ class TestSNESEffectsAtOnce < Minitest::Test
     end
     program = VBlank.game("GROUPED CAP", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES, effects_at_once: 2, effects_start: :on_next_tick)
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects

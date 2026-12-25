@@ -82,7 +82,6 @@ class TestSNESSoundAtCallBesideTheOldSound < Minitest::Test
     tune = score(:C5, :D5, :E5)
     asked_on = ASKED_ON
     VBlank.game("BESIDE", consoles: %i[snes]) do
-      enable_sound
       sound == :old ? legacy_sound : sound_driver(interrupts_per_second: 500)
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }

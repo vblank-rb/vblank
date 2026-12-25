@@ -19,7 +19,6 @@ class TestQuietEffectsCost < Minitest::Test
     song = Score.new(tempo: 150, length: 48, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4)])])
     rom = VBlank.build("QUIETFX", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, effects
       music = songs :music, [song]
       game_loop do

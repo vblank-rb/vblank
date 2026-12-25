@@ -87,7 +87,6 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
     sixteenths = ->(key, plays) { Part.new(plays: plays, notes: (0...16).map { |n| Note.new(at: n * 6, key: key, length: 5) }) }
     tune = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, parts: [sixteenths.(:C3, :noise), sixteenths.(:C4, :wave)])
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes if wakes
       if song
         music = songs(:music, [tune])
@@ -312,7 +311,6 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
     notes << Note.new(at: burst, key: :G5, length: 120)
     effect = Score.new(tempo: 250, ticks_per_beat: 60, length: burst + 120, plays_once: true, parts: [Part.new(notes: notes)])
     cartridge = VBlank.build("STRIKES", console: :snes, out: nil, err: nil) do
-      enable_sound
       sound_driver interrupts_per_second: MOST_WAKES_A_SECOND
       sfx = sound_effects :sfx, { chime: effect }
       pass = 0

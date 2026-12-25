@@ -29,7 +29,6 @@ class TestMusicPreparationCost < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [Score.new(tempo: 150, parts: [Score::Part.new(notes: notes)])]
       pass = 0
       game_loop do

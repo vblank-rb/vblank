@@ -52,7 +52,6 @@ class TestGBCEffectFrameCost < Minitest::Test
     names = effects.keys.first(asked)
     rate = WAKES
     proc do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 8
       fx = sound_effects :sfx, effects
       pass = 0
@@ -104,7 +103,6 @@ class TestGBCEffectFrameCost < Minitest::Test
     end.to_h
     rate = WAKES
     game = proc do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 8
       fx = sound_effects :sfx, effects
       pass = 0
@@ -124,7 +122,6 @@ class TestGBCEffectFrameCost < Minitest::Test
   private def played_names(effects, frames:, &asks)
     rate = WAKES
     game = proc do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 8
       fx = sound_effects :sfx, effects
       pass = 0

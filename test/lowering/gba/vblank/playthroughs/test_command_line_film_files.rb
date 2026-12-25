@@ -43,7 +43,6 @@ module FilmProjects
     <<~RUBY
       side(#{label.inspect}) do
         VBlank.build("HEARD", console: :gba, out: nil, err: nil) do
-          enable_sound
           passes = 0
           game_loop do
             passes += 1
@@ -503,7 +502,6 @@ class TestCommandLineFilmFiles < Minitest::Test
         parts 1..30
         sound :side_by_side
         game = VBlank.game("FILMED", consoles: %i[gba]) do
-          enable_sound
           game_loop do
             after(8) { beep 440, decay: :none }
             clear_screen :red

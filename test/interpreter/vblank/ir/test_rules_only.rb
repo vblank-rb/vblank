@@ -21,7 +21,6 @@ class TestRulesOnly < Minitest::Test
       image :dot, width: 8, height: 8, colors: :ink, places: Array.new(64, 1)
       tiles :set, "#" => :dot
       ground = background :ground, tiles: :set, map: ["#" * 32] * 4
-      enable_sound
       define_sound :ping, frequency: 440
       seed 7
       depths = list :depths, capacity: 4, width: :half, full_of: 0

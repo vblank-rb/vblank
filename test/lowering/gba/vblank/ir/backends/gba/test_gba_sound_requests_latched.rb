@@ -19,7 +19,6 @@ class TestGBASoundRequestsLatched < Minitest::Test
     pass_asked = SLOW_PASS
     VBlank.build("SLOWSOUND", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       count = 0
@@ -84,7 +83,6 @@ class TestGBASoundRequestsLatched < Minitest::Test
     tune = SoundMomentsGame.tune
     VBlank.build("HANDLERASK", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 420 if driver
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
@@ -149,7 +147,6 @@ class TestGBASoundRequestsLatched < Minitest::Test
     chime = SoundMomentsGame.chime
     built = VBlank.build("HALTASK", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, { chime: chime }
       tick = timer :tick, per_second: 7
       tick.on_tick { sfx.play(:chime) }
@@ -209,7 +206,6 @@ class TestGBASoundRequestsLatched < Minitest::Test
     tune = SoundMomentsGame.tune
     built = VBlank.build("FULLLIST", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       count = 0

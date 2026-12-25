@@ -86,7 +86,6 @@ class TestMemoryListingOnTheColor < Minitest::Test
     chime = VBlank::Audio::Score.new(tempo: 125, ticks_per_beat: 24, length: 6, plays_once: true,
                                      parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 1)])])
     VBlank.game("MEMORY SOUND", consoles: %i[gbc]) do
-      enable_sound
       sound_driver interrupts_per_second: 100
       effects = sound_effects :sfx, { chime: chime }
       game_loop { effects.play :chime if pressed(:a) }

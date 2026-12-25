@@ -33,7 +33,6 @@ module SoundNameTests
     sounds = effects
     VBlank.build("SOUNDNAMES", console: console, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       song(:theme) { voice(:lead) { note :A4, :quarter; rest :whole } }
       song(:boss) { voice(:lead) { note :C4, :quarter; rest :whole } }
       sfx = sound_effects :sfx, sounds

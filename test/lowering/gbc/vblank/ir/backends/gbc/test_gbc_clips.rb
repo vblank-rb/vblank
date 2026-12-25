@@ -128,7 +128,6 @@ class TestGBCClips < Minitest::Test
     recording = square_recording(200)
     b.instance_eval do
       screen :tiled
-      enable_sound
       song :pad do
         tempo 120
         voice(:low, plays: :wave) { |v| 8.times { v.note :A4, :quarter } }
@@ -161,7 +160,6 @@ class TestGBCClips < Minitest::Test
     recording = square_recording(100)
     b.instance_eval do
       screen :tiled
-      enable_sound
       song :drone do
         tempo 60
         voice(:low, plays: :wave) { |v| v.note :A4, :whole }
@@ -202,7 +200,6 @@ class TestGBCClips < Minitest::Test
     recording = square_recording(100)
     b.instance_eval do
       screen :tiled
-      enable_sound
       hum = sample :hum, pcm: recording
       count = 0
       game_loop do
@@ -241,7 +238,6 @@ class TestGBCClips < Minitest::Test
     effect = score.new(tempo: 150, length: 60, parts: [score::Part.new(plays: :wave, notes: notes)])
     b.instance_eval do
       screen :tiled
-      enable_sound
       sfx = sound_effects :sfx, { chime: effect }
       hum = sample :hum, pcm: recording
       count = 0
@@ -273,7 +269,6 @@ class TestGBCClips < Minitest::Test
     recording = square_recording(250)
     b.instance_eval do
       screen :tiled
-      enable_sound
       song(:tune) { voice(:lead) { |v| 16.times { v.note :C5, :quarter } } }
       hum = sample :hum, pcm: recording
       count = 0
@@ -298,7 +293,6 @@ class TestGBCClips < Minitest::Test
     recording = square_recording(40)
     b.instance_eval do
       screen :tiled, backdrop: :black
-      enable_sound
       song :busy do
         tempo 240
         voice(:lead) { |v| 1600.times { |n| v.note((n % 3).zero? ? :C5 : :E5, :sixteenth) } }

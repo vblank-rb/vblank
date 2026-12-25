@@ -24,7 +24,7 @@ module VBlank
         painted_changing_list: "A list that changes on a painted screen",
         missing_button: "A button the console does not have",
         more_controllers: "A second player, or more (`player:`, `players:`)",
-        main_volume: "`enable_sound main_volume:`",
+        main_volume: "`sound: { main_volume: }`",
         written_now: "A cell written on the frame being drawn (`now: true`)",
         channel_steps: "Fading each of red, green and blue by steps (`by:`, `back_by:`, `by_channel:`)",
         part_of_screen: "A fade of part of the screen (`under:`, `inside:`, `outside:`)",

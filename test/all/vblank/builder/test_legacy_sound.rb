@@ -28,7 +28,6 @@ class TestLegacySound < Minitest::Test
     builder = builder_class.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       instance_eval(&block)
     end
     builder.finalize_program
@@ -194,7 +193,6 @@ class TestLegacySound < Minitest::Test
   # default rather than TimerOff's.
   def test_a_sound_driver_after_a_song_block_leaves_the_block_off_the_timer_without_the_default
     builder = TimerOff.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
-    builder.enable_sound
     builder.song(:tune) { note :C4, :quarter }
     builder.sound_driver interrupts_per_second: 100
     builder.sound_effects :sfx, { chime: CHIME }

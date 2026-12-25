@@ -76,7 +76,6 @@ HARD           = "HARD"
 module PongGame
   GAME = VBlank.game("PONG", consoles: %i[gba dos]) do
     screen :bitmap
-    enable_sound
     sound_driver
 
     # --- Sound presets ---

@@ -20,7 +20,6 @@ class TestBRRRecordings < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       clip = yield(self)
       clip.play(loop: loop)
       game_loop { wait_vblank }

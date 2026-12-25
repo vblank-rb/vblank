@@ -17,7 +17,6 @@ class TestAdvanceRaises < Minitest::Test
   def with_core(rate: 100)
     rom = VBlank.build("RAISES", console: :gba, code: "TRSE", maker: "01", out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: rate
       sfx = sound_effects :sfx, { hit: Score.new(tempo: 75, ticks_per_beat: 48, length: 4, plays_once: true, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :A5, length: 2)])]) }
       count = var(:count, 0)

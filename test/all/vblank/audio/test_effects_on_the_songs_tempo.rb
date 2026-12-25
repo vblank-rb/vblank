@@ -32,7 +32,6 @@ class TestEffectsOnTheSongsTempo < Minitest::Test
     effect = chime(ticks_per_beat)
     VBlank.game("ONTEMPO", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES, effects_tempo: :song
       effects = sound_effects :sfx, { chime: effect }
       music = songs :music, { tune: song } if song

@@ -26,7 +26,6 @@ class TestSoundEffectsAtOnceOnDOS < Minitest::Test
     rate = WAKES
     VBlank.game("AT ONCE", consoles: %i[dos]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: cap
       fx = sound_effects :sfx, effects
       pass = 0

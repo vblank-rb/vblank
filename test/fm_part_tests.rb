@@ -27,7 +27,6 @@ module FMPartTests
   private def song_game(&parts)
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 150
         instance_eval(&parts)

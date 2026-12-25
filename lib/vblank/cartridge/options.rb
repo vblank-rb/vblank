@@ -44,6 +44,9 @@ module VBlank
     # Ruby) rather than as a cartridge. It changes nothing by itself: the game asks with
     # `built_for_computer?` and picks its own default.
     #
+    # +sound+ is how all of the game's sound is played (Cartridge::SoundSettings), given as a Hash
+    # where the game is named and held as a SoundSettings.
+    #
     # +players+ is how many players the game takes, by console (Cartridge::Players), held as
     # { key => Range }; empty where the game set none.
     #
@@ -68,11 +71,13 @@ module VBlank
     # here. The slice `silent` sets it (Game#slice).
     Options = Data.define(:frame_sync, :fast_cartridge, :fast_code, :save_memory, :stack_room, :console,
                           :variant, :sprite_piece_size, :for_computer, :players, :consoles, :pack_at_start,
-                          :features, :features_built, :starts, :left_out) do
+                          :features, :features_built, :starts, :left_out, :sound) do
       def initialize(frame_sync: :auto, fast_cartridge: nil, fast_code: nil, save_memory: nil, stack_room: nil,
                      console: nil, variant: nil, sprite_piece_size: {}, for_computer: false, players: nil,
-                     consoles: nil, pack_at_start: false, features: {}, features_built: nil, starts: {}, left_out: [])
+                     consoles: nil, pack_at_start: false, features: {}, features_built: nil, starts: {}, left_out: [],
+                     sound: nil)
         features = Features.refuse_unusable!(features)
+        sound = SoundSettings.refuse_unusable!(sound)
         # In order of name, so starts given in any order are one build and one key in a build cache.
         starts = Ractor.make_shareable(starts.to_h { |name, value| [name.to_sym, value.dup] }.sort.to_h)
         features_built = Features.brought_by(features, features_built) unless features_built.nil?

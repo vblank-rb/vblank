@@ -18,7 +18,6 @@ class TestPackPartLoops < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") { |slots| slots.numbers :loops, at: 0, count: 2, width: :half, signed: false }
       part = Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 2)], length: pack[:loops].number(0), loop_from: pack[:loops].number(1))
       music = songs :music, [Score.new(tempo: 150, ticks_per_beat: 24, parts: [part])]

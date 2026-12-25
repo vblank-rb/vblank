@@ -39,7 +39,6 @@ class TestGenesisZ80EffectsAtOnce < Minitest::Test
   private def program_of(effects:, asks:, limit:, song: nil)
     tune = song
     game = VBlank.game("Z80 EFFECTS AT ONCE", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES, effects_at_once: limit
       tunes = songs :music, [tune] if tune
       sfx = sound_effects :sfx, effects

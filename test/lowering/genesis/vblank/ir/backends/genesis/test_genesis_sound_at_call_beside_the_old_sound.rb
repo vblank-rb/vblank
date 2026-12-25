@@ -129,7 +129,6 @@ class TestGenesisSoundAtCallBesideTheOldSound < Minitest::Test
     rate = FRAME_RATE * (sound == :old ? 1 : sound)
     asked_on = ASKED_ON
     VBlank.game("BESIDE", consoles: %i[genesis]) do
-      enable_sound
       sound == :old ? legacy_sound : sound_driver(interrupts_per_second: rate)
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit, bell: bell }

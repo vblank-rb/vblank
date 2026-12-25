@@ -111,7 +111,6 @@ class TestNativeHeadlessRun < Minitest::Test
   # line. It is no nearer a frame for that, and is stopped all the same.
   def test_a_game_that_prints_without_reaching_a_frame_is_stopped
     assert_stopped_before_its_first_frame(game_with_no_frames do
-      enable_sound
       define_sound :blip, frequency: 880, duty: :half, decay: :fast, volume: 12
       game_loop { beep :blip }
     end)

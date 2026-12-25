@@ -49,7 +49,6 @@ class TestGenesisShortNotes < Minitest::Test
 
   def test_a_tune_with_few_rests_keeps_them
     refute Genesis::Music.note_ends?(VBlank.game("FEW", consoles: %i[gba genesis]) do
-      enable_sound
       song(:tune) { voice(:lead) { |v| v.note :C4, :quarter } }
       play_song :tune
       game_loop { nil }
@@ -61,7 +60,6 @@ class TestGenesisShortNotes < Minitest::Test
     assert shortened, "a game of plain notes keeps them short"
 
     wobbling = VBlank.game "WOBBLY", consoles: %i[gba genesis] do
-      enable_sound
       song(:tune) { voice(:lead) { |v| v.note :C4, :quarter, vibrato: { depth: 5 } } }
       play_song :tune
       game_loop { nil }

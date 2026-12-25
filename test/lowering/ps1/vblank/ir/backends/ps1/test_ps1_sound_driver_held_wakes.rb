@@ -80,7 +80,6 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
     tune = Game.tune
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      enable_sound
       sound_driver(**driver)
       clip = sample :clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000
       music = songs :music, [tune]
@@ -130,7 +129,6 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
     requests = PS1::Runtime::DriverTimer::MOST_REQUESTS + 1
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      enable_sound
       sound_driver(**driver)
       clip = sample :clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000
       songs :music, [tune]
@@ -164,7 +162,6 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
     tune = Game.tune
     driver = wake_after_the_blank(100)
     builder.instance_eval do
-      enable_sound
       sound_driver(**driver)
       clip = sample :clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000
       music = songs :music, [tune]

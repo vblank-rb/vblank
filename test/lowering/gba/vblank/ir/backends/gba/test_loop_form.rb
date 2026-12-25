@@ -265,7 +265,6 @@ class TestLoopForm < Minitest::Test
     kinds = nil
     rom = rom_built_by_hand("LOOPSWEEP") do |b|
       b.screen :bitmap
-      b.enable_sound
       b.define_sound :hit, frequency: 400, duty: :quarter, decay: :fast
       xs = b.list :xs, capacity: 8
       8.times { |i| xs << (i + 1) }

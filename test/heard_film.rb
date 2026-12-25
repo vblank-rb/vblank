@@ -35,7 +35,6 @@ module HeardFilm
   # A game that sounds a tone that does not fade from pass +beep_on+, and paints red and blue by turns.
   private def beeping_game_source(beep_on)
     proc do
-      enable_sound
       shade = 0
       game_loop do
         shade += 1

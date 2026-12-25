@@ -19,7 +19,6 @@ class TestGenesisZ80RomReader < Minitest::Test
   private def game
     tune = SoundMomentsGame.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       tunes = songs :music, [tune]
       count = 0

@@ -37,7 +37,6 @@ module SoundEffectRecordingGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       @piano = instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
       music = songs :music, Array(tune) if tune
       sfx = sound_effects :sfx, effects

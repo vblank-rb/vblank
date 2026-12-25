@@ -22,7 +22,6 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
     pcm = self.class.recording(waves)
     program_of do
       screen :tiled, backdrop: :black
-      enable_sound
       sound_driver interrupts_per_second: wakes
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
@@ -147,7 +146,6 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
     pcm = self.class.recording(40)
     rate = wakes
     program_of do
-      enable_sound
       sound_driver interrupts_per_second: rate
       sfx = sound_effects :sfx, { chime: chime }
       hum = sample :hum, pcm: pcm
@@ -196,7 +194,6 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
     tune = busy_tune
     pcm = self.class.recording(500)
     program_of do
-      enable_sound
       sound_driver interrupts_per_second: 250 if timer
       if timer
         music = songs :music, [tune]
@@ -290,7 +287,6 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
       bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: 128
       sprite :ball, at: [40, 124]
       bar.covers_sprites = true
-      enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
       music.play 0

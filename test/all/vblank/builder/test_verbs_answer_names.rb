@@ -16,7 +16,6 @@ class TestVerbsAnswerNames < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      enable_sound
       answers[:brick] = image(:brick, data: TestVerbsAnswerNames.square(:red))
       answers[:wall] = tiles(:wall, "#" => :brick)
       answers[:hurt] = colors(:hurt, %i[transparent red])

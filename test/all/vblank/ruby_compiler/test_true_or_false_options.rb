@@ -24,7 +24,6 @@ class TestTrueOrFalseOptions < Minitest::Test
     "Builder::Drawing#pixelate status_bar" => ->(b, on) { b.pixelate 4, status_bar: on },
     "Builder::Layers#layer subtract" => ->(b, on) { b.layer(:front, subtract: on) { nil } },
     "Builder::Music#play_song now" => lambda do |b, on|
-      b.enable_sound
       b.song(:tune) { note :C4, :quarter }
       b.play_song :tune, now: on
     end,
@@ -43,7 +42,6 @@ class TestTrueOrFalseOptions < Minitest::Test
     "DSL::Pool#each newest_first" => ->(b, on) { b.pool(:things, capacity: 2, x: 0).each(newest_first: on) { nil } },
     "DSL::Pool#each reach_pushed" => ->(b, on) { b.pool(:things, capacity: 2, x: 0).each(reach_pushed: on) { nil } },
     "Builder::Sound#noise metallic" => lambda do |b, on|
-      b.enable_sound
       b.noise metallic: on
     end,
     "Builder::Sprites#sprite in_front" => ->(b, on) { b.sprite :dot, at: [0, 0], in_front: on },
@@ -55,15 +53,12 @@ class TestTrueOrFalseOptions < Minitest::Test
     "Builder::Tiled#background cells_in_front" => ->(b, on) { b.background :room, tiles: :wall, cells_in_front: on },
     "Builder::Tiled#background first_color_solid" => ->(b, on) { b.background :room, tiles: :wall, first_color_solid: on },
     "DSL::Sample#play loop" => lambda do |b, on|
-      b.enable_sound
       b.sample(:blip, rate: 8192, pcm: [0, 10, 20, 10] * 8).play loop: on
     end,
     "DSL::SongList#play now" => lambda do |b, on|
-      b.enable_sound
       b.songs(:music, [TUNE]).play 0, now: on
     end,
     "DSL::SoundEffectList#play now" => lambda do |b, on|
-      b.enable_sound
       b.sound_effects(:sfx, [TUNE]).play 0, now: on
     end,
     "DSL::Canvas#changed now" => ->(b, on) { b.canvas(:pad, width: 8, height: 8, colors: [:black, :red]).changed now: on },

@@ -81,7 +81,6 @@ module BufferedSnake
 
   GAME = VBlank.game("SNAKEBUF", consoles: %i[gba dos]) do
     screen :bitmap, tear_free: true # <-- the whole difference. Remove it and it tears.
-    enable_sound
     sound_driver
 
     image :skin, "#" => :green, "o" => :yellow do

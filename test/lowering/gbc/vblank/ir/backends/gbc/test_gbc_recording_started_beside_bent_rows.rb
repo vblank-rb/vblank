@@ -34,7 +34,6 @@ class TestGBCRecordingStartedBesideBentRows < Minitest::Test
       tiles :stripes, "#" => :stripe
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       sound_driver interrupts_per_second: Game::WAKES
-      enable_sound
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
       water.scroll_each_row { |row| row & 7 }

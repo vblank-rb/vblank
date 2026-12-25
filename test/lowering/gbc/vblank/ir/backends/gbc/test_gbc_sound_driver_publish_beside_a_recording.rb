@@ -17,7 +17,6 @@ class TestGBCSoundDriverPublishBesideARecording < Minitest::Test
     console = VBlank::Console.described(:gbc)
     rate = Rational(console.cycles_a_second, console.cycles_a_frame) * Rational(30, 7)
     VBlank.game("LONG LIST", consoles: %i[gbc]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]

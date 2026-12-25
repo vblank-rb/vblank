@@ -19,7 +19,6 @@ class TestLoopingRecordingSeam < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       ramp = sample :ramp, pcm: clip, rate: 15_768
       sample :after_it, pcm: Array.new(400, 120), rate: 15_768
       pass = 0

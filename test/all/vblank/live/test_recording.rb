@@ -14,7 +14,6 @@ class TestRecording < Minitest::Test
   private def beeping_game
     builder = Builder.new
     builder.instance_eval do
-      enable_sound
       count = 0
       game_loop do
         count += 1

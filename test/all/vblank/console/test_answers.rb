@@ -10,6 +10,7 @@ class TestAnswers < Minitest::Test
   include DslVerbs
 
   KITS = VBlank::Console.kits
+  SETTINGS = VBlank::Console::Answers::GAME_LINE_SETTINGS
 
   # A table with a verb of each shape a reader is told of.
   module MadeUp
@@ -27,7 +28,7 @@ class TestAnswers < Minitest::Test
 
   def test_every_verb_has_an_answer_on_every_console
     KITS.each do |kit|
-      undecided = dsl_verbs.reject { |verb| kit.answers::ANSWERS.key?(verb) }
+      undecided = (dsl_verbs + SETTINGS).reject { |verb| kit.answers::ANSWERS.key?(verb) }
       assert_empty undecided, <<~MSG
         These verbs have no #{kit.title} answer in #{kit.answers.name}:
           #{undecided.join(', ')}
@@ -37,9 +38,16 @@ class TestAnswers < Minitest::Test
     end
   end
 
+  # A setting's row is under its keyword of the game line, `sound:`.
+  def test_every_setting_with_an_answer_is_a_setting_a_build_takes
+    settings = VBlank::Cartridge::Options.members.map { |name| :"#{name}:" }
+
+    assert_empty SETTINGS - settings
+  end
+
   def test_every_answer_is_for_a_verb_a_game_can_write
     KITS.each do |kit|
-      strays = kit.answers::ANSWERS.keys - dsl_verbs
+      strays = kit.answers::ANSWERS.keys - dsl_verbs - SETTINGS
       assert_empty strays, "#{kit.answers.name} answers for things that are not verbs: #{strays.join(', ')}"
     end
   end

@@ -28,7 +28,6 @@ class TestRecordedEffectCost < Minitest::Test
     notes = %i[C4 E4].each_with_index.map { |key, n| Score::Note.new(at: n * 10, key: key) }
     game = VBlank.game "COST", consoles: %i[gba] do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 400, rate: 8000, note: :C4
       music = songs :music, [Score.new(tempo: 150, parts: Array.new(parts) { Score::Part.new(plays: :piano, notes: notes) })]
       list = effects.map { |plays| Score.new(tempo: 150, parts: [Score::Part.new(plays: plays, notes: notes)]) }

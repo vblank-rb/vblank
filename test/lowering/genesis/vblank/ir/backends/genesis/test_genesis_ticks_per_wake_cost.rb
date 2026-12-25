@@ -26,7 +26,6 @@ class TestGenesisTicksPerWakeCost < Minitest::Test
     chime = tune(rate, rate / 2, %i[C5 E5 G5])
     game = VBlank.game("TICKSCOST", consoles: %i[genesis]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       music = songs :music, { tune: song }
       sfx = sound_effects(:sfx, { chime: chime }) if effects_and_volume

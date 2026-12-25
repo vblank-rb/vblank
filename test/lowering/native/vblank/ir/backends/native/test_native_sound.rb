@@ -23,7 +23,6 @@ class TestNativeSound < Minitest::Test
 
   def test_switching_sound_on_and_a_beep
     program = program_of do
-      enable_sound
       define_sound :ping, frequency: 880, duty: :quarter, decay: :fast
       count = 0
       game_loop do
@@ -39,7 +38,6 @@ class TestNativeSound < Minitest::Test
   # Two parts in step, an introduction played once, and the rest coming round three times.
   def test_a_song_plays_its_parts_together_and_comes_round_from_its_loop_point
     program = program_of do
-      enable_sound
       song :tune do
         tempo 600
         voice :melody do
@@ -65,7 +63,6 @@ class TestNativeSound < Minitest::Test
   # Turned down by hand, then faded out and in: every held note follows, at the volume in force.
   def test_the_music_volume_and_its_fades_reach_the_notes_sounding
     program = program_of do
-      enable_sound
       song :tune do
         tempo 300
         note :C4, :half
@@ -89,7 +86,6 @@ class TestNativeSound < Minitest::Test
   # song taking over.
   def test_stopping_starting_over_and_switching_songs
     program = program_of do
-      enable_sound
       song(:one) { tempo 300; note :C4, :quarter; note :D4, :quarter }
       song(:two) { tempo 300; note :A4, :eighth; note :B4, :eighth }
       count = 0
@@ -116,7 +112,6 @@ class TestNativeSound < Minitest::Test
   # and one spelled out, and a hit with nothing said at all.
   def test_the_wave_and_noise_verbs
     program = program_of do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -138,7 +133,6 @@ class TestNativeSound < Minitest::Test
   # coming round twice.
   def test_a_song_plays_parts_on_the_wave_voice_and_the_noise_voice
     program = program_of do
-      enable_sound
       song :tune do
         tempo 600
         voice(:lead) { note :C5, :quarter; note :E5, :quarter }
@@ -170,7 +164,6 @@ class TestNativeSound < Minitest::Test
   # wave voice takes each new volume as it plays, and a hit is struck at the volume in force.
   def test_the_music_volume_reaches_the_wave_voice_and_the_next_hit
     program = program_of do
-      enable_sound
       song :tune do
         tempo 300
         voice(:pad, plays: PULSE) { note :C3, :half; rest :quarter; note :E3, :quarter }
@@ -193,7 +186,6 @@ class TestNativeSound < Minitest::Test
   # song stopped: the log holds each in the order it happened.
   def test_the_games_own_wave_and_noise_beside_a_songs
     program = program_of do
-      enable_sound
       song :tune do
         tempo 300
         voice(:pad, plays: :triangle) { note :C3, :quarter; note :E3, :quarter }

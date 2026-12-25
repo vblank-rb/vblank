@@ -26,7 +26,6 @@ class TestSoundEffectsAtOnceOnTheColor < Minitest::Test
     effects[:grouped] = effect(8, group: :voice, priority: 1)
     settings = { interrupts_per_second: WAKES, effects_at_once: cap, **driver }
     VBlank.game("AT ONCE", consoles: %i[gbc]) do
-      enable_sound
       sound_driver(**settings)
       fx = sound_effects :sfx, effects
       pass = 0

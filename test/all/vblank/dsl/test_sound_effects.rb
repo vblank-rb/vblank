@@ -48,7 +48,6 @@ module SoundEffectsGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, Array(tune) if tune
       sfx = sound_effects :sfx, effects
       pass = 0
@@ -338,17 +337,6 @@ class TestSoundEffects < Minitest::Test
     b.finalize_program
 
     assert_operator notes_by_frame(b.program, 30).length, :>=, 2
-  end
-
-  def test_a_line_asking_for_sound_after_effects_is_no_mistake
-    effects = { ping: every_ten_ticks(:C4) }
-    b = Builder.new
-    b.instance_eval do
-      screen :bitmap
-      sound_effects :sfx, effects
-      enable_sound
-    end
-    pass
   end
 
   def test_an_effect_plays_once_from_the_frame_it_is_asked_for
@@ -761,7 +749,6 @@ class TestSoundEffects < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :bitmap
-        enable_sound
         instrument :piano, pcm: [60, -60] * 400, rate: 8000, note: :C4
         instance_exec(&program)
       end
@@ -780,7 +767,6 @@ class TestSoundEffects < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, { rumble: score }
       game_loop { sfx.play :rumble }
     end

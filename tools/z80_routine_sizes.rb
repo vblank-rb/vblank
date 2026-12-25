@@ -20,7 +20,6 @@ notes = (0...40).map { |tick| score::Note.new(at: tick, key: tick.even? ? :C5 : 
 song = score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true, parts: [score::Part.new(notes: notes)])
 
 game = VBlank.game("Z80 SIZES", consoles: %i[genesis]) do
-  enable_sound
   sound_driver interrupts_per_second: 50
   tunes = songs :music, [song]
   count = 0

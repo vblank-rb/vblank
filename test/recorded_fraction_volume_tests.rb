@@ -25,7 +25,6 @@ module RecordedFractionVolumeGames
   private def fraction_game(loudness, as:, builder: VBlank::Builder.new)
     score = fraction_score(loudness)
     builder.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * 16_000, rate: 32_000, note: :C4
       if as == :song
         music_volume 100

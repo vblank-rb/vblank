@@ -51,7 +51,6 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
                        parts: [Part.new(plays: plays, notes: struck)])
     wakes = driver_wakes(:genesis, rate)
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes, **driver
       sfx = sound_effects :sfx, { chime: effect }
       pass = 0
@@ -166,7 +165,6 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   private def samples_of_notes(*notes)
     effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 12, plays_once: true, parts: [Part.new(notes: notes)])
     cartridge = VBlank.build("STRIKES", console: :genesis, out: nil, err: nil) do
-      enable_sound
       sound_driver interrupts_per_second: 100
       sfx = sound_effects :sfx, { chime: effect }
       pass = 0

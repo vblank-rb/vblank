@@ -61,7 +61,6 @@ class TestGenesisZ80SongHold < Minitest::Test
   # The game holds the music on pass +hold_at+ and releases it on +release_at+ (nil: never).
   private def program_of(score, hold_at: 10, release_at: 24)
     game = VBlank.game("Z80 HOLD", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [score]
       count = 0
@@ -146,7 +145,6 @@ class TestGenesisZ80SongHold < Minitest::Test
 
   def test_a_new_song_ends_the_hold
     game = VBlank.game("Z80 HOLD NEW", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [Score.new(tempo: 60, ticks_per_beat: 24, length: 20, plays_once: true, parts: [Score::Part.new(notes: (0...20).map { |tick| Score::Note.new(at: tick, key: :C5, length: 1) })]),
                              Score.new(tempo: 60, ticks_per_beat: 24, length: 20, plays_once: true, parts: [Score::Part.new(notes: (0...20).map { |tick| Score::Note.new(at: tick, key: :E5, length: 1) })])]

@@ -45,7 +45,6 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
     holds = HOLDS
     VBlank.build("GBAHELD", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver(**driver)
       sfx = sound_effects :sfx, { hit: hit }
       held = 0

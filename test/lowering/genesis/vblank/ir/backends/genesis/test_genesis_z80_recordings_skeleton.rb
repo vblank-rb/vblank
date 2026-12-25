@@ -63,7 +63,6 @@ class TestGenesisZ80RecordingsSkeleton < Minitest::Test
 
   private def game_body(score, wakes_a_second)
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       tunes = songs :music, [score]
       count = 0

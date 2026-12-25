@@ -67,7 +67,6 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
     clip = Array.new(64) { |i| (i < 32 ? 40 : -40) }
     game = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     game.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: Game::WAKES
       effects = sound_effects :sfx, { chime: hit }
       tunes = songs :music, [tune]
@@ -100,7 +99,6 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
     hit = Game.chime
     game = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     game.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: Game::WAKES
       effects = sound_effects :sfx, { chime: hit }
       tunes = songs :music, [tune]
@@ -127,7 +125,6 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
     game = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     tune = Game.tune
     game.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: Game::WAKES
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       tunes = songs :music, [tune]
@@ -156,7 +153,6 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
     clip = Array.new(samples) { |i| (i % 64 < 32 ? 40 : -40) }
     game = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     game.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: Game::WAKES
       tunes = songs :music, [tune]
       shout = sample(:clip, pcm: clip, rate: 13_000)

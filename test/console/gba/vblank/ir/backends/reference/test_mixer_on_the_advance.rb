@@ -184,7 +184,6 @@ class TestMixerOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :keys, pcm: SAWTOOTH.first(1200), rate: 8000, note: :C4, **instrument_words
       song :tune do
         tempo 300
@@ -251,7 +250,6 @@ class TestMixerOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :tone, pcm: [127, 127, -127, -127] * 64, rate: 8000, note: :C4, holds_from: 0
       music = songs :music, [tune]
       game_loop { music.play 0 }
@@ -266,7 +264,6 @@ class TestMixerOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :keys, pcm: SAWTOOTH.first(1200), rate: 8000, note: :C4
       song :tune do
         tempo 300
@@ -409,7 +406,6 @@ class TestMixerOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :keys, pcm: SAWTOOTH.first(2400), rate: 8000, note: :C4
       instrument :reed, pcm: SAWTOOTH.reverse.first(2400), rate: 8000, note: :C4
       music = songs :music, [tune]
@@ -450,7 +446,6 @@ class TestMixerOnTheAdvance < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :bitmap
-        enable_sound
         instrument :keys, pcm: SAWTOOTH.first(1200), rate: 8000, note: :C4
         clip = sample :clip, pcm: SAWTOOTH.reverse, rate: 8000, **shape
         song :tune do

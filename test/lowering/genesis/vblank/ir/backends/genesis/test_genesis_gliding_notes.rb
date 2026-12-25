@@ -24,7 +24,6 @@ class TestGenesisGlidingNotes < Minitest::Test
               [Score::Note.new(at: 0, hz: ROOT, length: 23)]
             end
     VBlank.build("GLIDES", console: :genesis, out: nil, err: nil) do
-      enable_sound
       instrument :tone, pcm: [90, -90] * (RATE * FRAMES / 60 / 2), rate: RATE, note: :C4
       music = songs :music, [Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4,
                                        plays_once: true)]

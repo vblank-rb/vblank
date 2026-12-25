@@ -40,7 +40,6 @@ class TestGBCSoundDriverPassEnd < Minitest::Test
     solid = Minitest::Test::SOLID_TILE
     VBlank.game("PASS END", consoles: %i[gbc]) do
       screen :tiled
-      enable_sound
       sound_driver interrupts_per_second: rate if rate
       image(:dot, "#" => :white) { solid }
       dot = sprite :dot, at: [0, 60]
@@ -212,7 +211,6 @@ class TestGBCSoundDriverPassEnd < Minitest::Test
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 32 }
       covering = status_bar :bar, tiles: :stripes, map: ["#" * 20] * 2, top: 128 if bar
       dots = Array.new(sprites ? 8 : 0) { |i| sprite :"dot#{i}", at: [4 + (i * 15), 40], image: :dot }
-      enable_sound
       sound_driver interrupts_per_second: rate if rate
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]

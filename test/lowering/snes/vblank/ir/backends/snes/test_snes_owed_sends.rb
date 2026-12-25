@@ -112,7 +112,6 @@ class TestSNESOwedSends < Minitest::Test
     last_row = LAST_ROW
     VBlank.build("CALIBRATE", console: :snes, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, effects
       count = 0
@@ -135,7 +134,6 @@ class TestSNESOwedSends < Minitest::Test
     last_row = LAST_ROW
     VBlank.game("OWED SENDS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, effects
       count = 0

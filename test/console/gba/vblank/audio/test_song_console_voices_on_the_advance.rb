@@ -24,7 +24,6 @@ class TestSongConsoleVoicesOnTheAdvance < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :full do
         tempo 150 # a quarter is 24 frames
@@ -74,4 +73,3 @@ class TestSongConsoleVoicesOnTheAdvance < Minitest::Test
     assert_equal 1, i.peak_voices, "the wave and noise parts took none"
   end
 end
-

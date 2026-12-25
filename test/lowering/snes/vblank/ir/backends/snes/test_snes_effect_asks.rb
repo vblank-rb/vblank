@@ -83,7 +83,6 @@ class TestSNESEffectAsks < Minitest::Test
     effects[:second] = one(:G5, group: :pair, priority: 1, length: 30)
     plain = effects.keys.grep(/\Ae/)
     program = VBlank.game("LATE ASKS", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       pass = 0
       game_loop do
@@ -121,7 +120,6 @@ class TestSNESEffectAsks < Minitest::Test
   # Every fourth pass asks one of +effects+ one time more than the last did, the two of +asked+ in turn.
   def asked_more_and_more(effects, asked)
     VBlank.game("MORE ASKS", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       pass = 0
       game_loop do
@@ -152,7 +150,6 @@ class TestSNESEffectAsks < Minitest::Test
   # A song beside +effects+, every one in +asked+ asked, in that order, on every +every+th pass.
   def game(effects, every, asked)
     VBlank.game("ASKS", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }

@@ -21,7 +21,6 @@ class TestIRGuardrailInterruptFromCartridge < Minitest::Test
     err = StringIO.new
     VBlank.build("CROWDED", console: :gba, out: StringIO.new, err: err, profile: false) do
       screen :bitmap
-      enable_sound
       song(:tune) { voice(1) { note :C4, :quarter } }
       total = 0
       ticks = 0
@@ -58,7 +57,6 @@ class TestIRGuardrailInterruptFromCartridge < Minitest::Test
     err = StringIO.new
     rom = VBlank.build("CROWDED", console: :gba, out: StringIO.new, err: err, profile: false) do
       screen :bitmap
-      enable_sound
       song(:tune) { voice(1) { note :C4, :quarter } }
       total = 0
       ticks = 0

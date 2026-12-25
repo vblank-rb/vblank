@@ -31,7 +31,6 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   # frames it sounds.
   private def game(tune: true, volume: 12, note_length: 10)
     VBlank.build("EFFECTS", console: :snes, out: nil, err: nil) do
-      enable_sound
       instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
       parts = Array.new(8) do |k|
         Part.new(plays: :piano, notes: Array.new(12) { |n| Note.new(at: (n * 24) + (k * 3), key: :C3, length: 16) })

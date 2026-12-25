@@ -16,7 +16,6 @@ class TestMusicCartridge < Minitest::Test
 
   def test_song_defines_and_stores
     rom = build do
-      enable_sound
       song :melody do
         tempo 120
         note :C4, :quarter
@@ -33,7 +32,6 @@ class TestMusicCartridge < Minitest::Test
 
   def test_play_song_emits_code
     rom = build do
-      enable_sound
       song :bgm do
         tempo 120
         note :C4, :quarter
@@ -56,7 +54,6 @@ class TestMusicCartridge < Minitest::Test
 
   def test_stop_music_emits_code
     rom = build do
-      enable_sound
       song :bgm do
         note :C4, :quarter
       end
@@ -70,7 +67,6 @@ class TestMusicCartridge < Minitest::Test
 
   def test_stop_music_standalone
     rom = build do
-      enable_sound
       stop_music
       halt
     end
@@ -99,7 +95,6 @@ class TestMusicCartridge < Minitest::Test
 
   def test_song_and_beep_coexist
     rom = build do
-      enable_sound
       define_sound :hit, frequency: 880, duty: :quarter, decay: :fast
 
       song :bgm do
@@ -125,7 +120,6 @@ class TestMusicCartridge < Minitest::Test
   def test_music_runs_in_mgba
     rom = build do
       screen :bitmap
-      enable_sound
 
       song :test_melody do
         tempo 140

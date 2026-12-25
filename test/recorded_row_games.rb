@@ -17,7 +17,6 @@ module RecordedRowGames
                      end)
     VBlank.game("ROW TABLES", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: ROW_GAME_WAKES
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4, envelope: envelope
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4, envelope: envelope

@@ -51,7 +51,6 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   # The game: it asks for the first song on its third pass.
   private def program_of(*scores)
     game = VBlank.game("Z80 SONGS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores
       count = 0
@@ -68,7 +67,6 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   # does.
   private def program_asking_every_pass(*scores)
     game = VBlank.game("Z80 SONGS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores
       game_loop do
@@ -120,7 +118,6 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   # given one.
   private def program_stopping_at(score, stop_at)
     game = VBlank.game("Z80 STOPS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [score]
       count = 0
@@ -198,7 +195,6 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   # table that far on in the cartridge.
   private def filler_body(filler, scores)
     proc do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores
       padding = table :padding, Array.new(filler) { |at| at & 0x7F }, width: :byte
@@ -277,7 +273,6 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   private def bytes_copied_and_filled(pad_bytes)
     score = squares_and_noise
     body = proc do
-      enable_sound
       sound_driver interrupts_per_second: 50
       tunes = songs :music, [score]
       count = 0
@@ -326,7 +321,6 @@ class TestGenesisZ80SongPlayer < Minitest::Test
   private def psg_bytes_written(scores, frames)
     rom = Driver.with_clock_driver_built(plays_songs: true) do
       VBlank.build("PSGSONG", console: :genesis, out: StringIO.new, err: StringIO.new) do
-        enable_sound
         sound_driver interrupts_per_second: WAKES
         tunes = songs :music, scores
         count = 0

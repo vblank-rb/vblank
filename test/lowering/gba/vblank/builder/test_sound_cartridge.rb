@@ -11,27 +11,11 @@ class TestSoundCartridge < Minitest::Test
   end
 
   # ========================================================================
-  # enable_sound
-  # ========================================================================
-
-  def test_enable_sound_emits_master_registers
-    rom = build do
-      enable_sound
-      halt
-    end
-
-    # Should write to SOUNDCNT_X (0x04000084), SOUNDCNT_L (0x04000080),
-    # and SOUNDCNT_H (0x04000082) — 3 register writes × 3 instructions each
-    assert_operator rom.code_offset, :>, 0xC0 + (3 * 3 * 4)
-  end
-
-  # ========================================================================
   # beep — built-in presets
   # ========================================================================
 
   def test_beep_high
     rom = build do
-      enable_sound
       beep :high
       halt
     end
@@ -40,7 +24,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_beep_low
     rom = build do
-      enable_sound
       beep :low
       halt
     end
@@ -49,7 +32,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_beep_blip
     rom = build do
-      enable_sound
       beep :blip
       halt
     end
@@ -58,7 +40,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_beep_score
     rom = build do
-      enable_sound
       beep :score
       halt
     end
@@ -67,7 +48,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_beep_thud
     rom = build do
-      enable_sound
       beep :thud
       halt
     end
@@ -80,7 +60,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_beep_with_frequency
     rom = build do
-      enable_sound
       beep 440
       halt
     end
@@ -89,7 +68,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_beep_with_frequency_and_options
     rom = build do
-      enable_sound
       beep 660, duty: :quarter, decay: :slow, volume: 10
       halt
     end
@@ -102,7 +80,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_define_sound_and_beep
     rom = build do
-      enable_sound
       define_sound :paddle_hit, frequency: 880, duty: :quarter, decay: :fast
       beep :paddle_hit
       halt
@@ -112,7 +89,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_define_sound_overrides_defaults
     rom = build do
-      enable_sound
       define_sound :custom, frequency: 500, duty: :eighth, decay: :none, volume: 8
       beep :custom
       halt
@@ -123,7 +99,6 @@ class TestSoundCartridge < Minitest::Test
   def test_beep_preset_overridden_by_kwargs
     # Custom preset says volume: 15, but caller overrides to 5
     rom = build do
-      enable_sound
       define_sound :loud, frequency: 880, volume: 15
       beep :loud, volume: 5
       halt
@@ -138,7 +113,6 @@ class TestSoundCartridge < Minitest::Test
   def test_all_duty_cycles
     %i[eighth quarter half square three_quarter].each do |duty|
       rom = build do
-        enable_sound
         beep 440, duty: duty
         halt
       end
@@ -153,7 +127,6 @@ class TestSoundCartridge < Minitest::Test
   def test_all_decay_presets
     %i[fast medium slow none].each do |decay|
       rom = build do
-        enable_sound
         beep 440, decay: decay
         halt
       end
@@ -168,7 +141,6 @@ class TestSoundCartridge < Minitest::Test
   def test_beep_writes_correct_frequency_value
     # 440 Hz: freq_val = 2048 - 131072/440 = 2048 - 298 = 1750
     rom = VBlank.build("TEST", console: :gba, code: "BTST", maker: "01", validate: false, out: nil, err: nil) do
-      enable_sound
       beep 440
       halt
     end
@@ -197,7 +169,6 @@ class TestSoundCartridge < Minitest::Test
   def test_sound_runs_in_mgba
     rom = build do
       screen :bitmap
-      enable_sound
 
       define_sound :chirp, frequency: 880, duty: :quarter, decay: :fast
 
@@ -217,7 +188,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_noise_preset_builds
     rom = build do
-      enable_sound
       noise :explosion
       halt
     end
@@ -230,7 +200,6 @@ class TestSoundCartridge < Minitest::Test
 
   def test_wave_tone_builds
     rom = build do
-      enable_sound
       wave :triangle, :C4
       stop_wave
       halt

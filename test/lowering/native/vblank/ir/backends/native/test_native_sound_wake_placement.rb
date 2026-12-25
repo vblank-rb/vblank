@@ -23,7 +23,6 @@ class TestNativeSoundWakePlacement < Minitest::Test
   # waking 100 times a second: wakes fall at a different line of each frame.
   HUNDRED_A_SECOND = VBlank.game("WAKES100", consoles: %i[gba]) do
     screen :bitmap
-    enable_sound
     sound_driver interrupts_per_second: 100
     sfx = sound_effects :sfx, { blip: BLIP }
     count = 0
@@ -39,7 +38,6 @@ class TestNativeSoundWakePlacement < Minitest::Test
   # The same game on the console's own timer, which wakes twice a frame.
   OWN_TIMER = VBlank.game("WAKESOWN", consoles: %i[gba]) do
     screen :bitmap
-    enable_sound
     sound_driver
     sfx = sound_effects :sfx, { blip: BLIP }
     count = 0

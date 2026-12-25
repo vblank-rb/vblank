@@ -38,7 +38,6 @@ class TestSongPartsOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instance_exec(&tune)
       hum = sample :hum, pcm: [20, -20] * 4000, rate: 8000
       hum.play(loop: true)
@@ -71,7 +70,6 @@ class TestSongPartsOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :organ, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :pads do
         %i[C4 E4 G4 C5].each_with_index { |pitch, n| voice(:"pad_#{n}", plays: :organ) { note pitch, :whole } }

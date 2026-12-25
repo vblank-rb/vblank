@@ -15,7 +15,6 @@ class TestBRRRecordingsInterpreter < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       yield(self).play(loop: true)
       game_loop { wait_vblank }
     end

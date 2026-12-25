@@ -63,7 +63,6 @@ class TestGenesisZ80RecordedParts < Minitest::Test
     pcm = (0...samples).map { |index| ((index * 5) % PERIOD) - 128 }
     scores = Array(score)
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       sample :voice, pcm: pcm, rate: rate, holds_from: holds_from
       scratch_pad = (table :scratch_pad, Array.new(pad, 1), width: :byte) if pad.positive?

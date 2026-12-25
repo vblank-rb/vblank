@@ -21,7 +21,6 @@ module GlidingNoteTests
   private def effect(*notes)
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * (RATE * FRAMES / 60 / 2), rate: RATE, note: :C4
       sfx = sound_effects :sfx, { chirp: Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4) }
       passes = 0
@@ -42,7 +41,6 @@ module GlidingNoteTests
   private def song_of(*notes, envelope: nil)
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * (RATE * FRAMES / 60 / 2), rate: RATE, note: :C4
       music = songs :music, [Score.new(parts: [Score::Part.new(plays: :tone, envelope: envelope, notes: notes)], tempo: 150,
                                        ticks_per_beat: 4, plays_once: true)]
@@ -57,7 +55,6 @@ module GlidingNoteTests
   private def song_block(glides:)
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * (RATE * FRAMES / 60 / 2), rate: RATE, note: :C4
       song(:tune) do
         tempo 150 # a quarter is 24 frames, an eighth 12

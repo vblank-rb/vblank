@@ -17,7 +17,6 @@ class TestGBASongShapeCount < Minitest::Test
     tune = VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: notes, vibrato: { depth: 2, speed: 6 })])
     rom = VBlank.build("COUNT", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 100
       songs(:music, [tune]).play 0
       game_loop {}

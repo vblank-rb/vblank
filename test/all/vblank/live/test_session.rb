@@ -291,7 +291,6 @@ class TestSession < Minitest::Test
   # frame's sound on, and the three before are silent.
   def test_each_pass_hands_the_device_the_sound_of_its_frame
     program = game do
-      enable_sound
       x = 0
       game_loop do
         beep 440, duty: :half, decay: :none, volume: 15 if x == 2
@@ -400,7 +399,6 @@ class TestSession < Minitest::Test
   # the while (each frame's sound is new samples), a number drawn, a list pushed and shifted.
   private def garbage_making_game
     game do
-      enable_sound
       x = 0
       trail = list :trail, capacity: 8
       game_loop do

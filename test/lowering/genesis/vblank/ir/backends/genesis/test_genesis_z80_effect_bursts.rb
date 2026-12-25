@@ -25,7 +25,6 @@ class TestGenesisZ80EffectBursts < Minitest::Test
     sounds = effects.times.to_h { |number| [:"chime#{number}", chime(KEYS.fetch(number))] }
     names = sounds.keys
     VBlank.game("Z80 BURST", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, sounds
       count = 0

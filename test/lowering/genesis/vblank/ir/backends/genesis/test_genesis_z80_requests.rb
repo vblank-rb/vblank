@@ -23,7 +23,6 @@ class TestGenesisZ80Requests < Minitest::Test
     tune = SoundMomentsGame.tune
     chime = SoundMomentsGame.chime
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       effects = sound_effects :sfx, { chime: chime }
       tunes = songs :music, [tune]
@@ -116,7 +115,6 @@ class TestGenesisZ80Requests < Minitest::Test
   private def asking_game(asks:, stop: false)
     chime = SoundMomentsGame.chime
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       effects = sound_effects :sfx, { chime: chime }
       count = 0

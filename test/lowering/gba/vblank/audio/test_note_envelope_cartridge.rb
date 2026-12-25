@@ -48,7 +48,6 @@ class TestNoteEnvelopeCartridge < Minitest::Test
   private def build(envelope, holds_from: nil, tune: score(envelope))
     VBlank.build("ENVELOPE", console: :gba, code: "BENV", maker: "01", validate: false, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       instrument :tone, pcm: RECORDING, rate: RATE, note: :C4, holds_from: holds_from
       music = songs :music, [tune]
       music.play 0
@@ -69,7 +68,6 @@ class TestNoteEnvelopeCartridge < Minitest::Test
   private def the_waves_own_step
     control = VBlank.build("ENVELOPE", console: :gba, code: "BENV", maker: "01", validate: false, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       tone = sample :tone, pcm: RECORDING, rate: RATE, note: :C4
       started = 0
       game_loop do
@@ -177,7 +175,6 @@ class TestNoteEnvelopeCartridge < Minitest::Test
     )
     held = VBlank.build("ENVELOPE", console: :gba, code: "BENV", maker: "01", validate: false, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       instrument :tone, pcm: short, rate: RATE, note: :C4, holds_from: 0
       music = songs :music, [tune]
       music.play 0

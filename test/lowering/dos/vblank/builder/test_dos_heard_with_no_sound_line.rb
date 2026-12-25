@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "heard_without_enable_sound_tests"
+require "heard_with_no_sound_line_tests"
 
-class TestDOSHeardWithoutEnableSound < Minitest::Test
-  include HeardWithoutEnableSound
+class TestDOSHeardWithNoSoundLine < Minitest::Test
+  include HeardWithNoSoundLine
 
   private def console = :dos
 

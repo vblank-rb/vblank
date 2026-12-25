@@ -150,7 +150,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `rand` — works: the same as on the Advance.
 - `chance` — works: the same as on the Advance.
 - `random_numbers` — works: the same as on the Advance.
-- `enable_sound` — works: an AdLib card for music and effects, and a Sound Blaster for recordings. A main volume lowers every AdLib voice, the beep included.
+- `sound:` — works: an AdLib card for music and effects, and a Sound Blaster for recordings. A main volume lowers every AdLib voice, the beep included.
 - `define_sound` — works: a beep is one FM voice of the AdLib's chip, a plain sine wave. The chip cannot make the width of a square wave, so `duty:` is not heard. A fade lowers the voice one step of loudness every few 64ths of a second, as the other consoles' voices fade.
 - `beep` — works: see `define_sound`. A beep has an AdLib voice of its own, so it does not cut the second square part of a song as it does on the Advance.
 - `noise` — works: the AdLib has no noise voice. The processor mixes a hiss into the recordings the Sound Blaster plays.

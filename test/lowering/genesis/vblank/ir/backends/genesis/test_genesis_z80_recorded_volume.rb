@@ -40,7 +40,6 @@ class TestGenesisZ80RecordedVolume < Minitest::Test
   private def body_of(score, levels, wakes: 50, pad: 0, samples: SAMPLES, beep_at: nil, wave_at: nil)
     pcm = (0...samples).map { |index| ((index * 5) % PERIOD) - 128 }
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       sample :voice, pcm: pcm, rate: RATE
       scratch_pad = (table :scratch_pad, Array.new(pad, 1), width: :byte) if pad.positive?

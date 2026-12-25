@@ -35,7 +35,6 @@ class TestSoundEffectPlayerSize < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :voice, pcm: [20, -20] * 400, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects
       pass = 0
@@ -65,7 +64,6 @@ class TestSoundEffectPlayerSize < Minitest::Test
     hit = Score.new(tempo: 150, priority: 68, parts: [Part.new(plays: :sawtooth, notes: NOTES)])
     game = VBlank.game "WAVES", consoles: %i[gba] do
       screen :bitmap
-      enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, [hit]
       pass = 0

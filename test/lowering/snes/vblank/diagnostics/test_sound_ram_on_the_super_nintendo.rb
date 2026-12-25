@@ -22,7 +22,6 @@ class TestSoundRAMOnTheSuperNintendo < Minitest::Test
 
   private def with_sound_read
     cartridge = VBlank.build("BRRRAM", console: :snes, out: nil, err: nil) do
-      enable_sound
       clip = sample :clip, brr: BRRRecordings::QUIET, brr_loop: BRRRecordings::QUIET_LOOP, rate: 32_000
       pass = 0
       game_loop do

@@ -31,7 +31,6 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       tiles :stripes, "#" => :stripe
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       sound_driver(**driver)
-      enable_sound
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
@@ -152,7 +151,6 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       tiles :stripes, "#" => :stripe
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       sound_driver(interrupts_per_second: Game::WAKES)
-      enable_sound
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
       water.scroll_each_row { |row| row & 7 }
@@ -236,7 +234,6 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     VBlank.game("COPYING", consoles: %i[gbc]) do
       screen :bitmap
       sound_driver(**driver)
-      enable_sound
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm if recording
@@ -274,7 +271,6 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     VBlank.game("REPAINTING", consoles: %i[gbc]) do
       screen :bitmap
       sound_driver(**driver)
-      enable_sound
       effects = sound_effects :sfx, { chime: ring } if chime
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm if recording
@@ -303,7 +299,6 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       tiles :blocks, "#" => :on, "o" => :off
       wall = background :wall, tiles: :blocks, map: Array.new(18) { "o" * 20 }
       sound_driver(**driver)
-      enable_sound
       music = songs :music, [tune]
       count = 0
       game_loop do
@@ -404,7 +399,6 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
         wall = background :wall, tiles: :blocks, map: Array.new(18) { "o" * 20 }
       end
       sound_driver(**(rate ? { interrupts_per_second: rate } : {}))
-      enable_sound
       effects = sound_effects :sfx, { chime: ring }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm if recording
@@ -507,7 +501,6 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       tiles :blocks, "#" => :on, "o" => :off
       wall = background :wall, tiles: :blocks, map: Array.new(18) { "o" * 20 }
       sound_driver(**driver)
-      enable_sound
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
@@ -574,7 +567,6 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
       bar.covers_sprites = true
       sprite :stripe, at: [40, 124]
       sound_driver(interrupts_per_second: Rational(8000, 96))
-      enable_sound
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
       count = 0

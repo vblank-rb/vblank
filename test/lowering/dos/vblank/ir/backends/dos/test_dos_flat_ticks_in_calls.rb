@@ -44,7 +44,6 @@ class TestDOSFlatTicksInCalls < Minitest::Test
   private def singing_and_saving
     VBlank.game("FLATTICKS", consoles: %i[dos], variants: { dos: :none }) do
       screen :bitmap
-      enable_sound
       tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
       best = save_var :best, 5
       pass = 0

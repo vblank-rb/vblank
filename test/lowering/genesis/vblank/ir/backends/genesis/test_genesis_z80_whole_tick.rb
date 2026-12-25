@@ -36,7 +36,6 @@ class TestGenesisZ80WholeTick < Minitest::Test
     notes = (0...8).map { |at| Score::Note.new(at: at, key: at.even? ? :C4 : :E4, length: 1) }
     score = Score.new(tempo: tempo, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: notes)])
     game = VBlank.game("Z80 WHOLE TICK", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music = songs :music, [score]
       count = 0
@@ -95,7 +94,6 @@ class TestGenesisZ80WholeTick < Minitest::Test
 
   private def table_of(scores: [], sounds: nil)
     game = VBlank.game("Z80 TOO BIG", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores unless scores.empty?
       sfx = sound_effects :sfx, sounds if sounds

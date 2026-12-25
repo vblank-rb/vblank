@@ -15,7 +15,6 @@ class TestGenesisZ80RunEnd < Minitest::Test
 
   private def program_of(score)
     game = VBlank.game("Z80 RUN END", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [score]
       count = 0

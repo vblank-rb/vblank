@@ -30,7 +30,6 @@ class TestSoundEffectOnTimerCartridge < Minitest::Test
     # interpreter, and the timer, which counts from power-on, is at the same place on both.
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: wakes, **counts
       list = sound_effects :sfx, { chime: effect }
       tunes = songs(:music, [tune]) if song_on

@@ -27,7 +27,6 @@ class TestSNESModeRecordings < Minitest::Test
   private def game(hall: HALL, cave: CAVE, cave_called_by_name: false)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
-      enable_sound
       echo = sample :hall_echo, pcm: hall, rate: 32_000
       drip = sample :cave_drip, pcm: cave, rate: 32_000
       chime = sample :chime, pcm: CHIME, rate: 32_000

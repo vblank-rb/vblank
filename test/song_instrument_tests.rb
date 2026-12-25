@@ -28,7 +28,6 @@ module SongInstrumentsSharing
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song(:tune) { tempo 150; voice(:melody, plays: :piano, &tune) } # a quarter is 24 frames
       clips = (0...CLIPS).map { |n| sample :"s#{n}", pcm: [25 + n, -25 - n] * 1000, rate: 2000 }
@@ -71,7 +70,6 @@ module SongInstrumentsTests
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :tune do
         tempo 360 # a quarter is ten frames
@@ -113,7 +111,6 @@ module SongInstrumentsTests
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :tune do
         tempo 360
@@ -143,7 +140,6 @@ module SongInstrumentsTests
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       music = songs :music, [score.new(parts: [score::Part.new(plays: :piano, notes: [score::Note.new(at: 0, hz: 300)])], plays_once: true, length: 96)]
       music.play 0
@@ -194,7 +190,6 @@ module SongInstrumentsTests
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song(:tune) { voice(:melody, plays: :piano) { note :C4, :whole } }
       song(:beeps) { note :C5, :whole }
@@ -221,7 +216,6 @@ module SongInstrumentsTests
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       piano = instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song(:tune) { voice(:melody, plays: piano) { note :C4, :whole } }
       play_song :tune

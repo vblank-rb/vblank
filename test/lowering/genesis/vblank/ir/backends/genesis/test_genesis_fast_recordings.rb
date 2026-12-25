@@ -209,7 +209,6 @@ class TestGenesisFastRecordings < Minitest::Test
     clip = LONG_CLIP
     rate = LONG_RATE
     game = VBlank.game("GLIDE NEAR LOOP", consoles: %i[genesis]) do
-      enable_sound
       instrument :long, pcm: clip, rate: rate, note: :C4, holds_from: 100
       music = songs :music, [Score.new(parts: [Score::Part.new(plays: :long, notes: notes)], tempo: 150, ticks_per_beat: 4,
                                        plays_once: true)]
@@ -246,7 +245,6 @@ class TestGenesisFastRecordings < Minitest::Test
   def fast_game(half:, rate:)
     clip = ([100] * half) + ([-100] * half)
     VBlank.game("FAST #{rate}", consoles: %i[genesis]) do
-      enable_sound
       sample(:clip, pcm: clip, rate: rate).play(loop: true)
       game_loop { nil }
     end

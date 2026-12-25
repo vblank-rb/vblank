@@ -27,7 +27,6 @@ class TestGenesisEffectOnset < Minitest::Test
     effects = { select: note.call(:E5) }
     unplayed.times { |n| effects[:"quiet#{n}"] = note.call(:C4) }
     VBlank.build("ONSET", console: :genesis, out: nil, err: nil) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       pass = 0
       game_loop do

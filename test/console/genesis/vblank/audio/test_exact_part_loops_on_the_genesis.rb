@@ -25,7 +25,6 @@ class TestExactPartLoopsOnTheGenesis < Minitest::Test
     tunes = [tune]
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, tunes
       count = 0
       game_loop do

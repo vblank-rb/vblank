@@ -30,7 +30,6 @@ class TestSNESRowRequests < Minitest::Test
     tunes = [tune(:C4), tune(:E4)]
     VBlank.game("ROW REQUESTS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, chimes
       music = songs :music, tunes
@@ -99,7 +98,6 @@ class TestSNESRowRequests < Minitest::Test
     chimes = { low: chime(:C4) }
     program = VBlank.game("ROW OVERFLOW", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, chimes
       count = 0
@@ -120,7 +118,6 @@ class TestSNESRowRequests < Minitest::Test
     chimes = { low: chime(:C4) }
     program = VBlank.game("ROW MANY", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, chimes
       count = 0
@@ -169,7 +166,6 @@ class TestSNESRowRequests < Minitest::Test
     chimes[:late] = chime(:G5)
     VBlank.game("ROW BUSY", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, chimes
       count = 0
@@ -206,7 +202,6 @@ class TestSNESRowRequests < Minitest::Test
     tunes = [:C4, :E4].map { |key| Score.new(tempo: 30, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key, length: 2)])]) }
     VBlank.game("ROW KEEPS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 250), keeps_last_request: true
       list = sound_effects :sfx, chimes
       music = songs :music, tunes

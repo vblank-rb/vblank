@@ -46,7 +46,6 @@ class TestPS1CheckedRunEnd < Minitest::Test
   # its waveform at every wake, under passes of +turns+ turns, woken +wakes+ times a frame.
   private def game(turns: LONG, wakes: 1, extras: true, ask: nil, asked_in: nil)
     VBlank.game("SHAPED AND SLOW", consoles: %i[ps1]) do
-      enable_sound
       console = VBlank::Console.described(:ps1)
       sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame) * wakes
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
@@ -114,7 +113,6 @@ class TestPS1CheckedRunEnd < Minitest::Test
   # pass after the end is nobody's concern.
   def test_code_that_fails_a_pass_after_the_end_is_not_run
     program = VBlank.game("FAILS LATER", consoles: %i[ps1]) do
-      enable_sound
       console = VBlank::Console.described(:ps1)
       sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame)
       items = [1, 2, 3]
@@ -123,6 +121,7 @@ class TestPS1CheckedRunEnd < Minitest::Test
       game_loop do
         passes += 1
         sum += items[passes > 21 ? 9 : 0]
+        beep 440 if passes == 1000 # its sound is on: the driver wakes
         wait_vblank
       end
     end.program(console: :ps1)

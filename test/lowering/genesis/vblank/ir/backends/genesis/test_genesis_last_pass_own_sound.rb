@@ -13,7 +13,6 @@ class TestGenesisLastPassOwnSound < Minitest::Test
   private def game
     VBlank.game("LASTBEEP", consoles: %i[genesis]) do
       screen :bitmap
-      enable_sound
       sound_driver
       define_sound :click, frequency: 660, duty: :quarter, decay: :fast
       song :tune do

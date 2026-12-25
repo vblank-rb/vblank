@@ -28,7 +28,6 @@ module PackHoldTests
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: copy, version: "1") do |slots|
         slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT
         slots.numbers :no_holds, at: NO_HOLD_AT, count: 1, width: :byte, signed: false

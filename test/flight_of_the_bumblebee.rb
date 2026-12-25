@@ -62,7 +62,6 @@ module FlightOfTheBumblebee
   def self.game(consoles: %i[gba snes], driver: {})
     score = self.score
     VBlank.game("BUMBLEBEE", consoles: consoles) do
-      enable_sound
       sound_driver(**driver)
       tunes = songs :music, [score]
       started = 0

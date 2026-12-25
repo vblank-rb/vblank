@@ -16,7 +16,6 @@ class TestSNESSoundProgramRefused < Minitest::Test
   # A game on a driver at +rate+ wakes a second that plays one effect, and where +recorded+ a song of a recorded part.
   private def game(rate: 100, recorded: false, effects: { chime: chime }, tune: nil)
     VBlank.game("REFUSED", consoles: %i[gba snes]) do
-      enable_sound
       sound_driver interrupts_per_second: rate if rate
       fx = sound_effects :sfx, effects
       music = songs :music, [tune] if tune

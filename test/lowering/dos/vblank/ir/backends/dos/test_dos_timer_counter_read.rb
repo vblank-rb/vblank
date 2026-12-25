@@ -123,7 +123,6 @@ class TestDOSTimerCounterRead < Minitest::Test
     tune = score.new(tempo: 375, ticks_per_beat: 24, length: 8, parts: parts)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :dos))
     builder.instance_eval do
-      enable_sound
       sound_driver(interrupts_per_second: 150)
       music = songs :music, [tune]
       count = 0

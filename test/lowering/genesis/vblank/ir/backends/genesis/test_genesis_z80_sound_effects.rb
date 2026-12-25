@@ -77,7 +77,6 @@ class TestGenesisZ80SoundEffects < Minitest::Test
     tune = song
     other = then_song
     game = VBlank.game("Z80 EFFECTS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [tune, other].compact if tune
       sfx = sound_effects :sfx, effects
@@ -284,7 +283,6 @@ class TestGenesisZ80SoundEffects < Minitest::Test
     tune = three_part_song
     unplayed = effect
     VBlank.game("Z80 EFFECT COST", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [tune]
       sound_effects :sfx, { chime: unplayed }
@@ -344,7 +342,6 @@ class TestGenesisZ80SoundEffects < Minitest::Test
       tune = song
       effects = { hit: effect }
       game = VBlank.game("Z80 NOISE AND EFFECT", consoles: %i[genesis]) do
-        enable_sound
         sound_driver interrupts_per_second: WAKES
         tunes = songs :music, [tune]
         sfx = sound_effects :sfx, effects
@@ -370,7 +367,6 @@ class TestGenesisZ80SoundEffects < Minitest::Test
     tune = song
     effects = { hit: effect }
     game = VBlank.game("Z80 WAVE AND EFFECTS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [tune]
       sfx = sound_effects :sfx, effects

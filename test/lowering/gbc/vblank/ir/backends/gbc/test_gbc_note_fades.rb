@@ -15,7 +15,6 @@ class TestGBCNoteFades < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune, &song)
       play_song :tune
       game_loop { wait_vblank }
@@ -61,7 +60,6 @@ class TestGBCNoteFades < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       sfx = sound_effects :sfx, { zap: zap }
       sfx.play :zap
       game_loop { wait_vblank }
@@ -92,7 +90,6 @@ class TestGBCNoteFades < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) { voice(:lead) { |v| v.rest :whole }; voice(:pad) { |v| v.volume 0; v.swell :fast; v.note :G4, :whole } }
       play_song :tune
       music_volume 50

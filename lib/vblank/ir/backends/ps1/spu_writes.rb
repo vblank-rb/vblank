@@ -398,11 +398,11 @@ module VBlank
             nil
           end
 
-          # What the chip's registers hold after the sound log +entries+, by their distance from 1F801C00h.
-          # Nothing reaches the chip until the game calls `enable_sound` (Runtime::Sound). A voice that is
-          # moving its own loudness has none to answer for: the log does not say where it has got to; nor a
-          # note that slides its pitch. Key on and key off are gathered and written at the frame boundary, so
-          # they are not here.
+          # What the chip's registers hold after the sound log +entries+, by their distance from
+          # 1F801C00h. Nothing reaches the chip until the sound is switched on (Runtime::Sound). A
+          # voice that is moving its own loudness has none to answer for: the log does not say where
+          # it has got to; nor a note that slides its pitch. Key on and key off are gathered and
+          # written at the frame boundary, so they are not here.
           def after(entries, voicing)
             held = {}
             moving = {}

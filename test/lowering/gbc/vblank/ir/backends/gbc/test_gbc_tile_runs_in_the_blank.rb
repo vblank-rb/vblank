@@ -426,7 +426,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
       test.declare_bar(self) if bar
       test.declare_rooms(self) if rooms
       if sound
-        enable_sound
         sound_driver if sound == :driver
         sound_driver interrupts_per_second: 60 if sound == :once_a_frame
         hum = sample :hum, pcm: ([80] * 16) + ([-80] * 16) unless sound == :once_a_frame
@@ -467,7 +466,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
       tiles :field, keys.each_with_index.to_h { |key, t| [key, board[:"t#{t}"]] }.merge("." => :still0, "#" => :still1)
       rows = keys.each_slice(20).map(&:join)
       ground = background :ground, tiles: :field, map: rows + Array.new(18 - rows.size, "." * 20)
-      enable_sound
       sound_driver
       song(:tune) { tempo 150; 8.times { note :C4, :eighth; note :G4, :eighth } }
       pass = 0
@@ -499,7 +497,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
       tiles :field, set
       background :ground, tiles: :field, map: set.keys.each_slice(20).map { |row| row.join.ljust(20, set.keys.last) }
       if sound
-        enable_sound
         sound_driver
         hum = sample :hum, pcm: ([80] * 16) + ([-80] * 16)
         song :tune do
@@ -558,7 +555,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
       set = sprite_tiles :ball_tiles, count: load, colors: :front0
       image :face, tiles_from: :ball_tiles, pieces: [[0, 0, 0]]
       face = sprite :face, at: [40, 20]
-      enable_sound
       sound_driver
       song(:tune) { tempo 150; 8.times { note :C4, :eighth; note :G4, :eighth } }
       pass = 0
@@ -588,7 +584,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
         image :"face#{l}", tiles_from: :"set#{l}", pieces: [[0, 0, 0]]
         sprite :"face#{l}", at: [20 * l, 20]
       end
-      enable_sound
       sound_driver
       song(:tune) { tempo 150; 8.times { note :C4, :eighth; note :G4, :eighth } }
       pass = 0
@@ -616,7 +611,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
       box = tiles :box, from: canvas, count: 118, colors: :ink, console_format: true
       ground = background :ground, tiles: :box,
                                    map: (0...18).map { |row| (1..20).map { |col| [((row % 6) * 20) + col, 118].min } }
-      enable_sound
       sound_driver
       song(:tune) { tempo 150; 8.times { note :C4, :eighth; note :G4, :eighth } }
       hum = sample :hum, pcm: Array.new(4096) { |i| (i / 16).even? ? 60 : -60 }
@@ -648,7 +642,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
       canvas = Array.new(60 * 16, 0xFF, width: :byte)
       box = tiles :box, from: canvas, count: 60, colors: :ink, console_format: true
       background :ground, tiles: :box, map: (0...3).map { |row| (1..20).map { |col| (row * 20) + col } }
-      enable_sound
       sound_driver interrupts_per_second: 960
       song :tune do
         tempo 300
@@ -711,7 +704,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
       box = tiles :box, from: canvas, count: 128, colors: :ink, console_format: true
       background :ground, tiles: :box, map: (0...8).map { |row| (1..20).map { |col| [(row * 20) + col, 128].min } }
       if sound
-        enable_sound
         hum = sample :hum, pcm: ([80] * 16) + ([-80] * 16)
       end
       pass = 0
@@ -735,7 +727,6 @@ class TestGBCTileRunsInTheBlank < Minitest::Test
       set = sprite_tiles :ball_tiles, count: 128, colors: :ball
       image :face, tiles_from: :ball_tiles, pieces: [[0, 0, 0], [8, 0, 127]]
       sprite :face, at: [40, 40]
-      enable_sound
       hum = sample :hum, pcm: ([80] * 16) + ([-80] * 16)
       pass = 0
       game_loop do

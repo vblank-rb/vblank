@@ -80,7 +80,6 @@ class TestSoundAtCallOnTheTimerOnTheSuperNintendo < Minitest::Test
     end
     rate = timer_rate(VBlank::Console.described(:snes), wakes)
     VBlank.game("GROUPS", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       sfx = sound_effects :sfx, lists
       count = 0

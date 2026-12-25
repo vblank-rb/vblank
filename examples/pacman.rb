@@ -141,7 +141,6 @@ module Pacman
     # without this line their order is whichever declaration happens to run first.
     layers :room, :pellets, :actors, :ui
 
-    enable_sound
     sound_driver
     define_sound :waka,   frequency: 660, duty: :half, decay: :fast
     define_sound :caught, frequency: 90,  duty: :half, decay: :slow, volume: 12

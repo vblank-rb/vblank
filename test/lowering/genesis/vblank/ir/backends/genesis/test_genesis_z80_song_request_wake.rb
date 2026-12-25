@@ -46,7 +46,6 @@ class TestGenesisZ80SongRequestWake < Minitest::Test
     second = second_song
     own_effect = effect
     game = VBlank.game("Z80 SONG REQUEST", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       sample :voice, pcm: PCM, rate: 13_317 if kind == :recording
       effects = sound_effects :sfx, { hit: own_effect } if kind == :effects

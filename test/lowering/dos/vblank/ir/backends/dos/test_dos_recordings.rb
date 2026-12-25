@@ -9,7 +9,9 @@ require "test_helper"
 class TestDOSRecordings < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
-  private def program_of(&game) = VBlank.game("DOSGAME", consoles: %i[dos], &game).program(console: :dos)
+  private def program_of(sound: {}, &game)
+    VBlank.game("DOSGAME", consoles: %i[dos], sound: sound, &game).program(console: :dos)
+  end
 
   private def played(program, frames)
     run = DOS::CheckedRun.new
@@ -24,9 +26,8 @@ class TestDOSRecordings < Minitest::Test
   # A game that plays a recording of 2000 samples (a quarter of a second at its rate) on its third pass.
   private def playing(main_volume: nil, volume: :full, periods: 125)
     pcm = clip(periods)
-    program_of do
+    program_of(sound: { main_volume: main_volume }) do
       screen :bitmap
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       beat = sample :beat, pcm: pcm, rate: 8000
       pass = 0
       game_loop do
@@ -47,7 +48,18 @@ class TestDOSRecordings < Minitest::Test
   end
 
   def test_a_game_that_plays_no_recording_is_silent
-    quiet = played(program_of { screen :bitmap; enable_sound; game_loop { nil } }, 30)
+    # Its sound is on, for a recording that the frames played never come to.
+    pcm = clip(40)
+    silent = program_of do
+      screen :bitmap
+      beat = sample :beat, pcm: pcm, rate: 8000
+      pass = 0
+      game_loop do
+        pass += 1
+        beat.play if pass == 1000
+      end
+    end
+    quiet = played(silent, 30)
 
     assert_operator quiet.loudest_each_frame.max, :<, 50
   end
@@ -56,7 +68,6 @@ class TestDOSRecordings < Minitest::Test
     pcm = clip(40)
     program = program_of do
       screen :bitmap
-      enable_sound
       music = sample :music, pcm: pcm, rate: 8000
       pass = 0
       game_loop do
@@ -77,7 +88,6 @@ class TestDOSRecordings < Minitest::Test
     two = clip(125, level: 50)
     program = program_of do
       screen :bitmap
-      enable_sound
       first = sample :first, pcm: one, rate: 8000
       second = sample :second, pcm: two, rate: 8000
       pass = 0
@@ -114,9 +124,8 @@ class TestDOSRecordings < Minitest::Test
   # A wave is played as a recording of one wave that goes round and round until it is stopped: it is heard at its
   # pitch (found from the wave's own length, HeadlessRun#pitch_each_frame) and silent after stop_wave.
   private def waving(main_volume: nil, stop_at: 30)
-    program_of do
+    program_of(sound: { main_volume: main_volume }) do
       screen :bitmap
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       pass = 0
       game_loop do
         pass += 1
@@ -147,7 +156,6 @@ class TestDOSRecordings < Minitest::Test
   private def hitting(**options)
     program_of do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1
@@ -180,22 +188,29 @@ class TestDOSRecordings < Minitest::Test
   end
 
   # A game that only ever STOPS a wave or a recording has nothing to mix, but still builds and logs the stop as the
-  # interpreter does.
+  # interpreter does. The beep is never pressed: a game that plays one has its sound on, which is
+  # what a stop is asked of here.
   def test_a_game_that_only_stops_a_wave_builds_and_logs_the_stop
-    run = played(program_of { screen :bitmap; enable_sound; game_loop { stop_wave } }, 5)
+    run = played(program_of { screen :bitmap; game_loop { stop_wave; beep 440 if pressed(:a) } }, 5)
 
+    assert_includes run.audio, [:enabled]
     assert_includes run.audio, [:stop_wave]
   end
 
   def test_a_game_that_only_stops_a_recording_builds_and_logs_the_stop
     program = program_of do
       screen :bitmap
-      enable_sound
       beat = sample :beat, pcm: ([100] * 8 + [-100] * 8) * 20, rate: 8000
-      game_loop { beat.stop }
+      game_loop do
+        beat.stop
+        beep 440 if pressed(:a)
+      end
     end
 
-    assert_includes played(program, 5).audio, [:stop_sample]
+    run = played(program, 5)
+
+    assert_includes run.audio, [:enabled]
+    assert_includes run.audio, [:stop_sample]
   end
 
   # The levels of what a computer's build plays (rg_sound.c): a recording at its loudest swings 127 steps of MIX_STEP
@@ -209,7 +224,6 @@ class TestDOSRecordings < Minitest::Test
     pcm = clip(100, level: 127)
     program_of do
       screen :bitmap
-      enable_sound
       beat = sample :beat, pcm: pcm, rate: 8000
       pass = 0
       game_loop do

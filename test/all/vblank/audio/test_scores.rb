@@ -39,7 +39,6 @@ module ScoresGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       recorded.each { |name| instrument name, pcm: INSTRUMENT_SAMPLES.fetch(name), rate: 8000, note: :C4 }
       music = songs :music, scores
       pass = 0
@@ -58,7 +57,6 @@ module ScoresGames
     scores = [score]
     VBlank.game("SCOREFADE", consoles: [game_console]) do
       screen :bitmap
-      enable_sound
       music = songs :music, scores
       pass = 0
       game_loop do
@@ -184,7 +182,6 @@ class TestScores < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [song]
       sfx = sound_effects :sfx, { ping: effect }
       pass = 0
@@ -305,7 +302,6 @@ class TestScores < Minitest::Test
       b = Builder.new
       b.instance_eval do
         screen :bitmap
-        enable_sound
         instance_exec(&program)
       end
     end
@@ -395,7 +391,6 @@ class TestScores < Minitest::Test
     effect = two_notes_once
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, { ping: effect }
       game_loop { sfx.play :ping if pressed(:a) }
     end

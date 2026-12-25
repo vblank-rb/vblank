@@ -35,7 +35,6 @@ class TestSNESTimerTenEffectsOnATick < Minitest::Test
     effects = (0...count).to_h { |number| [:"e#{number}", effect_named(number)] }
     VBlank.game("TEN EFFECTS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES, **habits)
       shape = chip ? VBlank::Audio::SNESEnvelope.new(adsr1: 0xCF, adsr2: 0xAD, gain: 0xB4) : nil
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4, envelope: shape

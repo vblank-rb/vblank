@@ -26,7 +26,6 @@ class TestGenesisFMPartCost < Minitest::Test
   private def profile_of(kind)
     bell = bell_instrument
     game = VBlank.game "FMCOST", consoles: %i[gba genesis] do
-      enable_sound
       song(:tune) do
         tempo 450
         case kind

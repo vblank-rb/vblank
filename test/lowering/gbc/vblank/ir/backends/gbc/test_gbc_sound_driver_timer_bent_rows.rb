@@ -28,7 +28,6 @@ class TestGBCSoundDriverTimerBentRows < Minitest::Test
       tiles :stripes, "#" => :stripe
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
-      enable_sound
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm if recording
@@ -133,7 +132,6 @@ class TestGBCSoundDriverTimerBentRows < Minitest::Test
       bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
       sprite :ball, at: [40, screen_height - 20]
       sound_driver
-      enable_sound
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm
@@ -201,7 +199,6 @@ class TestGBCSoundDriverTimerBentRows < Minitest::Test
       tiles :stripes, "#" => :stripe
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       10.times { |at| sprite :"dot#{at}", at: [4 + at * 15, 40], image: :dot }
-      enable_sound
       sound_driver interrupts_per_second: rate
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]

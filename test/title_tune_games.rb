@@ -63,7 +63,6 @@ module TitleTuneGames
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [score]
       count = 0
       game_loop do

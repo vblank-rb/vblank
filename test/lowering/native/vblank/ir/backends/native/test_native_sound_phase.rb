@@ -17,7 +17,6 @@ class TestNativeSoundPhase < Minitest::Test
       program = program_of do
         count = 0
         repeat(spins) { count += 1 } if spins.positive?
-        enable_sound
         game_loop do
           count += 1
           beep 440, duty: :quarter, decay: :medium, volume: 15 if count == 4 + spins
@@ -39,7 +38,6 @@ class TestNativeSoundPhase < Minitest::Test
   # Five beeps, each fading out before the next.
   private def five_beeps
     program_of do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -114,7 +112,6 @@ class TestNativeSoundPhase < Minitest::Test
       notes: (0...4).map { |n| VBlank::Audio::Score::Note.new(at: n * 16, key: :C4, length: 4) }
     )])
     program = program_of do
-      enable_sound
       sound_driver
       music = songs :music, [tune]
       count = 0

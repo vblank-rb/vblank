@@ -16,7 +16,6 @@ class TestSoundNames < Minitest::Test
     blip = Score.new(tempo: 300, parts: [Part.new(notes: [Note.new(at: 0, key: :C5)])], length: 6)
     built = VBlank.build("TIMEDNAMES", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 240
       sfx = sound_effects :sfx, { blip: blip }
       pass = 0

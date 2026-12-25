@@ -56,7 +56,6 @@ class TestSongFMPartSettingsOnTheGenesis < Minitest::Test
   private def volume_game(plays, named, move_on:, volume:)
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 150
         voice(:lead, plays: plays) do |v|

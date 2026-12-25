@@ -82,7 +82,6 @@ class TestGBAWakeMoments < Minitest::Test
     Thread.current[:gba_wrong] = wrong
     VBlank.build("GBAWAKES", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: rate
       sfx = sound_effects :sfx, { hit: hit }
       timers.times { |at| timer :"clock#{at}", per_second: 10 + at }
@@ -355,7 +354,6 @@ class TestGBAWakeMoments < Minitest::Test
   def test_a_first_wake_in_mid_frame_is_the_timers
     built = VBlank.build("GBAMIDWAKE", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896), first_wake_at: Rational(3, 100)
       sfx = sound_effects :sfx, { hit: Score.new(tempo: 75, length: 4, plays_once: true, parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 2)])]) }
       game_loop { sfx.play :hit }
@@ -398,7 +396,6 @@ class TestGBAWakeMoments < Minitest::Test
     tune = Score.new(tempo: 150, length: 8, parts: [Part.new(notes: (0...8).map { |at| Note.new(at: at, key: :C4, length: 1) })])
     built = VBlank.build("GBAWAKES", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
       sfx = sound_effects :sfx, { hit: hit }
       music = songs :music, [tune]
@@ -423,7 +420,6 @@ class TestGBAWakeMoments < Minitest::Test
     hit = effect
     built = VBlank.build("GBAWAKES", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
       buzz = sample :buzz, pcm: Array.new(4096) { |n| ((n % 32) * 4) - 64 }, rate: 8192
       sfx = sound_effects :sfx, { hit: hit }
@@ -455,7 +451,6 @@ class TestGBAWakeMoments < Minitest::Test
     assert_raises(VBlank::BuildError) do
       VBlank.build("GBAREFUSE", console: :gba, out: nil, err: said) do
         screen :bitmap
-        enable_sound
         sound_driver(interrupts_per_second: Rational(16_777_216, 280_896), **driver)
         sfx = sound_effects :sfx, { hit: hit }
         music = songs :music, [hit]
@@ -509,7 +504,6 @@ class TestGBAWakeMoments < Minitest::Test
     first = Rational((2 + blanks) * FRAME, Console.cycles_a_second)
     VBlank.build("GBAWAKES", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(Console.cycles_a_second, FRAME), first_wake_at: first
       sfx = sound_effects :sfx, { hit: hit }
       timer :clock0, per_second: 10
@@ -551,7 +545,6 @@ class TestGBAWakeMoments < Minitest::Test
   private def bent_shaped_program
     VBlank.game("BENTWAKE", consoles: %i[gba]) do
       screen :tiled
-      enable_sound
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
       song(:tune) do
@@ -704,7 +697,6 @@ class TestGBAWakeMoments < Minitest::Test
       once_a_frame_rate = FRAME_RATE
       built = VBlank.build("GBASTOPPLAY", console: :gba, out: nil, err: nil) do
         screen :bitmap
-        enable_sound
         sound_driver interrupts_per_second: once_a_frame_rate
         music = songs :music, [SoundMomentsGame.tune, SoundMomentsGame.tune]
         count = 0
@@ -796,7 +788,6 @@ class TestGBAWakeMoments < Minitest::Test
                     parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 100)])])
     built = VBlank.build("GBASTOPHELD", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: once_a_frame_rate
       sfx = sound_effects :sfx, { hit: hit }
       music = songs :music, [SoundMomentsGame.long_two_part_tune]
@@ -829,7 +820,6 @@ class TestGBAWakeMoments < Minitest::Test
     [420, FRAME_RATE].each do |rate|
       built = VBlank.build("GBASTOPONLY", console: :gba, out: nil, err: nil) do
         screen :bitmap
-        enable_sound
         sound_driver interrupts_per_second: rate
         music = songs :music, [SoundMomentsGame.tune]
         count = 0
@@ -934,7 +924,6 @@ class TestGBAWakeMoments < Minitest::Test
   private def shaped_game(rate:, rows: false)
     VBlank.build("GBASHAPED", console: :gba, out: nil, err: nil) do
       screen(rows ? :tiled : :bitmap)
-      enable_sound
       sound_driver interrupts_per_second: rate if rate
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
       song(:tune) do

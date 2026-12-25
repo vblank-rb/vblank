@@ -24,7 +24,6 @@ class TestGenesisZ80WakeOnBlank < Minitest::Test
     score = Score.new(tempo: 90, parts: [Score::Part.new(notes: [note])], length: 2, plays_once: true)
     first = Rational(first_cycles, CLOCK)
     game = VBlank.game("Z80 WAKE ON BLANK", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second, first_wake_at: first
       tunes = songs :music, [score]
       count = 0

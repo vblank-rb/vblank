@@ -68,7 +68,6 @@ class TestSongLoopsIntoSilenceGuardrail < Minitest::Test
     assert_raises(VBlank::ROMError) do
       VBlank.build("SILENT", console: :gba, code: "ZSIL", maker: "01", out: StringIO.new, err: err) do
         screen :bitmap
-        enable_sound
         music = songs :music, [score]
         game_loop { music.play 0 }
       end
@@ -83,7 +82,6 @@ class TestSongLoopsIntoSilenceGuardrail < Minitest::Test
     assert_raises(VBlank::ROMError) do
       VBlank.build("SILENT", console: :gba, code: "ZSIL", maker: "01", out: StringIO.new, err: err) do
         screen :bitmap
-        enable_sound
         song :fanfare do
           tempo 150 # a quarter is 24 frames
           note :C4, :quarter

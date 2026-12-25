@@ -156,7 +156,6 @@ class TestSNESOnChip < Minitest::Test
   private def long_chip_run(song: false)
     superfx_game("CHIP LONG RUN") do
       if song
-        enable_sound
         song(:tune) { voice(:lead) { 16.times { note :C4, :eighth; note :E4, :sixteenth } } }
         play_song :tune
       end

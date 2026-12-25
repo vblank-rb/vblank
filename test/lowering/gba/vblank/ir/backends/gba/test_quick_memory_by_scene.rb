@@ -628,7 +628,6 @@ class TestQuickMemoryByScene < Minitest::Test
   # most of the quick memory and the game loop and the music want much of the rest.
   private def files_beside_growing_play(adds, pile: CROWDING_PILE)
     VBlank.game("GROWING", consoles: %i[gba]) do
-      enable_sound
       b = 0
       spin = 0
       hearts = 3

@@ -3,7 +3,7 @@
 require "test_helper"
 require "speakers"
 
-# The main volume (`enable_sound main_volume:`) as the Advance's cartridge writes it, read from its
+# The main volume (`sound: { main_volume: }`) as the Advance's cartridge writes it, read from its
 # sound registers in the emulator and heard from its speaker. The Game Boy voices are scaled twice:
 # by SOUNDCNT_L's level for each speaker, an eighth to eight eighths, and by SOUNDCNT_H's share for
 # them all, a quarter, a half or the whole; the recordings by SOUNDCNT_H's bit for channel A, half
@@ -18,8 +18,7 @@ class TestGBAMainVolume < Minitest::Test
   # A held note of a song and a beep that holds, under +main_volume+ (nil: the game names none),
   # and, with +recording+, a recording looping beside them.
   private def song_and_beep(main_volume, recording: false)
-    VBlank.game("MAINVOLUME", consoles: %i[gba]) do
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
+    VBlank.game("MAINVOLUME", consoles: %i[gba], sound: { main_volume: main_volume }) do
       define_sound :hum, frequency: 660, decay: :none, volume: 12
       song(:tune) { voice(:lead) { volume 15; note :A4, :whole } }
       drone = sample(:drone, pcm: Array.new(2000) { |i| ((i * 9) % 200) - 100 }, rate: 8000) if recording

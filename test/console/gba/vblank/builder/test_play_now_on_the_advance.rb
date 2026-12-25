@@ -20,7 +20,6 @@ class TestPlayNowOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
       sound = sample :click, pcm: [40, 0, -40, 0] * 2000, rate: 8000
       music = songs :music, [Score.new(tempo: 150, parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: :E4)])])]
@@ -59,7 +58,6 @@ class TestPlayNowOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
       sfx = sound_effects :sfx, [
         Score.new(tempo: 150, group: :voice, parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: :G4)])]),
@@ -84,7 +82,6 @@ class TestPlayNowOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
       held = ->(group, priority, key) { Score.new(tempo: 150, group: group, priority: priority, parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: key)])]) }
       sfx = sound_effects :sfx, [held.call(:a, 5, :G4), held.call(:a, 0, :A4), held.call(:b, 0, :C5), held.call(:b, 0, :D5)]

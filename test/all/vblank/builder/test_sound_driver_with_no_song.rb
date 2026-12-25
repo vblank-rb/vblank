@@ -9,7 +9,6 @@ class TestSoundDriverWithNoSong < Minitest::Test
   private def game
     VBlank.game("TIMERBEEP", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 8000 / 96r
       define_sound :blip, frequency: 880, duty: :quarter, decay: :fast
       pass = 0

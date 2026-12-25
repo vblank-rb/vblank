@@ -65,7 +65,6 @@ class TestGenesisZ80SongTable < Minitest::Test
   private def program_of(*scores)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     builder.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores
       game_loop do
@@ -341,7 +340,6 @@ class TestGenesisZ80SongTable < Minitest::Test
     program = program_of(*scores)
     rom = Driver.with_clock_driver_built(rom_reader: reader) do
       VBlank.build("Z80SONGS", console: :genesis, out: StringIO.new, err: StringIO.new) do
-        enable_sound
         sound_driver interrupts_per_second: WAKES
         tunes = songs :music, scores
         count = 0
@@ -391,7 +389,6 @@ class TestGenesisZ80SongTable < Minitest::Test
   def test_a_game_without_the_clock_driver_or_its_reader_has_no_table_in_its_cartridge
     scores = [squares_and_noise]
     plain = VBlank.build("PLAINSONGS", console: :genesis, out: StringIO.new, err: StringIO.new) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, scores
       game_loop do

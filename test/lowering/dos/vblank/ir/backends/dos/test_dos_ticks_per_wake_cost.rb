@@ -21,7 +21,6 @@ class TestDOSTicksPerWakeCost < Minitest::Test
     )
     VBlank.build("TICKSCOST", console: :dos, variant: variant, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music = songs :music, { tune: score }
       game_loop { music.play :tune }

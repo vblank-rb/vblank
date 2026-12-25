@@ -132,7 +132,6 @@ module PackScoreGames
     from = folder && original_nowhere(folder)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver(**driver) if driver
       pack = from && data_pack(from: from, version: "1") do |slots|
         parts.each_key.with_index { |name, place| slots.notes name, at: place * MOST * PackNote::BYTES, count: MOST }

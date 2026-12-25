@@ -2,17 +2,20 @@
 
 require "test_helper"
 
-# The main volume of all the sound (`enable_sound main_volume:`) on the AdLib. The card has no volume for the whole
-# chip, so the build plays every voice's carrier lower by that much (OPL2.level_for): songs, sound effects and the
-# beep's channel alike. DOS::CheckedRun holds the card's writes to the interpreter's log, whose
-# [:enabled, n] entry the writes follow; the listening tests read the loudest sample of each frame the card made
-# (HeadlessRun#loudest_each_frame), so a mistake the log and the writes share is heard.
+# The main volume of all the sound (`sound: { main_volume: }`) on the AdLib. The card has no volume
+# for the whole chip, so the build plays every voice's carrier lower by that much (OPL2.level_for):
+# songs, sound effects and the beep's channel alike. DOS::CheckedRun holds the card's writes to the
+# interpreter's log, whose [:enabled, n] entry the writes follow; the listening tests read the
+# loudest sample of each frame the card made (HeadlessRun#loudest_each_frame), so a mistake the log
+# and the writes share is heard.
 class TestDOSMainVolume < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
   OPL2 = VBlank::Audio::OPL2
   Score = VBlank::Audio::Score
 
-  private def program_of(&game) = VBlank.game("DOSGAME", consoles: %i[dos], &game).program(console: :dos)
+  private def program_of(sound: {}, &game)
+    VBlank.game("DOSGAME", consoles: %i[dos], sound: sound, &game).program(console: :dos)
+  end
 
   private def played(program, frames)
     run = DOS::CheckedRun.new
@@ -32,9 +35,8 @@ class TestDOSMainVolume < Minitest::Test
 
   private def song_at(main_volume, music_percent: nil)
     test = self
-    program_of do
+    program_of(sound: { main_volume: main_volume }) do
       screen :bitmap
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       test.sound_tune(self)
       game_loop do
         music_volume music_percent if music_percent
@@ -44,9 +46,8 @@ class TestDOSMainVolume < Minitest::Test
   end
 
   private def beep_at(main_volume)
-    program_of do
+    program_of(sound: { main_volume: main_volume }) do
       screen :bitmap
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       define_sound :hum, frequency: 440, decay: :none, volume: 15
       pass = 0
       game_loop do
@@ -59,9 +60,8 @@ class TestDOSMainVolume < Minitest::Test
   private def effect_at(main_volume)
     effect = Score.new(parts: [Score::Part.new(plays: nil, notes: [Score::Note.new(at: 0, key: 84, length: 40)])],
                        tempo: 150, ticks_per_beat: 4, priority: 1)
-    program_of do
+    program_of(sound: { main_volume: main_volume }) do
       screen :bitmap
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       sfx = sound_effects :sfx, [effect]
       pass = 0
       game_loop do
@@ -144,9 +144,8 @@ class TestDOSMainVolume < Minitest::Test
   end
 
   def test_a_beep_that_fades_is_lowered_at_each_step
-    program = program_of do
+    program = program_of(sound: { main_volume: 48 }) do
       screen :bitmap
-      enable_sound main_volume: 48
       define_sound :ping, frequency: 440, decay: :medium, volume: 15
       pass = 0
       game_loop do

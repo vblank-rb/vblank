@@ -37,7 +37,6 @@ module PackSoundTests
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT
       end
@@ -65,7 +64,6 @@ module PackSoundTests
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") { |slots| slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT }
       tune = adlib_song :tune, imf: pack[:bang], ticks_per_second: 700
       game_loop do
@@ -94,7 +92,6 @@ module PackSoundTests
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") { |slots| slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT }
       instrument :tone, pcm: pack[:bang].samples(8, 16), rate: SOUND_RATE, note: :C4, holds_from: 0
       music = songs :music, [held]
@@ -126,7 +123,6 @@ module PackSoundTests
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT
         slots.numbers :tuning, at: SETTINGS_AT, count: 1, width: :half, signed: false
@@ -238,10 +234,9 @@ module PackSoundTests
                                                                    score::Note.new(at: 36, key: :G4, length: 12)])])
     blip = score.new(tempo: 150, length: 24,
                      parts: [score::Part.new(plays: :tone, envelope: { release: 0.1 }, notes: [score::Note.new(at: 0, key: :E4, length: 12)])])
-    b = VBlank::Builder.new(options: options)
+    b = VBlank::Builder.new(options: options.with(sound: { mix_rate: mix_rate }))
     b.instance_eval do
       screen :bitmap
-      enable_sound(mix_rate: mix_rate)
       pack = data_pack(from: from, version: "1") do |slots|
         slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT
         slots.numbers :tuning, at: SETTINGS_AT, count: 1, width: :half, signed: false
@@ -352,7 +347,6 @@ module PackSoundTests
     from = options.pack_at_start ? original_nowhere(folder) : original(folder)
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT
         slots.numbers :nought_lengths, at: NOUGHT_LENGTH_AT, count: 1, width: :byte, signed: false
@@ -546,7 +540,6 @@ module PackSoundTests
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         slots.samples :bang, count: SOUND_COUNT
         slots.fill_from_copy { |copy, into| copy.copy_bytes at: SOUND_AT, count: SHORT_COUNT, into: into[:bang], start: 0 }
@@ -584,7 +577,6 @@ module PackSoundTests
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") { |slots| slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT }
       bang = sample :bang, pcm: pack[:bang], rate: SOUND_RATE
       hum = sample :hum, pcm: [300, -301] * 32, bits: 16, rate: SOUND_RATE
@@ -654,7 +646,6 @@ module PackSoundTests
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         if views
           slots.numbers :sound, at: SOUND_AT, count: SOUND_COUNT, width: :byte, signed: true
@@ -752,7 +743,6 @@ module PackSoundTests
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") { |slots| BRRRecordings.declare_slots_of(slots, bytes.size) }
       clip = if by_hand
                sample :clip, pcm: by_hand[0], holds_from: by_hand[1], rate: SOUND_RATE
@@ -832,7 +822,6 @@ module PackSoundTests
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") { |slots| BRRRecordings.declare_slots_of(slots, BRRRecordings::QUIET.size) }
       BRRRecordings::CHIP_ENVELOPES.each_with_index do |(adsr1, adsr2, gain), at|
         envelope = written ? VBlank::Audio::SNESEnvelope.new(adsr1: adsr1, adsr2: adsr2, gain: gain) : pack[:chip_envelopes].snes_envelope(at)

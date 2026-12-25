@@ -315,7 +315,6 @@ module PackScoresAtStartTests
     made = nil
     b.instance_eval do
       screen :bitmap
-      enable_sound
       made = data_pack(from: from, version: "1") do |slots|
         slots.notes :tune, count: MOST
         slots.numbers :tune_length, count: 1, width: :half, signed: false
@@ -431,11 +430,10 @@ module PackScoresAtStartTests
 
   # The game reading the voiced driver's song, all-in-one or (+options+) with its pack left out.
   private def voiced_driver_game(from, options)
-    b = VBlank::Builder.new(options: options)
+    b = VBlank::Builder.new(options: options.with(sound: { mix_rate: 13_379 }))
     made = nil
     b.instance_eval do
       screen :bitmap
-      enable_sound mix_rate: 13_379
       made = data_pack(from: from, version: "1") do |slots|
         slots.notes :tune, count: MOST
         slots.numbers :tune_length, count: 1, width: :half, signed: false
@@ -646,7 +644,6 @@ module PackScoresAtStartTests
     from = folder && original_nowhere(folder)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = from && data_pack(from: from, version: "1") do |slots|
         parts.each_key.with_index { |name, place| slots.voiced_notes name, at: place * MOST * PackNote::VOICED_BYTES, count: MOST }
       end
@@ -680,7 +677,6 @@ module PackScoresAtStartTests
     from = folder && original_nowhere(folder)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = from && data_pack(from: from, version: "1") { |slots| slots.voiced_notes :lead, at: 0, count: MANY }
       lead = pack ? pack[:lead].notes : test.voiced_notes_by_hand(PLAIN_LEAD)
       music = songs :music, [Score.new(parts: [Part.new(notes: lead)], tempo: 150, length: 40, plays_once: true)]
@@ -753,7 +749,6 @@ module PackScoresAtStartTests
     from = folder && original_nowhere(folder)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = from && data_pack(from: from, version: "1") do |slots|
         slots.voiced_notes :drum, at: 0, count: MOST
         slots.voiced_notes :pad, at: MOST * PackNote::VOICED_BYTES, count: MOST
@@ -838,11 +833,11 @@ module PackScoresAtStartTests
   # (+folder+ given), or written by hand, played on A.
   private def gliding_game(folder: nil)
     test = self
-    b = VBlank::Builder.new(options: folder ? PACK_AT_START : VBlank::Cartridge::Options.new)
+    options = folder ? PACK_AT_START : VBlank::Cartridge::Options.new
+    b = VBlank::Builder.new(options: options.with(sound: { mix_rate: 13_379 }))
     from = folder && original_nowhere(folder)
     b.instance_eval do
       screen :bitmap
-      enable_sound mix_rate: 13_379
       pack = from && data_pack(from: from, version: "1") do |slots|
         slots.voiced_notes :glide, at: 0, count: MOST
         slots.voiced_notes :hiss, at: MOST * PackNote::VOICED_BYTES, count: MOST

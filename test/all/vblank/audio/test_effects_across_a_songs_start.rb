@@ -36,7 +36,6 @@ class TestEffectsAcrossASongsStart < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES, **driver)
       effects = sound_effects :sfx, { chime: effect }
       music = songs :music, tunes

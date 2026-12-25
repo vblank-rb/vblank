@@ -8,7 +8,6 @@ class TestSongBlockOnATimer < Minitest::Test
   private def game(timer:)
     VBlank.game("BLOCKTIMER", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 8000 / 96r if timer
       song :tune do
         tempo 132

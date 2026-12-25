@@ -167,7 +167,6 @@ class TestGenesisTeamPlayer < Minitest::Test
   private def wave_lengths(players)
     run = VBlank::IR::Backends::Genesis::HeadlessRun.new(keep_sound: true)
     game = VBlank.game("TAP SOUND #{players}", consoles: %i[genesis], players: players) do
-      enable_sound
       sample(:clip, pcm: CLIP, rate: 13_000).play(loop: true)
       connected = 0
       game_loop { connected = players_connected }

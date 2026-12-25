@@ -83,7 +83,6 @@ class TestHiddenVariables < Minitest::Test
     score = VBlank::Audio::Score.new(tempo: 150, parts: [part], length: 2)
     rom = VBlank.build("PICKED", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, { hit: score, spark: score }
       n = 0
       game_loop do

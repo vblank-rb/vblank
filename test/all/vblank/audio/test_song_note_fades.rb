@@ -21,7 +21,6 @@ module SongNoteFadesGames
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         tempo 150 # a quarter is 24 frames
         instance_eval(&parts)
@@ -119,7 +118,6 @@ class TestSongNoteFades < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       music = songs :music, [tune]
       music.play 0
       game_loop { wait_vblank }
@@ -139,7 +137,6 @@ class TestSongNoteFades < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         voice(:lead) { |v| v.decay :slow; v.note :C4, :whole }
         voice(:bass) { |v| v.note :C3, :whole }
@@ -167,7 +164,6 @@ class TestSongNoteFades < Minitest::Test
     VBlank.game("SWELL", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         voice(:pad) { |v| v.volume 0; v.swell :fast; v.note :G4, :whole }
       end
@@ -219,7 +215,6 @@ class TestSongNoteFades < Minitest::Test
     VBlank.game("SWELL", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         voice(:drums, plays: :noise) { |v| v.volume 0; v.note :C6, :whole, swell: :fast }
       end
@@ -264,7 +259,6 @@ class TestSongNoteFades < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) { voice(:pad) { |v| v.volume 0; v.swell :fast; v.note :G4, :whole, slide_down: :slow } }
       play_song :tune
       music_volume 50

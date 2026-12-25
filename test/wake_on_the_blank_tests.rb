@@ -17,7 +17,6 @@ module WakeOnTheBlankTests
     builder.instance_eval do
       screen :bitmap
       sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame) if driver
-      enable_sound
       effects = sound_effects :sfx, { chime: score }
       asked = 0
       game_loop do

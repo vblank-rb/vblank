@@ -35,7 +35,6 @@ class TestHeardRecordingsOnTheSuperNintendo < Minitest::Test
   # generator stands elsewhere in its course, so no two of its sounds are alike sample by sample.
   private def noise_game(first_strike)
     VBlank.build("HISS", console: console, out: nil, err: nil) do
-      enable_sound
       pass = 0
       game_loop do
         pass += 1

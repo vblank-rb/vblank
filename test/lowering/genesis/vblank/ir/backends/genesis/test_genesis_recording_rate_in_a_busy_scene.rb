@@ -38,7 +38,6 @@ class TestGenesisRecordingRateInABusyScene < Minitest::Test
     clip = WAVE * WAVES
     VBlank.build("BUSYREC", console: :genesis, out: nil, err: nil) do
       screen :tiled
-      enable_sound
       image(:cell, "#" => :red) { Array.new(8, "########").join("\n") }
       image(:other, "#" => :blue) { Array.new(8, "########").join("\n") }
       tiles :set, "#" => :cell, "." => :other

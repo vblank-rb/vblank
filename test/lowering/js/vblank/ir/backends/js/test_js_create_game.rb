@@ -337,7 +337,6 @@ class TestJSCreateGame < Minitest::Test
   private def beeping_game
     VBlank.game "BEEPING", consoles: %i[gba] do
       screen :bitmap
-      enable_sound
       count = 0
       game_loop do
         count += 1

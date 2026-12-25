@@ -60,7 +60,6 @@ class TestRubyGBAEmulatorState < Minitest::Test
       rom = build_rom("TONE", code: "TTON") do
         screen :bitmap
         clear_screen :black
-        enable_sound
         wave :square, :A4
         wave :triangle, 440
         game_loop {}
@@ -93,7 +92,6 @@ class TestRubyGBAEmulatorState < Minitest::Test
       path = File.join(dir, "moment.state")
       rom = File.join(dir, "tune.gbc")
       VBlank.build("TUNE", console: :gbc, out: nil, err: nil) do
-        enable_sound
         song(:tune) do
           voice(:lead) { volume 15; note :A4, :whole; note :C5, :whole }
           voice(:bass) { volume 12; note :C4, :whole; note :E4, :whole }

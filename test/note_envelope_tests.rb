@@ -34,7 +34,6 @@ module NoteEnvelopeVoiceGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :low, pcm: RECORDING, rate: RATE, note: :C4, holds_from: 0
       instrument :high, pcm: RECORDING, rate: RATE, note: :C4, holds_from: 0
       clips = (0...VOICES).map { |n| sample :"s#{n}", pcm: [25 + n, -25 - n] * 1000, rate: 2000 }
@@ -67,7 +66,6 @@ module NoteEnvelopeVoiceTests
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :tone, pcm: RECORDING, rate: RATE, note: :C4
       music = songs :music, [tune]
       music.play 0
@@ -105,7 +103,6 @@ module NoteEnvelopeVoiceTests
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       keys = instrument :keys, pcm: RECORDING, rate: RATE, note: :C4, envelope: CLIMBING_ENVELOPE
       pass = 0
       game_loop do

@@ -29,7 +29,6 @@ class TestRubyFrozenTables < Minitest::Test
   private def picture_and_recording(side, samples)
     built do
       screen :bitmap
-      enable_sound
       image(:art, "#" => :green, "." => :blue, " " => :red) { Array.new(side) { |row| (row.even? ? "#. " : ".# ") * (side / 3) }.join("\n") }
       instrument :piano, pcm: [60, -60] * (samples / 2), rate: 8000, note: :C4
       song :tune do

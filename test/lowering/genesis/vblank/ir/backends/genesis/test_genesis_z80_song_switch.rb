@@ -46,7 +46,6 @@ class TestGenesisZ80SongSwitch < Minitest::Test
   private def program_of(kind)
     songs_of = [first_song(kind), second_song(kind)]
     game = VBlank.game("Z80 SWITCH", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, songs_of
       count = 0

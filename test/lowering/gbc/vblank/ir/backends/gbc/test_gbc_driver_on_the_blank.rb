@@ -40,7 +40,6 @@ class TestGBCDriverOnTheBlank < Minitest::Test
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       sound_driver interrupts_per_second: RATE
-      enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, { chime: hit }
       passes = 0
@@ -97,7 +96,6 @@ class TestGBCDriverOnTheBlank < Minitest::Test
       [:"e#{n}", Score.new(tempo: 125, ticks_per_beat: 24, length: 24, plays_once: true, parts: [Score::Part.new(notes: notes)])]
     end.to_h
     proc do
-      enable_sound
       sound_driver interrupts_per_second: RATE, tick_count_at_song_start: 0
       list = sound_effects :sfx, effects
       count = 0
@@ -123,7 +121,6 @@ class TestGBCDriverOnTheBlank < Minitest::Test
     effect = chime
     error = assert_raises(VBlank::BuildError) do
       VBlank.build("ASKS", console: :gbc, out: nil, err: nil) do
-        enable_sound
         sound_driver interrupts_per_second: RATE
         sfx = sound_effects :sfx, { chime: effect }
         game_loop { repeat(129) { sfx.play :chime } }

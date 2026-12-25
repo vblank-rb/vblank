@@ -669,7 +669,7 @@ cartridge, cannot be built this way yet; without `--bios` it can. What reads a s
   held the same way (`IR::StartFile.length_held`), so a recording the player's copy does not have, written as
   nought, builds both ways and plays one sample; a hold the game wrote past that length is the last sample. A
   length the game writes itself outside the recording is a friendly error. **`rate:` from the pack on the Advance
-  needs the game to name the rate its sound is mixed at**, `enable_sound mix_rate: 13379` (`sound.md`): there the
+  needs the game to name the rate its sound is mixed at**, `sound: { mix_rate: 13379 }` where the game is named (`sound.md`): there the
   sound is mixed at the rate most recordings have unless the game names one, and a build that does not know the
   rates cannot work that out, so without `mix_rate:` it is refused naming the recording. A console whose
   recordings play at one rate (the Super Nintendo, the PlayStation) needs nothing. `holds_from:` and `envelope:`

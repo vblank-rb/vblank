@@ -56,7 +56,6 @@ class TestGenesisBlankAsThePassWaits < Minitest::Test
                      tempo: 150, ticks_per_beat: 24, length: 48)
     VBlank.game("BLANK AT WAIT", consoles: %i[genesis]) do
       screen :tiled
-      enable_sound
       sound_driver interrupts_per_second: 60
       music = songs :music, [tune]
       music.play 0

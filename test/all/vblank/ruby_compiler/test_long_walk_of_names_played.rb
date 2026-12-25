@@ -38,7 +38,6 @@ class TestLongWalkOfNamesPlayed < Minitest::Test
     scores = effects(NAMES)
     b = Builder.new
     b.instance_eval do
-      enable_sound
       sfx = sound_effects :sfx, scores
       pass = 0
       game_loop do
@@ -56,7 +55,6 @@ class TestLongWalkOfNamesPlayed < Minitest::Test
     names = scores.keys
     b = Builder.new
     b.instance_eval do
-      enable_sound
       sfx = sound_effects :sfx, scores
       pass = 0
       game_loop do
@@ -78,7 +76,6 @@ class TestLongWalkOfNamesPlayed < Minitest::Test
     scores = effects(NAMES)
     b = Builder.new
     b.instance_eval do
-      enable_sound
       sfx = sound_effects :sfx, scores
       pass = 0
       game_loop do

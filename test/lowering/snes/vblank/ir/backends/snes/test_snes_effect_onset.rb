@@ -29,7 +29,6 @@ class TestSNESEffectOnset < Minitest::Test
     effects = { select: note.call(:E5) }
     unplayed.times { |n| effects[:"quiet#{n}"] = note.call(:C4) }
     VBlank.build("ONSET", console: :snes, out: nil, err: nil) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       pass = 0
       game_loop do
@@ -71,7 +70,8 @@ class TestSNESEffectOnset < Minitest::Test
     end
   end
 
-  # The frame, from 0, on which +cartridge+ turns its sound on (enable_sound's write to FLG).
+  # The frame, from 0, on which +cartridge+ turns its sound on (the write to FLG that switches it
+  # on).
   private def sound_on_frame(cartridge)
     VBlank::Playthroughs::Probe.open(cartridge) do |probe|
       probe.watch_sound

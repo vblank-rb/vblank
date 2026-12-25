@@ -33,7 +33,6 @@ module HeavyCopiesGame
       tiles :set, "a" => :dark, "b" => :light
       world = background :world, tiles: :set, map: Array.new(32) { "a" * 32 }
       balls = Array.new(sprites) { |n| sprite :ball, at: [(n % 20) * 8, (n / 20) * 8] }
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music = songs :music, [tune]
       music.play 0

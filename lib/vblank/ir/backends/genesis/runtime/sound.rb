@@ -13,9 +13,9 @@ module VBlank
           # Z80 run and plays through it (Runtime::Recordings), and the FM chip is then the Z80's: the
           # 68000's writes to it go into the Z80's queue, and the Z80 makes them.
           #
-          # Nothing sounds until `enable_sound`, as nothing does on the Advance: until then ON is nought and
-          # the writes here go nowhere, and a voice's loudness does not move. A sound before it is still
-          # in the sound log, as it is in the interpreter's.
+          # Nothing sounds until the sound is switched on, as nothing does on the Advance: until
+          # then ON is nought and the writes here go nowhere, and a voice's loudness does not move.
+          # A sound before it is still in the sound log, as it is in the interpreter's.
           #
           # A voice's loudness. A PSG voice holds a loudness and has no way of changing it, so a note that
           # fades or swells is the runtime's work: each voice's volume is kept here, with the number of
@@ -45,7 +45,7 @@ module VBlank
             # The second number of a WRITE_PSG that is one byte.
             ONE_BYTE = 0xFFFF
 
-            ON = "rt sound on" # 1 once the game has called `enable_sound`
+            ON = "rt sound on" # 1 once the sound is switched on
             VOLUMES = "rt sound volumes" # A word for each PSG voice: its volume, 0 to 15
             STEPS = "rt sound steps" # A word for each voice: the 64ths of a second between its steps, above nought when it climbs
             COUNTS = "rt sound counts" # A word for each voice: how far to its next step
@@ -147,7 +147,7 @@ module VBlank
               emit_frame(asm, memory, at, songs, samples)
             end
 
-            # rt_sound_on: `enable_sound`.
+            # rt_sound_on: switches the sound on.
             # rt_sound_log(entry): the entry's number into the ring, and one more counted.
             def emit_log(asm, at, samples, memory)
               asm.label("rt_sound_on")

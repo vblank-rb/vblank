@@ -16,8 +16,8 @@ class TestGBCQuietestNote < Minitest::Test
 
   # The wave voice's sound over FRAMES frames, with a note on pass 20 where +shape+ is given.
   private def wave_alone(shape, main_volume:)
-    rom = VBlank.build("QUIETEST", console: :gbc, out: StringIO.new, err: StringIO.new) do
-      enable_sound(main_volume: main_volume)
+    rom = VBlank.build("QUIETEST", console: :gbc, out: StringIO.new, err: StringIO.new,
+                                              sound: { main_volume: main_volume }) do
       pass = 0
       game_loop do
         pass += 1

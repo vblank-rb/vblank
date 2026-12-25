@@ -23,10 +23,9 @@ class TestSilentSlice < Minitest::Test
   # A box that walks across the screen while the game plays every kind of sound the verbs make.
   # Built with no features it has none of its sound lines, the answer key for the picture.
   def self.game(slices: {})
-    VBlank.game("HUSH", consoles: ALL_CONSOLES, slices: slices, features: { sounds: [] }) do
+    VBlank.game("HUSH", consoles: ALL_CONSOLES, slices: slices, features: { sounds: [] }, sound: { main_volume: 0.5 }) do
       screen :bitmap
       if feature?(:sounds)
-        enable_sound main_volume: 0.5
         define_sound :coin, frequency: 988
         song(:tune) do
           tempo 140
@@ -152,7 +151,6 @@ class TestSilentSlice < Minitest::Test
     interpreted_builder = lambda do |left_out|
       b = Builder.new(options: VBlank::Cartridge::Options.new(left_out: left_out))
       b.instance_eval do
-        enable_sound
         sample(:door, rate: 8000) { runs << :sample && PCM }
         instrument(:horn, rate: 8000) { runs << :instrument && PCM }
         adlib_song(:tune, ticks_per_second: 700) { runs << :adlib_song && ADLIB_WRITES }
@@ -203,7 +201,6 @@ class TestSilentSlice < Minitest::Test
       b = Builder.new(options: VBlank::Cartridge::Options.new(left_out: left_out))
       answers = []
       b.instance_eval do
-        enable_sound
         score = Score.new(tempo: 150, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5)])])
         tunes = songs(:tunes, { title: score, level: score })
         effects = sound_effects(:sfx, [score, score, score])

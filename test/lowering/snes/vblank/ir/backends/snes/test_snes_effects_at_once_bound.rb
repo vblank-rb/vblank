@@ -17,7 +17,6 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
       [:"e#{number}", Score.new(tempo: 150, parts: Array.new(count) { Score::Part.new(plays: :organ, notes: played) })]
     end
     VBlank.game("AT ONCE", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
       sfx = sound_effects :sfx, effects
@@ -131,7 +130,6 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
       effects[:"e#{number}"] = Score.new(tempo: 150, parts: parts)
     end
     VBlank.game("MIXED AT ONCE", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
       sfx = sound_effects :sfx, effects

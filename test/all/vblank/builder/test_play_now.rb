@@ -24,7 +24,6 @@ module PlayNowGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [SONG]
       pass = 0
       game_loop do
@@ -41,7 +40,6 @@ module PlayNowGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :later do
         tempo 360 # a quarter is ten frames
         rest :quarter
@@ -63,7 +61,6 @@ module PlayNowGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, effects
       pass = 0
       game_loop do
@@ -199,7 +196,6 @@ class TestPlayNow < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sfx = sound_effects :sfx, effects
       kept = list :kept, capacity: ITEMS, width: :half
       pass = 0

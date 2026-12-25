@@ -33,7 +33,6 @@ class TestMixedFrames < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instance_eval(&instrument)
       music = songs :music, [score]
       pass = 0

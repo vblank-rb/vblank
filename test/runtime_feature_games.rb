@@ -130,7 +130,6 @@ module RuntimeFeatureGames
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 150
         voice(:lead) { note :C4, :quarter }
@@ -147,7 +146,6 @@ module RuntimeFeatureGames
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       clip = sample :clip, pcm: [50, -50] * 8, rate: 8000
       clip.play
       halt
@@ -161,7 +159,6 @@ module RuntimeFeatureGames
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :tune do
         tempo 150

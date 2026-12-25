@@ -23,7 +23,6 @@ class TestMusicKeepsTimeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :beat do
         tempo 600 # a quarter is six frames
         note :C5, :quarter
@@ -77,7 +76,6 @@ class TestMusicKeepsTimeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :drone do
         note :C5, :whole
         note :C5, :whole
@@ -109,7 +107,6 @@ class TestMusicKeepsTimeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :beat do
         note :C5, :quarter
       end

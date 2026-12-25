@@ -29,7 +29,6 @@ class TestPackEnvelopeOnTheAdvance < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT
         slots.numbers :shapes, at: ENVELOPE_AT, count: 4, width: :byte, signed: false

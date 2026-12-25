@@ -126,7 +126,6 @@ class TestSongFMPartsOnTheGenesis < Minitest::Test
     organ = organ_instrument
     b = VBlank::Builder.new
     b.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 150
         voice(:lead, plays: bell) { |v| v.note :C4, :whole }

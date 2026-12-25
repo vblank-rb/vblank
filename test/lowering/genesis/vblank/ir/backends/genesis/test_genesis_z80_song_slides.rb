@@ -35,7 +35,6 @@ class TestGenesisZ80SongSlides < Minitest::Test
 
   private def program_of(score, level: nil, wakes: WAKES)
     game = VBlank.game("Z80 SLIDES", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       music_volume level if level
       tunes = songs :music, [score]

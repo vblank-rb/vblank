@@ -22,7 +22,6 @@ class TestSNESSlowSoundWakes < Minitest::Test
     cap = limit ? { effects_at_once: limit } : {}
     VBlank.game("SLOW WAKES", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES, **cap
       instrument :organ, pcm: [50, -50] * 400, rate: 8000, note: :C4, holds_from: 0
       sfx = sound_effects :sfx, effects
@@ -130,7 +129,6 @@ class TestSNESSlowSoundWakes < Minitest::Test
     tune = Score.new(tempo: 120, parts: Array.new(parts) { Score::Part.new(plays: :organ, notes: notes) })
     VBlank.game("SLOW SONG", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: rate
       instrument :organ, pcm: [50, -50] * 400, rate: 8000, note: :C4, holds_from: 0
       music = songs :music, { tune: tune }

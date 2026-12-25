@@ -16,7 +16,6 @@ class TestGenesisZ80Effects < Minitest::Test
   private def program_with_an_effect(volume: false, effect_score: effect)
     song = tune
     game = VBlank.game("Z80 EFFECT", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 50
       tunes = songs :music, [song]
       sfx = sound_effects :sfx, { hit: effect_score }
@@ -70,7 +69,6 @@ class TestGenesisZ80Effects < Minitest::Test
     song = sliding
     effect_score = effect
     game = VBlank.game("Z80 SLIDE", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: 50
       tunes = songs :music, [song]
       sound_effects :sfx, { hit: effect_score }

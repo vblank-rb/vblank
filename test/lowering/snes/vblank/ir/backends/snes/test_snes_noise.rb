@@ -15,7 +15,6 @@ class TestSNESNoise < Minitest::Test
   FLG = 0x6C
 
   HITS = VBlank.game("HITS", consoles: %i[gba snes]) do
-    enable_sound
     n = 0
     game_loop do
       n += 1
@@ -77,9 +76,9 @@ class TestSNESNoise < Minitest::Test
     assert_equal pattern * 16, decoded
   end
 
-  # A program built by hand can make noise before enable_sound: the noise clock is set, and the
+  # A program built by hand can make noise with the sound off: the noise clock is set, and the
   # sound unit stays muted and held off.
-  def test_noise_before_enable_sound_sets_the_clock_and_leaves_the_sound_unit_muted
+  def test_noise_with_the_sound_off_sets_the_clock_and_leaves_the_sound_unit_muted
     build = VBlank::IR::Build
     run = SNES::CheckedRun.new.run(build.program(build.loop_(build.noise(:kick), build.wait_vblank)), frames: 3)
 
@@ -89,7 +88,6 @@ class TestSNESNoise < Minitest::Test
 
   private def played(**hit)
     game = VBlank.game("HIT", consoles: %i[gba snes]) do
-      enable_sound
       game_loop { noise(**hit) }
     end
     SNES::CheckedRun.new.run(game.program(console: :snes), frames: 2).dsp_registers

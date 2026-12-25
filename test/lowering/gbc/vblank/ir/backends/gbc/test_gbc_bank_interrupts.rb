@@ -32,7 +32,6 @@ class TestGBCBankInterrupts < Minitest::Test
   private def song_over_a_copy(fading: false)
     pitches = PITCHES
     program_of do
-      enable_sound
       song :tune do
         tempo 240
         voice(:lead) { |v| NOTES.times { |n| v.note pitches[n % pitches.length], :sixteenth } }

@@ -30,7 +30,6 @@ class TestSNESTimerRecordedParts < Minitest::Test
     chime = click(envelope)
     VBlank.game("TIMER RECORDED", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES, **driver
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
@@ -120,7 +119,6 @@ class TestSNESTimerRecordedParts < Minitest::Test
                       parts: [Score::Part.new(plays: :click, notes: [Score::Note.new(at: 0, key: :C4, length: 1)])])
     program = VBlank.game("WAKES IN STEP", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       fx = sound_effects :sfx, { click: click }
@@ -148,7 +146,6 @@ class TestSNESTimerRecordedParts < Minitest::Test
                                                                         Score::Note.new(at: gap, key: :E4, length: 3)])])
       program = VBlank.game("TWO NOTES", consoles: %i[snes]) do
         screen :bitmap
-        enable_sound
         sound_driver interrupts_per_second: WAKES
         instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
         fx = sound_effects :sfx, { two: effect }

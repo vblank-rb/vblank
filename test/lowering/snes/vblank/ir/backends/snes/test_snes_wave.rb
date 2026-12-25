@@ -15,7 +15,6 @@ class TestSNESWave < Minitest::Test
   KEY_OFF = 0x5C
 
   TUNE = VBlank.game("TUNE", consoles: %i[gba snes]) do
-    enable_sound
     n = 0
     game_loop do
       n += 1
@@ -62,7 +61,6 @@ class TestSNESWave < Minitest::Test
   # under it plays nothing (fullsnes, "KON/KOFF Notes").
   def test_a_wave_after_stop_wave_sounds_again
     again = VBlank.game("AGAIN", consoles: %i[gba snes]) do
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -106,7 +104,6 @@ class TestSNESWave < Minitest::Test
 
   private def played(shape, frequency)
     game = VBlank.game("WAVE", consoles: %i[gba snes]) do
-      enable_sound
       wave shape, frequency
       n = 0
       game_loop { n += 1 }

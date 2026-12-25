@@ -24,7 +24,6 @@ class TestSNESTimerWakes < Minitest::Test
     effects = { low: chime(:C4), high: chime(:G5, length: 6) }
     VBlank.game("TIMER EFFECTS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES, **driver)
       list = sound_effects :sfx, effects
       count = 0
@@ -98,7 +97,6 @@ class TestSNESTimerWakes < Minitest::Test
     effects = { low: chime(:C4), high: chime(:G5, length: 6) }
     VBlank.game("TIMER SONG", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES, silent_music_stops_ticks: silent, **driver
       list = sound_effects :sfx, effects
       music = songs(:music, [tune, quick])
@@ -138,7 +136,6 @@ class TestSNESTimerWakes < Minitest::Test
     effects = { low: chime(:C4), high: chime(:G5, length: 6), run: run_of_six }
     program = VBlank.game("TIMER START", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES, tick_count_at_song_start: Rational(1, 3))
       list = sound_effects :sfx, effects
       music = songs(:music, [tune, tune])
@@ -314,7 +311,6 @@ class TestSNESTimerWakes < Minitest::Test
     song = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: false, priority: 5, parts: [part])
     VBlank.game("OVERRUN", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES, **driver
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects
@@ -378,7 +374,6 @@ class TestSNESTimerWakes < Minitest::Test
     )
     game = VBlank.game("TICKSWAKE", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       music = songs :music, { tune: score }
       game_loop { music.play :tune }

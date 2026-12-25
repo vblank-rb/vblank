@@ -16,7 +16,6 @@ class TestGBATicksPerWake < Minitest::Test
                      parts: [Part.new(plays: :wave, notes: [Note.new(at: 0, key: :C4, length: 2)])])
     VBlank.build("GBATICKWAKE", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 60
       music = songs :music, [tune]
       count = 0

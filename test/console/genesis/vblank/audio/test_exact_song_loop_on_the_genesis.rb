@@ -29,7 +29,6 @@ class TestExactSongLoopOnTheGenesis < Minitest::Test
     tunes = [tune(exact_loop: exact_loop, loop_from: loop_from)]
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, tunes
       count = 0
       game_loop do
@@ -89,7 +88,6 @@ class TestExactSongLoopOnTheGenesis < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [score]
       count = 0
       game_loop do
@@ -128,7 +126,6 @@ class TestExactSongLoopOnTheGenesis < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [score]
       count = 0
       game_loop do

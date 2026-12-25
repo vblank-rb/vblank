@@ -753,7 +753,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   def test_a_slide_costs_at_most_its_terms
     cost = SNES::EffectWakeCost
     climbing = VBlank.game("SLIDE STEP", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 150
         voice(:lead) { 8.times { |i| note(:C6, :quarter, slide_up: i.even? ? :fast : :medium) } }
@@ -768,7 +767,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     # once for each: the sum counts its term once a frame.
     slow = VBlank.game("SLOW SLIDE STEP", consoles: %i[gba snes]) do
       notes = Array.new(16) { |i| VBlank::Audio::Score::Note.new(at: i * 6, key: :C6, length: 6, slide_up: i.even? ? :fast : :medium) }
-      enable_sound
       sound_driver interrupts_per_second: 40
       songs(:music, [VBlank::Audio::Score.new(tempo: 60, ticks_per_beat: 24, parts: [VBlank::Audio::Score::Part.new(notes: notes)])]).play 0
       game_loop {}
@@ -1167,7 +1165,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     notes = [Score::Note.new(at: 0, key: :C4, length: 5, pan: pan), Score::Note.new(at: 5, key: :E4, length: 4, glides: true, volume: 5, pan: pan),
              Score::Note.new(at: 9, key: :G4, length: 3, glides: true)]
     VBlank.game("GLIDING EFFECT", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, { m: Score.new(tempo: 150, parts: [Score::Part.new(plays: :organ, notes: notes)]) }
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       n = 0
@@ -1801,7 +1798,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     first = Score.new(tempo: 150, length: length, plays_once: plays_once, parts: kinds.map { |plays| part.call(plays, %i[C5 E5]) })
     second = Score.new(tempo: 150, length: length, plays_once: plays_once, parts: kinds.reverse.map { |plays| part.call(plays, %i[D5 F5]) })
     VBlank.game("ONCE OR ROUND", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0 if kinds.include?(:organ)
       songs :music, { first: first, second: second }
       n = 0
@@ -1835,7 +1831,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # wait; and where +lane+, a recorded part after them.
   def four_voices_walking_game(lane:)
     VBlank.game("VOICES WALKING", consoles: %i[gba snes]) do
-      enable_sound
       instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4
       song :fill do
         tempo 900
@@ -1858,7 +1853,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # #four_voices_walking_game's; and where +lane+, a recorded part after them.
   def late_voices_walking_game(first, kinds, lane:)
     VBlank.game("LATE VOICES WALKING", consoles: %i[gba snes]) do
-      enable_sound
       instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4
       song :fill do
         tempo 900
@@ -1908,7 +1902,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # played has a note at a volume of nought.
   def lanes_walking_game(lanes, effects: nil, envelope: nil, pan: nil, silent: false)
     VBlank.game("LANES WALKING", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects if effects
       instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4, envelope: envelope
       song :walk do
@@ -1931,7 +1924,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # between, the lane after the one before: one lane plays a frame and the next is read ahead.
   def staggered_lanes_game(lanes)
     VBlank.game("STAGGERED LANES", consoles: %i[gba snes]) do
-      enable_sound
       instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4
       song :walk do
         tempo 900 # a sixteenth a frame
@@ -1956,7 +1948,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # recording is shaped by +envelope+ where given.
   def effect_lanes_game(effects, asked, envelope: nil)
     VBlank.game("EFFECT LANES", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       instrument :flat, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
@@ -1982,7 +1973,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     every_other = ->(count) { Array.new(count) { |at| Score::Note.new(at: at * 2, key: at.even? ? :C4 : :E4, length: 2) } }
     part = ->(count) { [Score::Part.new(plays: :organ, notes: every_other.call(count))] }
     VBlank.game("BESIDE", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, { m: Score.new(tempo: 225, priority: effect, parts: part.call(3)) }
       instrument :organ, pcm: [40, -40] * 20, rate: 8000, note: :C4
       songs(:tune, { run: Score.new(tempo: 225, length: 40, priority: song, parts: part.call(20)) })
@@ -2070,7 +2060,6 @@ class TestSNESSoundProgramCost < Minitest::Test
                                     end)
     VBlank.game("TIMER LANES", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96)
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4
       music = songs :music, [song]
@@ -2086,7 +2075,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # Two songs of eight held organs, switched every forty passes, beside +effects+ (a Score each, by name).
   def eight_lanes_switching_game(effects)
     VBlank.game("EIGHT LANES", consoles: %i[gba snes]) do
-      enable_sound
       sound_effects :sfx, effects unless effects.empty?
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
       %i[a b].each do |name|
@@ -2135,7 +2123,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # CompactSongs::ROW_LIMIT, so every place holds a note, most falling away.
   def shaped_lanes_game(lanes, envelope)
     VBlank.game("SHAPED LANES", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       song :fill do
         tempo 900
@@ -2156,7 +2143,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # and +pan+ is the lane's, and +volume+ its note's own.
   def lone_lane_game(envelope, chip: nil, beside: false, effects: {}, pan: nil, volume: nil)
     VBlank.game("LONE LANE", consoles: %i[gba snes]) do
-      enable_sound
       sound_effects :sfx, effects unless effects.empty?
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       instrument :chip, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: chip if chip
@@ -2184,7 +2170,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     second = note.call(1, 720, **(glides ? { glides: true, **(round ? { volume: 6, pan: pan } : {}) } : {}))
     tune = Score.new(tempo: 150, length: 2, loop_from: round ? 1 : 0, parts: [Score::Part.new(plays: :organ, pan: pan, notes: [note.call(0, 700), second])])
     VBlank.game("GLIDING LANE", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * (samples / 2), rate: 8000, note: :C4, envelope: shape, **(holds ? { holds_from: 0 } : {})
       song :fill do
         tempo 900
@@ -2202,7 +2187,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     notes = [Score::Note.new(at: 0, key: :C4, length: held), Score::Note.new(at: held, key: :C5, length: 5, glides: true)]
     tune = Score.new(tempo: 150, length: held + 5, loop_from: 0, parts: [Score::Part.new(plays: :long, notes: notes)])
     VBlank.game("WALKED OUT", consoles: %i[gba snes]) do
-      enable_sound
       instrument :long, pcm: [20, -20] * (samples / 2), rate: rate, note: :C4
       songs(:tune, { out: tune })
       game_loop { play_song :"tune.out" }
@@ -2214,7 +2198,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # holds a note, most falling away. +pan+ is every lane's.
   def shaped_songs_game(lanes, envelope, squares: 0, pan: nil)
     VBlank.game("SHAPED SONGS", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       song :fill do
         tempo 900
@@ -2250,7 +2233,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # comes down to its sustain on one frame.
   def holding_lanes_game(envelope, pan: nil)
     VBlank.game("HOLDING LANES", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       song :rests do
         tempo 450
@@ -2270,7 +2252,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # every forty passes: each switch lets eight held places go.
   def flat_lanes_switching_game
     VBlank.game("FLAT LANES", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: { release: 0.1 }
       instrument :flat, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
       %i[a b].each do |name|
@@ -2305,7 +2286,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # lanes alone: each switch lets every place go, each held. +pan+ is the lanes'.
   def lanes_switching_game(lanes, envelope: nil, pan: nil)
     VBlank.game("LANES SWITCHING", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       song :a do
         tempo 900
@@ -2505,7 +2485,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     asked = effects.keys
     effects[:quiet] = one(:G5) if effects.empty?
     VBlank.game("ASK COST", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
@@ -2543,7 +2522,6 @@ class TestSNESSoundProgramCost < Minitest::Test
       said.merge(i.even? ? { slide_down: :fast } : { slide_up: :fast }, vibrato: :none)
     end
     VBlank.game("SWITCHES", consoles: %i[gba snes]) do
-      enable_sound
       other = apart ? [kinds.reverse, :eighth, 9] : [kinds, :sixteenth, nil]
       { tune: [%i[C5 E5], kinds, :sixteenth, nil], other: [%i[D5 F5], *other] }.each do |name, (keys, played, length, loudness)|
         song name do
@@ -2578,7 +2556,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # +effects+ with no song, every one asked every +every+ passes.
   def quiet_game(effects, every:)
     VBlank.game("QUIET", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       pass = 0
       game_loop do
@@ -2591,7 +2568,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # A song under +effects+, every one of +asked+ asked, in that order, every +every+ passes.
   def asking(effects, asked, every:)
     VBlank.game("ASKS", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
@@ -2624,7 +2600,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     second_part = effects.keys.drop(48).first(48)
     rest = effects.keys.drop(96)
     VBlank.game("ASK VOICES", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:lead) { 32.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
@@ -2727,7 +2702,6 @@ class TestSNESSoundProgramCost < Minitest::Test
     long = Score.new(tempo: 150, parts: held.map { |plays| note.call(plays, :C4, 90) })
     short = Score.new(tempo: 150, parts: asked.map { |plays| note.call(plays, :E4, 2) })
     VBlank.game("WEIGH HELD", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         EVERY_VOICE.each_with_index { |plays, n| voice(:"p#{n}", plays: plays) { 64.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } } }
@@ -2824,7 +2798,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   def swelling_game(squares, drum, swells, vibrato: false, square_swells: true)
     wobble = { depth: 15, speed: 1, after: 0 }
     VBlank.game("SWELL COST", consoles: %i[gba snes]) do
-      enable_sound
       %i[tune other].each do |name|
         song name do
           tempo 150
@@ -2866,7 +2839,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # note swelling where +swells+, and heard from the right alone where +pans+.
   def rising_game(plays, swells, pans: false)
     VBlank.game("SWELL RISE", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:part, plays: plays) do |v|
@@ -2883,7 +2855,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # A lead of sixteenths at a music volume, its last note sliding up where +slides+.
   def last_note_sliding(slides)
     VBlank.game("SLIDE START", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 900
         voice(:lead) { |v| 16.times { |i| v.note(i.even? ? :C5 : :E5, :sixteenth, **(slides && i == 15 ? { slide_up: :slow } : {})) } }
@@ -2900,7 +2871,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # Score each, by name) are never asked; +held+ makes each lane one long note, so no lane's place is taken again.
   def relevel_lanes_game(lanes, level:, envelope: nil, chip: nil, pan: nil, beside: false, silent: false, effects: {}, held: false)
     VBlank.game("RELEVEL LANES", consoles: %i[gba snes]) do
-      enable_sound
       sound_effects :sfx, effects unless effects.empty?
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       instrument :chip, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: chip if chip
@@ -2935,7 +2905,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # passes, at a music volume of 70 where +level+.
   def level_switching_game(lanes, level:, envelope: nil, pan: nil)
     VBlank.game("LEVEL SWITCHING", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       song :a do
         tempo 900
@@ -2963,7 +2932,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # 35th pass of every 60, at a music volume of 60 where +level+, the organ shaped by +envelope+.
   def level_effect_lanes_game(effects, level:, envelope: nil)
     VBlank.game("LEVEL EFFECT LANES", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       song :tune do
@@ -2987,7 +2955,6 @@ class TestSNESSoundProgramCost < Minitest::Test
   # volume moved every pass, switched every thirty passes.
   def seven_part_songs_game(effects: {}, asked: 0)
     VBlank.game("SEVEN PARTS", consoles: %i[gba snes]) do
-      enable_sound
       sfx = sound_effects :sfx, effects unless effects.empty?
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: FALLING
       instrument :chip, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: CHIP

@@ -40,7 +40,6 @@ class TestSNESCappedEffectsWakeBound < Minitest::Test
     effects = (0...10).to_h { |number| [:"e#{number}", effect_named(number)] }
     VBlank.game("CAPPED EFFECTS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES, effects_at_once: at_once, effects_tempo: :song,
                    effects_start: :on_next_tick, silent_music_stops_ticks: true)
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4

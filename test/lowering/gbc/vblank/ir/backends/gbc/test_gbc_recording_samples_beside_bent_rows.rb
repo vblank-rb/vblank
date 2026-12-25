@@ -32,7 +32,6 @@ class TestGBCRecordingSamplesBesideBentRows < Minitest::Test
       tiles :stripes, "#" => :stripe
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       sound_driver interrupts_per_second: Game::WAKES
-      enable_sound
       effects = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
       hum = sample :hum, pcm: pcm

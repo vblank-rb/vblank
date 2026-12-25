@@ -16,7 +16,6 @@ class TestPS1Sound < Minitest::Test
 
   def test_a_beep_reaches_the_first_voice_at_its_pitch_and_loudness
     run = checked(frames: 4) do
-      enable_sound
       beep 440, decay: :none, volume: 15
       game_loop { nil }
     end
@@ -26,15 +25,20 @@ class TestPS1Sound < Minitest::Test
     assert_equal SPU::LOUDEST, registers[SPU.register(SPU::BEEP_VOICE, H::SPU_VOLUME_LEFT)]
   end
 
-  def test_nothing_reaches_the_chip_before_enable_sound
-    run = checked(frames: 4) do
-      n = 0
-      game_loop do
-        n += 1
-        enable_sound if n == 3
-        beep 440, decay: :none, volume: 15 if n == 1
-      end
-    end
+  # The DSL switches the sound on at power-on; a program built by hand can do it late.
+  def test_nothing_reaches_the_chip_before_the_sound_is_switched_on
+    build = VBlank::IR::Build
+    n = build.var_ref(:n)
+    program = build.program(
+      build.set(:n, 0),
+      build.loop_(
+        build.add(:n, 1),
+        build.if_(build.binop(:==, n, build.int(3)), build.enable_sound),
+        build.if_(build.binop(:==, n, build.int(1)), build.beep(440, decay: :none, volume: 15)),
+        build.wait_vblank
+      )
+    )
+    run = PS1::CheckedRun.new.run(program, frames: 4)
 
     assert_equal 0, run.spu_reads.last.last[SPU.register(SPU::BEEP_VOICE, H::SPU_PITCH)]
   end
@@ -45,7 +49,6 @@ class TestPS1Sound < Minitest::Test
 
   def test_a_beep_that_fades_goes_silent_by_itself
     run = checked(frames: 60) do
-      enable_sound
       beep 440, decay: :fast, volume: 15
       game_loop { nil }
     end
@@ -56,7 +59,6 @@ class TestPS1Sound < Minitest::Test
 
   def test_a_noise_hit_is_heard_and_a_metallic_one_plays_the_rattle
     run = checked(frames: 6) do
-      enable_sound
       noise :hat
       game_loop { nil }
     end
@@ -72,7 +74,6 @@ class TestPS1Sound < Minitest::Test
 
   def test_stop_wave_lets_the_wave_voice_go
     run = checked(frames: 20) do
-      enable_sound
       n = 0
       wave :triangle, 440
       game_loop do
@@ -86,7 +87,6 @@ class TestPS1Sound < Minitest::Test
 
   def test_a_song_plays_its_notes_against_the_interpreter
     run = checked(frames: 40) do
-      enable_sound
       song(:tune) do
         tempo 450
         voice(:lead) do
@@ -117,7 +117,6 @@ class TestPS1Sound < Minitest::Test
 
   def test_a_tune_stopped_lets_its_voices_go
     run = checked(frames: 30) do
-      enable_sound
       song(:tune) do
         tempo 120
         voice(:lead) { note :A4, :whole }
@@ -165,7 +164,6 @@ class TestPS1Sound < Minitest::Test
 
   def test_a_recording_with_a_shape_climbs_and_its_voice_follows
     run = checked(frames: 12) do
-      enable_sound
       sample(:clip, pcm: CLIP * 200, rate: 13_000, envelope: { attack: 0.1, decay: 0.1, sustain: 0.5, release: 0.1 }).play
       game_loop { nil }
     end
@@ -177,7 +175,6 @@ class TestPS1Sound < Minitest::Test
 
   def test_a_songs_recorded_part_takes_a_place_and_gives_it_back
     run = checked(frames: 40) do
-      enable_sound
       instrument :clip, pcm: CLIP * 100, rate: 13_000
       song(:tune) do
         tempo 450
@@ -213,7 +210,6 @@ class TestPS1Sound < Minitest::Test
     root = VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C4)
     notes = [score::Note.new(at: 0, hz: root, volume: 6), score::Note.new(at: 2, hz: root * 2, length: 20, glides: true)]
     program = program_of do
-      enable_sound
       instrument :tone, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100
       music = songs :music, [score.new(parts: [score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4)]
       music.play 0
@@ -298,7 +294,6 @@ class TestPS1Sound < Minitest::Test
   # is given; the game runs +body+ on each pass with the pass number.
   def held_parts_game(envelope: nil, &body)
     program_of do
-      enable_sound
       instrument :tone, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100
       song(:tune) do
         tempo 60
@@ -340,7 +335,6 @@ class TestPS1Sound < Minitest::Test
   def pitch_heard(&sounds)
     run = PS1::HeadlessRun.new(keep_sound: true)
     run.run(program_of do
-      enable_sound
       instance_eval(&sounds)
       game_loop { nil }
     end, frames: 20)

@@ -16,7 +16,6 @@ class TestGBCSongStartColors < Minitest::Test
       image(:block, "#" => :white) { "########\n" * 8 }
       tiles :set, "#" => :block
       background :field, tiles: :set, map: Array.new(18) { "#" * 20 }
-      enable_sound
       song :tune do
         tempo 120
         voice(:low, plays: :wave) { |v| v.note :A3, :whole }

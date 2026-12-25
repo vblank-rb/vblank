@@ -62,7 +62,6 @@ class TestDOSSixteenBit < Minitest::Test
     other = [[0x20, 0x22, 0], [0x23, 0x22, 0], [0xa0, 0x57, 0], [0xb0, 0x31, 60], [0xb0, 0x11, 20]]
     run = played_as_16_bit(frames: 40) do
       screen :bitmap
-      enable_sound
       # Two logs, so one of them starts past the other in the sound memory and finding it is played
       # too.
       tune = adlib_song :tune, writes: writes, ticks_per_second: 700

@@ -39,7 +39,6 @@ class TestSNESEqualRecordings < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       SHAPES.each do |name, shape|
         instrument name, **{ pcm: LONG, rate: 8000 }.merge(recordings.fetch(name, {})), note: :C4, envelope: shape
       end

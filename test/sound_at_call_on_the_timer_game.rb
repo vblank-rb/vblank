@@ -30,7 +30,6 @@ module SoundAtCallOnTheTimerGame
     end
     target = timer_console
     VBlank.game("MIXED", consoles: [target]) do
-      enable_sound
       sound_driver interrupts_per_second: rate, **driver
       song(:tune) do
         tempo 150
@@ -80,7 +79,6 @@ module SoundAtCallOnTheTimerGame
                       parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :A5, length: 1)])])
     target = timer_console
     VBlank.game("THIS FRAME", consoles: [target]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) do
         tempo 150

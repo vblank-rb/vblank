@@ -140,7 +140,6 @@ class TestFractionSteps < Minitest::Test
       hero = sprite :dot, at: [4, 4]
       light = spotlight at: [20, 20], radius: 12, dark: 60
       bar = status_bar :score, tiles: :set, map: ["a" * 30], top: 140
-      enable_sound
       s = 4
       s += 0.25
       game_loop do

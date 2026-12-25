@@ -21,7 +21,6 @@ class TestMusicVolumeOnTheAdvance < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       # A recording that holds, so a long note does not run out before the test is over.
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100 if plays == :piano
       sample :pluck, pcm: [40, -40] * 100, rate: 8000, envelope: { release: 0.1 } if shaped_elsewhere

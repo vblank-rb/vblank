@@ -15,7 +15,6 @@ class TestGenesisMapPutUp < Minitest::Test
   # A song, and a recording looping under it, started by the game +builder+ is making.
   def self.play_song_and_recording(builder)
     builder.instance_eval do
-      enable_sound
       sample(:clip, pcm: WAVE, rate: RECORDING_RATE).play(loop: true)
       song(:tune) do
         tempo 900

@@ -16,7 +16,6 @@ class TestGenesisControllerRead < Minitest::Test
   # the last player, and +work+ turns of a loop in each pass.
   private def looping_game(players: 2, rate: 13_317, work: 0)
     VBlank.game("PADS LOOP", consoles: %i[genesis], players: players) do
-      enable_sound
       horn = sample :horn, pcm: CLIP, rate: rate
       bell = sample :bell, pcm: CLIP, rate: 11_025
       n = 0
@@ -35,7 +34,6 @@ class TestGenesisControllerRead < Minitest::Test
   # A game whose passes take one, two and three frames in turn, counting each button.
   private def counting_game(players: 1, button: :b, turns: PASS_TURNS)
     VBlank.game("PADS COUNT", consoles: %i[genesis], players: players) do
-      enable_sound
       sample(:horn, pcm: CLIP, rate: 13_317).play(loop: true)
       n = 0
       sum = 0
@@ -209,7 +207,6 @@ class TestGenesisControllerRead < Minitest::Test
   # is copied ahead, and a Team Player.
   private def repainting_game
     VBlank.game("PADS PAINT", consoles: %i[genesis], players: 4) do
-      enable_sound
       sample(:horn, pcm: CLIP, rate: FASTEST_COPIED_RATE).play(loop: true)
       n = 0
       game_loop do
@@ -292,9 +289,11 @@ class TestGenesisControllerRead < Minitest::Test
   # A game that plays no recording has nothing to keep off the cartridge and builds none of this.
   def test_a_game_with_no_recording_has_none_of_this
     game = VBlank.game("NO SAMPLE", consoles: %i[genesis]) do
-      enable_sound
       n = 0
-      game_loop { n += 1 if held(:a) }
+      game_loop do
+        n += 1 if held(:a)
+        beep 440 if n == 1000 # its sound is on, with no recording in it
+      end
     end
     code = game.build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false).built.code
 
@@ -304,7 +303,6 @@ class TestGenesisControllerRead < Minitest::Test
   # processor runs past a recording's end all the time.
   private def ending_game
     VBlank.game("PADS ENDS", consoles: %i[genesis]) do
-      enable_sound
       horn = sample :horn, pcm: CLIP.first(1001), rate: 13_317
       bell = sample :bell, pcm: CLIP.first(1003), rate: 11_025
       n = 0
@@ -392,7 +390,6 @@ class TestGenesisControllerRead < Minitest::Test
   private def heavy_tiled_game(pcm: CLIP, rate: FASTEST_COPIED_RATE)
     VBlank.game("PADS HEAVY", consoles: %i[genesis], players: 4) do
       screen :tiled
-      enable_sound
       sample(:horn, pcm: pcm, rate: rate).play(loop: true)
       near = ManyTiles.declare(self, :near, 300, :red)
       far = ManyTiles.declare(self, :far, 300, :blue, from: 300)
@@ -431,7 +428,6 @@ class TestGenesisControllerRead < Minitest::Test
   private def screen_of_cells_game(pcm: CLIP, rate: FASTEST_COPIED_RATE)
     VBlank.game("PADS CELLS", consoles: %i[genesis], players: 4) do
       screen :tiled
-      enable_sound
       sample(:horn, pcm: pcm, rate: rate).play(loop: true)
       image(:red_art, "#" => :red) { Array.new(8, "########").join("\n") }
       image(:blue_art, "#" => :blue) { Array.new(8, "########").join("\n") }
@@ -448,7 +444,6 @@ class TestGenesisControllerRead < Minitest::Test
   # The same weight on a painted screen: the whole of it repainted each pass, and forty sprites.
   private def heavy_painted_game(pcm: CLIP, rate: FASTEST_COPIED_RATE)
     VBlank.game("PADS HEAVY PAINT", consoles: %i[genesis], players: 4) do
-      enable_sound
       sample(:horn, pcm: pcm, rate: rate).play(loop: true)
       n = 0
       image(:dot, "#" => :white) { Array.new(8, "########").join("\n") }
@@ -861,7 +856,6 @@ class TestGenesisControllerRead < Minitest::Test
     clip = Array.new(loop_samples) { |i| ((i * 37) % 120) - 60 }
     tune = busy_tune(apart)
     VBlank.game("PADS QUEUE", consoles: %i[genesis]) do
-      enable_sound
       sound_driver
       tunes = songs :music, [tune]
       horn = sample :horn, pcm: clip, rate: 13_317
@@ -976,7 +970,6 @@ class TestGenesisControllerRead < Minitest::Test
   private def setting_up_game(delay)
     clip = CLIP.first(18_000)
     VBlank.game("PADS SETUP", consoles: %i[genesis]) do
-      enable_sound
       horn = sample :horn, pcm: clip, rate: 13_317
       # `var`: the loops above the game loop are the console's work as it sets up. A plain number
       # is worked out at build, and setting up takes no time.
@@ -1011,7 +1004,6 @@ class TestGenesisControllerRead < Minitest::Test
   # A game that stops with a recording looping, by `halt` or an error.
   private def stopping_game(&stop)
     VBlank.game("PADS STOP", consoles: %i[genesis]) do
-      enable_sound
       sample(:horn, pcm: CLIP, rate: 13_317).play(loop: true)
       n = 0
       empty = list :empty, capacity: 4
@@ -1042,7 +1034,6 @@ class TestGenesisControllerRead < Minitest::Test
 
   private def straight_game(players:)
     VBlank.game("PADS STRAIGHT", consoles: %i[genesis], players: players) do
-      enable_sound
       sample(:horn, pcm: CLIP, rate: STRAIGHT_RATE).play(loop: true)
       steps = 0
       game_loop { steps += 1 if held(:right, player: players) }
@@ -1081,7 +1072,6 @@ class TestGenesisControllerRead < Minitest::Test
   # A recording started and stopped every few passes, in passes that run past their blanks.
   private def playing_and_stopping_game
     VBlank.game("PADS STARTS", consoles: %i[genesis]) do
-      enable_sound
       horn = sample :horn, pcm: CLIP.first(2000), rate: 13_317
       n = 0
       sum = 0
@@ -1136,7 +1126,6 @@ class TestGenesisControllerRead < Minitest::Test
   private def changing_game(apart, height: nil)
     tune = changing_tune(apart)
     VBlank.game("PADS CHANGE", consoles: %i[genesis]) do
-      enable_sound
       sound_driver
       tunes = songs :music, [tune]
       horn = sample :horn, pcm: CLIP, rate: 25_500

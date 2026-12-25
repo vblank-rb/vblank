@@ -25,7 +25,6 @@ class TestGBCMusic < Minitest::Test
   private def long_songs(songs: 3, notes: LONG, &game)
     pitches = PITCHES
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
-      enable_sound
       songs.times do |s|
         song :"tune#{s}" do
           tempo 240
@@ -129,7 +128,6 @@ class TestGBCMusic < Minitest::Test
     pitches = PITCHES
     effects = many_effects(count, grouped: grouped, priorities: priorities)
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       if song
         song(:tune) { tempo(240) && voice(:lead) { |v| 16.times { |n| v.note pitches[n % 12], :sixteenth } } }
@@ -250,7 +248,6 @@ class TestGBCMusic < Minitest::Test
   private def share_of_frame_in_effect_player(count, effect:, mask: 0, grouped: 4)
     effects = many_effects(count, grouped: grouped)
     game = VBlank.game("EFFECTS #{count}", consoles: %i[gbc]) do
-      enable_sound
       sfx = sound_effects :sfx, effects
       tick = 0
       game_loop do

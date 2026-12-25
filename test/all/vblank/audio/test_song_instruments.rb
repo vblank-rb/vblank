@@ -19,7 +19,6 @@ class TestSongInstruments < Minitest::Test
     assert_raises(VBlank::ROMError) do
       VBlank.build("NOPIANO", console: :gba, code: "ZNOP", maker: "01", out: StringIO.new, err: err) do
         screen :bitmap
-        enable_sound
         song(:tune) { voice(:melody, plays: :piano) { note :C4, :quarter } }
         play_song :tune
         game_loop { wait_vblank }
@@ -45,7 +44,6 @@ class TestSongInstruments < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :bass, pcm: [60, -60] * 4000, rate: 8000, note: :C3
       song :duet do
         voice(:melody) { note :C5, :whole }

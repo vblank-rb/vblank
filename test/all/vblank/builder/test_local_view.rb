@@ -86,7 +86,6 @@ class TestLocalView < Minitest::Test
       assert_raises(ArgumentError, line.source_location.inspect) do
         game do
           func(:helper) { pixel 0, 0, :red }
-          enable_sound
           define_sound :ping, frequency: 440, frames: 4
           game_loop { drawing_for_local_player(&line) }
         end.checked_program(err: nil, console: :gba)

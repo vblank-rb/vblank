@@ -89,7 +89,6 @@ class TestGBCTilesBesideColors < Minitest::Test
       rows = keys.keys.each_slice(20).map { |row| row.join.ljust(20, last) }
       rows << (last * 20) while rows.size < 18
       background :ground, tiles: :field, map: rows
-      enable_sound
       sound_driver(**(rate ? { interrupts_per_second: rate } : {})) if driver
       hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 } if recording
       song :tune do

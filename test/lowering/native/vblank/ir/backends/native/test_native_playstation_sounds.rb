@@ -43,7 +43,6 @@ class TestNativePlaystationSounds < Minitest::Test
 
   def test_a_beep_fades_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 90) do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -56,7 +55,6 @@ class TestNativePlaystationSounds < Minitest::Test
 
   def test_the_wave_voice_sounds_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 90) do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -74,7 +72,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # the quiet frames are compared one for one.
   def test_a_wave_stopped_and_started_on_the_next_pass_leaves_a_quiet_frame_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 55) do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -93,7 +90,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # The game the pins below also play.
   private def noise_hits_game
     proc do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -112,7 +108,6 @@ class TestNativePlaystationSounds < Minitest::Test
 
   private def tune_and_volume_game
     proc do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { duty :half; note :A4, :quarter; note :C5, :quarter; rest :quarter; note :E5, :half }
@@ -132,7 +127,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # note.
   def test_a_beep_over_a_tunes_part_sounds_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 110) do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { rest :whole }
@@ -150,7 +144,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # Notes that fade by themselves, one fast.
   def test_notes_that_fade_sound_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 130) do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { decay :slow; note :A4, :half; note :C5, :half, decay: :fast }
@@ -163,7 +156,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # A pad on the wave voice with a rest.
   def test_a_pad_on_the_wave_voice_sounds_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 130) do
-      enable_sound
       song :tune do
         tempo 120
         voice(:pad, plays: :sine) { volume 9; note :C3, :quarter; note :G3, :quarter; rest :quarter; note :C4, :quarter }
@@ -178,7 +170,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # high.
   def test_drums_that_ring_and_swell_sound_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 130, hiss: true) do
-      enable_sound
       song :tune do
         tempo 120
         voice(:drums, plays: :noise) { decay :slow; note :E5, :quarter; note :C6, :quarter, swell: 2; rest :half }
@@ -191,7 +182,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # Notes that slide up and down, and wobble.
   def test_notes_that_slide_and_wobble_sound_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 130) do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) do
@@ -209,7 +199,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # A note stepping through four shapes a frame.
   def test_a_note_changing_shape_sounds_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 80) do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { duty %i[eighth quarter half three_quarter]; note :E4, :whole }
@@ -227,7 +216,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # The game's own: played once through, then looping and stopped.
   def test_a_recording_played_once_and_looping_sounds_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 110) do
-      enable_sound
       once = sample :once, pcm: CHIME * 400, rate: 13_000
       round = sample :round, pcm: CHIME * 50, rate: 13_000
       count = 0
@@ -243,7 +231,6 @@ class TestNativePlaystationSounds < Minitest::Test
   # A recording with a shape, climbing to its sustain and falling away once stopped.
   def test_a_shaped_recording_sounds_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 90) do
-      enable_sound
       pad = sample :pad, pcm: CHIME * 50, rate: 13_000, envelope: { attack: 0.2, decay: 0.3, sustain: 0.5, release: 0.3 }
       count = 0
       game_loop do
@@ -262,7 +249,6 @@ class TestNativePlaystationSounds < Minitest::Test
     score = VBlank::Audio::Score
     root = VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C4)
     proc do
-      enable_sound
       instrument :chime, pcm: CHIME * 400, rate: 13_000, note: :C4
       music = songs :music, [score.new(tempo: 150, ticks_per_beat: 4, plays_once: true, parts: [score::Part.new(plays: :chime, notes: [
                                        score::Note.new(at: 0, hz: root, length: 4), score::Note.new(at: 6, hz: root * 1.5, length: 3),
@@ -277,7 +263,6 @@ class TestNativePlaystationSounds < Minitest::Test
   def test_a_part_on_one_speaker_sounds_as_on_the_playstation
     %i[left right].each do |side|
       assert_sounds_like_the_playstation(frames: 100, side: side) do
-        enable_sound
         song :tune do
           tempo 120
           voice(:melody) { pan :left; note :A4, :half; note :C5, :half, pan: :right }

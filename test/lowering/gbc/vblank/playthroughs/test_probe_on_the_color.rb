@@ -68,7 +68,6 @@ class TestProbeOnTheColor < Minitest::Test
 
   private def two_notes_game
     VBlank.build("NOTES", console: :gbc, out: StringIO.new, err: StringIO.new) do
-      enable_sound
       count = 0
       game_loop do
         count += 1

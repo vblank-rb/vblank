@@ -2,9 +2,9 @@
 
 require "test_helper"
 
-# A game that plays a sound is heard without `enable_sound`: the build switches the sound on at
-# power-on. Pinned here by the sound log, on every run; that each console's cartridge is then heard
-# is in test/heard_without_enable_sound_tests.rb, played by each lowering's run.
+# A game that plays a sound is heard with no line that asks for it: the build switches the sound
+# on at power-on. Pinned here by the sound log, on every run; that each console's cartridge is then
+# heard is in test/heard_with_no_sound_line_tests.rb, played by each lowering's run.
 class TestSoundSwitchedOn < Minitest::Test
   CLIP = Ractor.make_shareable(([60] * 8 + [-60] * 8) * 100)
 
@@ -134,62 +134,5 @@ class TestSoundSwitchedOn < Minitest::Test
     end
 
     assert_empty heard
-  end
-
-  def test_enable_sound_written_in_a_routine_nothing_calls_is_not_what_switches_it_on
-    heard = logged do
-      screen :bitmap
-      func(:unused) { enable_sound }
-      pass = 0
-      game_loop do
-        pass += 1
-        beep 440 if pass == 3
-      end
-    end
-
-    assert_equal %i[enabled beep], heard
-  end
-
-  def test_enable_sound_written_in_a_scene_nothing_picks_is_not_what_switches_it_on
-    heard = logged do
-      screen :bitmap
-      scene(:secret) { enable_sound }
-      pass = 0
-      game_loop do
-        pass += 1
-        beep 440 if pass == 3
-      end
-    end
-
-    assert_equal %i[enabled beep], heard
-  end
-
-  def test_enable_sound_written_once_switches_the_sound_on_once
-    heard = logged do
-      screen :bitmap
-      enable_sound
-      pass = 0
-      game_loop do
-        pass += 1
-        beep 440 if pass == 3
-      end
-    end
-
-    assert_equal %i[enabled beep], heard
-  end
-
-  def test_a_game_that_switches_the_sound_on_as_it_plays_is_left_as_written
-    game = proc do
-      screen :bitmap
-      pass = 0
-      game_loop do
-        pass += 1
-        enable_sound if pass == 6
-        beep 440 if pass == 8
-      end
-    end
-
-    assert_empty logged(frames: 3, &game), "nothing switches the sound on before the game's own line runs"
-    assert_equal %i[enabled beep], logged(&game)
   end
 end

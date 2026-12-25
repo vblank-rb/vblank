@@ -16,7 +16,6 @@ class TestNativeTones < Minitest::Test
   # second until it is gone. Beeps play on the second voice.
   def test_a_beep_has_the_consoles_pitch_tone_and_fade
     program = program_of do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -31,7 +30,6 @@ class TestNativeTones < Minitest::Test
   # and rests, coming round twice.
   def test_a_songs_two_parts_sound_on_their_own_voices
     program = program_of do
-      enable_sound
       song :tune do
         tempo 240
         voice :melody do
@@ -61,7 +59,6 @@ class TestNativeTones < Minitest::Test
   # that fades by itself is left to.
   def test_a_songs_notes_fade_and_swell_as_the_consoles_do
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice :melody do
@@ -96,7 +93,6 @@ class TestNativeTones < Minitest::Test
   # then faded out to nothing, then brought back and swelling on.
   def test_a_swelling_pad_is_held_under_the_music_volume_as_the_consoles_is
     program = program_of do
-      enable_sound
       song :tune do
         voice(:lead) { rest :whole }
         voice :pad do
@@ -126,7 +122,6 @@ class TestNativeTones < Minitest::Test
                                           score::Note.new(at: 12, key: :C6, length: 24, swell: :fast, volume: 4),
                                         ])])
     program = program_of do
-      enable_sound
       sfx = sound_effects :sfx, { zap: zap }
       count = 0
       game_loop do
@@ -144,7 +139,6 @@ class TestNativeTones < Minitest::Test
   # and a sliding note is left to slide.
   def test_a_songs_notes_slide_as_the_consoles_do
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice :melody do
@@ -178,7 +172,6 @@ class TestNativeTones < Minitest::Test
                                             score::Note.new(at: 36, key: :G5, length: 48, slide_down: :none),
                                           ])])
     program = program_of do
-      enable_sound
       sfx = sound_effects :sfx, { laser: laser }
       count = 0
       game_loop do
@@ -196,7 +189,6 @@ class TestNativeTones < Minitest::Test
   # square note again at its own pitch, and the wobble has it back where it was.
   def test_a_songs_notes_wobble_as_the_consoles_do
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice :melody do
@@ -225,7 +217,6 @@ class TestNativeTones < Minitest::Test
   # the player bends no beep with the song's wobble.
   def test_a_beep_over_a_wobbling_note_is_not_bent
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { note :C5, :whole }
@@ -246,7 +237,6 @@ class TestNativeTones < Minitest::Test
   # swing, and a rest that leaves the swing where it was.
   def test_a_carried_vibrato_wobbles_as_the_consoles_does
     program = program_of do
-      enable_sound
       song :tune do
         tempo 150
         voice :melody do
@@ -270,7 +260,6 @@ class TestNativeTones < Minitest::Test
                                             score::Note.new(at: 0, key: :C5, length: 72),
                                           ])])
     program = program_of do
-      enable_sound
       sfx = sound_effects :sfx, { siren: siren }
       count = 0
       game_loop do
@@ -286,7 +275,6 @@ class TestNativeTones < Minitest::Test
   # pad transposed down a fifth and a step flat, each held long enough to read its pitch.
   def test_a_songs_shifted_parts_sound_as_the_consoles_do
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { pitch_offset 3; note :A4, :half; note :C5, :half }
@@ -305,7 +293,6 @@ class TestNativeTones < Minitest::Test
   # harmony's voice, in the beep's own shape.
   def test_a_songs_notes_shapes_sound_as_the_consoles_do
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { duty :half; note :A4, :half; note :C5, :half, duty: :eighth }
@@ -329,7 +316,6 @@ class TestNativeTones < Minitest::Test
   # the bass's voice, and plays from both.
   def test_a_songs_parts_play_from_their_own_speakers
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { pan :left; note :A4, :half; note :C5, :half, pan: :right }
@@ -355,7 +341,6 @@ class TestNativeTones < Minitest::Test
   # The music turned down by hand and then faded out and back: a held note follows it.
   def test_the_music_volume_and_its_fades_are_heard
     program = program_of do
-      enable_sound
       song :tune do
         tempo 60
         note :A4, :whole
@@ -378,7 +363,6 @@ class TestNativeTones < Minitest::Test
   # new volume, not the beep's.
   def test_a_volume_change_sounds_the_songs_note_again_and_not_a_beeps
     program = program_of do
-      enable_sound
       song :tune do
         tempo 30
         voice(:melody) { note :A4, :whole }
@@ -403,7 +387,6 @@ class TestNativeTones < Minitest::Test
   # given as its steps at three quarters and a new pitch, and then told to stop.
   def test_the_wave_voice_plays_its_waveform_at_each_loudness
     program = program_of do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -421,7 +404,6 @@ class TestNativeTones < Minitest::Test
   # rattle in the middle, and a thin high hiss, each cutting off the one before.
   def test_hits_on_the_noise_voice_hiss_and_fade
     program = program_of do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -438,7 +420,6 @@ class TestNativeTones < Minitest::Test
   # with its own pitch, fade and rattle.
   def test_the_built_in_hits_sound_like_the_consoles
     program = program_of do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -459,7 +440,6 @@ class TestNativeTones < Minitest::Test
   def test_the_hiss_is_the_consoles_pattern_plain_and_metallic
     [false, true].each do |rattles|
       program = program_of do
-        enable_sound
         count = 0
         game_loop do
           count += 1
@@ -479,7 +459,6 @@ class TestNativeTones < Minitest::Test
   # hisses that fade slowly — coming round twice.
   def test_a_songs_pad_and_drums_sound_on_the_wave_and_noise_voices
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice(:lead) { note :E5, :half; note :G5, :half }
@@ -510,7 +489,6 @@ class TestNativeTones < Minitest::Test
   # hit is struck at the volume in force when it falls.
   def test_the_music_volume_reaches_the_pad_and_the_drums
     program = program_of do
-      enable_sound
       song :tune do
         tempo 60
         voice(:pad, plays: :triangle) { volume 15; note :C4, :whole }
@@ -534,7 +512,6 @@ class TestNativeTones < Minitest::Test
   # next notes are then played in. That is what the console does, so it is what is made here.
   def test_a_pad_stays_silent_after_stop_wave_until_the_voice_is_switched_on
     program = program_of do
-      enable_sound
       song :tune do
         tempo 240
         voice(:pad, plays: :triangle) { note :C4, :quarter; note :E4, :quarter; note :G4, :quarter; note :C5, :quarter }
@@ -590,7 +567,6 @@ class TestNativeTones < Minitest::Test
       score::Note.new(at: 0, key: :E5), score::Note.new(at: 10, key: :G5, length: 8),
     ])])
     program = program_of do
-      enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }
       count = 0

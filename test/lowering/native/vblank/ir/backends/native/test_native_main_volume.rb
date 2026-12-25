@@ -3,7 +3,7 @@
 require "test_helper"
 require "speakers"
 
-# The main volume (`enable_sound main_volume:`) IN WHAT THE DESKTOP BUILD'S SPEAKER PLAYS: the whole
+# The main volume (`sound: { main_volume: }`) IN WHAT THE DESKTOP BUILD'S SPEAKER PLAYS: the whole
 # mix, songs and effects alike, at that many 127ths of what the same game plays naming none. Played
 # as the Advance, whose voices the runtime makes itself, and as the PlayStation, whose sound chip it
 # plays (rg_spu.c), whose own main volume takes the setting. The JavaScript and Ruby runtimes are held
@@ -15,9 +15,8 @@ class TestNativeMainVolume < Minitest::Test
   # A tune of one held note, and a beep that holds, under +main_volume+ (nil: the game names none),
   # played as +console+.
   private def song_and_beep(main_volume, console)
-    builder = VBlank::Builder.new
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(sound: { main_volume: main_volume }))
     builder.instance_eval do
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       define_sound :hum, frequency: 660, decay: :none, volume: 12
       song(:tune) { voice(:lead) { volume 15; note :A4, :whole } }
       beep :hum

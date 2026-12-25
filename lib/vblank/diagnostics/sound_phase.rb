@@ -250,8 +250,7 @@ module VBlank
 
       def self.refuse_unread!(what)
         raise ArgumentError, "The phase of the console's sound cannot be read: the cartridge #{what}. The desktop build would " \
-                             "step its volumes on a phase the console does not have. To fix this, switch the sound on " \
-                             "(`enable_sound`) in the game's setup or its first passes."
+                             "step its volumes on a phase the console does not have. To fix this, play a sound."
       end
       private_class_method :refuse_unread!
 

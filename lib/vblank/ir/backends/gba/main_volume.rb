@@ -4,9 +4,9 @@ module VBlank
   module IR
     module Backends
       class GBA
-        # The main volume a game names (`enable_sound main_volume:`, Program#main_volume, in 127ths), AS
-        # the Advance's registers hold it. The Advance has no one main volume: it has three settings, and
-        # each takes the nearest it can.
+        # The main volume a game names (`sound: { main_volume: }`, Program#main_volume, in 127ths),
+        # AS the Advance's registers hold it. The Advance has no one main volume: it has three
+        # settings, and each takes the nearest it can.
         #
         # The Game Boy voices (the squares, the wave and the noise) are turned down twice before they
         # reach the speakers: by the level in SOUNDCNT_L's low byte, which plays them at (level + 1)

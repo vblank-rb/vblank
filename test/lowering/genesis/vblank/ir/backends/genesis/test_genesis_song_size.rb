@@ -62,7 +62,6 @@ class TestGenesisSongSize < Minitest::Test
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       music = songs :music, [score]
       count = 0
       game_loop do
@@ -114,7 +113,6 @@ class TestGenesisSongSize < Minitest::Test
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :drum, pcm: [60, -60] * 400, rate: 8000, note: :C4
       clap = sample :clap, pcm: [30, -30] * 300, rate: 8000
       music = songs :music, [score]
@@ -153,7 +151,6 @@ class TestGenesisSongSize < Minitest::Test
   def test_the_player_leaves_as_much_of_the_frame_spare_as_it_did
     score = title_score
     game = VBlank.game "TITLE", consoles: %i[gba genesis] do
-      enable_sound
       music = songs :music, [score]
       count = 0
       game_loop do

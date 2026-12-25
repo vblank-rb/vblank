@@ -24,7 +24,6 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
   private def program_of(asks:, wakes: 50, on: [3], two_passes_in_a_row: false, branches: false, waves: 0, beeps: 0, stops: 0, loop_count: nil)
     sound = chime
     game = VBlank.game("Z80 REQUESTS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       effects = sound_effects :sfx, { chime: sound }
       count = 0

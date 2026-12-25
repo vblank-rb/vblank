@@ -15,7 +15,6 @@ class TestGBCPitchSlides < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       instance_eval(&block)
       game_loop { wait_vblank }
     end

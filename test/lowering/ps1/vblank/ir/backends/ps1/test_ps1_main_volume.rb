@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-# The main volume (`enable_sound main_volume:`) as the PlayStation program writes it: the sound chip's
+# The main volume (`sound: { main_volume: }`) as the PlayStation program writes it: the sound chip's
 # main volume, left and right, read from its registers in Beetle PSX. Its loudest is 3FFFh, which is
 # 127 times 129, so a number of 127ths is that many 129ths of it, exactly. The checked run holds the
 # registers to the interpreter's log on every pass (SPUWrites.after).
@@ -16,8 +16,7 @@ class TestPS1MainVolume < Minitest::Test
 
   # A held note of a song and a beep that holds, under +main_volume+ (nil: the game names none).
   private def song_and_beep(main_volume)
-    VBlank.game("MAINVOLUME", consoles: %i[ps1]) do
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
+    VBlank.game("MAINVOLUME", consoles: %i[ps1], sound: { main_volume: main_volume }) do
       define_sound :hum, frequency: 660, decay: :none, volume: 12
       song(:tune) { voice(:lead) { volume 15; note :A4, :whole } }
       beep :hum

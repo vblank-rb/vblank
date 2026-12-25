@@ -20,7 +20,6 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   private def game(tune: SoundMomentsGame.tune, &body)
     VBlank.build("GBAOWN", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 420
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [tune, tune]
@@ -338,7 +337,6 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
     two = SoundMomentsGame.long_two_part_tune
     built = VBlank.build("GBAOWNEARLY", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896 - 16)
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [two]
@@ -470,7 +468,6 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
     two = SoundMomentsGame.long_two_part_tune
     built = VBlank.build("GBAOWNWAKE", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(16_777_216, 280_896)
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [two]
@@ -571,7 +568,6 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   private def beep_over_a_wake_entered_early(cycles, rate: Rational(16_777_216, 140_448))
     built = VBlank.build("GBAOWNEARLY", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: rate
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = songs :music, [SoundMomentsGame.long_two_part_tune]
@@ -751,7 +747,6 @@ class TestGBAOwnSoundPassEnd < Minitest::Test
   # A game on no driver writes the chip where it beeps, as it always did: none of this is in it.
   def test_a_game_on_no_driver_carries_none_of_it
     built = VBlank.build("GBAOWNOLD", console: :gba, out: nil, err: nil) do
-      enable_sound
       define_sound :ping, frequency: 1500
       game_loop do
         beep :ping

@@ -348,7 +348,6 @@ class TestSNESRequestStampMoves < Minitest::Test
     effects = { low: score.call(:C4), high: score.call(:G5) }
     program = VBlank.game("HEARD", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 250), effects_start: :on_next_tick, keeps_last_request: keeps_last_request
       list = sound_effects :sfx, effects
       count = 0

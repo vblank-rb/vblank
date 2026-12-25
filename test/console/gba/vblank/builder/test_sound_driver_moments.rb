@@ -48,7 +48,6 @@ class TestSoundDriverMoments < Minitest::Test
   private def songs_alone(driver, silent: false, music: SoundMomentsGame.tune)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
-      enable_sound
       sound_driver(**driver)
       tunes = songs :music, [music]
       tunes.play 0

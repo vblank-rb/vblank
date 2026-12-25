@@ -24,7 +24,6 @@ class TestSNESSoundEffects < Minitest::Test
     tune = Score.new(tempo: 150, parts: [Part.new(notes: [Note.new(at: 0, key: :C4, length: 96)])])
     hit = Score.new(tempo: 150, priority: effect_priority, parts: [Part.new(notes: [Note.new(at: 0, key: :E5, length: 10)])])
     game = VBlank.game("EFFECTS", consoles: %i[gba snes]) do
-      enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }
       pass = 0
@@ -63,7 +62,6 @@ class TestSNESSoundEffects < Minitest::Test
     tune = Score.new(tempo: 150, parts: [Part.new(notes: [Note.new(at: 0, key: :C4, length: 4), Note.new(at: 8, key: :D4, length: 40)]),
                                          Part.new(notes: [Note.new(at: 0, key: :E4, length: 48)])])
     game = VBlank.game("BAND", consoles: %i[gba snes]) do
-      enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, effects
       pass = 0
@@ -127,7 +125,6 @@ class TestSNESSoundEffects < Minitest::Test
     lead = Score.new(tempo: 150, parts: [Part.new(notes: [Note.new(at: 0, key: :C4, length: 96)])])
     hit = Score.new(tempo: 150, priority: 10, parts: [Part.new(notes: [Note.new(at: 0, key: :E5, length: 60)])])
     game = VBlank.game("SILENT", consoles: %i[gba snes]) do
-      enable_sound
       music = songs :music, [hum, lead]
       sfx = sound_effects :sfx, { hit: hit }
       pass = 0

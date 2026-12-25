@@ -41,7 +41,6 @@ module SoundBeforeTheEndGames
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       if driver
         sound_driver
         songs :music, [TUNE]

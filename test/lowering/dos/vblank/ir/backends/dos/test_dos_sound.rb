@@ -15,7 +15,6 @@ class TestDOSSound < Minitest::Test
   private def beeping(volume: 15, decay: :medium)
     program_of do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1
@@ -51,7 +50,16 @@ class TestDOSSound < Minitest::Test
     heard = DOS::CheckedRun.new
     heard.run(beeping(decay: :none), frames: 20)
     quiet = DOS::CheckedRun.new
-    quiet.run(program_of { screen :bitmap; enable_sound; game_loop { nil } }, frames: 20)
+    # Its sound is on, for a beep that the frames played never come to.
+    silent = program_of do
+      screen :bitmap
+      pass = 0
+      game_loop do
+        pass += 1
+        beep 440 if pass == 1000
+      end
+    end
+    quiet.run(silent, frames: 20)
 
     assert_operator heard.loudest_each_frame.max, :>, 1000
     assert_operator quiet.loudest_each_frame.max, :<, 50
@@ -84,7 +92,6 @@ class TestDOSSound < Minitest::Test
   def test_a_beep_struck_before_halt_still_lets_its_key_go
     program = program_of do
       screen :bitmap
-      enable_sound
       beep 440, volume: 15, decay: :fast
       halt
     end
@@ -103,7 +110,6 @@ class TestDOSSound < Minitest::Test
   def test_a_fast_fade_at_sixty_frames_a_second_takes_every_step_it_owes
     program = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :mode_x }) do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1
@@ -128,7 +134,6 @@ class TestDOSSound < Minitest::Test
   def test_a_beep_struck_at_the_end_of_a_long_pass_fades_from_the_strike
     program = program_of do
       screen :bitmap
-      enable_sound
       pass = 0
       work = 0
       game_loop do
@@ -155,7 +160,6 @@ class TestDOSSound < Minitest::Test
   def test_a_beep_struck_in_a_slow_first_pass_fades_as_the_interpreter_does
     program = program_of do
       screen :bitmap
-      enable_sound
       work = 0
       repeat(SLOW_WORK) { work += 1 }
       beep 440, volume: 15, decay: :fast
@@ -185,7 +189,6 @@ class TestDOSSound < Minitest::Test
   def test_a_second_beep_while_the_first_fades_starts_again_at_its_own_volume
     program = program_of do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1

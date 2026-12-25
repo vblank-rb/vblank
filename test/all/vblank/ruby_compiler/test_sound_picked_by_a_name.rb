@@ -65,7 +65,6 @@ class TestSoundPickedByAName < Minitest::Test
   private def sounding(line)
     proc do
       screen :bitmap
-      enable_sound
       define_sound :a, frequency: 440
       define_sound :b, frequency: 880
       n = 0
@@ -101,7 +100,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_name_kept_in_an_instance_variable_and_set_below_the_line_that_plays_it
     picked = proc do
       screen :bitmap
-      enable_sound
       define_sound :a, frequency: 440
       @tone = :a
       n = 0
@@ -114,7 +112,6 @@ class TestSoundPickedByAName < Minitest::Test
     end
     written = proc do
       screen :bitmap
-      enable_sound
       define_sound :a, frequency: 440
       n = 0
       game_loop do
@@ -179,7 +176,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_song_picked_by_name
     songs = proc do
       screen :bitmap
-      enable_sound
       song(:calm) { note :C4, :whole }
       song(:storm) { note :G4, :whole }
     end
@@ -212,7 +208,6 @@ class TestSoundPickedByAName < Minitest::Test
     listed = lambda do |line|
       proc do
         screen :bitmap
-        enable_sound
         sfx = sound_effects :sfx, effects
         n = 0
         game_loop do
@@ -235,7 +230,6 @@ class TestSoundPickedByAName < Minitest::Test
     listed = lambda do |line|
       proc do
         screen :bitmap
-        enable_sound
         music = songs :tunes, tunes
         n = 0
         game_loop do
@@ -258,7 +252,6 @@ class TestSoundPickedByAName < Minitest::Test
     listed = lambda do |line|
       proc do
         screen :bitmap
-        enable_sound
         sfx = sound_effects :sfx, effects
         n = 0
         game_loop do
@@ -302,7 +295,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_name_kept_in_a_field_of_a_thing_in_an_array
     picked = proc do
       screen :bitmap
-      enable_sound
       bats = [Bat.new(:high), Bat.new(:low)]
       n = 0
       game_loop do
@@ -313,7 +305,6 @@ class TestSoundPickedByAName < Minitest::Test
     end
     written = proc do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -331,7 +322,6 @@ class TestSoundPickedByAName < Minitest::Test
     scenes = lambda do |line|
       proc do
         screen :bitmap
-        enable_sound
         mood = :first
         tone = :high
         scene :first do
@@ -352,7 +342,6 @@ class TestSoundPickedByAName < Minitest::Test
     end
     written = proc do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -368,7 +357,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_name_picked_by_a_rolled_number
     picked = proc do
       screen :bitmap
-      enable_sound
       cries = %i[high low blip]
       first = 0
       pick = 0
@@ -382,7 +370,6 @@ class TestSoundPickedByAName < Minitest::Test
     end
     written = proc do
       screen :bitmap
-      enable_sound
       first = rand(0..2)
       n = 0
       game_loop do
@@ -405,7 +392,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_picked_name_builds_with_sound_left_out
     game = VBlank.game("HUSHPICK", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       song(:calm) { note :C4, :whole }
       song(:storm) { note :G4, :whole }
       sfx = sound_effects :sfx, {}
@@ -428,7 +414,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_game_that_plays_a_name_that_is_no_sound_stops
     stops("beep of :none", /:none, which is no sound/) do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -477,7 +462,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_name_in_a_list_that_has_no_entry_of_it_is_warned_of
     messages = names_warned_of do
       screen :bitmap
-      enable_sound
       part = VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])
       music = songs :tunes, { calm: VBlank::Audio::Score.new(tempo: 150, parts: [part], length: 2) }
       n = 0
@@ -575,7 +559,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_name_set_by_a_func_called_between_the_test_and_the_line_is_warned_of
     assert_equal [":none"], (names_warned_of do
       screen :bitmap
-      enable_sound
       define_sound :a, frequency: 440
       tone = :a
       func(:spoil) { tone = :none }
@@ -593,7 +576,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_list_given_only_names_it_has_no_entry_of_is_refused
     refused("play of two names no entry has", /give it the name of an entry of the list/, on: :compiled) do
       screen :bitmap
-      enable_sound
       part = VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])
       sfx = sound_effects :sfx, { calm: VBlank::Audio::Score.new(tempo: 150, parts: [part], length: 2) }
       n = 0
@@ -607,7 +589,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_name_left_out_by_a_return_or_by_a_test_of_a_field_is_not_warned_of
     returned = names_warned_of do
       screen :bitmap
-      enable_sound
       bell = Bell.new(self)
       n = 0
       game_loop do
@@ -618,7 +599,6 @@ class TestSoundPickedByAName < Minitest::Test
     end
     field = names_warned_of do
       screen :bitmap
-      enable_sound
       bats = [Bat.new(:high), Bat.new(:low)]
       n = 0
       game_loop do
@@ -636,7 +616,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_field_that_only_holds_the_tested_name_is_built
     assert_empty(names_warned_of do
       screen :bitmap
-      enable_sound
       bats = [Bat.new(:high), Bat.new(:none)]
       game_loop do
         bats.each { |bat| bat.cry = :none if pressed(:b) }
@@ -645,16 +624,13 @@ class TestSoundPickedByAName < Minitest::Test
     end)
   end
 
-  def test_a_picked_song_with_no_song_is_refused_with_sound_on_and_off
-    [true, false].each do |sound|
-      refused("play_song of a picked name, no song, sound #{sound}", /`play_song` is given a name.*has no song/, on: :compiled) do
-        screen :bitmap
-        enable_sound if sound
-        n = 0
-        game_loop do
-          n += 1
-          play_song(n.even? ? :calm : :storm)
-        end
+  def test_a_picked_song_with_no_song_is_refused
+    refused("play_song of a picked name, no song", /`play_song` is given a name.*has no song/, on: :compiled) do
+      screen :bitmap
+      n = 0
+      game_loop do
+        n += 1
+        play_song(n.even? ? :calm : :storm)
       end
     end
   end
@@ -662,7 +638,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_game_that_plays_nil_stops
     stops("beep of an Array read past the end", /nil, which is no sound/) do
       screen :bitmap
-      enable_sound
       i = 0
       game_loop do
         i += 1
@@ -674,7 +649,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_name_that_is_no_sound_on_a_line_that_always_plays_is_refused
     refused("beep(up ? :high : :boop)", /:boop, which is no sound/, on: :compiled) do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -686,7 +660,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_pick_with_no_name_of_a_sound_is_refused
     refused("noise of two names of no noise", /which is no noise sound/, on: :compiled) do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -698,7 +671,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_name_or_a_number_is_refused_with_the_way_to_write_it
     refused("beep(up ? :high : 440)", /a name or a number.*one `beep` in each/m, on: :compiled) do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -713,7 +685,6 @@ class TestSoundPickedByAName < Minitest::Test
     words = /`beep` needs a pitch that is a whole number of hertz above 0/
     refused("beep(up ? 440.5 : 880)", words, on: :compiled) do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -722,7 +693,6 @@ class TestSoundPickedByAName < Minitest::Test
     end
     refused("beep(n * 1.5)", words, on: :compiled) do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -734,7 +704,6 @@ class TestSoundPickedByAName < Minitest::Test
   def test_a_wave_pitch_the_game_picks_with_a_fraction_is_refused_in_plain_words
     refused("wave at a picked fraction", /frequency \(440\)\. You gave a number that the game works out/, on: :compiled) do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -760,9 +729,9 @@ class TestSoundPickedByAName < Minitest::Test
     end
   end
 
-  # A game with no `enable_sound` has its sound switched on for it (TestSoundSwitchedOn), a name
+  # A game that plays a sound has its sound switched on (TestSoundSwitchedOn), a name
   # picked as it plays among the sounds that do so.
-  def test_a_picked_name_sounds_with_no_enable_sound
+  def test_a_picked_name_switches_the_sound_on
     game = proc do |line|
       proc do
         screen :bitmap

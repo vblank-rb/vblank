@@ -23,7 +23,6 @@ class TestDOSNoiseParts < Minitest::Test
   private def drums_only(decay: :fast, volume: 15, hits: 4, rests: 0, &extra)
     program_of do
       screen :bitmap
-      enable_sound
       song :beat do
         tempo 240
         voice :drums, plays: :noise do |v|
@@ -70,7 +69,6 @@ class TestDOSNoiseParts < Minitest::Test
   def test_a_stopped_song_silences_its_drums
     program = program_of do
       screen :bitmap
-      enable_sound
       song :beat do
         tempo 240
         voice :drums, plays: :noise do |v|
@@ -103,7 +101,6 @@ class TestDOSNoiseParts < Minitest::Test
   def test_a_swelling_hit_gets_louder
     program = program_of do
       screen :bitmap
-      enable_sound
       song :rise do
         tempo 60
         voice :drums, plays: :noise do |v|
@@ -127,7 +124,6 @@ class TestDOSNoiseParts < Minitest::Test
     program = lambda do |level|
       program_of do
         screen :bitmap
-        enable_sound
         song :beat do
           tempo 240
           voice :drums, plays: :noise do |v|
@@ -156,7 +152,6 @@ class TestDOSNoiseParts < Minitest::Test
   private def notes_of_a_part(part_volume:, part_decay:, **note)
     program_of do
       screen :bitmap
-      enable_sound
       song :beat do
         tempo 240
         voice :drums, plays: :noise do |v|
@@ -193,7 +188,6 @@ class TestDOSNoiseParts < Minitest::Test
   def test_a_drum_beside_adlib_parts_sounds_each_time_the_song_comes_round
     program = program_of do
       screen :bitmap
-      enable_sound
       song :band do
         tempo 240
         voice(:lead) { |v| 4.times { v.note :C5, :quarter } }

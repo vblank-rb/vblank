@@ -12,7 +12,6 @@ module VBlank
     # ```ruby sound=play frames=240
     # VBlank.game "SOUND", consoles: %i[gba] do
     #   screen :tiled, backdrop: rgb(3, 4, 7)
-    #   enable_sound
     #   define_sound :coin, frequency: 988,
     #                       duty: :quarter
     #   frame = 0
@@ -36,79 +35,49 @@ module VBlank
     # ```
     #
     # ```ruby
-    # enable_sound
     # define_sound :paddle_hit, frequency: 880, duty: :quarter, decay: :fast
     # beep :paddle_hit if ball.overlaps?(paddle)
     # noise :explosion
     # ```
     #
-    # A game that plays a sound has its sound switched on for it. `enable_sound` is for a game
-    # that wants to set how it is played. Songs are in their own verbs, `song` and `play_song`.
+    # A game that plays a sound has its sound on: no line switches it on. How all of it is played
+    # is set where the game is named, `sound: { main_volume: 0.5 }` (see Cartridge::SoundSettings).
+    # Songs are in their own verbs, `song` and `play_song`.
     #--
-    # The sound-effect verbs: turn the audio hardware on, name reusable presets, and fire one-off
-    # beeps on the square-wave channel. Music (songs) is its own concern. A concern of Builder,
-    # mixed in so enable_sound/define_sound/beep are flat DSL verbs.
+    # The sound-effect verbs: name reusable presets and fire one-off beeps on the square-wave
+    # channel, and switch the audio hardware on for a game that plays a sound. Music (songs) is its
+    # own concern. A concern of Builder, mixed in so define_sound/beep are flat DSL verbs.
     #++
     module Sound
-      # The rates `enable_sound mix_rate:` takes, in samples a second.
-      MIX_RATES_HZ = (1000..65_536)  # :nodoc:
+      # How the game's sound is played, as set where the game is named (Cartridge::SoundSettings),
+      # kept on the program. A build that leaves the sound out keeps neither.
+      private def set_sound_settings(options)
+        return if options.left_out?(:sound)
 
-      # Turns the sound on, and sets how it is played. Write it once, at the top of the game.
-      #
-      # A game that plays a beep, a noise, a wave, a song or a recording does not need it: its
-      # sound is on from the start. Write it to name one of the two settings below, and write it at
-      # the top of the game or not at all. A sound a game plays above the line can be silent on
-      # some consoles, and the build warns of it.
-      #
-      # ```ruby
-      # enable_sound
-      # enable_sound main_volume: 0.5
-      # ```
-      #
-      # * `mix_rate:` - how many samples a second the recordings are mixed at, from 1000 to
-      #   65536. A game that names it gets that rate, or the nearest one the console keeps. Left
-      #   out, the mix runs at the rate most recordings were made at.
-      # * `main_volume:` - how loud everything the game plays is, songs and effects alike: a whole
-      #   number from 0 to `MAIN_VOLUME_LOUDEST`, or a share of it from 0.0 to 1.0. Left out, the
-      #   chip plays at its loudest. A console whose sound chip has no main volume ignores it.
-      #--
-      # A port whose recordings' rates come from its data pack names the rate its original mixed
-      # at (most Advance games set one in their sound driver), since a build that reads the pack
-      # as the game starts cannot work one out from rates it does not know. See
-      # IR::Mixing.requested_rate. A sound chip with a main volume scales its whole mix by it,
-      # after each voice's own volume, as a port's original sound driver sets it once. The program
-      # keeps it as the whole number (IR::Nodes::Program#main_volume).
-      #++
-      def enable_sound(mix_rate: nil, main_volume: nil)
-        raise ArgumentError, "enable_sound is already on. Call enable_sound one time only." if @sound_enabled && !@sound_on_by_itself
-        unless mix_rate.nil? || (mix_rate.is_a?(Integer) && mix_rate.between?(MIX_RATES_HZ.first, MIX_RATES_HZ.last))
-          raise ArgumentError, "`enable_sound mix_rate: #{mix_rate.inspect}` is not a rate the sound can be mixed at. " \
-                               "Give a whole number of samples a second from #{MIX_RATES_HZ.first} to #{MIX_RATES_HZ.last}."
-        end
-
-        @program.mix_rate = mix_rate if mix_rate
-        @program.main_volume = main_volume_steps(main_volume) unless main_volume.nil?
-        @sound_on_by_itself = false
-        return if @sound_enabled
-
-        @sound_enabled = true
-        record(Build.enable_sound)
+        sound = options.sound.on_build(console: options.console, for_computer: options.for_computer)
+        @program.mix_rate = sound.mix_rate
+        @program.main_volume = sound.main_volume
       end
 
-      # The most `enable_sound main_volume:` takes as a whole number: the loudest of the sound
-      # chip's main volume steps, where a share of 1.0 lands.
-      MAIN_VOLUME_LOUDEST = VBlank::Audio::Sound::MAIN_VOLUME_LOUDEST
+      # A game's sound is on whenever it plays one, and how it is played is set where the game is
+      # named. A game that still writes the verb that did both is told so.
+      def enable_sound(*unnamed, **settings) # :nodoc:
+        raise ArgumentError, enable_sound_removed_message(unnamed, settings)
+      end
 
-      # +main_volume+ as the whole number of steps the program keeps: a whole number as it is, a
-      # share of the loudest rounded to the nearest step.
-      private def main_volume_steps(main_volume)
-        case main_volume
-        when Integer then return main_volume if main_volume.between?(0, MAIN_VOLUME_LOUDEST)
-        when Float, Rational then return (main_volume * MAIN_VOLUME_LOUDEST).round if main_volume.between?(0, 1)
+      # Only a setting `sound:` takes, with a value it takes, is shown in the new form, so that
+      # copying the line cannot be refused in turn.
+      private def enable_sound_removed_message(unnamed, settings)
+        taken = settings.select { |name, value| Cartridge::SoundSettings.takes?(name, value) }
+        said = "`enable_sound` is not a verb now. Remove this line. A game that plays a sound has its sound on."
+        unless taken.empty?
+          written = taken.map { |name, value| "#{name}: #{value.inspect}" }.join(", ")
+          said += " Its settings go where the game is named: `sound: { #{written} }`."
         end
-
-        raise ArgumentError, "`enable_sound main_volume: #{main_volume.inspect}` is not a main volume. " \
-                             "Give a whole number from 0 to #{MAIN_VOLUME_LOUDEST}, or a share from 0.0 to 1.0."
+        if !unnamed.empty? || taken.size < settings.size
+          said += " Where the game is named, `sound:` takes main_volume: and mix_rate:, each a number."
+        end
+        said
       end
 
       # What a block given to a verb that takes data makes, or nil where there is none. The block is
@@ -138,52 +107,22 @@ module VBlank
         return if @sound_enabled
 
         @sound_enabled = true
-        @sound_on_by_itself = true
         at_boot(Build.enable_sound)
       end
 
       # The statements that play a sound.
       SOUND_PLAYING_KINDS = Ractor.make_shareable(%i[beep noise wave play_song play_sample play_from_list play_sound_effect])
 
-      # A line that plays a sound and was written before the game's `enable_sound`, both as
-      # statements of the program (Guardrails::Checks::SoundBeforeEnableSound).
-      SoundBeforeEnable = Data.define(:play, :enable)
-
-      # The sounds the run reaches that were written before the `enable_sound` it reaches, one for
-      # each line that plays. Known once the program is finished. A warning asks, not a game.
-      def sounds_before_enable_sound = @sounds_before_enable_sound || [] # :nodoc:
-
-      # Keeps +node+ where it plays a sound and no `enable_sound` is written yet.
-      private def note_early_sound_play(node)
-        @early_sound_plays << node if !@sound_enabled && SOUND_PLAYING_KINDS.include?(node.kind)
-      end
-
-      # Switches the sound on at power-on for a game that plays one and has no `enable_sound`
-      # where it runs. Without that, what a game hears differs by console: the Advance plays a
-      # recording with its sound never switched on, and the Super Nintendo, the Genesis and the
-      # PlayStation do not.
+      # Switches the sound on at power-on for a game that plays one. Without that, what a game
+      # hears differs by console: the Advance plays a recording with its sound never switched on,
+      # and the Super Nintendo, the Genesis and the PlayStation do not.
       #
-      # Only what a run can reach counts (IR::Reach). A play in a routine nothing calls switches
-      # nothing on, and neither does an `enable_sound` there. An `enable_sound` a run does reach,
-      # even late in play, is left to switch the sound on where the game wrote it.
+      # Only what a run can reach counts (IR::Reach): a play in a routine nothing calls switches
+      # nothing on.
       private def switch_sound_on_for_reached_plays
-        written = statements_a_run_reaches
-        return pair_early_sound_plays(written) if (written + @boot_inits).any? { |node| node.kind == :enable_sound }
-        return unless (written + @boot_inits).any? { |node| SOUND_PLAYING_KINDS.include?(node.kind) }
+        return unless (statements_a_run_reaches + @boot_inits).any? { |node| SOUND_PLAYING_KINDS.include?(node.kind) }
 
-        at_boot(Build.enable_sound)
-      end
-
-      # Pairs each early play that is among +reached+ with the game's `enable_sound` there. None
-      # where the sound is on from the start anyway, as a list of songs or effects has it: an
-      # early play is heard then.
-      private def pair_early_sound_plays(reached)
-        return if @boot_inits.any? { |node| node.kind == :enable_sound }
-
-        enable = reached.find { |node| node.kind == :enable_sound }
-        in_program = Set.new.compare_by_identity.merge(reached)
-        early = @early_sound_plays.select { |play| in_program.include?(play) }.uniq(&:source)
-        @sounds_before_enable_sound = early.map { |play| SoundBeforeEnable.new(play: play, enable: enable) }
+        turn_sound_on
       end
 
       # The program's statements, those of every routine a run can call, and those a timer's

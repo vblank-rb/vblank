@@ -21,7 +21,6 @@ class TestSoundEffectsAtOnceOnTheSuperNintendo < Minitest::Test
                                   parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :C5, length: 1)])])
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     builder.instance_eval do
-      enable_sound
       sound_driver(interrupts_per_second: WAKES, effects_at_once: cap)
       fx = sound_effects :sfx, effects
       pass = 0
@@ -55,7 +54,6 @@ class TestSoundEffectsAtOnceOnTheSuperNintendo < Minitest::Test
     end
     VBlank.game("RECORDED AT ONCE", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       fx = sound_effects :sfx, effects

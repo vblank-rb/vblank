@@ -125,7 +125,6 @@ class TestGenesisDmaGuard < Minitest::Test
       image(:dot, "#" => :red) { "##\n##" }
       dots = Array.new(4) { |i| sprite :dot, at: [8 + (i * 16), 8] }
       if recording
-        enable_sound
         sample(:clip, pcm: clip, rate: 13_000).play(loop: true)
       end
       game_loop do

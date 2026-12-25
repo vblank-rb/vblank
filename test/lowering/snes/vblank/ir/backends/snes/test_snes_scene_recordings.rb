@@ -47,7 +47,6 @@ class TestSNESSceneRecordings < Minitest::Test
   # chime both play.
   def self.declare(builder, hall: HALL, cave: CAVE)
     builder.instance_eval do
-      enable_sound
       echo = sample :hall_echo, pcm: hall, rate: 32_000
       drip = sample :cave_drip, pcm: cave, rate: 32_000
       chime = sample :chime, pcm: CHIME, rate: 32_000

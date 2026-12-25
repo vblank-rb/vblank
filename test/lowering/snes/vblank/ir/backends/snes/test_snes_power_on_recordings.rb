@@ -21,7 +21,6 @@ class TestSNESPowerOnRecordings < Minitest::Test
   private def game(roar = ROAR)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
-      enable_sound
       roar_sound = sample :roar, pcm: roar, rate: 32_000
       step = 0
       game_loop do

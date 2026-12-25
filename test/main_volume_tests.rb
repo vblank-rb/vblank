@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The main volume of all the game's sound (`enable_sound main_volume:`), played by each console whose
+# The main volume of all the game's sound (`sound: { main_volume: }`), played by each console whose
 # build writes it to its sound chip: the Advance, the Color, the Super Nintendo and the PlayStation.
 # The Genesis's chips have none, so its build refuses such a game (test/all/vblank/console/test_questions.rb).
 #
@@ -11,9 +11,8 @@
 module MainVolumeTests
   # A held note of a song and a beep that holds, under +main_volume+ (nil: the game names none).
   private def main_volume_game(main_volume)
-    builder = VBlank::Builder.new
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(sound: { main_volume: main_volume }))
     builder.instance_eval do
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
       define_sound :hum, frequency: 660, decay: :none, volume: 12
       song(:tune) { voice(:lead) { volume 15; note :A4, :whole } }
       beep :hum
@@ -39,5 +38,19 @@ module MainVolumeTests
 
   def test_a_game_that_names_none_logs_none
     assert_equal [:enabled], first_sound(nil)
+  end
+end
+
+# A main volume given by console: one game for the Advance and the Genesis, which has no main
+# volume, with a volume for the Advance alone. Each console's own file asks what it was played at.
+module VolumeByConsoleGame
+  # What is heard of the game built for +console+: the sound switching on, and its beep.
+  private def volume_by_console_audio(console)
+    game = VBlank.game("VOLBYCON", consoles: %i[gba genesis], sound: { main_volume: { gba: 0.5 } }) do
+      define_sound :hum, frequency: 660, decay: :none, volume: 12
+      beep :hum
+      game_loop {}
+    end
+    game_player.run(game.program(console: console), frames: 8).audio
   end
 end

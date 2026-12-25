@@ -26,7 +26,6 @@ class TestSNESTimerWakeCost < Minitest::Test
   private def game(driver = nil, effects: effects_named, rows: false)
     VBlank.game("TIMER COST", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(**driver) if driver
       list = sound_effects :sfx, effects
       count = 0

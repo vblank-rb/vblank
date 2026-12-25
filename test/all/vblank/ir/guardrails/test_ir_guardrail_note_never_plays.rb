@@ -61,7 +61,6 @@ class TestNoteNeverPlaysGuardrail < Minitest::Test
     assert_raises(VBlank::ROMError) do
       VBlank.build("TOOFAST", console: :gba, code: "ZFST", maker: "01", out: StringIO.new, err: err) do
         screen :bitmap
-        enable_sound
         song :racing do
           tempo 2000
           note :C4, :sixteenth

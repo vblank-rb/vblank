@@ -26,7 +26,6 @@ class TestMusicPlayerSize < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 400, rate: 8000, note: :C4
       music = songs :music, [Score.new(tempo: 150, parts: parts, plays_once: once)]
       sfx = sound_effects :sfx, [Score.new(tempo: 150, parts: [Part.new(notes: notes)])]

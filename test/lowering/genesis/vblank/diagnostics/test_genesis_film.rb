@@ -110,7 +110,6 @@ class TestGenesisFilm < Minitest::Test
   private def beeping_game
     VBlank.build("HEARD", console: :genesis, out: StringIO.new, err: StringIO.new) do
       screen :tiled
-      enable_sound
       image(:sea, "." => :blue) { "........\n" * 8 }
       tiles :set, "." => :sea
       background :field, tiles: :set, map: Array.new(32) { "." * 40 }

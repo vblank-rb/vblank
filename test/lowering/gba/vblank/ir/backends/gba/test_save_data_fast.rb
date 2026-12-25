@@ -241,7 +241,6 @@ class TestSaveDataFast < Minitest::Test
     said = fast.nil? ? {} : { fast: fast }
     VBlank.game("SAVELOOP", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       hearts = 3
       spin = 0
       pile = list :pile, capacity: pile_size, fast: true

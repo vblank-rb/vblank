@@ -146,7 +146,6 @@ class TestGenesisSceneChangeWakes < Minitest::Test
       second = ManyTiles.declare(self, :two_set, count, :green, from: count)
       image(:dot, "#" => :white) { "########\n" * 8 }
       if rate
-        enable_sound
         sound_driver interrupts_per_second: rate
         music = songs :music, [tune]
         effects = sound_effects :sfx, { chime: chime }

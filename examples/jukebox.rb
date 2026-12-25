@@ -101,7 +101,6 @@ module Jukebox
     # Double-buffered so the full repaint each frame can't tear: we draw the whole
     # menu to a hidden screen and show it all at once.
     screen :bitmap, tear_free: true
-    enable_sound
 
     # How the sound driver keeps time, said once and before any tune. Named with none, as here, the
     # tunes and effects step on the console's own sound timer. A port names the habits of its

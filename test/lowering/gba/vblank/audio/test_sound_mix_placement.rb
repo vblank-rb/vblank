@@ -50,7 +50,6 @@ class TestSoundMixPlacement < Minitest::Test
   def test_a_game_without_recordings_has_no_mix_to_place
     program = VBlank.game("BEEPONLY", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       pass = 0
       game_loop do
         pass += 1

@@ -17,7 +17,6 @@ class TestChangingNotesBesideEffects < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song :tune do
         tempo 150
         voice(:bass) { note :C3, :whole }
@@ -79,7 +78,6 @@ class TestChangingNotesBesideEffects < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) { voice(:lead) { |v| v.duty %i[eighth half]; v.note :C4, :whole, slide_down: :fast } }
       play_song :tune
       game_loop { wait_vblank }
@@ -96,7 +94,6 @@ class TestChangingNotesBesideEffects < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song :tune do
         tempo 150
         voice(:left) { |v| v.pan :left; v.note :C4, :whole }
@@ -133,7 +130,6 @@ class TestChangingNotesBesideEffects < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       tunes = songs :music, [tune]
       list = sound_effects :sfx, { ding: ding }
       tunes.play 0

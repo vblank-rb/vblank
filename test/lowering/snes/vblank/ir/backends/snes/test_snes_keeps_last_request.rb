@@ -23,7 +23,6 @@ class TestSNESKeepsLastRequest < Minitest::Test
                 free: one(:E5, length: 12), other: one(:A5, length: 12) }
     VBlank.game("KEEPS LAST", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(**driver)
       list = sound_effects :sfx, effects
       count = 0
@@ -71,7 +70,6 @@ class TestSNESKeepsLastRequest < Minitest::Test
     pairs = [[9, 1], [1, 9], [3, 12], [12, 3], [17, 2], [2, 17], [10, 16], [16, 10], [8, 0], [0, 8]]
     program = VBlank.game("KEEPS WORDS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: SLOW, keeps_last_request: true
       list = sound_effects :sfx, effects
       count = 0
@@ -98,7 +96,6 @@ class TestSNESKeepsLastRequest < Minitest::Test
              Score.new(tempo: 80, ticks_per_beat: 24, length: 96, parts: [Score::Part.new(notes: %i[A4 C5].each_with_index.map { |key, i| Score::Note.new(at: i * 36, key: key, length: 30) })])]
     program = VBlank.game("KEEPS SONG", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: SLOW, keeps_last_request: true
       music = songs(:music, tunes)
       count = 0
@@ -126,7 +123,6 @@ class TestSNESKeepsLastRequest < Minitest::Test
     effects = { free: one(:E5, length: 12), other: one(:A5, length: 12), third: one(:C5, length: 12) }
     program = VBlank.game("KEEPS WAIT", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), keeps_last_request: true, effects_start: :on_next_tick
       list = sound_effects :sfx, effects
       count = 0
@@ -156,7 +152,6 @@ class TestSNESKeepsLastRequest < Minitest::Test
                 tie_a: one.(70, group: :tie, priority: 1), tie_b: one.(72, group: :tie, priority: 1), free: one.(75) }
     program = VBlank.game("KEEPS GROUPS WAIT", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), keeps_last_request: true, effects_start: :on_next_tick
       list = sound_effects :sfx, effects
       count = 0

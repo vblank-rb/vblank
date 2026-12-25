@@ -35,7 +35,6 @@ class TestSoundAtCallOnTheTimer < Minitest::Test
     sounds = { chime: effect, bell: effect }
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: rate, **driver
       music = songs :music, [tune]
       sfx = sound_effects :sfx, sounds
@@ -88,7 +87,6 @@ class TestSoundAtCallOnTheTimer < Minitest::Test
       rate = Rational(console.cycles_a_second, console.cycles_a_frame) * FASTER
       tune = SoundMomentsGame.tune(ticks_per_beat: 96)
       made = VBlank.game("VOLUME", consoles: [name]) do
-        enable_sound
         sound_driver interrupts_per_second: rate
         music = songs :music, [tune]
         count = 0

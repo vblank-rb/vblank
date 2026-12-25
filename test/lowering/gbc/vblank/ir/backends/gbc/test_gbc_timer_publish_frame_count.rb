@@ -27,7 +27,6 @@ class TestGBCTimerPublishFrameCount < Minitest::Test
   private def blank_clock_program
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 600
         8.times { note :C4, :eighth }

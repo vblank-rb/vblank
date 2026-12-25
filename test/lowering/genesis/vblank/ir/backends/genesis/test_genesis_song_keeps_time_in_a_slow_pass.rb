@@ -47,7 +47,6 @@ class TestGenesisSongKeepsTimeInASlowPass < Minitest::Test
     tune = song(timer || 60)
     clip_pcm = (0...400).map { |index| ((index * 5) % 60) - 30 }
     proc do
-      enable_sound
       sound_driver interrupts_per_second: timer if timer
       music = songs :music, [tune]
       clip = sample :clip, pcm: clip_pcm, rate: 8000 if recording

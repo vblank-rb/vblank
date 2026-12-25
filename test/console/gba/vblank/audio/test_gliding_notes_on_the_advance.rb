@@ -18,7 +18,6 @@ class TestGlidingNotesOnTheAdvance < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
       song(:tune) do
         tempo 150 # a quarter is 24 frames
@@ -49,7 +48,6 @@ class TestGlidingNotesOnTheAdvance < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
       sfx = sound_effects :sfx, { bend: Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4) }
       pass = 0
@@ -88,7 +86,6 @@ class TestGlidingNotesOnTheAdvance < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :tone, pcm: (0...4000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
       instrument :harp, pcm: (0...4000).map { |n| ((n % 31) * 6) - 90 }, rate: 11_025, note: :C4
       music = songs :music, [Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 24,

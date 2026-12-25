@@ -36,7 +36,6 @@ class TestGenesisZ80SongFalls < Minitest::Test
 
   private def program_of(score)
     game = VBlank.game("Z80 FALLS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [score]
       count = 0
@@ -230,7 +229,6 @@ class TestGenesisZ80SongFalls < Minitest::Test
     chime = Score.new(tempo: 60, ticks_per_beat: 24, length: 2, plays_once: true,
                       parts: [Score::Part.new(plays: :noise, decay: :none, notes: [note(0, :A5, 2, volume: 9)])])
     game = VBlank.game("Z80 FALLS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [score]
       effects = sound_effects :chimes, [chime]

@@ -11,7 +11,6 @@ module SongShapesAcrossAClockChange
                                                          vibrato: { depth: 2, speed: 6 })])
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     b.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: 240
       music = songs :music, [tune]
       music.play 0

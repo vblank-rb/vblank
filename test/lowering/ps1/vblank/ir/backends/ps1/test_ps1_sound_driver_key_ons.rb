@@ -110,7 +110,6 @@ class TestPS1SoundDriverKeyOns < Minitest::Test
     tune = Game.tune
     chime = Game.chime
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]

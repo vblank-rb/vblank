@@ -36,7 +36,6 @@ class TestRubyAllocations < Minitest::Test
   TUNE = Ractor.make_shareable(VBlank.game("BORDERT", consoles: %i[gbc gba],
                                               variants: { gba: :color_screen }) do
     screen :bitmap
-    enable_sound
     song :tune do
       tempo 60
       voice(:lead) { note :C4, :whole }
@@ -50,7 +49,6 @@ class TestRubyAllocations < Minitest::Test
   # runtime: every voice, 44,100 times a second.
   CHIP_TUNE = Ractor.make_shareable(VBlank.game("CHIPTUNE", consoles: %i[gba ps1]) do
     screen :bitmap
-    enable_sound
     song :tune do
       tempo 60
       voice(:lead) { note :C4, :whole }

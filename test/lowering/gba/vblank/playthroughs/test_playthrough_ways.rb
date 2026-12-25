@@ -146,7 +146,6 @@ class TestPlaythroughWays < Minitest::Test
       screen :tiled
       image(:dot, "#" => :white) { (["#" * 8] * 8).join("\n") }
       sprite :dot, at: [8, 8]
-      enable_sound
       song(:tune) do
         voice(:lead) { note :C5, :whole }
       end

@@ -19,7 +19,6 @@ module MusicFadeGame
                      parts: [Score::Part.new(plays: :piano, volume: 4, notes: [Score::Note.new(at: 0, key: :C4, length: 96)])])
     VBlank.game("FADEIN", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       instrument :piano, from: VBlank.root.join("examples/assets/piano.wav").to_s, note: :C4, holds_from: 0.3
       music = songs :tune, [tune]
@@ -46,7 +45,6 @@ module MusicFadeGame
                      parts: [Score::Part.new(plays: :piano, volume: 4, notes: [Score::Note.new(at: 0, key: :C4, length: 96)])])
     VBlank.game("FADEBENT", consoles: %i[gba]) do
       screen :tiled
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       instrument :piano, from: VBlank.root.join("examples/assets/piano.wav").to_s, note: :C4, holds_from: 0.3
       image(:back_bar, "." => :blue, "#" => :red) { (["##......"] * 8).join("\n") }

@@ -519,7 +519,6 @@ class TestTimer < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       timer(:beat, per_second: 10).on_tick { beep 440 }
       game_loop {}
     end

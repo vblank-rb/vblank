@@ -32,7 +32,6 @@ class TestGBCSoundBank < Minitest::Test
     effects = Array.new(EFFECTS) { |n| [:"e#{n}", effect(n)] }.to_h
     asked = ASKED
     proc do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 12
       fx = sound_effects :sfx, effects
       filler = list :filler, capacity: 1500, width: :half
@@ -69,7 +68,6 @@ class TestGBCSoundBank < Minitest::Test
                      parts: [Score::Part.new(notes: (0...24).map { |k| Score::Note.new(at: k * 4, key: :C5, length: 3) })])
     proc do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
       fx = sound_effects :sfx, effects
       music = songs :music, [tune]
@@ -97,7 +95,6 @@ class TestGBCSoundBank < Minitest::Test
   private def built_with(effects)
     set = Array.new(effects) { |n| [:"e#{n}", effect(n)] }.to_h
     built(proc do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
       fx = sound_effects :sfx, set
       game_loop { fx.play 2 }
@@ -125,7 +122,6 @@ class TestGBCSoundBank < Minitest::Test
   def test_an_ask_costs_no_more_than_its_budget
     effects = Array.new(EFFECTS) { |n| [:"e#{n}", effect(n)] }.to_h
     game = proc do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
       fx = sound_effects :sfx, effects
       game_loop { [0, 4, 9, 14].each { |n| fx.play n } }
@@ -178,7 +174,6 @@ class TestGBCSoundBank < Minitest::Test
       tiles :set, "#" => :stripe, "o" => :other
       water = background :water, tiles: :set, map: map
       if effects.positive?
-        enable_sound
         sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
         fx = sound_effects :sfx, set
         music = songs :music, [tune] if song
@@ -262,7 +257,6 @@ class TestGBCSoundBank < Minitest::Test
       image(:stripe, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       image(:ship, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :stripe
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
       fx = sound_effects :sfx, set
       count = 0
@@ -306,7 +300,6 @@ class TestGBCSoundBank < Minitest::Test
   private def effects_game(effects)
     set = Array.new(effects) { |n| [:"e#{n}", effect(n)] }.to_h
     proc do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), effects_at_once: 12
       fx = sound_effects :sfx, set
       count = 0

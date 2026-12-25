@@ -42,7 +42,6 @@ class TestSongLoopPoint < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       song :title do
         tempo 150
         note :C4, :whole # the fanfare

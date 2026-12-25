@@ -16,7 +16,6 @@ class TestGBCNoiseSettings < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       songs(:music, [drums]).play 0
       game_loop { wait_vblank }
     end

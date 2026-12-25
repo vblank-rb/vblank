@@ -256,7 +256,6 @@ class TestIRGuardrailIwramBudget < Minitest::Test
   private def cold_pools_game(sound:)
     proc do
       if sound
-        enable_sound
         boom = sample :boom, pcm: [0, 10, 20, 30, -10] * 100, rate: 8000
       end
       pool :left, a: 0, b: 0, c: 0, d: 0, capacity: 5240

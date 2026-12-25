@@ -77,7 +77,6 @@ class TestGBCBlankCopyFrames < Minitest::Test
       rows = keys.each_slice(20).map { |row| row.join.ljust(20, ".") }
       rows << ("." * 20) while rows.size < 18
       background :ground, tiles: :field, map: rows
-      enable_sound
       sound_driver
       hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 } if recording
       song :tune do

@@ -770,10 +770,10 @@ module VBlank
           def psg_tone_register(voice) = voice * 2
           PSG_NOISE_SETTING_REGISTER = 6
 
-          # What the chips hold after the sound log +entries+, as [:psg, register] or [:fm, register] and
-          # the value. Nothing reaches a chip until the game calls `enable_sound` (Runtime::Sound). A voice
-          # that is moving its own loudness has none to answer for, nor a note that slides its pitch: the
-          # log does not say where they have got to.
+          # What the chips hold after the sound log +entries+, as [:psg, register] or
+          # [:fm, register] and the value. Nothing reaches a chip until the sound is switched on
+          # (Runtime::Sound). A voice that is moving its own loudness has none to answer for, nor a
+          # note that slides its pitch: the log does not say where they have got to.
           def after(entries, voicing = NO_VOICING)
             held = {}
             moving = {}

@@ -110,7 +110,6 @@ class TestSNESPackSceneArrival < Minitest::Test
     cells = CELLS
     VBlank.game("ARRIVAL", consoles: %i[snes]) do
       screen :tiled
-      enable_sound
       music = songs :music, [tune]
       if how == :pack
         pack = data_pack from: from, version: "1" do |slots|

@@ -15,7 +15,6 @@ class TestGenesisZ80EffectFallAmongTempos < Minitest::Test
                       parts: [Score::Part.new(notes: [Note.new(at: 0, key: :A4, length: 24, volume: 15, fall: { steps: 1, every: 4 })])])
     other = Score.new(tempo: 173, plays_once: true, parts: [Score::Part.new(notes: [Note.new(at: 0, key: :E5)])])
     VBlank.game("Z80FALLTEMPOS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver
       sfx = sound_effects :sfx, { falls: falls, other: other }
       game_loop { sfx.play :falls }

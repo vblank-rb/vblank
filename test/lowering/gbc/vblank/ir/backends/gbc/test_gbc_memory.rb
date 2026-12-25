@@ -45,6 +45,7 @@ class TestGBCMemory < Minitest::Test
   # lowered (GBC::WorkReservations); the lowering's own memory is the answer key. A small game with
   # the feature and the same game without it differ by what the check counts. Each feature is the
   # bodies of the two games, without it and then with it, their loops included.
+  # A beep on B is in both games of a recording's pair, so each has its sound on.
   private def kit_features
     plain = proc { game_loop {} }
     tile_set = proc do
@@ -56,7 +57,6 @@ class TestGBCMemory < Minitest::Test
       set
     end
     recording = proc do
-      enable_sound
       sample :boom, pcm: [40, -40] * 400, rate: 8000
     end
     cells = proc do
@@ -83,10 +83,22 @@ class TestGBCMemory < Minitest::Test
       "a load of sprite tiles" => [proc { instance_exec(&tile_set); game_loop {} },
                                    proc { set = instance_exec(&tile_set); game_loop { set.copy_from :art, at: 1, count: 1, to: 0 } }],
       "tiles painted from an Array" => [plain, proc { instance_exec(&painted) }],
-      "a recording played once" => [proc { instance_exec(&recording); game_loop {} },
-                                    proc { boom = instance_exec(&recording); game_loop { boom.play if pressed(:a) } }],
-      "a recording played round" => [proc { instance_exec(&recording); game_loop {} },
-                                     proc { boom = instance_exec(&recording); game_loop { boom.play(loop: true) if pressed(:a) } }],
+      "a recording played once" => [proc { instance_exec(&recording); game_loop { beep 440 if held(:b) } },
+                                    proc do
+                                      boom = instance_exec(&recording)
+                                      game_loop do
+                                        boom.play if pressed(:a)
+                                        beep 440 if held(:b)
+                                      end
+                                    end],
+      "a recording played round" => [proc { instance_exec(&recording); game_loop { beep 440 if held(:b) } },
+                                     proc do
+                                       boom = instance_exec(&recording)
+                                       game_loop do
+                                         boom.play(loop: true) if pressed(:a)
+                                         beep 440 if held(:b)
+                                       end
+                                     end],
       "the motor" => [plain, proc { game_loop { rumble frames: 12 if pressed(:a) } }],
       "the frames the screen is off" => [proc { count = 0; game_loop { count += 1 } },
                                          proc { count = 0; game_loop { count = frames_since_power_on } }],
@@ -111,7 +123,6 @@ class TestGBCMemory < Minitest::Test
     song = song_of.call(score.new(tempo: 150, length: 20,
                                   parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5)])]))
     proc do
-      enable_sound
       music = songs :music, [song]
       effects = sound_effects :blips, [song] if effect
       game_loop do

@@ -29,7 +29,6 @@ class TestSoundEffectKeepsVoices < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       music = songs :music, [SONG]
       list = sound_effects :sfx, { ding: sound }
       music.play 0

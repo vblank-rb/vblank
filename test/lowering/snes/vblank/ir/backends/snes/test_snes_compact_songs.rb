@@ -13,7 +13,6 @@ class TestSNESCompactSongs < Minitest::Test
 
   # Two square parts, a quarter of eight frames each at tempo 450: A4 then a rest over A3 for a half.
   TUNE = VBlank.game("TUNE", consoles: %i[gba snes]) do
-    enable_sound
     song :tune do
       tempo 450
       voice(:lead) do
@@ -105,7 +104,6 @@ class TestSNESCompactSongs < Minitest::Test
     notes = [note.call(0, :C4), note.call(2, :E4, glides: true), note.call(4, :E4, glides: true, pan: :right), note.call(6, :C4, pan: :center), note.call(8, :C4, pan: 0)]
     score = VBlank::Audio::Score.new(tempo: 150, length: 10, parts: [VBlank::Audio::Score::Part.new(plays: :organ, pan: -0.5, notes: notes)])
     VBlank.game("PANNED", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
       sfx = sound_effects :sfx, { turn: score }
       songs(:tune, { turn: score.with(loop_from: 0) })
@@ -123,7 +121,6 @@ class TestSNESCompactSongs < Minitest::Test
   # drum at 9: hits naming 9 and 5 are the hit naming none, their volumes logged by their levels.
   def test_a_note_at_its_own_volume_takes_a_row_only_where_the_log_needs_one
     game = VBlank.game("OWN ROWS", consoles: %i[gba snes]) do
-      enable_sound
       song :tune do
         tempo 450
         voice(:pad, plays: :sine) { |v| v.volume 10; [nil, 10, 15, 11].each { |own| v.note :C4, :eighth, volume: own } }
@@ -141,7 +138,6 @@ class TestSNESCompactSongs < Minitest::Test
   # A wait of a byte's worth or more is three bytes: a whole note at tempo 30 is 480 frames.
   def test_a_long_wait_takes_two_bytes_after_its_mark
     long = VBlank.game("LONG", consoles: %i[gba snes]) do
-      enable_sound
       song(:long) { tempo 30
                     voice(:lead) { note :A4, :whole } }
       game_loop { play_song :long }
@@ -182,7 +178,6 @@ class TestSNESCompactSongs < Minitest::Test
   # A game of +count+ notes of a song, each at a volume other than the one before.
   private def notes_game(count)
     VBlank.game("BIG", consoles: %i[gba snes]) do
-      enable_sound
       song :big do
         tempo 900 # a sixteenth a frame
         voice(:lead) { count.times { |i| note(:A4, :sixteenth, volume: i.even? ? 12 : 11) } }
@@ -194,7 +189,6 @@ class TestSNESCompactSongs < Minitest::Test
   # A lead and a bass, the part named by +sliding+ (:lead, :bass or nil) sliding its note up.
   private def sliding_game(sliding)
     VBlank.game("SLIDE", consoles: %i[gba snes]) do
-      enable_sound
       song :band do
         tempo 150
         voice(:lead) { |v| v.note :C5, :quarter, **(sliding == :lead ? { slide_up: :slow } : {}) }

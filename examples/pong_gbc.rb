@@ -91,7 +91,6 @@ module PongGBC
   # the way an Advance plays a Color cartridge. Nothing below changes for it.
   GAME = VBlank.game("PONG", consoles: %i[gbc gba], variants: { gba: :color_screen }) do
     screen :bitmap
-    enable_sound
     sound_driver
 
     # The border round the Color's picture when an Advance plays this game. It is a picture

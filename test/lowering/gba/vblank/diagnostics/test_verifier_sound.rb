@@ -15,7 +15,6 @@ class TestVerifierSound < Minitest::Test
   private def tune
     game = VBlank.game "TUNE", consoles: %i[gba] do
       screen :bitmap
-      enable_sound
       song(:scale) do
         tempo 480
         note :C4, :quarter

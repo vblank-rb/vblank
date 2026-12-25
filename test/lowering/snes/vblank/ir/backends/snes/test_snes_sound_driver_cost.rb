@@ -52,7 +52,6 @@ class TestSNESSoundDriverCost < Minitest::Test
     tune = Score.new(tempo: 150, length: 96, parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :C4)])])
     VBlank.game("DRIVER COST", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: WAKES, **driver
       list = sound_effects :sfx, effects
       music = songs :music, [tune]

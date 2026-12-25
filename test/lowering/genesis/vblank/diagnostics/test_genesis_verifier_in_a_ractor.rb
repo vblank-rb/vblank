@@ -22,7 +22,6 @@ class TestGenesisVerifierInARactor < Minitest::Test
     def reading
       rom = VBlank.build("RACTORS", console: :genesis, out: StringIO.new, err: StringIO.new) do
         screen :tiled
-        enable_sound
         image(:box, "#" => :white) { "########\n" * 8 }
         image(:sea, "." => :blue) { "........\n" * 8 }
         tiles :set, "." => :sea

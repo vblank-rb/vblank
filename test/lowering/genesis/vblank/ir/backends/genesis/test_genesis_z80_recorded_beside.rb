@@ -60,7 +60,6 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
     wave_at = asks.fetch(:wave, -1)
     exclusive = asks.key?(:exclusive)
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes
       sample :voice, pcm: pcm, rate: RATE
       scratch_pad = (table :scratch_pad, Array.new(pad, 1), width: :byte) if pad.positive?
@@ -435,7 +434,6 @@ class TestGenesisZ80RecordedBeside < Minitest::Test
     score = song
     recorded_effect = Score.new(tempo: 60, ticks_per_beat: 24, length: 6, plays_once: true, parts: [Score::Part.new(plays: :voice, notes: [note(0, 3)])])
     body = proc do
-      enable_sound
       sound_driver interrupts_per_second: 50
       sample :voice, pcm: pcm, rate: RATE
       tunes = songs :music, [score]

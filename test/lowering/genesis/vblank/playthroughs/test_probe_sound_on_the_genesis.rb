@@ -18,7 +18,6 @@ class TestProbeSoundOnTheGenesis < Minitest::Test
 
   private def two_notes_game
     VBlank.build("NOTES", console: :genesis, out: StringIO.new, err: StringIO.new) do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -51,7 +50,6 @@ class TestProbeSoundOnTheGenesis < Minitest::Test
   # no note, and are not listed.
   def test_a_genesis_game_playing_a_recording_lists_no_dac_samples
     rom = VBlank.build("CLIP", console: :genesis, out: StringIO.new, err: StringIO.new) do
-      enable_sound
       sample(:clip, pcm: CLIP, rate: 13_000).play(loop: true)
       game_loop { nil }
     end

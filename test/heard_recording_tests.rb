@@ -26,8 +26,7 @@ module HeardRecordingTests
   FLAT_RATE = (RATE * (2.0**(-50 / 1200.0))).round
 
   private def recording_game(rate: RATE, samples: VOICE, at: 20)
-    VBlank.build("HEARD", console: console, out: nil, err: nil) do
-      enable_sound mix_rate: 13_379
+    VBlank.build("HEARD", console: console, sound: { mix_rate: 13_379 }, out: nil, err: nil) do
       ha = sample :ha, pcm: samples, rate: rate
       pass = 0
       game_loop do

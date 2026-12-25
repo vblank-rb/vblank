@@ -113,7 +113,6 @@ module PacmanPort
 
       layers :room, :pellets, :actors, :ui
 
-      enable_sound
       define_sound :waka,   frequency: 660, duty: :half, decay: :fast
       define_sound :caught, frequency: 90,  duty: :half, decay: :slow, volume: 12
       seed 1

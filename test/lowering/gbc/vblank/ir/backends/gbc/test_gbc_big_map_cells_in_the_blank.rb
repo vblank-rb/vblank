@@ -156,7 +156,6 @@ class TestGBCBigMapCellsInTheBlank < Minitest::Test
       tiles :bar_tiles, "#" => :still1
       score = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: 128
       score.covers_sprites = true
-      enable_sound
       rate ? sound_driver(interrupts_per_second: rate) : sound_driver
       drone = sample :hum, pcm: ([80] * 16) + ([-80] * 16)
       song(:tune) do
@@ -206,7 +205,6 @@ class TestGBCBigMapCellsInTheBlank < Minitest::Test
       ground = background :ground, tiles: :field, map: rows + Array.new(40 - rows.length) { "." * 40 }
       hum = nil
       if sound
-        enable_sound
         sound_driver if sound == :driver
         hum = sample :hum, pcm: ([80] * 16) + ([-80] * 16) if sound == :recording
         song(:tune) do

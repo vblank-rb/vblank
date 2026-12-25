@@ -36,7 +36,6 @@ module SongConsoleVoicesGames
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) { voice(:pad, plays: shape) { note :C4, :whole } }
       play_song :tune
       game_loop { wait_vblank }

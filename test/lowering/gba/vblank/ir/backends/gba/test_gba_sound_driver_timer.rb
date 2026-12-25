@@ -20,7 +20,6 @@ class TestGBASoundDriverTimer < Minitest::Test
                      parts: [Part.new(plays: :wave, notes: [Note.new(at: 0, key: :C4, length: 48)])])
     VBlank.build("GBATIMER", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: wakes, **driver
       sfx = sound_effects :sfx, { hit: hit }
       music = songs :music, [tune]
@@ -98,7 +97,6 @@ class TestGBASoundDriverTimer < Minitest::Test
     wakes = 240
     built = VBlank.build("GBAROWS", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, { hit: hit }
       count = 0
@@ -128,7 +126,6 @@ class TestGBASoundDriverTimer < Minitest::Test
                       parts: [Part.new(plays: :noise, notes: [Note.new(at: 0, key: :C4, length: 2)])])
     built = VBlank.build("GBAFULL", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 477
       sfx = sound_effects :sfx, { hit: hit, quiet: quiet }
       count = 0
@@ -174,7 +171,6 @@ class TestGBASoundDriverTimer < Minitest::Test
     wakes = WAKES
     built = VBlank.build("GBAMIXED", console: :gba, out: nil, err: nil) do
       screen :tiled
-      enable_sound
       sound_driver interrupts_per_second: wakes
       instrument :drum, pcm: [60, -60] * 400, rate: 8000, note: :C4
       sfx = sound_effects :sfx, { hit: hit }
@@ -207,7 +203,6 @@ class TestGBASoundDriverTimer < Minitest::Test
     tune = Score.new(tempo: tempo, ticks_per_beat: 48, length: 48, parts: parts)
     VBlank.build("GBACOST", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 121 if timer
       music = songs :music, [tune]
       # `var`: nothing writes it, so a plain number would be a constant, and the write that would
@@ -217,12 +212,18 @@ class TestGBASoundDriverTimer < Minitest::Test
     end
   end
 
+  # The sound on and nothing playing, its loop doing what the measured games' loops do without
+  # the song.
+  # The beep stands before the loop: a play inside it would add the cost of reading a button to
+  # the measure.
   private def silent_game
     VBlank.build("GBACOST", console: :gba, out: nil, err: nil) do
       screen :bitmap
-      enable_sound
+      beep 440 # switches the sound on
       on = 0
-      game_loop { on = 0 if on == 1 }
+      game_loop do
+        on = 0 if on == 1
+      end
     end
   end
 
@@ -271,7 +272,6 @@ class TestGBASoundDriverTimer < Minitest::Test
     assert_raises(VBlank::BuildError) do
       VBlank.build("GBAREFUSE", console: :gba, out: nil, err: nil) do
         screen :bitmap
-        enable_sound
         sound_driver(**driver)
         sfx = sound_effects :sfx, { hit: hit }
         game_loop { sfx.play :hit }

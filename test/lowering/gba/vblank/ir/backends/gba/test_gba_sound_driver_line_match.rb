@@ -23,7 +23,6 @@ class TestGBASoundDriverLineMatch < Minitest::Test
     asked_on = ASKED_ON
     VBlank.build("GBALINE", console: :gba, out: nil, err: nil) do
       screen bends || sprite ? :tiled : :bitmap
-      enable_sound
       sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, { hit: hit }
       timers.times { |at| timer :"clock#{at}", per_second: 10 + at }

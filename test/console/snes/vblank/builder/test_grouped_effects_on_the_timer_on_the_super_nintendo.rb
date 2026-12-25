@@ -9,7 +9,6 @@ class TestGroupedEffectsOnTheTimerOnTheSuperNintendo < Minitest::Test
 
   def test_an_ask_of_an_earlier_pass_is_not_sent_again
     program = VBlank.game("GROUPS", consoles: %i[snes]) do
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       lists = { a: :A5, b: :C5 }.to_h do |name, key|
         [name, Score.new(tempo: 150, ticks_per_beat: 24, length: 6, plays_once: true, group: :voice,

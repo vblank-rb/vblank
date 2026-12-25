@@ -30,7 +30,6 @@ class TestGBCTones < Minitest::Test
   # A beep takes the second square voice from a song note wobbling there: the player bends no beep.
   def test_a_beep_over_a_wobbling_note_is_not_bent
     program = color_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { |v| v.note :C5, :whole }
@@ -49,7 +48,6 @@ class TestGBCTones < Minitest::Test
 
   def test_a_square_note_and_a_wave_note_wobble
     program = color_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { |v| v.vibrato depth: 15, speed: 8, after: 10; v.note :A4, :whole }
@@ -73,7 +71,6 @@ class TestGBCTones < Minitest::Test
     siren = score.new(tempo: 120, parts: [score::Part.new(vibrato: { depth: 14, speed: 8 },
                                                           notes: [score::Note.new(at: 0, key: :C5, length: 72)])])
     program = color_program do
-      enable_sound
       sfx = sound_effects :sfx, { siren: siren }
       count = 0
       game_loop do
@@ -98,7 +95,6 @@ class TestGBCTones < Minitest::Test
   # taking turns at thin and thick a frame each, the Color's own register told every frame.
   def test_notes_play_in_shapes_of_their_own
     program = color_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { |v| v.duty :half; v.note :A4, :half; v.note :C5, :half, duty: :eighth }
@@ -121,7 +117,6 @@ class TestGBCTones < Minitest::Test
   # the voices of parts on one speaker, play from both again.
   def test_each_part_plays_from_its_own_speaker
     program = color_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { |v| v.pan :left; v.note :A4, :whole }

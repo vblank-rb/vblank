@@ -25,7 +25,6 @@ class TestJSPage < Minitest::Test
   # The canvas is the screen of the console the page is built as.
   def test_the_canvas_is_the_size_of_the_console_built_for
     game = VBlank.game("SIZES", consoles: %i[gba gbc snes]) do
-      enable_sound
       game_loop { wait_vblank }
     end
     { gbc: [160, 144], snes: [256, 224] }.each do |console, (width, height)|

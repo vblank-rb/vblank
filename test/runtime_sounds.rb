@@ -30,7 +30,6 @@ module RuntimeSounds
   def test_a_beep_beside_a_song_on_the_sound_timer_sounds_as_on_the_native_runtime
     tune = SoundMomentsGame.tune
     program = sound_program do
-      enable_sound
       sound_driver
       music = songs :music, [tune]
       count = 0
@@ -46,7 +45,6 @@ module RuntimeSounds
 
   def test_a_beep_sounds_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -62,7 +60,6 @@ module RuntimeSounds
   # player's default.
   def test_a_sequencer_phase_handed_to_the_run_moves_the_steps_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -79,8 +76,7 @@ module RuntimeSounds
 
   # The main volume scales the whole mix, a song's note and a beep together.
   def test_a_main_volume_sounds_as_on_the_native_runtime
-    program = sound_program do
-      enable_sound main_volume: 77
+    program = sound_program(sound: { main_volume: 77 }) do
       song(:tune) { voice(:lead) { volume 15; note :A4, :whole } }
       count = 0
       game_loop do
@@ -97,7 +93,6 @@ module RuntimeSounds
   # faded out and back while a note is held, and a beep borrowing the second voice partway.
   def test_a_song_and_its_volume_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { duty :half; note :A4, :quarter; note :C5, :quarter; rest :quarter; note :E5, :quarter }
@@ -122,7 +117,6 @@ module RuntimeSounds
   # note of each part takes the new volume.
   def test_notes_that_fade_and_swell_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { decay :slow; note :A4, :half; note :C5, :half, decay: :fast }
@@ -145,7 +139,6 @@ module RuntimeSounds
   # turned down while they sound.
   def test_notes_that_slide_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) do
@@ -172,7 +165,6 @@ module RuntimeSounds
   # music turned down while they wobble.
   def test_notes_that_wobble_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) do
@@ -198,7 +190,6 @@ module RuntimeSounds
   # the music is turned down under it, then a beep on its voice.
   def test_notes_in_shapes_of_their_own_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { note :A4, :half; note :C5, :half, duty: :eighth }
@@ -220,7 +211,6 @@ module RuntimeSounds
   # takes the right-hand part's voice back to both.
   def test_parts_on_their_own_speakers_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:melody) { pan :left; note :A4, :half; note :C5, :half, pan: :right }
@@ -244,7 +234,6 @@ module RuntimeSounds
   # of one voice hears it.
   def test_the_wave_and_noise_voices_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -267,7 +256,6 @@ module RuntimeSounds
   # pass: where a console hears a pass's own sound at its end, the first leaves a frame of quiet.
   def test_a_wave_stopped_and_struck_again_sounds_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       count = 0
       game_loop do
         count += 1
@@ -287,7 +275,6 @@ module RuntimeSounds
   # both, and the pad left silent by `stop_wave` until the game's own `wave` switches the voice on.
   def test_a_songs_pad_and_drums_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       song :tune do
         tempo 120
         voice(:lead) { note :E5, :half; note :G5, :half }
@@ -319,7 +306,6 @@ module RuntimeSounds
       score::Note.new(at: 0, key: :E5), score::Note.new(at: 10, key: :G5, length: 8),
     ])])
     program = sound_program do
-      enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }
       count = 0
@@ -338,7 +324,6 @@ module RuntimeSounds
   # every sample the speaker plays.
   def test_mixed_recordings_sound_as_on_the_native_runtime
     program = sound_program do
-      enable_sound
       boom = sample :boom, pcm: [0, 60, 0, -60] * 400, rate: 8000
       hum = sample :hum, pcm: ([0, 30, 50, 30, 0, -30, -50, -30] * 50), rate: 16_000
       count = 0
@@ -359,7 +344,6 @@ module RuntimeSounds
     score = VBlank::Audio::Score
     root = VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(:C4)
     program = sound_program do
-      enable_sound
       pad = sample :pad, pcm: [0, 40, 80, 110, 80, 40, 0, -40, -80, -110, -80, -40] * 50, rate: 13_000,
                          envelope: { attack: 0.2, decay: 0.3, sustain: 0.5, release: 0.3 }
       instrument :chime, pcm: [0, 60, 0, -60] * 800, rate: 13_000, note: :C4
@@ -413,8 +397,8 @@ module RuntimeSounds
 
   private
 
-  def sound_program(&block)
-    builder = VBlank::Builder.new
+  def sound_program(sound: {}, &block)
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(sound: sound))
     builder.instance_eval(&block)
     builder.finalize_program
     builder.program

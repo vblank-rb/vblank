@@ -109,7 +109,6 @@ class TestSNESSongOverABusyPass < Minitest::Test
   def test_a_fade_across_a_change_from_recorded_parts_to_square_ones_agrees_with_the_interpreter
     game = VBlank.game("TWO TUNES", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
       song(:recorded) do
         voice(:high, plays: :piano) { 8.times { note :E4, :half } }
@@ -141,7 +140,6 @@ class TestSNESSongOverABusyPass < Minitest::Test
     shape = SHAPE
     VBlank.game("HELD NOTES", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
       parts = Array.new(8) do
         notes = Array.new(600 / note_frames) { |i| score::Note.new(at: i * note_frames, key: i.even? ? :C4 : :E4, length: note_frames - 1) }
@@ -169,7 +167,6 @@ class TestSNESSongOverABusyPass < Minitest::Test
   private def fading_game(tune, steps: FADING_PASS)
     game = VBlank.game("CHECK1", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
       music = songs :music, [tune]
       music.play 0
@@ -198,7 +195,6 @@ class TestSNESSongOverABusyPass < Minitest::Test
   private def busy_game(tune, steps: STEPS)
     game = VBlank.game("CHECK2", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
       music = songs :music, [tune]
       music.play 0
@@ -213,7 +209,6 @@ class TestSNESSongOverABusyPass < Minitest::Test
   private def short_notes_game
     game = VBlank.game("CHECK3", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       instrument :drum, pcm: [60, -60] * 300, rate: 8000, note: :C4
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
       song(:title) do

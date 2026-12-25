@@ -32,7 +32,6 @@ class TestGenesisZ80SongSameFrameEvents < Minitest::Test
   private def built_program
     song_score = score
     VBlank.game("Z80 SAME FRAME", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [song_score]
       count = 0

@@ -3,6 +3,10 @@
 module VBlank
   module Console
     module Answers
+      # The settings of the game line (VBlank.game) that a console answers as it does a verb: each
+      # has a row of its own in every table, under its keyword.
+      GAME_LINE_SETTINGS = Ractor.make_shareable(%i[sound:])
+
       # Every verb with an answer, by the reference page that tells it (.claude/dsl/), the pages
       # in the map's order and a page's verbs in its "On this page" list's. A test holds the two
       # together. The verbs plain Ruby builds into (`var`, `list`, `pool`) are under the page
@@ -34,7 +38,7 @@ module VBlank
         "lists" => %i[list],
         "tables" => %i[data_pack table_groups shell_screen],
         "pools" => %i[pool],
-        "sound" => %i[enable_sound define_sound beep noise wave stop_wave song play_song stop_music
+        "sound" => %i[sound: define_sound beep noise wave stop_wave song play_song stop_music
                       hold_music release_music music_volume fade_music_out fade_music_in sample
                       songs sound_effects instrument adlib_song adlib_effect sound_driver
                       legacy_sound sound_driver_clock],
@@ -57,7 +61,7 @@ module VBlank
         iris_out iris_in iris_shut? pulse shake_screen redraw_on_change grid colors_in_use tiles canvas
         tile_pictures background status_bar layers layer draw_in_order place viewer draw_place
         screen_spot change_picture shading box draw_text draw_number text_width text_height font
-        menu list data_pack table_groups shell_screen pool enable_sound define_sound beep noise
+        menu list data_pack table_groups shell_screen pool sound: define_sound beep noise
         wave stop_wave song play_song stop_music hold_music release_music music_volume
         fade_music_out fade_music_in sample songs sound_effects instrument adlib_song
         adlib_effect sound_driver legacy_sound sound_driver_clock clock entry

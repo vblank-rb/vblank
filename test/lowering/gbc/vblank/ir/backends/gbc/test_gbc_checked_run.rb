@@ -148,7 +148,6 @@ class TestGBCCheckedRun < Minitest::Test
 
   def test_the_sounds_a_game_makes_are_logged_as_the_interpreter_logs_them
     run = checked(frames: 12) do
-      enable_sound
       pass = 0
       game_loop do
         pass += 1
@@ -162,7 +161,6 @@ class TestGBCCheckedRun < Minitest::Test
 
   def test_a_songs_notes_are_logged_as_the_interpreter_logs_them
     run = checked(frames: 20) do
-      enable_sound
       song(:tune) do
         tempo 600
         note :C4, :quarter
@@ -179,7 +177,6 @@ class TestGBCCheckedRun < Minitest::Test
   # song, `once_a_frame` — moves on by every frame the pass took, on the interpreter too.
   def test_a_pass_that_takes_several_frames_keeps_real_time_as_the_interpreter_does
     run = checked(frames: 12) do
-      enable_sound
       song(:tune) do
         tempo 600
         note :C4, :eighth

@@ -33,7 +33,6 @@ class TestGenesisZ80SongExactLoops < Minitest::Test
 
   private def program_of(score)
     game = VBlank.game("Z80 EXACT LOOP", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [score]
       count = 0

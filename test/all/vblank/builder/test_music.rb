@@ -185,7 +185,6 @@ class TestMusic < Minitest::Test
   def test_song_duplicate_name_raises
     assert_raises(ArgumentError) do
       build do
-        enable_sound
         song :melody do
           note :C4, :quarter
         end
@@ -209,7 +208,6 @@ class TestMusic < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         tempo 150 # a sixteenth is 6 frames
         voice(:lead) { |v| 4.times { v.note :C5, :sixteenth } }
@@ -254,7 +252,6 @@ class TestMusic < Minitest::Test
   def test_play_song_unknown_raises
     assert_raises(ArgumentError) do
       build do
-        enable_sound
         play_song :nonexistent
         halt
       end

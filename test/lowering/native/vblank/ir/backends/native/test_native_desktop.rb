@@ -391,7 +391,6 @@ class TestNativeDesktop < Minitest::Test
   private def game_that_counts
     VBlank.game("WINDOWED", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice :melody do

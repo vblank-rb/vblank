@@ -192,7 +192,6 @@ class TestGBCPowerOn < Minitest::Test
       map = TestGBCPowerOn.declare_pale_tiles(self, TILES)
       background :field, tiles: :pale_set, map: map
       if song
-        enable_sound
         song(:tune) { voice(:lead) { |v| v.note :C5, :whole } }
         play_song :tune
       end

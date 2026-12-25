@@ -319,7 +319,6 @@ module PackingGBATests
     b = unpacking_builder
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         2.times { |track| slots.notes :"track_#{track}", count: M4A_NOTES }
         slots.numbers :length, count: 2, width: :half, signed: false
@@ -369,7 +368,6 @@ module PackingGBATests
     b = unpacking_builder
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = data_pack(from: from, version: "1") do |slots|
         slots.samples :wave, count: samples
         slots.numbers :settings, count: 4, width: :word, signed: false

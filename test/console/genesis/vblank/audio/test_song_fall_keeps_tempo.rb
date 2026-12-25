@@ -26,7 +26,6 @@ class TestSongFallKeepsTempo < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       sound_driver interrupts_per_second: timer
-      enable_sound
       music = songs :music, [score]
       count = 0
       game_loop do

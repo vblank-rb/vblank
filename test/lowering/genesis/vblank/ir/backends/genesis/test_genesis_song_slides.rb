@@ -21,7 +21,6 @@ class TestGenesisSongSlides < Minitest::Test
     tune = Score.new(tempo: 150, ticks_per_beat: 4, parts: parts)
     begin_on = now ? 10 : 0
     game = VBlank.game("68000 SLIDES", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes if wakes
       music = songs :music, [tune]
       music.play 0 if begin_on == 0

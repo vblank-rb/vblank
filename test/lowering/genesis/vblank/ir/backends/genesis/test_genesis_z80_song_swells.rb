@@ -41,7 +41,6 @@ class TestGenesisZ80SongSwells < Minitest::Test
 
   private def program_of(score)
     game = VBlank.game("Z80 SWELLS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: WAKES
       tunes = songs :music, [score]
       count = 0
@@ -186,7 +185,6 @@ class TestGenesisZ80SongSwells < Minitest::Test
       Score::Part.new(notes: Array.new(20) { |i| note(i * 6, pair[i % 2], 6) }, swell: 1, volume: 1, **part)
     end)
     VBlank.game("HELD SWELLS", consoles: %i[genesis]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       music_volume 80
       tunes = songs :music, [score]

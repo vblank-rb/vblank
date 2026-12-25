@@ -70,7 +70,6 @@ module Everywhere
   GAME = VBlank.game("EVERYWHERE", consoles: %i[gba gbc snes genesis dos]) do
     # A screen of tiles and sprites, with nothing behind the balls but a dark blue backdrop.
     screen :tiled, backdrop: rgb(0, 0, 8)
-    enable_sound
     sound_driver
 
     # --- What this console gets: its line of the table, found once, while the game is built ---

@@ -25,7 +25,6 @@ class TestCommandLineCompareSound < Minitest::Test
       loudness = setting :loudness, 15
       starts = setting :starts, 20
       wrong_note = setting :wrong_note, 0
-      enable_sound
       song(:tune) do
         voice(:lead) do
           volume loudness

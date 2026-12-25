@@ -171,7 +171,6 @@ module VBlank
            IR::Guardrails::Checks::SyncInEveryPassFunc.new(@builder.waits_every_pass),
            IR::Guardrails::Checks::HandedNameWritten.new(handed_name_writes),
            IR::Guardrails::Checks::PressKeptFromSettingUp.new(kept_buttons),
-           IR::Guardrails::Checks::SoundBeforeEnableSound.new(@builder.sounds_before_enable_sound),
            IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
            IR::Guardrails::Checks::ObjectRoomGuessed.new(guessed_object_rooms),
            IR::Guardrails::Checks::ArrayRoomGuessed.new(guessed_array_rooms),

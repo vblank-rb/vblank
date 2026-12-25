@@ -83,7 +83,6 @@ class TestWholeGameCheck < Minitest::Test
   private def late_sound_port(from)
     VBlank.game("MADE UP", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       define_sound :late, frequency: from.copy_if_set ? 440 : 880
       data_pack(from: from, version: "1") { |slots| slots.colors :palette, at: PALETTE_AT, count: 16 }
       step = 0

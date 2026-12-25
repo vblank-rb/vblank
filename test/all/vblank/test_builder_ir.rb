@@ -202,7 +202,6 @@ class TestBuilderIR < Minitest::Test
 
   def test_sound_ops_make_the_sounds_named
     audio = game_player.run(tree {
-      enable_sound
       define_sound :hit, frequency: 880, duty: :quarter, decay: :fast, volume: 12
       beep :hit
       stop_music
@@ -215,7 +214,6 @@ class TestBuilderIR < Minitest::Test
 
   def test_a_sound_keeps_the_duty_decay_and_volume_it_was_defined_with
     audio = game_player.run(tree {
-      enable_sound
       define_sound :soft, frequency: 440, duty: :half, decay: :slow, volume: 5
       beep :soft
     }).audio
@@ -225,7 +223,6 @@ class TestBuilderIR < Minitest::Test
 
   def test_a_song_started_plays_its_first_note
     audio = game_player.run(tree {
-      enable_sound
       song :tune do
         tempo 120
         note :C4, :quarter
@@ -241,7 +238,6 @@ class TestBuilderIR < Minitest::Test
 
   def test_the_built_sound_tree_runs_in_the_interpreter
     got = tree do
-      enable_sound
       beep :high
       stop_music
     end
@@ -256,7 +252,6 @@ class TestBuilderIR < Minitest::Test
   def test_a_full_mini_program_builds_and_runs
     got = tree do
       screen :bitmap
-      enable_sound
       score = 0
       func :award do
         score += 1

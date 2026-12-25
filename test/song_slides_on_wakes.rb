@@ -23,7 +23,6 @@ module SongSlidesOnWakes
     tune = VBlank::Audio::Score.new(tempo: 150, ticks_per_beat: 4, parts: [part])
     on = console
     game = VBlank.game("SLIDE ON WAKES", consoles: [on]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
       music.play 0

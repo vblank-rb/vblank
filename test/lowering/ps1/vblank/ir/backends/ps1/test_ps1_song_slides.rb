@@ -17,7 +17,6 @@ class TestPS1SongSlides < Minitest::Test
     tune = Score.new(tempo: 150, ticks_per_beat: 4, parts: parts)
     begin_on = now ? 10 : 0
     game = VBlank.game("SLIDES", consoles: %i[ps1]) do
-      enable_sound
       sound_driver interrupts_per_second: wakes if wakes
       music = songs :music, [tune]
       music.play 0 if begin_on == 0

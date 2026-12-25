@@ -23,7 +23,6 @@ class TestSNESRecordedPan < Minitest::Test
   private def tune_game(pan:, note_pan: nil, effects: false, envelope: nil, beeps: false)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * (RATE / 2), rate: RATE, note: :C4
       sfx = sound_effects(:sfx, { chirp: VBlank::Audio::Score.new(
         parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C6)])], tempo: 150
@@ -102,7 +101,6 @@ class TestSNESRecordedPan < Minitest::Test
   def test_a_shaded_square_part_beside_it_plays_from_the_nearest_side
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * (RATE / 2), rate: RATE, note: :C4
       song :tune do
         tempo 150
@@ -132,7 +130,6 @@ class TestSNESRecordedPan < Minitest::Test
                                       releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(copy), "size" => copy.bytesize } })
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
-      enable_sound
       pack = data_pack(from: from, version: "1") { |slots| slots.voiced_notes :tune, at: 0, count: 2 }
       instrument :tone, pcm: [60, -60] * (RATE / 2), rate: RATE, note: :C4
       songs(:music, [VBlank::Audio::Score.new(parts: [VBlank::Audio::Score::Part.new(plays: :tone, notes: pack[:tune].notes,

@@ -48,7 +48,6 @@ module SNESEnvelopeGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       if from
         pack = data_pack(from: from, version: "1") { |slots| slots.numbers :shapes, at: SHAPES_AT, count: 6, width: :byte, signed: false }
         envelope = pack[:shapes].snes_envelope(1)
@@ -71,7 +70,6 @@ module SNESEnvelopeGames
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :tone, pcm: RECORDING, rate: 8000, note: :C4, holds_from: 0
       music = songs :music, [tune]
       music.play 0

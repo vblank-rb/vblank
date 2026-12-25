@@ -83,7 +83,6 @@ class TestGBCNarrowVariables < Minitest::Test
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       song :hold do
         tempo 60
         volume 12

@@ -56,7 +56,6 @@ class TestGBCIndexesInBanks < Minitest::Test
     ship_count = ships
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
-      enable_sound
       sfx = sound_effects :sfx, sounds
       songs.times do |s|
         song :"tune#{s}" do
@@ -148,7 +147,6 @@ class TestGBCIndexesInBanks < Minitest::Test
     ship_count = ships
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
-      enable_sound
       sfx = sound_effects :sfx, sounds
       songs.times do |s|
         song :"tune#{s}" do
@@ -298,7 +296,6 @@ class TestGBCIndexesInBanks < Minitest::Test
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       sound_driver if timer
-      enable_sound
       music = songs :music, tunes
       which = 0
       game_loop do

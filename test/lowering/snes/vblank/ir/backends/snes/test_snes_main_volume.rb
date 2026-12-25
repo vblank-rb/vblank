@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-# The sound chip's main volume (`enable_sound main_volume:`), read from the S-DSP's own registers
+# The sound chip's main volume (`sound: { main_volume: }`), read from the S-DSP's own registers
 # and heard in the sound bsnes plays. The main volume scales everything the chip mixes, songs and
 # effects alike, after each voice's own volume: a game that names 96 is heard 96/127 as loud as the
 # same game left at the loudest. Each run is checked against the interpreter's sound log on every
@@ -19,8 +19,7 @@ class TestSNESMainVolume < Minitest::Test
 
   # A tune of one held note, and a beep that holds, under +main_volume+ (nil: the game names none).
   private def song_and_beep(main_volume)
-    VBlank.game("MAINVOLUME", consoles: %i[snes]) do
-      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
+    VBlank.game("MAINVOLUME", consoles: %i[snes], sound: { main_volume: main_volume }) do
       define_sound :hum, frequency: 660, decay: :none, volume: 12
       song(:tune) { voice(:lead) { volume 15; note :A4, :whole } }
       beep :hum

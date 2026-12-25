@@ -52,7 +52,6 @@ class TestSongTakingAVoiceBackFromAShortEffectOnTheGenesis < Minitest::Test
       sound_driver interrupts_per_second: WAKES_PER_SECOND
       screen :bitmap
       clear_screen :black
-      enable_sound
       music = songs :music, tunes
       list = sound_effects :sfx, effects
       count = 0

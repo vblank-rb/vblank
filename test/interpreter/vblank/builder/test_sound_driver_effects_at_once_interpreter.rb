@@ -25,7 +25,6 @@ class TestSoundDriverEffectsAtOnceInterpreter < Minitest::Test
     driver = limit ? { interrupts_per_second: WAKES, effects_at_once: limit } : { interrupts_per_second: WAKES }
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     builder.instance_eval do
-      enable_sound
       sound_driver(**driver)
       fx = sound_effects :sfx, effects
       count = 0

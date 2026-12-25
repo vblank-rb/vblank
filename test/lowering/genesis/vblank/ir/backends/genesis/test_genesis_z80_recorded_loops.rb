@@ -41,7 +41,6 @@ class TestGenesisZ80RecordedLoops < Minitest::Test
   private def body_of(score, wakes_a_second: 50, samples: SAMPLES, holds_from: HOLDS_FROM, pad: 0, stop_at: nil, players: 1)
     pcm = (0...samples).map { |index| ((index * 5) % PERIOD) - 128 }
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       sample :voice, pcm: pcm, rate: RATE, holds_from: holds_from
       scratch_pad = (table :scratch_pad, Array.new(pad, 1), width: :byte) if pad.positive?

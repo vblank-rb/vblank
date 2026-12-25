@@ -42,7 +42,6 @@ class TestSoundDriverTimer < Minitest::Test
   private def game(effect:, wakes:, asked_on:, tune: nil, **driver)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: wakes, **driver
       effects = sound_effects :sfx, { chime: effect }
       songs(:music, [tune]).play 0 if tune
@@ -107,7 +106,6 @@ class TestSoundDriverTimer < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     effect = run_of_four
     b.instance_eval do
-      enable_sound
       sound_driver interrupts_per_second: 240
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       effects = sound_effects :sfx, { chime: effect }

@@ -6,7 +6,6 @@ require "test_helper"
 class TestClockChangeInABeepOnlyGameOnTheColor < Minitest::Test
   def test_it_builds_and_is_heard_as_the_interpreter_hears_it
     program = VBlank.game("CLOCKBEEP", consoles: %i[gbc]) do
-      enable_sound
       sound_driver interrupts_per_second: 125
       count = 0
       game_loop do

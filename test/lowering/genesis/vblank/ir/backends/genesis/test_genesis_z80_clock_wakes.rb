@@ -33,7 +33,6 @@ class TestGenesisZ80ClockWakes < Minitest::Test
   private def game(wakes_a_second = SoundMomentsGame::WAKES)
     tune = SoundMomentsGame.tune(ticks_per_beat: 9)
     proc do
-      enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       songs :music, [tune]
       count = 0

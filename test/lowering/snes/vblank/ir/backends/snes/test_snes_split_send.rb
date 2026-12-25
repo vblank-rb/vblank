@@ -41,7 +41,6 @@ class TestSNESSplitSend < Minitest::Test
     end
     VBlank.game("SPLIT SEND", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       fx = sound_effects :sfx, effects

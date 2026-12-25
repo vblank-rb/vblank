@@ -338,7 +338,6 @@ class TestGBCBentBigMaps < Minitest::Test
       ground = background :ground, tiles: :t, map: map
       ground.scroll_each_row { |row| row < 72 ? -8 : 8 }
       if song
-        enable_sound
         song(:tune) { tempo 150; 8.times { note :C4, :eighth; note :G4, :eighth } }
       end
       pass = 0

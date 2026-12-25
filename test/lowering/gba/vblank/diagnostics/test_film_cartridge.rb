@@ -59,7 +59,6 @@ class TestFilmCartridge < Minitest::Test
   # The interpreter keeps no samples, so a side it shows cannot be heard.
   def test_a_side_shown_by_the_interpreter_cannot_be_heard
     heard = VBlank.game("HEARD", consoles: %i[gba]) do
-      enable_sound
       game_loop { after(8) { beep 440 } }
     end
 

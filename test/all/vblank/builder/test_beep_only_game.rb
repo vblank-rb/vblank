@@ -25,7 +25,6 @@ class TestBeepOnlyGame < Minitest::Test
 
   private def game(shape, sounds, rate)
     VBlank.game("BEEPONLY", consoles: %i[gba gbc snes genesis ps1 dos]) do
-      enable_sound
       sound_driver interrupts_per_second: rate if rate
       sound = lambda do
         case sounds

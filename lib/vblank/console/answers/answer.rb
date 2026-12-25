@@ -148,7 +148,7 @@ module VBlank
       NOTE_VOICES_NOT_UNDER_VOLUME = "#{NOTE_VOICES} If the game sets its music volume, such a note is refused: " \
                                      "this build does not make it yet."
 
-      # What `enable_sound main_volume:` does on a console whose sound chip takes a main volume of
+      # What `sound: { main_volume: }` does on a console whose sound chip takes a main volume of
       # 127 steps or finer (the Super Nintendo's, the PlayStation's).
       MAIN_VOLUME_SETS_CHIP = "`main_volume:` sets the main volume of the sound chip. It changes the loudness " \
                               "of all songs and effects by the same share."

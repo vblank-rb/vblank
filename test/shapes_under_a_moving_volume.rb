@@ -44,7 +44,6 @@ module ShapesUnderAMovingVolume
     tune = VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: notes, **part)])
     proc do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
       count = 0

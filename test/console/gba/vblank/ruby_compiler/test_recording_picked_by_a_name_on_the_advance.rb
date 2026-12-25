@@ -29,7 +29,6 @@ class TestRecordingPickedByANameOnTheAdvance < Minitest::Test
   private def playing(line)
     proc do
       screen :bitmap
-      enable_sound
       boom = sample :boom, pcm: [40, -40] * 400, rate: 8000
       piano = instrument :piano, pcm: [30, -30] * 400, rate: 8000
       n = 0

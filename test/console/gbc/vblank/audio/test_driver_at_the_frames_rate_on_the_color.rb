@@ -32,7 +32,6 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
       screen :bitmap
       legacy_sound if legacy
       sound_driver interrupts_per_second: RATE if driver
-      enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, { chime: hit }
       passes = 0
@@ -93,7 +92,6 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
       screen :bitmap
       legacy_sound unless driver
       sound_driver interrupts_per_second: RATE if driver
-      enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, { chime: hit } if hit
       passes = 0
@@ -179,7 +177,6 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
     VBlank.game("HABITS", consoles: %i[gbc]) do
       screen :bitmap
       sound_driver interrupts_per_second: RATE, **habit
-      enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, hits
       passes = 0
@@ -227,7 +224,6 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
     VBlank.game("MOMENTS", consoles: %i[gbc]) do
       screen :bitmap
       sound_driver interrupts_per_second: RATE
-      enable_sound
       tunes = songs :music, music
       effects = sound_effects :sfx, { chime: hit }
       passes = 0
@@ -281,7 +277,6 @@ class TestDriverAtTheFramesRateOnTheColor < Minitest::Test
     VBlank.game("AWKWARD", consoles: %i[gbc]) do
       screen :bitmap
       sound_driver interrupts_per_second: RATE
-      enable_sound
       tunes = songs :music, music
       passes = 0
       game_loop do

@@ -14,7 +14,6 @@ class TestSoundDriverVolume < Minitest::Test
 
   private def volume_game(before:, inside:)
     VBlank.game("VOLUME", consoles: %i[gba gbc genesis ps1 snes]) do
-      enable_sound
       sound_driver interrupts_per_second: 125
       song(:tune) do
         tempo 150

@@ -11,7 +11,6 @@ module VBlank
     # ```ruby sound=play frames=480
     # VBlank.game "MUSIC", consoles: %i[gba] do
     #   screen :tiled, backdrop: rgb(3, 4, 7)
-    #   enable_sound
     #   # four bars at 120 beats a minute: eight
     #   # seconds, and then round again
     #   song :theme do
@@ -39,7 +38,6 @@ module VBlank
     # ```
     #
     # ```ruby
-    # enable_sound
     # song :gameplay do
     #   tempo 140
     #   note :C4, :eighth

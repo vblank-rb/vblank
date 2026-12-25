@@ -14,7 +14,6 @@ class TestPS1RecordedPan < Minitest::Test
   private def tune_game(pan:, note_pan: nil, envelope: nil)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     b.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :tune do
         tempo 150
@@ -59,7 +58,6 @@ class TestPS1RecordedPan < Minitest::Test
   def test_a_glide_moves_the_note_sounding_to_its_side
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     b.instance_eval do
-      enable_sound
       instrument :tone, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :tune do
         tempo 150

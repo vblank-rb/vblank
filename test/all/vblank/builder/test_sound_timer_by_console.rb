@@ -25,7 +25,6 @@ class TestSoundTimerByConsole < Minitest::Test
   private def game
     VBlank.game("TWO CONSOLES", consoles: %i[gba ps1]) do
       screen :bitmap
-      enable_sound
       song(:tune) { note :C4, :quarter }
       play_song :tune
       game_loop { wait_vblank }

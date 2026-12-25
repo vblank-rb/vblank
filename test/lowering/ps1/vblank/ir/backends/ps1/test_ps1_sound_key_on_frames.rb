@@ -61,7 +61,6 @@ class TestPS1SoundKeyOnFrames < Minitest::Test
     tune = SoundMomentsGame.tune
     chime = SoundMomentsGame.chime
     proc do
-      enable_sound
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
       count = 0

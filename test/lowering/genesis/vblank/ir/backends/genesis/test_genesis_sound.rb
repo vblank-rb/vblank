@@ -14,7 +14,6 @@ class TestGenesisSound < Minitest::Test
 
   def test_a_beep_reaches_the_first_chip_at_its_pitch
     run = checked(frames: 4) do
-      enable_sound
       beep 440, decay: :none, volume: 15
       game_loop { nil }
     end
@@ -30,7 +29,6 @@ class TestGenesisSound < Minitest::Test
   def test_a_slide_goes_on_past_the_end_of_its_note_while_the_music_is_held
     tone = lambda do |frames|
       run = checked(frames: frames) do
-        enable_sound
         song(:tune) { voice(:lead) { |v| 4.times { v.note 880, :eighth, slide_down: :slow } } }
         play_song :tune
         pass = 0
@@ -45,15 +43,20 @@ class TestGenesisSound < Minitest::Test
     assert_operator tone.call(60), :>, tone.call(30), "still falling long after the eighth note's frames"
   end
 
-  def test_nothing_reaches_the_chips_before_enable_sound
-    run = checked(frames: 4) do
-      n = 0
-      game_loop do
-        n += 1
-        enable_sound if n == 3
-        beep 440, decay: :none, volume: 15 if n == 1
-      end
-    end
+  # The DSL switches the sound on at power-on; a program built by hand can do it late.
+  def test_nothing_reaches_the_chips_before_the_sound_is_switched_on
+    build = VBlank::IR::Build
+    n = build.var_ref(:n)
+    program = build.program(
+      build.set(:n, 0),
+      build.loop_(
+        build.add(:n, 1),
+        build.if_(build.binop(:==, n, build.int(3)), build.enable_sound),
+        build.if_(build.binop(:==, n, build.int(1)), build.beep(440, decay: :none, volume: 15)),
+        build.wait_vblank
+      )
+    )
+    run = Genesis::CheckedRun.new.run(program, frames: 4)
 
     assert_equal Genesis::ChipWrites::SILENT, run.chip_reads.last.last.first[Genesis::ChipWrites.psg_volume_register(1)]
   end
@@ -67,7 +70,6 @@ class TestGenesisSound < Minitest::Test
   def test_the_chips_are_read_after_each_pass_where_a_wake_falls_at_every_blank
     [120, 180, 240].each do |wakes|
       run = checked(frames: 60) do
-        enable_sound
         sound_driver interrupts_per_second: wakes
         song(:tune) { voice(:lead) { |v| v.note :A4, :whole } }
         play_song :tune
@@ -90,7 +92,6 @@ class TestGenesisSound < Minitest::Test
       end
     end
     game = program_of do
-      enable_sound
       sound_driver interrupts_per_second: 120
       song(:tune) { voice(:lead) { |v| v.note :A4, :whole } }
       play_song :tune
@@ -104,7 +105,6 @@ class TestGenesisSound < Minitest::Test
 
   def test_a_beep_that_fades_goes_silent_by_itself
     run = checked(frames: 60) do
-      enable_sound
       beep 440, decay: :fast, volume: 15
       game_loop { nil }
     end
@@ -114,7 +114,6 @@ class TestGenesisSound < Minitest::Test
 
   def test_a_noise_hit_reaches_the_noise_voice
     run = checked(frames: 4) do
-      enable_sound
       noise :explosion
       game_loop { nil }
     end
@@ -136,7 +135,6 @@ class TestGenesisSound < Minitest::Test
 
   def test_a_song_plays_its_notes_against_the_interpreter
     run = checked(frames: 40) do
-      enable_sound
       song(:tune) do
         tempo 450
         voice(:lead) do
@@ -245,7 +243,6 @@ class TestGenesisSound < Minitest::Test
   # cartridge whose header names Europe alone as a PAL console.
   def test_a_recording_keeps_its_pitch_on_a_pal_console
     rom = VBlank.build("PAL PITCH", console: :genesis, out: StringIO.new, err: StringIO.new) do
-      enable_sound
       sample(:clip, pcm: CLIP.unpack("c*"), rate: 13_000).play(loop: true)
       game_loop { nil }
     end
@@ -272,7 +269,6 @@ class TestGenesisSound < Minitest::Test
     run = Genesis::HeadlessRun.new(keep_sound: true)
     clip = CLIP
     run.run(program_of do
-      enable_sound
       instrument :clip, pcm: clip.unpack("c*") * 400, rate: 13_000, note: :C4
       song(:tune) do
         tempo 150
@@ -394,7 +390,6 @@ class TestGenesisSound < Minitest::Test
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen kind
-      enable_sound
       sample(:clip, pcm: clip, rate: 13_000).play(loop: true)
       instance_eval(&game)
     end
@@ -447,7 +442,6 @@ class TestGenesisSound < Minitest::Test
   def pitch_heard(&sounds)
     run = Genesis::HeadlessRun.new(keep_sound: true)
     run.run(program_of do
-      enable_sound
       instance_eval(&sounds)
       game_loop { nil }
     end, frames: 20)

@@ -393,7 +393,6 @@ module StateImageTests
     driver = interrupts ? { interrupts_per_second: Rational(8000, 0x60), tick_count_at_song_start: 255/256r } : { interrupts_per_second: 100 }
     state_program("STATE8", frame_sync: :manual) do
       screen :bitmap
-      enable_sound
       sound_driver(**driver) if on_timer
       song :tune do
         tempo 150
@@ -474,7 +473,6 @@ module StateImageTests
     tune = SoundMomentsGame.tune
     program = state_program("STATE11") do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: 100, first_wake_at: 2
       music = songs :music, [tune]
       n = 0

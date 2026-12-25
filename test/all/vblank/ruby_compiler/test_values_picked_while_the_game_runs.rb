@@ -113,7 +113,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
   private def playing(line, one, two, picked:)
     proc do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -236,7 +235,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     written, picked = [false, true].map do |how|
       seen_and_heard(proc do
         screen :bitmap
-        enable_sound
         play = scene PickedInAScene, how
         game_loop { play.update }
       end)
@@ -249,7 +247,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
   def test_a_number_the_game_works_out_is_refused_as_before
     game = proc do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -300,7 +297,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     lines.each do |phrase, line|
       game = proc do
         screen :bitmap
-        enable_sound
         n = 0
         game_loop do
           n += 1
@@ -319,7 +315,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     written, picked = [false, true].map do |how|
       seen_and_heard(proc do
         screen :bitmap
-        enable_sound
         sounds = %i[high low blip thud]
         duties = %i[eighth quarter half three_quarter]
         decays = %i[fast medium slow none]
@@ -358,7 +353,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
   def test_a_value_of_too_many_values_is_refused
     game = proc do
       screen :bitmap
-      enable_sound
       pitches = (1..65).map { |each| each * 10 }
       n = 0
       game_loop do
@@ -385,7 +379,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     lines.each do |phrase, line|
       game = proc do
         screen :bitmap
-        enable_sound
         game_loop { instance_exec(&line) }
       end
 
@@ -398,7 +391,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
   def test_a_pitch_picked_as_nought_stops_the_game
     stops("a pitch of nought", "`beep`", passes: 3) do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1
@@ -414,7 +406,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     written, picked = [false, true].map do |how|
       seen_and_heard(proc do
         screen :bitmap
-        enable_sound
         n = 0
         hz = nil
         game_loop do
@@ -442,7 +433,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
     ["a pitch", "a count of frames"].each_with_index do |name, which|
       stops(name, "given nil", passes: 5) do
         screen :bitmap
-        enable_sound
         n = 0
         game_loop do
           n += 1
@@ -460,7 +450,6 @@ class TestValuesPickedWhileTheGameRuns < Minitest::Test
   def test_a_tested_value_is_not_warned_of
     game = proc do
       screen :bitmap
-      enable_sound
       n = 0
       game_loop do
         n += 1

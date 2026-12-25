@@ -28,7 +28,6 @@ class TestGBCSoundPhaseSteps < Minitest::Test
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       count = 0
       repeat(spins) { count += 1 } if spins.positive?
-      enable_sound
       game_loop do
         count += 1
         beep PITCH, duty: :quarter, decay: :medium, volume: 15 if count == 4 + spins

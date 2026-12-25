@@ -29,7 +29,6 @@ class TestRowRequestBesideTheMixOnTheAdvance < Minitest::Test
     first_wake = Rational((2 * FRAME) + (100 * LINE), CLOCK)
     VBlank.game("ROWASK", consoles: %i[gba]) do
       screen :bitmap
-      enable_sound
       sound_driver interrupts_per_second: Rational(CLOCK, FRAME), first_wake_at: first_wake
       instrument :piano, from: VBlank.root.join("examples/assets/piano.wav").to_s, note: :C4, holds_from: 0.3
       sfx = sound_effects :sfx, { blip: blip }

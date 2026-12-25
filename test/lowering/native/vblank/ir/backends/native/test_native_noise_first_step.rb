@@ -13,7 +13,6 @@ class TestNativeNoiseFirstStep < Minitest::Test
 
   def drum_samples(pitch)
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice(:drums, plays: :noise) { decay :none; note pitch, :whole }
@@ -45,7 +44,6 @@ class TestNativeNoiseFirstStep < Minitest::Test
   # The desktop build used to swing half the volume either side of nought; the console does not.
   def test_a_hit_swings_from_silence_up_to_its_volume
     program = program_of do
-      enable_sound
       song :tune do
         tempo 120
         voice(:drums, plays: :noise) { decay :none; volume 15; note :C3, :whole }
@@ -68,7 +66,6 @@ class TestNativeNoiseFirstStep < Minitest::Test
   def test_a_hits_first_volume_step_comes_sooner_when_it_is_struck_part_way_through_a_sequencer_tick
     { 54 => 32.0, 55 => 48.0 }.each do |frame, console_ms|
       program = program_of do
-        enable_sound
         count = 0
         game_loop do
           count += 1

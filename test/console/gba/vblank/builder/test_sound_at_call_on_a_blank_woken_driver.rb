@@ -41,7 +41,6 @@ class TestSoundAtCallOnABlankWokenDriver < Minitest::Test
     tune = Score.new(tempo: rate * 60 / 24, length: 12, plays_once: true, parts: [Score::Part.new(notes: notes)])
     target = timer_console
     program = VBlank.game("A TICK A WAKE", consoles: [target]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
       count = 0
@@ -68,7 +67,6 @@ class TestSoundAtCallOnABlankWokenDriver < Minitest::Test
     hit = score.(:A5, :B5, :C6)
     target = timer_console
     VBlank.game("BETWEEN", consoles: [target]) do
-      enable_sound
       sound_driver interrupts_per_second: rate, **settings
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }

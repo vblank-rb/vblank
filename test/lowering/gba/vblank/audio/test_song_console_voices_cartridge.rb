@@ -18,7 +18,6 @@ class TestSongConsoleVoicesCartridge < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song :full do
         tempo 150 # a quarter is 24 frames
@@ -137,7 +136,6 @@ class TestSongConsoleVoicesCartridge < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song :tune do
         voice :lead do |v|
           v.metallic true if rattles
@@ -180,7 +178,6 @@ class TestSongConsoleVoicesCartridge < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       wave steps, :C4
       game_loop { wait_vblank }
     end

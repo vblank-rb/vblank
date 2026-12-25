@@ -22,7 +22,6 @@ class TestSNESVerifierInARactor < Minitest::Test
     def reading
       rom = VBlank.build("RACTORS", console: :snes, out: StringIO.new, err: StringIO.new) do
         screen :tiled
-        enable_sound
         image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
         instrument :hum, pcm: [0, 64, 0, -64] * 100, rate: 22_050
         score = VBlank::Audio::Score

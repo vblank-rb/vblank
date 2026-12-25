@@ -26,7 +26,6 @@ class TestPS1EffectsAtOnce < Minitest::Test
     effects = { e0: effect(12, priority: 1), e1: effect(3) }
     rate = WAKES
     program_of do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       list = sound_effects :sfx, effects
       count = 0
@@ -59,7 +58,6 @@ class TestPS1EffectsAtOnce < Minitest::Test
     asked = ask_them ? effects.keys.drop(1) : []
     rate = WAKES
     proc do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       fx = sound_effects :sfx, effects
       count = 0

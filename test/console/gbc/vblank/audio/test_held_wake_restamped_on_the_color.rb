@@ -33,7 +33,6 @@ class TestHeldWakeRestampedOnTheColor < Minitest::Test
       tiles :set, "a" => :dark, "b" => :light
       world = background :world, tiles: :set, map: Array.new(20) { "a" * 30 }
       sound_driver interrupts_per_second: rate
-      enable_sound
       music = songs :music, [tune]
       effects = sound_effects :sfx, { chime: chime }
       clip = sample :beepy, pcm: pcm, rate: 8192

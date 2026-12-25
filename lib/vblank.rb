@@ -149,13 +149,14 @@ module VBlank
   # +features+ and +features_built+ are the game's features and the ones this build has; see
   # {Cartridge::Features}. +starts+ are what this build starts variables and lists at in place of
   # what the game declares (Cartridge::Game#starting_with). +left_out+ are the parts this build
-  # leaves out altogether (Cartridge::Options).
+  # leaves out altogether (Cartridge::Options). +sound+ is how all of the game's sound is played
+  # (Cartridge::SoundSettings).
   def self.build(title, code: nil, maker: nil, validate: true, frame_sync: :auto, fast_cartridge: nil,
                  fast_code: nil, out: $stdout, err: $stderr, progress: Messages::Progress.silent,
                  profile: false, settings: {}, save_memory: nil, stack_room: nil, console: nil, variant: nil,
                  sprite_piece_size: {}, cartridge: true, for_computer: false, players: nil, consoles: nil,
                  pack_at_start: false, features: {}, features_built: nil, starts: {}, left_out: [], on_read: nil,
-                 plain_ruby: nil, division: nil, rooms: nil, evaluated: nil, &block)
+                 plain_ruby: nil, division: nil, rooms: nil, evaluated: nil, sound: nil, &block)
     refuse_plain_ruby_setting!(plain_ruby)
     block = game_block(block, division: division, rooms: rooms) if block
     # The settings that say how the game is built travel as one value from here on (see
@@ -165,7 +166,7 @@ module VBlank
                                      console: console, variant: variant, sprite_piece_size: sprite_piece_size,
                                      for_computer: for_computer, players: players, consoles: consoles,
                                      pack_at_start: pack_at_start, features: features, features_built: features_built,
-                                     starts: starts, left_out: left_out)
+                                     starts: starts, left_out: left_out, sound: sound)
     refuse_unnamed_console!(title) if options.console.nil?
     # A measurement taken earlier is a console setting; true and false only say whether to measure.
     said = Console.console_settings_said(code: code, maker: maker, **options.to_h,

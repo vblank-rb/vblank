@@ -36,7 +36,6 @@ class TestGBCBankedSaving < Minitest::Test
     pitches = PITCHES
     program_of do
       if music
-        enable_sound
         song :tune do
           tempo 240
           voice(:lead) { |v| NOTES.times { |n| v.note pitches[n % pitches.length], :sixteenth } }

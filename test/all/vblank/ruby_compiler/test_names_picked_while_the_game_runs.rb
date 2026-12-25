@@ -275,7 +275,6 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
   private def signs_game(picked:, names: %i[a b], &line)
     proc do
       screen :bitmap
-      enable_sound
       signs = []
       n = 0
       mode = :title
@@ -544,7 +543,7 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
   # Every other verb, under the reason no name is picked for it.
   EXCEPTIONS = {
     "takes no name" => %i[
-      box built_for_computer? camera camera_follows chance clock console debug_halt enable_sound fade_level
+      box built_for_computer? camera camera_follows chance clock console debug_halt fade_level
       fade_music_in fade_music_out frames_since_power_on halt hide_sprites hold_frame hold_music inside
       iris_in iris_out iris_shut? legacy_sound max_players music_volume pixelate_in pixelate_size
       players_connected pulse random_numbers randomize release_music rumble save_list

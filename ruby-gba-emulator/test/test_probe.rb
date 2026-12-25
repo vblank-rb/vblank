@@ -109,7 +109,6 @@ class TestRubyGBAEmulatorProbe < Minitest::Test
     rom = build_rom("TONE", code: "TTON") do
       screen :bitmap
       clear_screen :black
-      enable_sound
       wave :square, :A4 # a steady tone that holds
       game_loop {}
     end
@@ -127,7 +126,6 @@ class TestRubyGBAEmulatorProbe < Minitest::Test
     rom = build_rom("WAVE") do
       screen :bitmap
       clear_screen :black
-      enable_sound
       wave :triangle, 440
       game_loop {}
     end

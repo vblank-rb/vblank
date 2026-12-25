@@ -23,7 +23,6 @@ class TestSNESMixedEffectAsks < Minitest::Test
     effects ||= { low: chime(:C4), high: chime(:G5, length: 6) }
     VBlank.game("MIXED ASKS", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES)
       list = sound_effects :sfx, effects
       count = 0
@@ -74,7 +73,6 @@ class TestSNESMixedEffectAsks < Minitest::Test
     effects = (0...10).to_h { |n| [:"e#{n}", chime(:C4, length: 5)] }
     program = VBlank.game("PAST MOST", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES)
       list = sound_effects :sfx, effects
       count = 0
@@ -99,7 +97,6 @@ class TestSNESMixedEffectAsks < Minitest::Test
     effects = (0...6).to_h { |n| [:"e#{n}", chime(:C4, length: 4 + n)] }
     program = VBlank.game("FULL RING", consoles: %i[snes]) do
       screen :bitmap
-      enable_sound
       sound_driver(interrupts_per_second: WAKES)
       list = sound_effects :sfx, effects
       count = 0

@@ -11,7 +11,6 @@ class TestSongTable < Minitest::Test
   private def tune_program(console)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     b.instance_eval do
-      enable_sound
       song(:tune) do
         tempo 450
         voice(:lead) do

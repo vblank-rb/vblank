@@ -70,7 +70,6 @@ class TestDirectSound < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :tiled, backdrop: :black
-      enable_sound
       song :pad do
         tempo 240
         voice(:low, plays: :wave) { |v| 8.times { |n| v.note n.even? ? :A4 : :E4, :quarter } }

@@ -31,7 +31,6 @@ class TestGBCFastSongCost < Minitest::Test
       screen :bitmap
       legacy_sound unless driver
       sound_driver interrupts_per_second: RATE if driver
-      enable_sound
       tunes = songs :music, music
       passes = 0
       game_loop do

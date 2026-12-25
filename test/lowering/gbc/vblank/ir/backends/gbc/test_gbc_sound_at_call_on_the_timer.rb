@@ -70,7 +70,6 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
       parts: [VBlank::Audio::Score::Part.new(plays: :noise, notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 1)])]
     )
     VBlank.game("MANY CALLS", consoles: [target]) do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       sfx = sound_effects :sfx, { chime: chime }
       busy = 0
@@ -241,7 +240,6 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       water.scroll_each_row { |row| row & 7 }
       cover = status_bar :cover, tiles: :stripes, map: ["#" * 20] * 2, top: 128 if bar
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) { voice(:lead) { |v| 8.times { v.note :C5, :eighth } } }
       sfx = sound_effects :sfx, { chime: chime }
@@ -264,7 +262,6 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
   private def volume_calls_game(calls, rate)
     chime = noise_effect(:A5)
     VBlank.game("VOLUME CALLS", consoles: %i[gbc]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) { voice(:lead) { |v| 8.times { v.note :C5, :eighth } } }
       sfx = sound_effects :sfx, { chime: chime }
@@ -289,7 +286,6 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       bar = status_bar :bar, tiles: :stripes, map: ["#" * 20] * 2, top: 128
       water.scroll_each_row { |row| row & 7 }
-      enable_sound
       sound_driver interrupts_per_second: rate
       sfx = sound_effects :sfx, { chime: chime }
       hum = sample :hum, pcm: ([80] * 16 + [-80] * 16) * 40
@@ -309,7 +305,6 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
     chime = noise_effect(:A5)
     bell = noise_effect(:C5)
     VBlank.game("WAITING", consoles: %i[gbc]) do
-      enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       sfx = sound_effects :sfx, { chime: chime, bell: bell }
       count = 0
@@ -333,7 +328,6 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
     rate = frame_rate * wakes
     chime, bell, gong = %i[A5 C5 E5].map { |key| noise_effect(key) }
     VBlank.game("TWO ROWS", consoles: %i[gbc]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) { voice(:lead) { |v| 8.times { v.note :C5, :eighth } } }
       sfx = sound_effects :sfx, { chime: chime, bell: bell, gong: gong }
@@ -370,7 +364,6 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
     rate = frame_rate * wakes
     chime = noise_effect(:A5)
     VBlank.game("CLOCK CALLS", consoles: %i[gbc]) do
-      enable_sound
       sound_driver interrupts_per_second: rate
       song(:tune) do
         tempo 150
@@ -426,7 +419,6 @@ class TestGBCSoundAtCallOnTheTimer < Minitest::Test
   private def plain_game
     target = timer_console
     VBlank.game("PLAIN", consoles: [target]) do
-      enable_sound
       sound_driver interrupts_per_second: 120
       song(:tune) { voice(:lead) { |v| v.note :C5, :eighth } }
       game_loop { play_song :tune, sent_after_rows: 3 }

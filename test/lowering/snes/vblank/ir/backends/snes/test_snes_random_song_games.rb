@@ -87,7 +87,6 @@ class TestSNESRandomSongGames < Minitest::Test
     stops, holds, releases = %i[stop hold release].map { |action| moments.select { |_, actions| actions.include?(action) }.keys }
     picks = picks.sort
     VBlank.game("RANDOM SONGS", consoles: %i[gba snes]) do
-      enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0 if organ
       music = as_list ? songs(:music, scores) : songs(:music, scores.each_with_index.to_h { |score, number| [:"s#{number}", score] })
       sfx = sound_effects :sfx, { ping: effect } if effect

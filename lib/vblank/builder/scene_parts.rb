@@ -78,7 +78,7 @@ module VBlank
       # The rest is setup, run one time: a list made and filled, and how something starts, which is a
       # number the framework keeps and shows from, whenever the scene comes up.
       SETUP_LINES = %i[set copy add sub abs negate negate_abs clamp list_new list_push list_set list_fill list_copy
-                       list_drop list_sort list_pack if else repeat break_repeat next_repeat stop enable_sound
+                       list_drop list_sort list_pack if else repeat break_repeat next_repeat stop
                        scroll_background background_colors place_bar color_list_holds copy_tiles load_sprite_tiles].freeze # :nodoc:
 
       HOLDERS = %i[if else repeat loop].freeze # :nodoc: The statements that hold others

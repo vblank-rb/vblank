@@ -34,7 +34,6 @@ class TestSoundEffectTempos < Minitest::Test
     builder = AtPlayableRate.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
     builder.instance_eval do
       screen :bitmap
-      enable_sound
       sound_driver
       sfx = sound_effects :sfx, played
       pass = 0

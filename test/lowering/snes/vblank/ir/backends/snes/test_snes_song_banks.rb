@@ -29,7 +29,6 @@ class TestSNESSongBanks < Minitest::Test
     tune = Score.new(tempo: 150, parts: [Part.new(notes: lead), Part.new(notes: wobbling, vibrato: { depth: 2, speed: 2, after: 0 }),
                                          Part.new(notes: held, plays: :piano)])
     hit = Score.new(tempo: 150, priority: 10, parts: [Part.new(notes: [Note.new(at: 0, key: :E5, length: 6)])])
-    enable_sound
     instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
     music = songs :music, [tune]
     sfx = sound_effects :sfx, { hit: hit }
@@ -54,7 +53,6 @@ class TestSNESSongBanks < Minitest::Test
     tune = Score.new(tempo: 150, parts: [Part.new(notes: lead),
                                          Part.new(notes: swelling, duty: %i[eighth half], swell: 2),
                                          Part.new(notes: held, plays: :piano)])
-    enable_sound
     instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
     music = songs :music, [tune]
     pass = 0
@@ -75,7 +73,6 @@ class TestSNESSongBanks < Minitest::Test
     second = Array.new(100) { |tick| Note.new(at: tick, key: KEYS[(tick / 3) % 8], length: 1) }
     tune = Score.new(tempo: 150, parts: [Part.new(notes: lead), Part.new(notes: second)])
     VBlank.game("CROWDED SONG", consoles: %i[gba snes]) do
-      enable_sound
       music = songs :music, [tune]
       # `var`: numbers of their own that fill the direct page, by made-up names; an Array would be
       # one list.
@@ -141,7 +138,6 @@ class TestSNESSongBanks < Minitest::Test
   # A game with one instrument, +samples+ long.
   private def with_piano(samples)
     VBlank.game("PIANO", consoles: %i[gba snes]) do
-      enable_sound
       instrument :piano, pcm: [60, -60] * (samples / 2), rate: 8000, note: :C4
       song(:tune) { voice(:lead, plays: :piano) { note :C4, :quarter } }
       game_loop { play_song :tune }

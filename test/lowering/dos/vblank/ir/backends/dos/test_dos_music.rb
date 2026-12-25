@@ -16,7 +16,6 @@ class TestDOSMusic < Minitest::Test
   private def tune_program
     program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 120
         note :C4, :quarter
@@ -100,7 +99,6 @@ class TestDOSMusic < Minitest::Test
   def test_a_noise_part_makes_a_table_that_strikes_the_hiss_and_writes_no_register
     program = program_of do
       screen :bitmap
-      enable_sound
       song :drums do
         tempo 120
         voice(:drums, plays: :noise) { |v| v.note :C4, :quarter }
@@ -130,7 +128,6 @@ class TestDOSMusicPlayed < Minitest::Test
   private def two_parts_song
     program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice :lead do |v|
@@ -164,7 +161,6 @@ class TestDOSMusicPlayed < Minitest::Test
   def test_stopping_the_music_lets_the_voices_go_and_is_logged
     program = program_of do
       screen :bitmap
-      enable_sound
       song(:tune) { tempo 240 and note(:C4, :quarter) }
       pass = 0
       game_loop do
@@ -181,7 +177,6 @@ class TestDOSMusicPlayed < Minitest::Test
   def test_naming_another_song_stops_the_first_and_starts_the_second
     program = program_of do
       screen :bitmap
-      enable_sound
       song(:low) { tempo 240 and note(:C3, :quarter) }
       song(:high) { tempo 240 and note(:C5, :quarter) }
       pass = 0
@@ -211,7 +206,6 @@ class TestDOSMusicPlayed < Minitest::Test
     high = tone_score(72)
     program = program_of do
       screen :bitmap
-      enable_sound
       music = songs :music, [low, high]
       pass = 0
       pick = 1
@@ -231,7 +225,6 @@ class TestDOSMusicPlayed < Minitest::Test
   def test_a_held_song_waits_and_goes_on_when_released
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice(:lead) { |v| 4.times { v.note :C4, :eighth } }
@@ -252,7 +245,6 @@ class TestDOSMusicPlayed < Minitest::Test
   private def one_long_note(**note_options)
     program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 120
         voice(:lead) { |v| v.note :C4, :whole, **note_options }
@@ -276,7 +268,6 @@ class TestDOSMusicPlayed < Minitest::Test
   def test_a_song_takes_a_step_for_every_frame_of_a_pass_that_took_several
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice { |v| 60.times { |i| v.note(i.even? ? :C4 : :E4, :sixteenth) } }
@@ -301,7 +292,6 @@ class TestDOSMusicPlayed < Minitest::Test
   def test_a_song_beside_a_timer_whose_tick_waits_stays_in_step
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice { |v| 30.times { |i| v.note :C4, :sixteenth } }
@@ -329,7 +319,6 @@ class TestDOSMusicPlayed < Minitest::Test
     once = short_score(plays_once: true)
     program = program_of do
       screen :bitmap
-      enable_sound
       music = songs :music, [once]
       game_loop { music.play 0 }
     end
@@ -344,7 +333,6 @@ class TestDOSMusicPlayed < Minitest::Test
     tune = short_score(plays_once: false)
     program = program_of do
       screen :bitmap
-      enable_sound
       music = songs :music, [tune]
       pass = 0
       game_loop do
@@ -360,7 +348,6 @@ class TestDOSMusicPlayed < Minitest::Test
   def test_a_song_named_now_in_a_play_song_sounds_in_the_pass_that_asked_for_it
     program = program_of do
       screen :bitmap
-      enable_sound
       song(:tune) { tempo 240 and voice { |v| v.note :C4, :quarter } }
       pass = 0
       game_loop do

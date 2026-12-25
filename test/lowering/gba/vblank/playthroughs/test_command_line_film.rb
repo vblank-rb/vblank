@@ -35,7 +35,6 @@ class TestCommandLineFilm < Minitest::Test
 
     VBlank.game "BEEP", consoles: %i[gba] do
       screen :bitmap
-      enable_sound
       passes = 0
       game_loop do
         passes += 1

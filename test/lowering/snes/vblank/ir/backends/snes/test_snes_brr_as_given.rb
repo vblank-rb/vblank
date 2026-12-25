@@ -20,7 +20,6 @@ class TestSNESBRRAsGiven < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       sample(:clip, brr: bytes, brr_loop: loop_at, rate: 32_000).play(loop: loop)
       game_loop { wait_vblank }
     end
@@ -54,7 +53,6 @@ class TestSNESBRRAsGiven < Minitest::Test
   # +bytes+ round from +loop_at+ from its third pass.
   private def heard(bytes, loop_at, frames)
     cartridge = VBlank.build("BRRHEARD", console: :snes, out: nil, err: nil) do
-      enable_sound
       clip = sample :clip, brr: bytes, brr_loop: loop_at, rate: 32_000
       pass = 0
       game_loop do

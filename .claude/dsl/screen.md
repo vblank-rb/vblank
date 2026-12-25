@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `VBlank.game "NAME", consoles: %i[gba]` — the game and the consoles it is for (`%i[gba gbc]` for the Color too); `vblank build` makes a cartridge for each. `stack_room:`; `sprite_piece_size: { gbc: [8, 16] }` (taller sprite pieces); `menu: false` (no menu in a computer's window); `players: 4` (input).
+- `VBlank.game "NAME", consoles: %i[gba]` — the game and the consoles it is for (`%i[gba gbc]` for the Color too); `vblank build` makes a cartridge for each. `stack_room:`; `sound: { main_volume:, mix_rate: }` (`sound.md`); `sprite_piece_size: { gbc: [8, 16] }` (taller sprite pieces); `menu: false` (no menu in a computer's window); `players: 4` (input).
 - `screen :bitmap` / `:tiled` / `:rotozoom` (`tear_free:`, `colors:`, `late:`, `pace:`, `backdrop:`) — the display, per scene; `:bitmap` by default. `backdrop: :list` (`backdrop_place:`) follows a list; `backdrop: pack[:slot]` is a colour of the data pack. `pixel_size: 2` (game-wide). `shown_rows: 32...192` (game-wide; the rest black, more time to copy). `size: [320, 200]` (the game's first line: the screen a computer's build gives, a console keeping its own; a scene's own line: that scene's smaller screen, shown in the middle).
 - `screen_width` / `screen_height` — the size to lay out on: what this build gave.
 - `border` — round a Color game on the Advance (`:color_screen`).

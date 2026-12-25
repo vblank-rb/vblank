@@ -114,7 +114,6 @@ class TestPS1SoundDriverTimer < Minitest::Test
     beep = score.new(tempo: 125, ticks_per_beat: 24, length: 4, plays_once: true,
                      parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5, length: 2)])])
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { beep: beep }
       count = 0
@@ -221,7 +220,6 @@ class TestPS1SoundDriverTimer < Minitest::Test
   private def counting_game(sound)
     tune = three_voice_tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES if sound == :timer
       music = songs :music, [tune]
       count = 0
@@ -286,7 +284,6 @@ class TestPS1SoundDriverTimer < Minitest::Test
     chime = Game.chime
     tune = Game.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
@@ -325,7 +322,6 @@ class TestPS1SoundDriverTimer < Minitest::Test
     chime = Game.chime
     tune = Game.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: 55, first_wake_at: 1 # none until long after both passes
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
@@ -365,7 +361,6 @@ class TestPS1SoundDriverTimer < Minitest::Test
     chime = Game.chime
     tune = Game.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
@@ -397,7 +392,6 @@ class TestPS1SoundDriverTimer < Minitest::Test
   private def at_call_game
     tune = Game.tune
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       music = songs :music, [tune]
       count = 0
@@ -435,7 +429,6 @@ class TestPS1SoundDriverTimer < Minitest::Test
     chime = Game.chime
     pass_asked = SLOW_PASS
     proc do
-      enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       count = 0

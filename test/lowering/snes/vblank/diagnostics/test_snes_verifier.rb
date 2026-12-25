@@ -174,7 +174,6 @@ class TestSNESVerifier < Minitest::Test
   private def beeper
     VBlank.build("BEEPER", console: :snes, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      enable_sound
       define_sound :ping, frequency: 880, decay: :none
       n = 0
       game_loop do

@@ -55,7 +55,6 @@ module PackScoresOnGenesisTests
     b.instance_eval do
       screen :bitmap
       sound_driver interrupts_per_second: wakes if wakes
-      enable_sound
       pack = from && data_pack(from: from, version: "1") do |slots|
         slots.voiced_notes :lead, at: 0, count: MOST
         slots.voiced_notes :drum, at: MOST * PackNote::VOICED_BYTES, count: MOST
@@ -175,7 +174,6 @@ module PackScoresOnGenesisTests
     from = folder && original_nowhere(folder)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = from && data_pack(from: from, version: "1") do |slots|
         slots.voiced_notes :lead, at: 0, count: MOST
         slots.voiced_notes :drum, at: MOST * PackNote::VOICED_BYTES, count: MOST
@@ -225,7 +223,6 @@ module PackScoresOnGenesisTests
     from = folder && original_nowhere(folder)
     b.instance_eval do
       screen :bitmap
-      enable_sound
       pack = from && data_pack(from: from, version: "1") do |slots|
         slots.voiced_notes :lead, at: 0, count: MOST
       end

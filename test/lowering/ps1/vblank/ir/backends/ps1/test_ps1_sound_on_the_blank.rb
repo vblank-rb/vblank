@@ -36,7 +36,6 @@ class TestPS1SoundOnTheBlank < Minitest::Test
 
   def song_game(turns)
     VBlank.game("SLOW SONG", consoles: %i[ps1]) do
-      enable_sound
       song(:tune) do
         tempo 450
         voice(:lead) do

@@ -18,7 +18,6 @@ class TestPS1SoundTimer < Minitest::Test
   def test_a_song_with_no_sound_driver_plays_on_the_sound_timer
     game = VBlank.game("NOTHING WRITTEN", consoles: [game_console]) do
       screen :bitmap
-      enable_sound
       song(:tune) { note :C4, :quarter }
       play_song :tune
       game_loop { wait_vblank }
@@ -35,7 +34,6 @@ class TestPS1SoundTimer < Minitest::Test
   private def wobble_steps(on_timer:)
     game = VBlank.game("WOBBLE", consoles: [game_console]) do
       screen :bitmap
-      enable_sound
       on_timer ? sound_driver : legacy_sound
       song(:tune) do
         tempo 150

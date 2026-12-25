@@ -146,7 +146,6 @@ class TestNativeRefusals < Minitest::Test
                                      parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5)])])
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     builder.instance_eval do
-      enable_sound
       sound_driver(**driver)
       effects = sound_effects :sfx, { chime: chime }
       game_loop { effects.play :chime }

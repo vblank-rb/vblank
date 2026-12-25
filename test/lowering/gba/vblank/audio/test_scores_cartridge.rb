@@ -128,7 +128,6 @@ class TestScoresCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       instrument :harp, pcm: [40, -40] * 4000, rate: 8000, note: :C4
       music = songs :music, [song]

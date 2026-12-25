@@ -51,7 +51,6 @@ class TestSquareNoteTooLowGuardrail < Minitest::Test
     err = StringIO.new
     VBlank.build("LOWNOTE", console: :gba, out: StringIO.new, err: err) do
       screen :bitmap
-      enable_sound
       instance_exec(&program)
       game_loop { wait_vblank }
     end
@@ -64,7 +63,6 @@ class TestSquareNoteTooLowGuardrail < Minitest::Test
       builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
       low = VBlank::Audio::Score.new(parts: [Part.new(notes: [Note.new(at: 0, key: 24)])])
       builder.instance_eval do
-        enable_sound
         songs(:music, { forest: low }).play :forest
         game_loop { wait_vblank }
       end

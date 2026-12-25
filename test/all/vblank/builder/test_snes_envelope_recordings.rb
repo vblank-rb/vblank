@@ -14,7 +14,6 @@ class TestSNESEnvelopeRecordings < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      enable_sound
       clip = sample :clip, pcm: [60, -60] * 2000, rate: 8000, envelope: envelope
       clip.play
       game_loop { wait_vblank }

@@ -32,7 +32,6 @@ class TestDOSMusicVolume < Minitest::Test
     test = self
     program_of do
       screen :bitmap
-      enable_sound
       test.sound_tune(self)
       pass = 0
       game_loop do
@@ -57,7 +56,6 @@ class TestDOSMusicVolume < Minitest::Test
     assert_operator loudness(played(tune_at_volume(0), 40), 20..38), :<, 100
     unset = program_of do
       screen :bitmap
-      enable_sound
       song(:tune) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C4, :whole } } }
       game_loop { play_song :tune }
     end
@@ -80,7 +78,6 @@ class TestDOSMusicVolume < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.sound_tune(self)
       pass = 0
       game_loop do
@@ -102,7 +99,6 @@ class TestDOSMusicVolume < Minitest::Test
       test = self
       program = program_of do
         screen :bitmap
-        enable_sound
         test.sound_tune(self)
         pass = 0
         game_loop do
@@ -125,7 +121,6 @@ class TestDOSMusicVolume < Minitest::Test
       test = self
       program = program_of do
         screen :bitmap
-        enable_sound
         test.sound_tune(self)
         pass = 0
         game_loop do
@@ -148,7 +143,6 @@ class TestDOSMusicVolume < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.sound_tune(self)
       pass = 0
       game_loop do
@@ -167,7 +161,6 @@ class TestDOSMusicVolume < Minitest::Test
   def test_a_fade_goes_on_across_a_change_of_song
     program = program_of do
       screen :bitmap
-      enable_sound
       song(:low) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C3, :whole } } }
       song(:high) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C5, :whole } } }
       pass = 0
@@ -191,7 +184,6 @@ class TestDOSMusicVolume < Minitest::Test
   def test_a_song_started_after_a_fade_out_is_quiet_until_the_music_comes_back
     program = program_of do
       screen :bitmap
-      enable_sound
       song(:tune) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C4, :whole } } }
       pass = 0
       game_loop do
@@ -212,7 +204,6 @@ class TestDOSMusicVolume < Minitest::Test
   def test_stopping_the_music_during_a_fade_and_starting_it_again_plays_as_the_interpreter_does
     program = program_of do
       screen :bitmap
-      enable_sound
       song(:tune) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C4, :whole } } }
       pass = 0
       game_loop do
@@ -231,7 +222,6 @@ class TestDOSMusicVolume < Minitest::Test
   def test_a_held_song_follows_a_volume_set_while_it_waits
     program = program_of do
       screen :bitmap
-      enable_sound
       song(:tune) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C4, :whole } } }
       pass = 0
       game_loop do
@@ -257,7 +247,6 @@ class TestDOSMusicVolume < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.sound_tune(self)
       sfx = sound_effects :sfx, [effect]
       pass = 0
@@ -281,7 +270,6 @@ class TestDOSMusicVolume < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.sound_tune(self)
       pass = 0
       game_loop do
@@ -299,7 +287,6 @@ class TestDOSMusicVolume < Minitest::Test
   def test_a_wave_part_a_fading_note_and_two_square_parts_follow_the_volume_as_the_interpreter_does
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice(:lead) { |v| 8.times { |i| v.note(i.even? ? :C4 : :E4, :eighth, decay: :slow) } }
@@ -325,7 +312,6 @@ class TestDOSMusicVolume < Minitest::Test
     once = Score.new(parts: [Score::Part.new(plays: nil, notes: notes)], tempo: 150, ticks_per_beat: 4, length: 8, plays_once: true)
     program = program_of do
       screen :bitmap
-      enable_sound
       music = songs :music, [once]
       pass = 0
       game_loop do
@@ -347,7 +333,6 @@ class TestDOSMusicVolume < Minitest::Test
     test = self
     program = program_of do
       screen :bitmap
-      enable_sound
       test.sound_tune(self)
       sfx = sound_effects :sfx, [effect]
       pass = 0
@@ -371,7 +356,6 @@ class TestDOSMusicVolume < Minitest::Test
   def test_voices_that_rest_and_strike_again_follow_a_moving_volume_in_the_order_the_interpreter_does
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice(:lead) { |v| 8.times { v.rest :eighth; v.note :C4, :eighth } }
@@ -393,7 +377,6 @@ class TestDOSMusicVolume < Minitest::Test
   def test_a_song_started_after_the_volume_moved_plays_at_the_volume
     program = program_of do
       screen :bitmap
-      enable_sound
       song(:low) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C3, :whole } } }
       song(:high) { tempo 120 and voice(:lead) { |v| 8.times { v.note :C5, :whole } } }
       pass = 0
@@ -418,7 +401,6 @@ class TestDOSMusicVolume < Minitest::Test
   def test_a_part_with_a_decay_of_its_own_that_rests_is_not_held_for_a_new_volume
     program = program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 120
         voice(:lead) { |v| v.decay :slow and v.rest :quarter and v.note(:C4, :whole, decay: :none) and v.note(:C4, :whole, decay: :none) }
@@ -456,7 +438,6 @@ class TestDOSMusicVolume < Minitest::Test
   private def song_game(turns, volume:)
     program_of do
       screen :bitmap
-      enable_sound
       song :tune do
         tempo 240
         voice(:lead) { |v| 60.times { v.note :C4, :sixteenth } }

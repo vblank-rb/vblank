@@ -46,7 +46,6 @@ class TestSongPanCartridge < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       instrument :tone, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song(:tune) do
         tempo 150
@@ -68,7 +67,6 @@ class TestSongPanCartridge < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         tempo 150
         voice(:lead) { |v| v.rest :whole }

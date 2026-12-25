@@ -19,7 +19,6 @@ class TestSNESEightVoices < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100
       song(:title) { parts.times { |part| voice(:"part#{part}", plays: :piano) { note :C4, :whole } } }
       play_song :title
@@ -43,7 +42,6 @@ class TestSNESEightVoices < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100
       song(:title) do
         voice(:square) { note :E4, :whole }
@@ -91,7 +89,6 @@ class TestSNESEightVoices < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100
       music = songs :music, [tune]
       music.play 0
@@ -110,7 +107,6 @@ class TestSNESEightVoices < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       screen :bitmap
-      enable_sound
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100
       song(:title) do
         tempo 2000

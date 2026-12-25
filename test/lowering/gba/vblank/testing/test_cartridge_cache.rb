@@ -283,7 +283,6 @@ class TestCartridgeCache < Minitest::Test
   private def glide_game(log)
     VBlank.game("GLIDE", consoles: %i[gba gbc]) do
       File.write(log, "built\n", mode: "a")
-      enable_sound
       instrument :tone, pcm: [60, -60] * 400, rate: 8000, note: :C4
       part = VBlank::Audio::Score::Part.new(plays: :tone, notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C4),
                                                                   VBlank::Audio::Score::Note.new(at: 24, key: :C5, glides: true)])

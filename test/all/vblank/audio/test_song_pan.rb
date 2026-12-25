@@ -10,7 +10,6 @@ module SongPanGames
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       song(:tune) do
         tempo 150 # a quarter is 24 frames
         instance_eval(&parts)
@@ -82,7 +81,6 @@ class TestSongPan < Minitest::Test
     b.instance_eval do
       screen :bitmap
       clear_screen :black
-      enable_sound
       songs(:music, [score.new(parts: [lead], tempo: 150)]).play 0
       game_loop { wait_vblank }
     end
