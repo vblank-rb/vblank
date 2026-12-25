@@ -24,7 +24,7 @@ class TestGenesisFMVolumeWithInstrumentChange < Minitest::Test
         end
       end
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music_volume volume if pass == at

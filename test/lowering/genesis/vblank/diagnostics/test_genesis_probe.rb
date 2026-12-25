@@ -21,7 +21,7 @@ class TestGenesisProbe < Minitest::Test
       tiles :set, "." => :sea
       background :field, tiles: :set, map: Array.new(32) { "." * 40 }
       sprite :box, at: [40, 60]
-      ticks = var :ticks, 0
+      ticks = 0
       game_loop { ticks += 1 }
     end
   end
@@ -149,7 +149,7 @@ class TestGenesisProbe < Minitest::Test
   # first pad is not the second player's.
   def test_a_step_holds_the_second_pads_buttons
     built = VBlank.build("JOINS", console: :genesis, out: StringIO.new, err: StringIO.new) do
-      joins = var :joins, 0
+      joins = 0
       game_loop { joins += 1 if pressed(:start, player: 2) }
     end
     reader = VBlank::Diagnostics::Verifier.new(built, frames: 8, vars: built.var_addresses)

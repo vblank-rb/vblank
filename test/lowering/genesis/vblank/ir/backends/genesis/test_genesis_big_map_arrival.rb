@@ -97,7 +97,7 @@ class TestGenesisBigMapArrival < Minitest::Test
         [:"cell_#{cell}", :"cell_#{cell}"]
       end
       tiles :island_tiles, pictures
-      pass = var :pass, 0
+      pass = 0
       count.times do |map|
         scene(:"map_#{map}") do
           island = background :island, tiles: :island_tiles, map: cells.rotate(map).each_slice(ACROSS).map { |row| row.map { |cell| :"cell_#{cell}" } }
@@ -130,8 +130,8 @@ class TestGenesisBigMapArrival < Minitest::Test
         [:"cell_#{cell}", :"cell_#{cell}"]
       end
       tiles :island_tiles, pictures
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       music.play 0
       scene(:title) {}
       scene(:map) do

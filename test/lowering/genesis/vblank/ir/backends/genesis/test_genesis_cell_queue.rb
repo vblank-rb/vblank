@@ -98,8 +98,8 @@ class TestGenesisCellQueue < Minitest::Test
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
-      down = var :down, 20
-      across = var :across, 64
+      down = 20
+      across = 64
       scene(:waiting) { nil }
       scene(:boxed) do
         room = background :room, tiles: :set, map: Array.new(28) { "." * 64 }
@@ -113,9 +113,11 @@ class TestGenesisCellQueue < Minitest::Test
           row += 1
         end
       end
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
+        down = 20 if pressed(:a) # a write, so that down is a number the game keeps
+        across = 64 if pressed(:a) # a write, so that across is a number the game keeps
         tick += 1
         state = 1 if tick == 3
         call({ 0 => :waiting, 1 => :boxed }, number: :state)

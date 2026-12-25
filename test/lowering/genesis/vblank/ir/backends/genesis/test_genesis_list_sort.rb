@@ -23,6 +23,7 @@ class TestGenesisListSort < Minitest::Test
         record(Build.list_drop(:order, from: :front))
         record(Build.list_push(:order, 0))
       end
+      # `var`: the statements below are built by hand, on the number's handle.
       t = var :t, 0
       game_loop do
         t += 1

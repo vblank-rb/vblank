@@ -76,8 +76,8 @@ class TestSoundAtCallOnTheTimerOnTheGenesis < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 120
       sfx = sound_effects :sfx, { chime: chime }
-      presses = var(:presses, 0)
-      busy = var(:busy, 0)
+      presses = 0
+      busy = 0
       game_loop do
         if pressed(:a)
           sfx.play :chime, now: true

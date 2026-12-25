@@ -49,7 +49,7 @@ class TestEffectsTakeVoicesOnTheGenesis < Minitest::Test
       enable_sound
       music = songs :music, tunes
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         count += 1
         music.play 0 if count == 1

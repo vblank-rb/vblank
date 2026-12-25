@@ -213,7 +213,7 @@ class TestGenesisFastRecordings < Minitest::Test
       instrument :long, pcm: clip, rate: rate, note: :C4, holds_from: 100
       music = songs :music, [Score.new(parts: [Score::Part.new(plays: :long, notes: notes)], tempo: 150, ticks_per_beat: 4,
                                        plays_once: true)]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 1

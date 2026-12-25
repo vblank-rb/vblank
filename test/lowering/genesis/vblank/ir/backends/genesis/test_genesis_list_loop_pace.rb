@@ -24,9 +24,10 @@ module ListLoopGames
       ys = list :ys, capacity: parts, full_of: 0
       across = list :across, capacity: parts, width: :byte, full_of: 3
       down = list :down, capacity: parts, width: :half, full_of: -2
-      turn = var :turn, 0
-      count = var :count, parts
+      turn = 0
+      count = parts
       game_loop do
+        count = parts if pressed(:a) # a write, so that count is a number the game keeps
         turn += 1
         if turn == every
           turn = 0
@@ -45,9 +46,10 @@ module ListLoopGames
   def self.past_the_end_game(first, second)
     VBlank.game("TEN PARTS", consoles: %i[genesis]) do
       lists = { short: list(:short, capacity: 4, full_of: 1), long: list(:long, capacity: 8, full_of: 2) }
-      count = var :count, 6
-      turns = var :turns, 0
+      count = 6
+      turns = 0
       game_loop do
+        count = 6 if pressed(:a) # a write, so that count is a number the game keeps
         repeat(count) do |part|
           turns += 1
           lists.fetch(second)[part] = lists.fetch(first)[part] + 1
@@ -65,7 +67,7 @@ module ListLoopGames
     VBlank.game("TEN PARTS", consoles: %i[genesis]) do
       letters = table :letters, Array.new(run * 4) { |at| (at * 7) % 100 }, width: width
       name = list :name, capacity: run, width: width
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         name.copy_from letters, at: ((pass >> 2) & 3) * run, count: run if (pass & 3) == 0

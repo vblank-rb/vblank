@@ -35,7 +35,7 @@ class TestGenesisBentRows < Minitest::Test
       hills = background :hills, tiles: :spots, map: Array.new(28) { "#" * 40 }
       water = background :water, tiles: :stripes, map: Array.new(28) { "#" * 40 }
       ripple = table :ripple, (0...64).map { |i| (Math.sin(i * 2 * Math::PI / 64) * 3).round }
-      phase = var :phase, 0
+      phase = 0
       water.scroll_each_row { |row| ripple[(row + phase) & 63] }
       game_loop do
         phase += 1
@@ -75,7 +75,7 @@ class TestGenesisBentRows < Minitest::Test
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(28) { "#" * 40 }
       ripple = table :ripple, (0...64).map { |i| (Math.sin(i * 2 * Math::PI / 64) * 3).round }
-      phase = var :phase, phase_from
+      phase = phase_from
       water.scroll_each_row { |row| ripple[(row + phase) & 63] } if bent
       game_loop { phase += phase_step }
     end
@@ -117,15 +117,16 @@ class TestGenesisBentRows < Minitest::Test
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(28) { "#" * 40 }
       ripple = table :ripple, (0...64).map { |i| (i * 7) % 13 }
-      tilt = var :tilt, 5
-      lean = var :lean, 9
-      sum = var :sum, 0
-      phase = var :phase, 70_000
+      tilt = 5
+      lean = 9
+      sum = 0
+      phase = 70_000
       water.scroll_each_row do |row|
         sum = tilt + lean
         ripple[(row + phase) & 63]
       end
       game_loop do
+        lean = 9 if pressed(:a) # a write, so that lean is a number the game keeps
         phase += 3
         tilt += sum & 1
       end
@@ -142,8 +143,8 @@ class TestGenesisBentRows < Minitest::Test
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(28) { "#" * 40 }
       ripple = table :ripple, (0...64).map { |i| (i * 7) % 13 }
-      phase = var :phase, 0
-      count = var :count, 0
+      phase = 0
+      count = 0
       water.scroll_each_row do |row|
         repeat(2) { count += 1 }
         ripple[(row + phase + count) & 63]
@@ -165,9 +166,9 @@ class TestGenesisBentRows < Minitest::Test
       ripple = table :ripple, (0...64).map { |i| (i * 7) % 13 }
       other = table :other, (0...64).map { |i| (i * 5) % 11 }
       third = table :third, (0...64).map { |i| (i * 3) % 7 }
-      phase = var :phase, 3
-      tilt = var :tilt, 5
-      sum = var :sum, 0
+      phase = 3
+      tilt = 5
+      sum = 0
       things = pool :thing, a: 0, capacity: 4
       things.spawn(a: 1)
       things.spawn(a: 2)
@@ -217,7 +218,7 @@ class TestGenesisBentRows < Minitest::Test
       tiles :spots, "#" => :dot
       hills = background :hills, tiles: :stripes, map: Array.new(28) { "#" * 40 }
       background :water, tiles: :spots, map: Array.new(28) { "#" * 40 }
-      phase = var :phase, 0
+      phase = 0
       hills.scroll_each_row { |row| (row + phase) % 6 }
       game_loop { phase += 1 }
     end
@@ -232,7 +233,7 @@ class TestGenesisBentRows < Minitest::Test
       image(:dot, "." => :transparent, "#" => :blue) { (["....#..."] * 8).join("\n") }
       tiles :set, "#" => :bar, "o" => :dot
       water = background :water, tiles: :set, map: { calm: Array.new(28) { "#" * 40 }, rough: Array.new(28) { "o" * 40 } }
-      tick = var :tick, 0
+      tick = 0
       water.scroll_each_row { |row| (row + tick) % 8 }
       game_loop do
         tick += 1
@@ -258,7 +259,7 @@ class TestGenesisBentRows < Minitest::Test
       ground = background :ground, tiles: :ground, map: map
       frames = ManyTiles.declare_sprite_pictures(self, :boss, 16, :green, from: 400)
       Array.new(walkers) { |i| sprite :"walker_#{i}", at: [8 + (i * 90), 16], frames: frames, rate: 1 }
-      tick = var :tick, 0
+      tick = 0
       ground.scroll_each_row { |row| (row + tick) & 7 }
       game_loop { tick += 1 }
     end
@@ -294,7 +295,7 @@ class TestGenesisBentRows < Minitest::Test
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(28) { "#" * 40 }
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 1
         water.scroll_to across, 0

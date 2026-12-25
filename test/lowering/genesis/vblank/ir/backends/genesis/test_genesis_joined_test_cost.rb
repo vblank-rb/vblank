@@ -22,15 +22,21 @@ class TestGenesisJoinedTestCost < Minitest::Test
     games = [
       VBlank.game("STOPS AND", consoles: %i[genesis]) do
         nums = list :nums, capacity: 4, full_of: 1
-        at = var :at, 6
-        seen = var :seen, 0
-        game_loop { seen = 1 if (at < 4) & (nums[at] == 1) }
+        at = 6
+        seen = 0
+        game_loop do
+          at = 6 if pressed(:a) # a write, so that at is a number the game keeps
+          seen = 1 if (at < 4) & (nums[at] == 1)
+        end
       end,
       VBlank.game("STOPS OR", consoles: %i[genesis]) do
         nums = list :nums, capacity: 4, full_of: 1
-        at = var :at, 6
-        seen = var :seen, 0
-        game_loop { seen = 1 if (at > 0) | (nums[at] == 1) }
+        at = 6
+        seen = 0
+        game_loop do
+          at = 6 if pressed(:a) # a write, so that at is a number the game keeps
+          seen = 1 if (at > 0) | (nums[at] == 1)
+        end
       end
     ]
     games.each do |game|

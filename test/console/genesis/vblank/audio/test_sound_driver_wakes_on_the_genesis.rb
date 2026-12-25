@@ -72,7 +72,7 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
       effects = sound_effects :sfx, { chime: hit }
       tunes = songs :music, [tune]
       shout = sample(:clip, pcm: clip, rate: 13_000)
-      count = var(:count, 0)
+      count = 0
       game_loop do
         tunes.play 0 if count == 1
         effects.play :chime if count == 20
@@ -104,8 +104,8 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
       sound_driver interrupts_per_second: Game::WAKES
       effects = sound_effects :sfx, { chime: hit }
       tunes = songs :music, [tune]
-      count = var(:count, 0)
-      work = var(:work, 0)
+      count = 0
+      work = 0
       game_loop do
         tunes.play 0 if count == 1
         effects.play :chime if count == 20
@@ -131,8 +131,8 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
       sound_driver interrupts_per_second: Game::WAKES
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       tunes = songs :music, [tune]
-      count = var(:count, 0)
-      work = var(:work, 0)
+      count = 0
+      work = 0
       game_loop do
         tunes.play 0 if count == 1
         if count == 40
@@ -160,8 +160,8 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
       sound_driver interrupts_per_second: Game::WAKES
       tunes = songs :music, [tune]
       shout = sample(:clip, pcm: clip, rate: 13_000)
-      count = var(:count, 0)
-      work = var(:work, 0)
+      count = 0
+      work = 0
       game_loop do
         tunes.play 0 if count == 1
         shout.play if count == play_on

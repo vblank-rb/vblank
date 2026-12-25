@@ -28,7 +28,7 @@ class TestSongFallKeepsTempo < Minitest::Test
       sound_driver interrupts_per_second: timer
       enable_sound
       music = songs :music, [score]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count.zero?
         count += 1

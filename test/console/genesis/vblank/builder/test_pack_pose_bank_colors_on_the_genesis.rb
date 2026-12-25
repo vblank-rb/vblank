@@ -42,6 +42,7 @@ class TestPackPoseBankColorsOnTheGenesis < Minitest::Test
           colors :"tone#{n}", [:transparent, left, left, left, :transparent, right, right, right]
         end
         mixed = sprite :mixed, at: [40, 40]
+        # `var`: the list to show is chosen as the game runs; a plain number picks it at build.
         shown = var :shown, 2
         mixed.draw_with %i[tone0 tone1 tone2 tone3], showing: shown
       end

@@ -28,7 +28,7 @@ class TestGenesisGlidingNotes < Minitest::Test
       instrument :tone, pcm: [90, -90] * (RATE * FRAMES / 60 / 2), rate: RATE, note: :C4
       music = songs :music, [Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4,
                                        plays_once: true)]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if pass == 20

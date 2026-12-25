@@ -21,7 +21,7 @@ class TestGenesisLastPassOwnSound < Minitest::Test
         note :C4, :quarter
         note :E4, :quarter
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         play_song :tune
         pass += 1

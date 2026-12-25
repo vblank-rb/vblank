@@ -157,7 +157,7 @@ class TestGenesisCheckedRun < Minitest::Test
     run = Genesis::CheckedRun.new
     run.input_each_frame { |frame| frame.even? ? [BUTTONS[(frame / 2) % BUTTONS.size]] : [] }
     run.run(program_of do
-      counts = BUTTONS.map { |button| var :"#{button}_count", 0 }
+      counts = Array.new(BUTTONS.size, 0)
       game_loop do
         counts[0] += 1 if pressed(:a)
         counts[1] += 1 if pressed(:b)
@@ -170,7 +170,7 @@ class TestGenesisCheckedRun < Minitest::Test
       end
     end, frames: 44)
 
-    counts = BUTTONS.map { |button| run[:"#{button}_count"] }
+    counts = run.list(:counts)
     assert(counts.all? { |count| count >= 2 }, counts.inspect)
   end
 
@@ -181,7 +181,7 @@ class TestGenesisCheckedRun < Minitest::Test
     run = Genesis::CheckedRun.new
     run.input_each_frame { |frame| frame.even? ? [SIX_BUTTONS[(frame / 2) % SIX_BUTTONS.size]] : [] }
     run.run(program_of do
-      counts = SIX_BUTTONS.map { |button| var :"#{button}_count", 0 }
+      counts = Array.new(SIX_BUTTONS.size, 0)
       game_loop do
         counts[0] += 1 if pressed(:a)
         counts[1] += 1 if pressed(:b)
@@ -196,7 +196,7 @@ class TestGenesisCheckedRun < Minitest::Test
       end
     end, frames: 56)
 
-    counts = SIX_BUTTONS.map { |button| run[:"#{button}_count"] }
+    counts = run.list(:counts)
     assert(counts.all? { |count| count >= 2 }, counts.inspect)
   end
 
@@ -230,8 +230,8 @@ class TestGenesisCheckedRun < Minitest::Test
 
   def test_scenes_picked_by_a_variable_agree_with_the_interpreter
     run = checked(frames: 20) do
-      state = var :state, 0
-      ticks = var :ticks, 0
+      state = 0
+      ticks = 0
       scene(:title) { ticks += 1; state = 1 if ticks > 3 }
       scene(:play) { ticks += 10; if ticks > 50 then state = 0; ticks = 0 end }
       game_loop do
@@ -273,6 +273,7 @@ class TestGenesisCheckedRun < Minitest::Test
 
   def test_a_game_that_never_waits_runs_to_its_end
     run = checked do
+      # `var`: with no loop, a plain number is worked out at build and the game keeps nothing.
       x = var :x, 5
       x = x * x
     end

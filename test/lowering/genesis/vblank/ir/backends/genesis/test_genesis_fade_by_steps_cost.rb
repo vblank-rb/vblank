@@ -80,7 +80,7 @@ class TestGenesisFadeByStepsCost < Minitest::Test
       tiles :set, "g" => :ground
       background :field, tiles: :set, map: Array.new(28) { "g" * 40 }
       amounts = table :amounts, values
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         level = amounts[pass & changes]

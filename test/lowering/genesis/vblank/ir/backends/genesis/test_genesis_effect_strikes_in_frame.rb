@@ -54,8 +54,8 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: wakes, **driver
       sfx = sound_effects :sfx, { chime: effect }
-      pass = var :pass, 0
-      busy = var :busy, 0
+      pass = 0
+      busy = 0
       quiet = (sample :quiet, pcm: Array.new(4000, 0) if recording)
       game_loop do
         pass += 1
@@ -169,7 +169,7 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 100
       sfx = sound_effects :sfx, { chime: effect }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :chime if pass == PLAYED_ON

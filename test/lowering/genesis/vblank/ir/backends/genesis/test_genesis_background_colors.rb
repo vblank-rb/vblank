@@ -64,8 +64,8 @@ class TestGenesisBackgroundColors < Minitest::Test
       image :bar, width: 8, height: 8, data: BAR, colors: OWN
       colors :warm, [:transparent, :yellow, :orange]
       tiles :wall, "#" => :bar
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene :hall do
         rays = background :rays, tiles: :wall, map: Array.new(20) { "#" * 30 }
         rays.draw_with :warm
@@ -97,7 +97,7 @@ class TestGenesisBackgroundColors < Minitest::Test
       end
       tiles :wall, **FIVE.each_index.to_h { |n| [(97 + n).chr, :"tile#{n}"] }
       rays = background :rays, tiles: :wall, map: Array.new(20) { "abcde" * 6 }
-      step = var :step, 0
+      step = 0
       game_loop do
         rays.draw_with(FIVE.each_with_index.to_h { |name, n| [name, [:"alt#{n}"]] }, showing: step / 4)
         step = step + 1

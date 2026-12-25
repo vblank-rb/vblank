@@ -31,7 +31,7 @@ class TestPoseStreamingOnTheGenesis < Minitest::Test
       background :ground, tiles: :ground, map: map
       frames = ManyTiles.declare_sprite_pictures(self, :boss, poses, :green, from: count)
       Array.new(walkers) { |i| sprite :"walker_#{i}", at: [8 + (i * 90), 16 + (i * 20)], frames: frames, rate: rate + i }
-      tick = var :tick, 0
+      tick = 0
       game_loop { tick += 1 }
     end
     b.finalize_program
@@ -126,7 +126,7 @@ class TestPoseStreamingOnTheGenesis < Minitest::Test
         name
       end
       sprite :boss, at: [100, 40], frames: names, rate: 2
-      tick = var :tick, 0
+      tick = 0
       game_loop { tick += 1 }
     end.program(console: :genesis)
   end

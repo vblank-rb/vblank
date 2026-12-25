@@ -30,6 +30,8 @@ class TestGenesisConstantProduct < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     b.instance_eval do
       edges = table :edges, TestGenesisConstantProduct::EDGES, width: :word
+      # `var`: the loop below is recorded by hand, on handles and by name, which a plain number
+      # does not have.
       at = var :at, 0
       n = var :n, 0
       FACTORS.each_index { |i| var :"product#{i}", 0 }
@@ -68,10 +70,11 @@ class TestGenesisConstantProduct < Minitest::Test
   # number the game works out).
   def self.products_game(factor, turns: 60)
     VBlank.game("PRODUCTS", consoles: %i[genesis]) do
-      n = var :n, 3
-      by = var :by, 1000
-      total = var :total, 0
+      n = 3
+      by = 1000
+      total = 0
       game_loop do
+        by = 1000 if pressed(:a) # a write, so that by is a number the game keeps
         n += 1
         repeat(turns) do
           total += (factor == :worked_out ? n * by : n * factor)

@@ -24,8 +24,8 @@ class TestGenesisIndexChecks < Minitest::Test
     assert_stops_at_medium(VBlank.game("INDEX CHECKS", consoles: %i[genesis]) do
       short = list :short, capacity: 4, full_of: 1
       medium = list :medium, capacity: 5, full_of: 1
-      at = var :at, 2
-      seen = var :seen, 0
+      at = 2
+      seen = 0
       game_loop do
         seen = short[at]
         at = 6
@@ -38,8 +38,8 @@ class TestGenesisIndexChecks < Minitest::Test
     assert_stops_at_medium(VBlank.game("INDEX CHECKS", consoles: %i[genesis]) do
       short = list :short, capacity: 4, full_of: 1
       medium = list :medium, capacity: 5, full_of: 1
-      at = var :at, 2
-      seen = var :seen, 0
+      at = 2
+      seen = 0
       func(:move_on) { at = 6 }
       game_loop do
         seen = short[at]
@@ -56,6 +56,7 @@ class TestGenesisIndexChecks < Minitest::Test
     builder.instance_eval do
       list :short, capacity: 4, full_of: 1
       list :medium, capacity: 5, full_of: 1
+      # `var`: the loop below is a tree built by hand, which names its variables.
       var :at, 6
       var :seen, 0
       ir = VBlank::IR::Build
@@ -74,8 +75,8 @@ class TestGenesisIndexChecks < Minitest::Test
     assert_stops_at_medium(VBlank.game("INDEX CHECKS", consoles: %i[genesis]) do
       medium = list :medium, capacity: 5, full_of: 1
       long = list :long, capacity: 8, full_of: 1
-      at = var :at, 0
-      seen = var :seen, 0
+      at = 0
+      seen = 0
       game_loop do
         at = 0
         while at < 8
@@ -92,8 +93,8 @@ class TestGenesisIndexChecks < Minitest::Test
       short = list :short, capacity: 4, full_of: 1
       medium = list :medium, capacity: 5, full_of: 1
       long = list :long, capacity: 8, full_of: 1
-      at = var :at, 1
-      seen = var :seen, 0
+      at = 1
+      seen = 0
       game_loop do
         long[at] = short[at] + 4
         seen = medium[at] + long[at]

@@ -15,7 +15,7 @@ class TestGenesisFade < Minitest::Test
 
   def test_a_fade_toward_black_stepped_over_the_whole_way_agrees_on_every_pass
     checked(frames: 40) do
-      level = var :level, 0
+      level = 0
       game_loop do
         level += 3
         fade :black, level
@@ -25,7 +25,7 @@ class TestGenesisFade < Minitest::Test
 
   def test_a_fade_toward_white_agrees_on_every_pass
     checked(frames: 40) do
-      level = var :level, 0
+      level = 0
       game_loop do
         level += 3
         fade :white, level
@@ -35,7 +35,7 @@ class TestGenesisFade < Minitest::Test
 
   def test_a_tint_toward_a_colour_agrees_on_every_pass
     checked(frames: 40) do
-      level = var :level, 0
+      level = 0
       game_loop do
         level += 3
         tint :blue, level
@@ -45,8 +45,8 @@ class TestGenesisFade < Minitest::Test
 
   def test_a_fade_that_goes_down_and_comes_back_leaves_the_picture_as_it_was
     run = checked(frames: 60) do
-      level = var :level, 0
-      frames = var :frames, 0
+      level = 0
+      frames = 0
       game_loop do
         frames += 1
         level = frames * 4
@@ -60,7 +60,7 @@ class TestGenesisFade < Minitest::Test
 
   def test_a_fade_counted_with_a_fraction_agrees_on_every_pass
     checked(frames: 40) do
-      level = var :level, 0.0
+      level = 0.0
       game_loop do
         level += 2.5
         fade :white, level
@@ -88,7 +88,7 @@ class TestGenesisFade < Minitest::Test
     program = program_of(screen_kind: :bitmap) do
       clear_screen :blue
       fill_rect 40, 30, 60, 40, :yellow
-      level = var :level, 0
+      level = 0
       game_loop do
         level += 4
         fade :black, level
@@ -102,7 +102,7 @@ class TestGenesisFade < Minitest::Test
   def test_flashes_and_a_fade_there_and_back_agree_on_every_pass
     program = program_of(screen_kind: :bitmap) do
       clear_screen :red
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         flash_screen :green, frames: 4 if frame == 2
@@ -128,7 +128,7 @@ class TestGenesisFade < Minitest::Test
       pixels.each_with_index { |data, n| image :"art#{n}", width: 8, height: 8, data: data }
       tiles :set, **(0...12).to_h { |n| [(97 + n).chr, :"art#{n}"] }
       background :field, tiles: :set, map: Array.new(20) { ("a".."l").to_a.cycle.first(30).join }
-      frame = var :frame, 0
+      frame = 0
       game_loop do
         frame += 1
         fade :black, 50 if frame == 2

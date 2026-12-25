@@ -86,6 +86,7 @@ class TestGenesisColorPrepareCost < Minitest::Test
         sprite(:"ship_#{list}", at: [40 + (list * 30), 60]).draw_with :"list_#{list}"
       end
       colors :other, [:transparent, *Array.new(15) { |at| rgb((at % 8) * 4, 28, ((at / 8) * 4) + 4) }]
+      # `var`: a plain number handed to the block is copied first, and this test measures the pass.
       step = var :step, 0
       game_loop do
         step += 1

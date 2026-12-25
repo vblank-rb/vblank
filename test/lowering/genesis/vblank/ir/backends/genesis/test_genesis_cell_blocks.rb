@@ -78,11 +78,13 @@ class TestGenesisCellBlocks < Minitest::Test
       end
       world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: ACROSS, cell: 8,
                                  set_cells: TOLD
-      t = var :t, 0
-      left = var :left, BOX_LEFT
-      top = var :top, BOX_TOP
-      edge = var :edge, 0
+      t = 0
+      left = BOX_LEFT
+      top = BOX_TOP
+      edge = 0
       game_loop do
+        left = BOX_LEFT if pressed(:a) # a write, so that left is a number the game keeps
+        top = BOX_TOP if pressed(:a) # a write, so that top is a number the game keeps
         t += 1
         edge = (t / (EVERY * 2)) % 3
         if t % (EVERY * 2) == EVERY
@@ -108,7 +110,7 @@ class TestGenesisCellBlocks < Minitest::Test
       image(:paper_art, "#" => :white) { Minitest::Test::SOLID_TILE }
       tiles :set, "#" => :stone_art, "." => :paper_art
       room = background :room, tiles: :set, map: ROOM
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         if t % (EVERY * 2) == EVERY
@@ -129,8 +131,8 @@ class TestGenesisCellBlocks < Minitest::Test
       image(:paper_art, "#" => :white) { Minitest::Test::SOLID_TILE }
       tiles :set, "#" => :stone_art, "." => :paper_art
       room = background :room, tiles: :set, map: ROOM
-      col = var :col, 26
-      row = var :row, 17
+      col = 26
+      row = 17
       game_loop do
         room.fill_tiles col, 3, 12, 2, "#"
         room.fill_tiles 3, row, 2, 9, "#"
@@ -166,8 +168,8 @@ class TestGenesisCellBlocks < Minitest::Test
       image(:blue_art, "#" => :blue) { Minitest::Test::SOLID_TILE }
       image(:green_art, "#" => :green) { Minitest::Test::SOLID_TILE }
       tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
-      tick = var :tick, 0
-      state = var :state, 0
+      tick = 0
+      state = 0
       scene(:field) do
         field = background :field, tiles: :set, map: Array.new(28) { "#." * 20 }
         tick += 1

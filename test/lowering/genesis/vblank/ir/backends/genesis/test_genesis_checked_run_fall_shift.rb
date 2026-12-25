@@ -23,7 +23,7 @@ class TestGenesisCheckedRunFallShift < Minitest::Test
       screen :bitmap
       enable_sound
       music = songs :music, tunes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count.zero?
         count += 1

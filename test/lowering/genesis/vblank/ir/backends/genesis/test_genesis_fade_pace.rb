@@ -32,7 +32,7 @@ class TestGenesisFadePace < Minitest::Test
         image :"ship_#{list}", width: 8, height: 8, places: Array.new(64) { |at| 1 + (at % 15) }, colors: :"list_#{list}"
         sprite(:"ship_#{list}", at: [40 + (list * 30), 60]).tap { |ship| ship.draw_with :"list_#{list}" }
       end
-      level = var :level, 0
+      level = 0
       game_loop do
         level += 7
         level = 0 if level > 99

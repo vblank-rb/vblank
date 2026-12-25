@@ -128,7 +128,7 @@ class TestGenesisFilm < Minitest::Test
       background :field, tiles: :set, map: Array.new(32) { "." * 40 }
       box = sprite :box, at: [16, 40]
       sprite :mark, at: [100, 80]
-      x = var :x, 16
+      x = 16
       game_loop do
         x += 1 if held(:right)
         box.x = x

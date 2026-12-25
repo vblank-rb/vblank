@@ -43,8 +43,8 @@ class TestSceneTilesOnTheGenesis < Minitest::Test
       image(:one_mark, "#" => :yellow, "." => :red) { "####....\n" * 8 }
       image(:two_mark, "#" => :blue, "." => :green) { "....####\n" * 8 }
       sprite :dot, at: [300, 200]
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one, loads_first: loads_first) do
         background :one, tiles: :one_set, map: first
         sprite :one_mark, at: mark
@@ -94,8 +94,8 @@ class TestSceneTilesOnTheGenesis < Minitest::Test
       screen :tiled
       first = ManyTiles.declare_sprite_pictures(self, :one_pose, pictures, :red)
       second = ManyTiles.declare_sprite_pictures(self, :two_pose, pictures, :green, from: pictures * 100)
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) do
         sprite :one_walker, at: [16, 16], frames: first, rate: 1
         state = 1 if tick == switch if changed_by == :scenes

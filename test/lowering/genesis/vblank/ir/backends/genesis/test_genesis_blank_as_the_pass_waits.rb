@@ -60,11 +60,10 @@ class TestGenesisBlankAsThePassWaits < Minitest::Test
       sound_driver interrupts_per_second: 60
       music = songs :music, [tune]
       music.play 0
-      pass = var :pass, 0
-      work = var :work, 0
+      pass = 0
+      work = 0
       game_loop do
         pass += 1
-        turns = var :turns, base
         turns = base + (pass % sweep)
         turns.times { work += 1 }
       end

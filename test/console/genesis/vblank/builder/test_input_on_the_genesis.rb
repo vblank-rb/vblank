@@ -16,9 +16,9 @@ class TestInputOnTheGenesis < Minitest::Test
       colors :mark, %i[transparent white]
       image :mark, width: 8, height: 8, colors: :mark, places: [1] * 64
       mark = sprite :mark, at: [16, 16], shown: false
-      held_c = var :held_c, 0
-      pressed_c = var :pressed_c, 0
-      any = var :any, 0
+      held_c = 0
+      pressed_c = 0
+      any = 0
       game_loop do
         if held(:c)
           mark.show
