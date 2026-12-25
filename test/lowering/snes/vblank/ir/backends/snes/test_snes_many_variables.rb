@@ -11,10 +11,11 @@ class TestSNESManyVariables < Minitest::Test
   private def many_numbers
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
+      # `var`: each number is kept on its own, under a made-up name. An Array would be one list.
       names = Array.new(MANY) { |number| var :"number#{number}", number }
-      busy = var :busy, 0
-      total = var :total, 0
-      pass = var :pass, 0
+      busy = 0
+      total = 0
+      pass = 0
       game_loop do
         pass += 1
         4.times { busy += 1 }

@@ -10,6 +10,9 @@ require "test_helper"
 # of a written count, and how many a list holds — give what the interpreter gives for every number,
 # below nought and past every edge included. Every answer is checked against the interpreter's on
 # every pass.
+#
+# The `var` lines in this file stay: the loop is recorded by hand, on handles and by name, which
+# a plain number does not have.
 class TestSNESWrittenNumberPaths < Minitest::Test
   # Each number a quick way can get wrong: either side of nought, of a byte, of a half and of the
   # top byte's sign, a number whose low bytes are nought but whose upper bytes are not, and the two

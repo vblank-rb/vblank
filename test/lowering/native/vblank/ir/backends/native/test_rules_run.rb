@@ -59,7 +59,7 @@ class TestRulesRun < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      done = var :done, 0
+      done = var :done, 0 # `var`: the game has no loop, so nothing would keep a plain number
       done += 1
       halt
     end
@@ -182,7 +182,7 @@ class TestRulesRun < Minitest::Test
     b.instance_eval do
       screen :bitmap
       slots = list :slots, capacity: 2
-      place = var :place, 9
+      place = var :place, 9 # `var`: a place known only as the game runs, which the fault is about
       slots[place] = 1
       halt
     end

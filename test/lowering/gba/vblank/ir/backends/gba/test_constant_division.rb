@@ -45,6 +45,7 @@ class TestConstantDivision < Minitest::Test
         slot = var(:"qn#{i}", n) / d
       end
       WRAP_CASES.each_with_index do |(n, d), i|
+        # `var`: a variable for each case, under a made-up name.
         slot = var(:"w#{i}", 0)
         slot = var(:"wn#{i}", n) % d
       end

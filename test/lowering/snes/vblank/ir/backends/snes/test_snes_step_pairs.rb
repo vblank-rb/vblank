@@ -19,6 +19,7 @@ class TestSNESStepPairs < Minitest::Test
       image(:floor, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :floor
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
+      # `var`: the hand-built nodes name these two.
       var :steps, 0
       var :other, 0
       # The build runs this block more than once, so each run is given nodes of its own.

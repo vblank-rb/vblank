@@ -11,7 +11,7 @@ class WalkerTest < Minitest::Test
 
   def test_holding_right_walks_the_walker
     game = VBlank.game "WALKER", consoles: %i[gba] do
-      x = var :x, 0
+      x = 0
       game_loop do
         x += 1 if held(:right)
         pixel 10, 10, :red

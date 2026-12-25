@@ -12,6 +12,9 @@ require "differential"
 # the divisor, so these tests care about two things — that the answers are right
 # (especially on negatives, where the shortcut and the honest routine round differently)
 # and that the shortcut is actually being taken.
+#
+# The `var` lines in this file stay: a plain number's `/` rounds down, as Ruby's does, and these
+# are about the verb's division, which rounds toward zero.
 class TestPowerOfTwoMath < Minitest::Test
   include Differential
 
