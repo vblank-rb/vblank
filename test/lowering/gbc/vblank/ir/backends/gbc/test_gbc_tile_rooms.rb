@@ -3,6 +3,7 @@
 require "test_helper"
 require "compiled_program"
 require "many_tiles"
+require "lowering/gbc/vblank/ir/backends/gbc/test_gbc_display_off"
 
 # A Game Boy Color holds 512 background tiles at once. A game whose screens between them need more
 # still builds, each screen bringing its own tiles in as it comes up (GBC::Art::Room). The Color
@@ -13,6 +14,7 @@ require "many_tiles"
 # on every lowering.
 class TestGBCTileRooms < Minitest::Test
   include CompiledProgram
+  include DisplayOffLines
   GBC = VBlank::IR::Backends::GBC
 
   private def color_program(&block)
@@ -159,5 +161,60 @@ class TestGBCTileRooms < Minitest::Test
     end
 
     assert_equal VBlank::Graphics::Color.resolve(:blue), game_player.run(program, frames: 12).screen.pixel(8, 0)
+  end
+
+  # The display can be switched off in the blank only: switched off while it draws, it can harm the
+  # console (Pan Docs, "LCD Control"). A long wake of the sound can take the blank's interrupt some
+  # lines late, so that the blank is over when a screen's tiles are to come in. This game swaps two
+  # screens beside a recording, a song and effects, and does that.
+  def test_a_screen_that_brings_its_tiles_in_switches_the_display_off_only_in_the_blank
+    run = GBC::HeadlessRun.new.run(swapping_beside_sound, frames: 90)
+    lines = lines_of_offs(run.display_switches)
+
+    assert_operator lines.size, :>, 10
+    assert_empty lines.reject { |line| line >= VBlank::Console::GBCHardware::SCREEN_HEIGHT }
+  end
+
+  # One part of a song or an effect: eight notes on the voice +plays+ names.
+  private def part(plays, key)
+    notes = (0...8).map { |at| VBlank::Audio::Score::Note.new(at: at, key: plays == :noise ? :A5 : key, length: 1) }
+    VBlank::Audio::Score::Part.new(plays: plays, notes: notes)
+  end
+
+  private def swapping_beside_sound
+    tune = VBlank::Audio::Score.new(tempo: 125, ticks_per_beat: 24, length: 8,
+                                    parts: [part(nil, :C4), part(nil, :E4), part(:wave, :G3), part(:noise, :A5)])
+    effects = %i[a b c].to_h do |name|
+      [name, VBlank::Audio::Score.new(tempo: 125, length: 6, plays_once: true,
+                                      parts: [part(nil, :C5), part(:wave, :C3), part(:noise, :A5)])]
+    end
+    color_program do
+      screen :tiled
+      first = ManyTiles.declare(self, :first_tiles, 280, :red)
+      second = ManyTiles.declare(self, :second_tiles, 280, :blue, from: 280)
+      scene(:first) { background :first_ground, tiles: :first_tiles, map: first }
+      scene(:second) { background :second_ground, tiles: :second_tiles, map: second }
+      sound_driver interrupts_per_second: 73
+      music = songs :music, [tune]
+      sfx = sound_effects :sfx, effects
+      hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 }
+      passes = 0
+      which = 0
+      game_loop do
+        passes += 1
+        hum.play(loop: true) if passes == 3
+        which ^= 1 if passes.even?
+        if passes.odd?
+          music.play 0
+          sfx.play :a
+          sfx.play :b
+          sfx.play :c
+        end
+        case which
+        when 0 then call :first
+        when 1 then call :second
+        end
+      end
+    end
   end
 end

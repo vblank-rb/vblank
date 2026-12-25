@@ -3921,8 +3921,7 @@ module VBlank
               asm.load_high(:a, h::LCDC)
               asm.bit(7, :a)
               asm.jump_relative(:z, "rt_tiles_chunk") # off already
-              asm.res(7, :a)
-              asm.load_high(h::LCDC, :a)
+              emit_display_off_in_blank(asm)
               asm.load(:a, 1)
               asm.load([memory[ROOMS] + ROOM_DISPLAY_OFF], :a)
               asm.label("rt_tiles_chunk")
@@ -3973,6 +3972,30 @@ module VBlank
               asm.xor_a(:a)
               asm.load_high(h::VBK, :a)
               asm.jump("rt_bank_back")
+            end
+
+            # The display off, for a screen that brings its tiles in: in the blank only, since off
+            # while it draws it can harm the console (Pan Docs, "LCD Control"). A long wake of the
+            # sound can take the blank's interrupt late, so that the blank is over by here: then
+            # the next one is waited for, and the frame with it. Interrupts are held off from the
+            # look to the switch, or a wake between them could outlast the blank. Lines 144 to 152
+            # are looked for; the last reads nought, and counts as too late. A, the flags and
+            # nothing else are spent.
+            def emit_display_off_in_blank(asm)
+              h = Console::GBCHardware
+              asm.label("rt_tiles_look")
+              asm.di
+              asm.load_high(:a, h::LY)
+              asm.cp_a(h::SCREEN_HEIGHT)
+              asm.jump_relative(:nc, "rt_tiles_off")
+              asm.ei
+              asm.call("rt_sleep_until_vblank")
+              asm.jump_relative("rt_tiles_look")
+              asm.label("rt_tiles_off")
+              asm.load_high(:a, h::LCDC)
+              asm.res(7, :a)
+              asm.load_high(h::LCDC, :a)
+              asm.ei
             end
 
             # The table of where each grid is (art_grids) put in view, where it is kept in a bank
@@ -4034,13 +4057,16 @@ module VBlank
               asm.bit(7, :a)
               asm.load(:b, Art::GRID_CELLS)
               asm.jump_relative(:z, "#{label}_counted") # off: every row left
+              # Interrupts off from the look to the switch: one taken between them, a long wake of
+              # the sound, would put the switch on a line being drawn.
+              asm.di
               asm.load_high(:a, h::STAT)
               asm.and_a(STAT_MODE)
               asm.cp_a(STAT_MODE_BLANK)
-              asm.ret(:nz) # the display is drawing
+              asm.jump_relative(:nz, "#{label}_later") # the display is drawing
               asm.load_high(:a, h::LY)
               asm.cp_a(h::SCREEN_HEIGHT)
-              asm.ret(:c) # the blank's last line, read as nought: too late to switch the display off
+              asm.jump_relative(:c, "#{label}_later") # the blank's last line, read as nought: too late
               asm.cp_a(LAST_COPY_LINE)
               asm.jump_relative(:nc, "#{label}_display_off") # no line left for a go
               asm.load(:b, :a) # B = the lines left, times ROWS_A_LINE
@@ -4051,15 +4077,21 @@ module VBlank
               asm.load(:b, :a)
               asm.load(:a, [job])
               asm.cp_a(:b)
-              asm.jump_relative(:c, "#{label}_counted") # every row left fits
-              asm.jump_relative(:z, "#{label}_counted")
+              asm.jump_relative(:c, "#{label}_fits") # every row left fits
+              asm.jump_relative(:z, "#{label}_fits")
               asm.label("#{label}_display_off")
               asm.load_high(:a, h::LCDC)
               asm.res(7, :a)
               asm.load_high(h::LCDC, :a)
+              asm.ei
               asm.load(:a, 1)
               asm.load([display_off], :a)
               asm.load(:b, Art::GRID_CELLS)
+              asm.jump_relative("#{label}_counted")
+              asm.label("#{label}_later")
+              asm.reti # the rows wait for the next blank, interrupts on again
+              asm.label("#{label}_fits")
+              asm.ei
               asm.label("#{label}_counted")
               asm.load(:a, [job])
               asm.cp_a(:b)
