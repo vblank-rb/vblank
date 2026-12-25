@@ -12,11 +12,10 @@ class TestGBCBentBigMaps < Minitest::Test
 
   FRAMES_PLAYED = 40
 
-  # Frames the passes of #down_game took with the screen's columns alone in the grid. Its view
-  # moves only down a map no wider than the screen: the columns beside the screen are off such a
-  # map, and a row brought in must not pay for them. As [pixels down a pass, with a song] =>
-  # frames.
-  FRAMES_GOING_DOWN = { [2, true] => 224, [8, false] => 324 }.freeze
+  # Frames the passes of #down_game take, one each. Its view moves only down a map no wider than
+  # the screen: the columns beside the screen are off such a map, and a row brought in must not
+  # pay for them. As [pixels down a pass, with a song] => frames.
+  FRAMES_GOING_DOWN = { [2, true] => 199, [8, false] => 199 }.freeze
   DOWN_PASSES = 200
 
   # Views of a 20×40 map that move sideways as well, as [x, y, across, down]: to and fro over
@@ -27,6 +26,13 @@ class TestGBCBentBigMaps < Minitest::Test
   # first column, past its last, from its top and bottom rows, and moving each way inside it.
   VIEWS = [[-6, 24, 1, 0], [150, 24, 1, 0], [6, 24, -1, 0], [100, 24, -2, 0], [40, 24, 2, 0],
            [80, -6, 0, 1], [80, 48, 0, -2], [20, 10, 2, 2], [140, 40, -2, -1], [96, 20, 0, 0]].freeze
+
+  # What a row's offset is worked out from, for a bend whose answer only its low byte is shown of:
+  # carries past a byte, numbers below nought, a choice by row, a table read by row.
+  OFFSETS = %i[wave past_a_byte negated chosen listed product].freeze
+
+  # Passes the wave's cost is counted over.
+  COST_PASSES = 80
 
   # A scene that bends a map.
   class Waves < VBlank::Scene
@@ -83,6 +89,28 @@ class TestGBCBentBigMaps < Minitest::Test
       GBC::CheckedRun.new.run(wave_game(columns: 32, rows: 64, view: view), frames: FRAMES_PLAYED)
     end
     pass
+  end
+
+  # The interpreter's offsets are whole numbers and the Color keeps their low byte, which is all the
+  # picture shows: the same pixels on every pass, past a byte and below nought.
+  def test_an_offset_worked_out_a_byte_wide_shows_the_same_rows
+    OFFSETS.each { |offset| GBC::CheckedRun.new.run(offset_game(offset), frames: FRAMES_PLAYED) }
+    pass
+  end
+
+  # The console's way to wave a screen is a table of a sine made once, each line's offset read from
+  # it into a buffer for the frame to come, which the line's interrupt feeds to SCX (the gbdev
+  # guide DeadCScroll, "X Sine"; Pan Docs, "Scrolling", on SCX changed between lines). That is a
+  # frame a pass, so a game's own expression worked out for each of the 144 rows has to fit that
+  # frame too, with the view moving over a map bigger than the grid and a song playing.
+  def test_a_wave_or_two_bands_take_a_frame_a_pass
+    [[:wave, 32, 32, [0, 0, 0, 0], false], [:wave, 40, 24, [0, 0, 1, 1], true],
+     [:bands, 40, 24, [0, 0, 1, 1], true]].each do |bend, columns, rows, view, song|
+      game = cost_game(bend: bend, columns: columns, rows: rows, view: view, song: song)
+      run = GBC::HeadlessRun.new.run(game, frames: COST_PASSES)
+      took = (1...COST_PASSES).sum { |pass| run.frames_took(pass) }
+      assert_operator took, :<=, COST_PASSES - 1, "#{bend} on #{columns}x#{rows}"
+    end
   end
 
   # The rows reach 8 pixels to the left, which is the whole of the column kept there, while the
@@ -198,6 +226,66 @@ class TestGBCBentBigMaps < Minitest::Test
       game_loop do
         pass += 1
         phase += 1
+        ground.scroll_to(x + (pass * across), y + (pass * down))
+      end
+    end.program(console: :gbc)
+  end
+
+  private def offset_game(offset)
+    map = map_rows(32, 32)
+    VBlank.game("BENTBYTES", consoles: %i[gbc]) do
+      screen :tiled
+      image :a, "#" => :red do
+        (["#" * 8] * 8).join("\n")
+      end
+      image :b, "#" => :blue do
+        (["#" * 8] * 8).join("\n")
+      end
+      tiles :t, "a" => :a, "b" => :b
+      ground = background :ground, tiles: :t, map: map
+      phase = -300
+      lean = Array.new(144) { |i| ((i * 5) % 17) - 8 }
+      case offset
+      when :wave then ground.scroll_each_row { |row| (((row + phase) & 31) - 16).abs - 8 }
+      when :past_a_byte then ground.scroll_each_row { |row| (row * 2) + phase + 250 }
+      when :negated then ground.scroll_each_row { |row| -((row - phase).abs % 29) }
+      when :chosen then ground.scroll_each_row { |row| row < 72 ? phase : 0 - phase }
+      when :listed then ground.scroll_each_row { |row| (lean[row] - (row >> 3)) ^ (phase & 7) }
+      when :product then ground.scroll_each_row { |row| (row * (phase & 3)) - ((row + phase) >> 2) }
+      end
+      pass = 0
+      game_loop do
+        pass += 1
+        phase += 37
+        ground.scroll_to(pass, 0)
+      end
+    end.program(console: :gbc)
+  end
+
+  private def cost_game(bend:, columns:, rows:, view:, song:)
+    map = map_rows(columns, rows)
+    x, y, across, down = view
+    VBlank.game("BENTCOST", consoles: %i[gbc]) do
+      screen :tiled
+      image :a, "#" => :red do
+        (["#" * 8] * 8).join("\n")
+      end
+      image :b, "#" => :blue do
+        (["#" * 8] * 8).join("\n")
+      end
+      tiles :t, "a" => :a, "b" => :b
+      ground = background :ground, tiles: :t, map: map
+      phase = 0
+      case bend
+      when :wave then ground.scroll_each_row { |row| (((row + phase) & 31) - 16).abs - 8 }
+      when :bands then ground.scroll_each_row { |row| row < 72 ? -8 : 8 }
+      end
+      song(:tune) { tempo 150; 8.times { note :C4, :eighth; note :G4, :eighth } } if song
+      pass = 0
+      game_loop do
+        pass += 1
+        phase += 1
+        play_song :tune if song && pass == 3
         ground.scroll_to(x + (pass * across), y + (pass * down))
       end
     end.program(console: :gbc)

@@ -1870,17 +1870,23 @@ module VBlank
             # Rows +first+ to +past+ - 1 of +bend+: the first in its variable, its steps, the row
             # kept, and on to the next until the last, leaving the variable at +past+. A single row
             # leaves it at that row.
+            #
+            # The row is a loop's variable below +past+, which the game's block reads and never
+            # writes (`row += 3` there works on a copy), so what reads it is worked a byte wide
+            # (SmallNumbers) and it steps in one.
             def emit_bend_rows(bend, first, past)
               row = fresh("bend_row")
               statement(Build.set(bend.row, first))
               @asm.label(row)
-              bend.body.each { |child| statement(child) }
-              emit_store_row_offset(bend)
+              with_index_below(bend.row, past) do
+                bend.body.each { |child| statement(child) }
+                emit_store_row_offset(bend)
+              end
               return if past - first == 1
 
-              statement(Build.add(bend.row, 1))
-              value(bend.row) # rows from nought to the last, so the low byte is all there is to ask
-              @asm.load(:a, :e)
+              @asm.load(:hl, kept_place_of(bend.row))
+              @asm.inc([:hl])
+              @asm.load(:a, [:hl])
               @asm.cp_a(past)
               @asm.jump(:c, row)
               emit_note_bend_worked(bend)
@@ -1918,13 +1924,12 @@ module VBlank
             # upload past the blank.
             def notes_bend_worked?(bend) = sets_cells? && !@plan.row_bends.same_every_pass?(bend)
 
-            # The row in the bend's variable kept in its table: the low byte of how far along.
+            # The row in the bend's variable kept in its table: the low byte of how far along, which
+            # is all of the answer that is shown, so the offset is worked out that wide.
             def emit_store_row_offset(bend)
-              value(bend.row)
-              @asm.load(:a, :e)
-              @asm.push(:af)
-              value(bend.offset)
-              @asm.pop(:af)
+              emit_low_byte_in_a(bend.offset)
+              @asm.load(:e, :a)
+              @asm.load(:a, [kept_place_of(bend.row)]) # its low byte: rows are below the screen's height
               @asm.load(:l, :a)
               @asm.load(:h, 0)
               @asm.load(:bc, bend_table(bend))
