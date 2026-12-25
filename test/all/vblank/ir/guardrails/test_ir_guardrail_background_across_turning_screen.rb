@@ -28,6 +28,15 @@ class TestIRGuardrailBackgroundAcrossTurningScreen < Minitest::Test
     assert_nil refusal(%i[tiled rotozoom background])
   end
 
+  def test_a_background_after_the_change_makes_it_a_warning
+    [%i[tiled background rotozoom second], %i[rotozoom background tiled second]].each do |steps|
+      out = StringIO.new
+
+      assert turning_game(steps).build_rom(console: :gba, out: out, err: out, profile: false), steps.first.to_s
+      assert_includes out.string.gsub(/\s+/, " "), "the backdrop shows", steps.first.to_s
+    end
+  end
+
   private def refusal(steps)
     out = StringIO.new
     turning_game(steps).build_rom(console: :gba, out: out, err: out, profile: false)
@@ -46,6 +55,7 @@ class TestIRGuardrailBackgroundAcrossTurningScreen < Minitest::Test
         case step
         when :background then background :field, tiles: :t, map: map
         when :routine then call :raise_field
+        when :second then background :turned, tiles: :t, map: map
         else screen step
         end
       end
