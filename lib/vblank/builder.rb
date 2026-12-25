@@ -1997,17 +1997,21 @@ module VBlank
     # sets another.
     attr_accessor :unpacking_release_name
 
-    # The copies and the locals the plain Ruby compiler kept that are never alive together, given one variable between them
-    # (IR::SharedSlots), the variables given up forgotten.
+    # The copies and the locals the plain Ruby compiler kept that are never alive together, given
+    # one variable between them (IR::SharedSlots), the variables given up forgotten. Copies the
+    # console keeps in different widths stay apart: a small number that shared with a large one
+    # would be kept, and worked with, in as many bytes.
     def share_pass_local_slots
       kept = [*@pass_locals, *@field_copies].uniq.select { |name| @variables.include?(name) }
       kept -= @kept_pass_locals.to_a if @kept_pass_locals
       return if kept.empty?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
+      # A data pack's unpacking runs on the computer that builds the game, which keeps none narrow.
+      proven = unpacking_builder? ? {} : Console.for(@console.name).proven_widths(@program)
       dropped = IR::SharedSlots.share!(@program, kept, outside,
                                        across_routines: share_slots_across_routines) do |name|
-        [@fraction_vars[name], @kept_widths[name]]
+        [@fraction_vars[name], @kept_widths[name], proven[name]]
       end
       forget_dropped_variables(dropped)
     end

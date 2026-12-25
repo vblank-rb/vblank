@@ -17,7 +17,8 @@ module VBlank
     #   that names it is a later line of the same list of lines, so each time the `set` runs its reads follow it
     #   and what it held before is never read (a number made once and kept for later passes is not one);
     # - nothing outside the main flow names it (a timer's handler runs between any two lines);
-    # - it holds the same kind of number as the other (a fraction of other bits is another kind);
+    # - it holds the same kind of number as the other (a fraction of other bits is another kind, and so
+    #   is a number the console keeps in fewer bytes: sharing, it would take as many as the other);
     # - the lines from its first to its last name, widened over any loop that holds one of them (a loop
     #   runs its lines again), do not meet the other's.
     #

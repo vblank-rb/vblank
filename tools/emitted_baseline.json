@@ -511,14 +511,14 @@
     },
     "tower@gbc": {
       "code": 8880,
-      "data": 17072
+      "data": 16928
     },
     "tower@genesis": {
       "code": 8640,
       "data": 6044
     },
     "tower@snes": {
-      "code": 12602,
+      "code": 12592,
       "data": 8099
     },
     "two_rooms": {

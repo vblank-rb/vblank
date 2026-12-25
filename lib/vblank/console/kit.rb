@@ -309,6 +309,12 @@ module VBlank
       # How many bytes the variables +names+ of +program+ take in this console's build: a word each (4 bytes).
       def variable_bytes(_program, names) = names.size * 4
 
+      # The variables of +program+ this console's build keeps narrower than a word because every
+      # number they hold is proven to fit, each with its width (:byte or :half). Asked before the
+      # build gives copies that are never alive together one variable (IR::SharedSlots), since a
+      # variable is as wide as the widest number put in it. None here.
+      def proven_widths(_program) = {}
+
       # The lists of +program+ that this console's build keeps in narrower slots than declared, each
       # with its slot's width. None here.
       def list_widths(_program) = {}
@@ -493,6 +499,11 @@ module VBlank
         end
       end
 
+      def proven_widths(program)
+        narrow = IR::Backends::GBC::NarrowVariables.new(program)
+        narrow.bytes.to_h { |name| [name, :byte] }.merge(narrow.halves.to_h { |name| [name, :half] })
+      end
+
       # The lists whose every number the build shows to fit a byte or two.
       def list_widths(program) = IR::Backends::NumberRanges.new(program).list_widths_with_unsigned
     end
@@ -507,6 +518,12 @@ module VBlank
       VOICE_NAMES = Ractor.make_shareable((0..7).map { |voice| :"voice#{voice}" })
 
       def answers = Answers::SNES
+
+      # A variable proven in 16 bits is kept in two bytes (IR::Backends::SNES::HalfVariables).
+      def proven_widths(program)
+        ranges = IR::Backends::NumberRanges.new(program, readings_whole: true)
+        ranges.variables_within(IR::Backends::NumberRanges::HALF).to_h { |name| [name, :half] }
+      end
 
       # One wake of its sound program must end inside the frame's budget
       # (IR::Backends::SNES::EffectWakeCost). A game whose effects fit as they are is left as it is;
