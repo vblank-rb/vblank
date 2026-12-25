@@ -121,7 +121,8 @@ module VBlank
           Layout = Data.define(:screen, :bitmaps, :palette, :indexed_bitmaps, :blob_codecs, :blob_raw_bytes,
                                 :modes, :fading, :tiled, :has_objects, :scene_blend, :movement,
                                 :scene_sprites, :gated_sprites, :waits_for_frames, :draw_runs, :pose_sent_bytes,
-                                :room_tables, :late_pages, :held_sprites, :border, :pixel_size, :camera_at_flip) do
+                                :room_tables, :late_pages, :held_sprites, :border, :pixel_size, :camera_at_flip,
+                                :put_ups) do
             # +border+ is the border round a smaller screen shown in the middle of the Advance's
             # (BorderSprites), or nil for a game shown on the whole screen. +pixel_size+ is how many
             # of the console's pixels across and down one of the game's is shown as (1, or 2 for
@@ -133,6 +134,13 @@ module VBlank
             # tiles onto the picture: on a painted screen, whether or not the game has screens
             # drawn from tiles too. A status bar is on tiled screens alone.
             def stamps_background?(node, mode) = !tiled || (IR::Modes::BITMAP_MODES.include?(mode) && !node.bar?)
+
+            # Does +node+'s line, lowered for +mode+, stamp the picture and also run with tiles up?
+            # A line the game loop runs, in a game whose own screen is painted, then asks which
+            # screen is up as it runs.
+            def stamps_or_layers?(node, mode)
+              tiled && stamps_background?(node, mode) && put_ups.game_loop_runs_outside_scenes?(node)
+            end
 
             # How many rows of the painted screen's memory the console shows: every row, or the
             # small picture's alone in a game of big pixels. A whole-screen fill fills these and
@@ -1815,6 +1823,7 @@ module VBlank
             # the tiled screen after it.
             note = up_note(node)
             @primitives.store_word_immediate(1, @primitives.var_addr(note)) if note
+            return emit_background_by_screen_up(node) if @layout.stamps_or_layers?(node, @lowering.mode)
             return emit_background_blits(node) if @layout.stamps_background?(node, @lowering.mode)
             # A background a scene owns goes up as that scene takes over (see
             # #emit_scene_scenery and IR::SceneHandover), not where it is written.
@@ -1823,12 +1832,29 @@ module VBlank
             # has no layer, and its line never runs.
             return unless @layout.screen.declared_background(node)
 
-            @background_drawing.emit_unless_painted_screen_up do
-              @background_drawing.emit_background_hardware(node)
-              @background_drawing.emit_layer_on_once_up(node)
-              emit_enable_late_layer(node)
-              emit_bar_beside(node)
-            end
+            @background_drawing.emit_unless_painted_screen_up { emit_background_layer(node) }
+          end
+
+          # The line stamped over a painted screen, and its layer put up over a screen of tiles
+          # (Layout#stamps_or_layers?).
+          def emit_background_by_screen_up(node)
+            tiles = @emitter.gensym
+            done = @emitter.gensym
+            @primitives.load_var(ACC, MODE_STATE)
+            @emitter.emit(ASM.cmp_imm(ACC, MODE_TILED))
+            @emitter.emit_branch(:bcond, tiles, cond: :ge)
+            emit_background_blits(node)
+            @emitter.emit_branch(:b, done)
+            @emitter.place_label(tiles)
+            emit_background_layer(node)
+            @emitter.place_label(done)
+          end
+
+          def emit_background_layer(node)
+            @background_drawing.emit_background_hardware(node)
+            @background_drawing.emit_layer_on_once_up(node)
+            emit_enable_late_layer(node)
+            emit_bar_beside(node)
           end
 
           BAR_SHOWN_EARLY = :__bar_shown_early # Note that the bar shown early is up

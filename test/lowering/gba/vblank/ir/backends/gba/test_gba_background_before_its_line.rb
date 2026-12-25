@@ -77,6 +77,47 @@ class TestGBABackgroundBeforeItsLine < Minitest::Test
     end
   end
 
+  # The game's own screen is painted, and the line in the game loop runs with a room of tiles up.
+  def test_a_line_the_game_loop_runs_over_a_tiled_room_shows_in_a_game_whose_own_screen_is_painted
+    [false, true].each do |tear_free|
+      assert_screens_agree(painted_own_game(lines_at: [10], tear_free: tear_free), at: [14, 20])
+    end
+  end
+
+  def test_the_same_line_runs_on_the_painted_menu_and_then_over_the_tiled_room
+    assert_screens_agree(painted_own_game(lines_at: [4, 10]), at: [6, 14, 20])
+  end
+
+  def test_the_same_line_over_a_tiled_room_beside_the_rooms_status_bar
+    assert_screens_agree(painted_own_game(lines_at: [10], bar: true), at: [14, 20])
+  end
+
+  # A game whose own screen is painted: a menu until pass 7, then a room of tiles. The game loop
+  # calls the routine that declares the field at each pass of +lines_at+. With +bar+, the room
+  # declares a status bar.
+  private def painted_own_game(lines_at:, tear_free: false, bar: false)
+    VBlank.game("GBAOWNPAINT", consoles: [:gba]) do
+      screen :bitmap, tear_free: tear_free
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a, "b" => :b
+      func(:raise_field) { background :field, tiles: :t, map: ["a" * 20] * 8 }
+      state = 0
+      tick = 0
+      scene(:menu) { screen :bitmap, tear_free: tear_free }
+      scene(:room) do
+        screen :tiled
+        status_bar :hud, tiles: :t, map: ["b" * 20], top: screen_height - 16 if bar
+      end
+      game_loop do
+        tick += 1
+        state = 1 if tick == 8
+        call({ 0 => :menu, 1 => :room }, number: state)
+        call :raise_field if lines_at.include?(tick)
+      end
+    end.program(console: :gba)
+  end
+
   # A painted menu until pass 8, then a room of tiles. The routine that declares the field runs
   # at pass 4, over the menu, and the one that declares the status bar never does. The menu
   # paints the whole screen after that line in each pass.

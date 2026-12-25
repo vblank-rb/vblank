@@ -31,13 +31,18 @@ module VBlank
           while_painted.include?(bg)
         end
 
+        # Can the game loop, or a timer's handler, run +bg+'s line outside every scene, in a game
+        # with screens of both kinds? It then runs with whichever screen the scene of the pass put
+        # up.
+        def game_loop_runs_outside_scenes?(bg) = can_run_while_painted?(bg) && outside_scenes.include?(bg)
+
         # Can the game loop, or a timer's handler, run +bg+'s line while a painted screen is up?
         # Such a line is in no scene, so it is built for the screen of tiles the game loop is built
         # for, and runs whichever screen the scene of the pass put up. A line a painted scene
         # reaches is built for that screen, and is not one of these.
         def game_loop_can_run_while_painted?(bg)
-          can_run_while_painted?(bg) && !painted_mode?(@modes.mode_at(bg)) &&
-            @modes.modes_in_use.any? { |mode| painted_mode?(mode) } && outside_scenes.include?(bg)
+          game_loop_runs_outside_scenes?(bg) && !painted_mode?(@modes.mode_at(bg)) &&
+            @modes.modes_in_use.any? { |mode| painted_mode?(mode) }
         end
 
         private

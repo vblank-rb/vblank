@@ -1170,6 +1170,7 @@ module VBlank
             late_pages: IR::LatePages.of(program), held_sprites: @held_sprites, border: @border,
             pixel_size: program.described_console.pixel_size,
             camera_at_flip: @modes.any_buffered? && program.walk.any? { |node| node.kind == :camera },
+            put_ups: PaintedPutUps.of(program),
           )
           @drawing.layout = layout
           @buffered.layout = layout
