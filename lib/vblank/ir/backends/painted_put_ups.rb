@@ -31,15 +31,29 @@ module VBlank
           while_painted.include?(bg)
         end
 
+        # Can the game loop, or a timer's handler, run +bg+'s line while a painted screen is up?
+        # Such a line is in no scene, so it is built for the screen of tiles the game loop is built
+        # for, and runs whichever screen the scene of the pass put up. A line a painted scene
+        # reaches is built for that screen, and is not one of these.
+        def game_loop_can_run_while_painted?(bg)
+          can_run_while_painted?(bg) && !painted_mode?(@modes.mode_at(bg)) &&
+            @modes.modes_in_use.any? { |mode| painted_mode?(mode) } && outside_scenes.include?(bg)
+        end
+
         private
 
-        def painted?(scene) = Modes::SCREEN_OF_MODE.fetch(@modes.mode_of(scene)) == :bitmap
+        def painted?(scene) = painted_mode?(@modes.mode_of(scene))
+
+        def painted_mode?(mode) = Modes::SCREEN_OF_MODE.fetch(mode) == :bitmap
+
+        def loops = @loops ||= @program.walk.select { |node| node.kind == :loop }
+
+        def outside_scenes
+          @outside_scenes ||= reached([*loops, *@tick_handlers], past: @painted + @tiled)
+        end
 
         def while_painted
-          @while_painted ||= begin
-            loops = @program.walk.select { |node| node.kind == :loop }
-            reached([*loops, *@tick_handlers, *scene_funcs(@painted)], past: @tiled)
-          end
+          @while_painted ||= reached([*loops, *@tick_handlers, *scene_funcs(@painted)], past: @tiled)
         end
 
         def scene_funcs(scenes) = scenes.map { |scene| @funcs.fetch(scene) }

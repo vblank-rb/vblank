@@ -98,7 +98,10 @@ module VBlank
                             "screen, or a fade under a layer, because these need the same windows. With " \
                             "`held: true`, the cells a pass changes with `set_tile` wait in work memory and go " \
                             "into video memory together in the gap between frames, so they all show on the next " \
-                            "frame. Up to 1024 changes wait. A pass that makes more writes the waiting ones at once.", limits: [
+                            "frame. Up to 1024 changes wait. A pass that makes more writes the waiting ones at once. " \
+                            "A `background` line that the game loop runs while a painted screen is up shows " \
+                            "nothing over that screen. A line that the screen's scene runs shows. So the build " \
+                            "warns about the first kind of line.", limits: [
             refused_part(:walking_background_lists,
                          "a background that walks between areas can draw with one list that the game changes. This build does not make more yet.", because: :not_made),
             refused_part(:solid_first_color,

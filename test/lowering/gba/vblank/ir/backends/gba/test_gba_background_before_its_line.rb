@@ -35,6 +35,12 @@ class TestGBABackgroundBeforeItsLine < Minitest::Test
     assert_screens_agree(bar_game(line_at: 14), at: [12, 20])
   end
 
+  # The build warns that nothing of this line shows over the painted menu. It shows once the
+  # room is up again, as the warning says.
+  def test_a_line_the_game_loop_runs_over_a_painted_menu_shows_once_tiles_are_up_again
+    assert_screens_agree(field_game(line_at: 10), at: [23, 30])
+  end
+
   def test_a_background_put_up_over_a_painted_menu_brings_the_status_bar
     assert_screens_agree(painted_line_bar_game, at: [5, 12, 20])
   end
