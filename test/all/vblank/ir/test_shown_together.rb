@@ -419,6 +419,32 @@ class TestShownTogether < Minitest::Test
     end
   end
 
+  # Two scenes are up in one pass, each picked by a variable of its own, so their letters show
+  # together: 90 of them, the 50 every pass shows and 20 from each pick. Only the scenes one
+  # variable picks between take turns, so those of the other variable both count.
+  def test_scenes_picked_by_two_variables_count_together
+    message = refusal do
+      screen :tiled
+      scene(:one) { draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white }
+      scene(:two) { draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 8, :white }
+      scene(:hud) { draw_text "CCCCCCCCCCCCCCCCCCCC", 8, 16, :white }
+      scene(:box) { draw_text "DDDDDDDDDDDDDDDDDDDD", 8, 16, :white }
+      draw_text "EEEEEEEEEEEEEEEEEEEEEEEEE", 8, 24, :white
+      draw_text "FFFFFFFFFFFFFFFFFFFFFFFFF", 8, 32, :white
+      first = 0
+      second = 0
+      game_loop do
+        first = 1 if pressed(:a)
+        second = 1 if pressed(:b)
+        call({ 0 => :one, 1 => :two }, number: first)
+        call({ 0 => :hud, 1 => :box }, number: second)
+      end
+    end
+
+    assert_match(/can show 110 sprites at once/, message)
+    assert_match(/places for 80/, message)
+  end
+
   def test_a_change_between_two_tests_counts_both
     message = refusal do
       screen :tiled
