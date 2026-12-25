@@ -5279,6 +5279,203 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- a block written `&:name` ---
+
+  def test_an_order_by_a_method_of_the_struct_answers_as_ruby
+    agrees("draw_in_order by a method's name", reads: %i[seen], passes: 3) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares, &:nearness)
+      seen = 0
+      game_loop do
+        squares << AnswerDrawn.new(8, 8, 1) if squares.size < 3
+        squares.each { |square| square.near += 1 }
+        seen = 0
+        squares.each { |square| seen += square.nearness }
+      end
+    end
+  end
+
+  def test_an_order_by_a_method_that_changes_the_game_is_refused
+    refused("draw_in_order by a method that writes", /A `draw_in_order` block that changes the game/) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares, &:advance)
+      game_loop { squares << AnswerDrawn.new(8, 8, 1) if squares.empty? }
+    end
+  end
+
+  def test_an_order_of_an_array_written_below_the_game_loop_is_refused
+    refused("draw_in_order of an Array below game_loop", /To fix this, write `draw_in_order` above `game_loop`, outside every `scene` and `func`\./) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      game_loop do
+        draw_in_order(squares) { |square| square.y }
+        squares << AnswerDrawn.new(8, 8, 1) if squares.empty?
+      end
+    end
+  end
+
+  def test_an_order_of_an_array_written_in_a_scene_is_refused
+    refused("draw_in_order of an Array in a scene", /To fix this, write `draw_in_order` above `game_loop`, outside every `scene` and `func`\./) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      scene(:one) { draw_in_order(squares) { |square| square.y } }
+      game_loop do
+        squares << AnswerDrawn.new(8, 8, 1) if squares.empty?
+        call :one
+      end
+    end
+  end
+
+  def test_an_order_of_an_array_and_a_number_is_refused
+    refused("draw_in_order of an Array and a number", /draw_in_order puts things in order.*5 is not one/m) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares, 5)
+      game_loop { squares << AnswerDrawn.new(8, 8, 1) if squares.empty? }
+    end
+  end
+
+  def test_an_order_of_an_array_and_a_name_is_refused
+    refused("draw_in_order of an Array and a name", /draw_in_order puts things in order.*:hero is not one/m) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares, :hero)
+      game_loop { squares << AnswerDrawn.new(8, 8, 1) if squares.empty? }
+    end
+  end
+
+  # A name Ruby answers through method_missing is one the console cannot run yet, not one missing.
+  def test_an_order_by_a_name_method_missing_answers_is_refused_as_not_built
+    refused("draw_in_order by method_missing", /`ghost`, asked of an AnswerGhost in `draw_in_order`, cannot run on the console yet\./) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares) { |square| square.ghost }
+      game_loop { squares << AnswerGhost.new(8, 8) if squares.empty? }
+    end
+  end
+
+  # An order asks its method of the things the Array has, and nowhere else: an empty place reads 0,
+  # where this method stops the game.
+  def test_an_order_asks_its_method_of_the_arrays_things_alone
+    agrees("an order's method and the empty places", reads: %i[seen], passes: 4) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares, &:row_of_a_thing)
+      passes = 0
+      seen = 0
+      game_loop do
+        squares << AnswerDrawn.new(8, 8, 5) if squares.empty? && passes == 0
+        squares << AnswerDrawn.new(16, 16, 4) if passes == 1
+        squares.each { |square| square.near = 0 if passes == 2 && square.near == 5 }
+        squares.delete_if { |square| square.near == 0 }
+        passes += 1
+        seen = squares.size
+      end
+    end
+  end
+
+  # A method the order asks stops the game where Ruby raises, though the number it gives is a field.
+  def test_an_order_by_a_method_that_raises
+    stops("an order's method that raises", /too near/) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares, &:row)
+      game_loop do
+        squares << AnswerDrawn.new(8, 8, -1) if squares.empty?
+      end
+    end
+  end
+
+  def test_two_arrays_in_one_order_by_a_method
+    agrees("two Arrays ordered by a method", reads: %i[seen], passes: 3) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      nearer = Array.new(capacity: 4)
+      further = Array.new(capacity: 4)
+      draw_in_order(nearer, further, &:nearness)
+      seen = 0
+      game_loop do
+        nearer << AnswerDrawn.new(8, 8, 3) if nearer.empty?
+        further << AnswerDrawn.new(16, 16, 1) if further.empty?
+        seen = nearer.size + further.size
+      end
+    end
+  end
+
+  # A key that reads a table by a field, or counts over a loop, works out its number and changes
+  # nothing of the game's.
+  def test_an_order_by_a_number_read_from_a_table_or_counted_in_a_loop
+    agrees("orders by a table and a loop", reads: %i[seen], passes: 3) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      others = Array.new(capacity: 4)
+      weights = [3, 1, 2, 4]
+      draw_in_order(squares) { |square| weights[square.near] }
+      draw_in_order(others, &:tripled)
+      seen = 0
+      game_loop do
+        squares << AnswerDrawn.new(8 * squares.size, 8, squares.size) if squares.size < 3
+        others << AnswerDrawn.new(8 * others.size, 24, others.size) if others.size < 3
+        seen = squares.size + others.size
+      end
+    end
+  end
+
+  def test_an_order_by_a_name_the_struct_does_not_have_is_refused
+    refused("draw_in_order by a name no AnswerDrawn answers", /`nothing_here`, asked of an AnswerDrawn in `draw_in_order`/) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares, &:nothing_here)
+      game_loop { squares << AnswerDrawn.new(8, 8, 1) if squares.empty? }
+    end
+  end
+
+  def test_an_order_by_a_private_method_of_the_struct_is_refused
+    refused("draw_in_order by a private method", /`secret`, asked of an AnswerDrawn in `draw_in_order`/) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      draw_in_order(squares) { |square| square.secret }
+      game_loop { squares << AnswerDrawn.new(8, 8, 1) if squares.empty? }
+    end
+  end
+
+  def test_a_light_shape_written_by_name_is_refused
+    refused("a light's shape by name", /A block written `&:abs`/) do
+      screen :tiled
+      image(:square, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :square
+      background :room, tiles: :set, map: ["#" * 32] * 32
+      light = spotlight at: [120, 80], radius: 20
+      light.shape(&:abs)
+      game_loop {}
+    end
+  end
+
+  def test_a_row_bend_written_by_name_is_refused
+    refused("a row bend by name", /A block written `&:abs`/) do
+      screen :tiled
+      image(:square, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :square
+      room = background :room, tiles: :set, map: ["#" * 32] * 32
+      room.scroll_each_row(&:abs)
+      game_loop {}
+    end
+  end
+
   private def list_names(node)
     own = node.kind == :list_new ? [node.name] : []
     own + node.children.flat_map { |child| list_names(child) }

@@ -448,10 +448,14 @@ module VBlank
       # An order asks its block each thing's number before every frame is drawn. One given an Array
       # of Structs drawn as sprites waits for the walk to make its pool (#put_by_draw_order).
       def draw_in_order(*things, **settings, &key)
+        refuse_order_of_array_in_play! if things.flatten.any?(DrawnArray)
         if settings[:take_turns] && settings[:by].nil? && key&.arity&.zero?
           settings = settings.merge(by: key)
           key = nil
         end
+        # A block written `&:name` has no lines of its own: the line that gave it is found now,
+        # while it runs, and not when an order put by is made.
+        key = game_answer_block(answer_only: :draw_in_order, &key) if key && Procs.symbol_proc_name(key)
         return put_by_draw_order(things, settings, key) if things.any? { |thing| drawn_array_given?(thing) }
 
         if settings[:by].is_a?(Proc)
@@ -460,6 +464,14 @@ module VBlank
           settings = settings.merge(by: game_answer_block(answer_only: :draw_in_order, &settings[:by]))
         end
         super(*things, **settings, &game_answer_block(answer_only: :draw_in_order, &key))
+      end
+
+      # Code the game runs, in the loop, a scene or a func, hands an Array drawn as sprites as the
+      # compiler's own, where a line of setup hands the Array. The order is made once, in setup.
+      private def refuse_order_of_array_in_play!
+        raise Refused.at(Messages::AuthorSource.author_file_and_line, "`draw_in_order` of an Array, written in code the game runs as it plays,",
+                         why: "An order is made once, as the game is built, and the console keeps it on every frame after.",
+                         fix: "To fix this, write `draw_in_order` above `game_loop`, outside every `scene` and `func`.")
       end
 
       # The file and line of `by:`'s block, or nil where the walk made the block.
@@ -1890,10 +1902,16 @@ module VBlank
       def finalize_scene_sprite_handover
         (@ruby_compiler_boot_calls || []).each { |name| at_boot(IR::Build.call(name)) }
         (@ruby_compiler_draw_orders || []).each do |things, settings, key, place|
-          pools = things.map { |thing| drawn_array_given?(thing) ? drawn_pool_of(thing, place) : thing }.compact
-          # An order of fewer than two things puts nothing in front of anything: what the game gave
-          # all left out but one.
-          next if pools.size < 2
+          pools = things.map do |thing|
+            next thing unless drawn_array_given?(thing)
+
+            drawn_pool_of(thing, place)&.tap { |pool| drawn_arrays_by_pool[pool] = @ruby_compiler_places.room_held(thing) }
+          end.flatten.compact
+          # Refused before they are counted: only a sprite or an Array of them has sprites to count.
+          pools.each { |thing| refuse_unorderable_thing!(thing) }
+          # An order of fewer than two sprites puts nothing in front of anything: what the game gave
+          # all left out but one. An Array given alone counts as the sprites it can hold.
+          next if pools.sum { |thing| order_objects_of(thing).length } < 2
 
           # No Array is left among them, so this is the verb's own.
           draw_in_order(*pools, **settings, &key)
@@ -1914,6 +1932,10 @@ module VBlank
                          why: "Only an Array that the game adds things to is kept as sprites the order can put in turn.",
                          fix: "To fix this, add a thing to it with `<<` in the game's code, or leave it out of `draw_in_order`.")
       end
+
+      # The DrawnArray kept as each pool a draw order put by was given, for the walk of the order's
+      # block, which is handed the pool's handle on a thing.
+      def drawn_arrays_by_pool = @ruby_compiler_drawn_arrays_by_pool ||= {}.compare_by_identity
 
       # A thing of the Struct +kind+ that the game does not draw, made or read by the line +place+.
       # +why+ is :alone for a thing no Array holds; :first_item for one in the Array +written+,
@@ -2748,11 +2770,14 @@ module VBlank
       # What a block that only works an answer out records besides setting its own variables
       # (#refuse_changes_by_answer_block!).
       ANSWER_BLOCK_STATEMENTS = %i[if else stop].freeze
+      # The statements that set a variable, or add to it or take from it: the block's own where the
+      # walk's scratch and the block's locals are (a table read at a place, a loop's total).
+      ANSWER_BLOCK_VARIABLE_WRITES = %i[set add sub].freeze
 
       # Does +node+, recorded by a block asked for an answer, change the game: set a variable not
       # among +own+, or do anything but work a value out, test or stop?
       def changes_game?(node, own)
-        return !own.include?(node.var) if node.kind == :set
+        return !own.include?(node.var) if ANSWER_BLOCK_VARIABLE_WRITES.include?(node.kind)
 
         node.category != :value && !ANSWER_BLOCK_STATEMENTS.include?(node.kind)
       end
@@ -3530,23 +3555,39 @@ module VBlank
       def game_answer_block(answer_only: nil, &block)
         return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.records_itself?(block)
 
-        found = Source.tree_of(block)
-        binding = block.binding
+        # An order's block may be written `&:name`, with no lines to walk: the block it stands
+        # for is written out at the line that gave it, and has no names of that line's to read.
+        name = Procs.symbol_proc_name(block) if answer_only == :draw_in_order
+        written_out = name && symbol_block_tree(answer_only, name)
+        found = written_out || Source.tree_of(block)
+        binding = block.binding unless written_out
         builder = self
         settings = @ruby_compiler_settings
         places = @ruby_compiler_places
-        places.note_root(binding)
+        places.note_root(binding) if binding
         WalkedBlock.new do |*given|
           builder.walking_whole do
             builder.with_unused_tests_dropped do
               mark = builder.statement_mark
               names_before = builder.unique_names.size
-              answer = Walk.new(builder, found, binding, places, settings, self_object: binding.receiver).compile_answer(given)
+              subject = binding ? binding.receiver : builder
+              answer = Walk.new(builder, found, binding, places, settings, self_object: subject).compile_answer(given)
               builder.refuse_changes_by_answer_block!(answer_only, found, mark, names_before) if answer_only
               answer
             end
           end
         end
+      end
+
+      # The tree of the block `&:+name+` stands for, at the call of +verb+ on the line of the
+      # game's that is running, or nil where that line writes none (a verb called by `send`).
+      private def symbol_block_tree(verb, name)
+        at = caller_locations.find { |frame| !frame.path.start_with?(VBlank::LIBRARY_FOLDER) }
+        site = at && File.file?(at.path) && ReadingVerbs.calls_at(at, verb).first
+        return unless site
+
+        Source::Found.new(node: HandedBlocks.symbol_block(name, site.call.location), file: at.path, scopes: site.scopes,
+                          nesting: site.nesting.filter_map { |path| Source.module_named(path) })
       end
     end
   end

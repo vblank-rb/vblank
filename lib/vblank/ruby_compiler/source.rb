@@ -31,6 +31,7 @@ module VBlank
       # The tree of +block+, a Proc written in a file.
       def tree_of(block)
         file, line = block.source_location
+        refuse_block_without_lines!(block) unless file
         refuse_refinements!(file)
         openings = openings_by_line(file).fetch(line, []).reject { |opening| opening.node.is_a?(Prism::DefNode) }
         found = openings.one? ? openings.first : at_column(openings, block)
@@ -38,6 +39,16 @@ module VBlank
 
         Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
                   scopes: found.scopes)
+      end
+
+      # A Proc made from a Symbol (`&:name`), or by `curry`, has no lines for the walk to read.
+      def refuse_block_without_lines!(block)
+        name = Procs.symbol_proc_name(block)
+        what = name ? "A block written `&:#{name}`" : "A block made this way"
+        written_out = name ? "`{ |thing| thing.#{name} }`" : "`{ }` or `do ... end`"
+        raise Refused.not_built_with_fix(Messages::AuthorSource.author_file_and_line, what,
+                                         why: "It has no lines of its own for the compiler to read.",
+                                         fix: "To fix this, write the block out with #{written_out}.")
       end
 
       # Is +block+ written as a block or lambda in its file? A Proc made from a method has the

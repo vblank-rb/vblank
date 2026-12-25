@@ -10,6 +10,50 @@ AnswerFixed = Data.define(:x)
 # A point: where it is and how fast it falls.
 AnswerPoint = Struct.new(:x, :y, :vy)
 
+# A drawn thing that answers a name through method_missing.
+AnswerGhost = Struct.new(:x, :y) do
+  drawn_as :square
+
+  def method_missing(name, *) = name == :ghost ? x : super
+
+  def respond_to_missing?(name, include_private = false) = name == :ghost || super
+end
+
+# A square drawn as a sprite, whose number in a draw order a method with a test in it works out.
+AnswerDrawn = Struct.new(:x, :y, :near) do
+  drawn_as :square
+
+  def nearness
+    return 0 if near < 2
+
+    near * 10
+  end
+
+  def advance = self.near += 1
+
+  private def secret = near
+
+  # A number of 0 is what an empty place reads, so this is wrong for anything but a thing.
+  def row_of_a_thing
+    raise "asked of an empty place" if near == 0
+
+    y
+  end
+
+  def row
+    raise "too near" if near < 0
+
+    y
+  end
+
+  def tripled
+    total = 0
+    4.times { total += near }
+    total -= near
+    total
+  end
+end
+
 # A point ordered by its y, the smallest first.
 AnswerLow = Struct.new(:x, :y) do
   include Comparable

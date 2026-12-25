@@ -705,7 +705,40 @@ module VBlank
       end
 
       # The pool's verb for +thing+, a thing of a pool: its slot, as the pool answers for it.
-      def pool_instance_of(thing) = DSL::Pool::Instance.new(thing.room.pool, DSL::Value.new(@builder, DSL::Value.node_for(thing.slot_number)))
+      def pool_instance_of(thing)
+        slot = DSL::Value.new(@builder, DSL::Value.node_for(thing.slot_number))
+        DSL::Pool::Instance.new(thing.room.pool, slot)
+      end
+
+      # The Array's own thing where +receiver+ is a pool's handle on one, as a draw order's block
+      # is given, and the game's call at +node+ asks it a +name+ the Array's Struct answers: it is
+      # asked of the thing, as in a walk of the Array. Else +receiver+, which answers the pool's
+      # verbs and the edges of a box; a name that neither answers is refused.
+      def drawn_thing_for_method(node, receiver, name)
+        return receiver unless receiver.is_a?(DSL::Pool::Instance) && written_call?(node)
+
+        drawn = @builder.drawn_arrays_by_pool[Places.field_start(receiver, :@pool)]
+        return receiver unless drawn
+        return drawn.thing(receiver.index) if drawn.kind.public_method_defined?(name)
+
+        refuse_unanswered_by_drawn!(node, drawn.kind, name) unless receiver.respond_to?(name)
+        receiver
+      end
+
+      # Is +node+ a call the game wrote with its receiver? A call with none, and every call in a
+      # handle's own method, which is walked too (#library_walk?), is the handle's to answer.
+      private def written_call?(node) = !library_walk? && node.respond_to?(:receiver) && !node.receiver.nil?
+
+      private def refuse_unanswered_by_drawn!(node, kind, name)
+        asked = "`#{name}`, asked of #{Kinds::Variable.kind_words(kind)} in `draw_in_order`,"
+        # Ruby can answer any name through a method_missing of the game's, which is not built.
+        raise Refused.not_built_yet(place(node), asked) unless kind.instance_method(:method_missing).owner == BasicObject
+
+        raise Refused.at(place(node), asked,
+                         why: "#{kind.name} has no field and no public method of that name, " \
+                              "so Ruby stops there with NoMethodError.",
+                         fix: "To fix this, ask for a field or a public method of #{kind.name}.")
+      end
 
       # Is +name+ on +receiver+ a sprite's or a box's `overlaps?` handed a thing of a pool (`post.overlaps?(walker)`)? Both
       # ask the four edges of what they are given, which the pool's thing answers.

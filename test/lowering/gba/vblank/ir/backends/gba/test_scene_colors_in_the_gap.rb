@@ -28,10 +28,11 @@ end
 # them down into the picture: the rows above would show the old colours and the rows below the new. Only the
 # sprites read these colours, so only they are held off while the colours go in.
 class TestSceneColorsInTheGap < Minitest::Test
-  # How many things the game sorts each pass. The more, the less of the gap is left when the colours go in. Which
-  # count leaves the send ending just past the gap depends on how fast the code is, so a range is played, and
-  # the test says it reached the case it is about.
-  CROWDED = (120..136).step(2).to_a
+  # How many things the game sorts each pass. The more, the less of the gap is left when the colours
+  # go in: putting them in order is most of the pass's work, so a few dozen fill the gap. Which
+  # count leaves the send ending just past the gap depends on how fast the code is, so a range is
+  # played, and the test says it reached the case it is about.
+  CROWDED = (56..80).step(2).to_a
   FEW = 20
 
   DISPLAY_SETTINGS = 0x04000000

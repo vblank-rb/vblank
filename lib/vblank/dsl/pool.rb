@@ -182,8 +182,8 @@ module VBlank
       def order_key_read_from_copy? # :nodoc:
         return @order_key_read_from_copy unless @order_key_read_from_copy.nil?
 
-        key = order_key_at_cursor
-        @order_key_read_from_copy = key_reads_copy_only?(Value.node_for(key))
+        statements, key = key_apart(@order_key)
+        @order_key_read_from_copy = statements.empty? && key_reads_copy_only?(Value.node_for(key))
         key.discard! if key.is_a?(Value)
         @order_key_read_from_copy
       end
@@ -222,11 +222,20 @@ module VBlank
         key.call(Instance.new(self, Value.handed_to_block(@builder, Build.var_ref(stacking_cursor_var))))
       end
 
+      # The statements +key+ needs before it has a thing's number, taken out of where they were
+      # recorded for the caller to place or drop, and that number. A method with a test in it needs
+      # some; a sum of fields needs none.
+      private def key_apart(key)
+        mark = @builder.statement_mark
+        answer = key_at_cursor(key)
+        [@builder.take_statements_since(mark), answer]
+      end
+
       # How many fraction bits +key+ gives a thing of this pool, or nil for a whole number. The
       # number is worked out and dropped. Public for Builder::DrawOrder#order_key_bits, which asks
       # before the pool is ordered, so an order whose numbers are of two kinds is refused.
       def order_key_fraction_bits(key) # :nodoc:
-        answer = key_at_cursor(key)
+        _, answer = key_apart(key)
         answer.discard! if answer.is_a?(Value)
         Fraction.bits_of(answer)
       end
@@ -277,14 +286,23 @@ module VBlank
       # during a walk that a save was made in the middle of — and is passed over.
       def stacking_nodes # :nodoc:
         at = -> { Build.var_ref(stacking_cursor_var) }
+        worked_out = [] # What the order's key needs done for a thing before its number is copied
         copies = stacked_parts.map do |part|
-          Build.list_set(stacked_list(part), Build.var_ref(stacked_var), part_of_slot(part, at))
+          value =
+            if part == :order_key
+              statements, key = key_apart(@order_key)
+              worked_out.concat(statements)
+              Value.node_for(key)
+            else
+              part_of_slot(part, at)
+            end
+          Build.list_set(stacked_list(part), Build.var_ref(stacked_var), value)
         end
         live = Build.binop(:==, Build.list_get(active_list, at.call), Build.int(1))
         [Build.set(stacked_var, Build.int(0)),
          Build.set(stacking_cursor_var, Build.var_ref(head_var)),
          Build.repeat(Build.int(@capacity), stacking_index_var,
-                      Build.if_(live, *copies, Build.add(stacked_var, Build.int(1))),
+                      Build.if_(live, *worked_out, *copies, Build.add(stacked_var, Build.int(1))),
                       Build.set(stacking_cursor_var, Build.list_get(next_list, at.call)),
                       stop_when: Build.binop(:==, at.call, Build.int(NONE)))]
       end
@@ -295,9 +313,6 @@ module VBlank
         case part
         when :pose then pose_of_slot(at)
         when :colors then Build.list_get(colors_list, at.call)
-        when :order_key
-          # The thing is handed over, and a key the same for every thing of the pool never reads it.
-          Value.node_for(@order_key.call(Instance.new(self, Value.handed_to_block(@builder, at.call))))
         else
           # A place kept with a fraction is drawn in the pixel it falls in, its floor: a shift right drops the
           # fraction bits rounding down, so -0.5 is drawn at -1, where Ruby's `to_i` would give 0.

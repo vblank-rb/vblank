@@ -50,6 +50,23 @@ DrawnRiser = Struct.new(:x, :y, :speed) { drawn_as :spark_a }
 # A drop drawn in the walkers' layer.
 DrawnLayeredDrop = Struct.new(:x, :y, :speed) { drawn_as :drop, layer: :walkers }
 
+# A square drawn as one of two pictures, in front by a number of its own.
+DrawnSquare = Struct.new(:x, :y, :near) do
+  drawn_as facing: { red: :red_square, green: :green_square }
+
+  # Its number worked out as the game plays, by a method with a test in it.
+  def nearness
+    return 0 if near < 2
+
+    near * 10
+  end
+
+  alias_method :depth, :near
+
+  include Comparable
+  def <=>(number) = near <=> number
+end
+
 # A scene that puts a post and its drops in one draw order, and adds the drops in its update.
 class DrawnOrderScene < VBlank::Scene
   def initialize
@@ -358,6 +375,108 @@ class TestDrawnArrays < Minitest::Test
       never = Array.new(capacity: 4)
       draw_in_order(post, never) { |thing| thing.y }
       game_loop { post.x += 1 }
+    end
+  end
+
+  # One Array given alone holds several things, which are put in order among themselves. The red
+  # one is added first, so with no order it is in front (a pool's older thing), and the green one
+  # is nearer and lower.
+  def test_one_array_alone_is_put_in_order
+    asked = { none: nil, by_the_box: ->(game, squares) { game.draw_in_order(squares) },
+              by_a_field: ->(game, squares) { game.draw_in_order(squares, &:near) } }
+    shown = asked.transform_values { |order| two_squares_shown(order).last }
+
+    red, green = %i[red green].map { |name| VBlank::Graphics::Color.resolve(name) }
+    assert_equal({ none: red, by_the_box: green, by_a_field: green }, shown)
+  end
+
+  # A block written `&:name` is the block `{ |thing| thing.name }`, a method of the Struct with
+  # game code in it too.
+  def test_an_order_by_a_name_is_the_order_by_the_block_written_out
+    field = two_squares_shown(->(game, squares) { game.draw_in_order(squares) { |square| square.near } })
+    assert_equal field, two_squares_shown(->(game, squares) { game.draw_in_order(squares, &:near) })
+
+    worked_out = two_squares_shown(->(game, squares) { game.draw_in_order(squares) { |square| square.nearness } })
+    assert_equal worked_out, two_squares_shown(->(game, squares) { game.draw_in_order(squares, &:nearness) })
+    assert_equal VBlank::Graphics::Color.resolve(:green), worked_out.last
+
+    chosen = ->(game, squares) { game.draw_in_order(squares) { |square| square.near < 2 ? 0 : square.near * 10 } }
+    assert_equal worked_out, two_squares_shown(chosen)
+  end
+
+  # A block asks a thing of an Array for the edges of its box as it asks a sprite, beside its
+  # fields and methods: the verb's own example. The red square stands higher and further left.
+  def test_an_order_by_the_edges_of_an_arrays_things
+    red, green = %i[red green].map { |name| VBlank::Graphics::Color.resolve(name) }
+    by_bottom = ->(game, squares) { game.draw_in_order(squares) { |thing| thing.bottom - (thing.near * 100) } }
+    by_method = ->(game, squares) { game.draw_in_order(squares) { |thing| thing.bottom - (thing.nearness * 10) } }
+    by_the_rest = ->(game, squares) { game.draw_in_order(squares) { |thing| 500 - thing.left - thing.top - thing.right } }
+
+    shown = [by_bottom, by_method, by_the_rest].map { |order| two_squares_shown(order).last }
+
+    assert_equal [red, red, red], shown
+    assert_equal green, two_squares_shown(->(game, squares) { game.draw_in_order(squares) { |thing| thing.bottom } }).last
+  end
+
+  # What Ruby's Struct answers about a field by another name, the block can ask too.
+  def test_an_order_by_a_field_asked_as_ruby_asks_it
+    plain = two_squares_shown(->(game, squares) { game.draw_in_order(squares) { |thing| thing.near } })
+    asked = { by_name: ->(game, squares) { game.draw_in_order(squares) { |thing| thing[:near] } },
+              by_place: ->(game, squares) { game.draw_in_order(squares) { |thing| thing[2] } },
+              by_dig: ->(game, squares) { game.draw_in_order(squares) { |thing| thing.dig(:near) } },
+              by_alias: ->(game, squares) { game.draw_in_order(squares) { |thing| thing.depth } },
+              by_compare: ->(game, squares) { game.draw_in_order(squares) { |thing| thing > -1 ? thing.near : 0 } } }
+
+    assert_equal(asked.keys.to_h { |name| [name, plain] }, asked.transform_values { |order| two_squares_shown(order) })
+  end
+
+  # The method is worked out where each Array's things are drawn and nowhere else. It is also
+  # worked out once before that, to see which kind of number it gives, and none of that is kept:
+  # it would lie after the game loop, never run, taking room in the cartridge.
+  def test_an_orders_method_is_written_once_for_each_array
+    program = built_program(:compiled) do
+      screen :tiled
+      image(:red_square, "#" => :red) { (["#" * 16] * 16).join("\n") }
+      image(:green_square, "#" => :green) { (["#" * 16] * 16).join("\n") }
+      near = Array.new(capacity: 2)
+      far = Array.new(capacity: 2)
+      draw_in_order(near, far, &:nearness)
+      game_loop do
+        near << DrawnSquare.new(8, 8, 2) if near.empty?
+        far << DrawnSquare.new(16, 16, 3) if far.empty?
+      end
+    end
+
+    tens = program.walk.count { |node| node.kind == :binop && node.op == :* && node.rhs.kind == :int && node.rhs.value == 10 }
+    assert_equal 2, tens
+  end
+
+  # A sprite and an Array in one order, by a name both answer: the drops come down past the
+  # sprite, and the two trade places.
+  def test_a_sprite_and_an_array_are_ordered_by_a_name
+    screens = [->(game, post, drops) { game.draw_in_order(post, drops) { |thing| thing.y } },
+               ->(game, post, drops) { game.draw_in_order(post, drops, &:y) }].map do |order|
+      compiled_screens(30) do
+        post = sprite(:spark_b, at: [64, 100])
+        drops = Array.new(capacity: 2)
+        order.call(self, post, drops)
+        game_loop do
+          drops << DrawnDrop.new(60, 84, 2) if drops.empty?
+          drops.each { |drop| drop.y += drop.speed }
+        end
+      end
+    end
+
+    assert_equal screens.first, screens.last
+  end
+
+  # An Array that can hold one thing has nothing to put in order, which is no mistake of the game's.
+  def test_a_draw_order_of_an_array_of_one_builds
+    built_program(:compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      one = Array.new(capacity: 1)
+      draw_in_order(one, &:y)
+      game_loop { one << DrawnDrop.new(1, 2, 1) if one.empty? }
     end
   end
 
@@ -1221,6 +1340,32 @@ class TestDrawnArrays < Minitest::Test
   end
 
   private
+
+  # A red square and a green one over it, eight pixels right and down, put in order as +order+
+  # (handed the game and the Array) asks: the colour where they overlap, on each frame.
+  def two_squares_shown(order, frames: 6)
+    program = built_program(:compiled) do
+      screen :tiled
+      image(:red_square, "#" => :red) { (["#" * 16] * 16).join("\n") }
+      image(:green_square, "#" => :green) { (["#" * 16] * 16).join("\n") }
+      squares = Array.new(capacity: 4)
+      order&.call(self, squares)
+      placed = false
+      game_loop do
+        unless placed
+          placed = true
+          squares << DrawnSquare.new(40, 40, 1)
+          squares << DrawnSquare.new(48, 48, 2)
+          squares.each { |square| square.face :green if square.near == 2 }
+        end
+      end
+    end
+    shown = []
+    player = game_player
+    player.each_vblank { shown << player.screen.pixel(52, 52) }
+    player.run(program, frames: frames)
+    shown
+  end
 
   # What +game+, built on the compiler, shows on each of +frames+ frames.
   def compiled_screens(frames, &game)

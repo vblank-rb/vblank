@@ -189,6 +189,36 @@ class TestDrawInOrder < Minitest::Test
     assert_equal GREEN, shown(crowded_program(66, crowd: crowd)), "the hero stands lower, so he covers the enemy"
   end
 
+  # A block written `&:name` is the block `{ |thing| thing.name }`: a sprite's own numbers, asked
+  # by name.
+  def test_sprites_are_ordered_by_a_name_as_by_the_block_written_out
+    by_name = [->(game, a, b) { game.draw_in_order(a, b, &:y) }, ->(game, a, b) { game.draw_in_order(a, b, &:bottom) }]
+    written_out = [->(game, a, b) { game.draw_in_order(a, b) { |thing| thing.y } },
+                   ->(game, a, b) { game.draw_in_order(a, b) { |thing| thing.bottom } }]
+
+    by_name.zip(written_out).each do |named, block|
+      shown_by = [named, block].map { |order| [54, 66].map { |hero_y| shown(asked_program(hero_y, order)) } }
+
+      assert_equal shown_by.last, shown_by.first
+      assert_equal [RED, GREEN], shown_by.first
+    end
+  end
+
+  # #two_program, its order asked for by +order+, handed the game, the enemy and the hero.
+  private def asked_program(hero_y, order)
+    block = BLOCK
+    enemy_at = ENEMY_AT
+    program do
+      screen :tiled
+      image(:enemy, "#" => :red) { block }
+      image(:hero, "#" => :green) { block }
+      enemy = sprite :enemy, at: enemy_at
+      hero = sprite :hero, at: [enemy_at[0] + 8, hero_y]
+      order.call(self, enemy, hero)
+      game_loop {}
+    end
+  end
+
   # The hero walks down a pixel a frame from above the enemy to below it, and the two swap
   # which is in front on the frame his feet pass the enemy's.
   def test_two_sprites_swap_as_one_walks_past_the_other

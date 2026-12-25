@@ -65,6 +65,10 @@ module VBlank
         walk_body_for_answer(node, wanted, returns: true) { proc_locals(MadeMethodBlock.new, arguments, node, keywords) }
       end
 
+      # The name a Proc made from a Symbol (`:succ.to_proc`) calls, or nil for any other Proc. Ruby
+      # shows it in the Proc's own description, `(&:succ)`.
+      def self.symbol_proc_name(block) = block.inspect[/\(&:([^)\s]+)\)/, 1]&.to_sym
+
       private
 
       # The call of +block+ at +node+, in a walk of its own. +self_object+ is its
@@ -76,7 +80,7 @@ module VBlank
         # One made from a method or a Symbol is no block the game wrote, so there is none to walk:
         # a Symbol's says its method, and any other is refused.
         made_from_method = Procs.made_from_method?(block)
-        return call_symbol_proc(node, block, arguments, keywords) if made_from_method && symbol_proc_name(block)
+        return call_symbol_proc(node, block, arguments, keywords) if made_from_method && Procs.symbol_proc_name(block)
         refuse_method_proc!(node) if made_from_method
         refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
 
@@ -86,16 +90,12 @@ module VBlank
         end
       end
 
-      # The name a Proc made from a Symbol (`:succ.to_proc`) calls, or nil for any other Proc. Ruby
-      # shows it in the Proc's own description, `(&:succ)`.
-      def symbol_proc_name(block) = block.inspect[/\(&:([^)\s]+)\)/, 1]&.to_sym
-
       # `proc.call(receiver, *arguments)` of a Proc made from a Symbol: the Symbol's method of the
       # first argument, given the rest.
       def call_symbol_proc(node, block, arguments, keywords)
         refuse_not_built!(node, "A Proc made from a Symbol, given no receiver,") if arguments.empty?
 
-        apply(node, settled(arguments.first, node), symbol_proc_name(block), arguments.drop(1), keywords)
+        apply(node, settled(arguments.first, node), Procs.symbol_proc_name(block), arguments.drop(1), keywords)
       end
 
       # `method.call(*arguments)` of a Method (`part.method(:add)`): the method of its object,

@@ -133,6 +133,7 @@ module RubyAnswers
     end
     def sprite(*, at: [0, 0], **) = PlacedSprite.new(*at)
     def draw_rect_at(*) = nil
+    def draw_in_order(*, **) = nil
     def draw_number(*, **) = nil
     def draw_text(*, **) = nil
     def var(_name, start, **) = start

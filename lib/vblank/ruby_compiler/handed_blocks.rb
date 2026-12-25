@@ -46,10 +46,13 @@ module VBlank
         expression = argument.expression
         return relocated(template(FORWARDED_BLOCK), argument.location) if expression.nil?
         return method_block(argument, expression) if method_expression?(expression)
-        return relocated(template(SYMBOL_BLOCK), argument.location).then { |block| named(block, expression.unescaped.to_sym) } if expression.is_a?(Prism::SymbolNode)
+        return symbol_block(expression.unescaped.to_sym, argument.location) if expression.is_a?(Prism::SymbolNode)
 
         relocated(template(HANDED_BLOCK), argument.location).then { |block| reading(block, expression) }
       end
+
+      # The block `&:+name+` stands for, written out where +location+ is.
+      def symbol_block(name, location) = named(relocated(template(SYMBOL_BLOCK), location), name)
 
       # Is +expression+ `method(:name)` or `part.method(:name)`, where
       # `part` is a local, a field or `self`? A Method made so is the call of that method of that

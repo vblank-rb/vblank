@@ -1880,6 +1880,7 @@ module VBlank
       end
 
       private def apply_to_values(node, receiver, name, arguments, keywords)
+        receiver = drawn_thing_for_method(node, receiver, name)
         member = member_written_by_key(receiver, name, arguments, keywords)
         return apply_to_values(node, receiver, :"#{member}=", [arguments.last], keywords) if member
 

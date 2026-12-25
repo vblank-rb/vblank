@@ -354,7 +354,7 @@ module VBlank
         return given if given.nil? || given.is_a?(OwnBlock)
 
         if given.instance_of?(Proc)
-          refuse_method_proc!(node) if !symbol_proc_name(given) && Procs.made_from_method?(given)
+          refuse_method_proc!(node) if !Procs.symbol_proc_name(given) && Procs.made_from_method?(given)
           return given unless RubyVM::InstructionSequence.of(given).nil?
         end
 
