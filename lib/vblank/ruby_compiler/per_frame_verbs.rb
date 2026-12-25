@@ -1279,6 +1279,7 @@ module VBlank
         key = [recording_owner, like.fraction? ? like.fraction_bits : nil]
         free = @ruby_compiler_free_locals[key]
         handle = free&.any? ? value_handle_for(free.pop) : local_copy_variable(like: like)
+        @nil_answers.note_variable_lent(handle.name)
         frame << [key, handle.name]
         handle
       end
