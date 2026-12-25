@@ -108,7 +108,9 @@ class TestMethodNames < Minitest::Test
   # under the class. Where two of them define one name, the one mixed in later answers the other's
   # calls too, and Ruby says nothing.
   def test_no_two_modules_of_one_class_define_the_same_method
-    classes = ObjectSpace.each_object(Class).select { |each| each.name&.start_with?("VBlank::") }
+    # Each class's own name is asked of Module: a game a test loaded can define a `name` of its own.
+    name_of = Module.instance_method(:name)
+    classes = ObjectSpace.each_object(Class).select { |each| name_of.bind_call(each)&.start_with?("VBlank::") }
     found = classes.flat_map do |mixed|
       defined = mixed.included_modules.select { |part| part.name&.start_with?("#{mixed.name}::") }.flat_map do |part|
         (part.instance_methods(false) + part.private_instance_methods(false)).map { |name| [name, part.name] }
