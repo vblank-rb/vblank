@@ -271,6 +271,23 @@ class TestTiledText < Minitest::Test
     assert_match(/once, above your game_loop/, err.message)
   end
 
+  # A number written in the program in a font of pictures is drawn as its digits' pictures, by the
+  # steps that draw text. The message names the verb the game wrote.
+  def test_a_fixed_number_in_a_font_of_pictures_inside_the_loop_is_named_as_draw_number
+    err = assert_raises(ArgumentError) do
+      b = Builder.new
+      b.instance_eval do
+        screen :tiled
+        ("0".."9").each { |digit| image(:"digit_#{digit}", "#" => :red) { (["#" * 8] * 8).join("\n") } }
+        font :numerals, pictures: ("0".."9").to_h { |digit| [digit, :"digit_#{digit}"] }
+        game_loop do
+          draw_number 42, 10, 10, font: :numerals, digits: 2
+        end
+      end
+    end
+    assert_match(/Call draw_number once/, err.message)
+  end
+
   def test_a_live_number_needs_a_variable_not_an_expression
     err = assert_raises(ArgumentError) do
       b = Builder.new

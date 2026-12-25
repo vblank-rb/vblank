@@ -102,6 +102,28 @@ class TestGBCBackgroundBeforeItsLine < Minitest::Test
     pass
   end
 
+  # The next three are here and not in test/all/: each switches on a step of this lowering alone,
+  # and another console's build does not match the interpreter on their games yet.
+
+  # The change back to tiles puts the background up again, under a sprite the painted screen hid.
+  def test_a_sprite_shows_as_soon_as_a_change_of_screen_puts_its_background_back
+    check(put_back_game)
+    pass
+  end
+
+  # A game that starts on tiles, paints a screen, and puts up a background when it is back on tiles.
+  def test_a_sprite_shows_as_soon_as_a_line_puts_up_a_background_on_tiles_again
+    check(line_on_tiles_again_game)
+    pass
+  end
+
+  # The screen changes in a scene that a call above the line runs, not on a line of the program's
+  # own, so the line must still paint.
+  def test_a_background_after_a_call_that_paints_again_is_painted
+    check(painted_by_call_game)
+    pass
+  end
+
   # Cells changed before a line runs are kept in work memory until it does. A line the setting up
   # runs ahead of every change needs no such place.
   def test_a_line_the_setting_up_runs_before_any_change_keeps_no_cells
@@ -206,6 +228,59 @@ class TestGBCBackgroundBeforeItsLine < Minitest::Test
   end
 
   private def play(**settings) = check(game(**settings))
+
+  private def put_back_game
+    VBlank.game("PUTBACK", consoles: %i[gbc]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "b" => :b
+      screen :tiled
+      background :field, tiles: :t, map: ["bb"] * 2
+      sprite :a, at: [80, 40]
+      wait_vblank
+      screen :bitmap
+      fill_rect 0, 0, 40, 40, :green
+      wait_vblank
+      screen :tiled
+      wait_vblank
+      game_loop {}
+    end
+  end
+
+  private def line_on_tiles_again_game
+    VBlank.game("LINEAGAIN", consoles: %i[gbc]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "b" => :b
+      screen :tiled
+      sprite :a, at: [80, 40]
+      wait_vblank
+      screen :bitmap
+      fill_rect 0, 0, 40, 40, :green
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["bb"] * 2
+      wait_vblank
+      game_loop {}
+    end
+  end
+
+  private def painted_by_call_game
+    VBlank.game("CALLAGAIN", consoles: %i[gbc]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      scene(:swap) { screen :bitmap }
+      screen :bitmap
+      fill_rect 0, 0, 40, 40, :green
+      wait_vblank
+      screen :tiled
+      wait_vblank
+      mode = var(:mode, :swap)
+      call mode
+      background :field, tiles: :t, map: ["a a ", " a a"]
+      game_loop {}
+    end
+  end
 
   private def check(built) = GBC::CheckedRun.new.run(built.program(console: :gbc), frames: 32)
 

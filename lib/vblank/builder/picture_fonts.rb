@@ -325,7 +325,7 @@ module VBlank
       # tiled one, a sprite declared once and shown every frame, as any tiled text is.
       def draw_pictures_of(text, x, y, picture_font, verb: :draw_text)
         tiled = Text::TILE_HARDWARE_MODES.include?(@screen_mode)
-        require_hud_declared_once!("draw_text") if tiled
+        require_hud_declared_once!(verb.to_s) if tiled
         picture_font.each_glyph_x(text) do |char, dx|
           picture = picture_font.picture(char)
           if tiled
