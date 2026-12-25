@@ -275,7 +275,7 @@ class TestGBCBackgroundBeforeItsLine < Minitest::Test
       wait_vblank
       screen :tiled
       wait_vblank
-      mode = var(:mode, :swap)
+      mode = :swap
       call mode
       background :field, tiles: :t, map: ["a a ", " a a"]
       game_loop {}

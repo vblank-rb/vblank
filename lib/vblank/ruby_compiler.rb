@@ -59,6 +59,7 @@ require_relative "ruby_compiler/named_numbers"    # A verb handed a number of th
 require_relative "ruby_compiler/stale_reads"      # A use of a place the console has written
 require_relative "ruby_compiler/known_writes"     # What a statement the console runs leaves in a place
 require_relative "ruby_compiler/setup_writes"     # A number of the setting up written on the console
+require_relative "ruby_compiler/setup_scene_calls" # `call mode` above the game loop
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
 require_relative "ruby_compiler/setup_handles"    # A handle of the library walked where a game calls it above its loop
@@ -403,6 +404,7 @@ module VBlank
       return block.rebuilt_with(known: block.known | touched) unless touched.subset?(block.known)
 
       builder.note_setup_call_writes
+      builder.refuse_names_written_before_calls!
       builder.nil_answers_found?
       written = found_by(builder, block.known) | builder.room_fields_learnt(block.known)
       if Places.nothing_new?(written, block.known)

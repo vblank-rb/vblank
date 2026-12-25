@@ -64,6 +64,9 @@ module VBlank
       # What the last build found of +routine+, or nil.
       def setup_routine(routine) = known_of(SetupRoutineKey).reverse_each.find { |noted| noted.routine == routine }
 
+      # The name of each routine the last build noted.
+      def setup_routine_names = known_of(SetupRoutineKey).map(&:routine)
+
       def note_setup_named_write(name) = @written << SetupNamedWriteKey.new(name: name)
 
       def setup_named_write?(name) = known_of(SetupNamedWriteKey).any? { |noted| noted.name == name }
@@ -1383,6 +1386,18 @@ module VBlank
       def field_written_last_build?(name) = known_of(WriteLineKey).any? { |line| line.path == [:self] && line.name == name }
 
       # The game variable a write of the local +key+ goes into.
+      # Makes the variable of +key+, a place that a call of the setting up picks a scene by
+      # (SetupSceneCalls), where game code writes the place and no line walked so far has made it.
+      # +start+ is the name the setting up leaves there.
+      def variable_for_setup_call(key, start, place)
+        return if @variables.key?(key) || !@known.include?(key)
+
+        owners = @builder.setup_part_owners(key, place)
+        @variables[key] = @builder.with_part_owners(owners) do
+          Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze)
+        end
+      end
+
       def write(key, binding, place)
         @written << key
         @builder.var_copies.note_assigned(binding.local_variable_get(key.name), key, key.name.to_s, place,
@@ -3130,7 +3145,8 @@ module VBlank
         return true if ended.nil? || !mark.container.equal?(ended.container)
 
         children = mark.container.children
-        at = mark.last ? children.rindex { |statement| statement.equal?(mark.last) } : -1
+        last = @builder.statement_now(mark.last)
+        at = last ? children.rindex { |statement| statement.equal?(last) } : -1
         return true if at.nil?
 
         children.drop(at + 1).any? { |statement| !%i[loop func].include?(statement.kind) }

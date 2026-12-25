@@ -42,8 +42,9 @@ module VBlank
           MESSAGE =
             "This game has a `wait_vblank` straight in its `game_loop` or a scene. " \
             "`game_loop` already waits once per frame, so this wait does nothing. To make " \
-            "the pass take one more frame, use `hold_frame`. To place every wait yourself, " \
-            "build with `frame_sync: :manual`."
+            "the pass take one more frame, use `hold_frame`. For a wait before the " \
+            "`game_loop` starts, write `wait_vblank` in the game block and not in a scene. " \
+            "To place every wait yourself, build with `frame_sync: :manual`."
 
           HANDLER_MESSAGE =
             "A timer's `on_tick` has a `wait_vblank`, or calls a func that has one. That wait " \

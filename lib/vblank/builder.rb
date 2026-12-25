@@ -223,6 +223,7 @@ module VBlank
       @unique_names = Set.new  # variable names this build made unique (#unique_names)
       @hidden_variable_notes = []
       @placed_at_marks = {}.compare_by_identity # a statement #record_at put at an earlier place → that place
+      @replaced_statements = {}.compare_by_identity # a statement that left the tree → the one in its place
       @step_variables = {}.compare_by_identity # routine body → why → its shared hidden variable (#step_variable)
       @held_expressions = {}   # variable name → the value node it was set to (#register_held_expression)
       @value_statements = {}.compare_by_identity # value node → the statements it needs (#register_statements_for_value)
@@ -1662,11 +1663,28 @@ module VBlank
         children = mark.last.parent.children
         start = children.index { |statement| statement.equal?(mark.last) }
       end
+      if start.nil? && !statement_now(mark.last).equal?(mark.last)
+        standing = statement_now(mark.last)
+        children = standing.parent.children
+        start = children.index { |statement| statement.equal?(standing) }
+      end
       raise IR::InvariantError, "statements were put back at a place that is no longer recorded" unless start
 
       children.insert(start + 1, *made)
       made.each { |statement| @placed_at_marks[statement] = mark }
       answer
+    end
+
+    # +gone+ left the tree and +standing+ is in its place, so a mark made after +gone+ is after that.
+    def note_statement_replaced(gone, standing) # :nodoc:
+      @replaced_statements.delete(standing)
+      @replaced_statements[gone] = standing
+    end
+
+    # +statement+, or the one in its place now.
+    def statement_now(statement) # :nodoc:
+      statement = @replaced_statements[statement] while @replaced_statements.key?(statement)
+      statement
     end
 
     # A `repeat` with a stop test, likewise opened and closed rather than given a block.
@@ -2619,19 +2637,36 @@ module VBlank
     # variable holds a value of a clause naming it. Maps a scene func name → [state_var,
     # values], so a sprite/HUD declared inside that scene can be gated to when the scene is
     # live. A scene picked by several values (`when 1, 2 then call :over`) is up for each.
+    #
+    # Where two variables have an arm for a scene, it follows the first that can pick it
+    # (#pick_reaches?).
     def scan_scene_gates
-      values = Hash.new { |hash, target| hash[target] = [] }
-      vars = {}
+      forget_pick_flow
+      arms = Hash.new { |hash, target| hash[target] = [] }
       @program.walk do |node|
         next unless node.kind == :case
 
-        node.clauses.each do |value, target|
-          vars[target] ||= node.var
-          values[target] |= [value] if vars[target] == node.var
-        end
+        node.clauses.each { |value, target| arms[target] << [node, value] }
       end
-      vars.to_h { |target, var| [target, [var, values[target].freeze].freeze] }
+      arms.to_h do |target, found|
+        mixed = found.any? { |node, _| node.var != found.first.first.var }
+        var = ((mixed && found.find { |node, _| pick_reaches?(node, target) }) || found.first).first.var
+        [target, [var, found.filter_map { |node, value| value if node.var == var }.uniq.freeze].freeze]
+      end
     end
+
+    # Can the dispatch +node+ pick +_target+, which it has an arm for? The plain Ruby compiler
+    # makes a dispatch over every scene, whose variable may never hold some of their names.
+    def pick_reaches?(_node, _target) = true
+    private :pick_reaches?
+
+    # Does the build know that +node+ can pick +target+? The plain Ruby compiler cannot tell where
+    # the name is read from an Array the game changes.
+    def pick_known_to_reach?(node, target) = pick_reaches?(node, target)
+
+    # What a build worked out to answer #pick_reaches?, kept only while the program is unchanged.
+    def forget_pick_flow; end
+    private :pick_known_to_reach?, :forget_pick_flow
 
     # Gate an object's visibility to its scene: a scene-owned object is shown only when
     # both its own shown-flag is set AND its scene is the active one. Rides the object's
@@ -3211,10 +3246,16 @@ module VBlank
         scenes.each { |scene| held.number_for(scene) }
         @scene_name_sets << held
         clauses = held.names.each_with_index.map { |name, number| [number, :"_scene_#{name}"] }
-        swap_node(node, Build.case_(node.which.name, clauses))
+        dispatch = Build.case_(node.which.name, clauses)
+        note_pick_line(dispatch, (@pick_lines || {})[node])
+        swap_node(node, dispatch)
+        (@dispatches_by_var_name ||= {}.compare_by_identity)[dispatch] = true
         true
       end
     end
+
+    # Was +node+ made of a `call` of a variable (#convert_scene_name_dispatches)?
+    private def dispatch_by_var_name?(node) = !!@dispatches_by_var_name&.key?(node)
 
     def refuse_scene_routine_name_clash!(names)
       both = names.find { |name| @functions.key?(name) && @functions.key?(:"_scene_#{name}") }
@@ -3264,6 +3305,7 @@ module VBlank
       siblings = node.parent.children
       siblings[siblings.index { |child| child.equal?(node) }] = replacement
       replacement.parent = node.parent
+      note_statement_replaced(node, replacement)
     end
 
     # Note a variable on first mention, for the checks that ask which variables a game has

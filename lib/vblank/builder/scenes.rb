@@ -343,10 +343,16 @@ module VBlank
         end
         held = value.names or raise ArgumentError, no_names_message(value)
 
-        node = Build.call_one_of([], which: value.node)
+        node = Build.call_one_of(name_call_targets(held), which: value.node)
         @name_dispatches << [node, held]
+        note_pick_line(node, Messages::AuthorSource.author_source)
         record(node)
       end
+
+      # The routines a call by a name lists before the end of the build, which fills them in
+      # (#finalize_name_dispatches). The plain Ruby compiler lists the ones it may run
+      # (RubyCompiler::SetupSceneCalls).
+      private def name_call_targets(_held) = []
 
       # A value that holds plain numbers cannot name a routine. Say what to write instead,
       # which is the list form — the number is then a place in a list you give.
@@ -523,12 +529,43 @@ module VBlank
         @program.walk.select { |node| node.kind == :case && node.clauses.any? { |_, target| target.to_s.start_with?("_scene_") } }
       end
 
+      # What a scene shows follows one variable (#scan_scene_gates), so where two lines pick one
+      # scene by two variables, the second runs it with none of its pictures on the screen.
+      private def refuse_scene_picked_by_two_variables!
+        forget_pick_flow
+        picks = scene_picks.select { |node| pick_by_written_variable?(node) }
+        picks.combination(2) do |first, second|
+          next if first.var == second.var
+
+          scene = (scenes_reached_by(first) & scenes_reached_by(second)).find { |target| shows_own?(target) } or next
+          raise ArgumentError, two_variable_pick_message(scene.to_s.delete_prefix("_scene_"), first, second)
+        end
+      end
+
+      private def scenes_reached_by(node)
+        node.clauses.map(&:last).select { |target| target.to_s.start_with?("_scene_") && pick_known_to_reach?(node, target) }
+      end
+
+      # Is the variable +node+ picks by one the game wrote? The build makes copies of its own,
+      # each written as its line runs, which are not told apart here.
+      private def pick_by_written_variable?(node) = !node.var.start_with?("__")
+
+      private def two_variable_pick_message(scene, first, second)
+        here, there = [first, second].map { |node| pick_line(node) }
+        "#{here}: This line can pick the scene :#{scene}, and the line at #{there} picks it by another variable. " \
+          "What :#{scene} shows, its sprites, backgrounds and text, follows one variable. To fix this, pick the " \
+          "scene by one variable in the two lines."
+      end
+
+      # The dispatches that each stand for a line of the game that picks a scene.
+      private def scene_picking_lines = scene_picks
+
       # A scene picked by a fixed name or number must be picked by the game's one line that picks a
       # scene. What a scene shows is held to one variable (#scan_scene_gates), and a second line
       # would run its scene with what it shows held to another's. Must run before
       # #refuse_scene_picked_in_routine!, whose fix would only meet this one.
       def refuse_fixed_pick_beside_another_pick!
-        picks = scene_picks
+        picks = scene_picking_lines
         return if picks.size < 2
 
         unchanged = fixed_pick_variables
@@ -785,10 +822,11 @@ module VBlank
       # tree (not just statement children) reaches targets nested in else-branches.
       def verify_targets_defined!
         refuse_fixed_pick_beside_another_pick!
+        refuse_scene_picked_by_two_variables!
         refuse_missed_case!
 
         refuse_scene_picked_in_routine!
-        @program.walk { |node| node.callees.each { |target| check_target_defined!(target) } }
+        @program.walk { |node| node.callees.each { |target| check_target_defined!(target, node) } }
         refuse_unpicked_scene_setups!
       end
 
@@ -834,9 +872,9 @@ module VBlank
         body.walk.any? { |node| SceneParts::SCENES_OWN.include?(node.kind) }
       end
 
-      def check_target_defined!(name)
+      def check_target_defined!(name, node = nil)
         return if @functions.key?(name) || @ruby_compiler_hoisted&.key?(name)
-        raise ArgumentError, scene_called_by_name_message(name) if @functions.key?(:"_scene_#{name}")
+        raise ArgumentError, scene_called_by_name_message(name, node) if @functions.key?(:"_scene_#{name}")
 
         scene = name.to_s.delete_prefix("_scene_")
         if scene != name.to_s
@@ -850,7 +888,7 @@ module VBlank
       end
 
       # `call :title` where :title is a scene, outside a dispatch that picks scenes (#scene_case?).
-      def scene_called_by_name_message(name)
+      def scene_called_by_name_message(name, _node = nil)
         "`call :#{name}` names a scene, and a scene runs only from a dispatch that picks scenes. To fix this, " \
           "keep the name in a variable, such as `mode = :#{name}`, and write `call mode`. Or put the call in a " \
           "`case` after the `scene :#{name}` line: `case state`, then `when 0 then call :#{name}`. Each `when` " \

@@ -244,6 +244,483 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Above the game loop, `call mode` runs the scene that `mode` names there, as Ruby does.
+
+  def test_a_scene_picked_by_name_above_the_loop
+    agrees("call mode above game_loop", reads: %i[a], passes: 3) do
+      seen = 0
+      a = 0
+      mode = :swap
+      scene(:swap) { seen += 1 }
+      call mode
+      game_loop { a = seen }
+    end
+  end
+
+  def test_a_scene_picked_by_name_above_the_loop_and_in_it_where_play_changes_the_name
+    agrees("call mode above and in game_loop", reads: %i[seen], passes: 4) do
+      seen = 0
+      mode = :swap
+      scene(:swap) do
+        seen += 1
+        mode = :play
+      end
+      scene(:play) { seen += 10 }
+      call mode
+      game_loop { call mode }
+    end
+  end
+
+  # The second call above the loop takes the name the first one's scene gave.
+  def test_a_scene_that_renames_itself_above_the_loop_is_not_run_twice
+    agrees("call mode twice above game_loop", reads: %i[a], passes: 3) do
+      seen = 0
+      a = 0
+      mode = :swap
+      scene(:swap) do
+        seen += 1
+        mode = :play
+      end
+      scene(:play) { seen += 10 }
+      call mode
+      call mode
+      game_loop { a = seen }
+    end
+  end
+
+  def test_a_name_given_again_above_the_loop_after_the_scene_it_picked
+    agrees("call mode; mode = :play; call mode in game_loop", reads: %i[seen], passes: 3) do
+      seen = 0
+      mode = :splash
+      scene(:splash) { seen += 100 }
+      scene(:play) { seen += 1 }
+      call mode
+      mode = :play
+      game_loop { call mode }
+    end
+  end
+
+  def test_two_scenes_picked_by_one_name_above_the_loop
+    agrees("call mode; mode = :play; call mode above game_loop", reads: %i[a], passes: 3) do
+      seen = 0
+      a = 0
+      mode = :splash
+      scene(:splash) { seen += 100 }
+      scene(:play) { seen += 1 }
+      call mode
+      mode = :play
+      call mode
+      game_loop { a = seen }
+    end
+  end
+
+  def test_a_scene_picked_above_the_loop_by_a_name_read_from_an_array_and_a_hash
+    agrees("call modes[1]; call named[:start]", reads: %i[a], passes: 3) do
+      seen = 0
+      a = 0
+      scene(:splash) { seen += 100 }
+      scene(:play) { seen += 1 }
+      modes = %i[splash play]
+      named = { start: :splash }
+      call modes[1]
+      call named[:start]
+      game_loop { a = seen }
+    end
+  end
+
+  def test_a_scene_picked_by_name_in_a_block_above_the_loop
+    agrees("2.times { call mode } above game_loop", reads: %i[a], passes: 3) do
+      seen = 0
+      a = 0
+      mode = :swap
+      scene(:swap) { seen += 1 }
+      2.times { call mode }
+      game_loop { a = seen }
+    end
+  end
+
+  def test_a_name_given_again_above_the_loop_that_play_changes_too
+    agrees("call mode; mode = :play above, mode = :splash in game_loop", reads: %i[seen], passes: 4) do
+      seen = 0
+      mode = :splash
+      scene(:splash) { seen += 100 }
+      scene(:play) { seen += 1 }
+      call mode
+      mode = :play
+      game_loop do
+        call mode
+        mode = :splash
+      end
+    end
+  end
+
+  def test_a_scene_picked_above_the_loop_by_a_name_in_an_instance_variable
+    agrees("call @mode above and in game_loop", reads: %i[seen], passes: 3) do
+      seen = 0
+      @mode = :splash
+      scene(:splash) do
+        seen += 100
+        @mode = :play
+      end
+      scene(:play) { seen += 1 }
+      call @mode
+      game_loop { call @mode }
+    end
+  end
+
+  # A name a `func` gave on the console, above the loop, is the name the call after it takes.
+  def test_a_scene_picked_above_the_loop_by_a_name_a_func_gave
+    agrees("call :turn; call mode above game_loop", reads: %i[a], passes: 3) do
+      seen = 0
+      a = 0
+      mode = :splash
+      scene(:splash) { seen += 100 }
+      scene(:play) { seen += 1 }
+      func(:turn) { mode = :play }
+      call :turn
+      call mode
+      game_loop { a = seen }
+    end
+  end
+
+  # What a routine run by such a call writes is read from the console's number by the lines after.
+
+  def test_a_number_a_scene_picked_by_name_above_the_loop_writes_is_read_after_it
+    agrees("call mode; s = Pt.new(r + 1), the scene adds to r", reads: %i[a b], passes: 3) do
+      r = 3
+      a = 0
+      b = 0
+      mode = :swap
+      scene(:swap) { r += 5 }
+      call mode
+      q = AnswerPoint.new(r + 1, 0, 0)
+      row = [r + 2, 5]
+      game_loop do
+        a = q.x
+        b = row[0]
+      end
+    end
+  end
+
+  def test_a_number_a_routine_picked_by_a_var_above_the_loop_writes_is_read_after_it
+    agrees("call of a var holding a Symbol, then the number the routine adds to", reads: %i[a b], passes: 3) do
+      r = 3
+      a = 0
+      b = 0
+      mode = var(:mode, :swap) # `var`: the form that keeps a name in a variable
+      func(:swap) { r += 5 }
+      call mode
+      s = r + 1
+      q = AnswerPoint.new(r + 2, 0, 0)
+      game_loop do
+        a = s
+        b = q.x
+      end
+    end
+  end
+
+  # A name that is a `func` stays a plain call.
+  def test_a_func_picked_by_name_above_the_loop
+    agrees("call mode, a func", reads: %i[a], passes: 3) do
+      seen = 0
+      a = 0
+      mode = :count
+      func(:count) { seen += 1 }
+      call mode
+      call mode
+      game_loop { a = seen }
+    end
+  end
+
+  # Splash, then a `case` over the other scenes: two variables, and no scene picked by both.
+  def test_a_scene_picked_by_name_above_the_loop_beside_a_case_over_other_scenes
+    agrees("call mode, then case state", reads: %i[seen], passes: 3) do
+      seen = 0
+      state = 0
+      mode = :splash
+      scene(:splash) { seen += 100 }
+      scene(:title) { seen += 1 }
+      scene(:play) { seen += 10 }
+      call mode
+      game_loop do
+        case state
+        when 0 then call :title
+        when 1 then call :play
+        end
+        state = 1
+      end
+    end
+  end
+
+  # A line of the setting up that sets a number again after a `call` of a name stores it where the
+  # line is, though the call was replaced by what it runs.
+  def test_a_number_set_again_after_a_call_of_a_funcs_name
+    agrees("call mode, a func, then score += 5", reads: %i[score], passes: 3) do
+      score = 3
+      func(:w) { score += 1 }
+      mode = :w
+      call mode
+      score += 5
+      game_loop {}
+    end
+    agrees("call fs[0], then score = 5", reads: %i[score], passes: 3) do
+      score = 3
+      fs = [:up]
+      func(:up) { score += 1 }
+      call fs[0]
+      score = 5
+      game_loop { call :up }
+    end
+    agrees("call mode, a scene, then score = 5", reads: %i[score], passes: 3) do
+      score = 3
+      scene(:w) { score += 1 }
+      scene(:play) { score += 1 }
+      mode = :w
+      call mode
+      score = 5
+      mode = :play
+      game_loop { call mode }
+    end
+  end
+
+  def test_self_call_of_a_name_above_the_loop
+    agrees("self.call(mode)", reads: %i[seen], passes: 3) do
+      seen = 0
+      scene(:title) { seen += 1 }
+      mode = :title
+      self.call(mode)
+      game_loop { call mode }
+    end
+  end
+
+  def test_a_call_of_a_scene_in_a_method_above_the_loop_is_refused
+    refused("a method calls the scene", /a `call` in a method cannot run a scene above the `game_loop`/) do
+      scene(:title) {}
+      mode = :title
+      def self.go(name) = call(name)
+      go(mode)
+      game_loop { call mode }
+    end
+  end
+
+  def test_two_calls_of_names_on_one_line_above_the_loop_are_refused
+    refused("call m1; call m2 on one line", /`call` written two times on one line/) do
+      scene(:a) {}
+      scene(:b) {}
+      m1 = :a
+      m2 = :b
+      call m1; call m2
+      game_loop {}
+    end
+  end
+
+  # A routine the console ran writes the Array, and Ruby still reads the name from before.
+  def test_a_name_read_from_an_array_a_routine_wrote_is_refused
+    refused("call h[0]", /`h\[0\]` used above the loop after the console writes it/) do
+      score = 0
+      h = [:b]
+      func(:b) { score = 1 }
+      func(:c) { score = 2 }
+      func(:d) { h[0] = :c }
+      call :d
+      call h[0]
+      game_loop {}
+    end
+    refused("m = h[0]; call m", /`h\[0\]` used above the loop after the console writes it/) do
+      score = 0
+      h = [:b]
+      func(:b) { score = 1 }
+      func(:c) { score = 2 }
+      func(:d) { h[0] = :c }
+      call :d
+      m = h[0]
+      call m
+      game_loop {}
+    end
+  end
+
+  # An Array no routine wrote before the line reads it as Ruby does.
+  def test_a_name_read_from_an_array_no_routine_wrote_before
+    agrees("call h[0], written only by the loop", reads: %i[score], passes: 3) do
+      score = 0
+      h = [:b]
+      func(:b) { score += 1 }
+      func(:c) { score += 10 }
+      call h[0]
+      game_loop { h[0] = :c }
+    end
+  end
+
+  # A routine that a call above the loop ran may have given the place another name, which the
+  # next call runs.
+  def test_a_call_by_a_name_a_routine_gave_runs_it
+    agrees("the second call runs the func the first one named", reads: %i[out], passes: 3) do
+      n = 1
+      out = 0
+      mode = :d
+      func(:d) { mode = :e }
+      func(:e) { n = 9 }
+      call mode
+      call mode
+      m = n + 1
+      game_loop { out = m }
+    end
+    agrees("an object made with the number, three funcs on", reads: %i[out], passes: 3) do
+      n = 1
+      out = 0
+      mode = :d
+      func(:d) { mode = :e }
+      func(:e) { mode = :f }
+      func(:f) { n = 9 }
+      call mode
+      call mode
+      call mode
+      held = AnswerPoint.new(n, 0, 0)
+      game_loop { out = held.x }
+    end
+    agrees("a scene gives a func's name", reads: %i[out], passes: 3) do
+      n = 1
+      out = 0
+      mode = :d
+      scene(:d) { mode = :e }
+      func(:e) { n = 9 }
+      call mode
+      call mode
+      m = n
+      game_loop { out = m }
+    end
+    agrees("the name given under a test, so the console picks", reads: %i[out], passes: 3) do
+      n = 1
+      out = 0
+      mode = :d
+      func(:d) { mode = :e if rand(0..1) < 2 }
+      func(:e) { n = 9 }
+      call mode
+      call mode
+      m = n
+      game_loop { out = m }
+    end
+  end
+
+  # `call f`, f naming one func, holds no number for the game to share.
+  def test_a_number_held_after_a_call_of_a_name_above_the_loop
+    agrees("call mode, then an object holds the number", reads: %i[out], passes: 3) do
+      n = 1
+      out = 0
+      mode = :f
+      func(:f) { n = 9 }
+      call mode
+      held = AnswerPoint.new(n, 0, 0)
+      game_loop { out = held.x }
+    end
+  end
+
+  def test_a_local_given_a_name_a_routine_set_holds_the_name
+    agrees("m2 = mode, then call m2", reads: %i[out], passes: 3) do
+      out = 0
+      func(:b) { out = 1 }
+      mode = :d
+      func(:d) { mode = :b if rand(0..1) < 2 }
+      call mode
+      m2 = mode
+      call m2
+      game_loop {}
+    end
+    agrees("m2 = mode, then call m2 in the loop", reads: %i[out], passes: 3) do
+      out = 0
+      func(:b) { out += 1 }
+      mode = :d
+      func(:d) { mode = :b if rand(0..1) < 2 }
+      call mode
+      m2 = mode
+      game_loop { call m2 }
+    end
+  end
+
+  def test_a_name_read_from_an_array_before_a_routine_wrote_it
+    agrees("m = h[0] read before the call that writes it", reads: %i[out], passes: 3) do
+      out = 0
+      func(:b) { out = 1 }
+      func(:c) { out = 2 }
+      h = [:b]
+      m = h[0]
+      func(:d) { h[0] = :c }
+      call :d
+      call m
+      game_loop {}
+    end
+  end
+
+  # What a scene shows is held to one variable, so one scene picked by two is refused.
+  def test_a_scene_picked_above_the_loop_and_by_another_variable_in_it_is_refused
+    refused("call mode above game_loop, call other in it", /What :splash shows.*follows one variable/) do
+      screen :tiled
+      image(:dot, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      mode = :splash
+      other = :title
+      scene(:splash) { sprite(:one, at: [0, 0], facing: { right: :dot }) }
+      scene(:title) {}
+      call mode
+      game_loop do
+        call other
+        other = :splash
+      end
+    end
+  end
+
+  def test_a_scene_with_a_sprite_of_its_own_picked_by_two_vars_is_refused
+    refused("call a; call mode, both pick :hud, which shows a sprite", /What :hud shows.*follows one variable/) do
+      screen :tiled
+      image(:dot, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      a = var(:a, :title) # `var`: the form that keeps a name in a variable
+      mode = var(:mode, :hud)
+      scene(:title) { a = :hud }
+      scene(:hud) { sprite(:one, at: [0, 0], facing: { right: :dot }) }
+      game_loop do
+        call a
+        call mode
+      end
+    end
+  end
+
+  # A scene that shows nothing of its own runs the same by either variable.
+  def test_a_scene_that_shows_nothing_is_picked_by_two_vars
+    agrees("call a; call mode, both pick :hud", reads: %i[seen], passes: 3) do
+      seen = 0
+      a = :title
+      mode = :hud
+      scene(:title) { seen += 1 }
+      scene(:hud) { seen += 10 }
+      game_loop do
+        call a
+        call mode
+        a = :hud
+        mode = :title
+      end
+    end
+  end
+
+  # Two variables that share no scene each pick their own.
+  def test_two_cases_over_other_scenes_are_built
+    agrees("case state and case other, no scene in both", reads: %i[seen], passes: 3) do
+      seen = 0
+      state = 0
+      other = 0
+      scene(:title) { seen += 1 }
+      scene(:hud) { seen += 10 }
+      game_loop do
+        case state
+        when 0 then call :title
+        end
+        case other
+        when 0 then call :hud
+        end
+        state = 1
+        other = 1
+      end
+    end
+  end
+
   # A name the game picks means the number of whichever name it holds.
   def test_roll_of_a_name_that_the_game_changes_writes_that_number
     agrees("roll which", reads: %i[hearts lives], passes: 4) do

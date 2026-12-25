@@ -200,6 +200,9 @@ module ScenesGames
   end
 end
 
+# What the Array of Structs of a test below holds: a name a game calls by.
+NamedStep = Struct.new(:mode)
+
 class TestScenes < Minitest::Test
   include RubyAnswers
   include ScenesGames
@@ -239,6 +242,143 @@ class TestScenes < Minitest::Test
     end
 
     refute_equal shown.call(2), shown.call(6), "the title's sprite goes when play takes over"
+  end
+
+  # A `call` of a name has an arm for every scene, so a name that is only ever a func's has one
+  # for a scene it can never pick. What the scene shows follows the variable that can.
+  def test_a_scenes_sprite_shows_where_a_call_of_a_funcs_name_comes_before_it
+    built = VBlank.game("FUNCSFIRST", consoles: [game_console]) do
+      screen :tiled
+      image(:red_box, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      picked = :title
+      step = :tick
+      ticks = 0
+      scene(:title) { sprite(:hero, at: [40, 40], facing: { right: :red_box }) }
+      scene(:over) { picked = :title }
+      func(:tick) { ticks += 1 }
+      func(:tock) { step = :tick }
+      game_loop do
+        step = :tock if ticks == 90
+        picked = :over if ticks == 90
+        call step
+        call picked
+      end
+    end
+
+    assert_equal Color.resolve(:red), game_player.run(built.program(console: game_console), frames: 4).screen.pixel(44, 44)
+  end
+
+  # A scene called above the game loop, by a variable no game code writes, is on the screen
+  # until the loop picks another, so a splash held by waits is seen.
+  def test_a_splash_called_above_the_loop_shows_while_the_setting_up_waits
+    built = VBlank.game("SPLASHHELD", consoles: [game_console]) do
+      screen :tiled
+      image(:red_box, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:green_box, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      scene(:splash) { sprite(:logo, at: [40, 40], facing: { right: :red_box }) }
+      scene(:title) { sprite(:name, at: [60, 40], facing: { right: :green_box }) }
+      scene(:play) {}
+      first = :splash
+      call first
+      60.times { wait_vblank }
+      mode = :title
+      game_loop do
+        call mode
+        mode = :play
+      end
+    end
+
+    logo = ->(frames) { game_player.run(built.program(console: game_console), frames: frames).screen.pixel(44, 44) }
+
+    assert_equal Color.resolve(:red), logo.call(30), "the splash while the setting up waits"
+    refute_equal Color.resolve(:red), logo.call(70), "the splash once the game loop has picked"
+  end
+
+  # Two places hold two names, and each call runs its scene: both show, as where the game loop
+  # picks by two variables it writes.
+  def test_two_calls_above_the_loop_by_two_places_show_both_scenes
+    built = VBlank.game("TWOPLACES", consoles: [game_console]) do
+      screen :tiled
+      image(:red_box, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:green_box, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      scene(:left) { sprite(:one, at: [40, 40], facing: { right: :red_box }) }
+      scene(:right) { sprite(:two, at: [60, 40], facing: { right: :green_box }) }
+      m1 = :left
+      m2 = :right
+      call m1
+      call m2
+      game_loop {}
+    end
+
+    assert_both_boxes_shown(built)
+  end
+
+  def test_two_calls_above_the_loop_by_two_vars_show_both_scenes
+    built = VBlank.game("TWOVARS", consoles: [game_console]) do
+      screen :tiled
+      image(:red_box, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:green_box, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      scene(:left) { sprite(:one, at: [40, 40], facing: { right: :red_box }) }
+      scene(:right) { sprite(:two, at: [60, 40], facing: { right: :green_box }) }
+      m1 = var(:first_pick, :left)
+      m2 = var(:second_pick, :right)
+      call m1
+      call m2
+      game_loop {}
+    end
+
+    assert_both_boxes_shown(built)
+  end
+
+  private def assert_both_boxes_shown(built)
+    screen = game_player.run(built.program(console: game_console), frames: 4).screen
+    assert_equal [Color.resolve(:red), Color.resolve(:green)], [screen.pixel(44, 44), screen.pixel(64, 44)]
+  end
+
+  # A name read from an Array of Structs may be any, as far as the build can tell, so it refuses
+  # no line that picks a scene for it.
+  def test_a_name_read_from_an_array_of_structs_is_picked_beside_a_case
+    built = VBlank.game("STRUCTNAMES", consoles: [game_console]) do
+      screen :tiled
+      image(:red_box, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      steps = [NamedStep.new(:tick), NamedStep.new(:tock)]
+      step = :tick
+      last = :title
+      ticks = 0
+      state = 0
+      at = 0
+      scene(:title) { sprite(:hero, at: [40, 40], facing: { right: :red_box }) }
+      scene(:over) {}
+      func(:tick) { ticks += 1 }
+      func(:tock) { ticks += 2 }
+      game_loop do
+        step = steps[at].mode
+        case state
+        when 0 then call :title
+        when 1 then call :over
+        end
+        call step
+        at = (at + 1) & 1
+        state = (state + 1) & 1 if ticks > 100
+        last = :over if last == :title && ticks > 100
+      end
+    end
+
+    assert_equal Color.resolve(:red), game_player.run(built.program(console: game_console), frames: 4).screen.pixel(44, 44)
+  end
+
+  # The colours of a box in each of two scenes, after a game whose setting up the block writes.
+  private def boxes_of_two_scenes(title, &setup)
+    built = VBlank.game(title, consoles: [game_console]) do
+      screen :tiled
+      image(:red_box, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:green_box, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      scene(:left) { sprite(:one, at: [40, 40], facing: { right: :red_box }) }
+      scene(:right) { sprite(:two, at: [60, 40], facing: { right: :green_box }) }
+      instance_exec(&setup)
+    end
+    screen = game_player.run(built.program(console: game_console), frames: 4).screen
+    [screen.pixel(44, 44), screen.pixel(64, 44)]
   end
 
   # ========================================================================

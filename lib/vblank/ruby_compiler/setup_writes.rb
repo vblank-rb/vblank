@@ -88,10 +88,10 @@ module VBlank
       # next build. Asked once every routine is built.
       def note_setup_call_writes
         refuse_stale_reads!
-        called = @ruby_compiler_setup_calls or return
+        return unless @ruby_compiler_setup_calls
 
         routines = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
-        waiting = called.to_a
+        waiting = routines_setup_may_run.to_a
         reached = Set.new
         until waiting.empty?
           name = waiting.shift
@@ -102,6 +102,9 @@ module VBlank
           @ruby_compiler_places.note_setup_routine(name, steps, slots_of(steps))
         end
       end
+
+      # The routines the setting up called, or may run by a name (SetupSceneCalls).
+      private def routines_setup_may_run = @ruby_compiler_setup_calls
 
       # The place each variable +steps+ read or write keeps, by the variable's name.
       private def slots_of(steps)
@@ -184,15 +187,25 @@ module VBlank
         worked_out = !held.handle? && !variables_read(held.node).empty?
         return unless worked_out || reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
 
+        symbol = symbol_copied_from(held)
         keeping_numbers_from_writes do
-          # The variable starts at 0, of the number's kind, and the line stores it where it stands.
+          # The variable starts at 0, of the number's kind, or at a Symbol the one copied may
+          # hold, and the line stores it where it stands.
           variable = @ruby_compiler_places.variable_of(key) || begin
-            binding.local_variable_set(name, Kinds::Variable.fraction_value?(held) ? 0.0 : 0)
+            binding.local_variable_set(name, symbol || (Kinds::Variable.fraction_value?(held) ? 0.0 : 0))
             @ruby_compiler_places.write(key, binding, place)
           end
-          variable.write(held, place)
+          variable.write(symbol ? Kinds::State.new(handle: held) : held, place)
           give_local_variable(binding, name, variable, place)
         end
+      end
+
+      # A Symbol +held+ may hold, where it is the variable of a place that holds Symbols, or nil.
+      # A local given it copies a Symbol, and not the Symbol's number.
+      private def symbol_copied_from(held)
+        return unless held.handle? && game_scene_variable(@ruby_compiler_places.key_of_variable(held.node.name))
+
+        @state_names.held_by(held.node.name)&.find { |each| !each.nil? }
       end
 
       # Does the expression +node+ read a number of the setting up written on the console, or a
@@ -397,7 +410,8 @@ module VBlank
       # The line of the program that follows +mark+.
       private def line_after(mark)
         lines = @program.children
-        lines[mark.last ? lines.index { |line| line.equal?(mark.last) } + 1 : 0]
+        last = statement_now(mark.last)
+        lines[last ? lines.index { |line| line.equal?(last) } + 1 : 0]
       end
 
       # +statement+, a line of the setting up recorded after +mark+, is about to write a variable a
@@ -760,7 +774,10 @@ module VBlank
       end
 
       def watch_locals_worked_out
-        @ruby_compiler_setup_parts.after_local_writes { |at, local, line| keep_number_worked_out(at, local, line) }
+        @ruby_compiler_setup_parts.after_local_writes do |at, local, line|
+          keep_number_worked_out(at, local, line)
+          note_scene_name_given(at, local)
+        end
         @ruby_compiler_setup_parts.name_writing_lines { |variable_name| written_line_words(variable_name) }
         @ruby_compiler_setup_parts.before_rebinds do |at, held, line, item|
           # A block being recorded runs its lines more than once, where a copy would start again.

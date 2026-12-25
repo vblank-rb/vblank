@@ -526,6 +526,14 @@ module VBlank
         RUBY
       end
 
+      # `call`, noted where a line of the setting up reads the name it gives (SetupSceneCalls).
+      # Defined here, so a walk's call of it finds it among the builder's.
+      def call(name, number: nil)
+        read = scene_name_read_by_setup_line(name, number) or return note_setup_call_in_method(name, super)
+
+        record_setup_scene_call(read)
+      end
+
       # The arguments a verb goes on reading, handed to it in setup walked as game code
       # (ReadingVerbs). Made of text, as above. Defined here, not in ReadingVerbs::Setup, so a
       # walk's call of the verb finds it among the builder's.
@@ -562,6 +570,7 @@ module VBlank
       include FixedPicks::Building
       include PickedNames
       include SetupWrites
+      include SetupSceneCalls
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
@@ -2748,7 +2757,8 @@ module VBlank
         children = mark.container.children
         # A mark is taken just before the statements asked about, so it is found from the end of a
         # long list.
-        start = mark.last ? children.rindex { |statement| statement.equal?(mark.last) } : -1
+        last = statement_now(mark.last)
+        start = last ? children.rindex { |statement| statement.equal?(last) } : -1
         start ? children.drop(start + 1) : nil
       end
 

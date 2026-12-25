@@ -71,6 +71,24 @@ module VBlank
         found
       end
 
+      # Each `call` written on line +lineno+ of the game block with one argument, on the game, as
+      # [the argument, how many blocks of the game block the line is in]. A method that the block
+      # defines has locals of its own, so its lines are left out.
+      def calls_written_on(lineno)
+        found = []
+        waiting = [[@block, -1]]
+        until waiting.empty?
+          node, blocks = waiting.pop
+          next if node.is_a?(Prism::DefNode)
+
+          arguments = (node.arguments&.arguments if node.is_a?(Prism::CallNode) && node.name == :call && (!node.receiver || node.receiver.is_a?(Prism::SelfNode)))
+          found << [arguments.first, blocks] if arguments&.size == 1 && node.location.start_line == lineno
+          blocks += 1 if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
+          node.compact_child_nodes.each { |child| waiting << [child, blocks] }
+        end
+        found
+      end
+
       # A number a local of the game block held, and where in the statements setup had recorded when
       # it was seen to hold it (Builder#statement_mark).
       Assigned = Data.define(:number, :mark)
