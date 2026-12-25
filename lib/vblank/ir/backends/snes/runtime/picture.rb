@@ -46,8 +46,9 @@ module VBlank
           #                        runs of tiles to send (Paint's rt_paint_prepare), nothing else
           #   rt_upload_whole      the first pass, with the screen still off
           #   rt_upload            what the pass changed, in the blank
-          #   rt_sprites_begin     every sprite hidden, ready for a pass's sprites
+          #   rt_sprites_begin     ready for a pass's sprites
           #   rt_sprite_place      one sprite placed: its pieces into the sprite table
+          #   rt_sprites_end       the entries the last pass wrote and this one did not, hidden
           #   rt_background_put_up   a map onto a layer, from its corner (or keeping its scroll)
           #   rt_background_scroll   where a layer's view sits
           #   rt_set_cell          one cell of a layer's map changed
@@ -95,17 +96,21 @@ module VBlank
             # A row of the sprite table's size, in its two bits of the upper table: the larger of the
             # two sizes OBSEL names.
             SPRITE_SIZE_BIT = 2
+            SPRITE_UPPER_BITS = 512 # Where the upper table starts, after 128 entries of four bytes
 
             # The sprite table's shadow (544 bytes: 128 rows of four, then 32 bytes of each row's two
             # top bits), and the sprites the game placed in its last pass, for a reader: how many,
             # then for each, whose (SpriteNames's number), which picture, and where.
             SHADOW_OAM = "rt shadow oam"
             DRAWN = "rt drawn"
+            DRAWN_END = "rt drawn end"   # Where the next sprite's record goes, in bytes
             DRAWN_BYTES = 8
             MOST_SPRITES = 128
-            # The next row of the sprite table to write, counting down: the back-most sprite is
-            # placed first, in the last row, since the console draws a lower row in front.
-            NEXT_ROW = "rt next row"
+            # Where the lowest entry written starts in the table, four bytes an entry. Entries are
+            # handed out counting down: the back-most sprite is placed first, in the last entry,
+            # since the console draws a lower entry in front.
+            NEXT_ENTRY_AT = "rt next entry" # The pass's
+            LAST_ENTRY_AT = "rt last entry" # The pass before it
             # Each layer's state: where the map to copy is (three bytes and a spare), how many bytes,
             # whether a copy is waiting, its map register, its grid's columns, and its scroll.
             LAYERS = "rt layers"
@@ -226,6 +231,14 @@ module VBlank
             # Work RAM's first byte, where the work RAM port counts from.
             WORK_RAM = 0x7E0000
 
+            # How far a piece reaches past its own place, so one test asks every piece of a game
+            # about the screen: the width of its largest piece, less one.
+            def self.piece_reach(squares) = (squares ? Art::SQUARE : 8) - 1
+
+            # The bytes of one piece in a picture's table: down, across and tile, a word each, and
+            # its size bit in a game with squares.
+            def self.piece_bytes(squares) = squares ? 8 : 6
+
             module_function
 
             # +bar+ for a game with a status bar, +bends+ for one with a background bent row by row,
@@ -299,9 +312,11 @@ module VBlank
                   memory.reserve_far(bend_tables(layer), BEND_TABLE_BYTES * 2)
                 end
               end
-              memory.reserve_far(SHADOW_OAM, 544)
+              memory.reserve_far(SHADOW_OAM, 545) # a byte past the table, for the word read at its last
               memory.reserve_far(DRAWN, 2 + (MOST_SPRITES * DRAWN_BYTES))
-              memory.reserve(NEXT_ROW, 2)
+              memory.reserve(NEXT_ENTRY_AT, 2)
+              memory.reserve(LAST_ENTRY_AT, 2)
+              memory.reserve(DRAWN_END, 2)
               memory.reserve(LAYERS, layer_maps(third_layer).length * LAYER_STATE_BYTES)
               memory.reserve(CELLS, 2)
               memory.reserve_table(CELL_ENTRIES, MOST_CELLS * 4)
@@ -363,7 +378,8 @@ module VBlank
               if painted
                 asm.jsl(asm.long("rt_paint_start"))
                 emit_sprites_over_picture_start(asm) if sprites_over_picture
-                asm.jml(asm.long("rt_sprites_begin"))
+                asm.jsl(asm.long("rt_sprites_begin"))
+                asm.jml(asm.long("rt_sprites_end"))
                 return
               end
 
@@ -392,6 +408,7 @@ module VBlank
               emit_dma(asm, h::DMA_TO_ONE_PORT, h::CGDATA, asm.imm("art colors"), asm.bank_of("art colors"), 512)
               asm.jsl(asm.long("rt_colors_start")) if changing_colors
               asm.jsl(asm.long("rt_sprites_begin"))
+              asm.jsl(asm.long("rt_sprites_end"))
               asm.rtl
             end
 
@@ -641,94 +658,100 @@ module VBlank
               emit_dma(asm, h::DMA_TO_ONE_PORT | h::DMA_FIXED_SOURCE, h::WMDATA, asm.imm(label), asm.bank_of(label), bytes)
             end
 
-            # SPRITES. rt_sprites_begin hides every row of the sprite table and forgets the sprites
-            # of the last pass. rt_sprite_place(poses, pose, x, y, whose) places one: +poses+ is the
-            # 24-bit place of the sprite's table of pictures (how many, then each picture's number),
-            # +pose+ which of them it shows — none for a number outside the table — and +whose+ the
-            # sprite's number for a reader (SpriteNames); in a game with sprites among the
-            # backgrounds, a sixth number flips each piece's priority bits. Each piece of the picture is a row of the
-            # table, at the sprite's place plus the piece's own; a piece wholly off the screen is not
-            # written, and nor is any piece once the table's 128 rows are used.
+            # SPRITES. A pass calls rt_sprites_begin, rt_sprite_place for each sprite it shows, the
+            # back-most first, and rt_sprites_end. rt_sprite_place(poses, pose, x, y, whose) places
+            # one: +poses+ is the 24-bit place of the sprite's table of pictures (how many, then
+            # each picture's number), +pose+ which of them it shows — none for a number outside the
+            # table — and +whose+ the sprite's number for a reader (SpriteNames); in a game with
+            # sprites among the backgrounds, a sixth number flips each piece's priority bits. Each
+            # piece of the picture is an entry of the table, at the sprite's place plus the piece's
+            # own; a piece wholly off the screen is not written, and nor is any piece once the
+            # table's 128 entries are used.
             #
-            # A row's place on the screen is nine bits across and eight down, and both come round: a
-            # piece at -3 across is kept as 509, which the console draws three columns off the left
-            # edge, and one at -3 down as 253, which it draws with its top three rows above the
-            # screen. So a piece that reaches the screen is written as its place's low bits, and one
-            # that does not is not written at all, where coming round would show it somewhere else.
+            # ### Where a piece is on the screen
+            #
+            # An entry's place is nine bits across and eight down, and both come round: a piece at
+            # -3 across is kept as 509, which the console draws three columns off the left edge, and
+            # one at -3 down as 253, which it draws with its top three rows above the screen. So a
+            # piece that reaches the screen is written as its place's low bits, and one that does
+            # not is not written at all, where coming round would show it somewhere else.
             #
             # A square of 16×16 reaches eight pixels further, so with +squares+ every piece is asked
-            # about that reach. A small piece just off an edge then takes a row and draws nothing,
-            # which is a few rows at worst for what the squares save. Each piece carries its own
-            # size bit, and a row's two bits in the upper table are that and across's ninth bit.
+            # about that reach. A small piece just off an edge then takes an entry and draws
+            # nothing, which is a few entries at worst for what the squares save. Each piece carries
+            # its own size bit, and an entry's two bits in the upper table are that and across's
+            # ninth bit.
+            #
+            # ### Which entries are hidden
+            #
+            # Entries are handed out counting down from the last, so a pass writes the ones from
+            # where NEXT_ENTRY_AT stops to the end. Every entry below the last pass's stop is hidden
+            # already, so a pass hides only what the last one wrote and it did not: nothing where
+            # the same sprites stay. At power-on work RAM is clear (Boot), so the first pass hides
+            # every entry it does not write.
             def emit_sprites(asm, memory, work, depths = false, squares = false)
-              reach = (squares ? Art::SQUARE : 8) - 1
+              emit_sprites_begin(asm, memory)
+              emit_sprites_end(asm, memory, work)
+              emit_sprite_place(asm, memory, work, depths, squares)
+            end
+
+            def emit_sprites_begin(asm, memory)
+              oam = memory[SHADOW_OAM]
+              asm.label("rt_sprites_begin")
+              asm.lda(0)
+              16.times { |word| asm.sta(asm.long(oam + SPRITE_UPPER_BITS + (word * 2))) } # no upper bit set
+              asm.sta(asm.abs(memory[DRAWN_END]))
+              asm.lda(MOST_SPRITES * 4)
+              asm.sta(asm.abs(memory[NEXT_ENTRY_AT]))
+              asm.rtl
+            end
+
+            # The count of sprites noted for a reader, and the entries hidden that the last pass
+            # wrote and this one did not.
+            def emit_sprites_end(asm, memory, work)
+              oam = memory[SHADOW_OAM]
+              stop = work
+
+              asm.label("rt_sprites_end")
+              asm.lda(asm.abs(memory[DRAWN_END]))
+              3.times { asm.lsr } # eight bytes a sprite
+              asm.sta(asm.long(memory[DRAWN]))
+              asm.lda(asm.abs(memory[NEXT_ENTRY_AT]))
+              asm.sta(asm.direct(stop))
+              asm.ldx(asm.abs(memory[LAST_ENTRY_AT]))
+              asm.bra("rt_sprites_end_more")
+              asm.label("rt_sprites_end_hide")
+              asm.lda(HIDDEN_Y << 8)
+              asm.sta(asm.long_x(oam)) # x 0, y below the screen
+              4.times { asm.inx }
+              asm.label("rt_sprites_end_more")
+              asm.cpx(asm.direct(stop))
+              asm.bcc("rt_sprites_end_hide")
+              asm.lda(asm.abs(memory[NEXT_ENTRY_AT]))
+              asm.sta(asm.abs(memory[LAST_ENTRY_AT]))
+              asm.rtl
+            end
+
+            def emit_sprite_place(asm, memory, work, depths, squares)
+              reach = piece_reach(squares)
+              stride = piece_bytes(squares)
               r = ->(n) { Memory.register(n) }
-              # How many pieces are left: R5, or R6 where R5 is the sixth number, the priority bits
-              # flipped in each piece's attributes (in front of every background, 3, made 2 or 1).
-              count = depths ? r.call(6) : r.call(5)
+              # Where the picture's pieces end: R5, or R6 where R5 is the sixth number, the priority
+              # bits flipped in each piece's attributes (in front of every background, 3, made 2 or
+              # 1).
+              stop = depths ? r.call(6) : r.call(5)
               oam = memory[SHADOW_OAM]
               drawn = memory[DRAWN]
               pointer = work # the picture's pieces, three bytes and a spare
-              piece_x = work + 4
+              spare = work + 4
               piece_y = work + 6
-
-              # Only the rows the last pass wrote are hidden again. Rows are handed out counting down
-              # from the last, so the rows a pass wrote are the ones from where NEXT_ROW stopped to
-              # the end, and every row above that is still as the begin before hid it. Hiding all
-              # 128 rows was 128 turns of a loop of nine every pass, a sprite or none; this is a
-              # turn for each row the last pass showed. At power-on NEXT_ROW is nought (Boot clears
-              # work RAM), so the first begin hides every row.
-              asm.label("rt_sprites_begin")
-              asm.lda(asm.abs(memory[NEXT_ROW]))
-              asm.asl
-              asm.asl
-              asm.tax # four bytes a row
-              asm.cpx(512)
-              asm.beq("rt_sprites_begin_none")
-              asm.label("rt_sprites_begin_row")
-              asm.lda(HIDDEN_Y << 8)
-              asm.sta(asm.long_x(oam)) # x 0, y below the screen
-              asm.lda(0)
-              asm.sta(asm.long_x(oam, 2))
-              asm.inx
-              asm.inx
-              asm.inx
-              asm.inx
-              asm.cpx(512)
-              asm.bne("rt_sprites_begin_row")
-              # The top bits: a byte holds four rows' two each, so from the byte the first row
-              # written is in (a word at a time, from an even byte) to the end.
-              asm.lda(asm.abs(memory[NEXT_ROW]))
-              asm.lsr
-              asm.lsr
-              asm.and_a(0xFFFE)
-              asm.clc
-              asm.adc(512)
-              asm.tax
-              asm.lda(0)
-              asm.label("rt_sprites_begin_top_bits")
-              asm.sta(asm.long_x(oam)) # no row's top bits set
-              asm.inx
-              asm.inx
-              asm.cpx(544)
-              asm.bne("rt_sprites_begin_top_bits")
-              asm.label("rt_sprites_begin_none")
-              asm.lda(MOST_SPRITES)
-              asm.sta(asm.abs(memory[NEXT_ROW]))
-              asm.lda(0)
-              asm.sta(asm.long(drawn))
-              asm.rtl
 
               asm.label("rt_sprite_place")
               # The pose: in the table, or no sprite.
-              asm.lda(asm.direct(r.call(0)))
-              asm.sta(asm.direct(pointer))
-              asm.lda(asm.direct(r.call(0) + 2))
-              asm.sta(asm.direct(pointer + 2))
               asm.lda(asm.direct(r.call(1) + 2))
               asm.bne("rt_sprite_place_none")
               asm.lda(asm.direct(r.call(1)))
-              asm.cmp(asm.ind_long(pointer))
+              asm.cmp(asm.ind_long(r.call(0)))
               asm.bcc("rt_sprite_place_posed")
               asm.label("rt_sprite_place_none")
               asm.rtl
@@ -736,168 +759,159 @@ module VBlank
               asm.inc
               asm.asl
               asm.tay
-              asm.lda(asm.ind_long_y(pointer)) # the picture's number
+              asm.lda(asm.ind_long_y(r.call(0))) # the picture's number
               asm.sta(asm.direct(r.call(1)))
-              # The reader's row: whose, which picture, where.
-              asm.lda(asm.long(drawn))
-              asm.cmp(MOST_SPRITES)
+              # What a reader is told: whose, which picture, where.
+              asm.ldx(asm.abs(memory[DRAWN_END]))
+              asm.cpx(MOST_SPRITES * DRAWN_BYTES)
               asm.bcs("rt_sprite_place_noted")
-              asm.asl
-              asm.asl
-              asm.asl
-              asm.tax
-              asm.lda(asm.direct(r.call(4)))
-              asm.sta(asm.long_x(drawn, 2))
-              asm.lda(asm.direct(r.call(1)))
               asm.sta(asm.long_x(drawn, 4))
-              asm.lda(asm.direct(r.call(2)))
-              asm.sta(asm.long_x(drawn, 6))
-              asm.lda(asm.direct(r.call(3)))
-              asm.sta(asm.long_x(drawn, 8))
-              asm.lda(asm.long(drawn))
-              asm.inc
-              asm.sta(asm.long(drawn))
-              asm.label("rt_sprite_place_noted")
-              # A place outside -512..511 either way is off the screen whatever the piece.
-              [r.call(2), r.call(3)].each do |at|
-                asm.lda(asm.direct(at))
-                asm.clc
-                asm.adc(512)
-                asm.tax
-                asm.lda(asm.direct(at + 2))
-                asm.adc(0) # with the carry from the low half: nought for every place in range
-                asm.bne("rt_sprite_place_off")
-                asm.cpx(1024)
-                asm.bcs("rt_sprite_place_off")
+              [4, 2, 3].zip([2, 6, 8]) do |number, at|
+                asm.lda(asm.direct(r.call(number)))
+                asm.sta(asm.long_x(drawn, at))
               end
+              asm.txa
+              asm.adc(DRAWN_BYTES) # the carry is clear, from the bound
+              asm.sta(asm.abs(memory[DRAWN_END]))
+              asm.label("rt_sprite_place_noted")
+              # A place from 0 to 32767 each way goes straight on; any other is looked at whole.
+              asm.lda(asm.direct(r.call(2)))
+              asm.ora(asm.direct(r.call(3)))
+              asm.bmi("rt_sprite_place_far")
+              asm.lda(asm.direct(r.call(2) + 2))
+              asm.ora(asm.direct(r.call(3) + 2))
+              asm.bne("rt_sprite_place_far")
               # The picture's pieces.
+              asm.label("rt_sprite_place_near")
               asm.lda(asm.direct(r.call(1)))
               asm.asl
               asm.adc(asm.direct(r.call(1))) # × 3: a 24-bit place each
               asm.tax
               asm.lda(asm.long_x("art sprite pictures"))
               asm.sta(asm.direct(pointer))
-              asm.lda(asm.long_x("art sprite pictures", 2))
-              asm.and_a(0x00FF)
-              asm.sta(asm.direct(pointer + 2))
-              asm.lda(asm.ind_long(pointer)) # how many pieces
-              asm.sta(asm.direct(count))
+              asm.lda(asm.long_x("art sprite pictures", 1))
+              asm.sta(asm.direct(pointer + 1))
+              asm.lda(asm.ind_long(pointer)) # where its pieces end
+              asm.cmp(2)
+              asm.beq("rt_sprite_place_none")
+              asm.sta(asm.direct(stop))
+              asm.ldx(asm.abs(memory[NEXT_ENTRY_AT])) # where the last entry written starts
               asm.ldy(2)
+              # Down. A piece's places come with the reach added, so one test with no sign tells
+              # that it is on the screen: from its reach above to 223.
               asm.label("rt_sprite_place_piece")
-              asm.lda(asm.direct(count))
-              asm.bne("rt_sprite_place_more")
-              asm.label("rt_sprite_place_off")
-              asm.rtl
-              asm.label("rt_sprite_place_more")
-              asm.dec(asm.direct(count))
-              asm.lda(asm.abs(memory[NEXT_ROW]))
-              asm.beq("rt_sprite_place_off") # the table is full
-              # Across: from the piece's reach left of the screen to 255 reaches the screen.
-              asm.lda(asm.ind_long_y(pointer))
-              asm.clc
-              asm.adc(asm.direct(r.call(2)))
-              asm.sta(asm.direct(piece_x))
-              asm.clc
-              asm.adc(reach)
-              asm.cmp(256 + reach)
-              asm.bcs("rt_sprite_place_skip")
-              # Down: from its reach above to 223.
-              asm.iny
-              asm.iny
               asm.lda(asm.ind_long_y(pointer))
               asm.clc
               asm.adc(asm.direct(r.call(3)))
+              asm.cmp(SCREEN_HEIGHT + reach)
+              asm.bcs("rt_sprite_place_off_down")
+              asm.sbc(reach - 1) # with the borrow of the clear carry, less the reach
               asm.sta(asm.direct(piece_y))
+              # Across: from the piece's reach left of the screen to 255.
+              asm.iny
+              asm.iny
+              asm.lda(asm.ind_long_y(pointer))
               asm.clc
-              asm.adc(reach)
-              asm.cmp(224 + reach)
-              asm.bcs("rt_sprite_place_skip_down")
-              # The row: the next free, counting down.
-              asm.dec(asm.abs(memory[NEXT_ROW]))
-              asm.lda(asm.abs(memory[NEXT_ROW]))
-              asm.asl
-              asm.asl
-              asm.tax
-              asm.sep(0x20)
-              asm.lda(asm.direct(piece_x))
+              asm.adc(asm.direct(r.call(2)))
+              asm.cmp(SCREEN_WIDTH + reach)
+              asm.bcs("rt_sprite_place_off_across")
+              # The entry: the next free, counting down, or none with the table full.
+              4.times { asm.dex }
+              asm.bmi("rt_sprite_place_full")
+              asm.sbc(reach - 1)
+              asm.bmi("rt_sprite_place_left") # across's ninth bit set, in the upper table
+              emit_sprite_entry(asm, oam, pointer, piece_y, r.call(5), depths)
+              if squares
+                asm.iny
+                asm.iny
+                asm.lda(asm.ind_long_y(pointer)) # its size bit
+                asm.branch_long(:bne, "rt_sprite_place_upper")
+              end
+              asm.label("rt_sprite_place_next")
+              asm.iny
+              asm.iny
+              asm.cpy(asm.direct(stop))
+              asm.branch_long(:bne, "rt_sprite_place_piece")
+              asm.label("rt_sprite_place_done")
+              asm.stx(asm.abs(memory[NEXT_ENTRY_AT]))
+              asm.rtl
+              # A place that does not fit sixteen bits is off the screen whatever the piece: its top
+              # half is then more than the sign of its low half.
+              asm.label("rt_sprite_place_far")
+              [r.call(2), r.call(3)].each do |at|
+                asm.lda(asm.direct(at))
+                asm.asl
+                asm.lda(asm.direct(at + 2))
+                asm.adc(0)
+                asm.branch_long(:bne, "rt_sprite_place_off")
+              end
+              asm.brl("rt_sprite_place_near")
+              asm.label("rt_sprite_place_off")
+              asm.rtl
+              asm.label("rt_sprite_place_off_down")
+              asm.iny
+              asm.iny
+              asm.label("rt_sprite_place_off_across")
+              (squares ? 2 : 1).times do
+                asm.iny
+                asm.iny
+              end
+              asm.brl("rt_sprite_place_next")
+              asm.label("rt_sprite_place_full")
+              asm.ldx(0)
+              asm.bra("rt_sprite_place_done")
+              asm.label("rt_sprite_place_left")
+              emit_sprite_entry(asm, oam, pointer, piece_y, r.call(5), depths)
+              if squares
+                asm.iny
+                asm.iny
+                asm.lda(asm.ind_long_y(pointer))
+                asm.inc # its size bit and the ninth of across
+              else
+                asm.lda(1)
+              end
+              asm.label("rt_sprite_place_upper")
+              emit_sprite_upper_bits(asm, oam, spare)
+              asm.brl("rt_sprite_place_next")
+              asm.label("rt_sprite_row_bits")
+              4.times { |row| asm.data_bytes(*(0..3).map { |bits| bits << (row * 2) }) }
+            end
+
+            # A piece's entry at X: across, whose sixteen bits put a byte over down's place, then
+            # down, over the tile's, then the tile and its attributes. A holds across; Y ends at the
+            # tile.
+            def emit_sprite_entry(asm, oam, pointer, piece_y, priority, depths)
               asm.sta(asm.long_x(oam))
               asm.lda(asm.direct(piece_y))
               asm.sta(asm.long_x(oam, 1))
-              asm.rep(0x20)
               asm.iny
               asm.iny
-              asm.lda(asm.ind_long_y(pointer)) # the tile, and its attributes above it
-              asm.eor(asm.direct(r.call(5))) if depths
+              asm.lda(asm.ind_long_y(pointer))
+              asm.eor(asm.direct(priority)) if depths
               asm.sta(asm.long_x(oam, 2))
-              asm.iny
-              asm.iny
-              if squares
-                emit_sprite_row_bits(asm, memory, pointer, piece_x, piece_y)
-              else
-                # Across's ninth bit, for a piece left of the screen: in the row's two bits, in the
-                # byte of the 32 that holds four rows' each.
-                asm.lda(asm.direct(piece_x))
-                asm.bpl("rt_sprite_place_piece")
-                asm.lda(asm.abs(memory[NEXT_ROW]))
-                asm.and_a(3)
-                asm.tax
-                asm.lda(asm.long_x("rt_sprite_top_bit"))
-                asm.and_a(0x00FF)
-                asm.sta(asm.direct(piece_y))
-              end
-              asm.lda(asm.abs(memory[NEXT_ROW]))
-              asm.lsr
-              asm.lsr
-              asm.tax
-              asm.sep(0x20)
-              asm.lda(asm.long_x(oam, 512))
-              asm.ora(asm.direct(piece_y))
-              asm.sta(asm.long_x(oam, 512))
-              asm.rep(0x20)
-              asm.brl("rt_sprite_place_piece")
-              asm.label("rt_sprite_place_skip")
-              asm.iny
-              asm.iny
-              asm.label("rt_sprite_place_skip_down")
-              (squares ? 3 : 2).times do
-                asm.iny
-                asm.iny
-              end
-              asm.brl("rt_sprite_place_piece")
-              if squares
-                asm.label("rt_sprite_row_bits")
-                4.times { |row| asm.data_bytes(*(0..3).map { |bits| bits << (row * 2) }) }
-              else
-                asm.label("rt_sprite_top_bit")
-                asm.data_bytes(0x01, 0x04, 0x10, 0x40)
-              end
             end
 
-            # This piece's two bits for its row of the upper table, its size and across's ninth,
-            # left in +bits_at+ shifted to the row's place in its byte, or on to the next piece with
-            # both clear. +pointer+ with Y is at the piece's size.
-            def emit_sprite_row_bits(asm, memory, pointer, piece_x, bits_at)
-              asm.lda(asm.ind_long_y(pointer))
-              asm.sta(asm.direct(bits_at))
-              asm.iny
-              asm.iny
-              asm.lda(asm.direct(piece_x))
-              asm.bpl("rt_sprite_place_on_screen")
-              asm.inc(asm.direct(bits_at))
-              asm.label("rt_sprite_place_on_screen")
-              asm.lda(asm.direct(bits_at))
-              asm.bne("rt_sprite_place_row_bits")
-              asm.brl("rt_sprite_place_piece")
-              asm.label("rt_sprite_place_row_bits")
-              asm.lda(asm.abs(memory[NEXT_ROW]))
-              asm.and_a(3)
-              asm.asl
-              asm.asl
-              asm.ora(asm.direct(bits_at))
+            # An entry's two bits in the upper table, +A+ holding them: across's ninth and its size.
+            # X is the entry's offset and is kept. The bits are or'ed in, over the nought the pass
+            # began with.
+            def emit_sprite_upper_bits(asm, oam, spare)
+              asm.stx(asm.direct(spare))
+              asm.sta(asm.direct(spare + 2))
+              asm.txa
+              asm.and_a(0x000C) # which of the four entries that share a byte
+              asm.ora(asm.direct(spare + 2))
               asm.tax
               asm.lda(asm.long_x("rt_sprite_row_bits"))
               asm.and_a(0x00FF)
-              asm.sta(asm.direct(bits_at))
+              asm.sta(asm.direct(spare + 2))
+              asm.lda(asm.direct(spare))
+              4.times { asm.lsr } # four bytes an entry, four entries a byte
+              asm.tax
+              # A word, whose high byte is the next four entries', or'ed with nought.
+              asm.lda(asm.long_x(oam + SPRITE_UPPER_BITS))
+              asm.ora(asm.direct(spare + 2))
+              asm.sta(asm.long_x(oam + SPRITE_UPPER_BITS))
+              asm.ldx(asm.direct(spare))
             end
 
             # BACKGROUNDS. rt_background_put_up(layer, grid, from_corner): the grid numbered +grid+

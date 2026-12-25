@@ -1248,11 +1248,14 @@ module VBlank
               [data.section, *apart.map(&:section)]
             end
 
+            # Where the pieces end, then each piece, its places with the reach added
+            # (Runtime::Picture#emit_sprite_place).
             def write_sprite_pieces(data, picture)
+              reach = Runtime::Picture.piece_reach(sprite_squares?)
               data.label(pieces_label(picture.number))
-              data.data_words(picture.pieces.length)
+              data.data_words(2 + (picture.pieces.length * Runtime::Picture.piece_bytes(sprite_squares?)))
               picture.pieces.each do |piece|
-                data.data_words(piece.dx, piece.dy, piece.tile | (piece.palette << 9) | sprite_row_priority)
+                data.data_words(piece.dy + reach, piece.dx + reach, piece.tile | (piece.palette << 9) | sprite_row_priority)
                 data.data_words(piece.big ? Runtime::Picture::SPRITE_SIZE_BIT : 0) if sprite_squares?
               end
             end
@@ -2949,6 +2952,7 @@ module VBlank
                 end
               end
               @asm.label(done)
+              call_routine("rt_sprites_end")
             end
 
             def object_named(name) = @objects.fetch(name) { raise LoweringError, "present of undeclared object #{name.inspect}" }
