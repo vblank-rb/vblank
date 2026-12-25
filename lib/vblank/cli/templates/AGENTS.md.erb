@@ -106,8 +106,37 @@ draw_text here.title, :center, 8, :white
 - Where the game needs a helper, write a method with `def`, in the game block or
   in a class. Do not write a lambda, and do not call one with `.()`.
 - Write one step on each line. Do not chain many steps into one line.
+- When several methods pass the same value to each other, make an object that holds
+  the value. Keep a class method (`def self.`) for one that makes the object, or for
+  one plain calculation. If only its own class calls it, mark it with
+  `private_class_method`.
 - Do not estimate speed. Measure it with `vblank profile`.
+- Write the usual Ruby first. Work around it only when a build refuses it. See the
+  examples below.
 - Read all the output of a build. It tells you what it does not accept, and what
   to change.
 - If VBlank cannot do what the person asks, tell them in plain words. Then find
   another way with the verbs in the reference. Do not change the installed gem.
+
+## Usual Ruby that builds
+
+Each of these runs on the console. Do not write a longer form in its place.
+
+```ruby
+# An Array of Structs, read by a number that changes. Not one Array for each field.
+plies[ply].score += 1
+
+# A sprite from an Array, by its number. Not a loop that looks for it.
+marks[used].show
+
+# Which button is pressed: 0 to 3, or nil for none.
+BUTTONS = %i[left down right up].freeze
+way = BUTTONS.index { |button| pressed(button) }
+
+# A picture for each kind, from a Hash. Not an `if` for each kind.
+FACES = { 1 => :man, 2 => :king }.freeze
+piece.face FACES.fetch(piece.kind)
+
+# On the title, so that each game is different. Not a `rand` with an answer that nothing uses.
+randomize
+```
