@@ -1191,6 +1191,7 @@ module VBlank
 
         origins = @ruby_compiler_routine_origins
         held_as = ->(name) { [@fraction_vars[name], @kept_widths[name]] }
+        before = @program.children.size
         unnamed = IR::CopiedRoutines.merge!(@program, origins, temporaries_of_the_build,
                                             kept: instance_routines.keys, kept_as: held_as) do |name, like, source|
           ensure_var(name)
@@ -1198,8 +1199,11 @@ module VBlank
           @fraction_vars[name] = @fraction_vars[like] if @fraction_vars.key?(like)
           @kept_widths[name] = @kept_widths[like] if @kept_widths.key?(like)
         end
+        @ruby_compiler_copies_merged = @program.children.size < before
         forget_dropped_variables(unnamed)
       end
+
+      def copied_routines_merged? = @ruby_compiler_copies_merged == true
 
       # The variables the build made to hold a number part way through a method: no line of the
       # game can name one, so a routine's own may be another's once the two are one routine.

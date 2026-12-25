@@ -55,6 +55,8 @@ module VBlank
           # Raised when the game keeps more than there is room for. It is the game's to fix, so it
           # is a refusal like the lowering's others, said to the author in the same way.
           class Full < LoweringError
+            include WorkMemoryFull
+
             # +memory+ is the memory as it was when it ran out, so a listing of what was in it can be made;
             # +short_by+ is how many bytes the place it asked for was larger than the most room left in one place.
             attr_reader :memory, :short_by

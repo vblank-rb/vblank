@@ -159,7 +159,14 @@ module VBlank
         # A routine the author insisted on did not fit in the quick memory beside the rest — the
         # one refusal the build can still answer, by giving each scene a share of its own (see
         # SceneQuickMemory), before it lets the author see it.
-        class QuickMemoryFull < LoweringError; end
+        class QuickMemoryFull < LoweringError
+          include WorkMemoryFull
+        end
+
+        # What the build keeps in the roomy memory did not fit.
+        class RoomyMemoryFull < LoweringError
+          include WorkMemoryFull
+        end
 
         # The sprites' pictures do not fit the console's sprite memory. It carries the map of
         # where every scene's sprites were put on the last try (Diagnostics::VideoMemory::Area),
@@ -724,8 +731,8 @@ module VBlank
 
         def alloc_sprite_record!(bytes, what)
           @memory.alloc_roomy(bytes, Memory::Purpose.framework("what the sprite drawing keeps (#{what})")) or
-            raise LoweringError, "The console's roomy memory is full. So there is no room for the #{bytes} " \
-                                 "bytes that say #{what}. To fix this, make an Array or a list smaller."
+            raise RoomyMemoryFull, "The console's roomy memory is full. So there is no room for the #{bytes} " \
+                                   "bytes that say #{what}. To fix this, make an Array or a list smaller."
         end
 
         # What went in the other memory, and how much of it is left.

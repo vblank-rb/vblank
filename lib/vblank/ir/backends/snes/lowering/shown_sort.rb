@@ -58,13 +58,18 @@ module VBlank
               end
             end
 
+            # A sort of what shows has no room for its tables.
+            class ShownSortUnkept < LoweringError
+              include WorkMemoryFull
+            end
+
             # The builder hands +shown+ only to the sorts of its own draw orders, kept in tables of their
             # own while the first 8K has room for them (Lowering#keep_order_tables).
             def refuse_shown_sort_not_kept!(node)
               return if @keyed_sorts&.key?(node.name)
 
-              raise LoweringError, "the draw order #{node.name.inspect} has no room for its tables in the first 8K of work " \
-                                   "RAM. The Super Nintendo build sorts what shows only in those tables."
+              raise ShownSortUnkept, "the draw order #{node.name.inspect} has no room for its tables in the first 8K of work " \
+                                     "RAM. The Super Nintendo build sorts what shows only in those tables."
             end
 
             # The sprites of +run+ its walk reaches only once its sort found them showing on this pass, by

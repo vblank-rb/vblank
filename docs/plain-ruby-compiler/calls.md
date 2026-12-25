@@ -80,7 +80,8 @@ routine though most of a pass goes to them, and two copies of a loop that reads 
 Each state of a game is held to that by its own length. A copy that differs in anything else (a picture, a color, a
 list, a multiplier, the shape of its lines) keeps a routine of its own, and so does a routine that can reach itself by
 calls. `IR::RoutineFlows` works out which variables' numbers go into a routine or come out of it, and those are copied
-around the call.
+around the call. The numbers handed over take work memory, so a game that keeps too much for its console is built once
+more with every copy kept (`VBlank.build`), and where that one fits it is the game's cartridge.
 
 **Errors.** Ruby raises an error as a line runs, and so does the game. A `raise`, and an error
 Ruby itself would raise (a method on nil, `sort!` on Structs with no `<=>`, a write to a frozen

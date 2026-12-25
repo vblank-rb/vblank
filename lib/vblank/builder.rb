@@ -2068,6 +2068,9 @@ module VBlank
     # plain Ruby compiler makes such copies, and does this.
     def merge_copied_routines = nil
 
+    # Did #merge_copied_routines make any one?
+    def copied_routines_merged? = false
+
     # Whether copies of routines may share a variable with another routine's (IR::SharedSlots). A program built in
     # parts (a data pack's unpacking) turns it off: a part must be the same text built alone as built with the others,
     # which another part's routines would change.

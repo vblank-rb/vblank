@@ -16,6 +16,11 @@ module VBlank
           CONSOLE = Console::DOS
           LIMIT = CONSOLE.work_memory_bytes - CONSOLE.work_memory_kept_bytes
 
+          # Raised when the game keeps more than the data segment holds.
+          class Full < LoweringError
+            include WorkMemoryFull
+          end
+
           # The screen the program is built for, which everything that lays the program out or draws asks
           # (Screen).
           attr_reader :screen
@@ -30,7 +35,7 @@ module VBlank
           # words of the refusal when it does not fit.
           def reserve(name, bytes, what: name.to_s)
             @top += (-@top) % 4 if bytes >= 4
-            raise LoweringError, too_full_message(what, bytes) if @top + bytes > LIMIT
+            raise Full, too_full_message(what, bytes) if @top + bytes > LIMIT
 
             @places[name] = @top
             @top += bytes

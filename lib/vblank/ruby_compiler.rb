@@ -263,6 +263,12 @@ module VBlank
         watched = (watched_locals | (builder&.part_locals_to_watch || [])).freeze
         GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, watched, outside: outside)
       end
+
+      # This game, knowing all it knows, with the shortcut +name+ off (Shortcuts).
+      def without_shortcut(name)
+        settings = @settings.with(shortcuts: Shortcuts.without(*@settings.shortcuts.off, name))
+        GameBlock.made(@setup, settings, @known, @played_onces, @changing_sites, @room_classes, @watched_locals, outside: outside)
+      end
     end
 
     # The block that starts the builder of a game's data pack unpacking on the compiler (UnpackingBlock.made): the

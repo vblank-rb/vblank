@@ -27,6 +27,8 @@ module VBlank
 
       # A lowering's "this game keeps more than there is room for", mixed into its error class.
       module MemoryFull
+        include WorkMemoryFull
+
         # +memory+ is the memory as it was when a part of it ran out, nil where the refusal was not
         # about one, and +short+ how many bytes over each part was.
         def initialize(message = nil, memory: nil, short: {})

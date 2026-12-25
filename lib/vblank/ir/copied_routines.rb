@@ -18,6 +18,9 @@ module VBlank
     # method are made one though most of a pass goes to them, and two copies of a loop over the
     # number they were built for are not, since that takes little out and is felt in every round.
     #
+    # The numbers handed over take work memory, so a game with too little of it left for them is
+    # built once more with no copies made one (VBlank.build).
+    #
     # A routine that can reach itself by calls stays as its copies, since a run inside a run would
     # write over what the first was handed.
     #

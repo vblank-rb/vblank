@@ -722,7 +722,7 @@ module VBlank
               addr = @memory.alloc_roomy(want, Memory::Purpose.list(name))
               return [addr, true] if addr
 
-              raise LoweringError, no_room_message(name, want) if fast == false
+              raise RoomyMemoryFull, no_room_message(name, want) if fast == false
             end
             if @measured_near_bases
               base = @measured_near_bases[name]

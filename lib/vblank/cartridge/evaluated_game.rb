@@ -38,6 +38,7 @@ module VBlank
       # build ends, however it ends: a part made after it finds no game being built.
       def initialize(block, options: Options.new, progress: Messages::Progress.silent, settings: {}, screen_as_asked: false)
         make = -> { Builder.new(options: options, progress: progress, settings: settings, screen_as_asked: screen_as_asked) }
+        @read_again = ->(again) { EvaluatedGame.new(again, options: options, progress: progress, settings: settings, screen_as_asked: screen_as_asked) }
         @smaller_build = !options.features_built.nil? || !options.starts.empty? || !settings.empty?
         # A game on the plain Ruby compiler is built again from the start while a build finds a
         # place its per-frame code writes that the build did not know of (RubyCompiler.next_build),
@@ -131,6 +132,14 @@ module VBlank
         ensure
           RubyCompiler.put_back_once_fields(builder)
         end
+      end
+
+      # The game with each copy of a method's routine kept apart (IR::CopiedRoutines), or nil where
+      # none were made one. One routine for several copies keeps in work memory the numbers it is
+      # handed, so a game that just fits a console without that may not fit with it. This block
+      # knows what the game writes, so one round builds it.
+      def with_copied_routines_apart
+        @read_again.call(@block.without_shortcut(:copied_routines_merged)) if @builder.copied_routines_merged?
       end
 
       # The op-tree the block built: what a backend lowers and what the reference

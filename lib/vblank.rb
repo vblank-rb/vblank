@@ -22,6 +22,15 @@ module VBlank
   # that says it stopped (Messages::BuildStopped), so a caller that prints this error's message
   # prints it as it is, with no second headline.
   class StoppedByChecks < ROMError; end
+
+  # Mixed into the error of a build that stopped because the game keeps more than the console's work
+  # memory holds.
+  module WorkMemoryFull; end
+
+  # A build that the check of the console's work memory stopped, and no other check.
+  class StoppedByFullWorkMemory < StoppedByChecks
+    include WorkMemoryFull
+  end
 end
 
 # The whole library, a line for each module, and this is the only place that says so. Each one loads a
@@ -143,10 +152,10 @@ module VBlank
   # +consoles+ is every console the game is for, which `built_for?` may ask about; left out, it is
   # +console+ alone. A Game hands its `consoles:` here.
   # +pack_at_start+ leaves the game's data pack out of a build for a computer; see {Cartridge::Options}.
-  # +on_read+, when given, is called with the game as read (a Cartridge::EvaluatedGame), before it is
-  # checked: for a caller that needs more of what the game declared than the program, such as a
-  # shell's data pack, without reading a big game a second time.
-  # +features+ and +features_built+ are the game's features and the ones this build has; see
+  # +on_read+, when given, is called once as the build ends, with the game that was built or
+  # refused, as it was read (a Cartridge::EvaluatedGame): for a caller that needs more of what the
+  # game declared than the program, such as a shell's data pack, without reading a big game a second
+  # time. +features+ and +features_built+ are the game's features and the ones this build has; see
   # {Cartridge::Features}. +starts+ are what this build starts variables and lists at in place of
   # what the game declares (Cartridge::Game#starting_with). +left_out+ are the parts this build
   # leaves out altogether (Cartridge::Options). +sound+ is how all of the game's sound is played
@@ -201,7 +210,6 @@ module VBlank
       evaluated = Cartridge::EvaluatedGame.new(block, options: options, progress: progress, settings: settings,
                                                       screen_as_asked: for_computer && !cartridge)
     end
-    on_read&.call(evaluated)
     program = evaluated.program
 
     # The checks every build and every test player runs, in one place (IR::ProgramChecks, which
@@ -235,7 +243,8 @@ module VBlank
       findings = IR::ProgramChecks.findings_for!(program, checks: evaluated.checks(cartridge: cartridge), progress: progress)
       if findings.errors.any?
         stopped_by_checks = true
-        raise StoppedByChecks, Messages::BuildStopped.fix_findings_line(findings.errors.size)
+        full = findings.errors.all? { |finding| finding.check == IR::Guardrails::Checks::IwramBudget::NAME }
+        raise (full ? StoppedByFullWorkMemory : StoppedByChecks), Messages::BuildStopped.fix_findings_line(findings.errors.size)
       end
     end
 
@@ -251,7 +260,30 @@ module VBlank
       rom.hidden_variables = evaluated.hidden_variable_notes if rom.respond_to?(:hidden_variables=)
       rom.instance_variable_numbers = evaluated.instance_variable_numbers if rom.respond_to?(:instance_variable_numbers=)
     end
+  rescue WorkMemoryFull => e
+    # Copies of a method's routine made one keep in work memory the numbers they are handed, so a
+    # game that just fits its console without that may be stopped here. It is built once more with
+    # the copies apart. Where that stops too, for this reason or another, what is told is why the
+    # first build stopped.
+    held = StringIO.new
+    rom = begin
+      apart = evaluated.with_copied_routines_apart or raise e
+      build(title, code: code, maker: maker, validate: validate, out: out, err: held, progress: progress, profile: profile,
+                   settings: settings, cartridge: cartridge, evaluated: apart, **options.to_h, &block)
+    rescue StandardError => stopped
+      VBlank.logger.info("build") { "#{title} does not build with the copies of each routine kept apart: #{stopped.message}" } if apart
+      raise e
+    end
+
+    why = findings&.errors&.first&.message || e.message
+    VBlank.logger.info("build") { "#{title} is built with the copies of each routine kept apart. With them made one it was refused: #{why}" }
+    err&.write(held.string)
+    evaluated = apart
+    findings = request = nil
+    stopped_by_checks = false
+    rom
   ensure
+    on_read&.call(evaluated) if evaluated
     # However the build ended: close the line, then say what the guardrails found — with what the
     # console's build added to them, once it was handed them.
     #
