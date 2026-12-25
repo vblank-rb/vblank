@@ -2439,7 +2439,7 @@ module VBlank
       # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, what
       # is known not to be nil, and how many errors of lines left out are kept.
       UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted, :recorded, :hidden_variables,
-                             :free_locals, :call_locals)
+                             :starts, :free_locals, :call_locals)
 
       # How many tests from one line can wait unused before the build stops. Setup is Ruby, which
       # takes a test on a game number as true, so a `while` on one never ends and builds one a turn.
@@ -2453,16 +2453,17 @@ module VBlank
 
       def undo_mark = UndoMark.new(statement_mark, expression_log_lengths, @pending_conditions.dup, @ruby_compiler_present.dup,
                                    @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size,
-                                   @ruby_compiler_statements_recorded, hidden_variables_made,
+                                   @ruby_compiler_statements_recorded, hidden_variables_made, @boot_inits.size,
                                    @ruby_compiler_free_locals.transform_values(&:dup), @ruby_compiler_call_locals.map(&:size))
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
       # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
       #
-      # Variables declared in what is taken back stay declared, and places noted as written stay
-      # noted. Neither changes what the game does: a variable nothing reads holds its start, and a
-      # place noted as written is played, which only costs a variable where it was known; the loop
-      # walked again as the game's writes the same places. A copy put at the mark itself (Order: a
+      # Places noted as written stay noted, which changes nothing the game does: such a place is
+      # played, which only costs a variable where it was known, and the loop walked again as the
+      # game's writes the same places. A variable declared in what is taken back stays declared, for
+      # a place of the game's keeps the one it was first given; one that nothing came to name goes
+      # at the end of the build (#drop_starts_taken_back). A copy put at the mark itself (Order: a
       # value taken before the loop and copied while it was walked) belongs before it and stays,
       # since what took it keeps reading the copy. An error kept for a line left out in what is
       # taken back goes too: what is taken back is walked again, or another way, and keeps its own.
@@ -2470,6 +2471,7 @@ module VBlank
         @ruby_compiler_kept_errors.slice!(mark.kept_errors..)
         @ruby_compiler_statements_recorded = mark.recorded
         forget_variables_made_since(mark.hidden_variables)
+        (@ruby_compiler_starts_taken_back ||= []).concat(@boot_inits.drop(mark.starts))
         give_back_locals_lent_since(mark)
         take_round_since(mark.statements)
         forget_routines_hoisted_since(mark.hoisted)
@@ -2484,6 +2486,34 @@ module VBlank
       private def give_back_locals_lent_since(mark)
         @ruby_compiler_free_locals = mark.free_locals.transform_values(&:dup)
         @ruby_compiler_call_locals.zip(mark.call_locals) { |held, count| held.slice!(count..) }
+      end
+
+      # Takes out the start of each variable of the build's own that was declared in a walk taken
+      # back (#undo_to), where nothing the game does names the variable: the walk in its place made
+      # another, and the start would take code and the variable memory for nothing.
+      def drop_starts_taken_back
+        starts = (@ruby_compiler_starts_taken_back || []).select { |node| node.kind == :set }
+        return if starts.empty?
+
+        own = [*@hidden_variable_notes.map(&:name), *@variables_with_no_var_line].to_set
+        unnamed = starts.to_h { |start| [start.var, true] }.select { |name, _| own.include?(name) }
+        starts_by_node = starts.to_h { |start| [start, true] }.compare_by_identity
+        @program.walk { |node| forget_names_in!(node.attrs.values, unnamed) unless unnamed.empty? || starts_by_node.key?(node) }
+        return if unnamed.empty?
+
+        [@program.children, @boot_inits].each { |kept| kept.reject! { |node| starts_by_node.key?(node) && unnamed.key?(node.var) } }
+        forget_dropped_variables(unnamed.keys)
+      end
+
+      # Takes each Symbol in +held+, however deep, out of +names+.
+      private def forget_names_in!(held, names)
+        held.each do |each|
+          case each
+          when Symbol then names.delete(each)
+          when Array then forget_names_in!(each, names)
+          when Hash then each.each { |pair| forget_names_in!(pair, names) }
+          end
+        end
       end
 
       # Walks the bodies noted as ones that read a place before the line that gives it a handle they

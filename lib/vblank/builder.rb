@@ -879,6 +879,7 @@ module VBlank
       switch_sound_on_for_reached_plays # once every routine and call is built, before the boot sets
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
+      drop_starts_taken_back # after the boot sets join the program
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
       draw_random_numbers_into_copies # after the copies above, which may leave a draw's copy in place
       merge_copied_routines # before the sharing below, while each copy's variables are still its own
@@ -1970,6 +1971,10 @@ module VBlank
     # Checks of an Array's size that the lines before them have answered, left out (IR::KnownSizes). The plain Ruby compiler
     # makes them, and turns this on where its shortcut is.
     def drop_checks_known_to_pass = nil
+
+    # The starts of variables that only a walk taken back declared, left out. The plain Ruby
+    # compiler takes walks back, and does this.
+    def drop_starts_taken_back = nil
 
     # Copies of a method's routine that differ only in numbers, made one (IR::CopiedRoutines). The
     # plain Ruby compiler makes such copies, and does this.
