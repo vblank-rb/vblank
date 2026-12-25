@@ -1642,7 +1642,9 @@ module VBlank
           end
 
           # Is +node+ a copy of all of +table+ into the first slots of a list, the slots no narrower
-          # than the entries? Then it is copied as a block here, with no call and no index.
+          # than the entries? Then it is copied as a block here, with no call and no index. The
+          # slots follow one another with nothing to check: a pool whose lists a copy reaches is
+          # never kept at a stride (PoolLayout::STRIDED_STEPS).
           def block_copy?(node, table)
             return false unless node.at.kind == :int && node.at.value.zero? && table.from_file.nil?
             return false unless node.count == table.values.length

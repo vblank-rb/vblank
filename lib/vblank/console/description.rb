@@ -232,7 +232,15 @@ module VBlank
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake, :sound_shapes_step_by_time,
                               :sound_player_steps_slides, :background_lines_hidden_while_painted,
                               :loop_draws_for_own_screen_only, :loses_painting_on_tiles,
-                              :drops_backgrounds_across_turning_screen) do
+                              :drops_backgrounds_across_turning_screen,
+                              :start_number_statement_bytes, :start_table_copy_bytes) do
+      # +start_number_statement_bytes+ is the bytes a statement that pushes one number takes in the
+      # console's build, and +start_table_copy_bytes+ the bytes a copy from a table takes beside
+      # the table. The numbers a list starts with go in a table where that is fewer bytes
+      # (IR::StartTables). The defaults are the Super Nintendo's, whose copy costs most for what its
+      # pushes save, so the other cartridges break even at fewer numbers. A DOS push is shorter, and
+      # its copy routine, which a game with no other copy takes for the table, is long.
+      #
       # +timer_makes_at_call_requests+ marks a console whose build can start a sound where the game asks
       # (`now: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -474,6 +482,7 @@ module VBlank
                      sound_most_ticks_a_wake: nil, sound_shapes_step_by_time: false,
                      sound_player_steps_slides: false, background_lines_hidden_while_painted: :none, loop_draws_for_own_screen_only: false,
                      loses_painting_on_tiles: false, drops_backgrounds_across_turning_screen: false,
+                     start_number_statement_bytes: 20, start_table_copy_bytes: 114,
                      sound_phase_read: nil, unused_voice_db: nil,
                      **rest) = super
 
@@ -1214,6 +1223,8 @@ module VBlank
                           timer_requests_wait_for_pass_end: true,
                           # The only console still to play the old way.
                           timer_at_call_requests_unstamped: true,
+                          # Measured on the programs this build writes.
+                          start_number_statement_bytes: 14, start_table_copy_bytes: 300,
                           cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:mode_13h) * DOSHardware::DOTS_A_LINE,
                           # The processor mixes recordings into one stream the Sound Blaster plays by DMA,
                           # so a recording can be shaped, and no sound chip's timer hands out samples.

@@ -785,14 +785,16 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # A console whose cartridge is read a bank at a time keeps a long table in parts.
-  def test_a_long_array_has_its_numbers_on_both_sides_of_a_part_of_its_table
-    agrees("2,200 words", reads: %i[a], passes: 4) do
-      long = Array.new(2200) { |i| (i * 40_009) % 100_000 }
-      places = [0, 1023, 1024, 2047, 2048, 2199]
+  # 900 words are a table of 3,600 bytes, which the Color keeps in a bank of the cartridge.
+  def test_a_long_array_the_game_writes_starts_with_its_numbers
+    agrees("900 words", reads: %i[a], passes: 4) do
+      long = Array.new(900) { |i| (i * 40_009) % 100_000 }
+      places = [0, 255, 256, 511, 512, 899]
       a = 0
       at = 0
       game_loop do
-        a += long[places[at]] + long[places[at] + 1 - (places[at] / 2199)]
+        a += long[places[at]] + long[places[at] + 1 - (places[at] / 899)]
+        long[places[at]] += 1
         at += 1
       end
     end

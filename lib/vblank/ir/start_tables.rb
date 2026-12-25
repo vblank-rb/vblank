@@ -15,13 +15,6 @@ module VBlank
     # Method: a block copy from a table in place of straight-line code, loop re-rolling (Stitt and
     # Vahid, 2005), done on the statements rather than on the machine code.
     class StartTables
-      # What a table is weighed by, so that no console's cartridge grows by having one: the bytes a
-      # statement that pushes one number takes and the bytes a table's copy takes beside the table,
-      # both as measured on the Super Nintendo, whose copy costs most for what its pushes save. The
-      # other consoles break even at fewer numbers.
-      NUMBER_STATEMENT_BYTES = 20
-      COPY_BYTES = 114
-
       def initialize(program)
         @program = program
         @tables = {}
@@ -59,11 +52,21 @@ module VBlank
       def gives_numbers?(node)
         case node.kind
         when :list_new then true
-        when :list_push then node.value.kind == :int
-        when :list_set then node.value.kind == :int && node.index.kind == :int
+        when :list_push then !written_number(node.value).nil?
+        when :list_set then !written_number(node.value).nil? && node.index.kind == :int
         when :set then node.value.kind == :int
         else false
         end
+      end
+
+      # The number +value+ writes, where the program holds it: a number, or two ANDed, which is how
+      # a number put in a list of width :unsigned_half is written
+      # (Builder#finalize_unsigned_halves). nil for any other.
+      def written_number(value)
+        return value.value if value.kind == :int
+        return unless value.kind == :binop && value.op == :& && value.lhs.kind == :int && value.rhs.kind == :int
+
+        value.lhs.value & value.rhs.value
       end
 
       # +made+ declares a list, and +after+ is the rest of its run.
@@ -93,9 +96,9 @@ module VBlank
       end
 
       def write_number(numbers, node)
-        return numbers << node.value.value if node.kind == :list_push
+        return numbers << written_number(node.value) if node.kind == :list_push
 
-        numbers[node.index.value] = node.value.value
+        numbers[node.index.value] = written_number(node.value)
       end
 
       # What a slot of a list +width+ wide holds after +number+ is put there: its low bytes, read
@@ -115,11 +118,18 @@ module VBlank
         end
 
         width, signed = narrowest(numbers)
-        return unless (numbers.size * IR::Build::ELEMENT_BYTES.fetch(width)) + COPY_BYTES < given.size * NUMBER_STATEMENT_BYTES
+        return unless pays?(numbers.size * IR::Build::ELEMENT_BYTES.fetch(width), given.size)
 
         declared, table = table_of(numbers, width, signed)
         replace(container, given, declared,
                 IR::Build.list_copy(made.name, table: table, at: IR::Build.int(0), count: numbers.size))
+      end
+
+      # Is a table of +bytes+ and its copy smaller than +statements+ that push a number each? So no
+      # console's cartridge grows by having a table.
+      def pays?(bytes, statements)
+        console = @program.described_console
+        bytes + console.start_table_copy_bytes < statements * console.start_number_statement_bytes
       end
 
       # The width and sign of the narrowest entries that hold every number of +numbers+, whatever

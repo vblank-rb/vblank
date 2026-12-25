@@ -60,7 +60,7 @@ module VBlank
               q = Quick.for(memory)
               emit_helpers(asm, memory, q)
               emit_routines(asm, memory, q, fills, far_copies)
-              emit_loads(asm, memory, q, loads)
+              emit_loads(asm, q, loads)
               emit_save_moves(save_asm || asm, memory, q, save_args_at) if save_moves
               emit_list_pack(asm, memory, q) if packs
               widths = NARROW_WIDTHS.keys.select { |width| width == 1 ? queues : half_queues }
@@ -846,9 +846,9 @@ module VBlank
             # the table (its list of parts, where it is in the banks), DE the first slot and BC how
             # many entries. A few instructions an entry, where rt_list_copy works out the table's
             # place and the slot from an index for each.
-            def emit_loads(asm, memory, q, forms)
+            def emit_loads(asm, q, forms)
               forms.map { |form| form.with(banked: false) }.uniq.each { |form| emit_load(asm, form) }
-              forms.select(&:banked).uniq.each { |form| emit_load_from_bank(asm, memory, q, form) }
+              forms.select(&:banked).uniq.each { |form| emit_load_from_bank(asm, q, form) }
             end
 
             # Each half of the count counts down to nought, so one is added to each half of one
@@ -891,38 +891,15 @@ module VBlank
               end
             end
 
-            # The same for a table kept in the banks, a part at a time (Runtime::Calls::TABLE_PART_BYTES),
-            # its bank put in view as rt_far_read notes it, and the caller's put back after. The
-            # entries still to copy are kept in q.length, which the list's header is not read into
-            # here.
-            def emit_load_from_bank(asm, memory, q, form)
-              label = form.routine
-              in_part = Calls::TABLE_PART_BYTES / form.table_bytes
-              asm.label(label)
+            # The same for a table kept in the banks. HL points at the place of the table's one
+            # part: its address, then its bank. A list holds 4,088 bytes at most and no entry is
+            # wider than its slot, so a table copied whole is shorter than a part
+            # (Runtime::Calls::TABLE_PART_BYTES). Its bank is put in view as rt_far_read notes it,
+            # and the caller's put back after.
+            def emit_load_from_bank(asm, q, form)
+              asm.label(form.routine)
               asm.load_high(:a, Memory::CURRENT_BANK)
               asm.push(:af)
-              asm.load(:a, :c)
-              asm.load_high(q.length, :a)
-              asm.load(:a, :b)
-              asm.load_high(q.length + 1, :a)
-              asm.label("#{label}_part")
-              # BC = the entries of this part: a whole part's, or all that are left.
-              asm.load_high(:a, q.length + 1)
-              asm.cp_a(in_part >> 8)
-              asm.jump_relative(:c, "#{label}_last")
-              asm.sub_a(in_part >> 8)
-              asm.load_high(q.length + 1, :a)
-              asm.load(:bc, in_part)
-              asm.jump_relative("#{label}_bank")
-              asm.label("#{label}_last")
-              asm.load(:b, :a)
-              asm.load_high(:a, q.length)
-              asm.load(:c, :a)
-              asm.xor_a(:a)
-              asm.load_high(q.length, :a)
-              asm.load_high(q.length + 1, :a)
-              asm.label("#{label}_bank")
-              # HL is the part's place in the list of parts: its address, then its bank.
               2.times do |i|
                 asm.load(:a, [:hli])
                 asm.load_high(q.entry + i, :a)
@@ -930,18 +907,11 @@ module VBlank
               asm.load(:a, [:hli])
               asm.load_high(Memory::CURRENT_BANK, :a)
               asm.select_rom_bank
-              asm.push(:hl)
               asm.load_high(:a, q.entry)
               asm.load(:l, :a)
               asm.load_high(:a, q.entry + 1)
               asm.load(:h, :a)
               asm.call(form.with(banked: false).routine)
-              asm.pop(:hl)
-              asm.load_high(:a, q.length)
-              asm.load(:b, :a)
-              asm.load_high(:a, q.length + 1)
-              asm.or_a(:b)
-              asm.jump_relative(:nz, "#{label}_part")
               emit_caller_bank_back(asm)
             end
 

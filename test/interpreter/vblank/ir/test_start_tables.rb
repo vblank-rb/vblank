@@ -34,6 +34,18 @@ class TestStartTables < Minitest::Test
     assert_equal [24], copies.map(&:count)
   end
 
+  # A number put in a list of width :unsigned_half is ANDed with 65535 where it is written
+  # (Builder#finalize_unsigned_halves), and is as much a number written in the program.
+  def test_numbers_anded_with_a_number_go_in_the_table
+    masked = ->(number) { binop(:&, int(number), int(0xFFFF)) }
+    copies = assert_folds_to_the_same_list do
+      [list_new(:kept, 64), *(65_530...65_550).map { |number| list_push(:kept, masked.call(number)) },
+       list_set(:kept, 0, masked.call(-1)), halt]
+    end
+
+    assert_equal [20], copies.map(&:count)
+  end
+
   def test_a_variable_read_from_the_list_sees_only_the_numbers_before_it
     assert_folds_to_the_same_list(variables: %i[size]) do
       [list_new(:kept, 64), *pushes(0), set(:size, list_len(:kept)), *pushes(20), halt]
