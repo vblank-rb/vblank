@@ -42,6 +42,7 @@ require_relative "ir/unneeded_copies"       # A kept copy whose number cannot ch
 require_relative "ir/later_reads"           # The variables a line can read after it has run
 require_relative "ir/sunk_starts"           # A sprite start set again moves to the ways that do not write it
 require_relative "ir/known_sizes"            # A check of an Array's size that the lines before it have answered
+require_relative "ir/sum_chains"            # Which variables are worked out from which, by sums
 require_relative "ir/shared_slots"          # Kept copies never alive together, given one variable
 require_relative "ir/routine_flows"         # The variables that are one routine's own
 require_relative "ir/copied_routines"       # Copies of a method that differ only in numbers, made one routine

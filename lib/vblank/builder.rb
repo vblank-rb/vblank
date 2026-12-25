@@ -2104,7 +2104,7 @@ module VBlank
       # A data pack's unpacking runs on the computer that builds the game, which keeps none narrow.
       proven = unpacking_builder? ? {} : Console.for(@console.name).proven_widths(@program)
       dropped = IR::SharedSlots.share!(@program, kept, outside,
-                                       across_routines: share_slots_across_routines) do |name|
+                                       across_routines: share_slots_across_routines, narrow: proven.keys.to_set) do |name|
         [@fraction_vars[name], @kept_widths[name], proven[name]]
       end
       forget_dropped_variables(dropped)

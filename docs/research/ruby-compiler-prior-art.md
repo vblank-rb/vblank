@@ -350,13 +350,17 @@ anything", never "writes nothing".
 
 ### 8. Ranges
 
-*Files: `ir/backends/number_ranges.rb`, `ir/known_sizes.rb`, and those counted above.*
+*Files: `ir/backends/number_ranges.rb`, `ir/known_sizes.rb`, `ir/sum_chains.rb`, and those counted above.*
 
 **The method.** [Cousot and Cousot][24] (sections 1 and 9.2 to 9.3 read) keep a lowest and a
 highest for each variable. A loop could raise the highest for ever, so after a few rounds it jumps
 to "no limit" (*widening*), then steps back down where a test allows (*narrowing*). `NumberRanges`
 does both. [ABCD][25] (first sections read) asks only about the index in hand, and also knows facts
 between two variables, such as "i is below this Array's length".
+
+Two values joined in one variable can lose their ranges: `a = x + 1` and `b = a + 1`, with `b` kept
+in `x`'s place, read as a count that never ends. `IR::SumChains` keeps such a pair apart. That is
+ours; a compiler that works ranges out before it shares registers has no need of it.
 
 **Judgement: standard, with copies beside it.** If an index is one day bounded by a size that
 changes in play, no interval can say so. ABCD is the method to read then.

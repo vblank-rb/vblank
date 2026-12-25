@@ -34,14 +34,14 @@ module VBlank
       module_function
 
       # The renames, by the name that takes the slot, of the handed-over numbers of +scan+'s program that can share.
-      def renames(scan, nesting, &)
+      def renames(scan, nesting, apart = nil, &)
         numbers = handed_numbers(scan, nesting, &)
         return {} if numbers.empty?
 
         reads = ReadBeforeSet.new(scan.program, numbers.to_h { |number| [number.name, number.owner] })
         unset_at_main = reads.reads_before_sets_from_main
         shareable = numbers.reject { |number| unset_at_main.include?(number.name) || reads.reached_outside_owner?(number) }
-        assign_slots(shareable, nesting)
+        assign_slots(shareable, nesting, apart)
       end
 
       # The numbers of +scan+ named by more than one routine, plain, with one routine all the others run inside.
@@ -60,13 +60,14 @@ module VBlank
 
       # Greedy, in the order the lines first name them: a number takes the first slot of its kind where none of
       # its routines can run inside an owner already there, and no routine there can run inside its owner.
-      def assign_slots(numbers, nesting)
+      def assign_slots(numbers, nesting, apart = nil)
         slots = []
         renames = {}
         numbers.sort_by(&:first_position).each do |number|
           inside = Set[number.owner].merge(nesting.inside(number.owner))
-          slot = slots.find { |open| open.kind == number.kind && open.inside_owners.disjoint?(number.routines) && open.routines.disjoint?(inside) }
+          slot = slots.find { |open| open.kind == number.kind && open.inside_owners.disjoint?(number.routines) && open.routines.disjoint?(inside) && !apart&.apart?(number.name, open.name) }
           if slot
+            apart&.join(number.name, slot.name)
             slot.routines.merge(number.routines)
             slot.inside_owners.merge(inside)
             renames[number.name] = slot.name

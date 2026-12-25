@@ -46,38 +46,43 @@ module VBlank
       # up, so a caller can forget them. With +across_routines+ false a routine's variables are given only to its own, as
       # a program built in parts needs, where each part's text must be the same built alone. +outside+ is UnneededCopies.names_outside_main_flow's answer, and
       # +kind_of+ answers the kind of variable a name is, its fraction bits and its width (equal kinds may share).
-      def share!(program, candidates, outside, across_routines: true, &kind_of)
+      #
+      # A variable in +narrow+ is one proven to hold a small number. It takes no slot where that
+      # would undo the proof, as it does where the two would then be worked out from themselves by a
+      # sum (SumChains).
+      def share!(program, candidates, outside, across_routines: true, narrow: Set.new, &kind_of)
         return [] if outside.nil?
 
         scan = Scan.new(candidates.to_set - outside)
         scan.run(program)
-        renames = across_routines ? renames_across_routines(scan, &kind_of) : renames_within_routines(scan, &kind_of)
+        apart = NarrowNumbersApart.new(program, narrow) unless narrow.empty?
+        renames = across_routines ? renames_across_routines(scan, apart, &kind_of) : renames_within_routines(scan, apart, &kind_of)
         scan.rename!(renames)
         renames.keys
       end
 
       # Each routine's variables given only to that routine's own, and the main flow's to its own.
-      def renames_within_routines(scan, &kind_of)
-        scan.spans.group_by { |span| [span.group, yield(span.name)] }.values.flat_map { |group| slots_of(group) }.to_h
+      def renames_within_routines(scan, apart = nil, &kind_of)
+        scan.spans.group_by { |span| [span.group, yield(span.name)] }.values.flat_map { |group| slots_of(group, apart) }.to_h
       end
 
       # The main flow's variables given only to its own, and each routine's to those of a routine it is not nested with.
-      def renames_across_routines(scan, &kind_of)
+      def renames_across_routines(scan, apart = nil, &kind_of)
         nesting = Nesting.of(scan.program)
-        spans = span_renames(scan, scan.spans, nesting, &kind_of)
-        spans.merge(HandedOverSlots.renames(scan, nesting, &kind_of))
+        spans = span_renames(scan, scan.spans, nesting, apart, &kind_of)
+        spans.merge(HandedOverSlots.renames(scan, nesting, apart, &kind_of))
       end
 
       # The renames, by the name whose slot is taken, of those of +spans+, lines of +scan+'s
       # program, that can share one (see #renames_across_routines).
-      def span_renames(scan, spans, nesting)
+      def span_renames(scan, spans, nesting, apart = nil)
         brief, kept = spans.partition { |span| brief?(scan, span) }
         grouped = kept.group_by { |span| [span.group.nil?, yield(span.name)] }
         within = grouped.flat_map do |(main_flow, _), group|
-          main_flow ? slots_of(group) : slots_across_routines(group, nesting)
+          main_flow ? slots_of(group, apart) : slots_across_routines(group, nesting, apart)
         end.to_h
         briefs = brief.group_by { |span| yield(span.name) }.values
-        within.merge(briefs.flat_map { |group| slots_of(group) }.to_h)
+        within.merge(briefs.flat_map { |group| slots_of(group, apart) }.to_h)
       end
 
       # Does nothing else run between the first line of +span+ and its last? With no call and no
@@ -94,11 +99,12 @@ module VBlank
 
       # What the variables of +group+ take as the names they share: each one's name, by the name of the first
       # variable whose slot it takes. Greedy, in the order the lines first name them.
-      def slots_of(group)
+      def slots_of(group, apart = nil)
         slots = [] # [name, last line] of each
         group.sort_by(&:first).filter_map do |span|
-          slot = slots.find { |_, last| last < span.first }
+          slot = slots.find { |name, last| last < span.first && !apart&.apart?(span.name, name) }
           if slot
+            apart&.join(span.name, slot[0])
             slot[1] = span.last
             [span.name, slot[0]]
           else
@@ -111,11 +117,12 @@ module VBlank
       # Like #slots_of, for the variables of routines: a variable takes a slot where each routine already using it
       # cannot run inside this variable's routine, or inside which this one cannot run, and where one of the
       # same routine ended before this one's first line.
-      def slots_across_routines(group, nesting)
+      def slots_across_routines(group, nesting, apart = nil)
         slots = [] # [name, the last line of each routine's variables in it] of each
         group.sort_by(&:first).filter_map do |span|
-          slot = slots.find { |_, lasts| fits_slot?(lasts, span, nesting) }
+          slot = slots.find { |name, lasts| fits_slot?(lasts, span, nesting) && !apart&.apart?(span.name, name) }
           if slot
+            apart&.join(span.name, slot[0])
             slot[1][span.group] = span.last
             [span.name, slot[0]]
           else
@@ -129,6 +136,20 @@ module VBlank
         return lasts[span.group] < span.first if lasts.key?(span.group)
 
         lasts.keys.none? { |other| nesting.nested?(span.group, other) }
+      end
+
+      # Which of the variables +narrow+, each proven to hold a small number, may not take another's
+      # slot: those that would then be worked out from themselves by a sum (SumChains), which no
+      # proof bounds.
+      class NarrowNumbersApart
+        def initialize(program, narrow)
+          @narrow = narrow
+          @chains = SumChains.new(program)
+        end
+
+        def apart?(name, slot) = @narrow.include?(name) && @chains.loop_if_joined?(name, slot)
+
+        def join(name, slot) = @chains.join(name, slot)
       end
 
       # Which routines can run inside which, from the calls the routines make: a call, a call of one of a few, a case.
