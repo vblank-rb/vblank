@@ -26,10 +26,12 @@ class TestSNESMixedEffectAsks < Minitest::Test
       enable_sound
       sound_driver(interrupts_per_second: WAKES)
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
-      low_number = var(:low_number, 0)
-      high_number = var(:high_number, 1)
+      count = 0
+      low_number = 0
+      high_number = 1
       game_loop do
+        low_number = 0 if pressed(:a) # a write, so that low_number is a number the game keeps
+        high_number = 1 if pressed(:a) # a write, so that high_number is a number the game keeps
         if count % low_every == 3
           low_by == :name ? list.play(:low) : list.play(low_number)
         end
@@ -75,9 +77,10 @@ class TestSNESMixedEffectAsks < Minitest::Test
       enable_sound
       sound_driver(interrupts_per_second: WAKES)
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
-      chosen = var(:chosen, 0)
+      count = 0
+      chosen = 0
       game_loop do
+        chosen = 0 if pressed(:a) # a write, so that chosen is a number the game keeps
         if count % 19 == 3
           effects.each_key { |name| list.play name }
           list.play chosen
@@ -99,9 +102,10 @@ class TestSNESMixedEffectAsks < Minitest::Test
       enable_sound
       sound_driver(interrupts_per_second: WAKES)
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
-      chosen = var(:chosen, 5)
+      count = 0
+      chosen = 5
       game_loop do
+        chosen = 5 if pressed(:a) # a write, so that chosen is a number the game keeps
         effects.each_key { |name| list.play name } if count % 2 == 0
         list.play chosen
         count = count + 1

@@ -21,9 +21,11 @@ class TestSNESFractionCost < Minitest::Test
   private def summing(first, second, operator)
     calls = CALLS_A_PASS
     VBlank.game("FRACTIONS", consoles: %i[snes]) do
+      # `var`: a plain number nothing writes is settled when the game is built, and the test
+      # measures a multiply or divide made as the game runs.
       n = var :n, first
       d = var :d, second
-      total = var :total, 0.0
+      total = 0.0
       game_loop do
         repeat(calls) { total = operator == :* ? n * d : n / d }
       end
@@ -69,7 +71,7 @@ class TestSNESFractionCost < Minitest::Test
 
   def test_a_game_with_no_fractions_carries_no_fraction_routines
     game = VBlank.game("WHOLE NUMBERS", consoles: %i[snes]) do
-      total = var :total, 3
+      total = 3
       game_loop { total *= total }
     end
 
@@ -80,8 +82,9 @@ class TestSNESFractionCost < Minitest::Test
 
   def test_a_game_with_fractions_carries_their_routines
     game = VBlank.game("FRACTIONS", consoles: %i[snes]) do
+      # `var`: a plain number is settled when the game is built, and so would the product be.
       n = var :n, 1.5
-      total = var :total, 0.0
+      total = 0.0
       game_loop { total = n * n }
     end
 

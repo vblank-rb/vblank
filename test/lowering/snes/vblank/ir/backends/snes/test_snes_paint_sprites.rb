@@ -21,7 +21,7 @@ class TestSNESPaintSprites < Minitest::Test
       screen :bitmap
       image(:stripes, STRIPE_COLORS) { STRIPES }
       gun = sprite(:stripes, at: [40, 60], over_picture: true) if with_sprite
-      x = var :x, 20
+      x = 20
       game_loop do
         clear_screen :blue
         draw_rect_at x, 21, 30, 30, :yellow

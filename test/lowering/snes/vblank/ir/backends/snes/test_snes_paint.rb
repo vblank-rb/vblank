@@ -476,7 +476,7 @@ class TestSNESPaint < Minitest::Test
   def test_the_menu_tests_game_takes_one_frame_a_pass
     program = program_of do
       screen :bitmap
-      chose = var :chose, 0
+      chose = 0
       game_loop do
         clear_screen :black
         menu(:main, at: [60, 40], spacing: 20, color: :gray, picked: :white, disabled: :red, press: :a) do |rows|

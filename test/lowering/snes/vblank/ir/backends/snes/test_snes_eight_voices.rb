@@ -95,8 +95,8 @@ class TestSNESEightVoices < Minitest::Test
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4, holds_from: 100
       music = songs :music, [tune]
       music.play 0
-      work = var :work, 0
-      shown = var :shown, 0
+      work = 0
+      shown = 0
       game_loop do
         repeat(steps) { work += 1 }
         shown = frames_since_power_on

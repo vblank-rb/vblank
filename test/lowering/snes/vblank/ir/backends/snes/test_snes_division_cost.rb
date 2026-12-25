@@ -11,9 +11,11 @@ class TestSNESDivisionCost < Minitest::Test
   # under 65536 divided by a written byte is the console's divider in place: test_snes_constant_division).
   private def dividing_game(name, repeats:, &sum)
     VBlank.game(name, consoles: %i[snes]) do
-      number = var :number, 1000
+      number = 1000
+      # `var`: a plain number would make this a division by a written number, which is other code
+      # than the test measures.
       ten = var :ten, 10
-      total = var :total, 0
+      total = 0
       game_loop do
         number += 7
         repeat(repeats) { total += sum.call(number, ten) }

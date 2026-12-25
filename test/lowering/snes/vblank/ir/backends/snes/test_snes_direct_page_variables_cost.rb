@@ -28,12 +28,14 @@ class TestSNESDirectPageVariablesCost < Minitest::Test
       image(:floor, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :floor
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
+      # `var`: each of the crowd is a number of its own, competing for the direct page; an Array
+      # would be one list.
       crowd_vars = Array.new(crowd) { |k| var :"crowd_#{k}", k }
       if touching
         image(:dot, "." => :transparent, "o" => :red) { "........\n...oo...\n...oo...\n........\n" }
         ring = sprite :dot, at: [100, 50]
         dart = sprite :dot, at: [60, 50]
-        touches = var :touches, 0
+        touches = 0
       end
       a = 0
       b = 3

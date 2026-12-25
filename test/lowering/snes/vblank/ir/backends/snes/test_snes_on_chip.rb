@@ -19,11 +19,11 @@ class TestSNESOnChip < Minitest::Test
   private def game_of_sums
     superfx_game("CHIP SUMS") do
       screen :bitmap
-      total = var :total, 1
-      evens = var :evens, 0
-      steps = var :steps, 0
-      left = var :left, 0
-      seed = var :seed, 12_345
+      total = 1
+      evens = 0
+      steps = 0
+      left = 0
+      seed = 12_345
 
       func :next_number, on_chip: true do
         seed = ((seed * 1_103) + 12_345) & 0xFFFF
@@ -67,7 +67,7 @@ class TestSNESOnChip < Minitest::Test
   def test_a_variable_passes_between_the_two_processors
     game = superfx_game("CHIP SHARES") do
       screen :tiled, backdrop: :black
-      shared = var :shared, 5
+      shared = 5
 
       func :double, on_chip: true do
         shared = (shared * 2) & 0xFFF
@@ -89,10 +89,10 @@ class TestSNESOnChip < Minitest::Test
   # bytes of quick memory too, and a loop whose count is nought or below runs nothing.
   def test_a_routine_longer_than_a_branch_reaches_plays_as_on_the_interpreter
     game = superfx_game("CHIP LONG") do
-      total = var :total, 3
-      turns = var :turns, 0
-      other = var :other, 0
-      never = var :never, -2
+      total = 3
+      turns = 0
+      other = 0
+      never = -2
 
       func :long, on_chip: true do
         repeat(turns) do |i|
@@ -109,6 +109,7 @@ class TestSNESOnChip < Minitest::Test
       end
 
       game_loop do
+        never = -2 if pressed(:a) # a write, so that never is a number the game keeps
         turns += 1
         call :long
       end
@@ -121,7 +122,7 @@ class TestSNESOnChip < Minitest::Test
   private def heavy_game(on_chip:)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes, variant: :superfx))
     b.instance_eval do
-      total = var :total, 0
+      total = 0
       func :heavy, on_chip: on_chip do
         repeat(500) { |i| total = total + (i * 3) - (total >> 2) }
       end
@@ -159,9 +160,9 @@ class TestSNESOnChip < Minitest::Test
         song(:tune) { voice(:lead) { 16.times { note :C4, :eighth; note :E4, :sixteenth } } }
         play_song :tune
       end
-      total = var :total, 0
-      presses = var :presses, 0
-      frames = var :frames, 0
+      total = 0
+      presses = 0
+      frames = 0
       func :heavy, on_chip: true do
         repeat(CHIP_TURNS) { |i| total = total + (i * 3) - (total >> 2) }
       end
@@ -242,19 +243,19 @@ class TestSNESOnChip < Minitest::Test
       sin = table :sin, SIN
       world = table :world, MAP, width: :byte
       heights = list :heights, capacity: COLUMNS, full_of: 0
-      view = var :view, 0
-      px = var :px, 3.5
-      py = var :py, 3.4
-      ang = var :_ang, 0
-      dx = var :_dx, 0.0
-      dy = var :_dy, 0.0
-      rx = var :_rx, 0.0
-      ry = var :_ry, 0.0
-      hit = var :_hit, 0
-      dist = var :_dist, 0.0
-      seen = var :_seen, 0.0
-      tall = var :_tall, 0
-      drawn = var :_drawn, 0
+      view = 0
+      px = 3.5
+      py = 3.4
+      ang = 0
+      dx = 0.0
+      dy = 0.0
+      rx = 0.0
+      ry = 0.0
+      hit = 0
+      dist = 0.0
+      seen = 0.0
+      tall = 0
+      drawn = 0
 
       func :cast, on_chip: on_chip do
         repeat(COLUMNS) do |col|
@@ -281,6 +282,8 @@ class TestSNESOnChip < Minitest::Test
       end
 
       game_loop do
+        px = 3.5 if pressed(:a) # a write, so that px is a number the game keeps
+        py = 3.4 if pressed(:a) # a write, so that py is a number the game keeps
         view = (view + 5) % TURN
         call :cast
         drawn = 0
@@ -296,13 +299,13 @@ class TestSNESOnChip < Minitest::Test
     run = game_player.run(superfx_program(ray_cast(on_chip: true)), frames: 60)
 
     assert_operator run[:view], :>=, 25, "five passes or more were checked"
-    assert_operator run[:_drawn], :>, 0, "the list the chip wrote was read"
+    assert_operator run[:drawn], :>, 0, "the list the chip wrote was read"
   end
 
   def test_walls_drawn_from_the_chip_s_list_look_as_on_the_interpreter
     run = game_player.run(superfx_program(ray_cast(on_chip: true, draw: true)), frames: 30)
 
-    assert_operator run[:_drawn], :>, 0, "the walls were drawn from the list the chip wrote"
+    assert_operator run[:drawn], :>, 0, "the walls were drawn from the list the chip wrote"
   end
 
   # Frames a pass of the ray cast takes, on the 65816 and on the chip, from the console's count.
@@ -327,9 +330,9 @@ class TestSNESOnChip < Minitest::Test
       odd = table :odd, [5, -6, 7, 300, -9]
       bytes = list :bytes, capacity: 3, width: :byte, full_of: 0
       halves = list :halves, capacity: 2, width: :half, full_of: 0
-      step = var :step, 0
-      low = var :_low, 0
-      high = var :_high, 0
+      step = 0
+      low = 0
+      high = 0
       func :edges, on_chip: true do
         low = odd[step - 3]
         high = odd[step + 2]
@@ -370,8 +373,8 @@ class TestSNESOnChip < Minitest::Test
     game = superfx_game("CHIP FAULT") do
       cells = list :cells, capacity: 4
       cells.push 10
-      at = var :at, 0
-      got = var :got, 0
+      at = 0
+      got = 0
       func(:look, on_chip: true) { got = cells[at] }
       game_loop do
         call :look
@@ -389,8 +392,8 @@ class TestSNESOnChip < Minitest::Test
       cells = list :cells, capacity: 4
       cells.push 1
       cells.push 2
-      at = var :at, -1
-      size = var :size, 0
+      at = -1
+      size = 0
       func(:put, on_chip: true) do
         cells[at + 1] = at * 3
         size = cells.length
@@ -415,7 +418,7 @@ class TestSNESOnChip < Minitest::Test
   # of the `raise` that ran, not those of the one before it.
   def test_a_raise_in_a_routine_called_on_the_chip_stops_the_game
     game = superfx_game("CHIP RAISE") do
-      at = var :at, 0
+      at = 0
       func(:check, on_chip: true) do
         repeat(2) do
           raise "the walk went back" if at < 0
@@ -434,8 +437,8 @@ class TestSNESOnChip < Minitest::Test
 
   def test_a_fraction_divided_by_nought_on_the_chip_stops_the_game
     game = superfx_game("CHIP NOUGHT") do
-      at = var :at, 2
-      got = var :got, 0
+      at = 2
+      got = 0
       func(:share, on_chip: true) { got = (96 / (at + 0.0)).to_i }
       game_loop do
         call :share
@@ -454,9 +457,9 @@ class TestSNESOnChip < Minitest::Test
       bytes = list :bytes, capacity: 4, width: :byte
       halves = list :halves, capacity: 4, width: :half
       words = list :words, capacity: 4
-      step = var :step, 0
-      seen = var :_seen, 0
-      top = var :_top, 0
+      step = 0
+      seen = 0
+      top = 0
       func :grow, on_chip: true do
         if step % 8 < 4
           bytes.push step * 70
@@ -512,9 +515,9 @@ class TestSNESOnChip < Minitest::Test
     game = superfx_game("CHIP FILL") do
       bytes = list :bytes, capacity: 6, width: :byte, full_of: 0
       words = list :words, capacity: 5, full_of: 1
-      step = var :step, 0
-      from = var :_from, 0
-      count = var :_count, 0
+      step = 0
+      from = 0
+      count = 0
       func :paint, on_chip: true do
         from = step % 3
         count = (step % 4) - 1
@@ -535,7 +538,7 @@ class TestSNESOnChip < Minitest::Test
   def test_a_fill_past_the_end_of_a_list_on_the_chip_stops_the_game
     game = superfx_game("CHIP FILL FAULT") do
       cells = list :cells, capacity: 4, full_of: 0
-      at = var :at, 0
+      at = 0
       func(:paint, on_chip: true) { cells.fill 9, from: at, count: 2 }
       game_loop do
         call :paint
@@ -552,8 +555,8 @@ class TestSNESOnChip < Minitest::Test
   def test_a_list_shifted_on_either_processor_plays_on_the_chip_as_on_the_interpreter
     game = superfx_game("CHIP RING") do
       queue = list :queue, capacity: 4
-      step = var :step, 0
-      last = var :_last, 0
+      step = 0
+      last = 0
       func :turn, on_chip: true do
         queue.push step * 3
         queue[0] = queue[0] + 1
@@ -598,9 +601,9 @@ class TestSNESOnChip < Minitest::Test
       mid = list :mid, capacity: 5, width: :half, full_of: 0
       wide = list :wide, capacity: 4, full_of: 0
       queue = list :queue, capacity: 4, width: :half
-      step = var :step, 0
-      at = var :_at, 0
-      seen = var :_seen, 0
+      step = 0
+      at = 0
+      seen = 0
       func :load, on_chip: true do
         at = step - 3
         small.copy_from signed_bytes, at: at, count: 4
@@ -639,7 +642,7 @@ class TestSNESOnChip < Minitest::Test
   def test_a_list_too_big_for_the_chip_is_refused_in_plain_words
     error = refusal_of do
       cells = list :cells, capacity: 4000
-      seen = var :seen, 0
+      seen = 0
       func(:spin, on_chip: true) { seen = cells[0] }
       game_loop { call :spin }
     end
@@ -652,7 +655,7 @@ class TestSNESOnChip < Minitest::Test
   # console can do.
   def test_a_change_of_scene_on_the_chip_is_refused_by_name
     error = refusal_of do
-      mode = var :mode, 0
+      mode = 0
       scene(:one) { mode = 1 }
       func(:pick, on_chip: true) { call({ 0 => :one }, number: :mode) }
       game_loop { call :pick }
@@ -686,7 +689,7 @@ class TestSNESOnChip < Minitest::Test
 
   def test_a_call_of_a_routine_off_the_chip_is_refused_by_name
     error = refusal_of do
-      count = var :count, 0
+      count = 0
       func(:plain) { count += 1 }
       func(:spin, on_chip: true) { call :plain }
       game_loop { call :spin }
@@ -709,7 +712,7 @@ class TestSNESOnChip < Minitest::Test
   private def plain_digest(on_chip:)
     game = VBlank.game("PLAIN", consoles: %i[snes]) do
       screen :bitmap
-      total = var :total, 0
+      total = 0
       func(:work, on_chip: on_chip) { total += 1 }
       game_loop do
         call :work
@@ -721,7 +724,7 @@ class TestSNESOnChip < Minitest::Test
 
   private def warnings_of_build(variant: nil)
     game = VBlank.game("NO CHIP", consoles: %i[snes]) do
-      total = var :total, 0
+      total = 0
       func(:work, on_chip: true) { total += 1 }
       game_loop { call :work }
     end

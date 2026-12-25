@@ -36,7 +36,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
       sound_driver(**driver)
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.each_key { |name| sfx.play name } if pass == asked_at || (every && pass > asked_at && ((pass - asked_at) % every).zero?)
@@ -223,7 +223,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
       sound_driver(interrupts_per_second: WAKES, effects_at_once: 2, effects_start: :on_next_tick)
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.each_key { |name| sfx.play name } if pass == ASKED_AT || pass == ASKED_AT + 40

@@ -32,11 +32,14 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
     VBlank.game("CROWDED", consoles: %i[gba snes], variants: variants) do
       enable_sound
       sfx = sound_effects :sfx, scores.each_with_index.to_h { |score, i| [:"effect#{i}", score] }
+      # `var` in this game: the test crowds work RAM with numbers of their own, some by made-up
+      # names (an Array would be one list), and a plain number nothing writes is settled when the
+      # game is built.
       many = Array.new(variables) { |i| var :"number#{i}", i }
-      busy = var :busy, 0
-      pass = var :pass, 0
-      which = var :which, 0
-      total = var :total, 0
+      busy = 0
+      pass = 0
+      which = 0
+      total = 0
       looped = var :looped, 1
       hot = all_stepped ? Array.new(HOT) { |i| var :"hot#{i}", i } : []
       game_loop do

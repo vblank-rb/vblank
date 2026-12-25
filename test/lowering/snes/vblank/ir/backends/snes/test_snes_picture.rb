@@ -349,8 +349,8 @@ class TestSNESPicture < Minitest::Test
       image(:green_art, "#" => :green) { "########\n" * 8 }
       tiles :field_tiles, "r" => :red_art, "b" => :blue_art
       tiles :bar_tiles, "g" => :green_art, "b" => :blue_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:play) do
         background :field, tiles: :field_tiles, map: Array.new(32) { "r" * 32 }
         bar = status_bar :clock, tiles: :bar_tiles, map: ["g" * 32, "g" * 32], top: 208
@@ -473,9 +473,12 @@ class TestSNESPicture < Minitest::Test
         tiles :set, "#" => :wall
         layers :back, :front
         layer(:front) { background :frame, tiles: :set, map: ["##"] }
-        state = var :state, 0
+        state = 0
         scene(:play) { layer(:back) { background :room, tiles: :set, map: ["##"] } }
-        game_loop { call({ 0 => :play }, number: :state) }
+        game_loop do
+          state = 0 if pressed(:a) # a write, so that state is a number the game keeps
+          call({ 0 => :play }, number: :state)
+        end
       end)
     end
 
@@ -516,7 +519,7 @@ class TestSNESPicture < Minitest::Test
       water = background :water, tiles: :below, map: Array.new(32) { |row| row < 10 ? " " * 32 : "~" * 32 }
       ripple = table :ripple, (0...16).map { |i| (Math.sin(i * 2 * Math::PI / 16) * 5).round }
       phase = 0
-      rows = var :rows, 0
+      rows = 0
       water.scroll_each_row do |row|
         rows += 1
         ripple[(row - phase) % 16]
@@ -1173,8 +1176,8 @@ class TestSNESPicture < Minitest::Test
         background :far, tiles: :wall_tiles, map: full
         background :near, tiles: :wall_tiles, map: Array.new(4) { "####" }
       end
-      state = var :state, 0
-      t = var :t, 0
+      state = 0
+      t = 0
       game_loop do
         t += 1
         state = 1 if t > 8
@@ -1201,8 +1204,8 @@ class TestSNESPicture < Minitest::Test
         layer(:letters, shows: 100, shows_behind: glow) { sprite :letter, at: [20, 36] }
       end
       scene(:map) { background :island, tiles: :ground_tiles, map: full }
-      state = var :state, 0
-      t = var :t, 0
+      state = 0
+      t = 0
       game_loop do
         t += 1
         state = 1 if t > 8
@@ -1259,6 +1262,8 @@ class TestSNESPicture < Minitest::Test
       tiles :air_tiles, "o" => :mist
       layers :world, :air
       layer(:world) { background :world, tiles: :world_tiles, map: Array.new(32) { "#" * 32 } }
+      # `var`: the amount must be one the game works out as it runs, which a plain number nothing
+      # writes is not.
       mist = var :mist, 0
       transparency = amount == :game ? 100 - mist : amount
       layer(:air, transparency: transparency) { background :air, tiles: :air_tiles, map: ["oo"] }

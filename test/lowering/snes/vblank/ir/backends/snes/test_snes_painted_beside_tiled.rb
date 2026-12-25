@@ -25,9 +25,10 @@ class TestSNESPaintedBesideTiled < Minitest::Test
     program = VBlank.game("UNREACHED", consoles: %i[snes]) do
       func(:unused) { clear_screen :green }
       scene(:other) { fill_rect 40, 40, 20, 20, :red }
-      mode = var :mode, 0
+      mode = 0
       scene(:field) { screen :tiled }
       game_loop do
+        mode = 0 if pressed(:a) # a write, so that mode is a number the game keeps
         case mode
         when 0 then call :field
         end
@@ -43,7 +44,7 @@ class TestSNESPaintedBesideTiled < Minitest::Test
     VBlank.game("MIXED", consoles: %i[snes]) do
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
+      mode = 0
       scene(:title) do
         clear_screen :green if paints
         camera 4, 0

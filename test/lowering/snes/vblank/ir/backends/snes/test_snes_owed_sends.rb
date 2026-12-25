@@ -115,7 +115,7 @@ class TestSNESOwedSends < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play :low, sent_after_rows: last_row
         count = count + 1
@@ -138,7 +138,7 @@ class TestSNESOwedSends < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count % 3 == 1
           list.play :low

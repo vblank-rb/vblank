@@ -31,7 +31,7 @@ class TestSNESEffectOnset < Minitest::Test
     VBlank.build("ONSET", console: :snes, out: nil, err: nil) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :select if pass == PLAYED_ON

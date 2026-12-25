@@ -12,8 +12,9 @@ class TestSNESMultitap < Minitest::Test
   # connected.
   def self.game(players)
     VBlank.game("TAP #{players}", consoles: %i[snes], players: players) do
+      # `var`: a number of its own for each player, read by its made-up name below.
       steps = (1..players).map { |player| var(:"steps#{player}", 0) }
-      connected = var :connected, 0
+      connected = 0
       game_loop do
         steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
         connected = players_connected
@@ -73,9 +74,9 @@ class TestSNESMultitap < Minitest::Test
   def test_the_tap_is_read_while_a_super_fx_routine_runs
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes, variant: :superfx))
     b.instance_eval do
-      total = var :total, 0
-      taps = var :taps, 0
-      rights = var :rights, 0
+      total = 0
+      taps = 0
+      rights = 0
       func(:heavy, on_chip: true) { repeat(30) { repeat(1000) { |i| total = total + (i * 3) - (total >> 2) } } }
       game_loop do
         call :heavy

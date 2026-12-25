@@ -13,7 +13,7 @@ class TestSNESChipFill < Minitest::Test
   def self.edges
     VBlank.game("CHIP RECTANGLES", consoles: %i[snes]) do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         clear_screen :cyan
         draw_rect_at (n * 7) - 30, (n * 5) - 20, (n % 13) + 1, (n % 11) + 3, :red
@@ -39,7 +39,7 @@ class TestSNESChipFill < Minitest::Test
   def self.one_rectangle
     VBlank.game("CHIP ONE RECTANGLE", consoles: %i[snes]) do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         clear_screen :black
         draw_rect_at (n & 7) + 10, 40, 20, 20, :green

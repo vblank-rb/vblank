@@ -85,7 +85,7 @@ class TestSNESEffectAsks < Minitest::Test
     program = VBlank.game("LATE ASKS", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         plain.each { |name| sfx.play name } if pass == 30
@@ -123,7 +123,7 @@ class TestSNESEffectAsks < Minitest::Test
     VBlank.game("MORE ASKS", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if pass % 4 == 0 && pass <= 160
@@ -159,7 +159,7 @@ class TestSNESEffectAsks < Minitest::Test
       end
       sfx = sound_effects :sfx, effects
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         asked.each { |name| sfx.play name } if pass % every == 0

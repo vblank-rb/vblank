@@ -29,7 +29,7 @@ class TestSNESPoolPairCheckCost < Minitest::Test
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
       enemies = pool :enemy, place_x: 0, place_y: 0, near: 0, capacity: 8, widths: widths
       places.each { |x, y| enemies.spawn(place_x: x, place_y: y) }
-      bumped = var :bumped, 0
+      bumped = 0
       enemies.func(:step_straight) do |e|
         bumped = 0
         enemies.each do |other|

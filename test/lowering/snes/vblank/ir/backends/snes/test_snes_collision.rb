@@ -19,8 +19,8 @@ class TestSNESCollision < Minitest::Test
       image(:bar, "." => :transparent, "o" => :red) { "oooooooo\n........\n........\n........\n" }
       ring = sprite :ring, at: [100, 50]
       dart = sprite :dart, at: [60, 52], frames: %i[dot bar], rate: 3
-      x = var :x, 60
-      touches = var :touches, 0
+      x = 60
+      touches = 0
       game_loop do
         x += 1
         dart.move_to x, 52

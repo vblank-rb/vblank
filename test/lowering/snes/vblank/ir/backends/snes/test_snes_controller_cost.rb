@@ -31,6 +31,8 @@ class TestSNESControllerCost < Minitest::Test
 
   def self.game(players)
     VBlank.game("PADS #{players}", consoles: %i[snes], players: players) do
+      # `var`: a number of its own for each player, by a made-up name; an Array would be a list,
+      # stepped by other code than the test measures.
       steps = (1..players).map { |player| var(:"steps#{player}", 0) }
       game_loop do
         steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
@@ -92,11 +94,11 @@ class TestSNESControllerCost < Minitest::Test
 
   def two_player_game(busy: false)
     VBlank.game("TWO PADS", consoles: %i[snes], players: 2) do
-      held1 = var :held1, 0
-      held2 = var :held2, 0
-      taps1 = var :taps1, 0
-      taps2 = var :taps2, 0
-      work = var :work, 0
+      held1 = 0
+      held2 = 0
+      taps1 = 0
+      taps2 = 0
+      work = 0
       game_loop do
         repeat(4000) { |i| work = work + i } if busy
         held1 = held1 + 1 if held(:right)

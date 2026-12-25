@@ -33,8 +33,8 @@ class TestSNESPaintedSpriteCost < Minitest::Test
       image(:post, "#" => rgb(20, 18, 6)) { post }
       clear_screen rgb(4, 6, 14)
       shown = places.first(count).map { |name, x, y| sprite(name, at: [x, y]) }
-      step = var :step, 0
-      across = var :across, 0
+      step = 0
+      across = 0
       game_loop do
         step += 1
         across = step % 16

@@ -22,8 +22,9 @@ class TestSNESListFills < Minitest::Test
       bytes = list :bytes, capacity: 7, width: :byte, full_of: 3
       halves = list :halves, capacity: 7, width: :half, full_of: -2
       words = list :words, capacity: 7, full_of: 70_000
-      at = var :at, 2
+      at = 2
       game_loop do
+        at = 2 if pressed(:a) # a write, so that at is a number the game keeps
         bytes.fill 200, from: at, count: 3
         halves.fill(-40_000, from: at + 1, count: 4)
         words.fill(-123_456_789, from: at, count: 1)

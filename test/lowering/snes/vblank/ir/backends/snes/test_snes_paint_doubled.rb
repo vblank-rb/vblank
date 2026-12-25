@@ -20,7 +20,7 @@ class TestSNESPaintDoubled < Minitest::Test
   private def repainting_game(rows: nil)
     VBlank.game("REPAINT", consoles: %i[snes]) do
       screen :bitmap, pixel_size: 2, shown_rows: rows
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         if step % 2 == 1
@@ -117,7 +117,7 @@ class TestSNESPaintDoubled < Minitest::Test
     game = VBlank.game("VIEW", consoles: %i[snes]) do
       screen :bitmap, pixel_size: 2
       image(:wall, "r" => :red, "g" => :green, "b" => :blue, "y" => :yellow) { wall }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         fill_rect 0, 0, screen_width, 56, :gray

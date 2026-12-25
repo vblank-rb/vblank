@@ -26,7 +26,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
       enable_sound
       sound_driver(**driver)
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play :low if count % 29 == 3
         list.play :high if count % 29 == 4
@@ -74,7 +74,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SLOW, keeps_last_request: true
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         pairs.each_with_index do |(first, second), i|
           list.play :"e#{first}" if count == 8 + i * 8
@@ -101,7 +101,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SLOW, keeps_last_request: true
       music = songs(:music, tunes)
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 2
         (stop_music; music.play 0) if count == 130
@@ -129,7 +129,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), keeps_last_request: true, effects_start: :on_next_tick
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play :free if count % 9 == 3
         list.play :other if count % 11 == 5
@@ -159,7 +159,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 96), keeps_last_request: true, effects_start: :on_next_tick
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play :low if count % 23 == 3
         list.play :high if count % 23 == 6

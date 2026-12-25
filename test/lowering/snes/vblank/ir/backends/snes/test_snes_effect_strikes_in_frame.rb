@@ -93,12 +93,14 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
         music = songs(:music, [tune])
         music.play 0
       end
+      # `var`: numbers that only take up room, by made-up names; an Array would be a list, kept
+      # elsewhere.
       Array.new(filled) { |n| var(:"filled_#{n}", 0) }.each_with_index { |kept, n| kept.write_value(n) }
       sfx = sound_effects :sfx, { chime: effect }
-      pass = var :pass, 0
-      started = var :started, 0
-      busy = var :busy, 0
-      slowed = var :slowed, 0
+      pass = 0
+      started = 0
+      busy = 0
+      slowed = 0
       game_loop do
         pass += 1
         if started == 0 && frames_since_power_on >= played_on
@@ -313,7 +315,7 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: MOST_WAKES_A_SECOND
       sfx = sound_effects :sfx, { chime: effect }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :chime if pass == PLAYED_ON

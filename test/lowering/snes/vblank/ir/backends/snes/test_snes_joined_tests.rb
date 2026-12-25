@@ -12,9 +12,11 @@ class TestSNESJoinedTests < Minitest::Test
       screen :bitmap
       xs = list :xs, capacity: 4, width: :byte
       xs.push 1
+      # `var`: plain numbers nothing writes are settled when the game is built, and the test
+      # measures tests of variables joined.
       n = var :n, 3
       a = var :a, 1
-      hits = var :hits, 0
+      hits = 0
       game_loop { hits += 1 if (a == 2) & (xs[n] == 0) }
     end
     b.finalize_program

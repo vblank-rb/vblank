@@ -73,6 +73,9 @@ class TestSNESColorLinesCost < Minitest::Test
         sprite(:"ship_#{list}", at: [40 + (list * 30), 60]).draw_with :"list_#{list}"
       end
       colors :other, [:transparent, *Array.new(15) { |at| rgb((at % 8) * 4, 28, ((at / 8) * 4) + 4) }]
+      # `var`: the number is handed to the test's block as the handle itself; a plain number is
+      # handed over as a copy, one more variable written each pass, in a game whose cost is
+      # measured.
       step = var :step, 0
       game_loop do
         step += 1

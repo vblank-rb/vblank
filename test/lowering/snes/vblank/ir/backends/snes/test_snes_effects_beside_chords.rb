@@ -29,8 +29,8 @@ class TestSNESEffectsBesideChords < Minitest::Test
                         tempo: 150, ticks_per_beat: 4)
       sfx = sound_effects :sfx, { chirp: chirp }
       music.play 0
-      passes = var :passes, 0
-      spent = var :spent, 0
+      passes = 0
+      spent = 0
       game_loop do
         passes += 1
         sfx.play 0 if passes == ASKED_ON_PASS

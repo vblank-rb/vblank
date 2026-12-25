@@ -31,8 +31,8 @@ class TestSNESModeRecordings < Minitest::Test
       echo = sample :hall_echo, pcm: hall, rate: 32_000
       drip = sample :cave_drip, pcm: cave, rate: 32_000
       chime = sample :chime, pcm: CHIME, rate: 32_000
-      mode = var :mode, :hall
-      step = var :step, 0
+      mode = :hall
+      step = 0
       func(:hall) do
         echo.play(loop: true) if step == HALL_STARTS
         chime.play if step == HALL_STARTS + 1

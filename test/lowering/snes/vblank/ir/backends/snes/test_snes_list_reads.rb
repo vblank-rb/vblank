@@ -12,6 +12,8 @@ class TestSNESListReads < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       cells = list :cells, capacity: 16, width: :half, full_of: 1
+      # `var`: the step is a block of the test's own, handed these numbers as handles to read and
+      # write.
       at = var :at, 3
       seen = var :seen, 0
       game_loop do

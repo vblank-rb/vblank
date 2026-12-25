@@ -25,11 +25,11 @@ class TestSNESPoolPlaceWalkCost < Minitest::Test
       STARTS.each_with_index { |(x, y), i| enemies.spawn(place_x: x * 256, place_y: (y * 256) + 128, dir: DIRECTIONS[i]) }
       step_x = table :step_x, [96, 0, -96, 0], width: :half
       step_y = table :step_y, [0, 96, 0, -96], width: :half
-      apart_x = var :apart_x, 0
-      apart_y = var :apart_y, 0
-      met = var :met, 0
-      before_x = var :before_x, 0
-      before_y = var :before_y, 0
+      apart_x = 0
+      apart_y = 0
+      met = 0
+      before_x = 0
+      before_y = 0
       enemies.func(:step_straight) do |e|
         before_x = e.place_x
         before_y = e.place_y
