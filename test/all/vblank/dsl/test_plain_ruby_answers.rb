@@ -482,16 +482,18 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_changed_array_holding_a_counted_number_is_refused
-    refused("[x, 0] changed by the game", /holds a number the game works out/) do
+  def test_a_changed_array_holds_its_own_copy_of_a_counted_number
+    agrees("a << a counted number, the Array changed by the game", reads: %i[seen b]) do
       x = 0
       repeat(5) { x += 8 }
       a = [0]
       a << x
       seen = 0
+      b = 0
       game_loop do
+        a[1] += 1
         seen = a[1]
-        a[0] += 1
+        b = x
       end
     end
   end
@@ -5990,6 +5992,153 @@ class TestPlainRubyAnswers < Minitest::Test
         x += 1.0
         a = x
         start_over :play if passes == 3
+      end
+    end
+  end
+
+  # A number a line above the loop changed, then an item or a field holds: each place its own.
+
+  def test_a_drawn_number_stepped_on_its_line_and_then_held_by_an_item_changes_alone
+    agrees("r = rand; r += 1; row = [r, 0]; row[0] += 2", reads: %i[a b]) do
+      r = rand(4..4)
+      r += 1
+      row = [r, 0]
+      a = 0
+      b = 0
+      game_loop do
+        row[0] += 2
+        a = row[0]
+        b = r
+      end
+    end
+  end
+
+  def test_a_drawn_number_stepped_by_times_and_then_held_by_an_item_changes_alone
+    agrees("r = rand; 3.times { r += 1 }; row = [r, 0]; row[0] += 2", reads: %i[a b]) do
+      r = rand(4..4)
+      3.times { r += 1 }
+      row = [r, 0]
+      a = 0
+      b = 0
+      game_loop do
+        row[0] += 2
+        a = row[0]
+        b = r
+      end
+    end
+  end
+
+  def test_an_item_holds_the_number_a_repeat_left_and_changes_alone
+    agrees("n = 4; repeat { n += 1 }; row = [n, 0]; row[0] += 2", reads: %i[a b]) do
+      n = 4
+      repeat(3) { n += 1 }
+      row = [n, 0]
+      a = 0
+      b = 0
+      game_loop do
+        row[0] += 2
+        a = row[0]
+        b = n
+      end
+    end
+  end
+
+  def test_a_field_holds_the_number_an_every_left_and_changes_alone
+    agrees("n = 4; every { n += 1 }; q = Pt.new(n); q.x += 2", reads: %i[a b]) do
+      n = 4
+      every(1) { n += 1 }
+      q = AnswerPoint.new(n, 0, 0)
+      a = 0
+      b = 0
+      game_loop do
+        q.x += 2
+        a = q.x
+        b = n
+      end
+    end
+  end
+
+  def test_a_hash_item_of_a_draw_changes_alone
+    agrees("h = { x: r }; h[:x] += 2", reads: %i[a b]) do
+      r = rand(4..4)
+      h = { x: r }
+      a = 0
+      b = 0
+      game_loop do
+        h[:x] += 2
+        a = h[:x]
+        b = r
+      end
+    end
+  end
+
+  # A drawn number two places hold that setup changes away from its own line: the console puts it
+  # in a place right after the draw, so it cannot tell which side of the change a place was.
+
+  CHANGED_AWAY_FROM_ITS_LINE = "holds too and `repeat`"
+
+  def test_a_name_takes_the_drawn_number_a_repeat_left
+    agrees("r = rand; repeat { r += 1 }; x = r", reads: %i[a]) do
+      r = rand(4..4)
+      repeat(3) { r += 1 }
+      x = r
+      a = 0
+      game_loop do
+        x += 1
+        a = x + r
+      end
+    end
+  end
+
+  def test_a_drawn_number_a_repeat_changes_after_a_name_takes_it_is_refused
+    refused("x = r; repeat { r += 1 }", CHANGED_AWAY_FROM_ITS_LINE) do
+      r = rand(4..4)
+      x = r
+      repeat(3) { r += 1 }
+      a = 0
+      game_loop do
+        x += 1
+        a = x + r
+      end
+    end
+  end
+
+  def test_a_drawn_number_a_func_changes_before_a_field_takes_it_is_refused
+    refused("func r += 1; call; q = Pt.new(r)", CHANGED_AWAY_FROM_ITS_LINE) do
+      r = rand(4..4)
+      func(:step_up) { r += 1 }
+      call :step_up
+      q = AnswerPoint.new(r, 0, 0)
+      a = 0
+      game_loop do
+        q.x += 2
+        a = q.x + r
+      end
+    end
+  end
+
+  def test_a_drawn_number_an_every_changes_before_an_item_takes_it_is_refused
+    refused("every { r += 1 }; row = [r, 0]", CHANGED_AWAY_FROM_ITS_LINE) do
+      r = rand(4..4)
+      every(1) { r += 1 }
+      row = [r, 0]
+      a = 0
+      game_loop do
+        a = row[0]
+        r += 10
+      end
+    end
+  end
+
+  def test_a_drawn_number_a_repeat_changes_before_an_item_takes_it_is_refused
+    refused("repeat { r += 1 }; row = [r, 0]; row[0] += 2", CHANGED_AWAY_FROM_ITS_LINE) do
+      r = rand(4..4)
+      repeat(3) { r += 1 }
+      row = [r, 0]
+      a = 0
+      game_loop do
+        row[0] += 2
+        a = row[0] + r
       end
     end
   end

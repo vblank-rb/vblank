@@ -122,9 +122,10 @@ module VBlank
         emit_rng_step
         # Take the random high bits of the state, fold them non-negative, then fit
         # them into the range: value = (high mod width) + lo.
-        record(Build.set(name, Build.binop(:/, Build.var_ref(RNG_STATE), Build.int(RNG_HIGH_DIV))))
-        record(Build.abs(name))
-        record(Build.set(name, range_reduce(name, lo, width)))
+        drawing = [record(Build.set(name, Build.binop(:/, Build.var_ref(RNG_STATE), Build.int(RNG_HIGH_DIV)))),
+                   record(Build.abs(name)),
+                   record(Build.set(name, range_reduce(name, lo, width)))]
+        note_draw_lines(drawing) if name.start_with?("__rand_")
         DSL::Value.new(self, Build.var_ref(name), name: name)
       end
 
@@ -192,6 +193,11 @@ module VBlank
 
       # Note that the program draws random numbers, and make sure the stream's state
       # variable exists. The one-time seed at boot is added by #initialize_rng_stream.
+      # The lines that draw into a hidden variable, which write it without changing what was drawn.
+      private def note_draw_lines(lines) = lines.each { |line| draw_lines[line] = true }
+
+      private def draw_lines = (@draw_lines ||= {}.compare_by_identity)
+
       def mark_rng_used
         @prng_used = true
         ensure_var(RNG_STATE)

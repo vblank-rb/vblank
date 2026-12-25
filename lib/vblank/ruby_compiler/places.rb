@@ -1924,7 +1924,9 @@ module VBlank
       # +name+, or nil where the class has none of the game's own or sets no such field there.
       def line_handing_field(object, name)
         method = InitializeWatch.written_initialize(object.class)
-        return unless method.source_location && !method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER) && Source.written_with_def?(method)
+        file, = method.source_location
+        # A Hash's `initialize` is Ruby's own, in a file that is not on disk.
+        return unless file && !file.start_with?(VBlank::LIBRARY_FOLDER, "<internal:") && Source.written_with_def?(method)
 
         found = Source.method_tree(method)
         write = first_field_write(found.node, name)
@@ -2466,10 +2468,15 @@ module VBlank
         places
       end
 
-      # Does another place hold a number that an item of +array+ drew with `rand`? In Ruby each
-      # place keeps its own, so such an Array the game changes keeps its numbers in a list
-      # (ArrayRoom), and one whose draws are all its own writes each item's variable.
-      def shares_draw?(array) = array.any? { |item| SetupWrites.draw?(item) && held_twice?(item) }
+      # Does another place hold a number that an item of +array+ holds, one that `rand` drew or
+      # that the console writes? In Ruby each place keeps its own, so such an Array the game changes
+      # keeps its numbers in a list (ArrayRoom), and one whose numbers are all its own writes each
+      # item's variable.
+      def shares_draw?(array) = array.any? { |item| copied_number?(item) && held_twice?(item) }
+
+      # Is +item+ a variable's handle that stands for a number Ruby copies: one `rand` drew, or one
+      # setup writes? A `var` line's handle stands for its variable.
+      def copied_number?(item) = DSL::Value === item && item.handle? && @builder.handed_on_number?(item.name)
 
       # The builder's own instance variables (`@held`) that hold what +holds+ is true of: a field of
       # the game block is a place of its own to Ruby, though no part of the game is behind it.

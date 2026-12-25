@@ -177,7 +177,8 @@ module VBlank
         variable = @ruby_compiler_places.variable_of(key)
         return if variable&.handle.equal?(held)
         # A draw is the name's own number, unless the console writes the name's variable too.
-        return if SetupWrites.draw?(held) && !@ruby_compiler_handed&.key?(variable&.handle&.name)
+        handed = [variable&.handle&.name, held.name].any? { |name| @ruby_compiler_handed&.key?(name) }
+        return if SetupWrites.draw?(held) && !handed
         # A count or a clock moves on by itself. A name the game never changes is left reading it.
         return unless reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
 
@@ -239,6 +240,7 @@ module VBlank
       # start the walk makes for a plain number, as of a Struct's field, is set just after the line
       # that draws the number instead, or else noted for #move_loaded_number_starts_last.
       private def at_boot(node)
+        note_shared_start(node)
         if @ruby_compiler_places&.walking?
           mark = setup_write_mark_read(node)
           return record_at(mark) { record(node) } if mark
@@ -247,6 +249,103 @@ module VBlank
         end
         super
         record(node.copy) if running_setup_line? && node.kind == :set && reads_line_written_number?(node)
+      end
+
+      # +node+, noted where it gives a second place a number that `rand` drew or that setup writes: in
+      # Ruby each place keeps its own.
+      private def note_shared_start(node)
+        return unless %i[set list_set].include?(node.kind)
+
+        refs = node.walk.select { |each| each.kind == :var_ref }
+        read = refs.map(&:name).select { |name| handed_on_number?(name) }
+        read.delete(node.var) if node.kind == :set
+        (@ruby_compiler_shared_starts ||= {}.compare_by_identity)[node] = read.uniq unless read.empty?
+      end
+
+      # Is +name+ the variable of a number Ruby copies from place to place: one `rand` drew, or one
+      # setup writes?
+      def handed_on_number?(name)
+        name.start_with?("__rand_") || !!@ruby_compiler_handed&.key?(name)
+      end
+
+      # A number is put in a place right after the line that draws it. So where setup also changes
+      # the number with a `repeat`, an `every` or a routine it calls, a place could get the number
+      # from before the change where Ruby gives it the number from after.
+      private def refuse_setup_changes_to_shared_numbers!
+        statements = setup_statements
+        changes = setup_changes_away_from_their_lines(statements)
+        return if changes.empty?
+
+        changed = ->(name, after: -1) { changes.any? { |node, at| at > after && node.own_variables_written.include?(name) } }
+        drawn_at = statements_drawing(statements)
+        draws = drawn_at.keys.to_set
+        (@ruby_compiler_shared_starts || {}).each do |start, sources|
+          source = sources.find { |name| draws.include?(name) } or next
+          # A copy of the compiler's own is put right after the draw, ahead of a change made to it.
+          copy = start.var if start.kind == :set && @handed_copies&.include?(start.var)
+          if copy
+            draws << copy
+            drawn_at[copy] = drawn_at[source]
+          end
+          refuse_shared_number_changed!(source) if changed.call(source)
+          refuse_shared_number_changed!(copy) if copy && changed.call(copy, after: drawn_at[source])
+        end
+        # A place may read the draw's own variable and have no line that puts the number in it.
+        held = draws.find { |name| changed.call(name) && @ruby_compiler_places.places_holding(name, worked_out: true).size > 1 }
+        refuse_shared_number_changed!(held) if held
+      end
+
+      # The variable of each number `rand` drew => which of +statements+ draws it.
+      private def statements_drawing(statements)
+        statements.each_with_index.with_object({}) do |(statement, at), found|
+          nodes_run_by(statement, {}).each { |node, _| found[node.var] ||= at if node.kind == :set && draw_lines.key?(node) }
+        end
+      end
+
+      # The lines setup runs that change a number somewhere other than where they are written: those
+      # of a `repeat`, an `every` or a routine it calls, and a verb on a line of its own. Each with
+      # which of +statements+ runs it. A line that draws a number, or gives a second place one, is
+      # not such a change.
+      private def setup_changes_away_from_their_lines(statements)
+        statements.each_with_index.flat_map do |statement, at|
+          nodes_run_by(statement, {}).map(&:first).reject do |node|
+            draw_lines.key?(node) || @ruby_compiler_shared_starts&.key?(node) ||
+              (node.equal?(statement) && %i[set list_set].include?(node.kind))
+          end.map { |node| [node, at] }
+        end
+      end
+
+      private def refuse_shared_number_changed!(variable)
+        local, place = @ruby_compiler_handed&.fetch(variable, nil)
+        what = local ? "`#{local}`" : "A number from `rand`"
+        raise Refused.at(place, "#{what}, which a second place holds too and `repeat`, `every` or a `func` changes in setup",
+                         why: "The console cannot tell if the second place got the number before the change or after it.",
+                         fix: "To fix this, change it on a line of its own or with `times`: `3.times { r += 1 }`.")
+      end
+
+      private def copies_of_numbers_play_changes
+        return [] unless @handed_copies
+
+        starts = @program.walk.select { |node| node.kind == :set && node.value.kind == :var_ref && @handed_copies.include?(node.var) }
+        sources = starts.select { |node| handed_on_number?(node.value.name) }
+        return [] if sources.empty?
+
+        written = names_play_writes(sources.map { |node| node.value.name }, sources)
+        sources.filter_map { |node| node.var if written.include?(node.value.name) }
+      end
+
+      # Those of +names+ that a line of the game writes, other than the lines that draw them, the
+      # +starts+ that copy them and the routines of `start_over`, which put back what setup gave.
+      private def names_play_writes(names, starts)
+        skip = starts.each_with_object({}.compare_by_identity) { |node, found| found[node] = true }
+        start_over = @program.children.select { |child| child.kind == :func && Messages::MadeNames.read(child.name)&.first == :start_over }
+        start_over.each { |routine| routine.walk.each { |node| skip[node] = true } }
+        wanted = names.to_set
+        @program.walk.each_with_object(Set.new) do |node, found|
+          next if skip.key?(node) || draw_lines.key?(node)
+
+          wanted.each { |name| found << name if node.own_variables_written.include?(name) }
+        end
       end
 
       def emit_boot_inits
@@ -361,6 +460,8 @@ module VBlank
           end
           operand = IR::Unchanging::VARIABLE_WRITERS[statement.kind] or next
           name = statement.operand_named(operand)
+          # A number a place takes after a block that changes it is put there after the block.
+          note_setup_write_mark(statement) unless statement.equal?(node)
           (@ruby_compiler_written_by_line ||= Set.new) << name
           note_named_write_of_other_kind(name)
         end

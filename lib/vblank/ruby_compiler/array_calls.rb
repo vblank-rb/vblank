@@ -1428,7 +1428,7 @@ module VBlank
         return unless array.instance_of?(Array) && at.is_a?(Integer)
 
         item = array[at]
-        item if item.is_a?(DSL::Value) && item.handle? && !(SetupWrites.draw?(item) && @places.shares_draw?(array))
+        item if item.is_a?(DSL::Value) && item.handle? && !(@places.copied_number?(item) && @places.shares_draw?(array))
       end
 
       # `vars[at] += 1` on a `var` in an Array changes the variable, as `count += 1` does on

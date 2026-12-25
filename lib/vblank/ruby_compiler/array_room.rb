@@ -754,9 +754,10 @@ module VBlank
       # The kind of +item+ as setup left it: a drawn number another place holds too is a whole
       # number where the Array holds only those and whole numbers (Places#shares_draw?).
       private def kind_of_setup_item(item)
-        return ArrayRoom.kind_of_item(item) unless SetupWrites.draw?(item)
+        places = @builder.compiled_places
+        return ArrayRoom.kind_of_item(item) unless places.copied_number?(item)
 
-        :number if @builder.compiled_places.shares_draw?(@array) && @array.all? { |each| each.nil? || each.is_a?(Integer) || SetupWrites.draw?(each) }
+        :number if places.shares_draw?(@array) && @array.all? { |each| each.nil? || each.is_a?(Integer) || places.copied_number?(each) }
       end
 
       # Setup left both true or false and whole numbers in the Array: it holds either, with a byte
@@ -875,11 +876,12 @@ module VBlank
         @builder.note_array_part(name, @builder.collections_from_arrays.fetch(@list.name).to_s)
       end
 
-      # Pushes +items+ on to +list+. A drawn number is pushed as 0 and stored after the line that
-      # draws it (SetupWrites#at_boot), so the items keep their places.
+      # Pushes +items+ on to +list+. A number `rand` drew, or one setup writes, is pushed as 0 and
+      # stored after the line that gives it (SetupWrites#at_boot), so the items keep their places.
       private def push_start_items(list, items)
-        items.each { |item| list.push(SetupWrites.draw?(item) ? 0 : item) }
-        items.each_with_index { |item, at| list[at] = item if SetupWrites.draw?(item) }
+        later = items.map { |item| @builder.compiled_places.copied_number?(item) }
+        items.each_with_index { |item, at| list.push(later[at] ? 0 : item) }
+        items.each_with_index { |item, at| list[at] = item if later[at] }
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.

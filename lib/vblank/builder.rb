@@ -854,6 +854,7 @@ module VBlank
       refuse_numbers_followed_with_no_variable!
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
       drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
+      refuse_setup_changes_to_shared_numbers! # ...and every line that changes a number setup handed on
       drop_unneeded_field_copies # ...and every timer's handler and bend that could change a field's number
 
       drop_waits_in_handler_funcs # before the finalize passes that fill in what follows each boundary
@@ -2112,10 +2113,18 @@ module VBlank
     def drop_unwritten_handed_copies
       return if @handed_copies.nil?
 
-      forget_dropped_variables(IR::UnneededCopies.drop_unwritten!(@program, @handed_copies))
+      needed = copies_of_numbers_play_changes
+      forget_dropped_variables(IR::UnneededCopies.drop_unwritten!(@program, @handed_copies - needed))
     end
 
     # The variables +names+, which a pass left out of the program, forgotten everywhere the builder
+    # The handed copies of a number that a line changes later, which keep theirs: only the plain
+    # Ruby compiler hands one on (RubyCompiler::SetupWrites).
+    def copies_of_numbers_play_changes = []
+
+    # Only the plain Ruby compiler hands one number to two places (RubyCompiler::SetupWrites).
+    def refuse_setup_changes_to_shared_numbers!; end
+
     # keeps them: their names, their notes where they are hidden, and their place among the unique
     # names and the fractions, which the program is handed. One pass over the hidden notes
     # serves all of them: a pass drops thousands of names in a big program, and one for each
