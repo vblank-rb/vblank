@@ -51,6 +51,59 @@ class TestPoolLayerChoice < Minitest::Test
     assert_equal [[BLUE, RED]] * 2, pixels(arch(1))
   end
 
+  # The number picks from the list it was given with, and one outside that list is the layer the
+  # pool was declared in, however many other lists the pool is given.
+  def test_a_number_outside_the_list_is_the_declared_layer_and_not_one_of_another_list
+    program = program do
+      screen :tiled, backdrop: :black
+      image(:arch, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      image(:guy, "#" => :red) { (["#" * 16] * 8).join("\n") }
+      tiles :arches, "#" => :arch
+      layers :walking, :scenery, :upper
+      layer(:scenery) { background :arch_bg, tiles: :arches, map: (0...18).map { ("#" * 13) + (" " * 7) } }
+      guards = layer(:upper) { pool :guards, x: 0, y: 0, capacity: 4, image: :guy }
+      guards.spawn x: 96, y: 64
+      guards.spawn x: 96, y: 96
+      floor = -3
+      game_loop do
+        floor += 1 # -2 to 3, a pass each
+        floor < 3 ? guards.put_in_layer(%i[upper walking], showing: floor) : guards.put_in_layer(%i[walking upper], showing: floor)
+      end
+    end
+    covered = []
+    player = game_player
+    player.each_vblank { covered << ([player.screen.pixel(100, 66), player.screen.pixel(108, 66)] == [BLUE, RED]) }
+    player.run(program, frames: 9)
+
+    assert_equal 1, covered.count(true), "the guards are behind the arch for the pass that picks 1 alone"
+  end
+
+  # A roll of the dice is rolled once for a pick: rolled again after it was tested, it could name a
+  # layer of the list kept beside this one.
+  def test_a_roll_picks_from_its_own_list_alone
+    program = program do
+      screen :tiled, backdrop: :black
+      image(:arch, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      image(:guy, "#" => :red) { (["#" * 16] * 8).join("\n") }
+      tiles :arches, "#" => :arch
+      layers :walking, :scenery, :upper
+      layer(:scenery) { background :arch_bg, tiles: :arches, map: (0...18).map { ("#" * 13) + (" " * 7) } }
+      guards = layer(:upper) { pool :guards, x: 0, y: 0, capacity: 4, image: :guy }
+      guards.spawn x: 96, y: 64
+      turn = 0
+      game_loop do
+        turn += 1
+        turn < 200 ? guards.put_in_layer(%i[upper upper], showing: rand(0..3)) : guards.put_in_layer(%i[walking walking], showing: turn)
+      end
+    end
+    shown = []
+    player = game_player
+    player.each_vblank { shown << player.screen.pixel(100, 66) if player[:turn] > 1 }
+    player.run(program, frames: 40)
+
+    assert_equal [RED], shown.uniq
+  end
+
   # --- what it refuses ---
 
   def test_a_layer_the_stack_does_not_have_is_refused_naming_the_pool

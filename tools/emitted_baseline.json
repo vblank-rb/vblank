@@ -50,7 +50,7 @@
       "data": 555
     },
     "cave": {
-      "code": 38824,
+      "code": 38856,
       "data": 0
     },
     "chip_band": {
@@ -86,7 +86,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 58956,
+      "code": 59056,
       "data": 0
     },
     "everywhere": {
@@ -266,23 +266,23 @@
       "data": 0
     },
     "pacman": {
-      "code": 14288,
+      "code": 14324,
       "data": 0
     },
     "pacman@gbc": {
       "code": 8325,
-      "data": 13744
+      "data": 13792
     },
     "pacman@genesis": {
-      "code": 9780,
+      "code": 9828,
       "data": 4682
     },
     "pacman@ps1": {
-      "code": 17628,
+      "code": 17700,
       "data": 15420
     },
     "pacman@snes": {
-      "code": 16147,
+      "code": 16185,
       "data": 7330
     },
     "panorama": {
@@ -430,7 +430,7 @@
       "data": 3977
     },
     "shmup": {
-      "code": 36732,
+      "code": 36924,
       "data": 0
     },
     "snake": {
@@ -530,23 +530,23 @@
       "data": 7076
     },
     "wanderers": {
-      "code": 2244,
+      "code": 2276,
       "data": 0
     },
     "wanderers@gbc": {
       "code": 8241,
-      "data": 5376
+      "data": 5456
     },
     "wanderers@genesis": {
-      "code": 6732,
+      "code": 6860,
       "data": 3152
     },
     "wanderers@ps1": {
-      "code": 13592,
+      "code": 13736,
       "data": 9664
     },
     "wanderers@snes": {
-      "code": 10056,
+      "code": 10228,
       "data": 3297
     }
   }

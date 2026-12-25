@@ -251,6 +251,26 @@ class TestSpriteDrawsWith < Minitest::Test
     builder_program
   end
 
+  # Two sets of lists are kept side by side, so a number past the first would name a list of the
+  # second.
+  def test_a_number_past_one_set_is_the_sprites_own_colors_and_not_a_list_of_another_set
+    program = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :warm, [:transparent, :yellow, :white]
+      colors :hot, [:transparent, :orange, :blue]
+      ships = pool :ships, x: 0, y: 0, capacity: 2, image: :ship
+      ships.spawn x: 40, y: 40
+      step = 2
+      game_loop do
+        step += 1 if pressed(:a) # a write, so that step is a number the game keeps
+        ships.each { |ship| step < 10 ? ship.draw_with([:warm, :warm], showing: step) : ship.draw_with([:hot, :hot], showing: step) }
+      end
+    end
+
+    assert_equal Color.resolve(:red), game_player.run(program, frames: 3).screen.pixel(41, 41)
+  end
+
   # The colour of the ship's left edge, wherever it has got to.
   private def left_edge_color(frames)
     i = game_player.run(pulse_program, frames: frames)

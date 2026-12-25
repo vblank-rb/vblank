@@ -43,8 +43,7 @@ module RecolorSeveralListsGames
                                         plain: [[25, 1], [29, 1]] })
   SPRITE_PIXELS = Ractor.make_shareable({ sign: [[41, 41], [45, 41]], words: [[61, 41], [65, 41]], trim: [[81, 41], [85, 41]] })
 
-  # The game with its loop, which picks each list's set by a number the game works out, written as a
-  # game on the compiler, since the pick is a test the compiler reads.
+  # The game with its loop, which picks each list's set by a number the game works out.
   private def several_lists_loop_game(following)
     games = RecolorSeveralListsGames
     compiled_program do

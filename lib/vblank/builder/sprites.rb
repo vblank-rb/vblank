@@ -532,6 +532,9 @@ module VBlank
       # variable, or a pool's field) is set to +start+ plus +showing+, or to +outside+ when the
       # number names none of them. What a sprite's colours and its layer are both picked by.
       # +subject+ and +verb+ name what was told what, for the friendly errors.
+      #
+      # A handle's method can run this as Ruby (`put_in_layer` on a pool does), where an `if` on a
+      # test of the game's would be true whatever the game's number is. So the test is recorded.
       # Hook behind `face ..., showing:` and `put_in_layer`: writes the choice a sprite's list picks. Documented on `sprite`.
       def write_picked_choice(choice, count:, start:, showing:, outside:, subject:, verb:)  # :nodoc:
         counted = DSL::Value.whole(showing)
@@ -540,16 +543,11 @@ module VBlank
           choice.write_value(fixed.between?(0, count - 1) ? start + fixed : outside)
         else
           step = picked_step!(counted, subject, verb)
-          if always_within?(step, count)
-            choice.write_value step + start
-          else
-            step = kept_step(step)
-            if step >= 0 && step < count
-              choice.write_value step + start
-            else
-              choice.write_value outside
-            end
-          end
+          return choice.write_value(step + start) if always_within?(step, count)
+
+          step = kept_step(step)
+          named = record_conditional(((step >= 0) & (step < count)).node) { choice.write_value step + start }
+          record_else(named) { choice.write_value outside }
         end
       end
 
@@ -657,9 +655,7 @@ module VBlank
       def kept_step(step)
         return step if step.node.kind == :var_ref
 
-        kept = var(PICKED_POSE_STEP, 0)
-        kept = step
-        kept
+        var(PICKED_POSE_STEP, 0).write_value(step)
       end
 
       # The row of +rows+ that +step+ picks: a sum where the rows count up by one, a read of a table
