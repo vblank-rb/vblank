@@ -35,6 +35,8 @@ module MadeUpVBlankLayoutOriginals
   CELLS = [[1, 0, false, false], [2, 1, true, false], [3, 0, false, true], [1, 1, true, true],
            [0, 0, false, false], [3, 1, false, false], [2, 0, true, true], [1, 0, false, false]].freeze
   ACROSS = 4
+  # The cells across and down a console keeps a map this small in, which comes round at its edge.
+  FIELD_CELLS = 32
   # Where the sprite stands each frame: across, the low byte of a number whose high byte is not 0, so
   # a number read in the wrong byte order puts it elsewhere; and down, a byte.
   ACROSSES = [10, 30, 50, 70, 90, 110, 130, 150].each_with_index.map { |x, at| x | ((at + 1) << 8) }.freeze
@@ -133,7 +135,11 @@ module MadeUpVBlankLayoutOriginals
         pictures[name] = name
       end
       tiles :by_hand, pictures
-      background :world, tiles: :by_hand, map: drawn.each_slice(ACROSS).to_a
+      # A map from the pack comes round at the edge of its field on a wider screen. One written here
+      # would show once, so this one is written a whole field wide and high.
+      rows = drawn.each_slice(ACROSS).map { |row| row + Array.new(FIELD_CELLS - row.length) }
+      rows += Array.new(FIELD_CELLS - rows.length) { Array.new(FIELD_CELLS) }
+      background :world, tiles: :by_hand, map: rows
       hero = PLACES.fetch(1).each_slice(8).zip(PLACES.fetch(2).each_slice(8)).flat_map { |left, right| left + right }
       image :hero, width: 16, height: 8, colors: :bank_1, places: hero
       MadeUpVBlankLayoutOriginals.emit_hero_loop(self, table(:acrosses, ACROSSES, width: :half, signed: false),
