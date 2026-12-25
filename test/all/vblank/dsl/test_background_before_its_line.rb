@@ -121,6 +121,11 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     assert_equal color(:blue), field.pixel(20, 4), "the field is whole"
   end
 
+  def test_a_sprite_and_words_declared_after_the_screen_changes_show_from_the_first_pass
+    skip_on_gbc "the Color build shows no sprite on the first pass after its screen changes to a background's tiles"
+    assert_console_shows declared_after_game, frame: 8
+  end
+
   def test_a_setting_up_that_goes_painted_then_tiles_then_painted_ends_on_the_painted_screen
     assert_console_shows back_to_painted_game, frame: 10
   end
@@ -178,6 +183,23 @@ class TestBackgroundBeforeItsLine < Minitest::Test
       func(:once) { fill_rect 80, 80, 8, 8, :green }
       call :once
       game_loop { call :paint }
+    end
+  end
+
+  private def declared_after_game
+    console = game_console
+    VBlank.game("DECLAREDAFTER", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      fill_rect 0, 0, 40, 40, :green
+      wait_vblank
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["a" * 4] * 2
+      sprite :a, at: [80, 40]
+      draw_text "HI", 40, 80, :white
+      game_loop {}
     end
   end
 

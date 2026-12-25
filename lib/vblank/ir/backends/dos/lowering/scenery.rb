@@ -685,6 +685,7 @@ module VBlank
                 emit_stamps_in_front(node) if painted_screen_possible?
               end
               emit_writes_on_put_up(node, number)
+              emit_sprites_shown_again_on_tiles
             end
 
             # Where the note that +node+ has been put up is kept: a word of the data segment,

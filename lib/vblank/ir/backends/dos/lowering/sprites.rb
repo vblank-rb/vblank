@@ -45,8 +45,17 @@ module VBlank
             # The lists of colours +program+ changes as it runs, by name.
             def self.color_lists_in(program) = program.walk.select { |node| node.kind == :color_list }.to_h { |node| [node.name, node] }
 
+            # What each sprite placed showed before it was made to show nothing on a painted screen
+            # (#emit_sprite_off_while_painted): its picture's place, height and whether it turns, a
+            # word each.
+            OFF_SHOWN = "sprites off while painted"
+            OFF_SHOWN_BYTES = 6
+
             # A place for each such list's number.
             def self.reserve(memory, program)
+              if count_in(program).positive? && Modes.resolve(program).crosses_display_systems?
+                memory.reserve(OFF_SHOWN, count_in(program) * OFF_SHOWN_BYTES)
+              end
               color_lists_in(program).each_key { |name| memory.reserve(set_held_place(name), 4) }
               memory.reserve(HIDDEN, 4) if program.walk.any? { |node| node.kind == :hide_sprites }
             end
@@ -501,12 +510,70 @@ module VBlank
               @asm.jne(shows)
               @asm.mov(:bx, X86.mem(nil, @memory[Runtime::Sprites::PLACED], size: 16))
               @asm.dec(:bx)
+              emit_keep_off_shown(entry)
+              @asm.mov(:bx, X86.mem(nil, @memory[Runtime::Sprites::PLACED], size: 16))
+              @asm.dec(:bx)
               @asm.shl(:bx, Runtime::Sprites.entry_shift(@memory))
               @asm.add(:bx, @memory[Runtime::Sprites::TABLE])
               @asm.mov(entry.call(Runtime::Sprites::ART, 16), @art_places.fetch(:no_picture))
               @asm.mov(entry.call(Runtime::Sprites::HEIGHT, 16), 0)
               @asm.mov(entry.call(Runtime::Sprites::TURNS, 16), 0) if Runtime::Sprites.turned?(@memory)
               @asm.label(shows)
+            end
+
+            # What the sprite just placed, the one BX counts from nought, shows: kept before it is
+            # made to show nothing, for a screen of tiles that takes over before the sprites are
+            # placed again.
+            def emit_keep_off_shown(entry)
+              @asm.mov(:si, :bx)
+              @asm.shl(:si, 1)
+              @asm.add(:si, :bx)
+              @asm.shl(:si, 1) # OFF_SHOWN_BYTES to a sprite
+              @asm.add(:si, @memory[OFF_SHOWN])
+              @asm.shl(:bx, Runtime::Sprites.entry_shift(@memory))
+              @asm.add(:bx, @memory[Runtime::Sprites::TABLE])
+              off_shown_parts.each_with_index do |part, at|
+                @asm.mov(:ax, entry.call(part, 16))
+                @asm.mov(X86.mem(:si, at * 2, size: 16), :ax)
+              end
+            end
+
+            def off_shown_parts
+              parts = [Runtime::Sprites::ART, Runtime::Sprites::HEIGHT]
+              parts << Runtime::Sprites::TURNS if Runtime::Sprites.turned?(@memory)
+              parts
+            end
+
+            # A background has gone up on a screen of tiles: each sprite made to show nothing on the
+            # painted screen shows its picture again, as the interpreter's view built for the
+            # background has them (Reference#put_up_background). On a painted screen, nothing.
+            def emit_sprites_shown_again_on_tiles
+              return if sprite_count.zero? || !crosses_screens?
+
+              each = fresh_label("sprite_again")
+              passed = fresh_label("sprite_again_passed")
+              done = fresh_label("sprites_again_done")
+              entry = ->(part) { X86.mem(:bx, part, size: 16) }
+              @asm.cmp(runtime_at(Runtime::Scenery::SCREEN_KIND), Runtime::Scenery::PAINTED)
+              @asm.je(done)
+              @asm.mov(:cx, X86.mem(nil, @memory[Runtime::Sprites::PLACED], size: 16))
+              @asm.test(:cx, :cx)
+              @asm.je(done)
+              @asm.mov(:bx, @memory[Runtime::Sprites::TABLE])
+              @asm.mov(:si, @memory[OFF_SHOWN])
+              @asm.label(each)
+              @asm.cmp(entry.call(Runtime::Sprites::ART), @art_places.fetch(:no_picture))
+              @asm.jne(passed)
+              off_shown_parts.each_with_index do |part, at|
+                @asm.mov(:ax, X86.mem(:si, at * 2, size: 16))
+                @asm.mov(entry.call(part), :ax)
+              end
+              @asm.label(passed)
+              @asm.add(:bx, Runtime::Sprites.entry_bytes(@memory))
+              @asm.add(:si, OFF_SHOWN_BYTES)
+              @asm.dec(:cx)
+              @asm.jne(each)
+              @asm.label(done)
             end
 
             # The sprite just placed turns (Runtime::Turning): its angle and its size as they are now, and what
