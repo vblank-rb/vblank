@@ -294,6 +294,7 @@ module VBlank
           # drawn in blocks, and how big its pixels are. Each way into a painted screen calls this
           # one, so none of them can leave a setting out.
           def emit_painted_screen_settings
+            @background_drawing.emit_layers_not_up_cleared
             emit_painted_screen_in_blocks
             emit_bigger_pixels
           end
@@ -584,6 +585,7 @@ module VBlank
             @effects.emit_kept_tint_on_entry(IR::Modes::TILED)
             value = tiled_dispcnt
             value |= OBJ_ENABLE | OBJ_1D_MAP if @layout.has_objects
+            emit_layers_not_up
             @background_drawing.emit_display_control_written(value | held)
             @primitives.store_word_immediate(MODE_TILED, @primitives.var_addr(MODE_STATE))
             @scene_entry.emit_clear_used_markers # a new display: nothing any scene put up is there
@@ -637,6 +639,7 @@ module VBlank
             @effects.emit_kept_tint_on_entry(IR::Modes::AFFINE)
             value = MODE_2 | BG2_ENABLE | display_window_bits
             value |= OBJ_ENABLE | OBJ_1D_MAP if @layout.has_objects
+            emit_layers_not_up
             @background_drawing.emit_display_control_written(value | held)
             @primitives.store_word_immediate(MODE_AFFINE, @primitives.var_addr(MODE_STATE))
             @scene_entry.emit_clear_used_markers # a new display: nothing any scene put up is there
@@ -925,20 +928,69 @@ module VBlank
             end
           end
 
-          # Put up again what every screen drawn from tiles shows, on the way back from a screen
-          # of another kind (see IR::SceneHandover#always_up). Entering the mode sends the
-          # pictures again; the maps of the scenery declared in no scene, and what the game
-          # paints from lists, were sent once at power-on and nothing else sends them. The maps
-          # go up as declared, so what marks which one is showing goes back to the first.
+          # Put up again what every screen drawn from tiles shows and has been put up, on the way
+          # back from a screen of another kind (see IR::SceneHandover#always_up). Entering the
+          # mode sends the pictures again; the maps of the scenery declared in no scene, and what
+          # the game paints from lists, were sent once at power-on and nothing else sends them.
+          # The maps go up as declared, so what marks which one is showing goes back to the first.
           def emit_always_up
             always = scene_handover.always_up
-            always.scenery.each { |node| @background_drawing.emit_background_hardware(node) }
-            emit_bar_beside(scene_handover.bar_shown_early) if scene_handover.bar_shown_early # ...the bar among them
+            always.scenery.each { |node| emit_put_up_again(node) }
             always.map_choices.each { |var| @primitives.store_word_immediate(0, @primitives.var_addr(var)) }
             @background_drawing.emit_first_area_colors(always.scenery)
             (always.painted_tiles + always.painted_pictures).each do |run|
               @background_drawing.emit_copy_tiles(Build.copy_tiles(run.name))
             end
+          end
+
+          # +node+ put up again after a screen of another kind if it has been put up, by its line
+          # or, for the status bar shown early, beside another background. If not, its layer is off
+          # already (#emit_layers_not_up), so it shows nothing (Reference#put_up_always_up).
+          def emit_put_up_again(node)
+            note = up_note(node)
+            return emit_put_up_beside(node) unless note
+
+            done = @emitter.gensym
+            @primitives.load_var(ACC, note)
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, done, cond: :eq)
+            emit_put_up_beside(node)
+            @emitter.place_label(done)
+          end
+
+          # A background sent to its layer, and the status bar shown early with it.
+          def emit_put_up_beside(node)
+            @background_drawing.emit_background_hardware(node)
+            emit_bar_beside(node)
+          end
+
+          # The variable that notes +node+ has been put up, by its line or, for a status bar,
+          # beside another background. Only a background a change of screen can find still down
+          # has one: nil for a scene's own, for one whose line is in the game block, and in a game
+          # with one kind of screen.
+          def up_note(node)
+            return if node.scene || !@layout.modes.crosses_display_systems?
+            return unless scene_handover.line_can_run_late?(node)
+
+            index = @layout.screen.picture.scenery.index { |each| each.equal?(node) }
+            :"__background_up_#{index}"
+          end
+
+          # Each of those variables set to "not up", as the game starts, and no layer kept off yet.
+          def emit_up_notes_cleared
+            scene_handover.always_up.scenery.filter_map { |node| up_note(node) }.each do |note|
+              @primitives.store_word_immediate(0, @primitives.var_addr(note))
+            end
+            @background_drawing.emit_layers_not_up_cleared
+          end
+
+          # As a screen of tiles is entered, the layers of the backgrounds not put up yet, kept off
+          # (BackgroundDrawing::LAYERS_NOT_UP).
+          def emit_layers_not_up
+            layers = @layout.screen.late_backgrounds.group_by { @layout.screen.declared_background(it).bg }
+            return if layers.empty?
+
+            @background_drawing.emit_layers_not_up(layers.transform_values { |nodes| nodes.map { up_note(it) } })
           end
 
           # Switch on the layers this scene uses, and only those.
@@ -968,7 +1020,7 @@ module VBlank
                 @background_drawing.emit_without_switched_off_layers(reg)
                 @background_drawing.emit_display_control_keeping_held_off(reg)
               end
-            elsif @layout.screen.hides_layers?
+            elsif @background_drawing.keeps_layers_off?
               @sprite_drawing.emit_screen_layers(value) do |reg|
                 @background_drawing.emit_without_switched_off_layers(reg)
                 @emitter.emit_number(TMP, REG_DISPCNT)
@@ -1759,6 +1811,10 @@ module VBlank
           # A painted screen has no layer for it, so each cell is stamped with the
           # blit path instead — correct, just a copy per cell (Layout#stamps_background?).
           def emit_background(node)
+            # Noted whatever screen is up: a background put up over a painted screen is there on
+            # the tiled screen after it.
+            note = up_note(node)
+            @primitives.store_word_immediate(1, @primitives.var_addr(note)) if note
             return emit_background_blits(node) if @layout.stamps_background?(node, @lowering.mode)
             # A background a scene owns goes up as that scene takes over (see
             # #emit_scene_scenery and IR::SceneHandover), not where it is written.
@@ -1769,6 +1825,7 @@ module VBlank
 
             @background_drawing.emit_unless_painted_screen_up do
               @background_drawing.emit_background_hardware(node)
+              @background_drawing.emit_layer_on_once_up(node)
               emit_enable_late_layer(node)
               emit_bar_beside(node)
             end
@@ -1779,9 +1836,10 @@ module VBlank
           # A status bar shown before its own line runs (IR::SceneHandover#bar_shown_early) goes up beside every
           # background put up until it has gone up once, as Backends::SceneryWrites#emit_bar_beside puts it up on
           # the other cartridges, which the Advance's lowering does not mix in: the bar's own line notes it is up
-          # (BAR_SHOWN_EARLY, cleared as the backgrounds' pictures go in, BackgroundDrawing#emit_boot_backgrounds,
-          # and set again as a screen's change puts the bar back, #emit_always_up), and any other background puts
-          # it up unless the note is set. +node+ is the background put up, or nil for a scene's own scenery as it
+          # (BAR_SHOWN_EARLY, cleared as the backgrounds' pictures go in,
+          # BackgroundDrawing#emit_boot_backgrounds, and set again as a screen's change puts the
+          # bar back, #emit_put_up_beside), and any other background puts it up unless the note is
+          # set. +node+ is the background put up, or nil for a scene's own scenery as it
           # takes over.
           def emit_bar_beside(node)
             bar = scene_handover.bar_shown_early
@@ -1800,7 +1858,32 @@ module VBlank
           # Bitmap-mode background: no tile hardware, so stamp each non-empty cell with
           # the shared blit path, a positioned copy of the tile image onto the screen.
           def emit_background_blits(node)
-            background_stamps(node).each do |stamp, marked|
+            maps = maps_painted(node)
+            return emit_map_blits(node, maps.first) if maps.one?
+
+            shown = IR::Nodes::Background.map_in_cells_var(node.name)
+            done = @emitter.gensym
+            maps.each_with_index.drop(1).each do |map, which|
+              other = @emitter.gensym
+              @primitives.load_var(ACC, shown)
+              @emitter.emit(ASM.cmp_imm(ACC, which))
+              @emitter.emit_branch(:bcond, other, cond: :ne)
+              emit_map_blits(node, map)
+              @emitter.emit_branch(:b, done)
+              @emitter.place_label(other)
+            end
+            emit_map_blits(node, maps.first)
+            @emitter.place_label(done)
+          end
+
+          # The maps a painted screen can be stamped with. A line that can run after the setting up
+          # stamps the map the game named last, as the interpreter does; any other stamps the first.
+          def maps_painted(node)
+            scene_handover.line_can_run_late?(node) ? node.every_map : [node.map]
+          end
+
+          def emit_map_blits(node, map)
+            background_stamps(node, [map]).each do |stamp, marked|
               if @lowering.mode == :buffered && @buffered.stamp_by_pairs?(stamp, marked)
                 @buffered.emit_stamp_tile_buffered(stamp, marked)
               else
@@ -1813,14 +1896,16 @@ module VBlank
           # A tile's see-through pixels are the tile's own rule, which a blit does not know, so they
           # are marked first (Image#with_tile_see_through_marked). Asked while preparing too, for
           # which of the blit's routines a game needs (BlitRoutines#prepare).
-          def background_stamps(node)
+          def background_stamps(node, maps = maps_painted(node))
             tiles = node.tiles
-            node.map.each_with_index.flat_map do |row, r|
-              row.each_with_index.filter_map do |index, c|
-                next if index.nil?
+            maps.flat_map do |map|
+              map.each_with_index.flat_map do |row, r|
+                row.each_with_index.filter_map do |index, c|
+                  next if index.nil?
 
-                picture = fetch_blit_picture(tiles[index])
-                [Build.blit(tiles[index], c * node.tile_w, r * node.tile_h), picture.with_tile_see_through_marked]
+                  picture = fetch_blit_picture(tiles[index])
+                  [Build.blit(tiles[index], c * node.tile_w, r * node.tile_h), picture.with_tile_see_through_marked]
+                end
               end
             end
           end

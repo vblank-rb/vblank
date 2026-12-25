@@ -530,6 +530,18 @@ module VBlank
           # sprite memory a painted picture never reaches (see SPRITE_TILES_UNDER_PICTURE).
           def sprites_over_picture? = @sprites_over_picture
           attr_reader :handover # what each scene puts up as it takes over (see IR::SceneHandover)
+
+          # The backgrounds every screen shows that can be down when a screen drawn from tiles comes
+          # up: those whose line runs after the setting up, in a game that also has a painted screen
+          # (see BackgroundDrawing::LAYERS_NOT_UP).
+          def late_backgrounds
+            @late_backgrounds ||=
+              if @modes.crosses_display_systems?
+                handover.always_up.scenery.select { handover.line_can_run_late?(it) && declared_background(it) }
+              else
+                []
+              end
+          end
           attr_reader :backgrounds, :hardware_layers, :bg_shared, :vram,
                       :objects, :obj_pictures, :sprite_art, :placed_fade, :pixelation,
                       :obj_palette_blob, :obj_palette_units, :blobs, :codecs,

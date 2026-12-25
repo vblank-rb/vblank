@@ -173,9 +173,7 @@ module VBlank
             else
               @uploads.emit_dma_blob(bg.map, VRAM_START + (bg.screen_block * SCREENBLOCK_BYTES), bg.map_units)
             end
-            depth = bg.small ? 0 : BG_256_COLOR # a small layer's tiles each name their own bank
-            @emitter.write_reg16(BG_CNT_REGS[bg.bg], bg.priority | bg.in_blocks | depth | (bg.char_base << CHAR_BASE_SHIFT) |
-                                            (bg.screen_block << 8) | bg.size)
+            emit_layer_control(bg)
             # A layer nothing scrolls starts at its map's corner. A bent one's sideways place is its
             # table's on every line, so its rows are set there instead.
             # In a border the corner is the game's screen's, so the layer is scrolled by it (see
@@ -379,6 +377,17 @@ module VBlank
             @primitives.store_var(ACC, LAYERS_SWITCHED_OFF)
           end
 
+          # A background not put up yet, on a screen drawn from tiles reached from a painted one, is
+          # its layer switched off too: the painted picture was in the memory its map and its
+          # control register read, and no map of nothing is safe there, since a layer counts its
+          # tiles from its own place in that memory and tile 0 there can be a picture. The bits are
+          # worked out as each screen of tiles is entered, from which lines have run
+          # (#emit_layers_not_up), kept apart from the layers the game hid, and cleared as a
+          # background is put up (#emit_layer_on_once_up). On a painted screen none is kept: the
+          # display's settings written there are that screen's, and the layer its picture is shown
+          # through can be one of these. A game with no such background emits none of this.
+          LAYERS_NOT_UP = :_layers_not_up
+
           # A background hidden whole (Nodes::BoxBackground#whole, `hide`) is its layer switched
           # OFF. The display's settings have a bit for each of the four background layers, and a
           # layer whose bit is clear is not drawn at all, so what is behind it and the backdrop
@@ -427,7 +436,12 @@ module VBlank
             @emitter.emit_branch(:bcond, done, cond: :eq)
             @emitter.emit(ASM.bic_imm(ACC, ACC, bit))
             @primitives.store_var(ACC, LAYERS_SWITCHED_OFF)
-            emit_unless_painted_screen_up { emit_display_control_changed { @emitter.emit(ASM.orr_imm(ACC, ACC, bit)) } }
+            emit_unless_painted_screen_up do
+              emit_display_control_changed do
+                @emitter.emit(ASM.orr_imm(ACC, ACC, bit))
+                emit_without_layers_not_up(ACC, scratch: 2) # one not up yet stays off
+              end
+            end
             @emitter.place_label(done)
           end
 
@@ -436,14 +450,93 @@ module VBlank
             @primitives.store_word_immediate(0, @primitives.var_addr(LAYERS_SWITCHED_OFF)) if @layout&.screen&.hides_layers?
           end
 
+          # No layer kept off for a background not up: at power-on, and on a painted screen.
+          def emit_layers_not_up_cleared
+            @primitives.store_word_immediate(0, @primitives.var_addr(LAYERS_NOT_UP)) if backgrounds_start_off?
+          end
+
+          # As a screen of tiles is entered: keep off each layer none of whose backgrounds has been
+          # put up. +notes_by_layer+ is the layer -> the variables noting each of its backgrounds up
+          # (Drawing#up_note).
+          def emit_layers_not_up(notes_by_layer)
+            @emitter.emit_number(ACC, 0)
+            notes_by_layer.each do |layer, notes|
+              up = @emitter.gensym
+              notes.each do |note|
+                @primitives.load_var(TMP, note)
+                @emitter.emit(ASM.cmp_imm(TMP, 0))
+                @emitter.emit_branch(:bcond, up, cond: :ne)
+              end
+              @emitter.emit(ASM.orr_imm(ACC, ACC, BG0_ENABLE << layer))
+              @emitter.place_label(up)
+            end
+            @primitives.store_var(ACC, LAYERS_NOT_UP)
+          end
+
+          # +node+, just put up on a screen of tiles, switches its layer on if it was kept off. Nothing for a
+          # background that is never kept off.
+          def emit_layer_on_once_up(node)
+            return unless @layout.screen.late_backgrounds.any? { it.equal?(node) }
+
+            bit = layer_switch_bit(@layout.screen.declared_background(node))
+            done = @emitter.gensym
+            @primitives.load_var(ACC, LAYERS_NOT_UP)
+            @emitter.emit(ASM.and_imm(TMP, ACC, bit))
+            @emitter.emit(ASM.cmp_imm(TMP, 0))
+            @emitter.emit_branch(:bcond, done, cond: :eq)
+            @emitter.emit(ASM.bic_imm(ACC, ACC, bit))
+            @primitives.store_var(ACC, LAYERS_NOT_UP)
+            emit_layer_on(bit)
+            @emitter.place_label(done)
+          end
+
+          # Switch the layer of +bit+ on, unless the game hid it. Where the other layers are held
+          # off for the next gap (LAYERS_HELD), it is held with them.
+          private def emit_layer_on(bit)
+            switch_on = lambda do
+              emit_display_control_changed do
+                @emitter.emit(ASM.orr_imm(ACC, ACC, bit))
+                emit_without_switched_off_layers(ACC, scratch: 2) # TMP holds the register's address
+              end
+            end
+            return switch_on.call unless holds_layers?
+
+            @primitives.with_interrupts_held_off do
+              none = @emitter.gensym
+              done = @emitter.gensym
+              @primitives.load_var(ACC, LAYERS_HELD)
+              @emitter.emit(ASM.cmp_imm(ACC, 0))
+              @emitter.emit_branch(:bcond, none, cond: :eq)
+              @emitter.emit(ASM.orr_imm(ACC, ACC, bit))
+              emit_without_switched_off_layers(ACC)
+              @primitives.store_var(ACC, LAYERS_HELD)
+              @emitter.emit_branch(:b, done)
+              @emitter.place_label(none)
+              @emitter.emit_number(TMP, REG_DISPCNT)
+              @emitter.emit(ASM.load_halfword(ACC, TMP))
+              @emitter.emit(ASM.orr_imm(ACC, ACC, bit))
+              emit_without_switched_off_layers(ACC, scratch: 2)
+              @emitter.emit_number(TMP, REG_DISPCNT)
+              @emitter.emit(ASM.store_halfword(ACC, TMP))
+              @emitter.place_label(done)
+            end
+          end
+
+          # Does the game keep any layer off until its background is up (see LAYERS_NOT_UP)?
+          def backgrounds_start_off? = !!@layout&.screen && !@layout.screen.late_backgrounds.empty?
+
+          # Does the game keep any layer off, hidden by the game or not yet up?
+          def keeps_layers_off? = !!@layout&.screen&.hides_layers? || backgrounds_start_off?
+
           # Write the whole of the display's settings, +value+, as a screen drawn from tiles is
-          # entered, save the layers the game has hidden (#emit_layer_switch). A hidden background
-          # every screen shows stays off as the screen comes back from one of another kind, as the
-          # interpreter shows it, until it is put back as declared and the gap after shows it again.
-          # So the note is cleared only at power-on and as a scene puts its own scenery up
-          # (#emit_box_set_aside). A game that hides none writes +value+ as it is.
+          # entered, save the layers the game has hidden (#emit_layer_switch) and those of
+          # backgrounds not up. A hidden background every screen shows stays off as the screen comes
+          # back from one of another kind, as the interpreter shows it, until it is put back as
+          # declared and the gap after shows it again. So the note is cleared only at power-on and
+          # as a scene puts its own scenery up (#emit_box_set_aside). A game that keeps none off
+          # writes +value+ as it is.
           def emit_display_control_written(value)
-            return @emitter.write_reg16(REG_DISPCNT, value) unless @layout&.screen&.hides_layers?
+            return @emitter.write_reg16(REG_DISPCNT, value) unless keeps_layers_off?
 
             @emitter.emit_number(ACC, value)
             emit_without_switched_off_layers(ACC)
@@ -452,11 +545,20 @@ module VBlank
           end
 
           # Clear from +reg+, the display's settings about to be written, the layers the game has
-          # hidden (#emit_layer_switch). Uses +scratch+. Nothing in a game that hides none.
+          # hidden (#emit_layer_switch) and those of backgrounds not up (LAYERS_NOT_UP). Uses
+          # +scratch+. Nothing in a game that keeps none off.
           def emit_without_switched_off_layers(reg, scratch: TMP)
-            return unless @layout&.screen&.hides_layers?
+            if @layout&.screen&.hides_layers?
+              @primitives.load_var(scratch, LAYERS_SWITCHED_OFF)
+              @emitter.emit(ASM.bic_reg(reg, reg, scratch))
+            end
+            emit_without_layers_not_up(reg, scratch: scratch)
+          end
 
-            @primitives.load_var(scratch, LAYERS_SWITCHED_OFF)
+          private def emit_without_layers_not_up(reg, scratch:)
+            return unless backgrounds_start_off?
+
+            @primitives.load_var(scratch, LAYERS_NOT_UP)
             @emitter.emit(ASM.bic_reg(reg, reg, scratch))
           end
 
@@ -1714,9 +1816,18 @@ module VBlank
           # boot for a single-mode program — see Drawing#emit_screen).
           def emit_affine_background_hardware(bg)
             @uploads.emit_dma_blob(bg.map, VRAM_START + (bg.screen_block * SCREENBLOCK_BYTES), bg.map_units)
-            @emitter.write_reg16(REG_BG2CNT,
-                        bg.priority | bg.in_blocks | BG_256_COLOR | (bg.char_base << CHAR_BASE_SHIFT) |
-                        (bg.screen_block << 8) | AFFINE_WRAP | bg.size)
+            emit_layer_control(bg)
+          end
+
+          # Tell a layer's control register what it holds: how its pixels are stored, where it
+          # counts its tile numbers from, which screen block its map is in, and its priority.
+          def emit_layer_control(bg)
+            value = bg.priority | bg.in_blocks | (bg.char_base << CHAR_BASE_SHIFT) |
+                    (bg.screen_block << 8) | bg.size
+            return @emitter.write_reg16(REG_BG2CNT, value | BG_256_COLOR | AFFINE_WRAP) if bg.affine
+
+            # A small layer's tiles each name their own bank of colors.
+            @emitter.write_reg16(BG_CNT_REGS[bg.bg], bg.small ? value : value | BG_256_COLOR)
           end
 
           # Scratch memory the affine background's matrix numbers pass through on their

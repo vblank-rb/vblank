@@ -1235,6 +1235,7 @@ module VBlank
           @palette_tint.emit_changed_lists_at_power_on # before the screen is set up, which may read them
           @sprite_drawing.emit_lent_colors_at_power_on # ...and so may the groups lent to lists
           @palette_tint.emit_clear_remembered_tint if @palette_tint.tint_crosses_screens? # ...as setting it up reads this
+          @drawing.emit_up_notes_cleared # no background put up yet, in a game that notes them
           @drawing.emit_boot_screen if @modes.switched_per_scene? # set the boot mode (+ palette for buffered)
           # Upload the tiled assets once at boot only when the program stays in tiled
           # mode. When it crosses the bitmap/tiled boundary, a bitmap scene overwrites
