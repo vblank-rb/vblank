@@ -64,6 +64,12 @@ class TestLint < Minitest::Test
     end
   end
 
+  def test_a_method_defined_twice_in_a_module_is_reported
+    with_scratch_file("module Twice\n  private def add(node) node end\n\n  def add(node) [node] end\nend\n") do |path|
+      assert_includes capture_check([path], { path => Set[4] }), ":4:3: Lint/DuplicateMethods"
+    end
+  end
+
   def test_check_passes_when_the_only_long_comment_is_old
     with_scratch_file("#{OLD_LONG}\nx = 1\ny = 2\n") do |path|
       assert_equal [true, ""], check_result([path], { path => Set[3] })

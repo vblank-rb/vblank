@@ -61,6 +61,11 @@ VBlank/ReachAround:
     - "test/interpreter/vblank/testing/test_pictures_interpreter.rb"
     - "test/lowering/gba/vblank/diagnostics/test_full_collections_cost.rb"
 
+# Two methods of one name in one class or module. The later takes the place of the earlier, and Ruby
+# says so only with -w, so in a file of thousands of lines nobody notices.
+Lint/DuplicateMethods:
+  Enabled: true
+
 # Mechanical whitespace and newline slips. Each is a RuboCop Safe cop whose autocorrect (`-a`)
 # changes no meaning, so `rake lint:fix` can mend them and the pre-commit hook can stop a commit
 # that still has one. Nothing here is a matter of taste: no Style cop, and no cop that aligns

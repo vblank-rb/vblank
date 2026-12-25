@@ -37,6 +37,9 @@ module Lint
     Layout/LineLength
   ].freeze
 
+  # A mistake Ruby says nothing of, which RuboCop's own cop finds.
+  MISTAKE_COPS = %w[Lint/DuplicateMethods].freeze
+
   # The project's own cops (tools/rubocop/), which the hook has always run on committed files.
   PROJECT_COPS = %w[
     VBlank/ReachAround
@@ -61,7 +64,7 @@ module Lint
   def check(files, added_lines: nil, out: $stdout)
     return true if files.empty?
 
-    cops = (MECHANICAL_COPS + PROJECT_COPS).join(",")
+    cops = (MECHANICAL_COPS + MISTAKE_COPS + PROJECT_COPS).join(",")
     json, = Open3.capture2("bundle", "exec", "rubocop", "--only", cops, "--force-exclusion", "--format", "json",
                            *files, chdir: root)
     offenses = JSON.parse(json).fetch("files").flat_map do |file|
