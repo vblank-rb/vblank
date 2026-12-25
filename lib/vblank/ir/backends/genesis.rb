@@ -273,6 +273,7 @@ module VBlank
                                              runs: picture == :tiled && lowering.paints_tiles?,
                                              poses: lowering.streams_poses?,
                                              narrow_maps: picture == :tiled && lowering.narrow_maps?,
+                                             bound_drawn: declares_past_sprite_table?(program),
                                              blocks: picture == :tiled && lowering.writes_cell_blocks?, bends: bends,
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted),
                                              saves: SaveLayout.named_by?(program), list_moves: SaveListMoves.moved_in?(program),
@@ -293,6 +294,13 @@ module VBlank
           refuse_saves_past_2mb!(linked.image) if saves
           Cartridge::GenesisROM.new(linked.image, title: title, vectors: vectors(linked), built: built, saves: saves,
                                          devices: (Runtime::Frame.reads_six_buttons?(program) ? "J6" : "J"))
+        end
+
+        # Does a screen of +program+ declare more sprites than the console has? It fits only by what
+        # one pass can show (IR::ShownTogether), and the runtime then holds each sprite it places to
+        # the room it has (Runtime::Tiles#emit_sprites). No other game pays for that.
+        def declares_past_sprite_table?(program)
+          IR::SpriteRows.names_by_screen(program).any? { |names| names.size > Runtime::Tiles::MOST_SPRITES }
         end
 
         # A Genesis cartridge keeps its save memory after the first 2 MB of its address space, so a game

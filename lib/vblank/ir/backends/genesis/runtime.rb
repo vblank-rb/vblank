@@ -108,7 +108,7 @@ module VBlank
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
                          poses: false, blocks: false, bends: false, narrow_maps: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
                          wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false,
-                         only_channel_fades: false, tick_handlers: false)
+                         only_channel_fades: false, tick_handlers: false, bound_drawn: false)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
             asm = M68000.new("runtime")
@@ -124,7 +124,8 @@ module VBlank
                                       sprites: sprites_over_picture, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                       samples: !plays.nil?, runs: runs, poses: poses, blocks: blocks, bends: bends,
                                       narrow_maps: narrow_maps,
-                                      channel_fades: channel_fades, only_channel_fades: only_channel_fades)
+                                      channel_fades: channel_fades, only_channel_fades: only_channel_fades,
+                                      bound_drawn: bound_drawn)
             Collide.emit(asm, memory) if collision
             Saving.emit(asm, memory, list_moves: list_moves) if saves
             clock_driver = ClockDriver.wanted? && !(wakes.nil? || music.nil? || !plays.nil?)

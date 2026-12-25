@@ -117,10 +117,10 @@ module VBlank
 
             # +sprites+ for a game that shows sprites over its picture; +samples+ for one that plays
             # recordings (Picture#emit_dma_started).
-            def emit(asm, memory, camera: false, colors: false, sprites: false, samples: false)
+            def emit(asm, memory, camera: false, colors: false, sprites: false, samples: false, bound_drawn: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_start(asm, memory, at, colors: colors, sprites: sprites)
-              emit_sprites(asm, memory, at, samples: samples) if sprites
+              emit_sprites(asm, memory, at, samples: samples, bound_drawn: bound_drawn) if sprites
               emit_upload(asm, memory, at, camera: camera, colors: colors, sprites: sprites, samples: samples)
               emit_camera(asm, at) if camera
               emit_clear(asm, memory, at)
@@ -209,8 +209,8 @@ module VBlank
             # The sprites' routines (Tiles' rt_sprites_begin and rt_sprite_place), and
             # rt_sprite_table_written, which the blank's copy calls, with the chip's copy it sends the
             # table's rows by (Tiles' rt_vram_copy).
-            def emit_sprites(asm, memory, at, samples: false)
-              Tiles.emit_sprites(asm, memory, at)
+            def emit_sprites(asm, memory, at, samples: false, bound_drawn: false)
+              Tiles.emit_sprites(asm, memory, at, bound_drawn: bound_drawn)
               asm.label("rt_sprite_table_written")
               Tiles.emit_sprite_table_written(asm, memory, at)
               asm.rts

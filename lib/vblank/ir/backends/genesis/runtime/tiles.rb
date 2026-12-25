@@ -140,12 +140,12 @@ module VBlank
             # (#emit_scroll_lines_worked_out). +narrow_maps+ for a game with a map narrower than the
             # plane, which is copied a row at a time (#emit_plane_rows_copied).
             def emit(asm, memory, columns:, colors: false, scene_tiles: false, samples: false, runs: false, poses: false, blocks: false,
-                     bends: false, narrow_maps: false)
+                     bends: false, narrow_maps: false, bound_drawn: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_start(asm, colors: colors, bends: bends)
               emit_scroll_lines_worked_out(asm, memory, at) if bends
               emit_maps(asm, memory, at, columns, blocks: blocks)
-              emit_sprites(asm, memory, at)
+              emit_sprites(asm, memory, at, bound_drawn: bound_drawn)
               emit_scene_tiles(asm, memory, at, samples: samples) if scene_tiles
               emit_upload(asm, memory, at, columns, colors: colors, scene_tiles: scene_tiles, samples: samples, runs: runs,
                                                     poses: poses, blocks: blocks, bends: bends, narrow_maps: narrow_maps)
@@ -486,7 +486,12 @@ module VBlank
             # every sprite that can be up together, which the build holds to the table's 80
             # (Console::Description#sprite_places, Checks::TooManySprites): only a sprite that shows is
             # placed, and two scenes never up together count apart. So the walk never counts them.
-            def emit_sprites(asm, memory, at)
+            #
+            # A game that declares more than 80 on one screen fits by what one pass can show of
+            # them, which the build works out. +bound_drawn+ for such a game: each sprite placed is
+            # first held to the end of the reader's rows, so one the count missed is left out, and
+            # not written over what follows them in work memory.
+            def emit_sprites(asm, memory, at, bound_drawn: false)
               asm.label("rt_sprites_begin")
               asm.clr(:w, at.call(SPRITE_COUNT))
               asm.clr(:w, at.call(DRAWN))
@@ -505,8 +510,9 @@ module VBlank
               asm.move(:w, asm.d(0), at.call(DRAWN))
               asm.rts
 
-              emit_sprite_placed(asm, recolored: false)
-              emit_sprite_placed(asm, recolored: true)
+              drawn_end = memory[DRAWN] + 2 + (MOST_SPRITES * DRAWN_BYTES) if bound_drawn
+              emit_sprite_placed(asm, recolored: false, drawn_end: drawn_end)
+              emit_sprite_placed(asm, recolored: true, drawn_end: drawn_end)
               emit_pieces_tested(asm)
             end
 
@@ -568,7 +574,7 @@ module VBlank
             # A row's first long word is its top, then its size and its link in a byte each. The sprite's
             # top goes in the high half of D3 and the link in the low half, so one add puts both in: the
             # piece's size has an empty byte under it, which a link of 80 or less never carries out of.
-            def emit_sprite_placed(asm, recolored:)
+            def emit_sprite_placed(asm, recolored:, drawn_end:)
               name = recolored ? "rt_sprite_place_recolored" : "rt_sprite_place"
               asm.label(name)
               emit_palette_chosen(asm) if recolored
@@ -577,6 +583,10 @@ module VBlank
               asm.add(:w, asm.d(1), asm.d(1))
               asm.add(:w, asm.d(1), asm.d(1))
               asm.movea(:l, asm.idx(0, 0, 1, :w), asm.a(0)) # the picture
+              if drawn_end
+                asm.cmp(:l, asm.imm(drawn_end), asm.a(3)) # no room for another reader's row
+                asm.branch_near(:cc, "#{name}_done")
+              end
               asm.move(:w, asm.d(0), asm.post(3)) # the reader's row: whose
               asm.move(:w, asm.post(0), asm.post(3)) # which picture
               asm.move(:w, asm.d(2), asm.post(3))
