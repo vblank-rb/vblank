@@ -76,7 +76,7 @@ module VBlank
       # +body+, per-frame code, assigned, at +place+, the place +key+ that setup left +value+ in. A local that
       # +body+ made before this line, as another name for the variable, now holds the number the variable had.
       def note_assigned(value, key, written, place, body)
-        return unless value.is_a?(DSL::Value) && value.handle?
+        return unless value.is_a?(DSL::Value) && value.handle? && !SetupWrites.draw?(value)
 
         note_used(value, key, written)
         @assigned[value.name] ||= [key, written, place]

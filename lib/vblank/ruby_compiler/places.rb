@@ -1868,7 +1868,7 @@ module VBlank
         start = Places.field_start(object, name)
         return @variables[key] if @variables.key?(key)
 
-        start = copy_of_shared_variable(start, object, name) if start.is_a?(DSL::Value) && start.handle? && places_holding(start.name).size > 1
+        start = copy_of_shared_variable(start, object, name) if shared_variable?(start)
 
         owners = field_part_owners(key, object, name, place)
         @played_field_names << name
@@ -1876,6 +1876,16 @@ module VBlank
           kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
         end
         @variables[key].tap { |variable| note_field_marks(variable, object, name) }
+      end
+
+      private def shared_variable?(value) = DSL::Value === value && value.handle? && places_holding(value.name).size > 1
+
+      # A variable of its own for a local that holds a draw another place holds too. In Ruby each
+      # keeps the number it was given, so a place the game writes writes a copy and the draw's
+      # variable is never written. A copy nothing writes is left out
+      # (Builder#drop_unwritten_handed_copies).
+      private def copy_of_draw(start)
+        @builder.handed_copy_variable(like: start).tap { |copy| @builder.record_at_boot { copy.write_value(start) } }
       end
 
       # A variable of its own that starts holding the number of +start+, a `var` line's variable
@@ -2914,6 +2924,7 @@ module VBlank
         sets = numbers_set_between_played_lines(key, start, place)
         start = sets.first.number if sets
         start = number_before_block_set(key, start) unless sets
+        start = copy_of_draw(start) if SetupWrites.draw?(start) && shared_variable?(start)
 
         # A `var` line's handle is declared already, in the part its line is in.
         owners = start.is_a?(DSL::Value) && start.handle? ? [] : @builder.setup_part_owners(key, place)

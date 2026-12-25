@@ -580,6 +580,20 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_local_given_a_draw_another_name_holds_changes_alone
+    agrees("x = r, x += 1", reads: %i[a b], passes: 3) do
+      a = 0
+      b = 0
+      r = rand(4..4)
+      x = r
+      game_loop do
+        x += 1
+        a = x
+        b = r
+      end
+    end
+  end
+
   def test_a_block_keeps_the_draw_its_name_held
     agrees("kept = -> { m }, n += 1", reads: %i[a b], passes: 2) do
       a = 0
