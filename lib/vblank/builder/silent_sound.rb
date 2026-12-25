@@ -41,6 +41,7 @@ module VBlank
       def sound_driver_clock(*, **) = nil
       def play_sound_effect(*, **) = nil # :nodoc:
       def play_from_list(*, **) = nil # :nodoc:
+      def sounds_before_enable_sound = [] # :nodoc:
 
       # The music's level is kept as it is with sound, a variable of the game, so a game that
       # reads it (a slider, a wait for a fade) reads what it reads with sound; the fades move it.
