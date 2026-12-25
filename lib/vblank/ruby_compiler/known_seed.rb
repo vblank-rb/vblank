@@ -75,6 +75,11 @@ module VBlank
       # are made, has more to settle than its places: no seed is kept for it.)
       def self.enabled? = Ractor.current[:vblank_known_seed_forced] || Cartridge::ForkedBuilds.enabled?
 
+      # Whether this Ractor builds with a seed set for a block (::with).
+      def self.given?
+        !Ractor.current[:vblank_known_seed_folder].nil? || Ractor.current[:vblank_known_seed_forced] == true
+      end
+
       # Runs the block in this Ractor with the seed kept in +folder+ and, where +forced+, used whatever VBLANK_PARALLEL
       # says. For the tests of the seed, which must not write to the user's own folder or to another test's.
       def self.with(folder:, forced: true)

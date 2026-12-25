@@ -81,6 +81,12 @@ module VBlank
     end
     Cartridge::Game.prepend(BuiltAsRunVariant)
 
+    # One read of each game for all the Ractors of the run (Cartridge::SharedReads), its folder
+    # removed as the run ends.
+    Cartridge::SharedReads.remove_stale_folders
+    Cartridge::Game.shared_reads = Cartridge::SharedReads.new
+    ::Minitest.after_run { Cartridge::Game.shared_reads.remove }
+
     include SlicedTests # sliced_game and whole_game
 
     # A test class that includes Testing is given the declarations that name its slice

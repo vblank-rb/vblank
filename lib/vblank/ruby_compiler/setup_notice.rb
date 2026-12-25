@@ -40,6 +40,9 @@ module VBlank
         watcher&.kill
       end
 
+      # Whether this Ractor's notices come at a time set for a block (#every).
+      def interval_given? = !Ractor.current[:vblank_setup_notice_seconds].nil?
+
       # Makes the notices of the builds this Ractor starts come every +seconds+, while the block runs.
       def every(seconds)
         before = Ractor.current[:vblank_setup_notice_seconds]

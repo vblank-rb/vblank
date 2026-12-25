@@ -28,6 +28,7 @@ module VBlank
       end
 
       @unmeasured_builds = nil
+      @shared_reads = nil
 
       class << self
         # The run's UnmeasuredBuilds, or nil when builds measure as usual.
@@ -41,6 +42,14 @@ module VBlank
 
         # Whether #build_rom measures where its caller does not say.
         def measured_by_default? = unmeasured_builds.nil?
+
+        # The run's SharedReads, or nil where every Ractor reads its games for itself.
+        attr_reader :shared_reads
+
+        # Must be set on the main Ractor before any other starts, as #unmeasured_builds= must.
+        def shared_reads=(reads)
+          @shared_reads = Ractor.make_shareable(reads)
+        end
       end
 
       # The most builds (#evaluated) each Ractor keeps cached, over every game it builds: one build
@@ -199,8 +208,25 @@ module VBlank
       # game's `built_for_computer?` answers true, and the game is given the screen size it asks for
       # (`screen :bitmap, size:`). False, the default, is the tree the console's cartridge is made
       # from, which a test plays to check the cartridge against.
+      #
+      # In a test run, the Ractors share one read (SharedReads): the first to ask runs the block,
+      # and each other loads a copy of its own. The settings, console, variant, computer build,
+      # ENV and the folder each have a read of their own. A constant, a file or a value kept on a
+      # Ractor or thread of the test's own that the block reads is not looked at: the first Ractor
+      # to ask decides it for every other, so a test passes what differs as a setting. While one of
+      # the library's own settings that change a read is in force (ReadOverrides), nothing is
+      # shared or kept, and the block runs.
       def program(settings: {}, console: @consoles.first, variant: variant_for(console), for_computer: false)
-        evaluated(merged_settings(settings), refuse_console_not_for!(console), variant, for_computer: for_computer).program
+        told = merged_settings(settings)
+        console = refuse_console_not_for!(console)
+        reads = shared_reads_here
+        return evaluated(told, console, variant, for_computer: for_computer).program unless reads
+
+        cached_build([:program, self, told, console, variant, for_computer]) do
+          reads.fetch(read_key(:program, told, console, variant, for_computer)) do
+            read(told, console, variant, for_computer: for_computer).program
+          end
+        end
       end
 
       # The kept numbers that differed from what they were copied from, as the game plays on the
@@ -233,10 +259,33 @@ module VBlank
       # game's `built_for_computer?` answers: true, unless the run is to stand for the cartridge's
       # game. +pack_at_start+ leaves the game's data pack out (Cartridge::Options). +on_read+ is as
       # for VBlank.build.
+      #
+      # The Ractors of a test run share one checked read as they share #program's, each with a
+      # tree of its own and the same warnings in +err+. +progress+ reports only in the Ractor that
+      # reads. A build handed +on_read+ runs the block. So does a second ask of one build in one
+      # Ractor: it may be asked again because a file or a number the block reads has changed.
       def checked_program(err: $stderr, progress: Messages::Progress.silent, settings: {}, console: @consoles.first,
                           for_computer: true, pack_at_start: false, on_read: nil)
-        build_rom(out: nil, err: err, progress: progress, profile: false, settings: settings, console: console,
-                  cartridge: false, for_computer: for_computer, pack_at_start: pack_at_start, on_read: on_read)
+        checked = lambda do |words_to|
+          build_rom(out: nil, err: words_to, progress: progress, profile: false, settings: settings, console: console,
+                    cartridge: false, for_computer: for_computer, pack_at_start: pack_at_start, on_read: on_read)
+        end
+        reads = shared_reads_here unless on_read
+        return checked.call(err) unless reads
+
+        console = refuse_console_not_for!(console)
+        key = read_key(:checked, merged_settings(settings), console, variant_for(console), for_computer, pack_at_start)
+        return checked.call(err) unless key && record_checked_ask(key)
+
+        program, words = reads.fetch(key) do
+          heard = StringIO.new
+          [checked.call(heard), heard.string]
+        rescue StandardError
+          print_build_words(heard.string, to: err)
+          raise
+        end
+        print_build_words(words, to: err)
+        program
       end
 
       # What a shell is built from: the game's +program+ with its pack left out, its +data_pack+
@@ -537,6 +586,34 @@ module VBlank
 
       private
 
+      # The reads to share, in a Ractor of a test run. The main Ractor reads for itself, and so
+      # does any thread while a setting that changes a read is in force.
+      def shared_reads_here = (Game.shared_reads unless Ractor.main? || ReadOverrides.in_force?)
+
+      # Notes that this Ractor asks for the checked read kept under +key+, and returns true where it
+      # had not asked for it before.
+      def record_checked_ask(key)
+        !(Ractor.current[:vblank_checked_reads_asked] ||= Set.new).add?(Digest::SHA256.digest(key)).nil?
+      end
+
+      # What the read of one build is kept under: the process, the block, and all that the handle,
+      # the call and the environment say of the build. Nil where that cannot be written as bytes,
+      # and then nobody shares the read.
+      def read_key(kind, settings, console, variant, for_computer, pack_at_start = false)
+        Marshal.dump([kind, Process.pid, @block.object_id, @title, @code, @maker, @options.to_h, @consoles,
+                      settings, console, variant, for_computer, pack_at_start, ENV.to_h, Dir.pwd])
+      rescue TypeError
+        nil
+      end
+
+      # What a build wrote for the person, written where this call's caller wants it.
+      def print_build_words(words, to:)
+        output = Messages::BuildOutput.new(out: nil, err: to)
+        output.err.write(words) unless words.empty?
+      ensure
+        output&.close
+      end
+
       # Is +path+ the very script Ruby was told to run? Compared as full paths so a
       # relative "examples/bird.rb" and an absolute run path still match.
       def main_script?(path)
@@ -570,14 +647,28 @@ module VBlank
       # never asks pays nothing. The latest MOST_CACHED_BUILDS_PER_RACTOR answers are kept: each
       # holds its whole build, and a test run makes a game for every test.
       def evaluated(settings, console, variant, for_computer: false)
+        cached_build([self, settings, console, variant, for_computer]) do
+          read(settings, console, variant, for_computer: for_computer)
+        end
+      end
+
+      # This game's block run now, cached nowhere.
+      def read(settings, console, variant, for_computer:)
+        EvaluatedGame.new(@block, options: @options.with(console: console, variant: variant, consoles: @consoles,
+                                                         for_computer: for_computer),
+                                  settings: settings, screen_as_asked: for_computer)
+      end
+
+      # What the block gives, cached under +key+ with the other builds of this Ractor.
+      def cached_build(key)
+        # Under a setting that changes a read, no earlier build answers and this one is not kept.
+        return yield if ReadOverrides.result_changed?
+
         seen = (Ractor.current[:vblank_evaluated_games] ||= {})
-        key = [self, settings, console, variant, for_computer]
         # Taken out and put back, so a Hash, which keeps the order entries went in, has the one
         # asked for longest ago first.
         kept = seen.delete(key) || begin
-          EvaluatedGame.new(@block, options: @options.with(console: console, variant: variant, consoles: @consoles,
-                                                           for_computer: for_computer),
-                                    settings: settings, screen_as_asked: for_computer)
+          yield
         rescue StandardError => e
           # A game that fails to build fails the same way each time it is asked: the error is kept
           # under the key a good build is kept under, so a game's tests do not each build the whole

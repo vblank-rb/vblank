@@ -37,5 +37,7 @@ require_relative "cartridge/kept_folder"    # A cache folder a game asks for by 
 require_relative "cartridge/file_pruner"     # Removes the old and the surplus files of a cache folder
 require_relative "cartridge/build_yjit"      # YJIT, turned on for a process that builds a game
 require_relative "cartridge/forked_builds"   # Several consoles built at once, a child process each
+require_relative "cartridge/shared_reads"    # One read of a game, shared by the Ractors of a test run
+require_relative "cartridge/read_overrides"  # The settings under which a read is not shared
 require_relative "cartridge/game"
 require_relative "cartridge/test_patterns"

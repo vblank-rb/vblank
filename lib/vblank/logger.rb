@@ -72,7 +72,14 @@ module VBlank
   end
 
   def self.logger
-    ::Ractor.current[:vblank_logger] ||= Logger.new
+    ::Ractor.current[:vblank_logger] || (::Ractor.current[:vblank_logger] =
+                                         ::Ractor.current[:vblank_default_logger] = Logger.new)
+  end
+
+  # Whether this Ractor's logger is one that was set, not the one made when first asked for.
+  def self.logger_given?
+    set = ::Ractor.current[:vblank_logger]
+    !set.nil? && !set.equal?(::Ractor.current[:vblank_default_logger])
   end
 
   def self.logger=(logger)

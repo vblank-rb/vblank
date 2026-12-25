@@ -44,6 +44,9 @@ module VBlank
         here ? (@read_on_main + here.keys).uniq : @read_on_main
       end
 
+      # Whether this thread is noting the files it reads for a block (::recording).
+      def self.recording? = !Thread.current[RECORDING].nil?
+
       # The block's value and the full paths of the files it read on this thread, in the order
       # read, as [paths, value]. A recording inside another adds its files to the outer one's too.
       def self.recording

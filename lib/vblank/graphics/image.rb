@@ -245,6 +245,9 @@ module VBlank
 
       GIVEN_ADAPTER_KEY = :vblank_image_adapter_given
 
+      # Whether this thread imports through an adapter it was given (#with_adapter).
+      def adapter_given? = !Thread.current.thread_variable_get(GIVEN_ADAPTER_KEY).nil?
+
       # Import through +adapter+ for the duration of the block — how a test imports art with
       # no image tool installed. Restores whatever was in use, including nothing. Kept per thread,
       # not per Ractor: two threads of one Ractor can import at once, and the other one must

@@ -93,6 +93,9 @@ module VBlank
       def self.path_variable = Cartridge::KeptFolder.path_variable("packs")
       private_class_method :refuse_folder_in_switch!, :path_variable
 
+      # Whether this Ractor's default folder is one named for a block (::with_default_folder).
+      def self.default_folder_given? = !Ractor.current[:vblank_pack_cache_default].nil?
+
       # Runs the block in this Ractor with the default folder (#default_folder) +named+ as
       # VBLANK_CACHE_PACKS_PATH would name it ("0": none), for a test of the default: the setting
       # itself is the whole process's, and tests in other Ractors read it.

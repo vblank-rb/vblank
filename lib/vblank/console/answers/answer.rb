@@ -96,6 +96,9 @@ module VBlank
         Thread.current.thread_variable_set(:vblank_lifted_refusals, before)
       end
 
+      # Whether this thread has refusals lifted now (::lifting_refusals).
+      def self.refusals_lifted? = !Thread.current.thread_variable_get(:vblank_lifted_refusals).nil?
+
       def self.refusal_lifted?(verb, part)
         Thread.current.thread_variable_get(:vblank_lifted_refusals)&.include?([verb, part]) || false
       end

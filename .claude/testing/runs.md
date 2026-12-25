@@ -95,6 +95,25 @@ how; a `--yjit` in RUBYOPT does not turn it back on where it is off. It compiles
 many more calls than Ruby's own number, as a build does (`Cartridge::BuildYJIT`). Re-measure after a
 change to Ruby or to what a run spends its time on.
 
+## The Ractors of a run share one read of a game
+
+Reading a game is the slow part of a test that plays it, so in a run in Ractors the first Ractor
+to ask for a build reads it, and each other loads a copy of its own from the file that read is
+stored in (`Cartridge::SharedReads`). The settings, console, variant, computer build, ENV and
+folder each have a read of their own. A constant or a file that a game block reads, or a value the
+test keeps on a Ractor or thread of its own, is not looked at, so a test that builds a different
+game passes what differs as a setting. The main Ractor, and a run that is not in Ractors, read for
+themselves as before.
+
+- A Ractor that asks for one checked build a second time reads it itself, so a test that changes
+  a file the block reads and asks again gets the new answer.
+- While one of the library's own settings that change a read is in force (lifted refusals, a
+  stand-in image adapter, a pack folder or seed of the test's own, and the rest), the Ractor
+  shares nothing and keeps nothing. The list is `Cartridge::ReadOverrides`; a new key kept on a
+  thread or Ractor fails `test_read_overrides.rb` until it is listed there.
+- A run stopped with ctrl-C or killed leaves its folder in the temporary directory, and the next
+  run removes it.
+
 ## Standard output is unbuffered, so a test in a Ractor can start a program
 
 `vblank/testing` sets `$stdout.sync`; the comment beside it says why. Taken out, a test in a
