@@ -406,9 +406,10 @@ module VBlank
       private def copy_worked_numbers_ahead_of(statement, mark)
         return unless @ruby_compiler_setup_reads && mark.container.equal?(@program)
 
-        names = nodes_run_by(statement, {}).flat_map { |node, _| node.own_variables_written }
-        names |= steps_run_by(statement).filter_map { |step, _| step.writes } unless statement.callees.empty?
-        copy_worked_numbers_held(mark) if names.any? { |name| @ruby_compiler_setup_reads.include?(name) }
+        stepped = statement.callees.empty? ? [] : steps_run_by(statement).filter_map { |step, _| step.writes }
+        # IR::ANY, what instructions of the game's own answer, holds every name.
+        written = IR::Accesses.names(*nodes_run_by(statement, {}).map { |node, _| node.own_variables_written }, stepped)
+        copy_worked_numbers_held(mark) if @ruby_compiler_setup_reads.any? { |name| written.include?(name) }
       end
 
       # A place's start that reads the copy +name+ is set after +line+, the line that sets it.
@@ -774,7 +775,10 @@ module VBlank
         nodes = nodes_run_by(statement, {}).map(&:first).reject { |node| node.equal?(statement) && node.leaf? }
         steps = steps_run_by(statement)
         steps = steps.drop(1) if statement.leaf?
-        (nodes.flat_map(&:own_variables_written) | steps.filter_map { |step, _| step.writes }).each do |name|
+        written = IR::Accesses.names(*nodes.map(&:own_variables_written), steps.filter_map { |step, _| step.writes })
+        # What can write anything can write each number handed on.
+        written = @ruby_compiler_handed&.keys.to_a if written.equal?(IR::ANY)
+        written.each do |name|
           next unless @ruby_compiler_handed&.key?(name)
 
           held = DSL::Value.new(self, IR::Build.var_ref(name), name: name)
