@@ -861,6 +861,113 @@ class TestSelfCalls < Minitest::Test
     end
   end
 
+  # A verb's block is one place in the program, and a call that comes back would open it again
+  # inside itself.
+  def test_a_call_of_itself_inside_once_a_frame_is_refused
+    refused "once_a_frame", /`down` calls itself from inside the block of `once_a_frame`.*call of `down` out of the block/m do
+      def down(n)
+        return 0 if n <= 0
+
+        once_a_frame { down(n - 1) }
+        n
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = down(k)
+      end
+    end
+  end
+
+  def test_a_call_of_itself_inside_each_pass_is_refused
+    refused "each_pass", /`down` calls itself from inside the block of `each_pass`.*call of `down` out of the block/m do
+      def down(n)
+        return 0 if n <= 0
+
+        t = 0
+        each_pass { t += down(n - 1) }
+        t
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = down(k)
+      end
+    end
+  end
+
+  def test_a_call_of_itself_inside_inside_is_refused
+    refused "inside", /`down` calls itself from inside the block of `inside`.*call of `down` out of the block/m do
+      def down(n)
+        return if n <= 0
+
+        inside(0, 0, 10, 10) { down(n - 1) }
+      end
+      k = 0
+      game_loop do
+        k += 1
+        down(k)
+      end
+    end
+  end
+
+  # The block writes a local of the method, so its answer is asked for there.
+  def test_an_answer_taken_of_itself_inside_inside_is_refused
+    refused "inside, with the answer added", /`down` calls itself from inside the block of `inside`/ do
+      def down(n)
+        return 0 if n <= 0
+
+        t = 0
+        inside(0, 0, 10, 10) { t += down(n - 1) }
+        t
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = down(k)
+      end
+    end
+  end
+
+  def test_a_known_depth_inside_inside_is_refused
+    refused "inside, two deep", /`down` calls itself from inside the block of `inside`/ do
+      def down(n)
+        return if n <= 0
+
+        inside(0, 0, 10, 10) { down(n - 1) }
+      end
+      game_loop { down(2) }
+    end
+  end
+
+  def test_a_func_that_calls_itself_inside_inside_is_refused
+    refused "a func, inside", /:down calls itself from inside the block of `inside`.*call of :down out of the block/m do
+      n = 0
+      func :down do
+        next if n <= 0
+
+        n -= 1
+        inside(0, 0, 10, 10) { call :down }
+      end
+      game_loop do
+        n = 5
+        call :down
+      end
+    end
+  end
+
+  # A depth the build knows is written out, a copy for each, and no copy calls itself.
+  def test_a_known_depth_inside_once_a_frame_still_builds
+    VBlank.build("W", console: :gba, out: StringIO.new, err: StringIO.new) do
+      def down(n)
+        return if n <= 0
+
+        once_a_frame { down(n - 1) }
+      end
+      game_loop { down(2) }
+    end
+  end
+
   def test_one_array_handed_down_through_every_call
     agrees "the same Array at every call", reads: %i[a k], passes: 4 do
       m = SelfCaller.new

@@ -2933,7 +2933,16 @@ module VBlank
       # takes is walked.
       def raise_while_building(node)
         given, = arguments(node)
+        given = given.map { |each| each.is_a?(PlayedText) ? words_of_played_text(each) : each }
         @builder.noting_verb_error { raise(*given) }
+      end
+
+      # The words of a message the library makes with a value of the game's in it, such as `You gave
+      # #{name.inspect}`, which the walk holds as text to work out as the game plays.
+      def words_of_played_text(text)
+        return "text the game works out" unless text.pieces
+
+        text.pieces.map { |piece| piece.is_a?(String) ? piece : Messages::PlainWords.words_for_given(piece) }.join
       end
 
       def raise_as_stop(node)

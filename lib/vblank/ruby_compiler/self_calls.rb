@@ -35,6 +35,15 @@ module VBlank
         end
       end
 
+      # The block of +verb+ written at +at+ in +file+, in the definition that starts at +owner+, a
+      # `def` of the method +name+ (nil where it is no `def`).
+      OpenBlock = Data.define(:verb, :file, :at, :owner, :name) do
+        def written_in?(found) = file == found.file && owner == found.node.location.start_offset
+      end
+
+      # The verbs whose block a method cannot call itself from inside.
+      VERBS_OF_NO_SELF_CALL = %i[once_a_frame each_pass inside].freeze
+
       # A routine made of a method that calls itself: its +name+, the variables it +takes+ its
       # arguments in, and the one its answer comes back in, nil where nothing reads it.
       Routine = Data.define(:name, :takes, :answer)
@@ -78,6 +87,44 @@ module VBlank
       end
 
       private
+
+      # The OpenBlocks around the lines of the block given to the call at +node+ on +receiver+:
+      # those around the call, and its own where it is one of VERBS_OF_NO_SELF_CALL. An `inside`
+      # that is open already can only have been reached by a call that came back to it, and one area
+      # is in force at a time.
+      def verb_blocks_open_in(node, receiver)
+        outer = @builder.open_verb_blocks
+        return outer.dup unless receiver.equal?(@builder) && VERBS_OF_NO_SELF_CALL.include?(node.name)
+
+        definition = @found.node
+        opened = OpenBlock.new(verb: node.name, file: @found.file, at: node.location.start_offset,
+                               owner: definition.location.start_offset,
+                               name: (definition.name if definition.is_a?(Prism::DefNode)))
+        refuse_call_from_block!(node, opened, opened.name) if opened.verb == :inside && opened.name && outer.include?(opened)
+        [*outer, opened]
+      end
+
+      # Raises for the call at +node+ where a block it was walked through is open twice: the calls
+      # come back to it through that block, which the walk cannot tell by the calls alone, the
+      # block of `once_a_frame` and `each_pass` being walked after the call that wrote it is done.
+      def refuse_recursion_through_block!(node)
+        block, = @builder.open_verb_blocks.tally.find { |each, times| times > 1 && each.name }
+        refuse_call_from_block!(node, block, block.name) if block
+      end
+
+      # Raises where the call at +node+ of +method+, which calls itself, is inside a block written
+      # in +method+.
+      def refuse_self_call_in_own_block!(node, method)
+        return if @builder.open_verb_blocks.empty?
+
+        found = Source.method_tree(method)
+        block = @builder.open_verb_blocks.reverse.find { |open| open.written_in?(found) }
+        refuse_call_from_block!(node, block, method.original_name) if block
+      end
+
+      def refuse_call_from_block!(node, block, name)
+        raise Refused, "#{place(node)}: #{IR::SelfCalls.from_block_message("`#{name}`", "`#{block.verb}`")}"
+      end
 
       # The CallsItself of +method+ on the receiver asked, where the build knows it calls itself,
       # or nil.
@@ -142,6 +189,7 @@ module VBlank
       # the arguments set, the routine called and its answer taken.
       def call_self_calling(node, receiver, method, itself, arguments, keywords, block:)
         refuse_not_built!(node, "A block given to a method that calls itself") if block
+        refuse_self_call_in_own_block!(node, method)
         given = [receiver, *arguments, *keywords.values].map { |each| carried(each) }
         passed = given.map { |each| passed_in_variable?(each) }
         wanted = answer_wanted?(node, method)

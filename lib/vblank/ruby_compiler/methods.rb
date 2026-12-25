@@ -828,6 +828,7 @@ module VBlank
       # number, and may be called inside a loop. +routine+ is the routine the walk is part of.
       def in_called_walk(node, found, binding, self_object, arguments, keywords = {}, for_routine: nil, routine: @routine)
         if @calls_deep >= MOST_CALLS_DEEP
+          refuse_recursion_through_block!(node)
           note_calls_itself!(node, found)
           raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,")
         end

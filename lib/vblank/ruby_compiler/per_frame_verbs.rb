@@ -1244,6 +1244,18 @@ module VBlank
       # The calls the walk is in the middle of (SelfCallingMethods#walking_call).
       def open_calls = @ruby_compiler_open_calls ||= []
 
+      # The blocks the walk is inside, or was inside where the block it walks was written, of the
+      # verbs a method cannot call itself from (SelfCallingMethods::OpenBlock).
+      def open_verb_blocks = @ruby_compiler_open_verb_blocks ||= []
+
+      def with_open_verb_blocks(blocks)
+        before = open_verb_blocks
+        @ruby_compiler_open_verb_blocks = blocks
+        yield
+      ensure
+        @ruby_compiler_open_verb_blocks = before
+      end
+
       def variables_between_calls = self_calling_routines.variables_between_calls
 
       def routines_of_methods = self_calling_routines.names

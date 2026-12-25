@@ -1472,12 +1472,16 @@ module VBlank
         holds_scopes = library_walk? || receiver.instance_of?(Effects::Packs::Menus::Items) ||
                        routine_verb?(receiver, node.name) || receiver.instance_of?(DSL::Timer)
         held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if holds_scopes
+        opened = verb_blocks_open_in(node, receiver)
+        builder = @builder
         WalkedBlock.new do |*given|
-          walk.with_scopes_held(held) do
-            walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
-                                                 every: node.name == :every && receiver.equal?(@builder),
-                                                 read_where_used: node.name == :drawing_for_local_player,
-                                                 answer: block_gives_answer?(node, receiver))
+          builder.with_open_verb_blocks(opened) do
+            walk.with_scopes_held(held) do
+              walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(builder),
+                                                   every: node.name == :every && receiver.equal?(builder),
+                                                   read_where_used: node.name == :drawing_for_local_player,
+                                                   answer: block_gives_answer?(node, receiver))
+            end
           end
         end
       end

@@ -144,6 +144,20 @@ class TestRedrawOnChange < Minitest::Test
     assert_match(/needs a name/, error.message)
   end
 
+  def test_a_name_that_is_a_number_the_game_works_out_is_told_as_one
+    error = assert_raises(ArgumentError) do
+      VBlank.game("ERRORS", consoles: [game_console]) do
+        screen :bitmap
+        n = 0
+        game_loop do
+          n += 1
+          redraw_on_change(n) { fill_rect 0, 0, 10, 10, :red }
+        end
+      end.program(console: game_console)
+    end
+    assert_match(/needs a name.*You gave the variable `n`, which the game works out as it runs\./, error.message)
+  end
+
   # The verb's old name is gone, and a game that still calls it is told the new one.
   def test_a_game_that_calls_the_old_name_is_told_the_new_one
     error = assert_raises(ArgumentError) do
