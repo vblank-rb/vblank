@@ -20,7 +20,7 @@ class TestSNESManyVariables < Minitest::Test
         4.times { busy += 1 }
         names[0] += 1
         names[MANY - 1] += names[0] + busy
-        names[MANY - 2] = 0 if pass == 3
+        names[MANY - 2] -= MANY - 2 if pass == 3
         total = names[MANY - 1] - names[MANY - 3]
       end
     end

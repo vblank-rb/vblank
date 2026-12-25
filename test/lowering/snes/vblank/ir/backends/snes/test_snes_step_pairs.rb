@@ -12,6 +12,7 @@ class TestSNESStepPairs < Minitest::Test
   # The bytes of code the Super Nintendo build makes for a game running +statements+ once, then
   # reading and stepping the variable, so it is a changing number in every game measured.
   private def code_bytes(statements)
+    nodes = [*statements, Build.set(:other, Build.var_ref(:steps)), Build.add(:steps, Build.int(1))]
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     builder.instance_eval do
       screen :tiled
@@ -20,11 +21,10 @@ class TestSNESStepPairs < Minitest::Test
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
       var :steps, 0
       var :other, 0
+      # The build runs this block more than once, so each run is given nodes of its own.
+      nodes.each { |node| record_statement(node.copy) }
+      game_loop { wait_vblank }
     end
-    [*statements, Build.set(:other, Build.var_ref(:steps)), Build.add(:steps, Build.int(1))].each do |node|
-      builder.record_statement(node)
-    end
-    builder.instance_eval { game_loop { wait_vblank } }
     builder.finalize_program
     VBlank::IR::Backends::SNES.new.build(builder.program).built.bytes.fetch(:code)
   end
