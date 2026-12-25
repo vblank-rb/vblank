@@ -26,21 +26,20 @@ module VBlank
     # which is what its body declares.
     #
     # What goes back, and to what. The game's own numbers (a name, a Struct's field, an Array's
-    # item) go back to what setup left in them. The things the framework draws and counts for the
-    # game (a sprite's place and whether it shows, a timer) go back to what their own lines
-    # declared, so a later line of setup that moved or hid a sprite is not put back:
+    # item) and a sprite go back to what setup left. The timers count from nought again, since
+    # starting over is when they start:
     #
     # * A variable goes back to the number setup gave it. That is so for a number drawn with `rand`
     #   while setting up too: it gets back the number it drew, not a new one. For a new number each
     #   game, write `x = rand(1..6)` again after `start_over`. Whatever comes from a save goes back
     #   to its declared start, even where a later line of setup stepped what a `save_data` copy
     #   loaded, and a name that setup only ever made from a saved number goes back to 0.
-    # * An Array is made again as declared.
+    # * An Array gets back the items setup left in it.
     # * An Array of Structs is emptied.
     # * An `every` or `after` counts from 0 again, so an `after` fires again.
     # * An `each_pass` job is stopped.
-    # * A sprite goes back to its `at:`, its first pose and its first frame, shown or hidden as it
-    #   was declared.
+    # * A sprite goes back where setup left it, with that pose, shown or hidden: at its `at:`,
+    #   unless a line of setup moved, turned or hid it. Its animation starts again.
     #
     # A `save_var`, the random numbers and the game's own `_` scratch names are left out. So is the
     # framework's own state other than the above, which keeps going across a new game: a menu's
@@ -57,9 +56,10 @@ module VBlank
     # Each member is put back the way power-on set it up, in the order the game declared it, so a
     # start worked out from a variable declared before it reads that variable's start. A list is
     # made again as declared: empty, or full of its `full_of:` value, or holding the items a build
-    # started in a chosen state gave it (Game#starting_with). A sprite painted into the picture (a
-    # bitmap screen) is moved there the way `move_to` moves it: the next repaint puts back what it
-    # covered where it stood.
+    # started in a chosen state gave it (Game#starting_with). One that setup changed past that is
+    # given the items copied as setup ended (#emit_list_copied_back). A sprite painted into the
+    # picture (a bitmap screen) is moved there the way `move_to` moves it: the next repaint puts
+    # back what it covered where it stood.
     #
     # What it costs. The putting back is one routine of the game's, built once the whole game is
     # read, and `start_over` is a call to it: it all happens on the pass that calls it, however
@@ -82,12 +82,16 @@ module VBlank
       # save_data record keeping the part leaves out (SaveRecords#expand_kept_parts!). +drawn+ is
       # true for a number `rand` drew while setting up: named by the build, but the game's. Where
       # the member is asked for (#members_of_part) it is the name the game has for it.
-      Member = Data.define(:kind, :thing, :framework, :saved, :drawn) do  # :nodoc:
-        def initialize(kind:, thing:, framework: false, saved: true, drawn: false) = super
+      # +as_declared+ is true where a new game gives back what the thing's own line gave, not what
+      # later lines of setup left: the framework's counts and flags, which count again.
+      Member = Data.define(:kind, :thing, :framework, :saved, :drawn, :as_declared) do  # :nodoc:
+        def initialize(kind:, thing:, framework: false, saved: true, drawn: false,
+                       as_declared: framework && !drawn) = super
       end
 
       # A sprite painted into the picture, and whether it was declared shown: put back with its
       # own `show` or `hide`, which paint it or take it off the picture as well as set the flag.
+      # It shows where the last line of setup to show or hide it left it showing.
       SpriteShown = Data.define(:sprite, :shown)  # :nodoc:
 
       # Sets which part the things the game declares belong to: from this line on, or, given a
@@ -177,10 +181,12 @@ module VBlank
       # force here. Called by `var`, `list` and `pool`, where a name that starts with `_` is the
       # author's scratch and left out; the framework's own state that a new game puts back (a
       # timer's count, a job's running flag, a sprite's place) sets +framework+.
-      def add_part_member(kind, thing, framework: false, saved: true, drawn: false)
+      def add_part_member(kind, thing, framework: false, saved: true, drawn: false,
+                          as_declared: framework && !drawn)
         return if !framework && thing.is_a?(Symbol) && thing.start_with?("_")
 
-        member = Member.new(kind: kind, thing: thing, framework: framework, saved: saved, drawn: drawn)
+        member = Member.new(kind: kind, thing: thing, framework: framework, saved: saved, drawn: drawn,
+                            as_declared: as_declared)
         part_owners_here.each do |owner|
           members = (part_members[owner] ||= [])
           # A number a place holds may be a variable the game declared, which is put back once.
@@ -190,10 +196,13 @@ module VBlank
         end
       end
 
-      # A sprite just declared: the variables power-on starts it with, put back as they are,
-      # and for a sprite painted into the picture whether it shows, put back by its own verbs.
-      def add_sprite_to_part(vars, painted: nil)
-        vars.compact.each { |var| add_part_member(:var, var, framework: true) }
+      # A sprite just declared: the variables that hold its place, its pose, its clip and whether it
+      # shows (+placed+), put back as setup left them; those that count its animation (+counted+),
+      # which count again; and for a sprite painted into the picture whether it shows, put back by
+      # its own verbs.
+      def add_sprite_to_part(placed, counted: [], painted: nil)
+        placed.compact.each { |var| add_part_member(:var, var, framework: true, as_declared: false) }
+        counted.compact.each { |var| add_part_member(:var, var, framework: true) }
         add_part_member(:shown, painted, framework: true) if painted
       end
 
@@ -239,12 +248,12 @@ module VBlank
         refuse_unknown_part!(name, at)
         part_members.fetch(name, []).each do |member|
           case member.kind
-          when :var then emit_variable_start(member.thing, declared: member.framework && !member.drawn)
+          when :var then emit_variable_start(member.thing, declared: member.as_declared)
           when :list
             written = last_setup_list_write_to_copy(member.thing)
             written ? emit_list_copied_back(member.thing, written) : emit_list_start(member.thing)
           when :pool then pool_refill_nodes(member.thing).each { |node| record(node) }
-          when :shown then member.thing.shown ? member.thing.sprite.show : member.thing.sprite.hide
+          when :shown then shown_after_setup?(member.thing) ? member.thing.sprite.show : member.thing.sprite.hide
           end
         end
       end
@@ -258,10 +267,15 @@ module VBlank
         record(Build.list_new_like(made))
       end
 
+      # Did setup leave the painted sprite of +state+ showing?
+      def shown_after_setup?(state)
+        last = setup_writes_of(state.sprite.shown_variable).last&.node
+        last&.kind == :set && last.value.kind == :int ? last.value.value == 1 : state.shown
+      end
+
       # The variable set back to what setup gave it: what its last line of setup left. With
-      # +declared+ (the framework's own state, a sprite's place or a timer's count), what its first
-      # line gave it, as a new game puts a thing back as declared and not as later lines of setup
-      # left it.
+      # +declared+ (a timer's count, a job's flag), what its first line gave it, so it counts from
+      # there again.
       #
       # Where that is a number written in the code, the code holds it. Any other (a draw, a number
       # worked out from one) is kept in a variable of its own as setup writes it, and put back from

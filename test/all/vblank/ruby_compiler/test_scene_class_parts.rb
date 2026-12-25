@@ -407,8 +407,9 @@ class TestSceneClassParts < Minitest::Test
     assert_equal({ hide: [[false, false]], move_to: [[false, false], [false, true]] }, shown)
   end
 
-  # A scene's scroll and colours hold when it comes back; start_over puts back what was declared.
-  def test_a_background_starts_scrolled_and_start_over_puts_a_sprite_back_as_declared
+  # A scene's scroll and colours hold when it comes back; start_over puts back what `initialize`
+  # left, a sprite it hid left hidden.
+  def test_a_background_starts_scrolled_and_start_over_keeps_a_sprite_initialize_hid_hidden
     seen = pictures(14, [[4, 4], SPOT]) do
       screen :tiled
       TestSceneClassParts.block_picture(self)
@@ -423,7 +424,7 @@ class TestSceneClassParts < Minitest::Test
       end
     end
     assert seen.drop(2).all? { |floor, _| floor == RED }, "the floor is not scrolled"
-    assert_equal [false, true], seen.drop(2).map { |_, spot| spot == RED }.uniq
+    assert_equal [false], seen.drop(2).map { |_, spot| spot == RED }.uniq
   end
 
   # A sprite painted into the picture is hidden, and shown, as initialize sets it.

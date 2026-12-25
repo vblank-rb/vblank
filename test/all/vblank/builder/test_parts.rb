@@ -641,6 +641,53 @@ class TestParts < Minitest::Test
     assert_equal Color.resolve(:blue), run.screen.pixel(51, 61)
   end
 
+  # A sprite that lines of setup moved, turned or hid comes back as they left it, the console's
+  # own sprites and painted ones alike, one play never shows among them.
+  def test_a_sprite_setup_moved_turned_or_hid_comes_back_that_way
+    %i[tiled bitmap].each do |kind|
+      run = played(game_with_sprites_setup_changed(kind), :a, :b)
+      white = Color.resolve(:white)
+
+      assert_equal [30, 40], [run[:at_x], run[:at_y]], "#{kind}: moved by setup"
+      assert_equal white, run.screen.pixel(31, 41), "#{kind}: drawn where setup moved it"
+      refute_equal white, run.screen.pixel(51, 61), "#{kind}: not left where play moved it"
+      refute_equal white, run.screen.pixel(61, 21), "#{kind}: hidden by setup"
+      refute_equal white, run.screen.pixel(151, 21), "#{kind}: hidden, and play never shows it"
+      assert_equal Color.resolve(:red), run.screen.pixel(91, 21), "#{kind}: turned by setup"
+    end
+  end
+
+  private def game_with_sprites_setup_changed(kind)
+    built do
+      screen kind
+      clear_screen :blue if kind == :bitmap
+      image(:ball, "#" => :white) { "########\n" * 8 }
+      image(:left, "#" => :white) { "########\n" * 8 }
+      image(:right, "#" => :red) { "########\n" * 8 }
+      at_x = 0
+      at_y = 0
+      part :play
+      moved = sprite :ball, at: [10, 20]
+      moved.move_to(30, 40)
+      hidden = sprite :ball, at: [60, 20]
+      hidden.hide
+      turned = sprite :walker, at: [90, 20], facing: { left: :left, right: :right }
+      turned.face :right
+      never = sprite :ball, at: [150, 20]
+      never.hide
+      game_loop do
+        if pressed(:a)
+          moved.move_to(50, 60)
+          hidden.show
+          turned.face :left
+        end
+        start_over :play if pressed(:b)
+        at_x = moved.x
+        at_y = moved.y
+      end
+    end
+  end
+
   private def refused(&block)
     assert_raises(ArgumentError) { built { screen :tiled; instance_eval(&block) } }.message
   end
