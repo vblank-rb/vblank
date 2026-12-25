@@ -80,6 +80,9 @@ module VBlank
           GENERATOR_SWING = 0x4000
           HISS_SCALE = Rational(Samples::HIGH << Samples::SHIFT, 2 * GENERATOR_SWING)
 
+          VOICES = 8 # the S-DSP plays eight at once
+          VOICE_REGISTERS = 16 # a voice's registers start this far apart
+
           # A voice's registers, counted from its first ($x0).
           VOLUME_LEFT = 0x0
           VOLUME_RIGHT = 0x1

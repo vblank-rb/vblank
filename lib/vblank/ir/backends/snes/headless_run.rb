@@ -275,10 +275,9 @@ module VBlank
             @dsp_read_wakes = []
             @logged_wakes = []
             @listed_key_ons_each_read = []
-            @dsp_by_wake = {}
-            @key_ons_by_wake = {}
-            @logged_by_wake = {}
-            @dsp_marks_by_wake = {}
+            @wake_reads = {}
+            @settled_reads = {}
+            @timer_wakes_counted = 0
             @wakes_by_pass = {}
             @pass_reads = {}
             @stopped_mid_frame = false
@@ -311,6 +310,7 @@ module VBlank
             holds = hold_places
             @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places, holds: holds.values,
                                  rest_hold: holds["rt_spc_rest_free"], call: call_places)
+            take_timer_states if timer_wake_reads? # the first ask starts the log
           end
           # A game whose songs the console plays is watched for where each frame of its player
           # begins and where they are over, and for each entry of the sound log, so that a checked
@@ -499,6 +499,7 @@ module VBlank
             @writes_dropped = half(runtime_place(Runtime::Sound::DROPPED)) if frame == :end && @places.runtime.key?(Runtime::Sound::DROPPED)
             @queue_drops = half(runtime_place(Runtime::Sound::QUEUE_DROPPED)) if frame == :end && @places.runtime.key?(Runtime::Sound::QUEUE_DROPPED)
             @sounding = recordings_at(frame)
+            read_last_wake if frame == :end && timer_wake_reads?
             @drops = drops_now
             @owners = owners_now if frame == :end
             @moments << Moment.new(frame: frame, variables: variables, picture: HeadlessRun.moment_picture(picture.shown, @near),
@@ -567,59 +568,134 @@ module VBlank
               @unfinished_wakes += 1
             end
             @wakes_watched ||= compact_songs_played.lanes?
-            read_dsp_after_frame if @wakes_watched
+            read_wake_after_frame if @wakes_watched
             count
           end
 
-          # The registers as the sound program left them, kept after each frame once the first pass has
-          # been read (before then nothing has set the counts), so a pass that takes several frames
-          # leaves none of its wakes unread: only where the program has finished every wake marked, as
-          # a frame that ended part way through one holds neither that wake's nor the one's before.
-          def read_dsp_after_frame
+          # ### The registers each wake left
+          #
+          # A game whose recorded parts play from the sound program has every wake's registers read.
+          # On a timer they are read where the program found its timer had counted next
+          # (Core#take_timer_states): a wake starts on that read, so what is there then is what the
+          # wake before left, however soon the next comes. On the blank clock a wake comes once a
+          # blank, and they are read after each frame.
+          #
+          # A blank that falls between a wake and the next tick writes shaped notes' volumes anew
+          # before that read. So on a timer the registers are read after each frame too, as the last
+          # wake done left them, where the program had done all its work then. The checked run holds
+          # both.
+          #
+          # +blank_count+ is how many blanks' work on the places the program had done, in the low four bits of the
+          # console's count of marks, and +key_ons+ how many writes to KON had keyed a voice.
+          WakeRead = Data.define(:registers, :key_ons, :blank_count)
+
+          # Whether the registers are read at the sound program's timer ticks.
+          def timer_wake_reads? = sound_program? && @timeline.timer? && compact_songs_played.lanes?
+
+          def take_timer_states = @core.take_timer_states
+
+          # Each wake's registers from the ticks the sound program found since the last read.
+          def read_timer_wakes
+            dropped, states = take_timer_states
+            if dropped.positive?
+              raise ArgumentError, "More ticks of the sound unit's timer came in one frame than the emulator keeps, so #{dropped} were not read."
+            end
+
+            states.each do |state|
+              keep_timer_wake(state.direct_page, state.registers, @stamps.key_ons_written_by(state.dsp_clocks))
+            end
+          end
+
+          # The wake the sound program's +page+ (its first page of memory) says it had done last,
+          # kept with +registers+.
+          def keep_timer_wake(page, registers, key_ons)
+            done = @timer_wakes_counted = SixteenBitCount.forward(@timer_wakes_counted, spc_word(Runtime::SoundProgram::WAKES_DONE, page))
+            @wake_reads[done] = WakeRead.new(registers: registers, key_ons: key_ons, blank_count: blanks_worked(page))
+          end
+
+          # The last wake has no tick after it where the run ends first, so it is read as the run
+          # ends: only where no wake has begun past it, since a wake in flight has its own tick,
+          # which holds the one before.
+          def read_last_wake
+            @stamps.take(@core)
+            read_timer_wakes
+            done = wakes_done
+            return if @wake_reads.key?(done) || done != @stamps.ticks_seen
+
+            keep_timer_wake(@core.apu_ram.byteslice(0, RubySNESEmulator::Core::DIRECT_PAGE_BYTES), @core.dsp_registers, @stamps.key_ons.size)
+          end
+
+          # How many blanks' work on the places +page+ had done: the blank's counter nibble it last
+          # counted (BLANK_LAST), less the blanks still owed (BLANK_OWED), less how far the
+          # console's counter nibble stands from its count of marks, since both step by one a blank.
+          def blanks_worked(page)
+            nibble_ahead = (half(runtime_place(Runtime::Sound::SENT)) >> 4) - half(runtime_place(Runtime::SoundProgram::MARKS))
+            ((page.getbyte(Runtime::SoundProgram::BLANK_LAST) >> 4) - page.getbyte(Runtime::SoundProgram::BLANK_OWED) - nibble_ahead) & 0x0F
+          end
+
+          # The registers read after each frame, once the first pass has been read (before then
+          # nothing has set the counts), so a pass that takes several frames leaves none of its
+          # wakes unread: only where the program has finished every wake marked, as a frame that
+          # ended part way through one holds neither that wake's nor the one's before. They are all
+          # that a game on the blank clock has, and are kept apart from the ticks' reads on a timer.
+          def read_wake_after_frame
             done = wakes_done
             return unless wakes_settled?(done)
 
-            @dsp_by_wake[done] = @core.dsp_registers
-            note_key_on_state(done)
-            @dsp_marks_by_wake[done] = marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
-          end
-
-          # Keeps what the KON writes and the sound log stood at as wake +done+'s registers were
-          # read, in a game on a timer (SoundStamps), for #key_ons_after_pass and
-          # #logged_after_pass.
-          def note_key_on_state(done)
-            return unless @stamps
-
             @stamps.take(@core)
-            @key_ons_by_wake[done] = @stamps.key_ons.dup
-            logged = console_logged(half(runtime_place(Runtime::Sound::LOGGED)))
-            @logged_by_wake[done] = merged_count(logged, done)
+            reads = timer_wake_reads? ? @settled_reads : @wake_reads
+            reads[done] = WakeRead.new(registers: @core.dsp_registers, key_ons: @stamps.key_ons.size,
+                                       blank_count: marks_total(half(runtime_place(Runtime::SoundProgram::MARKS))) & 0x0F)
           end
+
+          # The S-DSP's registers as wake +wake+ of the sound program left them, counted from 1, or
+          # nil where they were not read. Public for a test to hold every wake of a run to be read,
+          # and to stand in a wrong read.
+          public def dsp_registers_after_wake(wake) = @wake_reads[wake]&.registers
 
           # Every value written to KON that keys a voice, in order, from power-on to the wake at
-          # the blank ending pass +pass+, in a game on the sound program on a timer. Nil where that
+          # the blank ending pass +pass+, in a game on the sound program. Nil where that
           # wake's registers were not read. Public so a test can stand in a cartridge that keys a
           # note late or never.
-          public def key_ons_after_pass(pass) = @key_ons_by_wake[@wakes_by_pass[pass]]
+          public def key_ons_after_pass(pass)
+            read = @wake_reads[@wakes_by_pass[pass]] or return
+            @stamps.key_ons.take(read.key_ons)
+          end
+
+          # The volumes each key-on of voice +voice+ found it at, oldest first
+          # (SoundStamps#key_on_volumes).
+          # Public so a test can stand in a note started at the wrong volume.
+          public def key_on_volumes(voice) = @stamps.key_on_volumes(voice)
 
           # How many entries of the merged sound log the sound program had logged at that wake
           # (#key_ons_after_pass), or nil.
-          public def logged_after_pass(pass) = @logged_by_wake[@wakes_by_pass[pass]]
+          public def logged_after_pass(pass)
+            wake = @wakes_by_pass[pass]
+            merged_count(@pass_reads.fetch(pass).logged, wake) if @wake_reads.key?(wake)
+          end
 
           # The S-DSP's registers as the sound program left them at the wake at the blank ending pass
-          # +pass+, in a game on it with recorded parts: nil where no frame ended between that wake done
-          # and the next.
-          def dsp_registers_after_pass(pass) = @dsp_by_wake[@wakes_by_pass[pass]]
+          # +pass+, in a game on it with recorded parts, or nil where they were not read.
+          def dsp_registers_after_pass(pass) = dsp_registers_after_wake(@wakes_by_pass[pass])
 
-          # Whether the registers read for pass +pass+ (#dsp_registers_after_pass) were read once the sound program had done the
-          # work of that pass's own blank (true), or only the work of the blanks before it (false): a read is kept only with the
-          # program idle (#wakes_settled?), and the blanks the console had marked then say which. Nil where no registers were read.
-          def blank_work_done_at_pass(pass)
-            read_marks = @dsp_marks_by_wake[@wakes_by_pass[pass]]
+          # Whether the registers read for pass +pass+ (#dsp_registers_after_pass) were read once
+          # the sound program had done the work of that pass's own blank (true), or only the work of
+          # the blanks before it (false). Nil where none were read.
+          def blank_work_done_at_pass(pass) = blank_work_done_in(@wake_reads[@wakes_by_pass[pass]], pass)
+
+          # The registers read after a frame with the wake of pass +pass+ the last one done, on a
+          # timer (#read_wake_after_frame), or nil where no frame ended so. Public so a test can
+          # stand in a wrong read.
+          public def settled_registers_after_pass(pass) = @settled_reads[@wakes_by_pass[pass]]&.registers
+
+          # #blank_work_done_at_pass, of the read #settled_registers_after_pass gives.
+          def settled_blank_work_done_at_pass(pass) = blank_work_done_in(@settled_reads[@wakes_by_pass[pass]], pass)
+
+          def blank_work_done_in(read, pass)
             pass_marks = @pass_reads[pass]&.marks
-            return if read_marks.nil? || pass_marks.nil?
+            return if read.nil? || pass_marks.nil?
 
-            read_marks >= pass_marks
+            ((read.blank_count - pass_marks) & 0x0F) < 8
           end
 
           # How many passes ended with the sound program part way through a wake (#read_sounds_of_program).
@@ -682,6 +758,7 @@ module VBlank
             return unless @stamps && @timeline.timer?
 
             @stamps.take(@core)
+            read_timer_wakes if timer_wake_reads?
             return if @stamps.ticks_seen.zero?
 
             console = @rom.built.source_program.described_console
@@ -778,7 +855,7 @@ module VBlank
               wakes_done
               @pass_reads[pass] = PassRead.new(logged: logged, marks: marks_total(marks_word))
               read_sound_entries(logged)
-              read_dsp_after_frame if @wakes_watched
+              read_wake_after_frame if @wakes_watched
             else
               @pass_reads[pass] = PassRead.new(logged: logged_word, marks: nil)
               read_sound_entries(logged_word)
@@ -1237,7 +1314,7 @@ module VBlank
             return if @stopped_mid_frame
 
             note_sound_stamps
-            read_dsp_after_frame if @wakes_watched
+            read_wake_after_frame if @wakes_watched
             @loudest_each_frame << (@core.take_audio.map(&:abs).max || 0)
             return unless @watch_picture
 

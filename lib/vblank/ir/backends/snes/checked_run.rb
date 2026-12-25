@@ -48,6 +48,8 @@ module VBlank
             @interpreter_in_play = interpreter
             @interpreter_places_by_frame = {} # the interpreter plays twice (#play_on_interpreter): only the last play's places count
             @interpreter_places_before_mix = {}
+            @interpreter_key_on_volumes = Hash.new { |volumes, place| volumes[place] = [] }
+            interpreter.on_voice_start { |place, voice| @interpreter_key_on_volumes[place] << key_on_volumes_of(voice) }
             interpreter.before_each_mix { @places_before_last_mix = interpreter.recording_places }
             interpreter.move_request_stamps(@request_stamp_moves, rows: @row_stamp_moves)
             calls = call_moments
@@ -363,7 +365,6 @@ module VBlank
             super
             @interpreter_places_by_frame = {}
             @interpreter_places_before_mix = {}
-            @passes_read_with_the_next_wake = 0
           end
 
           # Every voice of the interpreter's mix at a moment, by the moment's frame, for a game whose
@@ -374,52 +375,14 @@ module VBlank
             super
           end
 
-          # How many passes had their wake's registers left unread because the wake began at a blank and was still going at the
-          # frame's end, as #wake_delayed_by_blank_work? says. Every one is counted: the registers of such a pass are held to
-          # nothing, so a test can say how many a game may have.
-          public attr_reader :passes_read_with_the_next_wake
-
-          # The share of a game's passes that may go unread that way before the run fails: a check that skips more than this
-          # is making little of the registers it was written to hold.
-          UNREAD_PASSES_SHARE = Rational(1, 100)
-
-          # Whether the wake ending pass +frame+ was kept from being read by the blank's work on the
-          # places (Runtime::SoundProgram, "blank_mixed"), in a build that does that work (+work+,
-          # EffectWakeCost#blank_work_samples above nought): a wake that began within +work+ samples
-          # of a blank does that work first, and with its own it makes most of the tick's period, so
-          # the frame ended before the little between it and the next wake, and its registers are
-          # never seen apart from the next wake's. Where the timer and the blanks are nearly in
-          # step, several wakes running begin beside one, so the wakes after it may go unread the
-          # same way, up to one that was read. Any other wake that goes unread, a wake that began
-          # far from a blank and overran, fails the run. The wake's clock is still held to the
-          # driver's (#off_clock_ticks_difference).
-          def wake_delayed_by_blank_work?(frame, work)
-            return false unless work.positive? && @timeline.timer?
-
-            wake = @wakes_by_pass[frame]
-            while wake_began_beside_blank?(wake, work)
-              wake += 1
-              return true if @dsp_by_wake.key?(wake)
-            end
-            false
-          end
-
-          # Whether wake +number+ began within +work+ samples of a blank.
-          def wake_began_beside_blank?(number, work)
-            began = stamps.tick_moment(number) or return false
-            blank = @timeline.blank((began / @timeline.blank(1)).round)
-            @timeline.sample(began - blank).abs <= work
-          end
-
           # A game on the sound program plays each recorded note on the voice of its place
           # (Runtime::SoundProgram, "Recorded parts"), which the sound log does not name. So each such
           # voice's registers as the program left them are held to the interpreter's voice in that place,
           # after every pass (HeadlessRun#dsp_registers_after_pass): a note told the wrong volume, pitch,
           # recording, envelope bytes or fade, or never keyed off, agrees in the log and in what sounds.
           #
-          # No pass may go unread: the program finishes a wake well inside its frame, and one that does not
-          # fails the run by itself (#late_moments_difference). So a wake with no registers read is a
-          # check that was not made, and fails the run too.
+          # No wake may go unread (#unread_wake_difference, and a pass whose wake has no registers):
+          # a wake with none is a check that was not made, and fails the run.
           def recorded_voices_difference(program)
             return unless sound_program? && compact_songs_played.lanes?
 
@@ -427,35 +390,43 @@ module VBlank
             @key_on_read = nil
             @key_on_writes = nil
             voices = compact_songs_played.recording_voices
-            work = EffectWakeCost.from_program(program).blank_work_samples
             @interpreter_places_by_frame.slice(*@wakes_by_pass.keys).each do |frame, places|
               next if @wakes_by_pass[frame].zero? # no wake yet
 
               registers = dsp_registers_after_pass(frame)
-              if registers.nil?
-                next @passes_read_with_the_next_wake += 1 if wake_delayed_by_blank_work?(frame, work)
+              return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing" if registers.nil?
 
-                return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing"
-              end
-
-              places_difference_at_blank_work(frame, places, registers, voices)&.then { |difference| return difference }
+              difference = places_difference_at_blank_work(frame, places, registers, voices) ||
+                           settled_read_difference(frame, places, voices)
+              return difference if difference
             end
-            unread_passes_difference
+            unread_wake_difference
           end
 
-          # In words, the run's passes left unread (#wake_delayed_by_blank_work?) where they are more than
-          # #unread_passes_allowed, or nil.
-          def unread_passes_difference
-            allowed = unread_passes_allowed(@wakes_by_pass.size)
-            return if @passes_read_with_the_next_wake <= allowed
+          # How the registers read after a frame differ from the interpreter's places at pass
+          # +frame+, in words, or nil: the same wake's as the tick's read, seen before a later blank
+          # wrote shaped notes' volumes anew.
+          def settled_read_difference(frame, places, voices)
+            registers = settled_registers_after_pass(frame) or return
 
-            "#{@passes_read_with_the_next_wake} of #{@wakes_by_pass.size} passes had their wake's registers held to nothing, " \
-              "more than the #{allowed} a run of that length may have"
+            place_registers_difference(frame, places, registers, voices, done: settled_blank_work_done_at_pass(frame))
           end
 
-          # How many of +passes+ may be left unread: UNREAD_PASSES_SHARE of them, rounded up to a whole pass, so a short run may
-          # leave one.
-          def unread_passes_allowed(passes) = (passes * UNREAD_PASSES_SHARE).ceil
+          # On a timer every wake is read (HeadlessRun#read_timer_wakes), the last as the run ends,
+          # whether a pass ends on it or not. A wake with no registers says the reading has gone
+          # wrong.
+          #
+          # Only the wake that ends each pass has its registers compared: the interpreter's places
+          # are looked at once a pass, so there is nothing to hold another wake's to. What such a
+          # wake wrote is held where it is still there at the next pass's read, and the notes it
+          # started are held by their key-ons (#key_on_writes_difference,
+          # #key_on_volumes_difference).
+          def unread_wake_difference
+            return unless @timeline.timer?
+
+            missed = (1..wakes_finished).find { |wake| dsp_registers_after_wake(wake).nil? }
+            "wake #{missed} of the timer was not read, so its recorded voices' registers were held to nothing" if missed
+          end
 
           # The first way +registers+ differ from the interpreter's voices at pass +frame+, in words, or nil. +after_mix+ is the
           # places as the blank's mix leaves them. On the timer the registers stand in one of two states, read from the run
@@ -471,7 +442,7 @@ module VBlank
           # is held to the place after, and every register but the volumes of a shaped note to the place before.
           def places_difference_at_blank_work(frame, after_mix, registers, voices)
             program_key_on_difference(frame, after_mix, registers, voices) ||
-              place_registers_difference(frame, after_mix, registers, voices)
+              place_registers_difference(frame, after_mix, registers, voices, done: blank_work_done_at_pass(frame))
           end
 
           # KON at the last read, and how many notes had started on each place by then.
@@ -499,7 +470,41 @@ module VBlank
             end
             keyed = started.sum { |voice, count| count.positive? ? 1 << voice : 0 }
             key_on_writes_difference(frame, keyed, started.sum { |_, count| [count, 0].max }, held) ||
+              key_on_volumes_difference(frame, before.starts, read.starts, voices) ||
               held_key_on_difference(frame, keyed, before, read, voices)
+          end
+
+          # How the volumes the sound program had written to a voice as it keyed it differ from
+          # those the interpreter's note or sound started at, in words, or nil: for each one started
+          # on a place since the read before, when the places had started +before+, to pass +frame+,
+          # when they had started +now+.
+          #
+          # A wake's registers are read at the next tick, by which a blank's work can have written a
+          # shaped note's volumes anew. So what its start wrote is held from the log of writes
+          # (SoundStamps#key_on_volumes), whichever wake started it.
+          def key_on_volumes_difference(frame, before, now, voices)
+            voices.each_with_index do |voice, place|
+              next unless voice
+
+              ((before[place] || 0)...now.fetch(place, 0)).each do |start|
+                written = key_on_volumes(voice)[start]
+                expected = @interpreter_key_on_volumes[place][start]
+                next if written == expected
+
+                got = written ? written.map { |volume| format("$%02X", volume) }.join(" and ") : "not at all"
+                return "the wake ending pass #{frame}: a note on voice #{voice} was keyed with its volumes " \
+                       "#{got}, not #{expected.map { |volume| format('$%02X', volume) }.join(' and ')}"
+              end
+            end
+            nil
+          end
+
+          # The volumes, [left, right], a note or sound of the interpreter's +voice+ is keyed with:
+          # one with a shape at its first level, which its shape gives it before it is first mixed.
+          def key_on_volumes_of(voice)
+            first = voice.envelope ? voice.envelope.step(0, VBlank::Audio::Envelope::CLIMBING).first : VBlank::Audio::Envelope::FULL
+            registers = recorded_voice_registers(voice.dup.tap { |at_start| at_start.level = first })
+            registers.values_at(DSPWrites::VOLUME_LEFT, DSPWrites::VOLUME_RIGHT)
           end
 
           # How the writes the sound program made to KON since the read before differ from the
@@ -555,14 +560,13 @@ module VBlank
                    frame: frame, register: DSPWrites::KEY_ON, got: read.held, expected: expected)
           end
 
-          def place_registers_difference(frame, after_mix, registers, voices)
+          def place_registers_difference(frame, after_mix, registers, voices, done:)
             before = @interpreter_places_before_mix[frame]
             return places_difference(frame, after_mix, registers, voices) unless @timeline.timer? && before
 
             pairs = before.zip(after_mix)
             shaped = ->(place, after) { [place, after].any? { |held_place| held_place.voice&.envelope } }
             both = ->(place, after) { shaped.call(place, after) && place.voice && after.voice }
-            done = blank_work_done_at_pass(frame) # known wherever registers were read
             # A shaped note freed in this pass's own blank is keyed off by that blank's work
             # (step_places): a read taken before that work still holds it, key-off not yet due.
             not_yet_freed = ->(place, after) { done == false && place.voice && after.voice.nil? }

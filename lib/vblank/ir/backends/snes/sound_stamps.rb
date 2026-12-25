@@ -74,6 +74,9 @@ module VBlank
             @held = [] # the writes of a word begun and not finished
             @unseen = [] # the words written and not yet read, oldest first
             @key_ons = [] # every value written to the S-DSP's KON that keys a voice, oldest first
+            @key_on_clocks = [] # ...and the S-DSP's clock at each
+            @voice_volumes = Array.new(DSPWrites::VOICES) { [0, 0] } # each voice's volumes as last written
+            @key_on_volumes = Array.new(DSPWrites::VOICES) { [] } # ...and as each of its key-ons found them
             # The 65816's master clocks at each place logged (#start), oldest first, by its name
             @arrivals = Hash.new { |arrived, place| arrived[place] = [] }
             @places = [] # the names of the places logged, in the order of Core#log_arrivals_at
@@ -145,7 +148,7 @@ module VBlank
 
             arrivals.each { |arrival| @arrivals[@places.fetch(arrival.which)] << arrival.master_clocks }
             writes.each { |write| write_stamped(write) if write.to == :port }
-            writes.each { |write| @key_ons << write.value if key_on?(write) }
+            writes.each { |write| dsp_write_stamped(write) if write.to == :dsp }
             reads.each { |read| read_stamped(read) if read.port.zero? }
             ticks.each { |tick| @ticks << tick.dsp_clocks }
             looks.each { |look| @looks[look.tick_dsp_clocks] = look.value }
@@ -157,6 +160,14 @@ module VBlank
           # voice keyed again while its bit is set changes no register: only a count of the writes
           # shows that note.
           attr_reader :key_ons
+
+          # The volumes each key-on of voice +voice+ found its registers at, oldest first: [left,
+          # right] as the writes before it left them, which are the volumes its note starts at.
+          def key_on_volumes(voice) = @key_on_volumes.fetch(voice)
+
+          # How many of #key_ons were written by the sound unit's clock +clocks+, a write's clock
+          # and a tick's being one count (the S-DSP's).
+          def key_ons_written_by(clocks) = @key_on_clocks.bsearch_index { |at| at > clocks } || @key_on_clocks.size
 
           # How many timer ticks the sound unit has found, which is how many wakes it has started.
           def ticks_seen = @ticks.size
@@ -523,8 +534,20 @@ module VBlank
             !rest.nil? && written < rest.last
           end
 
-          def key_on?(write)
-            write.to == :dsp && write.address == DSPWrites::KEY_ON && write.value.positive?
+          def dsp_write_stamped(write)
+            return volume_stamped(write) unless write.address == DSPWrites::KEY_ON
+            return unless write.value.positive?
+
+            @key_ons << write.value
+            @key_on_clocks << write.dsp_clocks
+            DSPWrites::VOICES.times { |voice| @key_on_volumes[voice] << @voice_volumes[voice].dup if write.value[voice] == 1 }
+          end
+
+          # Keeps a write to a voice's volume registers, the first two of its sixteen.
+          def volume_stamped(write)
+            voice, register = write.address.divmod(DSPWrites::VOICE_REGISTERS)
+            side = [DSPWrites::VOLUME_LEFT, DSPWrites::VOLUME_RIGHT].index(register)
+            @voice_volumes[voice][side] = write.value if side && voice < DSPWrites::VOICES
           end
 
           # Gathers the four writes of a word. The number in port 0 ends it, and a word of other writes than the

@@ -290,6 +290,53 @@ class TestCore < Minitest::Test
     end
   end
 
+  # The sound unit's program: at each tick, $20 stepped, and the left main volume told $20's value.
+  STEPS_AT_EACH_TICK = [
+    0x8F, 0x04, 0xFA, 0x8F, 0x01, 0xF1,
+    0xE4, 0xFD,             # L: mov a,$FD
+    0xF0, 0xFC,             #    beq L
+    0xAB, 0x20,             #    inc $20
+    0x8F, 0x0C, 0xF2,       #    mov $F2,#$0C   the left main volume
+    0xFA, 0x20, 0xF3,       #    mov $F3,$20
+    0x2F, 0xF2              #    bra L
+  ].freeze
+
+  # What a state holds is what stood when the program found the tick: what it did after the tick
+  # before, so the count and the register are a step behind the tick's own number.
+  def test_what_the_sound_unit_held_at_each_tick_is_kept
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, uploads_to_the_sound_unit(STEPS_AT_EACH_TICK)))
+      assert_equal [0, []], core.take_timer_states, "the first ask starts the log"
+      core.take_timer_ticks
+
+      10.times { core.run_frame }
+      _, ticks = core.take_timer_ticks
+      dropped, states = core.take_timer_states
+
+      assert_equal 0, dropped
+      assert_operator states.size, :>, 100
+      assert_equal ticks.map(&:dsp_clocks), states.map(&:dsp_clocks)
+      assert_equal (0...states.size).map { |at| at & 0xFF }, states.map { |state| state.direct_page.getbyte(0x20) }
+      assert_equal (0...states.size).map { |at| at & 0xFF }, states.map { |state| state.registers.getbyte(0x0C) }
+      assert_equal [[128, 256]], states.map { |state| [state.registers.bytesize, state.direct_page.bytesize] }.uniq
+    ensure
+      core&.destroy
+    end
+  end
+
+  # A core built from the probe patch before it kept them answers the ask with nothing at all.
+  def test_a_core_that_keeps_no_states_says_it_must_be_built_again
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, RED_BACKDROP))
+      def core.memory(id) = id == RubySNESEmulator::Core::TIMER_STATES ? "".b : super
+      error = assert_raises(LoadError) { core.take_timer_states }
+
+      assert_match(/built from an older probe patch.*Build it again with `rake compile_core`/m, error.message)
+    ensure
+      core&.destroy
+    end
+  end
+
   def setup
     @dir = Dir.mktmpdir
     @core = RubySNESEmulator::Core.new(HandMadeCartridge.write(@dir, RED_BACKDROP))

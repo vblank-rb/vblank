@@ -51,6 +51,7 @@ class TestCoreMemory < Minitest::Test
     core.take_port_reads
     core.take_timer_ticks
     core.take_timer_looks
+    core.take_timer_states
     core.log_arrivals_at(0x8000)
     core.take_arrivals
     core.run_frame

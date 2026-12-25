@@ -12,6 +12,37 @@ class TestSNESTimerRecordedParts < Minitest::Test
   # Timer 0 on the sound unit counts 8000 a second, so a divider of 96 wakes 83 and a third a second.
   WAKES = Rational(8000, 96)
 
+  # A note start that tells its voice a right volume one too high, for the one note keyed on the
+  # wake Thread.current[:snes_loud_wake]: the second byte it writes the sound chip.
+  module LoudRightVolume
+    module OneTooLoud
+      attr_accessor :loud_wake
+
+      def mov(target, source)
+        return super unless loud_wake
+
+        @volume_writes = 0 if source == abs_y("place_voice_registers")
+        if @volume_writes && target == direct(SNES::Runtime::Sound::DSP_DATA) && (@volume_writes += 1) == 2
+          cmp direct(SNES::Runtime::SoundProgram::WAKES_DONE), imm(loud_wake)
+          bne "loud_right_other"
+          inc :a
+          label "loud_right_other"
+          @volume_writes = nil
+        end
+        super
+      end
+    end
+
+    def emit_lane_playing(spc, lanes)
+      wake = Thread.current[:snes_loud_wake] or return super
+      spc.singleton_class.prepend(OneTooLoud)
+      spc.loud_wake = wake
+      super
+      spc.loud_wake = nil
+    end
+  end
+  SNES::Runtime::SoundProgram.singleton_class.prepend(LoudRightVolume)
+
   private def tune(plays, envelope)
     keys = %i[C4 E4 G4 C5 G4 E4]
     Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: true, priority: 5,
@@ -53,62 +84,12 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
   end
 
-  # Where each pass left unread had its wake begin, in samples from the blank that ends its frame.
-  class UnreadPasses < SNES::CheckedRun
-    attr_reader :unread_from_frame_end
-
-    def initialize(...)
-      super
-      @unread_from_frame_end = []
-    end
-
-    private def wake_delayed_by_blank_work?(frame, work)
-      super.tap { |excused| @unread_from_frame_end << from_frame_end(frame) if excused }
-    end
-
-    private def from_frame_end(frame)
-      began = stamps.tick_moment(@wakes_by_pass[frame])
-      @timeline.sample(began - @timeline.blank((began / @timeline.blank(1)).round))
-    end
-  end
-
-  # Wakes here are nearly in step with the blanks, so now and then a pass's tick falls at the blank
-  # that ends its frame, and the wake is still running as the frame ends: its registers cannot be
-  # read apart from the next wake's. The console reaches that by itself, its timer and its picture
-  # having clocks of their own: the same game reads one such pass by its 800th frame with the sound
-  # turns all sent in the blank too. That is the one way a pass may go unread.
-  AT_THE_FRAMES_END = 2 # samples either side of the blank
-
-  private def unread_any_other_way(run) = run.unread_from_frame_end.reject { |from| from.abs <= AT_THE_FRAMES_END }
-
   # A song's recorded notes and a recorded effect beside them, the music volume lowered part way: the
   # recordings sounding, and what each voice of the sound chip is told, agree after every pass.
   def test_the_cartridge_agrees_with_the_interpreter_for_a_whole_song
-    run = UnreadPasses.new.run(game, frames: 800)
+    run = SNES::CheckedRun.new.run(game, frames: 800)
 
     assert_operator run.audio.size, :>, 0
-    assert_empty unread_any_other_way(run), "a pass goes unread only for a wake begun at its frame's end"
-  end
-
-  # The nearest wrong: a wake begun earlier, a few samples before its blank, and still running as
-  # the frame ends. It is stood in for by not reading the registers of the first such pass,
-  # which the checker excuses, being beside a blank.
-  class EarlierWakeUnread < UnreadPasses
-    def dsp_registers_after_pass(pass)
-      return super if @unread_pass && @unread_pass != pass
-
-      wake = @wakes_by_pass[pass]
-      return super unless wake && stamps.tick_moment(wake) && from_frame_end(pass).then { |from| from < -3 && from > -8 }
-
-      @unread_pass = pass
-      nil
-    end
-  end
-
-  def test_a_wake_begun_earlier_and_left_unread_is_not_the_allowed_state
-    run = EarlierWakeUnread.new.run(game, frames: 800)
-
-    refute_empty unread_any_other_way(run)
   end
 
   # A wake every 16.625 ms, about a frame, so ticks fall beside the blanks, on either side, for
@@ -275,45 +256,133 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert_match(/key-off bit is set/, failure.message)
   end
 
-  # The passes a run may leave unread are a hundredth of them (CheckedRun::UNREAD_PASSES_SHARE): the shaped game over
-  # thousands of frames leaves a few, so a run that allows none fails.
-  def test_the_run_fails_where_passes_unread_pass_the_share
-    allowing_none = Class.new(SNES::CheckedRun) do
-      private def unread_passes_allowed(_passes) = 0
-    end
-    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-      allowing_none.new.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }), frames: 3000)
-    end
-    assert_match(/passes had their wake's registers held to nothing/, failure.message)
-  end
-
-  # The passes a run leaves unread (+unread+ of them, the first ones with a wake) with the real allowance in force: no
-  # #unread_passes_allowed override, and each such pass counted as one whose wake was delayed by the blank's work.
-  private def run_leaving_passes_unread(unread)
+  # A checked run that reads each wake of the timer as the block says, given the wake's own reading
+  # as +read+ (a wake's registers), the wake asked for and the wake that ends pass +pass+.
+  private def run_reading_wakes(pass = 25, &wrong)
     Class.new(SNES::CheckedRun) do
-      define_method(:dsp_registers_after_pass) do |pass|
-        @left_unread ||= []
-        if @left_unread.size < unread && !@left_unread.include?(pass) && !@wakes_by_pass[pass].zero?
-          @left_unread << pass
-        end
-        @left_unread.include?(pass) ? nil : super(pass)
+      define_method(:dsp_registers_after_wake) do |wake|
+        read = ->(other) { super(other) }
+        wrong.call(read, wake, @wakes_by_pass[pass])
       end
-      private :dsp_registers_after_pass
-      private def wake_delayed_by_blank_work?(_frame, _work) = true
     end.new
   end
 
-  # A hundred passes may leave one unread (CheckedRun::UNREAD_PASSES_SHARE, a hundredth, rounded up to a whole pass): a run
-  # at that allowance passes and one pass more fails.
-  def test_the_real_unread_passes_allowance_holds_at_one_in_a_hundred
-    shaped = { decay: 0.1, sustain: 0.5, release: 0.05 }
-    at_allowance = run_leaving_passes_unread(1).run(game(envelope: shaped, volume: false), frames: 100)
+  # A shaped note on its decay, with no effect or level change beside it: at pass 25 it steps each
+  # blank, so a wake's registers differ from those a wake before and a wake after.
+  private def decaying_game = game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, volume: false, effect: false)
 
-    assert_equal 1, at_allowance.passes_read_with_the_next_wake
-    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-      run_leaving_passes_unread(2).run(game(envelope: shaped, volume: false), frames: 100)
+  # The registers read after a frame are held too: a blank can write a shaped note's volumes anew
+  # before the tick that ends its wake.
+  def test_a_register_wrong_in_the_read_after_a_frame_fails
+    gain = (SNES::DSPWrites::RECORDING_VOICES.first << 4) | SNES::DSPWrites::GAIN
+    run = Class.new(SNES::CheckedRun) do
+      define_method(:settled_registers_after_pass) do |pass|
+        registers = super(pass) or next
+        pass == 25 ? registers.dup.tap { |wrong| wrong.setbyte(gain, wrong.getbyte(gain) ^ 1) } : registers
+      end
+    end.new
+
+    assert_wake_fault(/the wake ending pass 25: :pluck on voice/, run)
+  end
+
+  # A shaped song with a shaped effect beside it every 23 passes, on a timer of +rate+ wakes a
+  # second.
+  private def shaped_game(rate)
+    game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, effect_every: 23, interrupts_per_second: rate)
+  end
+
+  def test_shaped_notes_and_effects_agree_on_both_timers
+    [133, 114].each do |divider|
+      run = SNES::CheckedRun.new.run(shaped_game(Rational(8000, divider)), frames: 90)
+
+      assert_operator run.audio.size, :>, 0, "a divider of #{divider}"
     end
-    assert_match(/passes had their wake's registers held to nothing/, failure.message)
+  end
+
+  # A wake's registers are read at the next tick, by which a blank's work can have written a shaped
+  # note's volumes anew, so what a note's start wrote is held from the log of writes. Wakes 31 and
+  # 41 key an effect's note and a song's, and wake 25 a song's on the faster timer.
+  def test_one_note_keyed_at_a_volume_one_too_high_disagrees
+    { 133 => [31, 41], 114 => [25] }.each do |divider, wakes|
+      wakes.each do |wake|
+        Thread.current[:snes_loud_wake] = wake
+        failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement, "wake #{wake}") do
+          SNES::CheckedRun.new.run(shaped_game(Rational(8000, divider)), frames: 90)
+        end
+        assert_match(/a note on voice \d was keyed with its volumes/, failure.message)
+      end
+    end
+  ensure
+    Thread.current[:snes_loud_wake] = nil
+  end
+
+  private def assert_wake_fault(message, run)
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { run.run(decaying_game, frames: 60) }
+    assert_match(message, failure.message)
+  end
+
+  def test_a_register_wrong_for_one_wake_only_fails
+    gain = (SNES::DSPWrites::RECORDING_VOICES.first << 4) | SNES::DSPWrites::GAIN
+    run = run_reading_wakes do |read, wake, at_pass|
+      registers = read.call(wake)
+      wake == at_pass ? registers.dup.tap { |wrong| wrong.setbyte(gain, wrong.getbyte(gain) ^ 1) } : registers
+    end
+
+    assert_wake_fault(/the wake ending pass 25: :pluck on voice/, run)
+  end
+
+  def test_a_skipped_wake_that_ends_a_pass_fails
+    run = run_reading_wakes { |read, wake, at_pass| read.call(wake) unless wake == at_pass }
+
+    assert_wake_fault(/the wake ending pass 25 was not read/, run)
+  end
+
+  # A wake no pass ends on is compared with nothing, so only counting the wakes finds it missing.
+  def test_a_skipped_wake_that_ends_no_pass_fails
+    run = Class.new(SNES::CheckedRun) do
+      private def dsp_registers_after_wake_that_ends_no_pass?(wake) = !@wakes_by_pass.value?(wake)
+
+      define_method(:dsp_registers_after_wake) do |wake|
+        @skipped ||= wake if dsp_registers_after_wake_that_ends_no_pass?(wake) && wake > 20
+        super(wake) unless wake == @skipped
+      end
+    end.new
+
+    assert_wake_fault(/wake \d+ of the timer was not read/, run)
+  end
+
+  def test_the_registers_of_the_wake_before_given_as_this_wakes_fail
+    run = run_reading_wakes { |read, wake, at_pass| read.call(wake == at_pass ? wake - 1 : wake) }
+
+    assert_wake_fault(/the wake ending pass 25: /, run)
+  end
+
+  # A wake a step late: its registers as a look made once the next wake has run shows them, a step
+  # of the shape or a note that wake keyed already there.
+  def test_a_wake_read_a_step_late_fails
+    run = run_reading_wakes { |read, wake, at_pass| read.call(wake == at_pass ? wake + 1 : wake) }
+
+    assert_wake_fault(/the wake ending pass 25: /, run)
+  end
+
+  # Only a game whose sound unit plays recordings on a timer asks the probe for what it held at each
+  # tick.
+  def test_a_game_with_no_recorded_part_on_a_timer_asks_for_no_states
+    counting = Class.new(SNES::HeadlessRun) do
+      attr_reader :state_takes
+
+      private def take_timer_states
+        @state_takes = @state_takes.to_i + 1
+        super
+      end
+    end
+    silent = VBlank.game("SILENT", consoles: %i[snes]) do
+      screen :bitmap
+      game_loop { wait_vblank }
+    end.program(console: :snes)
+
+    assert_nil counting.new.run(silent, frames: 30).state_takes
+    assert_operator counting.new.run(game, frames: 30).state_takes, :>, 0
   end
 
   # A cartridge that writes one voice's volume a blank late: wherever the voice's note (source and pitch) is the same two
@@ -370,13 +439,14 @@ class TestSNESTimerRecordedParts < Minitest::Test
     end
   end
 
-  # Many wakes and blanks drift against each other, so the two meet at every offset.
-  def test_the_cartridge_agrees_over_thousands_of_frames
+  # Many wakes and blanks drift against each other, so the two meet at every offset, and each wake's
+  # registers are read and held: at 83 and a third wakes a second a frame often ends with the next
+  # wake already begun.
+  def test_every_wake_of_the_timer_has_its_registers_read
     run = SNES::CheckedRun.new.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }), frames: 3000)
 
     assert_operator run.audio.size, :>, 100
-    # The wake with the shapes' steps is most of the tick's period, so a frame sometimes ends in none of the little between
-    # it and the next wake (6 of 3000 passes when measured); more than a hundredth of the passes is a wake gone wrong.
-    assert_operator run.passes_read_with_the_next_wake, :<=, 30, "passes whose wake's registers were held to nothing"
+    assert_operator run.wakes_finished, :>, 4000, "83 and a third a second over 50 seconds"
+    assert_empty (1..run.wakes_finished).reject { |wake| run.dsp_registers_after_wake(wake) }, "wakes left unread"
   end
 end

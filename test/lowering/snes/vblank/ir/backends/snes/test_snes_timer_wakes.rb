@@ -346,22 +346,19 @@ class TestSNESTimerWakes < Minitest::Test
     assert_overrun_found_by_the_clock(overrun_program(recorded: true, envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }))
   end
 
-  # A pass whose wake is not read is let go only where that wake began within the blank's work of
-  # a blank (CheckedRun#wake_delayed_by_blank_work?). Here the wake overruns and begins far from
-  # one: with the clock check off, so that it is not the one to fail, the unread pass fails the
-  # run (26 effects overrun by one pass, whose next wake is read).
-  def test_an_unread_pass_after_a_wake_that_overruns_fails_the_run
+  # A wake that overruns into the next is read all the same, at the tick the program finds once it
+  # is done, so only the clock check above tells of the overrun. With that check off, 26 effects
+  # overrun by one pass, and every wake is read and agrees.
+  def test_every_wake_of_a_game_with_an_overrun_is_read
     clock_unchecked = Class.new(SNES::CheckedRun) do
       private def off_clock_ticks_difference(_program) = nil
     end
-    # Counted effects: 24 to 29 of them overrun by the one pass this needs. 30 take more than a
-    # whole frame, which another check finds first, and 30 laid on the wakes leave none unread.
     program = overrun_program(recorded: true, envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, effects_asked: 26, tick_count_at_song_start: 0)
 
-    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
-      SNES::EffectWakeCost.passing_over { clock_unchecked.new.run(program, frames: 60) }
-    end
-    assert_match(/was not read/, failure.message)
+    run = SNES::EffectWakeCost.passing_over { clock_unchecked.new.run(program, frames: 60) }
+
+    assert_operator run.wakes_finished, :>, 0
+    assert_empty (1..run.wakes_finished).reject { |wake| run.dsp_registers_after_wake(wake) }, "wakes left unread"
   end
 
   # A song of 30 notes a second on a driver waking at 8000/133: a tick falls just as the blank that

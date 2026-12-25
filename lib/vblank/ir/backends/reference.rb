@@ -563,6 +563,14 @@ module VBlank
           self
         end
 
+        # Watch the notes start: the block is called with a place of the mix and the voice
+        # (Mixer::Voice) a note or sound has just started on it. Purely an observer, for a lowering
+        # that holds what a note started at. Returns self.
+        def on_voice_start(&block)
+          @mixer.on_voice_start = block
+          self
+        end
+
         # Watch the mix: the block is called at each blank, after the sound program's wakes before
         # it and before the mix of that blank (and the shapes stepped after it), with the blank's
         # number. Purely an observer, for a lowering whose sound unit works between the blanks.

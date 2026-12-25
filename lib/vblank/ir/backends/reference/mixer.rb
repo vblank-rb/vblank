@@ -128,6 +128,9 @@ module VBlank
           # samples it holds.
           def full_depth_slices = @full_depth ? @full_depth_slices : @slices
 
+          # Called with a place and the Voice started on it, as each note or sound starts.
+          attr_writer :on_voice_start
+
           # +log+ is the interpreter's own list of observable audio events, written into rather
           # than owned, so everything a run made a noise about stays in one place and in order.
           def initialize(log:)
@@ -254,6 +257,7 @@ module VBlank
             step_shape_at_start(voice) if voice.envelope
             @slots[free] = voice
             @starts[free] += 1
+            @on_voice_start&.call(free, voice)
             @places_by_entry[@log.size - 1] = free
             record_peak_voices
           end
@@ -384,6 +388,8 @@ module VBlank
                                      chip_envelope: envelope ? chip_envelope : @chip_envelopes[name],
                                      **recording_fields(name, frequency, info.loop_length, loudness,
                                                         envelope || info.envelope))
+            @on_voice_start&.call(slot, @slots[slot])
+            @slots[slot] # what the player reads as the note having started
           end
 
           # A note that glides: the voice sounding +owner+'s note, if it still has one, reads on from

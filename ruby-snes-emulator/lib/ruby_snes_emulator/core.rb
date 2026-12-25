@@ -56,6 +56,7 @@ module RubySNESEmulator
     ARRIVAL_WATCH = 0x800F
     TIMER_LOOKS = 0x8010
     RAM_WATCH = 0x8011
+    TIMER_STATES = 0x8012
 
     # The S-DSP's eight voices, numbered as its registers are ($x0 to $xF for voice x).
     VOICES = (0..7)
@@ -371,6 +372,38 @@ module RubySNESEmulator
     private def refuse_core_without_timer_looks!
       raise LoadError, "#{CoreLibrary.path} was built from an older probe patch, which cannot log what the sound " \
                        "unit reads after a timer tick. Build it again with `rake compile_core` in ruby-snes-emulator/."
+    end
+
+    # What the sound unit held when its program found timer 0 had counted (#take_timer_states):
+    # +dsp_clocks+ as the TimerTick of that read, +registers+ the S-DSP's 128, and +direct_page+ the
+    # first 256 bytes of its memory, where a program keeps its counts.
+    TimerState = Data.define(:dsp_clocks, :registers, :direct_page)
+
+    REGISTER_BYTES = 128
+    DIRECT_PAGE_BYTES = 256
+    STATE_BYTES = 4 + REGISTER_BYTES + DIRECT_PAGE_BYTES
+
+    # WHAT THE SOUND UNIT HELD AT EACH TICK since this was last asked, oldest first: [dropped,
+    # states], states an Array of TimerStates. A program that wakes on its timer starts a wake on
+    # that read, so the state at one tick is what the wake before left, which a look at the end of a
+    # frame misses where the next wake has begun by then. The first ask starts the log and answers
+    # nothing.
+    def take_timer_states
+      bytes = memory(TIMER_STATES)
+      refuse_core_without_timer_states! if bytes.empty?
+
+      dropped = bytes.unpack1("L<")
+      states = (4...bytes.bytesize).step(STATE_BYTES).map do |at|
+        TimerState.new(dsp_clocks: bytes.byteslice(at, 4).unpack1("L<"), registers: bytes.byteslice(at + 4, REGISTER_BYTES),
+                       direct_page: bytes.byteslice(at + 4 + REGISTER_BYTES, DIRECT_PAGE_BYTES))
+      end
+      [dropped, states]
+    end
+
+    # A core built from the probe patch before it kept the states.
+    private def refuse_core_without_timer_states!
+      raise LoadError, "#{CoreLibrary.path} was built from an older probe patch, which cannot keep what the sound " \
+                       "unit held at each timer tick. Build it again with `rake compile_core` in ruby-snes-emulator/."
     end
 
     # Makes the core log each time the 65816 is about to start an instruction at one of +addresses+, sixteen at
