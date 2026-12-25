@@ -404,8 +404,9 @@ module VBlank
             return false unless links.scale == links.stride && links.width == 2
 
             nodes = walk_plan.walk_body(node).flat_map { |child| child.walk.to_a }
+            own = [walk.at, walk.ahead, walk.last]
             nodes.all? { |each| each.kind == :call || !LoopForm.needs_loop_registers?(each) } &&
-              nodes.none? { |each| [walk.at, walk.ahead, walk.last].any? { |name| LoopForm.writes?(each, name) } }
+              nodes.none? { |each| each.own_variables_written.intersect?(own) }
           end
 
           # The shared plan of the program, asked which walks can leave out what (LoweringPlan#walk_body).

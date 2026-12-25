@@ -206,7 +206,8 @@ module VBlank
         beside = 0
         statements.each do |statement|
           statement.walk do |node|
-            writes += 1 if Unchanging::VARIABLE_WRITERS.key?(node.kind) && node.operand_named(Unchanging::VARIABLE_WRITERS.fetch(node.kind)) == number
+            # A `halt` puts the number back and ends the game, so no later line sees what it wrote.
+            writes += 1 if node.kind != :halt && node.own_variables_written.include?(number)
             node.children.each_cons(2) do |set, after|
               beside += 1 if set.kind == :set && set.var == number && scene_dispatch?(after) && after.var == number
             end

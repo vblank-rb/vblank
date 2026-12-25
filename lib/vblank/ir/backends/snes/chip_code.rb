@@ -128,7 +128,6 @@ module VBlank
           FAILS = Ractor.make_shareable({ :== => :bne, :!= => :beq, :< => :bge, :> => :bge, :>= => :blt, :<= => :blt })
           OPPOSITE = Ractor.make_shareable({ bne: :beq, beq: :bne, bge: :blt, blt: :bge, bpl: :bmi, bmi: :bpl, bcc: :bcs,
                                              bcs: :bcc })
-          WRITTEN_AS_STATEMENTS = %i[set add sub negate abs negate_abs clamp].freeze
 
           # The 16-bit addresses the chip uses for the block of numbers in its RAM.
           FIRST_NUMBER = Runtime::ChipPaint::NUMBERS - Runtime::ChipPaint::COPY
@@ -274,15 +273,7 @@ module VBlank
             statements_of(names).flat_map(&:own_variables_named).uniq
           end
 
-          def written_in(names)
-            statements_of(names).filter_map do |node|
-              case node.kind
-              when *WRITTEN_AS_STATEMENTS then node.var
-              when :copy then node.dest
-              when :repeat then node.index
-              end
-            end.uniq
-          end
+          def written_in(names) = Accesses.names(*statements_of(names).map(&:own_variables_written))
 
           def uses_link?(name)
             Reach.statements_under(@funcs.fetch(name)).any? do |node|

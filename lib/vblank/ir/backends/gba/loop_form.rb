@@ -172,13 +172,11 @@ module VBlank
           # a second costs more than memory does.
           SPILL_LIMIT = 1
 
-          # A blocker that cannot be bracketed. `raw` is instructions the author wrote, and
-          # nothing here can tell whether they leave the stack as they found it. A body that
-          # writes the loop's own count would have to write the register too, and nothing in
-          # the surface does that — so it is refused rather than handled.
-          def unbracketable?(node, index)
-            node.kind == :raw || writes?(node, index)
-          end
+          # A blocker that cannot be bracketed: a node that writes the loop's own count would
+          # have to write the register too, and nothing in the surface does that, so it is
+          # refused rather than handled. `raw` is instructions the author wrote, which can write
+          # anything and may not leave the stack as they found it.
+          def unbracketable?(node, index) = node.own_variables_written.include?(index)
 
           # The loops that can count down: the ones whose index nothing in the program reads.
           #
@@ -260,7 +258,9 @@ module VBlank
           # kept beside the node rather than under it, so a walk of statements alone strolls
           # past a call sitting in an else.
           def first_blocker_in_statement(statement, index)
-            statement.walk.find { |inner| needs_loop_registers?(inner) || writes?(inner, index) }
+            statement.walk.find do |inner|
+              needs_loop_registers?(inner) || inner.own_variables_written.include?(index)
+            end
           end
 
           def unbracketable_within?(statement, index)
@@ -314,7 +314,8 @@ module VBlank
             when :scroll_background, :show_map then "the body moves a background or gives it another map"
             when *USES_HIGH_REGISTERS then "the body draws an image"
             else
-              writes?(node, index) ? "the body writes :#{index}, the loop's own count" : "a divide the game works out"
+              own_count = "the body writes :#{index}, the loop's own count"
+              node.own_variables_written.include?(index) ? own_count : "a divide the game works out"
             end
           end
 
@@ -325,12 +326,6 @@ module VBlank
             return false unless node.kind == :binop && %i[/ %].include?(node.op)
 
             !(node.rhs.is_a?(Node) && node.rhs.kind == :int)
-          end
-
-          # Whether this statement assigns to +name+.
-          def writes?(node, name)
-            %i[set add sub negate abs negate_abs clamp].include?(node.kind) && node.var == name ||
-              (node.kind == :copy && node.dest == name)
           end
         end
       end

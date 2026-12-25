@@ -303,6 +303,19 @@ class TestNodeAccesses < Minitest::Test
     assert_empty unmade
   end
 
+  # The kinds that do nothing but write one variable are listed for passes that ask that, and
+  # the operand listed has to be the one the kind declares.
+  def test_the_kinds_that_only_write_one_variable_declare_that_one
+    VBlank::IR::Unchanging::VARIABLE_WRITERS.each do |kind, operand|
+      type = Nodes.by_kind.fetch(kind)
+      node = type.allocate
+      node.define_singleton_method(operand) { :written }
+
+      assert_equal %i[written], node.own_variables_written, "#{kind} writes its :#{operand}"
+      assert_empty node.own_lists_written, "#{kind} writes no list"
+    end
+  end
+
   def test_a_value_adds_what_it_reads_to_the_statement_holding_it
     set = program(set(:x, add_of(var_ref(:y), list_get(:items, var_ref(:at))))).children.first
 

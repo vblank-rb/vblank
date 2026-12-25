@@ -133,6 +133,8 @@ module VBlank
       def variable?(name) = !@own.include?(name) && !name.match?(MADE_BY_VBLANK)
 
       # What each variable and list of +program+ is given the number of: a variable's name, or a list's in an Array.
+      # A `copy` statement is one the library writes for places of its own, which no word is asked
+      # of.
       def numbers_taken(program)
         program.walk.each_with_object(Hash.new { |all, name| all[name] = Set.new }) do |node, taken|
           case node.kind

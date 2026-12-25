@@ -618,7 +618,7 @@ module VBlank
           end
 
           # The statements that run every part of themselves, once, in order, each writing at most
-          # one variable as it ends (#variable_written).
+          # one variable as it ends.
           STRAIGHT_LINE_KINDS = %i[set add sub copy negate abs negate_abs clamp list_set].freeze
 
           def emit_straight_line_statement(node)
@@ -626,16 +626,7 @@ module VBlank
             emit_statement(node)
           ensure
             @noting_checks = false
-            @indexes_checked.delete(variable_written(node))
-          end
-
-          # The variable a statement of STRAIGHT_LINE_KINDS writes, or nil for a list's slot.
-          def variable_written(node)
-            case node.kind
-            when :copy then node.dest
-            when :list_set then nil
-            else node.var
-            end
+            @indexes_checked.delete(node.own_variables_written.first)
           end
 
           # What is known of the indexes checked that holds wherever the code goes: checks of a count

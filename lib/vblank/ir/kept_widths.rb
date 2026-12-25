@@ -25,12 +25,7 @@ module VBlank
       def highest(width) = (1 << ((BYTES.fetch(width) * 8) - 1)) - 1
 
       # The variable +node+ changes, or nil for a statement that changes none.
-      def written_by(node)
-        case node.kind
-        when :set, :add, :sub, :negate, :abs, :negate_abs, :clamp then node.var
-        when :copy then node.dest
-        end
-      end
+      def written_by(node) = (node.own_variables_written.first if node.category == :var)
 
       # The bits of a number above +width+'s.
       def bits_above(width) = 32 - (BYTES.fetch(width) * 8)
