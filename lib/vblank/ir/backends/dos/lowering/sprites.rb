@@ -497,12 +497,15 @@ module VBlank
               end
             end
 
-            # THE SPRITES OF A SCREEN OF TILES ARE OFF WHILE A PAINTED SCREEN IS UP, in a game that shows both kinds
-            # (Reference#exec_present_objects): the sprite just placed is still in the table, which is what the game has
-            # drawn as the interpreter counts it, but shows a picture of nothing and takes no rows. A sprite over the
-            # picture (`over_picture: true`) is the painted screen's own and shows.
+            # A game that shows both kinds of screen has the sprites of its tiles off while a
+            # painted screen is up (Reference#exec_present_objects): the sprite just placed is
+            # still in the table, which is what the game has drawn as the interpreter counts it,
+            # but shows a picture of nothing and takes no rows. A sprite over the picture
+            # (`over_picture: true`) is the painted screen's own and shows, and in a game with one
+            # every sprite shows there.
             def emit_sprite_off_while_painted(sprite)
-              return if sprite.over_picture || !scenery_used? || !crosses_screens?
+              return if sprite.over_picture || IR::SpritesOverPicture.any?(@program)
+              return unless scenery_used? && crosses_screens?
 
               shows = fresh_label("sprite_shows")
               entry = ->(part, size) { X86.mem(:bx, part, size: size) }

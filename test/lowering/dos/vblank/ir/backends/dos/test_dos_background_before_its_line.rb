@@ -27,7 +27,55 @@ class TestDOSBackgroundBeforeItsLine < Minitest::Test
     pass
   end
 
+  # The interpreter shows a sprite declared after the change on the title too, in a game with a
+  # sprite over its picture.
+  def test_a_sprite_declared_after_a_title_with_a_sprite_over_its_picture_shows_as_it_does_there
+    checked(over_picture_game)
+    pass
+  end
+
+  # Counted on the build's own picture: the interpreter keeps the sprite's first place painted
+  # here, which a console's sprites never do.
+  def test_a_sprite_shown_again_after_the_change_leaves_nothing_behind_as_it_moves
+    run = DOS::HeadlessRun.new.run(moving_after_game.program(console: :dos), frames: 6)
+
+    assert_equal 64, run.screen.shown.count(VBlank::Graphics::Color.resolve(:red))
+  end
+
   private def checked(game) = DOS::CheckedRun.new.run(game.program(console: :dos), frames: 24)
+
+  private def over_picture_game
+    VBlank.game("DOSOVERPIC", consoles: %i[dos]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      fill_rect 0, 0, screen_width, screen_height, :green
+      sprite :a, at: [60, 100], over_picture: true
+      3.times { wait_vblank }
+      screen :tiled
+      background :field, tiles: :t, map: ["a" * 16] * 8
+      sprite :b, at: [20, 100]
+      draw_text "HI", 100, 120, :white
+      game_loop {}
+    end
+  end
+
+  private def moving_after_game
+    VBlank.game("DOSMOVEAFTER", consoles: %i[dos]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "b" => :b
+      screen :bitmap
+      fill_rect 0, 0, 40, 40, :green
+      wait_vblank
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["b" * 4] * 2
+      s = sprite :a, at: [80, 40]
+      game_loop { s.y += 16 }
+    end
+  end
 
   # A painted menu until pass 8, then a room of tiles. A routine declares the status bar, and the
   # game loop calls it at pass +line_at+. With +field+, the game block declares a background too.
