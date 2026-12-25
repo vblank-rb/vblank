@@ -98,6 +98,39 @@ class TestHiddenVariables < Minitest::Test
     REPORT.as_json(rom).dig(:hidden_variables, :lines).each { |line| refute_empty line[:says] }
   end
 
+  # A read that may be past the end keeps its item, or nil. A place that is sure to be in the table
+  # needs no such variable, as the advice says.
+  def test_a_read_that_may_be_past_the_end_of_a_table_is_told_as_one
+    may_be_past = reasons_of_a_read { |table, n| table[n] == 2 }
+    sure = reasons_of_a_read { |table, n| table[n % 4] == 2 }
+
+    assert_includes may_be_past, :read_item
+    refute_includes may_be_past, :taken, "nothing is shifted or popped"
+    refute_includes sure, :read_item
+  end
+
+  def test_the_item_a_shift_takes_is_told_as_one_that_left_the_array
+    reasons = reasons_of_a_read(changed: true) { |list, _n| list.shift == 2 }
+
+    assert_includes reasons, :taken
+    refute_includes reasons, :read_item
+  end
+
+  # Why each hidden variable is there in a game that tests what +read+ gives of an Array and a
+  # number that goes up.
+  private def reasons_of_a_read(changed: false, &read)
+    rom = VBlank.build("READS", console: :gba, out: StringIO.new, err: StringIO.new) do
+      items = [1, 2, 3, 2]
+      n = met = 0
+      game_loop do
+        n += 1
+        items << n if changed && items.size < 4
+        met += 1 if read.call(items, n)
+      end
+    end
+    rom.hidden_variables.map(&:why)
+  end
+
   def test_every_reason_the_library_makes_a_hidden_variable_for_has_words
     reasons = Dir[VBlank.root.join("lib", "**", "*.rb").to_s].flat_map do |path|
       File.read(path).scan(MAKERS).map { |(why)| [why.to_sym, path] }

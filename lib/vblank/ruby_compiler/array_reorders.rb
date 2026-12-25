@@ -90,7 +90,7 @@ module VBlank
         room.truncate(kept)
         return nil if unused?(node)
 
-        item_where(node, room, kept != before) do |value, absent|
+        item_where(node, room, kept != before, dropped: true) do |value, absent|
           value.write_value(wanted)
           absent&.write_value(0)
         end

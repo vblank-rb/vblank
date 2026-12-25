@@ -871,7 +871,7 @@ module VBlank
       # The item at +at+ of +room+'s Array, which mixes kinds, where +inside+ holds, and nil where
       # it does not: nil is one more kind that its byte may say.
       def mixed_item_or_nil(room, inside, at)
-        number, tag = Array.new(2) { @builder.hidden_variable(:taken) }
+        number, tag = Array.new(2) { @builder.hidden_variable(:read_item) }
         number.write_value(0)
         tag.write_value(Kinds::Mixed::NIL)
         slots = room.mixed_words? ? room.slot_holders : []
@@ -908,8 +908,10 @@ module VBlank
       # An item of +room+'s Array where +test+ holds, put by the block in the variables it is handed, and nil
       # where it does not: the call at +node+ gives it. One held against a known number and nothing else needs no
       # nil: a number that is not that one answers as nil does.
-      def item_where(node, room, test, past_end: false)
-        value = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
+      # +dropped+ says that the Array holds the item no more, as after `shift`.
+      def item_where(node, room, test, past_end: false, dropped: false)
+        like = room.kind == :fraction ? 0.0 : nil
+        value = dropped ? @builder.hidden_variable(:taken, like: like) : @builder.hidden_variable(:read_item, like: like)
         other = room.kind == :number && !room.or_nil? ? held_against(node) : nil
         absent = other || room.nil_in_item? ? nil : @builder.hidden_variable(:copy)
         if absent then past_end ? @builder.record_past_end_nil(absent) : absent.write_value(1)
@@ -1379,7 +1381,7 @@ module VBlank
 
         site = nil_answer_site(node, name)
         if @builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?
-          return item_where(node, room, !array_empty(room)) do |value, absent, slots|
+          return item_where(node, room, !array_empty(room), dropped: true) do |value, absent, slots|
             store_item(room, from == :back ? room.size - 1 : 0, value, absent, slots)
             room.drop(from)
           end

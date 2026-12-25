@@ -32,7 +32,7 @@ module VBlank
       # The handle of +table+'s Array at +given+, or nil where the Array has no item there.
       def read_handle_or_nil(node, table, given)
         inside, at = place_in_array(node, table, given)
-        number = @builder.hidden_variable(:taken)
+        number = @builder.hidden_variable(:read_item)
         number.write_value(Kinds::OrNil::NIL_SLOT)
         inside.open_branch
         number.write_value(table.read_number(at))
