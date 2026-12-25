@@ -41,6 +41,8 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
     refute rom.built.frame_in_quick_memory?, "the premise: the loop's body was left in the cartridge"
     assert_match(/game loop's body did not fit/, warnings)
     assert_match(/runs from the cartridge/, warnings)
+    assert_match(/only if the game misses frames.*`vblank profile`.*If it misses none, leave the code as it is/, warnings,
+                 "a game with time to spare needs no fix, and is told so first")
     assert_match(/mark it `fast: false`/, warnings, "the fix is one word, and it is said")
     assert_match(/needs [\d.]+K, and [\d.]+K was free/, warnings, "the numbers an author acts on")
     refute_match(/IWRAM/, warnings, "no hardware name")
@@ -181,7 +183,7 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
 
     assert_match(/That code is about 10% of the work of a frame/, message)
     assert_match(/needs 3\.5K, and 2\.0K was free/, message)
-    assert_match(/make the loop's body smaller/, message)
+    assert_match(/If it misses none, leave the code as it is\. If it misses some, make the loop's body smaller/, message)
     assert_match(/Or give the loop more room/, message)
     refute_match(/The cause is not the work the loop does/, message, "it has just said how much work that is")
   end

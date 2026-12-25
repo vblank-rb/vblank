@@ -13,22 +13,27 @@ module VBlank
         # > The game loop's body did not fit in the console's quick memory. It needs <size>,
         # > and <size> was free when its turn came. So the whole frame runs from the
         # > cartridge, at about two and a half times slower than it could. The cause is not
-        # > the work the loop does. The cause is how much code is in it. The usual cause is a
-        # > large piece of code in the loop that seldom runs. To fix this, move that code into
-        # > a `func` of its own, and mark it `fast: false`. Then the loop is small enough to
-        # > fit, and the rare code runs from the cartridge only when it runs. To see what was
-        # > kept in the quick memory and what was not, call `rom.profile` on the built ROM.
+        # > the work the loop does. The cause is how much code is in it. This matters only if the
+        # > game misses frames. To see if it does, and what was kept in the quick memory, run
+        # > `vblank profile` on the game file. If it misses none, leave the code as it is. If it
+        # > misses some, look for a large piece of code in the loop that seldom runs. Move that
+        # > code into a `func` of its own, and mark it `fast: false`. Then the loop is small enough
+        # > to fit, and the rare code runs from the cartridge only when it runs.
+        #
+        # A game with time to spare in its frames is fine this way: the Advance is made to run code
+        # straight from the cartridge. The build cannot tell how full the frames are, so the warning
+        # says how to find out before it says what to change.
         #
         # Where the build measured the game, the middle of the message says how much of a
         # frame's work the loop's own code does, and gives two ways out:
         #
         # > So the loop's own code runs from the cartridge, at about two and a half times
         # > slower than it could. <In the :name scene, where a frame does the most work,
-        # > that> code is about <number>% of the work of a frame. To fix this, make the loop's
-        # > body smaller: move code that seldom runs into a `func` of its own, and mark it
-        # > `fast: false`. Or give the loop more room: mark a routine that matters less
-        # > `fast: false`, or remove `fast: true` from a routine, a scene or a `save_data`
-        # > record that matters less.
+        # > that> code is about <number>% of the work of a frame. <When it matters, as above.>
+        # > If it misses some, make the loop's body smaller: move code that seldom runs into a
+        # > `func` of its own, and mark it `fast: false`. Or give the loop more room: mark a
+        # > routine that matters less `fast: false`, or remove `fast: true` from a routine, a
+        # > scene or a `save_data` record that matters less.
         #
         # Where most of the loop's code is copies of the same few lines, the message names the
         # line in place of that advice. The build writes out a `times` or `each` loop of 64
@@ -100,6 +105,12 @@ module VBlank
           # What both warnings say of code left in the cartridge.
           SLOWER = "at about two and a half times slower than it could"
 
+          # When a loop in the cartridge is worth doing anything about.
+          ONLY_WHERE_FRAMES_ARE_MISSED =
+            "This matters only if the game misses frames. To see if it does, and what was kept in the " \
+            "#{Messages::PlainWords::QUICK_MEMORY}, run `vblank profile` on the game file. If it misses " \
+            "none, leave the code as it is.".freeze
+
           # How many copies of one line in the loop's code make them worth naming.
           COPIES_WORTH_NAMING = 16
 
@@ -145,18 +156,17 @@ module VBlank
           def message(over, copies)
             "The game loop's body did not fit in the console's #{Messages::PlainWords::QUICK_MEMORY}. It needs " \
               "#{kilobytes(over.bytes)}, and #{kilobytes(over.room)} was free when its turn came. " \
-              "#{over.measured ? measured_message(over.measured, copies) : unmeasured_message(copies)} To see what was kept in the " \
-              "#{Messages::PlainWords::QUICK_MEMORY} and what was not, call `rom.profile` on the built ROM."
+              "#{over.measured ? measured_message(over.measured, copies) : unmeasured_message(copies)}"
           end
 
           # Nothing was measured: the loop is taken to be where the frame's work is.
           def unmeasured_message(copies)
-            return "So the whole frame runs from the cartridge, #{SLOWER}. #{copies_message(copies)}" if copies
+            return "So the whole frame runs from the cartridge, #{SLOWER}. #{ONLY_WHERE_FRAMES_ARE_MISSED} #{copies_message(copies)}" if copies
 
             "So the whole frame runs from the cartridge, #{SLOWER}. The cause is not the work the loop " \
-              "does. The cause is how much code is in it. The usual cause is a large piece of code in the " \
-              "loop that seldom runs. To fix this, move that code into a `func` of its own, and mark it " \
-              "`fast: false`. Then the loop is small enough to fit, and the rare code runs from the " \
+              "does. The cause is how much code is in it. #{ONLY_WHERE_FRAMES_ARE_MISSED} If it misses some, look " \
+              "for a large piece of code in the loop that seldom runs. Move that code into a `func` of its own, and " \
+              "mark it `fast: false`. Then the loop is small enough to fit, and the rare code runs from the " \
               "cartridge only when it runs."
           end
 
@@ -164,10 +174,10 @@ module VBlank
           def measured_message(measured, copies)
             where = measured.scene ? "In the #{measured.scene.inspect} scene, where a frame does the most work, that" : "That"
             share = "So the loop's own code runs from the cartridge, #{SLOWER}. #{where} code is " \
-                    "#{share_in_words(measured.percent)} of the work of a frame."
+                    "#{share_in_words(measured.percent)} of the work of a frame. #{ONLY_WHERE_FRAMES_ARE_MISSED}"
             return "#{share} #{copies_message(copies)}" if copies
 
-            "#{share} To fix this, make the loop's body smaller: " \
+            "#{share} If it misses some, make the loop's body smaller: " \
               "move code that seldom runs into a `func` of its own, and mark it `fast: false`. Or give the " \
               "loop more room: mark a routine that matters less `fast: false`, or remove `fast: true` from a " \
               "routine, a scene or a `save_data` record that matters less."
