@@ -149,6 +149,19 @@ class TestSoundMatch < Minitest::Test
     assert_match_of(heard(slide), heard(slide, shift: FRAME / 10))
   end
 
+  # A slide in steps, as the Advance's sweep moves a pitch, seven ticks of its 128 Hz clock to a
+  # step. +late+ moves each change of pitch that much later. The slide starts and stops at the
+  # same moments however late its changes are.
+  def a_slide_by_steps(late: 0.0)
+    pitches = [250.0, 230.0, 214.0, 198.0, 186.0, 176.0, 167.0]
+    changes = (0..pitches.size).map { |at| 0.10 + (at * 7 / 128.0) + (at.between?(1, pitches.size - 1) ? late : 0.0) }
+    pitches.each_with_index.map { |hertz, at| Note.new(start: changes[at], length: changes[at + 1] - changes[at], hertz: hertz) }
+  end
+
+  def test_a_slide_whose_steps_come_a_frame_late_does_not_match
+    assert_difference :pitch, heard(a_slide_by_steps), heard(a_slide_by_steps(late: FRAME))
+  end
+
   # Two notes joined, with no gap to show where one ends: only the pitch says the change is a
   # frame late.
   def test_a_legato_note_change_a_frame_late_does_not_match

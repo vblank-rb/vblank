@@ -179,6 +179,12 @@ module VBlank
         2 * (HALF_WINDOW_READING_FLOOR_CENTS + (HALF_WINDOW_READING_CENTS_A_HERTZ * hertz))
       end
 
+      # Where the pitch track reads the other side, as shares of ONSET_APART_SECONDS from a moment:
+      # first the ends and the middle of the span, then all through it, about half a millisecond
+      # apart.
+      ENDS_AND_MIDDLE_OF_SPAN = [-1.0, 0.0, 1.0].freeze
+      ALL_THROUGH_SPAN = (-8..8).map { |eighth| eighth / 8.0 }.freeze
+
       # Two notes' harmonics may be this far apart, as a root mean square over the harmonics, in
       # decibels.
       TONE_DB = 4.0
@@ -666,6 +672,10 @@ module VBlank
       # ONSET_APART_SECONDS from it in time, and the same from the other's side. A slide that has
       # another rate or a note that changes a frame early or late leaves a point that no point of
       # the other is near enough to.
+      #
+      # The other side is read at the moment and at each end of that span. Where those do not hold
+      # the pitch, it is read all through the span: a step can pass between two of the three, and a
+      # window that holds a step can read no pitch at all.
       def compare_pitch_track(at, first, second)
         found = []
         [[0, 1], [1, 0]].each do |one, other|
@@ -673,18 +683,23 @@ module VBlank
           shifts = [0.0, @lag]
           points = pitch_points(sides[one], at + shifts[one])
           points.each do |moment, hertz|
-            readings = [-ONSET_APART_SECONDS, 0.0, ONSET_APART_SECONDS].filter_map do |slack|
-              sides[other].pitch_reading_at(moment - shifts[one] + shifts[other] + slack)
-            end
+            there = moment - shifts[one] + shifts[other]
+            readings = pitch_readings_near(sides[other], there, ENDS_AND_MIDDLE_OF_SPAN)
             near = readings.map(&:hertz)
             moved = [*readings.map(&:moving_cents), sides[one].pitch_reading_at(moment).moving_cents].max
             next if near.empty? || pitch_within_span?(hertz, near, moved)
+            next if pitch_within_span?(hertz, pitch_readings_near(sides[other], there, ALL_THROUGH_SPAN).map(&:hertz), moved)
 
             expected, got = one.zero? ? [hertz, near.first] : [near.first, hertz]
             found << Difference.new(at: moment - shifts[one], kind: :pitch, expected: expected, got: got)
           end
         end
         found.sort_by(&:at).first(1)
+      end
+
+      # The pitches +side+ reads at each of +shares+ of ONSET_APART_SECONDS from +moment+.
+      def pitch_readings_near(side, moment, shares)
+        shares.filter_map { |share| side.pitch_reading_at(moment + (share * ONSET_APART_SECONDS)) }
       end
 
       # Whether +hertz+ is within the pitch limit of a pitch the other side passes through over its
