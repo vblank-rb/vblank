@@ -8,6 +8,7 @@ require_relative "backends/fade_steps"
 require_relative "backends/palette_walk"
 require_relative "backends/blocks"
 require_relative "backends/sprite_cut"
+require_relative "backends/square_cover"     # Where the squares of 16×16 go in a picture
 # Must load before sprite_lines, which names its sizes as it loads.
 require_relative "backends/sprite_pieces"
 require_relative "backends/banked_picture_refusal" # What a refusal says of pictures with banks:

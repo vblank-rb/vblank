@@ -125,10 +125,24 @@ module VBlank
         end
 
         # Squares of 16×16 from squares of 8×8, for a console whose table entry can draw four of them
-        # as one (the Super Nintendo's): each square of the picture's grid of 16 that has +least+ or
-        # more of its four quarters among +drawn+ ([across, down] of the 8×8 squares with something
-        # drawn), as [across, down], the top row first. A square with one quarter drawn saves no entry.
+        # as one (the Super Nintendo's): where they go over +drawn+ ([across, down] of the 8×8
+        # squares with something drawn) so no row of the picture is wider than on the grid
+        # (#grid_squares) and, within that, the picture takes the fewest entries (SquareCover), as
+        # [across, down], the top row first. A square goes on any square of 8×8 of the picture, and
+        # has +least+ or more of its four quarters drawn: a square with one saves no entry.
         def self.big_squares(drawn, width, height, least:)
+          columns = (width + SIZE - 1) / SIZE
+          rows = Array.new((height + SIZE - 1) / SIZE, 0) # the columns drawn in each row of squares
+          drawn.each { |across, down| rows[down / SIZE] |= 1 << (across / SIZE) }
+          grid = grid_squares(drawn, width, height, least: least).map { |across, down| [across / SIZE, down / SIZE] }
+          SquareCover.squares(rows, columns, least: least, grid: grid).map { |column, row| [column * SIZE, row * SIZE] }
+                     .sort_by { |across, down| [down, across] }
+        end
+
+        # The squares of 16×16 on the grid from the picture's top left: each one inside the picture
+        # with +least+ or more of its four quarters among +drawn+, as [across, down], the top row
+        # first. Pictures share their tiles most this way, since like parts of them are cut alike.
+        def self.grid_squares(drawn, width, height, least:)
           drawn = drawn.to_set
           downs = (0..(height - BIG)).step(BIG).to_a
           acrosses = (0..(width - BIG)).step(BIG).to_a

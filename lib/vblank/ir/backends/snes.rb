@@ -132,12 +132,14 @@ module VBlank
         # or :failed for a game that tried it and did not fit, which is not tried again.
         Tried = Data.define(:sprite_squares, :screen_colors, :sprite_colors, :sprite_tiles, :background_tiles,
                             :lean_square_scenes, :small_sprite_scenes, :one_sprite_tile_set, :scene_recordings,
-                            :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart, :console_player) do
+                            :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart, :console_player,
+                            :squares_on_grid) do
           # Everything the simple way: a game that fits so builds the bytes it always has.
           def self.first = new(sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                                background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [],
                                one_sprite_tile_set: false, scene_recordings: false, shared_held_lists: false,
-                               far_tables: false, shared_pose_tiles: false, notes_apart: false, console_player: false)
+                               far_tables: false, shared_pose_tiles: false, notes_apart: false, console_player: false,
+                               squares_on_grid: false)
         end
 
         # A try that fit: the cartridge, the settings and lowering it was made with, what the
@@ -166,7 +168,10 @@ module VBlank
         # A sprite's squares of 16×16 keep their four tiles together, so they share fewer than 8×8
         # pieces do and a game that only just fits its sprite tiles can run out. It is built again
         # in 8×8 pieces, which fits, and takes more of the sprite table, which it says, since a
-        # game that needed the squares to fit the table has now lost sprites with no error.
+        # game that needed the squares to fit the table has now lost sprites with no error. Before
+        # any of that, squares put where each picture takes the fewest rows go back on the grid,
+        # where they share more (+squares_on_grid+). That comes before every other step for those
+        # tiles, so a game that fits on the grid is built as it would be with no square off it.
         #
         # A game whose backgrounds need more than the console's eight sets of colours is built again
         # with each scene bringing its own in (+screen_colors+, and +sprite_colors+ for a game whose
@@ -308,7 +313,8 @@ module VBlank
                                                       chip: carries.chip?, scene_recordings: settings.scene_recordings,
                                                       shared_held_lists: settings.shared_held_lists,
                                                       shared_pose_tiles: settings.shared_pose_tiles == true,
-                                                      console_player: settings.console_player, cache: cache)
+                                                      console_player: settings.console_player,
+                                                      squares_on_grid: settings.squares_on_grid, cache: cache)
           begin
             game = lowering.sections + lowering.art_sections
           rescue LoweringError => e
@@ -358,6 +364,9 @@ module VBlank
         def settings_after(error, try)
           settings = try.settings
           lowering = try.made
+          # Squares off their grid are the first thing given up where the sprites' tiles run out.
+          return settings.with(squares_on_grid: true) if error.is_a?(Art::TooMuch) && lowering.moved_squares_out_of_tiles?
+
           case error
           # The variables it needed whole are whole from the next try on, and a program has only
           # so many variables, so the tries end (Lowering#place_of).

@@ -240,6 +240,11 @@ module VBlank
           # otherwise those lists go one after another in one set, each tile's places counted from
           # where its list starts there.
           #
+          # Where a picture's squares of 16×16 go. Each picture puts them where it takes the fewest
+          # rows of the sprite table (SpritePieces.big_squares). Pictures alike in part are then cut
+          # alike less often, and share fewer tiles, so a game whose tiles do not fit that way puts
+          # every square on the grid of 16 from the picture's corner (+squares_on_grid+).
+          #
           # A crowded screen's sprites (+lean_square_scenes+, +small_sprite_scenes+). The console takes
           # squares of 16×16 and pieces of 8×8 on one screen, a size bit on each row of its sprite
           # table, so a screen whose pictures do not all fit as squares need not give up every square.
@@ -262,7 +267,8 @@ module VBlank
           # so a game that does not fit is refused in plain words, naming the room.
           def initialize(backdrop: nil, sprite_squares: true, screen_colors: false, sprite_colors: false, scene_tiles: false,
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], third_layer: false,
-                         shared_held_lists: false, tile_memo: TileMemo.new, painted_screen_room: false)
+                         shared_held_lists: false, tile_memo: TileMemo.new, painted_screen_room: false,
+                         squares_on_grid: false)
             @tile_memo = tile_memo
             @banked_pictures = []
             @shared_held_lists = shared_held_lists
@@ -275,6 +281,9 @@ module VBlank
             @bar_tile_numbers = { blank_bar_tile => 0 }
             @bar_open_slots = {}.compare_by_identity
             @sprite_squares = sprite_squares
+            @squares_on_grid = squares_on_grid
+            @squares_off_grid = false # a picture made so far put a square somewhere the grid has none
+            @sprite_tiles_ran_out = false
             @spare_sprite_tiles = lean_square_scenes.dup # scene => the tiles its squares may still waste
             @small_sprite_scenes = small_sprite_scenes
             @crowded_scenes = {} # a scene whose sprites did not fit => the words of the refusal (#sprite_picture)
@@ -1161,12 +1170,14 @@ module VBlank
 
           # The picture's squares of 16×16 with SQUARE_LEAST_PIECES or more drawn, taken out of
           # +cut+ and given back as pieces. What is left of +cut+ stays 8×8, and so does a square
-          # there is no place for.
+          # the tiles do not take (#sprite_square_number). Where a square has been moved off the
+          # grid, that raises instead, and the game is built again on the grid (SNES#build).
           def square_pieces(cut, image, palette)
-            SpritePieces.big_squares(cut.keys, image.width, image.height, least: SQUARE_LEAST_PIECES).filter_map do |across, down|
+            squares_of(cut.keys, image).filter_map do |across, down|
               parts = SpritePieces.big_square_quarters(across, down)
               tile = sprite_square_number(parts.map { |part| cut[part] ? TileBytes.of(cut[part]) : blank_tile })
               unless tile
+                refuse_square_without_tiles! if @squares_off_grid
                 count_rows_added(parts.count { |part| cut[part] })
                 next
               end
@@ -1175,6 +1186,26 @@ module VBlank
               Piece.new(dx: across, dy: down, tile: tile, palette: palette, big: true)
             end
           end
+
+          # Where +image+'s squares of 16×16 go, over its squares of 8×8 at +drawn+.
+          def squares_of(drawn, image)
+            on_grid = SpritePieces.grid_squares(drawn, image.width, image.height, least: SQUARE_LEAST_PIECES)
+            return on_grid if @squares_on_grid
+
+            squares = SpritePieces.big_squares(drawn, image.width, image.height, least: SQUARE_LEAST_PIECES)
+            @squares_off_grid ||= squares != on_grid
+            squares
+          end
+
+          def refuse_square_without_tiles!
+            @sprite_tiles_ran_out = true
+            raise sprite_tiles_error, "The sprites use more squares of 16×16 than a Super Nintendo has room for."
+          end
+
+          # Whether the sprites' tiles ran out where a picture had a square off the grid, which the
+          # same game with every square on the grid may have room for (SNES#build). With none off it
+          # so far, that game is this one.
+          public def moved_squares_out_of_tiles? = @sprite_tiles_ran_out && @squares_off_grid
 
           # The sets of colours a picture of +scenes+ is drawn from (one copy's, every copy holding it
           # alike), and the one it takes: +held+, or one found for its colours (#palette_alike_for).
@@ -1376,7 +1407,7 @@ module VBlank
             quarters = Assets::Image.quarters(ours).select { |_, _, quarter| quarter.bytes.any?(&:positive?) }
             tile = sprite_square_number(Assets::Image.quarters(ours).map { |_, _, quarter| TileBytes.of(quarter.bytes) })
             return [Piece.new(dx: dx, dy: dy, tile: tile, palette: palette, big: true)] if tile
-            raise sprite_tiles_error, "The sprites use more squares of 16×16 than a Super Nintendo has room for." unless lean_squares_here?
+            refuse_square_without_tiles! unless lean_squares_here?
 
             count_rows_added(quarters.length)
             quarters.map do |across, down, quarter|
@@ -1501,6 +1532,7 @@ module VBlank
           def refuse_too_many!(count, most, what, error = TooMuch)
             return if count < most
 
+            @sprite_tiles_ran_out = true if what == "sprites"
             if @painted_screen_room && what == "sprites"
               raise error, "The sprites over the painted picture use more different 8×8 squares of picture than a " \
                            "Super Nintendo has room for beside a painted screen (#{painted_screen_sprite_tiles}). The " \

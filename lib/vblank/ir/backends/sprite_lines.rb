@@ -60,11 +60,13 @@ module VBlank
         # :small, the Color's: a picture made of pieces (Assets::Image#pieces) is those, put together as
         # +piece_height+ asks; any other is cut into squares, blank ones left out.
         #
-        # :squares, the Super Nintendo's (SNES::Art): a picture made of pieces is those, 8×8 and 16×16
-        # alike, blank ones left out; any other is cut into squares of 8×8, and each square of 16×16 on
-        # its grid with two or more of them drawn is one entry instead. Its pieces go into the table
-        # from its last row up, so the last of them is in front. Where the build has no room for a
-        # square's tiles it keeps the four apart, which this cannot know: #pieces_built says so.
+        # :squares, the Super Nintendo's (SNES::Art): a picture made of pieces is those, 8×8 and
+        # 16×16 alike, blank ones left out; any other is cut into squares of 8×8, and squares of
+        # 16×16, each with two or more of them drawn, go where the picture takes the fewest entries
+        # with no row of it wider than on the grid of 16 (SpritePieces.big_squares). Its pieces go
+        # into the table from its last row up, so the last of them is in front. Where the build has
+        # no room for its tiles that way it puts the squares on the grid, and where it has none for
+        # a square's tiles it keeps the four apart, which this cannot know: #pieces_built says so.
         #
         # :rectangles, the Genesis's (Genesis::Art): a picture made of a console's own pieces in groups
         # is those, a group where it makes one rectangle; any other is covered by rectangles of up to
