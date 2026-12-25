@@ -1169,7 +1169,11 @@ module VBlank
 
         body = keep_open_area(take_statements_since(mark))
         own = (@variables.to_a.drop(variables_before) & (@pass_locals || [])) | reused
-        shape = shape_key(shape_of(body, own))
+        # A routine with variables of its own is shared inside the routine being built alone: a
+        # call of it writes them, and whether a local of the caller holds one is known only of the
+        # lines the walk is in the middle of (#routine_writes_held_local?). Copies that differ only
+        # in those variables are made one later (IR::CopiedRoutines).
+        shape = [(recording_owner.__id__ unless own.empty?), shape_key(shape_of(body, own))]
         name = @ruby_compiler_hoisted_shapes[shape]
         if name.nil? || answer_names_any?(answer, own) || routine_writes_held_local?(name)
           name = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"

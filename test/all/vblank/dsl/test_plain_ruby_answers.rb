@@ -8552,4 +8552,78 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # A long method is one routine for the calls that build the same lines. A `func` is walked
+  # after the loop, so a routine of the loop's that it shared would write a local the loop holds
+  # across the `call`.
+  def test_a_long_method_a_func_calls_leaves_the_callers_local_alone
+    agrees("a long method called in the loop and in a func", reads: %i[a c k], passes: 3) do
+      @sum = 0
+      @step = 0
+
+      def work
+        t = @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        t += @step
+        @sum += t
+        0
+      end
+
+      func :again do
+        work
+      end
+
+      def keep(x)
+        y = x + 5
+        call :again
+        y
+      end
+      a = c = k = 0
+      game_loop do
+        k += 1
+        @step = k
+        work
+        c = keep(k)
+        a = @sum
+      end
+    end
+  end
 end
