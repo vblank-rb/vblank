@@ -170,6 +170,15 @@ module VBlank
                              "To fix this, remove routines:, or give tape: and a range of frames."
       end
 
+      # Which frames a range names is counted along a tape, so without one there is only how many to
+      # measure.
+      def self.refuse_frame_range_without_tape!(frames)
+        return unless frames.is_a?(Range)
+
+        raise ArgumentError, "This profile has no tape, so it cannot measure the frames #{frames}. To fix this, give a " \
+                             "number of frames, such as 60. Only a profile with a tape can measure a range of frames."
+      end
+
       # The frames a pass of the game loop ran over, counted from 1 at power-on as a tape counts
       # them, so a slow pass a profile names can be read frame by frame with a tape. +took+ is the
       # frames each measured pass took, by pass, in order, and +settled_on+ the frame the first of

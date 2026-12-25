@@ -184,6 +184,7 @@ module VBlank
                   settle: Diagnostics::Profiler::SETTLE, keys: [], scene: nil, from: nil, press: [], tape: nil,
                   lines: nil)
         Diagnostics::TapeProfile.refuse_tape!(tape, "Game Boy Advance")
+        Diagnostics::TapeProfile.refuse_frame_range_without_tape!(frames)
         require_build_record! # a cartridge with no record cannot name its own routines
         result = Diagnostics::Profiler.run(self, frames: frames, settle: settle, keys: keys, scene: scene,
                               from: from, press: press, lines: lines)

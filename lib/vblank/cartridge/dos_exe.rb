@@ -111,6 +111,7 @@ module VBlank
                                                                                   routines: routines)
         end
         Diagnostics::TapeProfile.refuse_routines_without_tape!(routines)
+        Diagnostics::TapeProfile.refuse_frame_range_without_tape!(frames)
 
         result = Diagnostics::DOSProfiler.run(self, frames: frames, settle: settle || Diagnostics::DOSProfiler::SETTLE,
                                                     keys: keys)

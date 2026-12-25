@@ -863,6 +863,20 @@ class TestCLI < Minitest::Test
     end
   end
 
+  def test_profile_of_a_range_of_frames_with_no_tape_is_refused_on_every_console
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "every.rb"), <<~GAME)
+        VBlank.game("EVERY", consoles: %i[gba gbc snes genesis ps1 dos]) { screen :bitmap; game_loop { wait_vblank } }
+      GAME
+      %w[gba gbc snes genesis ps1 dos].each do |console|
+        out, status = cli("profile", "every.rb", "--console", console, "--frames", "29..32", dir: dir)
+
+        refute status.success?, out
+        assert_match(/has no tape, so it cannot measure the frames 29\.\.32/, out, console)
+      end
+    end
+  end
+
   # `build --format=ir` emits the game's IR as a standalone Ruby class instead of a
   # cartridge.
   def test_format_ir_prints_a_standalone_class_and_builds_no_cartridge
