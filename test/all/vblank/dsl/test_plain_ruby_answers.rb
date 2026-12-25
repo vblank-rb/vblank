@@ -6195,6 +6195,48 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A number worked out from a draw (`r + 1`) is refused the same way, on purpose and in either
+  # order. The build sees only what setup left: not whether `r + 1` was worked out before the
+  # `repeat` or after it, and the two give different numbers.
+
+  def test_a_number_worked_out_from_a_draw_after_a_repeat_is_refused
+    refused("repeat { r += 1 }; q = Pt.new(r + 1)", CHANGED_AWAY_FROM_ITS_LINE) do
+      r = rand(3..3)
+      repeat(3) { r += 1 }
+      q = AnswerPoint.new(r + 1, 0, 0)
+      a = 0
+      game_loop do
+        a = (q.x * 100) + r
+      end
+    end
+  end
+
+  def test_a_number_worked_out_from_a_draw_before_a_repeat_is_refused
+    refused("q = Pt.new(r + 1); repeat { r += 1 }", CHANGED_AWAY_FROM_ITS_LINE) do
+      r = rand(3..3)
+      q = AnswerPoint.new(r + 1, 0, 0)
+      repeat(3) { r += 1 }
+      a = 0
+      game_loop do
+        a = (q.x * 100) + r
+      end
+    end
+  end
+
+  def test_a_plain_number_worked_out_around_a_repeat_agrees
+    agrees("s = Pt.new(r + 1); repeat { r += 1 }; q = Pt.new(r + 1)", reads: %i[a]) do
+      r = 4
+      s = AnswerPoint.new(r + 1, 0, 0)
+      repeat(3) { r += 1 }
+      q = AnswerPoint.new(r + 1, 0, 0)
+      a = 0
+      game_loop do
+        s.x += 1
+        a = (s.x * 10_000) + (q.x * 100) + r
+      end
+    end
+  end
+
   # The EQUALITY_QUESTIONS cases on a Ruby Array of two Structs, one with a field game code changes:
   # Ruby compares Structs by their fields.
   private def struct_equality_question(name)
