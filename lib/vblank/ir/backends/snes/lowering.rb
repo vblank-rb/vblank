@@ -2433,10 +2433,10 @@ module VBlank
           # is made it holds nothing, and a read there stops the game.
           def full_length_lists
             @full_length_lists ||= begin
-              resized = @reachable.filter_map do |node|
-                node.name if %i[list_push list_drop list_fill list_copy save_load_list].include?(node.kind) ||
-                             (node.kind == :list_new && !node.full_of)
-              end
+              # A filled list is held out too, though a fill leaves it as long as it was: what
+              # leaving its checks out saves here has not been measured.
+              filled = @reachable.filter_map { |node| node.name if node.kind == :list_fill }
+              resized = Accesses.names(Accesses.lists_resized_once_made(@reachable), filled)
               first = @plan.lists_made_before_use
               made = @reachable.select do |node|
                 node.kind == :list_new && node.full_of && !resized.include?(node.name) && first.include?(node.name)

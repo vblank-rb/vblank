@@ -1280,15 +1280,16 @@ module VBlank
             end
           end
 
-          # The lists whose length is always their capacity, so an index is checked against a number written
-          # in the instruction rather than a length read from main RAM, which has no cache and makes the
-          # processor wait for every load: a game of rooms reads its lists hundreds of times a pass. Such a
-          # list is made full (`full_of:`) every time it is made, nothing pushes to it, drops from it or
-          # copies a table into it, and it is made before anything can read or write it
-          # (LoweringPlan#lists_made_before_use): one read before then stops the interpreter's game (the
-          # list is not made yet), and must stop this one's, which the length read from RAM, nought, does.
+          # The lists whose length is always their capacity, so an index is checked against a number
+          # written in the instruction rather than a length read from main RAM, which has no cache
+          # and makes the processor wait for every load: a game of rooms reads its lists hundreds of
+          # times a pass. Such a list is made full (`full_of:`) every time it is made, no statement
+          # makes it longer or shorter (IR::Accesses), and it is made before anything can read or
+          # write it (LoweringPlan#lists_made_before_use): one read before then stops the
+          # interpreter's game (the list is not made yet), and must stop this one's, which the
+          # length read from RAM, nought, does.
           def lists_of_fixed_length(program)
-            changed = program.walk.filter_map { |node| node.name if %i[list_push list_drop list_copy].include?(node.kind) }
+            changed = Accesses.lists_resized_once_made(program.walk)
             made = program.walk.select { |node| node.kind == :list_new }.group_by(&:name)
             first = @plan.lists_made_before_use
             made.filter_map do |name, news|

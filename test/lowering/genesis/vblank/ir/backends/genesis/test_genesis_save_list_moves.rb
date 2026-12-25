@@ -13,6 +13,26 @@ class TestGenesisSaveListMoves < Minitest::Test
   private def moved_on = :genesis
   private def checked_run = Genesis::CheckedRun
 
+  # Each way a step reaches the fifth slot of a list, written at a number or worked out.
+  REACHES = {
+    "a read at a number" => -> { VBlank::IR::Build.set(:got, VBlank::IR::Build.list_get(:back, VBlank::IR::Build.int(4))) },
+    "a write at a number" => -> { VBlank::IR::Build.list_set(:back, VBlank::IR::Build.int(4), VBlank::IR::Build.int(7)) },
+    "a read at a variable" => -> { VBlank::IR::Build.set(:got, VBlank::IR::Build.list_get(:back, VBlank::IR::Build.var_ref(:at))) }
+  }.freeze
+
+  # A list made full holds what its save held once it is loaded, which can be fewer. The cartridge
+  # is played alone, since the interpreter beside it would stop first.
+  def test_a_full_list_loaded_shorter_than_it_was_stops_a_reach_past_its_end
+    REACHES.each do |how, step|
+      program = program(set(:slot, 0), set(:got, 0), set(:at, 4), list_new(:back, 6, width: :word, full_of: 5),
+                        save_load_list(:back, at: 0x400, count: 2, most: 6, width: :word, index: :slot),
+                        step.call, loop_(wait_vblank), console: :genesis)
+
+      err = assert_raises(VBlank::IR::ProgramError, how) { Genesis::HeadlessRun.new(save: SaveImage.new).run(program, frames: 3) }
+      assert_match(/out of range/i, err.message, how)
+    end
+  end
+
   def test_a_list_move_is_one_call_into_the_runtime
     rom = Genesis.new.build(round_the_ring(:word, at: 0x400, count: 5))
 

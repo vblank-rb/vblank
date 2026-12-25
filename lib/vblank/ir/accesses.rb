@@ -42,6 +42,12 @@ module VBlank
         found.flat_map { |each| Array(each) }.compact.uniq
       end
 
+      # The lists +nodes+ can make longer or shorter, a list made full aside: a list made full and
+      # not named here holds its capacity for good. IR::ANY where one of them can do anything.
+      def self.lists_resized_once_made(nodes)
+        names(*nodes.reject { |node| node.kind == :list_new && node.full_of }.map(&:own_lists_resized))
+      end
+
       # What one body of statements can read and write (see #over).
       Access = Data.define(:variables_read, :variables_written, :lists_read, :lists_written, :lists_resized)
 
