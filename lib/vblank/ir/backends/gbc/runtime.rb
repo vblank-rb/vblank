@@ -85,7 +85,7 @@ module VBlank
                       rumble: false, kept_sprites: false, holds_music: false, effect_table: false, cells_shown_now: false,
                       bar_covers: false, tile_loads: false, tile_runs: false, song_entries_in_banks: false, tune_plays_once: false, effect_clock_step: nil,
                       effect_tempo_step: nil, effect_tempo_now: false, driver_timer: false, walks_colors: false, grids_kept: false, shadow_map: false,
-                      sets_cells: false, songs: false)
+                      sets_cells: false, songs: false, lent_sprites: 0)
             # Must be first: the walk's tables share a page, and the first place there is fits them whole.
             Picture.reserve_walk_tables(memory) if walks_colors
             SpriteTileLoads.reserve(memory) if tile_loads
@@ -110,7 +110,8 @@ module VBlank
               Frame.reserve(memory, together: together, dark: dark)
               Picture.reserve(memory, lends: art.lending, groups: art.groups?, bar_rows: bar_rows, rooms: art.rooms.any?,
                                       cells_shown_now: cells_shown_now, bar_covers: bar_covers, painting: art.painting? && !sets_cells,
-                                      grids_kept: grids_kept, shadow_map: shadow_map, drawn: !banks)
+                                      grids_kept: grids_kept, shadow_map: shadow_map, drawn: !banks,
+                                      lent_sprites: lent_sprites)
               BigMaps.reserve(memory)
               Paint.reserve(memory, painting: art.painting?)
               reserve_sound(memory, driver_timer, sound) if !driver_timer && sounds

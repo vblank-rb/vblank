@@ -46,7 +46,8 @@ module VBlank
       end
 
       # One screen: the scenes that are up together on it (none for a program that shares
-      # nothing), the sprites on it, back to front, and the rows those take.
+      # nothing), sprites on it, back to front, and the rows those take. From #plan those are every
+      # sprite on it, and from #screens_shown_together the most one pass can show.
       Screen = Data.define(:scenes, :names, :count)
 
       # The rows for every sprite +program+ declares, in the order the program draws them. The
@@ -61,15 +62,26 @@ module VBlank
                  keys: key_of, between: standing_between(stretches, key_of))
       end
 
-      # Every screen of +program+ as what can be up on it together, whatever rows a machine gives
-      # them: for a machine that hands out rows as it places the sprites that show, rather than
-      # settling them as the program is built. A sprite drawn in an order the game works out
-      # keeps a row of its own in the plan above only because of how those rows are copied into
-      # the table; it is still up only when its scene is, so here it is counted on its scene's
-      # screen alone. For a program with no such order this is the plan's own screens.
+      # Every screen of +program+ as the sprites one pass can show on it at once, whatever rows a
+      # machine gives them: for a machine that hands out rows as it places the sprites that show,
+      # rather than settling them as the program is built. Each screen's names are its largest such
+      # set (ShownTogether): of five messages drawn in one place, one.
       def screens_shown_together(program, &weight)
+        objects = Stacking.objects_in_draw_order(program)
+        key_of = shared_keys(Movement.objects_shown_by_scene(program), [])
+        shown = ShownTogether.new(program)
+        screens_up(key_of).map do |key|
+          on = objects.select { |node| !key_of.key?(node.name) || key_of[node.name] == key }
+          scenes = on.filter_map { |node| node.scene if key_of.key?(node.name) }.uniq
+          largest_screen(scenes, on, shown, weight)
+        end
+      end
+
+      # The names of every sprite up on each screen of +program+, shown on one pass together or not,
+      # as a lowering that numbers its sprites reads them (GBC::Art#number_lent_sprites).
+      def names_by_screen(program)
         groups = Movement.objects_shown_by_scene(program)
-        screens(Stacking.objects_in_draw_order(program), shared_keys(groups, []), groups, weight)
+        screens(Stacking.objects_in_draw_order(program), shared_keys(groups, []), groups, proc { 1 }).map(&:names)
       end
 
       # The rows +program+ needs on a machine that hands them out as it places the sprites that show:
@@ -86,6 +98,17 @@ module VBlank
         state = groups.group_by(&:state).max_by { |_state, held| held.sum { |group| group.names.size } }.first
         groups.select { |group| group.state == state }
               .flat_map { |group| (group.names - ordered).map { |name| [name, [state, group.value]] } }.to_h
+      end
+
+      # One entry for each screen: the variable and value that put it up, or nil for the one screen
+      # of a program that shares nothing.
+      def screens_up(key_of) = key_of.empty? ? [nil] : key_of.values.uniq
+
+      def largest_screen(scenes, on, shown, weight)
+        weights = on.to_h { |node| [node.name, weight.call(node)] }
+        largest = shown.largest(weights.keys) { |name| weights.fetch(name) }.to_h { |name| [name, true] }
+        names = weights.keys.select { |name| largest.key?(name) }
+        Screen.new(scenes: scenes, names: names, count: names.sum { |name| weights.fetch(name) })
       end
 
       # Every sprite the frame draws in an order the game works out.

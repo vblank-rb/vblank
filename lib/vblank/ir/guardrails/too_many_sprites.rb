@@ -2,6 +2,7 @@
 
 require VBlank.root.join("lib/vblank/ir/stacking").to_s
 require VBlank.root.join("lib/vblank/ir/movement").to_s
+require VBlank.root.join("lib/vblank/ir/shown_together").to_s
 require VBlank.root.join("lib/vblank/ir/sprite_rows").to_s
 require VBlank.root.join("lib/vblank/ir/modes").to_s
 require VBlank.root.join("lib/vblank/console/hardware").to_s
@@ -26,6 +27,17 @@ module VBlank
         # use shorter words, or draw the text on a `screen :bitmap`, where text takes no sprites.
         # Such an Array takes one place for each thing it can hold, so give it a smaller
         # `capacity:`.
+        #
+        # On every console but the Game Boy Advance, what has to fit is what one pass of the game
+        # can show at once, and the message says that number:
+        #
+        # > The :<scene> scene can show <number> sprites at once.
+        #
+        # The arms of one `if` or `case` count as the largest arm, since one pass runs one of them.
+        # Tests of one variable against different values, such as `if message == :lost` and
+        # `if message == :won`, count as the largest value's, when no line between them changes the
+        # variable. Everything else adds. The Advance keeps a place for every sprite of a scene,
+        # shown or not.
         #
         # A game where each scene fits can still run out when a sprite every scene shows is drawn
         # in front of one scene's sprites and behind another's:
@@ -87,7 +99,8 @@ module VBlank
             return [] if plan.count <= most
 
             sprites = Stacking.objects_in_draw_order(program)
-            message = plan.busiest.count > most ? busiest_message(plan, sprites, most) : between_message(plan, sprites, most)
+            settled = console.sprite_rows_settled
+            message = plan.busiest.count > most ? busiest_message(plan, sprites, most, settled) : between_message(plan, sprites, most)
             [Finding.new(check: NAME, severity: :error, node: last_counted(plan, sprites), message: message)]
           end
 
@@ -107,13 +120,13 @@ module VBlank
           end
 
           # The busiest screen is over by itself: say how its places were spent.
-          def busiest_message(plan, sprites, most)
+          def busiest_message(plan, sprites, most, settled)
             on_screen = sprites.select { |node| plan.busiest.names.include?(node.name) }
             letters, rest = on_screen.partition { |node| node.declared.nil? }
             pooled, declared = rest.partition { |node| SpriteWords.pool?(node) }
             shares = [letters_sentence(letters), *pool_sentences(pooled), declared_sentence(declared)].compact
-            "#{count_sentence(plan, most)} #{shares.join(' ')}#{between_sentence(plan, sprites)} " \
-              "To fix this, use fewer sprites.#{letters_hint(letters)}#{pool_hint(pooled)}"
+            "#{count_sentence(plan, most, settled)} #{shares.join(' ')}#{between_sentence(plan, sprites)} " \
+              "To fix this, use fewer sprites.#{letters_hint(letters, settled)}#{pool_hint(pooled)}"
           end
 
           # Every screen fits, and the sprites standing between two scenes' are what put the
@@ -125,16 +138,20 @@ module VBlank
               "behind the sprites of every scene, or in a layer in front of all of them."
           end
 
-          def count_sentence(plan, most)
+          # A console that settles rows as the game is built counts every sprite a screen declares
+          # (+settled+); any other counts what one pass can show.
+          def count_sentence(plan, most, settled)
             scenes = plan.busiest.scenes
-            return "This game has #{plan.busiest.count} sprites. A game can keep places for #{most} sprites." if scenes.empty?
+            count = plan.busiest.count
+            has = settled ? "has #{count} sprites" : "can show #{count} sprites at once"
+            return "This game #{has}. A game can keep places for #{most} sprites." if scenes.empty?
 
             named = scenes.map { |scene| ":#{Modes.strip_scene_prefix(scene)}" }
             opening = if named.one?
-                        "The #{named.first} scene has #{plan.busiest.count} sprites."
+                        "The #{named.first} scene #{has}."
                       else
-                        "The #{named.join(' and ')} scenes are on the screen at the same time. Together " \
-                          "they have #{plan.busiest.count} sprites."
+                        together = settled ? "they have #{count} sprites" : "they can show #{count} sprites at once"
+                        "The #{named.join(' and ')} scenes are on the screen at the same time. Together #{together}."
                       end
             "#{opening} This count includes the sprites that every scene shows. A game can keep places " \
               "for #{most}. The sprites of two scenes that are not on the screen at the same time use " \
@@ -176,11 +193,13 @@ module VBlank
             "#{declared.size} are sprites the game declared (#{pictures.join(', ')})."
           end
 
-          def letters_hint(letters)
+          def letters_hint(letters, settled)
             return "" if letters.empty?
 
+            arms = " If two texts never show at the same time, write them as two branches of one `if` or `case`. " \
+                   "Then only the longer one counts."
             " For the text, use shorter words. Or draw the text on a `screen :bitmap`, where " \
-              "text takes no sprites."
+              "text takes no sprites.#{arms unless settled}"
           end
 
           def pool_hint(pooled)

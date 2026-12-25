@@ -26,7 +26,8 @@ module VBlank
         # > another row, or use fewer letters there.
         #
         # It is given for sprites that never move, such as a line of tiled text, since those are
-        # the ones the build can count.
+        # the ones the build can count. Sprites that one pass never shows together, such as two
+        # messages in the arms of one `if`, count as the larger of them.
         #
         #--
         # A game told at each line that asks for something its console cannot do, in the words that
@@ -72,22 +73,23 @@ module VBlank
 
           # Rows of the screen where sprites that never move — their place and picture written in
           # the program — come to more than +console+ draws on one row in one scene, each row named
-          # once. A console whose rows the build does not count (Console::Description#sprites_a_row)
-          # is told nothing.
+          # once. Only what one pass can show is counted (ShownTogether). A console whose rows the
+          # build does not count (Console::Description#sprites_a_row) is told nothing.
           def crowded_rows(program, nodes, console)
             most = console.sprites_a_row or return []
             pictures = nodes.select { |node| node.kind == :bitmap }.to_h { |node| [node.name, node] }
+            shown = ShownTogether.new(program)
             nodes.select { |node| node.kind == :object && fixed?(node) }.group_by(&:scene).flat_map do |_, objects|
-              counts = Hash.new(0)
+              on_row = Hash.new { |rows, row| rows[row] = {} } # row => { sprite's name => its pieces on it }
               objects.each do |obj|
                 picture = pictures[obj.poses.first]
                 next unless picture
 
                 top = obj.y.value
                 columns = (picture.width + 7) / 8
-                (top...(top + picture.height)).each { |row| counts[row] += columns }
+                (top...(top + picture.height)).each { |row| on_row[row][obj.name] = columns }
               end
-              row, count = counts.select { |r, c| c > most && r.between?(0, console.screen_height - 1) }.min_by(&:first)
+              row, count = first_crowded_row(on_row, shown, most, console.screen_height)
               next [] unless row
 
               blamed = objects.find { |obj| obj.y.value <= row } || :program
@@ -96,6 +98,19 @@ module VBlank
                                     "#{console.title} draws #{most} on any one row and leaves the rest out of it. " \
                                     "To fix this, move some of them to another row, or use fewer letters there.")]
             end
+          end
+
+          # The highest row on the screen with more than +most+ pieces shown at once, and how many,
+          # or nil. A row whose sprites fit all together is not asked which of them show together.
+          def first_crowded_row(on_row, shown, most, height)
+            on_row.keys.select { |row| row.between?(0, height - 1) }.sort.each do |row|
+              pieces = on_row.fetch(row)
+              next if pieces.values.sum <= most
+
+              count = shown.largest(pieces.keys) { |name| pieces.fetch(name) }.sum { |name| pieces.fetch(name) }
+              return [row, count] if count > most
+            end
+            nil
           end
 
           def fixed?(obj) = [obj.x, obj.y, obj.pose].all? { |part| part.kind == :int }

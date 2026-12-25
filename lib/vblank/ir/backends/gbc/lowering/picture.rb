@@ -186,6 +186,22 @@ module VBlank
             # cells for the blank, [copy, list] (Runtime::BigMaps), or nil for a game with none.
             attr_reader :big_map_places
 
+            # How many sprites the lending keeps a record for (Runtime::Picture::LENT_COUNTS), in a
+            # game whose scenes number their lists in pages: one for each sprite number Art gives
+            # out (Art#number_lent_sprites), as many as the screen that declares the most.
+            def lent_sprite_records
+              return 0 unless @art.lists_paged?
+
+              count = IR::SpriteRows.names_by_screen(@program).map(&:size).max.to_i
+              return count if count <= Runtime::Picture::LENT_MOST_RECORDS
+
+              raise LoweringError,
+                    "One screen of this game has #{count} sprites. Its scenes use more than 254 lists of colors. " \
+                    "With that many lists, a screen can have #{Runtime::Picture::LENT_MOST_RECORDS} sprites. " \
+                    "To fix this, use fewer sprites on that screen, or fewer lists of colors. Each letter of text " \
+                    "is a sprite."
+            end
+
             # Has the game a set of picture groups with more than one slot, whose groups up together
             # the runtime asks about (Runtime::Frame#emit_groups_together)?
             def groups_up_together? = sets_of_many_slots.any?
@@ -3482,7 +3498,7 @@ module VBlank
               worn.select(&:first).group_by(&:first).each do |scene, sprites|
                 @art.assign_scene_lists_to_pages(scene, sprites.map(&:last))
               end
-              @art.number_lent_sprites(IR::SpriteRows.screens_shown_together(@program) { 1 }.map(&:names))
+              @art.number_lent_sprites(IR::SpriteRows.names_by_screen(@program))
             end
 
             # +rows+ of sprite +obj+ in a game that numbers a scene's lists in pages, each row's

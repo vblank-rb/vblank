@@ -206,9 +206,12 @@ module VBlank
             LENT_STAMP = 10
             LENT_AGE = 11
             LENT_PLACED_BY = 12
-            # A number for each place the console has for sprites, the most that can be up together.
+            # A record for each sprite a screen declares, and at least one for each place the
+            # console has for sprites. A screen can declare more than it has places for: sprites
+            # that one pass never shows together share a place (IR::ShownTogether), and not a number
+            # (Art#number_lent_sprites). The records are in one page of memory.
             LENT_MOST_SPRITES = 40
-            LENT_COUNTS_BYTES = LENT_PLACED_BY + LENT_MOST_SPRITES
+            LENT_MOST_RECORDS = 256 - LENT_PLACED_BY
             # A pass's number is kept in the high five bits of a record, so it steps by eight, and
             # nought is left to mean no pass: LENT_PASS_NUMBERS of them, over and over.
             LENT_PASS_STEP = 8
@@ -274,7 +277,7 @@ module VBlank
             module_function
 
             def reserve(memory, lends: false, groups: false, bar_rows: nil, rooms: false, cells_shown_now: false,
-                        bar_covers: false, painting: false, grids_kept: false, shadow_map: false, drawn: true)
+                        bar_covers: false, painting: false, grids_kept: false, shadow_map: false, drawn: true, lent_sprites: 0)
               if grids_kept
                 memory.reserve(GRID_KEPT, 1)
                 memory.reserve(BAR_KEPT, 1) if bar_rows
@@ -294,7 +297,7 @@ module VBlank
                 memory.reserve(PIECES_BANK, 1)
               end
               memory.reserve_in_page(LENT_PAGES, LENT_PAGES_BYTES) if lends == :paged
-              memory.reserve_in_page(LENT_COUNTS, LENT_COUNTS_BYTES) if lends == :paged
+              memory.reserve_in_page(LENT_COUNTS, LENT_PLACED_BY + [lent_sprites, LENT_MOST_SPRITES].max) if lends == :paged
               PictureGroups.reserve(memory) if groups
               memory.reserve(SHADOW_PALETTES, 128)
               memory.reserve(PALETTES_CHANGED, 2)

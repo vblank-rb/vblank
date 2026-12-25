@@ -56,6 +56,7 @@ require_relative "ir/late_pages"            # When a page finished too late is s
 require_relative "ir/sprites_over_picture"  # Whether sprites show over a picture the scene paints
 require_relative "ir/whole_screen"          # Which statements paint over the whole screen
 require_relative "ir/movement"              # Which stacked things move, so the rest need not be redrawn
+require_relative "ir/shown_together"        # Which sprites one pass can show at once
 require_relative "ir/sprite_rows"           # Which sprites of scenes never up together share a row of the table
 require_relative "ir/picture_group_places"  # Where pictures grouped by room go in sprite memory
 require_relative "ir/see_through"           # The layers a program can be seen through, and their mix

@@ -386,7 +386,7 @@ module VBlank
 
           # In a game whose scenes number their lists in pages, the lending keeps what each sprite
           # did on the pass before by a number of the sprite's own. +screens+ is what is up
-          # together, each as its sprites' names (IR::SpriteRows.screens_shown_together). Sprites
+          # together, each as its sprites' names (IR::SpriteRows.names_by_screen). Sprites
           # of two screens that are never up together share numbers, so the numbers stay as few as
           # the places the console has for sprites.
           def number_lent_sprites(screens)

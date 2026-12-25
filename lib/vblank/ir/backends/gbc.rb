@@ -425,7 +425,7 @@ module VBlank
                                            bank_runtime_routines: view.bank_runtime_routines)
           # The runtime's places first, so they are in the half of work memory always in view.
           Runtime.reserve(memory, art: lowering.art, effects: lowering.music.effects, songs: lowering.music.any?,
-                                  together: lowering.groups_up_together?,
+                                  together: lowering.groups_up_together?, lent_sprites: lowering.lent_sprite_records,
                                   bar_rows: lowering.bar_rows, slides: lowering.music.slides?, pans: lowering.music.pans?,
                                   wobbles: lowering.music.wobbles?, shapes: lowering.music.shapes?, waves: lowering.music.waves?,
                                   swells: lowering.holds_swells?, noise_swells: lowering.holds_noise_swells?,

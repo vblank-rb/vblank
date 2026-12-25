@@ -136,6 +136,60 @@ class TestGBCPagedSpriteLists < Minitest::Test
     end
   end
 
+  # Scene :big is past 254 lists and is never played, so the game numbers its lists in pages.
+  # Scene :play shows four sprites under one of four messages of sixteen letters, one at a time: it
+  # declares 68 sprites and shows 20. Each sprite a screen declares has a number and a record of its
+  # own, so there are more records than the console has places for sprites.
+  def self.messages_one_at_a_time
+    VBlank.game("PAGED MESSAGES", consoles: %i[gbc]) do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: %i[transparent red]
+      scene :play do
+        (0...4).each do |i|
+          colors :"still#{i}", [:transparent, VBlank::Graphics::Color.rgb(31 - (i * 7), i * 9, 2)]
+          sprite(:"ship#{i}", at: [8 + (i * 20), 20], facing: { ship: :ship }).draw_with [:"still#{i}"], showing: 0
+        end
+        # `var`: declared inside a scene's body, and set once at power-on.
+        tick = var :tick, 0
+        # `var`: declared inside a scene's body, and set once at power-on.
+        which = var :which, 1
+        tick += 1
+        which = (tick / 4 % 4) + 1
+        draw_text "AAAAAAAAAAAAAAAA", 0, 128, :white if which == 1
+        draw_text "BBBBBBBBBBBBBBBB", 0, 128, :white if which == 2
+        draw_text "CCCCCCCCCCCCCCCC", 0, 128, :white if which == 3
+        draw_text "DDDDDDDDDDDDDDDD", 0, 128, :white if which == 4
+      end
+      scene :big do
+        # `var`: declared inside a scene's body, and set once at power-on.
+        step = var :step, 0
+        11.times do |i|
+          lists = (0...24).map do |n|
+            colors :"list#{i}_#{n}", [:transparent, VBlank::Graphics::Color.rgb(n % 32, i, n / 32)]
+            :"list#{i}_#{n}"
+          end
+          sprite(:"big#{i}", at: [8 + (i * 12), 100], facing: { ship: :ship }).draw_with lists, showing: step
+        end
+        step += 1
+      end
+      at = 0
+      game_loop do
+        at += 1 if pressed(:a) # a write, so that at is a number the game keeps
+        call({ 0 => :play, 1 => :big }, number: at)
+      end
+    end
+  end
+
+  def test_sprites_that_never_show_together_each_keep_a_record
+    program = TestGBCPagedSpriteLists.messages_one_at_a_time.program(console: :gbc)
+    places = GBC.new.build(program).built.runtime
+    at = places.fetch(Picture::LENT_COUNTS)
+    following = places.values.select { |place| place > at }.min
+
+    assert_operator following - at, :>=, Picture::LENT_PLACED_BY + 68
+    game_player.run(program, frames: 40)
+  end
+
   # ### The rule, played beside the cartridge
 
   SHARED_LISTS = 11

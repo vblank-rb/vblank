@@ -126,7 +126,7 @@ class TestIRGuardrailTooManySprites < Minitest::Test
     end
     b.finalize_program
 
-    assert_match(/This game has 41 sprites\. A game can keep places for 40 sprites\./, refusal(b.program))
+    assert_match(/This game can show 41 sprites at once\. A game can keep places for 40 sprites\./, refusal(b.program))
   end
 
   # A Genesis hands out the rows of its table of 80 on every pass, to the sprites that show. So a
@@ -151,7 +151,7 @@ class TestIRGuardrailTooManySprites < Minitest::Test
 
   def test_on_a_console_that_places_sprites_every_pass_an_ordered_title_shares_places_with_another_scene
     assert_nil refusal(ordered_title_game(title: 50, room: 34))
-    assert_match(/:room scene has 81 sprites\. .*places for 80/, refusal(ordered_title_game(title: 50, room: 81)))
+    assert_match(/:room scene can show 81 sprites at once\. .*places for 80/, refusal(ordered_title_game(title: 50, room: 81)))
   end
 
   # The share nobody declared is left out rather than said as nought.
