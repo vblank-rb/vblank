@@ -192,6 +192,9 @@ module VBlank
       def guessed? = false
       def list_names = []
 
+      # As an error names it.
+      def inspect = "the Array `#{@written}` of things drawn as sprites"
+
       private
 
       # The pool is in the layer +choice+ (ArraySettings::LayerChoice) from the start of the game.
@@ -628,10 +631,7 @@ module VBlank
         note_moving(node, array, name) if MOVING.include?(name)
         case [name, *arguments]
         in [:<< | :push | :append, value] then add_drawn(node, array, value)
-        in [:shift]
-          refuse_not_built!(node, "The answer of `shift` on #{drawn_words(array)}") unless unused?(node)
-          array.pool.remove_oldest(during_walk: array.walking? || @builder.building_callable_routine?)
-          nil
+        in [:shift] then shift_drawn(node, array)
         in [:clear]
           refuse_in_own_walk!(node, array, name)
           array.room.note_removal(place(node))
@@ -647,7 +647,16 @@ module VBlank
         end
       end
 
-      def drawn_words(array) = "the Array `#{array.written}` of things drawn as sprites"
+      # The oldest thing of +array+ taken out, or none where it is empty. The thing's slot is free
+      # from here on, so its fields cannot be read: a line may only test whether there was one.
+      def shift_drawn(node, array)
+        refuse_not_built!(node, "The answer of `shift` on #{drawn_words(array)}") unless unused?(node) || only_tested?(node)
+        taken = unused?(node) ? nil : @builder.hidden_variable(:taken_slot)
+        array.pool.remove_oldest(during_walk: array.walking? || @builder.building_callable_routine?, taken: taken)
+        taken && Kinds::OrNil.new(:object, taken, room: array.room)
+      end
+
+      def drawn_words(array) = array.inspect
 
       # `put_in_layer` on +array+: every thing of it in the layer given, or the one of a list of them `showing:` picks,
       # as a pool's things are (DSL::Pool#put_in_layer). Gives the Array.

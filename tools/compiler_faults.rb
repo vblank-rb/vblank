@@ -550,6 +550,8 @@ module CompilerFaults
           "drawn_arrays"),
     fault("a thing drawn as a sprite answers none of a pool thing's verbs", "drawn_arrays", "&& THING_VERBS.include?(name) &&", "&& false &&",
           "drawn_arrays"),
+    fault("shift on an Array drawn as sprites takes a thing out where there is none", "../dsl/pool",
+          "Build.if_(Build.binop(:!=, head, Build.int(NONE)),", "Build.if_(Build.int(1),", "drawn_arrays"),
     fault("a draw order given an Array drawn as sprites is dropped", "per_frame_verbs", "          draw_in_order(*pools, **settings, &key)\n", "",
           "drawn_arrays"),
     fault("a walked object is read from the Array where the block uses it", "walk", "        return slot_local(given) if slot_read?(given)\n", "",

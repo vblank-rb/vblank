@@ -96,6 +96,7 @@ module VBlank
         end
         negated = @negated
         @negated = nil
+        note_only_tested(node)
         given = value(node)
         @negated = negated
         # One object's own `!` is asked of it (Walk#not_of), where it is not nil for sure.

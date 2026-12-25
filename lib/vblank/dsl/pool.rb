@@ -1025,17 +1025,23 @@ module VBlank
       # in the chain may be dead, and the oldest live one is found by stepping past the dead.
       # Outside a walk the first is live, so +during_walk+ false, where the build knows no walk can
       # be under way, removes the first and builds no steps.
-      def remove_oldest(during_walk: true) # :nodoc:
+      #
+      # +taken+, a variable, is set to the slot of the thing taken out, NONE where there was none.
+      def remove_oldest(during_walk: true, taken: nil) # :nodoc:
+        head = Build.var_ref(head_var)
         unless during_walk
-          remove_at(Value.new(@builder, Build.var_ref(head_var))) if count > 0
+          record(Build.set(taken.name, head)) if taken
+          record(Build.if_(Build.binop(:!=, head, Build.int(NONE)), Build.set(unlink_var, head), Build.call(removal_routine)))
           return self
         end
 
-        record(Build.set(unlink_var, Build.var_ref(head_var)))
+        record(Build.set(taken.name, Build.int(NONE))) if taken
+        record(Build.set(unlink_var, head))
         finished = Value.new(@builder, Build.var_ref(unlink_var)) == NONE
         @builder.repeat(@capacity, stop_when: finished) do
           live = Build.binop(:==, Build.list_get(active_list, Build.var_ref(unlink_var)), Build.int(1))
-          found = Build.if_(live, Build.call(removal_routine), Build.set(unlink_var, Build.int(NONE)))
+          note_taken = taken ? [Build.set(taken.name, Build.var_ref(unlink_var))] : []
+          found = Build.if_(live, *note_taken, Build.call(removal_routine), Build.set(unlink_var, Build.int(NONE)))
           found.else = Build.else_(Build.set(unlink_var, Build.list_get(next_list, Build.var_ref(unlink_var))))
           record(found)
         end

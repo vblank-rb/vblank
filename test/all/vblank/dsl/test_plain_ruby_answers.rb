@@ -7860,4 +7860,70 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # A spark drawn as a sprite, in an Array a game takes the oldest of.
+  ShiftedSpark = Struct.new(:x, :y) { drawn_as :shifted_spark }
+
+  def self.spark_picture(game)
+    game.instance_eval do
+      screen :tiled
+      image(:shifted_spark, "#" => :yellow) { Minitest::Test::SOLID_TILE }
+    end
+  end
+
+  def test_shift_on_an_empty_array_of_drawn_things_changes_nothing
+    agrees("shift on an empty drawn Array", reads: %i[left sum], passes: 9, on: COMPILER) do
+      TestPlainRubyAnswers.spark_picture(self)
+      sparks = Array.new(capacity: 2)
+      sparks << ShiftedSpark.new(5, 5)
+      passes = left = sum = 0
+      game_loop do
+        passes += 1
+        sparks.shift
+        sparks.shift if passes == 6
+        left = sparks.size
+        sparks << ShiftedSpark.new(passes, 5) if passes > 3
+        sparks << ShiftedSpark.new(passes + 1, 5) if passes == 5
+        sparks.each { |spark| sum = (sum * 10) + spark.x }
+      end
+    end
+  end
+
+  def test_the_answer_of_shift_on_an_array_of_drawn_things_tested
+    agrees("the answer of shift on a drawn Array, tested", reads: %i[taken kept none left], passes: 8, on: COMPILER) do
+      TestPlainRubyAnswers.spark_picture(self)
+      sparks = Array.new(capacity: 3)
+      passes = taken = kept = none = left = 0
+      game_loop do
+        passes += 1
+        sparks << ShiftedSpark.new(0, 5) if passes.odd?
+        taken += 1 if sparks.shift
+        none += 1 if sparks.shift.nil?
+        sparks << ShiftedSpark.new(3, 5) if passes == 5
+        kept = !sparks.shift ? 1 : 2
+        taken += 10 if passes > 2 && sparks.shift
+        none += 10 unless sparks.shift
+        left = sparks.size
+      end
+    end
+  end
+
+  def test_shift_on_an_empty_array_of_drawn_things_in_a_routine
+    agrees("shift on an empty drawn Array in a routine", reads: %i[taken left], passes: 6, on: COMPILER) do
+      TestPlainRubyAnswers.spark_picture(self)
+      sparks = Array.new(capacity: 2)
+      sparks << ShiftedSpark.new(5, 5)
+      passes = taken = left = 0
+      func(:take) do
+        taken += 1 if sparks.shift
+        sparks.shift
+      end
+      game_loop do
+        passes += 1
+        call :take
+        left = sparks.size
+        sparks << ShiftedSpark.new(9, 5) if passes == 3
+      end
+    end
+  end
 end

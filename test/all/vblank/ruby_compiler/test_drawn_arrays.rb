@@ -82,6 +82,36 @@ class DrawnOrderScene < VBlank::Scene
   end
 end
 
+# A scene whose drops come and go, the oldest taken out on every other pass, whether there is one
+# or not.
+class DrawnShiftScene < VBlank::Scene
+  def initialize
+    @drops = Array.new(capacity: 2)
+    @drops << DrawnFaller.new(20, 40, 1)
+    @passes = 0
+  end
+
+  def update
+    @passes += 1
+    take_oldest if @passes.odd?
+    @drops << DrawnFaller.new(@passes * 8, 90, 1) if (@passes & 7) == 6
+    @drops.each { |drop| drop.y += drop.speed }
+  end
+
+  def take_oldest
+    @drops.shift
+    @drops.shift
+  end
+end
+
+# The same scene, asking whether there is one first.
+class DrawnShiftAskedScene < DrawnShiftScene
+  def take_oldest
+    @drops.shift unless @drops.empty?
+    @drops.shift unless @drops.empty?
+  end
+end
+
 # The same scene, whose drops only a routine adds: the routine is built after the scene's setup.
 class DrawnOrderRoutineScene < VBlank::Scene
   def initialize
@@ -1270,6 +1300,15 @@ class TestDrawnArrays < Minitest::Test
         end
       end
     end
+  end
+
+  # Taking from an Array with nothing in it shows what the same game shows where it asks first.
+  def test_shift_on_an_empty_array_draws_as_where_the_game_asks_first
+    asked = scene_screens { play = scene(DrawnShiftAskedScene); game_loop { play.update } }
+    taken = scene_screens { play = scene(DrawnShiftScene); game_loop { play.update } }
+
+    assert_operator taken.uniq.size, :>, 1, "the picture never changes"
+    assert_equal asked, taken
   end
 
   def test_what_else_is_refused_naming_it

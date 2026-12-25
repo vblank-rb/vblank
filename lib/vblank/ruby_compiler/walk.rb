@@ -141,6 +141,7 @@ module VBlank
         @alias_slots = {}.compare_by_identity
         @exit = nil
         @unused_calls = {}.compare_by_identity
+        @only_tested = {}.compare_by_identity
         @picked_arm_open = false
         @leaving_lines = 0
         @negated = nil
@@ -286,6 +287,12 @@ module VBlank
 
       # Does nothing use the answer of +node+?
       def unused?(node) = @unused_calls.key?(node)
+
+      # Is the answer of +node+ only tested, by `if` or `nil?`, and used nowhere else?
+      def only_tested?(node) = @only_tested.key?(node)
+
+      # Nothing uses more of what +node+ gives than whether it is nil or false.
+      def note_only_tested(node) = @only_tested[written_in(node)] = true
 
       # What +node+ gives: a known value or a played handle. An object kept by value is held as
       # this walk's own (Order#taken_made), however it was given.
@@ -1691,6 +1698,7 @@ module VBlank
 
         outside = @receiver_read
         @receiver_read = nil_answers?(name) ? nil : written_in(node.receiver)
+        note_only_tested(node.receiver) if name == :nil?
         value(node.receiver)
       ensure
         @receiver_read = outside

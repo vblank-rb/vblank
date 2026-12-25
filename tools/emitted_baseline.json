@@ -446,23 +446,23 @@
       "data": 0
     },
     "sparks": {
-      "code": 4032,
+      "code": 4048,
       "data": 0
     },
     "sparks@gbc": {
       "code": 7103,
-      "data": 8160
+      "data": 8176
     },
     "sparks@genesis": {
-      "code": 6302,
+      "code": 6314,
       "data": 316
     },
     "sparks@ps1": {
-      "code": 14244,
+      "code": 14252,
       "data": 384
     },
     "sparks@snes": {
-      "code": 9847,
+      "code": 9854,
       "data": 787
     },
     "sprite_mover": {
