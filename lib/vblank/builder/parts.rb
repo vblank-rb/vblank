@@ -291,25 +291,39 @@ module VBlank
         record(Build.set(name, Build.var_ref(start_value_variable(name, writes.last.statement))))
       end
 
-      # The last statement of setup that writes the list +name+, where the list declared again would
-      # not be what setup left and the game changes it; nil where declaring it again is enough.
-      # A list a save wrote goes back to its declared items.
+      # The statement of setup after which the list +name+ holds what a new game gives it, where the
+      # list declared again would not be that and the game changes it; nil where declaring it again
+      # is enough. What a save puts in the list is no part of a new game, so the items are read
+      # before the first line that does.
       def last_setup_list_write_to_copy(name)
         return if chosen_list_start?(name) || !list_changed_in_play?(name)
 
         declared = list_start_pushes(name) || []
-        saved = false
+        saved = Set.new
+        from_save_at = nil
         last = nil
         rewritten = setup_statements.flat_map do |statement|
           nodes_run_by(statement, {}).filter_map do |node, loading|
+            from_save = loading || reads_from_save?(node, saved)
+            note_from_save(node, saved, from_save)
             next unless node.kind != :list_new && node.own_lists_written.include?(name)
 
-            saved ||= loading
+            from_save_at ||= statement if from_save
+            next if from_save_at
+
             last = statement
             node unless declared.any? { |push| push.equal?(node) } && !reads_number_play_changes?(node)
           end
         end
-        last unless saved || rewritten.empty?
+        return if rewritten.empty?
+
+        from_save_at ? statement_before(from_save_at) : last
+      end
+
+      # The line of the program above +statement+, or +statement+ itself where it has none.
+      private def statement_before(statement)
+        at = @program.children.index { |each| each.equal?(statement) }
+        at&.positive? ? @program.children[at - 1] : statement
       end
 
       # Does +node+ read a variable the game changes after setup?

@@ -436,6 +436,44 @@ class TestParts < Minitest::Test
     game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:a))).run(game.call, frames: 10)
   end
 
+  # A list setup changed and then loaded a save into gets back what setup made of it, with a save
+  # to load or with none.
+  def test_start_over_after_a_load_puts_back_what_setup_made_of_a_list
+    game = lambda do
+      built do
+        screen :tiled, backdrop: :black
+        part :play
+        row = [3, 7]
+        repeat(2) { row[0] += 5 }
+        part :saved
+        files = save_data(:f, copies: 1) { keep row }
+        files[0].load
+        found = 0
+        first = 0
+        second = 0
+        passes = 0
+        game_loop do
+          passes += 1
+          found = row[0] if passes == 1
+          row[0] += 1
+          files[0].save if pressed(:b)
+          if pressed(:a)
+            start_over :play
+            first = row[0]
+            second = row[1]
+          end
+        end
+      end
+    end
+    fresh = game_player(save: VBlank::IR::SaveImage.new)
+            .input_each_frame(&presses_from_first_pass(presses(:a))).run(game.call, frames: 10)
+    loaded = saved_then_started_over(game)
+
+    assert_equal [13, 7], [fresh[:first], fresh[:second]]
+    assert_operator loaded[:found], :>, 13, "the save holds what the first run made of the list"
+    assert_equal [13, 7], [loaded[:first], loaded[:second]]
+  end
+
   def test_start_over_leaves_what_is_kept_between_games
     again = played(game_that_starts_again, :a, :b)
 
