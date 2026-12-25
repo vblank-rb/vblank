@@ -1072,6 +1072,32 @@ module VBlank
         def write_increase(amount) = @handle.write_increase(amount)
         def write_decrease(amount) = @handle.write_decrease(amount)
 
+        # The kinds whose value is one number in a variable, and nil beside it.
+        KINDS_READ_BY_NAME = %i[number fraction flag state words].freeze
+
+        # Where a test that plays the game reads what the place holds by the author's name for it:
+        # a place of IR::NamedState, made by +names+ (KeptNames).
+        def kept_value(names)
+          return mixed_kept_value(names) if mixed?
+
+          case @kind
+          when :choice then names.choice_value_place(read, @handle.name)
+          when :array then names.array_value_place(read, self)
+          else
+            return names.unread(@kind == :handle ? :handle : :other) unless KINDS_READ_BY_NAME.include?(@kind)
+            return names.unread(:words_with_numbers) unless @slots.empty?
+
+            IR::NamedState::Number.new(kind: @kind, at: @handle.name, absent: @absent&.name,
+                                       nil_number: (OrNil::NIL_FLAG if @kind == :flag && or_nil?))
+          end
+        end
+
+        private def mixed_kept_value(names)
+          return names.unread(:words_with_numbers) unless @slots.empty?
+
+          IR::NamedState::Number.new(kind: :mixed, at: @handle.name, tag: @tag.name)
+        end
+
         # +value+ goes into the place (NilAnswers). One that may hold nil tells what it is given.
         private def note_given(value)
           return @builder.state_names.note(@handle.name, value) if @kind == :state
@@ -1311,6 +1337,8 @@ module VBlank
           Made.in_room(@room, @handle).tap { |made| made.source = @site }
         end
 
+        def kept_value(names) = IR::NamedState::InRoom.new(room: names.room_id(@room), slot: @handle.name)
+
         # +value+, an object of the same room, or nil, written: its slot held one more time, and the
         # slot the place held let go of, where the place is counted.
         def write(value, place)
@@ -1375,6 +1403,8 @@ module VBlank
 
         def read = @object
 
+        def kept_value(names) = names.held_object_place(@object)
+
         # Given nil, a local needs a number to keep for it, which an object's slot in a room of many is.
         def become_or_nil!(place) = MadeVariable.move_to_room!(@object.kind, @builder, place)
 
@@ -1402,6 +1432,8 @@ module VBlank
         end
 
         def read = @list
+
+        def kept_value(_names) = IR::NamedState::ListArray.new(items: @list.name, kind: :number)
 
         def write(value, place)
           return self if value.equal?(@list)
@@ -1496,6 +1528,13 @@ module VBlank
         end
 
         attr_reader :made_kind, :fields
+
+        def kept_value(names)
+          fields = @fields.transform_values { |variable| names.variable_place(variable) }
+          shape = names.shape_of(@made_kind)
+          IR::NamedState::ByValue.new(shape: shape, class_name: @made_kind.name, fields: fields,
+                                      absent: @absent&.name)
+        end
 
         # +sites+ are the making sites of the objects the place may hold now (Made#sites).
         # +start+ is the object setup left in it, where it has been given no other.

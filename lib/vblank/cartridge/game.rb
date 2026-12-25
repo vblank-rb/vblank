@@ -270,22 +270,35 @@ module VBlank
           build_rom(out: nil, err: words_to, progress: progress, profile: false, settings: settings, console: console,
                     cartridge: false, for_computer: for_computer, pack_at_start: pack_at_start, on_read: on_read)
         end
-        reads = shared_reads_here unless on_read
-        return checked.call(err) unless reads
+        key = first_shared_ask_key(:checked, settings, console, for_computer, pack_at_start) unless on_read
+        return checked.call(err) unless key
 
-        console = refuse_console_not_for!(console)
-        key = read_key(:checked, merged_settings(settings), console, variant_for(console), for_computer, pack_at_start)
-        return checked.call(err) unless key && record_checked_ask(key)
+        fetch_shared_build(key, err, &checked)
+      end
 
-        program, words = reads.fetch(key) do
-          heard = StringIO.new
-          [checked.call(heard), heard.string]
-        rescue StandardError
-          print_build_words(heard.string, to: err)
-          raise
+      # What one build of a game gives a play of it: the +program+, and +named_state+, which gives
+      # the table of where that same build keeps each of its author's names (IR::NamedState).
+      PlayedParts = Data.define(:program, :named_state)
+
+      # What a play of this game is made from (Playthroughs::UnbuiltGame): the program
+      # #checked_program makes, and the names' table of the build that made it. Another build
+      # cannot tell this one's names: where setup is not the same each time it runs, it numbers
+      # its Symbols in another order.
+      #
+      # The table is made only when first asked for, from the build, which is kept for it. Where
+      # the Ractors of a test run share the build, its builder cannot cross, so there the table is
+      # made with the build, and an error in making it is kept for whoever asks.
+      def played_parts(err: $stderr, progress: Messages::Progress.silent, settings: {}, console: @consoles.first)
+        built = nil
+        checked = lambda do |words_to|
+          checked_program(err: words_to, progress: progress, settings: settings, console: console,
+                          on_read: ->(evaluated) { built = evaluated })
         end
-        print_build_words(words, to: err)
-        program
+        key = first_shared_ask_key(:played, settings, console, true)
+        return PlayedParts.new(program: checked.call(err), named_state: -> { built.named_state_table }) unless key
+
+        program, table = fetch_shared_build(key, err) { |words_to| [checked.call(words_to), table_or_error(built)] }
+        PlayedParts.new(program: program, named_state: -> { table.is_a?(Exception) ? raise(table) : table })
       end
 
       # What a shell is built from: the game's +program+ with its pack left out, its +data_pack+
@@ -590,7 +603,40 @@ module VBlank
       # does any thread while a setting that changes a read is in force.
       def shared_reads_here = (Game.shared_reads unless Ractor.main? || ReadOverrides.in_force?)
 
-      # Notes that this Ractor asks for the checked read kept under +key+, and returns true where it
+      # The key the Ractors of a test run share a build of +kind+ under, or nil where this ask is to
+      # run the block itself: outside such a run, where the build cannot be written as bytes, or
+      # where this Ractor has asked for the same build before.
+      def first_shared_ask_key(kind, settings, console, for_computer, pack_at_start = false)
+        return nil unless shared_reads_here
+
+        console = refuse_console_not_for!(console)
+        key = read_key(kind, merged_settings(settings), console, variant_for(console), for_computer, pack_at_start)
+        key if key && record_checked_ask(key)
+      end
+
+      # What the block gives for +key+, run here or by another Ractor (SharedReads#fetch), with what
+      # the build wrote for the person written to +err+. The block is handed where to write that.
+      def fetch_shared_build(key, err)
+        value, words = shared_reads_here.fetch(key) do
+          heard = StringIO.new
+          [yield(heard), heard.string]
+        rescue StandardError
+          print_build_words(heard.string, to: err)
+          raise
+        end
+        print_build_words(words, to: err)
+        value
+      end
+
+      # The table of names of the build +evaluated+, or the error that stopped the making of it,
+      # which is an error of the play that asks and not of the build.
+      def table_or_error(evaluated)
+        evaluated.named_state_table
+      rescue StandardError, SystemStackError => e
+        e
+      end
+
+      # Notes that this Ractor asks for the shared build kept under +key+, and returns true where it
       # had not asked for it before.
       def record_checked_ask(key)
         !(Ractor.current[:vblank_checked_reads_asked] ||= Set.new).add?(Digest::SHA256.digest(key)).nil?

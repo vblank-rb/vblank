@@ -10,6 +10,7 @@ require_relative "ir/computer_controls"     # The keys and gamepad buttons a gam
 require_relative "ir/clock"                 # What a game reads of the date and time, on every backend
 require_relative "ir/clock_calendar"        # The calendar a cartridge adds to a time the game set
 require_relative "ir/frames"                # How many frames a pass of the game loop took
+require_relative "ir/named_state"           # Where a game keeps the values of its author's names
 require_relative "ir/rumble"                # How a rumble's pattern is read, a frame at a time
 require_relative "ir/pool_shape"            # What a pool and a walk of it are, for a lowering keeping one its own way
 require_relative "ir/accesses"              # What a run of statements reads and writes

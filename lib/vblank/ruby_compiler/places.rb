@@ -73,6 +73,25 @@ module VBlank
 
       def variable_of(key) = @variables[key]
 
+      # Each place the build keeps in a variable, as [path, variable]: a local of setup by its
+      # name, and a field of an object by the path to the object and the field's name (KeptNames).
+      def named_variables
+        @variables.map { |key, variable| [key.is_a?(FieldKey) ? [*key.path, key.name] : [key.name], variable] }
+      end
+
+      # Each local of the game blocks, as [name, what setup left in it] (KeptNames).
+      def setup_locals
+        @roots.flat_map { |root| @root_names.fetch(root).map { |name| [name, root.local_variable_get(name)] } }
+      end
+
+      # Each instance variable of +named+, the ones the game block's own code names, as
+      # [name, what setup left in it] (KeptNames). The builder makes some of its own as setup calls
+      # its verbs, which are not the game's.
+      def game_block_fields(named)
+        names = (named & @builder.instance_variables) - @builders_own
+        names.map { |name| [name, Places.field_start(@builder, name)] }
+      end
+
       # The key of the place whose variable is named +variable_name+, or nil.
       def key_of_variable(variable_name)
         @variables.find { |_, variable| variable.respond_to?(:handle) && variable.handle&.name == variable_name }&.first
@@ -777,6 +796,11 @@ module VBlank
 
       # Does a make-once that ran while building set +object+'s field +name+?
       def setup_made?(object, name) = @setup_make_onces.key?([object.__id__, name])
+
+      # Every field, and item of a Hash (ItemName), that a make-once made while building, each as
+      # [object id, name]. Ruby holds nil there until the line runs, and the game keeps no note
+      # that tells, so a test does not read it (KeptNames).
+      def setup_made_places = @setup_make_onces.keys
 
       # May Ruby still have nil in +object+'s field +name+ here, where a make-once that ran while building set it?
       def unmade_here?(object, name)

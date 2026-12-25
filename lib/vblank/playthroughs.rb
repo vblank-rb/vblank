@@ -9,6 +9,9 @@
 # what is here drives one.
 require_relative "playthroughs/playthrough"                   # A game driven from a script
 require_relative "playthroughs/lowered_game"                  # A way of running a game other than the emulator
+require_relative "playthroughs/game_method"                   # What a method of a game's class does, for a copy
+require_relative "playthroughs/kept_state"                    # An object of a running game, read by its fields' names
+require_relative "playthroughs/kept_reader"                   # A running game's state by its author's names
 require_relative "playthroughs/unbuilt_game"                  # A game that is checked but has no cartridge
 require_relative "playthroughs/immediate_playing"             # Steps played as each is written
 require_relative "playthroughs/window_stepper"                # A game stepped in a window at the console's frame rate

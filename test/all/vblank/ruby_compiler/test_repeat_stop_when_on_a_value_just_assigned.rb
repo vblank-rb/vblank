@@ -31,7 +31,9 @@ class TestRepeatStopWhenOnAValueJustAssigned < Minitest::Test
   include RubyAnswers
 
   def test_a_stop_on_a_field_set_just_before_the_loop_stops_where_the_body_sets_it
-    agrees("stop on a field", reads: %i[seen], passes: 3) do
+    # The turns taken are not read back by name: plain Ruby here takes `stop_when:`'s value once,
+    # where the game asks it before every turn, so they have no Ruby answer.
+    agrees("stop on a field", reads: %i[seen], passes: 3, wrong_by_name: %i[turns watcher]) do
       depth = [9, 9, 4, 9, 9, 9]
       seen = 0
       turns = 0

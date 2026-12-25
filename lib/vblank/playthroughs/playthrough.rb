@@ -360,7 +360,8 @@ module VBlank
         raise ArgumentError, "A save plays on the emulator alone. To play on #{on}, leave the save out." if save
 
         yjit = cartridge.yjit if cartridge.is_a?(UnbuiltGame)
-        LoweredGame.new(program, on, speaker: speaker, match: match, seed: seed, yjit: yjit)
+        names_from = cartridge if cartridge.is_a?(UnbuiltGame)
+        LoweredGame.new(program, on, speaker: speaker, match: match, seed: seed, yjit: yjit, names_from: names_from)
       end
 
       # What a playing can count in passes. The same buttons on the same pass give the same game only

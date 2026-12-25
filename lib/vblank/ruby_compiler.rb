@@ -43,6 +43,7 @@ require_relative "ruby_compiler/unpacking_handles" # What an unpacking routine m
 require_relative "ruby_compiler/setup_word_tests" # Whether a test the game changes picks setup's words
 require_relative "ruby_compiler/reading_verbs"    # The verbs that go on reading a number setup hands them
 require_relative "ruby_compiler/kept_places"      # The places of the plain numbers a save record keeps
+require_relative "ruby_compiler/kept_names"        # The variable of each name a game's author gave
 require_relative "ruby_compiler/initialize_watch"  # The traces that tell which objects setup made
 require_relative "ruby_compiler/memo_slots"        # What a scene's initialize put in a slot a helper keeps
 require_relative "ruby_compiler/outside_changes"  # What a scene's making changes outside the scene

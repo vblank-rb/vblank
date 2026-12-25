@@ -518,6 +518,10 @@ module VBlank
       # Is the pool built to copy a thing as it is taken out, for the places that keep one?
       def keeps_removed? = @pool.keeps_removed?
 
+      # The list that keeps the field +member+ of a thing taken out, or nil where none is copied,
+      # for a test that reads by name a thing a place keeps (KeptNames).
+      def removed_list_name(member) = @removed_room&.fetch(member)&.name
+
       # The game keeps a thing and takes things out of the Array: the game is built again with the
       # pool copying them.
       def note_kept_and_removed

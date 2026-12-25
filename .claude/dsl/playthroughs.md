@@ -35,6 +35,25 @@ verb here; the entries after it tell each one in full.
   ```
 
 - **The steps** are a script's, each told under `VBlank.playthrough` below: `press`, `hold`, `wait`, `wait_until`, `hold_until`, `steer`, `repeat_until` and `moment`.
+- **`game[:name]` reads the game's state by the names you wrote**, as Ruby holds it then. `game[:score]` is the local `score` or the `@score` of the game block; if the game has both, it is refused. `game[:play].pointer.square` goes on through the fields of an object. A field also reads with brackets: `game[:play][:state]`.
+
+  ```ruby
+  assert_equal :aim, game[:play].state            # a Symbol is a Symbol, and nil is nil
+  assert_equal [5, 0, 2], game[:board]            # an Array
+  assert_equal Spot.new(3, 4), game[:cursor]      # a Struct of your own class
+  assert_equal({ lives: 3 }, game[:stats])        # a Hash
+  assert_equal [20, 45], game[:balls].map(&:x)    # objects the game made
+  ```
+
+  - What `game[...]` gives is always the state as it stood when you read it, a copy, whatever it is: a number, an Array or an object. Read again after a step. `before = game[:board]` keeps the board as it was.
+  - A fraction reads as a Float, kept in steps of 1/65536. Test it with `assert_in_delta`.
+  - An object of a class of your own reads its fields, by their names. `assert_instance_of` and `is_a?` answer, but a `case` on the object does not match its class.
+  - A method of the object answers only where all it does is give a field: `attr_reader`'s, or a `def` that only gives its `@` variable. With `def open? = @open`, `game[:door].open?` reads `@open`. Any other method is refused, and so is a field given arguments, since a test cannot run the game's code on a copy.
+  - Two reads of an object are equal only when you read them at one moment of one play, and they are of one object. Any other `==` of two object reads is refused: compare a field. A test cannot set a field of a read, since it is a copy.
+  - A Hash lists its keys in the order they were first put in: a key taken out and put in again keeps its old place. Comparing two Hashes does not mind the order. A Hash with a key that is not a Symbol, a String or a whole number cannot be read: read what is in it by its own name.
+  - A name that never changes as the game plays is not kept, and the failure lists the names that are. Test such a value in plain Ruby. A local made inside the loop is not kept either. A value the game makes as it plays, with `||=` or `once`, may not be kept yet.
+  - A name two things have does not read, and the failure says how to ask for each: a local and an `@` name of one spelling (`game[:@score]` is always the `@` one), or two locals of one name in two parts. An object the game let go of does not read, since another may be in its place.
+  - A sprite or a background does not read this way: use `game.sprite(:name)`. Text with a number in it, such as `"LEVEL #{level}"`, does not read either: test the number.
 - **`game` is the running game**, inside the block. `game.var(:x)` reads a number by the name the game gives it, `game.list(:trail)` reads an Array of numbers, and `game.screenshot("shot.png")` writes the picture. A test class that has a `let(:game)` of its own must give it another name.
 - **A failure says where it was** and how to see it again. With `assert_equal 120` in the test above, where x is 100, the report is:
 

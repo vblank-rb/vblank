@@ -61,8 +61,11 @@ module VBlank
       # takes one (Playthrough::SEEDED_WAYS); nil adds nothing. +yjit+ is whether a game built as
       # Ruby plays with YJIT (Ruby::HeadlessRun#play_with_yjit); nil is as the Ruby running this has
       # it.
-      def initialize(program, way, speaker: false, match: nil, seed: nil, yjit: nil)
+      # +names_from+ is what tells where the game keeps its author's names (UnbuiltGame), asked
+      # only where a name is read.
+      def initialize(program, way, speaker: false, match: nil, seed: nil, yjit: nil, names_from: nil)
         @console = program.described_console
+        @names_from = names_from
         @run = LoweredGame.run_for(way).new
         @run.play_as_match(seed: match.seed, players: match.players) if match
         @run.mix_seed_after_setup(seed) if seed
@@ -110,6 +113,15 @@ module VBlank
 
       # The variables asked for by name, in the order first asked.
       def names_asked = @names_asked ||= []
+
+      # The game's state by the names its author gave it, as it stands now (KeptReader):
+      # `game[:score]`, or `game[:play].pointer.square`.
+      def [](name)
+        table = @names_from&.named_state or
+          raise ArgumentError, "This game's state cannot be read by name. To read it, use `game.var`."
+
+        KeptReader.new(self, table)[name]
+      end
 
       def var(name)
         @run.var(name).tap { names_asked << name.to_sym unless names_asked.include?(name.to_sym) }

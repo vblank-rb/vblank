@@ -182,6 +182,17 @@ module VBlank
       # How many slots the objects setup made took.
       def pinned_count = @pinned.size
 
+      # The names of the lists one field is kept in: its +values+, the one that says which slots
+      # hold nil, the byte beside each that says its kind, and those of the numbers of its words.
+      # Each is nil, or +slots+ empty, where the field has none.
+      FieldListNames = Data.define(:values, :is_nil, :kinds, :slots)
+
+      # The lists field +name+ is kept in, for a test that reads it by name (KeptNames).
+      def field_list_names(name)
+        FieldListNames.new(values: @lists[name]&.name, is_nil: @absent_lists[name]&.name, kinds: @tags[name]&.name,
+                           slots: (@slot_lists[name] || []).map(&:name))
+      end
+
       # Was a slot of the room ever given to a holder that outlasts the pass?
       def held? = !@held_by.empty?
 
@@ -474,6 +485,11 @@ module VBlank
 
       # The slot +object+, an object setup made, holds here, or nil where it has none.
       def pinned_number(object) = @pinned[object]
+
+      # For a test that reads by name an object setup made, in slot +slot+ (KeptNames): nil where
+      # a name holds it there for the whole game, else the list that keeps the pass each slot was
+      # last let go of or taken in, which is above 0 once either happens to it.
+      def setup_slot_stamp_list(slot) = (@made_on.name unless @held_for_good[slot])
 
       # Each object setup made that has a slot of its own here, and the line that first held it.
       def pinned_objects = @pinned.keys.map { |object| [object, @pinned_at.fetch(object)] }

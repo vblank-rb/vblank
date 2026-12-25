@@ -20,9 +20,11 @@ module VBlank
       # +program+ is the checked program (Cartridge::Game#checked_program). +title+ is the game's
       # title, and +source+ what it was built from (the game file's text, its settings), for the
       # checksum a tape writes in its heading for a person. +yjit+ is whether the game plays with
-      # YJIT where it plays as Ruby; nil is as the Ruby running this has it.
-      def initialize(program, title:, source:, yjit: nil)
+      # YJIT where it plays as Ruby; nil is as the Ruby running this has it. +named_state+ gives the
+      # table of where the build of +program+ keeps each of its author's names, when first asked.
+      def initialize(program, title:, source:, yjit: nil, named_state: nil)
         @source_program = program
+        @make_named_state = named_state
         @yjit = yjit
         @title = title.to_s
         @checksum = Zlib.crc32(source.to_s)
@@ -32,10 +34,17 @@ module VBlank
       # every build makes, and none of what only a cartridge needs (lowering it, measuring it, putting
       # it together). Made once, it plays on every way that runs the game itself, with a seed per
       # playing (Playthrough#play) as often as wanted. +settings+, +console+, +err+ and +progress+ are
-      # as for Cartridge::Game#checked_program.
+      # as for Cartridge::Game#played_parts.
       def self.of(game, settings: {}, console: game.consoles.first, err: $stderr, progress: Messages::Progress.silent)
-        program = game.checked_program(settings: settings, console: console, err: err, progress: progress)
-        new(program, title: game.title, source: [game.title, settings, console])
+        parts = game.played_parts(settings: settings, console: console, err: err, progress: progress)
+        new(parts.program, title: game.title, source: [game.title, settings, console], named_state: parts.named_state)
+      end
+
+      # Where the game keeps the value of each of its author's names (IR::NamedState), made when
+      # first asked, or nil where it cannot be told.
+      def named_state
+        @named_state = @make_named_state&.call unless defined?(@named_state)
+        @named_state
       end
 
       def console = @source_program.console

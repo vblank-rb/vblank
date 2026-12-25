@@ -14,7 +14,7 @@ module VBlank
     #       play Checkers::GAME do
     #         press :a
     #         wait_until("the board is up") { game.var(:screen) == 1 }
-    #         assert_equal 23, game.var(:pointer_square)
+    #         assert_equal 23, game[:play].pointer.square
     #       end
     #     end
     #   end
@@ -22,6 +22,13 @@ module VBlank
     # The steps are a playthrough's (Playthroughs::Playthrough): +press+, +hold+, +wait+,
     # +wait_until+, +hold_until+, +steer+, +repeat_until+ and +moment+. Inside the block +game+ is
     # the running game. The game plays on the interpreter, from power-on, and no cartridge is built.
+    #
+    # A test reads the game's state by the names the game's author gave it: `game[:score]` for the
+    # local or the `@score` of the game block, and `game[:play].pointer.square` for a field of the
+    # object in `play` (Playthroughs::KeptReader). A value comes back as Ruby holds it, a Symbol
+    # as a Symbol and nil as nil, an Array as an Array, a Struct as one of the game's own class.
+    # Everything read is a copy of the state at that moment, so a test reads again after a step. A
+    # name that never changes as the game plays is not kept.
     #
     # A failure in the block says where it was, the steps with their frames, the state of the game,
     # where a picture of the screen is, and the command that plays the same presses again.

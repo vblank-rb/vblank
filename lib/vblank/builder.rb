@@ -967,6 +967,10 @@ module VBlank
     # (RubyCompiler::PerFrameVerbs#mark_checked_stops).
     def mark_checked_stops; end
 
+    # Where the game keeps the value of each of its author's names, for a build from plain Ruby
+    # (RubyCompiler::PerFrameVerbs#named_state_table); nil for a game with none to tell.
+    def named_state_table = nil
+
     # Build every routine body not built yet (+emitted+ holds which are), each into a func
     # node of its own — but, +holding_back+, not the ones #build_last named.
     def emit_bodies(emitted, default_screen_mode, holding_back: false)

@@ -15,6 +15,7 @@
 #
 # Included by test/all/vblank/dsl/test_plain_ruby_answers.rb, which holds the cases.
 require "object_array_reading"
+require "kept_names_agreement"
 
 # These tests are about the words a refusal prints for a call the compiler would otherwise keep
 # (VBlank::RubyCompiler.keeping_calls?), so they build with that off.
@@ -58,10 +59,11 @@ module RubyAnswers
   # block. `game_loop` keeps its body, run once for each pass when the case's block is done, and
   # where it was written, which is where the names a case reads are found.
   class Stage
-    # Runs the block as each pass ends, where it is given one.
-    def initialize(passes, features_built: [], &at_pass_end)
+    # Runs the block as each pass ends, where it is given one, and +at_start+ once setup has run.
+    def initialize(passes, features_built: [], at_start: nil, &at_pass_end)
       @passes = passes
       @features_built = features_built
+      @at_start = at_start
       @at_pass_end = at_pass_end
       @funcs = {}
       # Each object made while a scene or a part is made, found by its `initialize` running.
@@ -90,6 +92,7 @@ module RubyAnswers
     end
 
     def play
+      @at_start&.call(self)
       @passes.times do
         @timer_reaches = Hash.new(0)
         drawn.clear
@@ -99,7 +102,12 @@ module RubyAnswers
     end
 
     # What +name+ holds now.
-    def read(name) = @body.binding.local_variable_get(name)
+    def read(name)
+      # A case's `@` variable is the stage's, which the case's block runs on.
+      return instance_variable_get(name) if name.start_with?("@") # rubocop:disable VBlank/ReachAround -- see above
+
+      @body.binding.local_variable_get(name)
+    end
 
     # Whether this build has the feature, as the case named them (RubyAnswers#with_features).
     def feature?(name) = @features_built.include?(name)
@@ -107,7 +115,13 @@ module RubyAnswers
     def held(*) = false
     # `roll` of a range of one number sets the game block's local of that name, as the game's
     # `roll` does.
-    def roll(name, range) = (@body&.binding || @setup_binding).local_variable_set(name, range.begin)
+    def roll(name, range)
+      rolled << name
+      (@body&.binding || @setup_binding).local_variable_set(name, range.begin)
+    end
+
+    # The names the case rolls, whose numbers the game draws by chance and Ruby here does not.
+    def rolled = (@rolled ||= [])
     def screen(*, **) = nil
     def clear_screen(*) = nil
     # What a game that draws sprites sets up, which plain Ruby has no picture for.
@@ -399,16 +413,67 @@ module RubyAnswers
 
   # The case named +name+ answers as Ruby does as each of +passes+ passes ends, for each of +reads+, on
   # each front end +on+ names.
-  private def agrees(name, reads:, passes: 2, on: COMPILER, rooms: {}, &game)
+  private def agrees(name, reads:, passes: 2, on: COMPILER, rooms: {}, wrong_by_name: [], &game)
+    # The interpreter's game is read by name too, as a test's play reads it (Testing::Play). It is
+    # built once, as a play builds it, and that one play answers for both.
+    by_play = game_player.is_a?(VBlank::IR::Backends::Reference)
     # Built before Ruby plays the case: a part made outside the game (and so outside what a build
     # puts back) keeps what Ruby's run changed in it, and the build would then start from that.
-    programs = on.to_h { |front_end| [front_end, built_program(front_end, rooms: rooms, &game)] }
-    ruby = ruby_answers_by_pass(passes, reads, &game)
-    start = ruby_answers(0, reads, &game)
-    programs.each do |front_end, program|
-      differences = differences_by_pass(program, ruby, start)
-      assert_empty differences, "#{name}: the game built #{front_end} does not answer as Ruby does"
+    built = on.to_h do |front_end|
+      made = by_play ? played_case(front_end, rooms: rooms, &game) : built_game(front_end, rooms: rooms, &game)
+      [front_end, made]
     end
+    # +wrong_by_name+ are names of the game block that are known to read otherwise than Ruby holds
+    # them. They are not read back by name, and are counted with the refused names.
+    names = KeptNamesAgreement.block_names(game) - wrong_by_name
+    forms = []
+    ruby = ruby_answers_by_pass(passes, reads, forms: forms, names: names, &game)
+    start = ruby_answers(0, reads, &game)
+    refusals = []
+    built.each do |front_end, made|
+      differences, by_name =
+        if by_play then differences_in_play(made, ruby, start, forms, refusals)
+        else [differences_by_pass(made.program, ruby, start), []]
+        end
+      assert_empty differences, "#{name}: the game built #{front_end} does not answer as Ruby does"
+      assert_empty by_name, "#{name}: a play reads by name other than Ruby holds"
+    end
+    return unless by_play
+
+    wrong = wrong_by_name.map { |local| "#{local}: not read back, known to differ from Ruby" }
+    KeptNamesAgreement.note_refusals(name, refusals + wrong, forms)
+  end
+
+  # The case's game as a test's play makes it (Playthroughs::UnbuiltGame), from a game declared
+  # as `VBlank.game` declares one.
+  private def played_case(front_end, rooms:, &game)
+    declared = VBlank::Cartridge::Game.new("CASE", consoles: %i[gba], options: answer_options,
+                                                   block: game_block_for(front_end, game, rooms: rooms))
+    VBlank::Playthroughs::UnbuiltGame.of(declared, err: StringIO.new)
+  end
+
+  # What one play of +unbuilt+ answers otherwise than Ruby, in words, as the first pass that differs
+  # ends: its numbers and lists beside +ruby+ (#differences_by_pass), and what it reads by name
+  # beside +forms+. The names it was refused are put in +refusals+.
+  private def differences_in_play(unbuilt, ruby, start, forms, refusals)
+    playing = VBlank::Playthroughs::ImmediatePlaying.new("CASE", unbuilt)
+    ruby.each_with_index do |answers, at|
+      playing.wait(frames: 1)
+      assert_equal at + 1, playing.game.passes
+      found = differences(playing.game, answers, start, at)
+      by_name = KeptNamesAgreement.differences(playing.game, forms, at, refusals).map { |each| "after pass #{at + 1}: #{each}" }
+      return [found, by_name] unless found.empty? && by_name.empty?
+    end
+    [[], []]
+  ensure
+    playing&.finish
+  end
+
+  # The forms of +names+ (KeptNamesAgreement.form) as +stage+ holds them now, without those the
+  # case rolled.
+  private def ruby_forms(stage, names)
+    made = {}.compare_by_identity
+    (names - stage.rolled).to_h { |name| [name, KeptNamesAgreement.form(stage.read(name), made)] }
   end
 
   # The case named +name+ shows what plain Ruby draws in its pass +passes+: the picture is held to
@@ -450,12 +515,14 @@ module RubyAnswers
     player = game_player
     found = []
     ended = -1 # the game waits for a vblank before each pass, the first too
+    compare = ->(at) { found = differences(player, ruby[at], start, at) }
     player.each_vblank do
-      found = differences(player, ruby[ended], start, ended) if found.empty? && ended >= 0
+      compare.call(ended) if found.empty? && ended >= 0
       ended += 1
     end
     player.run(program, frames: ruby.size)
-    found.empty? ? differences(player, ruby.last, start, ruby.size - 1) : found
+    compare.call(ruby.size - 1) if found.empty?
+    found
   end
 
   private def differences(player, answers, start, at)
@@ -511,10 +578,16 @@ module RubyAnswers
     reads.to_h { |read| [read, as_it_is_now(stage.read(read))] }
   end
 
-  # The same as each pass ends.
-  private def ruby_answers_by_pass(passes, reads, &game)
+  # The same as each pass ends. +forms+, where given, gets the forms of +names+ as setup ends and
+  # then as each pass ends, of one run, so that each object in them is one Ruby object throughout.
+  private def ruby_answers_by_pass(passes, reads, forms: nil, names: [], &game)
     [].tap do |answers|
-      run_as_ruby(Stage.new(passes, features_built: @answer_features_built || []) { |stage| answers << reads.to_h { |read| [read, as_it_is_now(stage.read(read))] } }, &game)
+      at_pass_end = lambda do |stage|
+        answers << reads.to_h { |read| [read, as_it_is_now(stage.read(read))] }
+        forms << ruby_forms(stage, names) if forms
+      end
+      at_start = ->(stage) { forms << ruby_forms(stage, names) } if forms
+      run_as_ruby(Stage.new(passes, features_built: @answer_features_built || [], at_start: at_start, &at_pass_end), &game)
     end
   end
 
@@ -557,13 +630,17 @@ module RubyAnswers
   # +console+ names the console the game is built for where its numbers depend on that console's screen
   # (a clamp to the screen), nil for the build's default.
   private def built_program(front_end = :compiled, rooms: {}, shortcuts: nil, console: nil, &game)
+    built_game(front_end, rooms: rooms, shortcuts: shortcuts, console: console, &game).program
+  end
+
+  private def built_game(front_end = :compiled, rooms: {}, shortcuts: nil, console: nil, &game)
     evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts),
                                                      options: answer_options(console: console))
     program = evaluated.program
     errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
     raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?
 
-    program
+    evaluated
   end
 
   # The game played for +passes+ passes: the interpreter starts its first pass in the first frame.
@@ -605,7 +682,7 @@ module RubyAnswers
 
       return nil if nil_in_game?(player, read)
 
-      fraction_in_game?(player, read) ? player[read] / (1 << VBlank::DSL::Fraction::DEFAULT_BITS).to_f : player[read]
+      fraction_in_game?(player, read) ? player.var(read) / (1 << VBlank::DSL::Fraction::DEFAULT_BITS).to_f : player.var(read)
     end
   end
 
@@ -614,14 +691,14 @@ module RubyAnswers
   # (`<name>_kind`) that says so.
   private def fraction_in_game?(player, read)
     kind = :"#{read}_kind"
-    player.respond_to?(:var?) && player.var?(kind) && player[kind] == VBlank::RubyCompiler::Kinds::Mixed::FRACTION
+    player.respond_to?(:var?) && player.var?(kind) && player.var(kind) == VBlank::RubyCompiler::Kinds::Mixed::FRACTION
   end
 
   # Does the game hold nil in the place +read+? A number that may be nil has a variable beside it
   # (`<name>_is_nil`) that holds 1 where the place holds nil, and the number itself is then 0.
   private def nil_in_game?(player, read)
     flag = :"#{read}_is_nil"
-    player.respond_to?(:var?) && player.var?(flag) && player[flag] == 1
+    player.respond_to?(:var?) && player.var?(flag) && player.var(flag) == 1
   end
 
   # +answer+, kept whatever a later pass changes in it.

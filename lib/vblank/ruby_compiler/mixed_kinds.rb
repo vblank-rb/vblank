@@ -42,6 +42,10 @@ module VBlank
         # bits). A whole number beside it is kept as it is, so 3 and 3.0 stay apart.
         FRACTION = 4
 
+        # The kind of value each number of the byte beside the place's number says it holds.
+        KIND_BY_TAG = { FLAG => :flag, NUMBER => :number, NIL => :nil, WORDS => :words, FRACTION => :fraction,
+                        SYMBOL => :state }.freeze
+
         attr_reader :handle, :tag, :words
 
         # The place a String worked out from a read of this one is made from, nil where it has none.

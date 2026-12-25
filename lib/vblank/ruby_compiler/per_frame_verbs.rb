@@ -3182,6 +3182,52 @@ module VBlank
       # A kind byte is written that says true or false (Kinds::Mixed::FLAG).
       def note_flag_byte = @ruby_compiler_flag_bytes = true
 
+      # Where the game keeps the value of each of its author's names (KeptNames), for a test that
+      # plays it. Asked of a finished build, and only when a play first reads a name.
+      def named_state_table
+        KeptNames.new(self, states: @ruby_compiler_states, words: @ruby_compiler_words,
+                            block_variables: game_block_variable_names, local_declarations: setup_local_declaration_counts).table
+      end
+
+      # How many scopes of setup declare each local: the game block's, that of each `part` block,
+      # and that of each other block of setup that declares a routine, since the routine can keep
+      # its locals. A name two of them declare is two locals (KeptNames).
+      def setup_local_declaration_counts
+        block = Source.tree_of(@ruby_compiler_game_block).node
+        counts = block.locals.tally
+        parts = {}.compare_by_identity
+        queue = block.compact_child_nodes
+        until queue.empty?
+          node = queue.shift
+          next if routine_declaration?(node)
+
+          parts[node.block] = true if Prism::CallNode === node && node.name == :part && node.block
+          if (Prism::BlockNode === node || Prism::LambdaNode === node) && (parts.key?(node) || routine_declared_under?(node))
+            node.locals.each { |name| counts[name] = counts.fetch(name, 0) + 1 }
+          end
+          queue.concat(node.compact_child_nodes)
+        end
+        counts
+      end
+
+      # Is +node+ a line whose block is a routine, which runs as the game plays: the loop, or a
+      # line such as `func :name do ... end`?
+      def routine_declaration?(node)
+        Prism::CallNode === node && node.receiver.nil? && !node.block.nil? &&
+          (node.name == :game_loop || Loops::ROUTINE_VERBS.include?(node.name))
+      end
+
+      def routine_declared_under?(node)
+        queue = node.compact_child_nodes
+        until queue.empty?
+          found = queue.shift
+          return true if routine_declaration?(found)
+
+          queue.concat(found.compact_child_nodes)
+        end
+        false
+      end
+
       # The stops of #record_nil_stop and #record_stop that are checks of a number the game works
       # out, marked once every line is walked, so that no build warns of them.
       def mark_checked_stops

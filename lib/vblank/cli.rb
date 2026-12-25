@@ -1647,12 +1647,12 @@ module VBlank
     #
     # +for_computer+ is what the game's `built_for_computer?` answers. A run written out for an
     # emulator is built as the cartridge is, with false, so the run is the game the cartridge holds.
-    def program_to_run(game, console: console_to_play(game), for_computer: true)
+    def program_to_run(game, console: console_to_play(game), for_computer: true, on_read: nil)
       # A big game takes a while to read and check, and somebody is waiting for the window, so a
       # status line goes out before the first phase starts. It says what is happening and no more.
       say "Building #{game.title} - Please wait."
       game.checked_program(progress: build_progress, settings: given_settings, console: console,
-                           for_computer: for_computer)
+                           for_computer: for_computer, on_read: on_read)
     rescue ArgumentError, VBlank::BuildError => e
       raise build_stopped(e)
     end
@@ -1975,8 +1975,12 @@ module VBlank
       command.play(on: way, window: window, export_cartridge: export, progress: build_progress) do
         game = load_game(game_file)
         refuse_export_for_other_console!(game)
-        program = exporting? ? program_to_run(game, console: EXPORTED_CONSOLE, for_computer: false) : program_to_run(game)
-        VBlank::Playthroughs::UnbuiltGame.new(program, title: game.title, yjit: play_with_yjit?,
+        # The build is kept for the names' table, which a script that reads a name asks for.
+        built = nil
+        keep = ->(evaluated) { built = evaluated }
+        program = exporting? ? program_to_run(game, console: EXPORTED_CONSOLE, for_computer: false, on_read: keep) : program_to_run(game, on_read: keep)
+        names = -> { built.named_state_table }
+        VBlank::Playthroughs::UnbuiltGame.new(program, title: game.title, yjit: play_with_yjit?, named_state: names,
                                                        source: [File.binread(game_file), given_settings, *(chosen_slices unless chosen_slices.empty?), program.console])
       end
     rescue VBlank::Playthroughs::CommandLine::Refused => e

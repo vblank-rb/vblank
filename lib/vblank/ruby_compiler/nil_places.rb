@@ -157,6 +157,9 @@ module VBlank
         # The place's FixedField, or nil where it holds anything else.
         def fixed_field = @held.is_a?(FixedField) ? @held : nil
         def or_nil? = true
+
+        def kept_value(names) = @held ? names.variable_place(@held) : IR::NamedState::Constant.new(value: nil)
+
         def read
           @read_while_empty = true if @held.nil?
           @held&.read
