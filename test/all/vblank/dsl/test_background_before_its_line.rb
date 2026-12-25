@@ -122,14 +122,17 @@ class TestBackgroundBeforeItsLine < Minitest::Test
   end
 
   def test_a_sprite_and_words_declared_after_the_screen_changes_show_from_the_first_pass
-    skip_on_gbc "the Color build shows no sprite on the first pass after its screen changes to a background's tiles"
     assert_console_shows declared_after_game, frame: 8
   end
 
   # It moves for the first passes and then holds still.
   def test_a_sprite_declared_after_the_change_leaves_nothing_behind_as_it_moves
-    skip_on_gbc "the Color build shows no sprite on the first pass after its screen changes to a background's tiles"
     assert_console_shows moved_after_game, frame: 10
+  end
+
+  # The sprite is not on the tiles until a background is put up there.
+  def test_a_sprite_stays_off_the_tiles_until_a_background_goes_up
+    assert_console_shows declared_after_game(waits_on_tiles: 3), frame: 10
   end
 
   def test_a_setting_up_that_goes_painted_then_tiles_then_painted_ends_on_the_painted_screen
@@ -192,7 +195,7 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     end
   end
 
-  private def declared_after_game
+  private def declared_after_game(waits_on_tiles: 0)
     console = game_console
     VBlank.game("DECLAREDAFTER", consoles: [console]) do
       image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
@@ -202,6 +205,7 @@ class TestBackgroundBeforeItsLine < Minitest::Test
       wait_vblank
       wait_vblank
       screen :tiled
+      waits_on_tiles.times { wait_vblank }
       background :field, tiles: :t, map: ["a" * 4] * 2
       sprite :a, at: [80, 40]
       draw_text "HI", 40, 80, :white

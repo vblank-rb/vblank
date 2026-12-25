@@ -880,10 +880,20 @@ module VBlank
               end
               always.scenery.each do |bg|
                 emit_forget_kept_cells(bg)
-                emit_where_up(bg) { background_put_up(bg) }
+                emit_where_up(bg) do
+                  background_put_up(bg)
+                  emit_sprites_shown_after_put_up
+                end
               end
               emit_bar_shown_early_noted
               @asm.label(unchanged)
+            end
+
+            # A screen of tiles can take over with sprites already placed, whose layer the painted
+            # screen switched off (rt_screen). A background put up there shows them from the next
+            # blank, as the interpreter's view built for it has them (Reference#put_up_background).
+            def emit_sprites_shown_after_put_up
+              @asm.call("rt_sprites_on") if screen_modes.crosses_display_systems? && !@objects.empty?
             end
 
             # The scene's screen, then its scenery: what it shows goes up as it arrives, and what the
@@ -1208,6 +1218,7 @@ module VBlank
               emit_replay_kept_cells(node)
               emit_background_up_note(node)
               emit_bar_beside(node)
+              emit_sprites_shown_after_put_up
             end
 
             # A line in a routine of a game whose own screen is painted, or that names none: it can
@@ -1223,6 +1234,7 @@ module VBlank
               @asm.jump(done)
               @asm.label(tiles)
               background_put_up(node, again: true)
+              emit_sprites_shown_after_put_up
               emit_replay_kept_cells(node)
               @asm.label(done)
               emit_background_up_note(node)
