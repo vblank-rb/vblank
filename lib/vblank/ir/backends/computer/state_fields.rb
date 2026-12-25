@@ -46,7 +46,7 @@ module VBlank
           MOST_SEE_THROUGH = 16 # the most see-through layers a screen has
 
           # How many numbers a runtime writes for one of each thing below: the runtimes' layouts.
-          BACKGROUND_NUMBERS = 20 # one background in "tiled.backgrounds"
+          BACKGROUND_NUMBERS = 21 # one background in "tiled.backgrounds"
           PLACED_SPRITE_NUMBERS = 12 # one sprite in "sprites.drawing" and "sprites.kept"
           LOUDNESS_NUMBERS = 4 # a voice's loudness: now, samples a step holds, samples left, swelling
           SOUND_NUMBERS = 3 + 4 + 5 # the sound's carry, slide clock and waveform, a speaker for each of four voices, the blanks so far, the game's own sounds kept, the samples to the frame sequencer's next tick, and the frame's samples and how many of them the voices have made
@@ -126,7 +126,7 @@ module VBlank
             Field.new(name: "tiled.held", count: :held_tiles, feature: :tiled), # background, column, row, tile
             # For each background, what its name keeps: whether it has its own cells, the map they
             # copy and the background whose map it is, the scroll, the colours named, the box, the
-            # turn, the status bar's place, covering the sprites, and bends kept.
+            # turn, the status bar's place, covering the sprites, bends kept, and ever put up.
             Field.new(name: "tiled.backgrounds", count: :backgrounds, feature: :tiled),
             Field.new(name: "tiled.cells", count: :own_cells, feature: :tiled), # each own copy of a map, in turn
             Field.new(name: "tiled.bends", count: :bent_lines, feature: :tiled), # a screen's lines for each bend worked out

@@ -944,6 +944,7 @@ end
 def rg_screen_cross_to(new_kind, two_pages, new_backdrop)
   return rg_screen_set(new_kind, two_pages, new_backdrop) if @rg_kind >= 0 && @rg_kind != new_kind
 
+  @rg_kind = new_kind # up from here, named or not, so a screen of another kind takes over
   rg_show_backdrop(new_backdrop)
   0
 end

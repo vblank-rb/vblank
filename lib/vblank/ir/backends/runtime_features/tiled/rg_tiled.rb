@@ -356,6 +356,7 @@ def rg_background_put_up(background)
     @rg_boxes[rg_keeper_of(background)] = nil # its scene puts it up showing everywhere
   end
   @rg_shown_backgrounds << background
+  @rg_put_up_once[background] = true
   rg_put_up_early_bar unless rg_painted_screen? || rg_bar?(background)
   # A status bar goes up at its declared row, and where the game has moved it the write after moves
   # it (Reference#put_up_where_game_left_it).
@@ -390,7 +391,10 @@ end
 # Reference#put_up_early_bar
 def rg_put_up_early_bar
   bar = @rg_game_picture_sizes[RG_SIZE_EARLY_BAR]
-  @rg_shown_backgrounds << bar if bar >= 0 && !@rg_shown_backgrounds.include?(bar)
+  return if bar < 0 || @rg_shown_backgrounds.include?(bar)
+
+  @rg_shown_backgrounds << bar
+  @rg_put_up_once[bar] = true
 end
 
 # Reference#exec_scroll_background
@@ -1098,6 +1102,8 @@ def rg_tiled_setup
   @rg_scrolls = Array.new(RG_MAX_BACKGROUNDS) { [0, 0] }
   @rg_bar_tops = Array.new(RG_MAX_BACKGROUNDS, 0) # where each status bar was last placed
   @rg_bar_placed = Array.new(RG_MAX_BACKGROUNDS, false) # ...and whether it has been
+  # Which backgrounds have ever been put up, by entry (Reference @put_up_once).
+  @rg_put_up_once = Array.new(RG_MAX_BACKGROUNDS, false)
   # The box each is held to (@bg_box): left, top, and the column and row just past it, kept to the
   # screen (Reference#screen_box), or nil where it shows everywhere.
   @rg_boxes = Array.new(RG_MAX_BACKGROUNDS)
@@ -1122,7 +1128,7 @@ def rg_tiled_screen_crossed(new_kind)
 
   @rg_game_picture_sizes[RG_SIZE_ALWAYS_UP].times do |i|
     rg_forget_own_cells(@rg_game_always_up[i])
-    rg_background_put_up(@rg_game_always_up[i])
+    rg_background_put_up(@rg_game_always_up[i]) if @rg_put_up_once[@rg_game_always_up[i]]
   end
 end
 
@@ -1241,11 +1247,11 @@ RgHeldTile = Data.define(:background, :col, :row, :tile)
 # "tiled.backgrounds", one a background, by the entry that keeps its name: whether it has cells of
 # its own and the map they copy, its scroll, the colours last named, its box (nought throughout
 # where it is held to none), its turn, where its status bar was placed and whether, whether the bar
-# covers the sprites, and whether its bends were worked out.
+# covers the sprites, whether its bends were worked out, and whether it has ever been put up.
 RgBackgroundFields = Data.define(:own_cells, :map_which, :map_of, :scroll_x, :scroll_y, :colors_told,
                                 :boxed, :box_left, :box_top, :box_right, :box_bottom,
                                 :turned, :angle, :size, :pivot_x, :pivot_y,
-                                :bar_top, :bar_placed, :bar_covers, :bends_kept)
+                                :bar_top, :bar_placed, :bar_covers, :bends_kept, :put_up_once)
 
 # How many cells a copy of map +which+ of entry +of+ holds.
 def rg_map_copy_cell_count(of, which)
@@ -1267,7 +1273,8 @@ def rg_background_fields(background)
     boxed: rg_state_flag(!@rg_boxes[background].nil?), box_left: left, box_top: top, box_right: right, box_bottom: bottom,
     turned: rg_state_flag(turn.turned), angle: turn.angle, size: turn.size, pivot_x: turn.pivot_x, pivot_y: turn.pivot_y,
     bar_top: @rg_bar_tops[background], bar_placed: rg_state_flag(@rg_bar_placed[background]),
-    bar_covers: rg_state_flag(@rg_bar_covers[background]), bends_kept: rg_state_flag(!@rg_bend_lines[background].nil?)
+    bar_covers: rg_state_flag(@rg_bar_covers[background]), bends_kept: rg_state_flag(!@rg_bend_lines[background].nil?),
+    put_up_once: rg_state_flag(@rg_put_up_once[background])
   )
 end
 
@@ -1286,6 +1293,7 @@ def rg_read_background_fields(background, fields)
   @rg_bar_tops[background] = fields.bar_top
   @rg_bar_placed[background] = fields.bar_placed != 0
   @rg_bar_covers[background] = fields.bar_covers != 0
+  @rg_put_up_once[background] = fields.put_up_once != 0
 end
 
 # rg_hook_visit_state (rg_tiled.c's rg_tiled_visit_state): the scenery up and the changes waiting,

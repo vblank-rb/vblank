@@ -346,6 +346,7 @@ module VBlank
           @layer_stack = []        # the layers the program declared, backmost first
           @see_through = nil       # ...and which of them you can see through, and by how much
           @bg_shown = []           # the backgrounds painted onto the screen so far, in that order
+          @put_up_once = Set.new.compare_by_identity # every background declaration that has ever been put up
           @tables = {}             # name -> { values:, signed: } (a read-only ROM table)
           @shadings = {}           # name -> Shade (a game's shading, see Nodes::Shading)
           @shaded_pictures = {}    # name -> the Bitmap of a picture given as numbers into a shading's colours
@@ -1340,20 +1341,26 @@ module VBlank
         # backdrop is the game's, or black on a painted screen (Arrival#backdrop).
         def cross_to_scene_screen(arrival)
           screen = IR::Modes::SCREEN_OF_MODE.fetch(arrival.mode)
-          return show_backdrop(arrival.backdrop) unless IR::SceneHandover.crossing?(@screen_mode, screen)
+          unless IR::SceneHandover.crossing?(@screen_mode, screen)
+            # The scene's screen is up from here, whether or not a line named one, so a screen of
+            # another kind after it takes over.
+            @screen_mode ||= screen
+            return show_backdrop(arrival.backdrop)
+          end
 
           exec_screen(Build.screen(screen, buffered: arrival.mode == IR::Modes::BUFFERED), backdrop: arrival.backdrop)
         end
 
         # Put up again what every screen drawn from tiles shows, once a screen of another kind
         # has replaced the display (see IR::SceneHandover#always_up): nothing else would, since
-        # its statements ran once, at power-on. As declared — every changed cell and the map
-        # chosen were left behind with the display.
+        # a line in the setting up does not run again. As declared — every changed cell and the
+        # map chosen were left behind with the display. A background whose line has not run yet
+        # stays down until it does.
         def put_up_always_up
           always = @handover.always_up
           always.scenery.each do |bg|
             @bg_maps.delete(bg.name)
-            put_up_background(bg)
+            put_up_background(bg) if @put_up_once.include?(bg)
           end
           always.map_choices.each { |var| @vars[var] = 0 }
           (always.painted_tiles + always.painted_pictures).each { |run| copy_run_tiles(run) }
@@ -2037,6 +2044,7 @@ module VBlank
           # again over it.
           over = @bg_shown.select { |bg| behind?(node, bg) }
           @bg_shown << node
+          @put_up_once << node
           put_up_early_bar unless painted_screen? || node.bar?
           put_up_where_game_left_it(node)
           # The scenery sprites are repainted over has changed, so the copy of it kept for
@@ -2071,6 +2079,7 @@ module VBlank
           return unless bar && !@bg_shown.include?(bar)
 
           @bg_shown << bar
+          @put_up_once << bar
           put_up_where_game_left_it(bar)
         end
 

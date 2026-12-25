@@ -63,6 +63,10 @@ static background_box boxes[RG_MAX_BACKGROUNDS];
 static int32_t bar_tops[RG_MAX_BACKGROUNDS];
 static uint8_t bar_placed[RG_MAX_BACKGROUNDS];
 
+/* Which backgrounds have ever been put up, by entry (Reference @put_up_once): a change back to a
+ * screen drawn from tiles puts up again those alone. */
+static uint8_t put_up_once[RG_MAX_BACKGROUNDS];
+
 /* The step of colors the game last named for a background's name, one more than it (Reference
  * @bg_colors): nought until the game names one. Which set of its tiles that draws each entry from
  * is worked out for the entry (tile_set_now), since two scenes' declarations of one name can have
@@ -286,7 +290,10 @@ static int32_t put_up(int32_t background) {
 /* Reference#put_up_early_bar */
 static void put_up_early_bar(void) {
   int32_t bar = rg_game_picture_sizes[RG_SIZE_EARLY_BAR];
-  if (bar >= 0 && !put_up(bar)) remember_put_up(bar);
+  if (bar < 0 || put_up(bar)) return;
+
+  remember_put_up(bar);
+  put_up_once[bar] = 1;
 }
 
 /* Whether an entry of the list is among those being put in order: every one, or (+over+ a
@@ -380,6 +387,7 @@ void rg_background_put_up(int32_t background) {
     boxes[keeper_of(background)].held = 0; /* its scene puts it up showing everywhere */
   }
   remember_put_up(background);
+  put_up_once[background] = 1;
   if (!painted_screen() && background_field(background, RG_BG_BAR_TOP) == RG_NOT_A_BAR) put_up_early_bar();
   /* A status bar goes up at its declared row, and where the game has moved it the write after
    * moves it (Reference#put_up_where_game_left_it). */
@@ -918,7 +926,7 @@ static void rg_tiled_screen_crossed(int32_t new_kind) {
   if (new_kind == RG_BITMAP) return;
   for (int32_t i = 0; i < rg_game_picture_sizes[RG_SIZE_ALWAYS_UP]; i++) {
     forget_own_cells(rg_game_always_up[i]);
-    rg_background_put_up(rg_game_always_up[i]);
+    if (put_up_once[rg_game_always_up[i]]) rg_background_put_up(rg_game_always_up[i]);
   }
 }
 
@@ -1038,10 +1046,10 @@ static void rg_tiled_scene_take_down(int32_t brings_scenery) {
  * map and whose they copy, its scroll, the colors last named,
  * its box (held, then left, top, right, bottom, all nought where it is held to none), its turn
  * (turned, angle, size, pivot), where its status bar was placed and whether, whether the bar covers
- * the sprites, and whether its bends were worked out. */
+ * the sprites, whether its bends were worked out, and whether it has ever been put up. */
 enum {
   STATE_HAS_OWN_CELLS = 0, STATE_MAP_WHICH = 1, STATE_MAP_OF = 2, STATE_BENDS_KEPT = 19,
-  BACKGROUND_STATE_NUMBERS = 20,
+  BACKGROUND_STATE_NUMBERS = 21,
 };
 enum { HELD_TILE_NUMBERS = 4 };            /* background, column, row, tile */
 enum { MOST_SCENERY_PUT_UP = 1 << 28 };    /* remember_put_up's limit */
@@ -1070,7 +1078,7 @@ static void background_state_numbers(int32_t background, int64_t *numbers) {
     colors_told[background],
     held, held ? box->left : 0, held ? box->top : 0, held ? box->right : 0, held ? box->bottom : 0,
     turn->turned, turn->angle, turn->size, turn->pivot_x, turn->pivot_y,
-    bar_tops[background], bar_placed[background], bar_covers[background], bend_lines_kept[background],
+    bar_tops[background], bar_placed[background], bar_covers[background], bend_lines_kept[background], put_up_once[background],
   };
   memcpy(numbers, kept, sizeof kept);
 }
@@ -1092,6 +1100,7 @@ static void read_background_state(int32_t background, const int64_t *n) {
   bar_placed[background] = n[17] != 0;
   bar_covers[background] = n[18] != 0;
   bend_lines_kept[background] = n[STATE_BENDS_KEPT] != 0;
+  put_up_once[background] = n[20] != 0;
 }
 
 /* rg_hook_visit_state: the scenery up and the changes waiting, then what each background's name

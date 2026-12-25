@@ -1,0 +1,121 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A background that a routine declares is on the screen once that line has run, and not before.
+# A change from a painted screen back to tiles puts up again what every screen shows, so it is
+# where a background whose line has not run could go up.
+class TestBackgroundBeforeItsLine < Minitest::Test
+  VBlank::Testing::InRactors.share_constants(self)
+
+  NEVER = 1000
+
+  # The room shows from the start, the menu from pass 8 to pass 20.
+  def test_a_painted_menu_does_not_put_up_a_background_before_its_line
+    built = menu_game(painted: true, line_at: 26)
+
+    assert_nothing_shows built, frames: 24
+    assert_background_shows built, frames: 32
+  end
+
+  def test_a_painted_menu_does_not_put_up_a_background_whose_line_never_runs
+    assert_nothing_shows menu_game(painted: true, line_at: NEVER), frames: 32
+  end
+
+  def test_a_tiled_menu_with_no_background_does_not_put_one_up_before_its_line
+    built = menu_game(painted: false, line_at: 26)
+
+    assert_nothing_shows built, frames: 24
+    assert_background_shows built, frames: 32
+    assert_nothing_shows menu_game(painted: false, line_at: NEVER), frames: 32
+  end
+
+  def test_a_background_put_up_before_a_painted_menu_is_there_after_it
+    built = menu_game(painted: true, line_at: 4)
+
+    assert_background_shows built, frames: 7
+    assert_background_shows built, frames: 24
+  end
+
+  def test_a_background_put_up_before_a_tiled_menu_is_there_after_it
+    assert_background_shows menu_game(painted: false, line_at: 4), frames: 24
+  end
+
+  def test_a_background_put_up_during_a_painted_menu_is_there_after_it
+    assert_background_shows menu_game(painted: true, line_at: 14), frames: 24
+  end
+
+  # A game whose own lines name no screen draws its first scene on a painted one. The room that
+  # comes after it takes the screen over: what was painted is gone, and what was put up is there.
+  def test_a_room_takes_the_screen_over_from_a_painted_scene_that_names_none
+    [0, 6].each do |line_at|
+      screen = game_player.run(unnamed_game(line_at: line_at).program(console: game_console), frames: 20).screen
+
+      assert_equal color(:red), screen.pixel(40, 40), "the background put up at pass #{line_at} is there"
+      assert_equal color(:black), screen.pixel(40, 104), "the painted picture is gone"
+    end
+  end
+
+  private def color(name) = VBlank::Graphics::Color.resolve(name)
+
+  private def assert_nothing_shows(built, frames:)
+    screen = game_player.run(built.program(console: game_console), frames: frames).screen
+
+    assert_equal color(:black), screen.pixel(40, 40), "nothing is up after #{frames} frames"
+  end
+
+  private def assert_background_shows(built, frames:)
+    screen = game_player.run(built.program(console: game_console), frames: frames).screen
+
+    assert_equal color(:red), screen.pixel(40, 40), "the background is up after #{frames} frames"
+  end
+
+  # A room of tiles, and from pass 8 to pass 20 a menu: a painted one, or with +painted+ false a
+  # scene of tiles with no background. The game loop calls the routine that declares the field at
+  # pass +line_at+.
+  private def menu_game(painted:, line_at:)
+    console = game_console
+    VBlank.game("LATEBG", consoles: [console]) do
+      screen :tiled
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      func(:raise_field) { background :field, tiles: :t, map: ["a" * 20] * 8 }
+      state = 0
+      tick = 0
+      scene(:room) { screen :tiled }
+      scene(:menu) do
+        screen(painted ? :bitmap : :tiled)
+        fill_rect 0, 0, 160, 144, :green if painted
+      end
+      game_loop do
+        tick += 1
+        state = 1 if tick == 8
+        state = 0 if tick == 20
+        call({ 0 => :room, 1 => :menu }, number: state)
+        call :raise_field if tick == line_at
+      end
+    end
+  end
+
+  # A painted scene that names no screen, then a room of tiles from pass 12. The routine that
+  # declares the field runs as the game sets up (+line_at+ 0) or at pass +line_at+.
+  private def unnamed_game(line_at:)
+    console = game_console
+    VBlank.game("NONAMEBG", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      func(:raise_field) { background :field, tiles: :t, map: ["a" * 20] * 8 }
+      call :raise_field if line_at.zero?
+      state = 1
+      tick = 0
+      scene(:room) { screen :tiled }
+      scene(:menu) { fill_rect 0, 72, 160, 72, :green }
+      game_loop do
+        tick += 1
+        state = 0 if tick == 12
+        call({ 0 => :room, 1 => :menu }, number: state)
+        call :raise_field if tick == line_at
+      end
+    end
+  end
+end
