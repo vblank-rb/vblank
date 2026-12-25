@@ -43,6 +43,9 @@ module CompilerFaults
   def self.fault(words, file, from, to, *tests) = Fault.new(words: words, file: file, from: from, to: to, tests: tests)
 
   FAULTS = [
+    # A value of the compiler's own given to the game.
+    fault("the side of an `&&` where a number is never false holds a sign for true", "nil_operators",
+          "known.equal?(ALWAYS_TRUE) ? nil : known", "known", "nil_operators"),
     # A fact that outlives what made it true.
     fault("the line that counts the passes goes with a walk taken back", "per_frame_verbs",
           "@ruby_compiler_pass_lines[mark.container.children[index_of_mark(mark.container.children, mark) + 1]] = true", "nil",

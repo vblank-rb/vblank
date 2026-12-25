@@ -71,7 +71,10 @@ VBlank/NonPublicTest:
     - "ruby-*-emulator/test/**/*.rb"
 
 # Two methods of one name in one class or module. The later takes the place of the earlier, and Ruby
-# says so only with -w, so in a file of thousands of lines nobody notices.
+# says so only with -w, so in a file of thousands of lines nobody notices. Where two on purpose is
+# right (an `alias_method` and then a `def` that calls it, or two classes with no name made in one
+# method, which the cop takes for one), the second has `# rubocop:disable Lint/DuplicateMethods` at
+# the end of its line.
 Lint/DuplicateMethods:
   Enabled: true
 

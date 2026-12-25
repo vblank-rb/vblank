@@ -840,6 +840,49 @@ class TestNilOperators < Minitest::Test
     end
   end
 
+  # Reads a row that it changes, sometimes past its end.
+  class RowAsker
+    attr_reader :found
+
+    def initialize
+      @row = [3, 1, 4, 2]
+      @turn = 0
+      @found = 0
+    end
+
+    def high?(place)
+      held = @row[place]
+      held && held > @turn
+    end
+
+    def next_high?(place) = high?(@row[place])
+
+    def raised(place)
+      held = @row[place]
+      held &&= held + 10
+      held || 100
+    end
+
+    def step
+      @row[3] = @turn
+      @found += 10 if 3.times { |_round| } && high?(@turn)
+      @found += 1000 if @turn < 9 && next_high?(@turn % 4)
+      @found += raised(@turn)
+      @turn = (@turn + 1) % 6
+    end
+  end
+
+  def test_what_and_gives_of_a_read_past_the_end_of_an_array
+    agrees("held && held > turn, held &&= held + 10", reads: %i[found], passes: 14, on: COMPILER) do
+      asker = RowAsker.new
+      found = 0
+      game_loop do
+        asker.step
+        found = asker.found
+      end
+    end
+  end
+
   # --- what is refused ---
 
   def test_not_of_a_chain_that_gives_an_object_with_its_own_not_is_refused

@@ -359,11 +359,15 @@ module VBlank
         words.with(strings: words.strings.compact.freeze)
       end
 
-      # What +given+ is on the side of a branch where it is false.
+      # What +given+ is on the side of a branch where it is false. A number or an object that is
+      # never false has such a side only where it was read past the end of an Array, maybe: this
+      # build does not know that it can be nil (Branches#undecided_test), and it is nil there in the
+      # next one.
       def kept_where_false(given)
         return given if or_nil?(given) && given.kind == :flag
 
-        value_where_false(given)
+        known = value_where_false(given)
+        known.equal?(ALWAYS_TRUE) ? nil : known
       end
 
       # +given+, what the sides of +chain+ after the first give, as it goes into the place of its answer: true,
