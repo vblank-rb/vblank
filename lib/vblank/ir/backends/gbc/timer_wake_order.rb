@@ -48,7 +48,9 @@ module VBlank
 
           # +arrivals+ are every SoundLog::Arrival of a run and +raises+ the clock of each timer
           # interrupt raised. +line_cycles+ is how many cycles of that clock a screen line is, and
-          # +frame_start+ is the clock at the first blank, from which the screen's frames run on.
+          # +frame_start+ is the clock at the first blank, from which the screen's frames run on, a
+          # frame apart. A game whose display was switched off and on hands the places of its blanks
+          # as +screen+ (ScreenClock) in its stead.
           # +lines_held_before_blank+ the runtime's own count of the lines before the blank in which
           # it holds a wake (Runtime::DriverTimer::LINES_HELD_BEFORE_BLANK). Where the timer is not
           # what a wake comes due by (+by_raises+ false: a game that plays a recording gives the
@@ -58,10 +60,10 @@ module VBlank
           # arrivals or raises the emulator had no room to keep: the order cannot be read then.
           # A wake due exactly on the blank that ends a pass belongs to that pass: it is held for
           # the copies or played, never made to wait for the next pass.
-          def initialize(arrivals, raises, line_cycles:, lines_held_before_blank:, frame_start:, by_raises: true,
-                         records_missed: 0)
+          def initialize(arrivals, raises, line_cycles:, lines_held_before_blank:, frame_start:, screen: nil,
+                         by_raises: true, records_missed: 0)
             @records_missed = records_missed
-            @frame_start = frame_start
+            @screen = screen || ScreenClock.new(frame_start, line_cycles: line_cycles)
             @frame_cycles = line_cycles * Console::GBCHardware::LINES
             @by_raises = by_raises
             @arrivals = arrivals
@@ -124,9 +126,8 @@ module VBlank
             "#{where}, was never decided" if owed
           end
 
-          # The first line starting at or after +moment+, on the screen's steady rhythm
-          # from the first blank.
-          def line_start(moment) = @frame_start + (((moment - @frame_start) / @line_cycles).ceil * @line_cycles)
+          # The first line of the screen starting at or after +moment+.
+          def line_start(moment) = @screen.line_start(moment)
 
           # The display's line match finds the wake: at the start of its line, and taken a frame
           # after that at the latest.
@@ -277,7 +278,8 @@ module VBlank
             left = run && @arrivals[run].kind != :share_over ? run : play
             held_for = blank_held_for(@arrivals[position])
             since = (0...left).reverse_each.take_while { |at| @arrivals[at].cycle >= held_for }
-            [(@arrivals[left].cycle - held_for).div(@frame_cycles) - uncounted_blanks(since), 0].max
+            began = @screen.index_by(@arrivals[left].cycle) - @screen.index_by(held_for)
+            [began - uncounted_blanks(since), 0].max
           end
 
           # One where a blank among the arrivals at +places+ kept its wakes held, else nought: a
@@ -287,10 +289,9 @@ module VBlank
           # The clock the blank began, or begins, whose copies a wake held at +held+ waits for: the
           # one the hold is in, or the next.
           def blank_held_for(held)
-            ahead = lines_before_blank(held)
-            return held.cycle + (ahead * @line_cycles) unless ahead > Console::GBCHardware::SCREEN_HEIGHT
+            return blank_after(held.cycle) unless lines_before_blank(held) > Console::GBCHardware::SCREEN_HEIGHT
 
-            held.cycle - ((Console::GBCHardware::LINES - ahead) * @line_cycles)
+            last_blank_by(held.cycle)
           end
 
           # A held wake is played by the routine that plays them (rt_timer_run_held_for_blank, after
@@ -324,7 +325,7 @@ module VBlank
           end
 
           # The clock of the last blank begun at or before +cycle+, on the screen's rhythm.
-          def last_blank_by(cycle) = @frame_start + (((cycle - @frame_start) / @frame_cycles).floor * @frame_cycles)
+          def last_blank_by(cycle) = @screen.last_blank_by(cycle)
 
           # A wake held for the copies whose moment is after the blank that ends the pass is the
           # next pass's: the runtime moves it to the wakes that wait for the pass
@@ -395,7 +396,7 @@ module VBlank
 
             # A blank's interrupt is taken on the blank or after it, so one cycle on is past it.
             blank = blank_after(@arrivals[ending].cycle + 1)
-            due <= blank && blank <= done.cycle && done.cycle < blank + @frame_cycles
+            due <= blank && blank <= done.cycle && done.cycle < blank_after(blank + 1)
           end
 
           # Whether a hold is as the runtime's rule has it: within the lines before the blank, in
@@ -409,12 +410,12 @@ module VBlank
             in_blank_before_copies?(held)
           end
 
-          # How many screen lines the clock of +arrival+ is before the next blank. The blanks are
-          # placed on the screen's own steady rhythm from the first, not by when each interrupt was
-          # taken, since a blank's interrupt is taken late where interrupts were held off for a
-          # wake.
+          # How many lines' time the clock of +arrival+ is before the next blank. The blanks are
+          # placed by the screen (ScreenClock), not by when each interrupt was taken, since a
+          # blank's interrupt is taken late where interrupts were held off for a wake. The time the
+          # display was switched off counts, so there can be more than a frame of them.
           def lines_before_blank(arrival)
-            ((@frame_start - arrival.cycle) % @frame_cycles) / @line_cycles.to_f
+            (blank_after(arrival.cycle) - arrival.cycle) / @line_cycles.to_f
           end
 
           # Whether +arrival+ is in the blank, the lines after the screen's drawn ones (Pan Docs,
@@ -422,10 +423,16 @@ module VBlank
           # copies end the wait's turn (rt_timer_run_held_for_blank), and sets the flag that stops a
           # hold there, so a wake decided after the copies' last line and before that flag is still
           # held. The blank begins on the screen's rhythm, and its interrupt can be taken later.
+          #
+          # The time the display is off counts as part of that blank, though the next blank is
+          # more than a blank's lines away: a run whose display was switched off anywhere else is
+          # refused (CheckedRun.display_off_difference), and the blank's copies, which are what a
+          # held wake waits for, are made while it is off. Once the display is back on and drawing,
+          # the next blank is a screen's lines away or less, and a hold there is refused.
           def in_blank_before_copies?(arrival)
             return false unless lines_before_blank(arrival) > Console::GBCHardware::SCREEN_HEIGHT
 
-            began = arrival.cycle - ((Console::GBCHardware::LINES - lines_before_blank(arrival)) * @line_cycles)
+            began = last_blank_by(arrival.cycle)
             @arrivals.none? { |other| %i[held_run share_over].include?(other.kind) && other.cycle >= began && other.cycle < arrival.cycle }
           end
 
@@ -483,7 +490,7 @@ module VBlank
             taken = named.kind == :pass_decided && @arrivals[at..].find { |arrival| arrival.kind == :blank }
             return blank_after(named.cycle) unless taken
 
-            taken.cycle - ((taken.cycle - @frame_start) % @frame_cycles)
+            last_blank_by(taken.cycle)
           end
 
           # Whether the screen's rhythm has begun a blank between +from+ and +due+, though its
@@ -501,7 +508,7 @@ module VBlank
           end
 
           # The clock of the first blank at or after +from+, on the screen's rhythm.
-          def blank_after(from) = @frame_start + ((from - @frame_start).quo(@frame_cycles).ceil * @frame_cycles)
+          def blank_after(from) = @screen.blank_after(from)
         end
       end
     end

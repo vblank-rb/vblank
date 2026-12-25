@@ -42,6 +42,7 @@ require_relative "gbc/lowering/shown_sort"
 require_relative "gbc/lowering"
 require_relative "gbc/sound_log"
 require_relative "gbc/blank_wake_order"
+require_relative "gbc/screen_clock"   # Where the screen was, its restarts included
 require_relative "gbc/timer_wake_order"
 require_relative "gbc/headless_run"
 require_relative "gbc/checked_run"

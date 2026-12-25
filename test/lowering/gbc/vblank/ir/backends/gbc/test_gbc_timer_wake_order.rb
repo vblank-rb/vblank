@@ -15,6 +15,7 @@ class TestGBCTimerWakeOrder < Minitest::Test
   GBC = VBlank::IR::Backends::GBC
   Arrival = GBC::SoundLog::Arrival
   TimerWakeOrder = GBC::TimerWakeOrder
+  ScreenClock = GBC::ScreenClock
   DriverTimer = GBC::Runtime::DriverTimer
 
   FRAMES = 200
@@ -285,6 +286,24 @@ class TestGBCTimerWakeOrder < Minitest::Test
                 [:held_run, 30_950], [:timer_wake, 31_000], [:wait_over, 31_100]]
 
     assert_match(/lines before the blank, where the runtime holds from 10/, order_of(arrivals, [25_400, 40_000]).difference([25_300]))
+  end
+
+  # The display switched off 3 lines into the blank at 30_800 and on at 33_000: the first drawn
+  # line is there and the next blank 144 lines on, at 47_400.
+  private def held_over_a_restart(held_at:)
+    screen = ScreenClock.new(15_400, line_cycles: 100, requests: [15_400, 30_800, 47_400],
+                                     switches: [[1_000, true], [31_100, false], [33_000, true]])
+    arrivals = [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, held_at - 20], [:wake_held, held_at],
+                [:copies_done, 33_300], [:held_run, 33_350], [:timer_wake, 33_400], [:wait_over, 33_500]]
+    order_of(arrivals, [30_700, 45_000], screen: screen)
+  end
+
+  def test_a_wake_held_while_the_display_is_off_is_held_for_the_copies_of_the_blank_it_went_off_in
+    assert_nil held_over_a_restart(held_at: 32_000).difference([30_650])
+  end
+
+  def test_a_wake_held_once_the_display_is_back_on_and_drawing_is_refused
+    assert_match(/143\.5 lines before the blank, where the runtime holds from 10/, held_over_a_restart(held_at: 33_050).difference([30_650]))
   end
 
   def test_a_held_wake_played_after_the_games_own_code_is_refused

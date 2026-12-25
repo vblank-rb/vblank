@@ -113,6 +113,66 @@ module VBlank
               "and the cartridge lost all but one"
           end
 
+          # The display can be switched off in the blank only (Pan Docs, "LCD Control"), and where
+          # the screen's lines were is worked out from that (ScreenClock): each switch off must be
+          # in the ten lines after a blank the display asked for since it was switched on. One
+          # that is not is said, two between two blanks included, since the second comes before
+          # any blank of its own. +switches+ is each [clock, on], and a switch off with none on
+          # before it, at the start, has no lines to be held to.
+          def self.display_off_difference(switches)
+            frame = 2 * Console.described(:gbc).cycles_a_frame
+            line_cycles = frame / Console::GBCHardware::LINES
+            switches.each_cons(2) do |(on_at, on), (off_at, still_on)|
+              next unless on && !still_on
+
+              line = ((off_at - on_at) / line_cycles) % Console::GBCHardware::LINES
+              next if line >= Console::GBCHardware::SCREEN_HEIGHT
+
+              return "the display was switched off at clock #{off_at}, on line #{line} of the screen, while it " \
+                     "was drawing: it can be switched off in the blank only"
+            end
+            nil
+          end
+
+          # Where the screen was through a run, by the blanks that its switches of the display say
+          # were asked for, up to two frames past the last one taken. +blanks+ is the clock at each
+          # blank's interrupt and +switches+ each recorded [clock, on] of the display on or off.
+          #
+          # The clock of each blank of the screen's is the request plus the least time a blank's
+          # interrupt of this run took to be taken. With no switch on before the first blank there
+          # are no requests, and the blanks are a frame apart from the one least late (that run is
+          # refused by #blank_count_difference).
+          def self.screen_clock(blanks, switches)
+            frame = 2 * Console.described(:gbc).cycles_a_frame
+            line_cycles = Rational(frame, Console::GBCHardware::LINES)
+            # As the count of blanks does, from the switch that turned on the display the first
+            # blank was taken on.
+            switches = switches.drop(switches.rindex { |cycle, on| on && cycle <= blanks.first } || switches.size)
+            requests = blank_requests(switches, blanks.last + (2 * frame))
+            requests = requests.drop(requests.rindex { |request| request <= blanks.first } || 0)
+            if requests.empty?
+              first = blanks.each_with_index.map { |cycle, at| cycle - (at * frame) }.min
+              return ScreenClock.new(first, line_cycles: line_cycles)
+            end
+
+            ScreenClock.new(requests.first + least_blank_dispatch(blanks, requests), line_cycles: line_cycles,
+                                                                                    requests: requests, switches: switches)
+          end
+
+          # How long after the display asked for it the soonest blank's interrupt was taken. Each
+          # blank is held to the last request before it, so one lost or taken twice moves no other.
+          def self.least_blank_dispatch(blanks, requests)
+            blanks.filter_map do |blank|
+              after = requests.bsearch_index { |request| request > blank } || requests.size
+              blank - requests[after - 1] if after.positive?
+            end.min || 0
+          end
+
+          # The screen line at +cycle+ of the run +screen+ (.screen_clock) follows, counted from the
+          # line the first frame's blank started. A blank's interrupt is taken no sooner than its
+          # dispatch after its line starts, so that much comes off the clock of the earliest one.
+          def self.screen_line(screen, cycle) = screen.line_at(cycle + Console::GBCHardware::INTERRUPT_DISPATCH_CYCLES)
+
           # The clock of each blank the display asked for up to +last+: +switches+ begins with one
           # that turned it on, and turns it off and on by turns.
           def self.blank_requests(switches, last)
@@ -234,6 +294,9 @@ module VBlank
 
             miscounted = self.class.blank_count_difference(blanks, display_switches)
             return miscounted if miscounted
+
+            drawing = self.class.display_off_difference(display_switches)
+            return drawing if drawing
             return timer_wakes_difference(blanks) unless @blank_clock
 
             # The interpreter plays a program built for no console as the Advance, so its clock's
@@ -284,13 +347,19 @@ module VBlank
             first_blank = steady_first_blank(blanks, spacing)
             # A wake the interpreter's run did not reach has no log to be held to.
             ran_to = [self.class.frames_at(blanks.last, blanks) - 1, frames_through_last_pass].min * @interpreter_frame
+            # Beside a recording the wakes come due by the screen's lines (Runtime::LineWakes), so
+            # they and the blanks are where the screen put them, a display switched off and on
+            # included. With none, the runtime places the timer's wakes against frames of one
+            # length, and so does this.
+            screen_places = (screen_clock(blanks) if sound_timer_has_recording?)
             cycles = interpreter_wake_moments(timeline, ran_to).map do |moment|
-              first_blank + ((Rational(moment, @interpreter_frame) - 1) * spacing)
+              frames = Rational(moment, @interpreter_frame)
+              screen_places ? screen_places.cycle_at(frames) : first_blank + ((frames - 1) * spacing)
             end
             order = TimerWakeOrder.new(sound_arrivals, sound_raises, line_cycles: spacing / Console::GBCHardware::LINES,
                                                                       lines_held_before_blank: lines_held_before_blank,
-                                                                      frame_start: first_blank,
-                                                                      by_raises: !sound_timer_has_recording?,
+                                                                      frame_start: first_blank, screen: screen_places,
+                                                                      by_raises: !screen_places,
                                                                       records_missed: sound_records_missed)
             order.difference(cycles) || wake_entries_difference(order, cycles.size)
           end
@@ -315,6 +384,11 @@ module VBlank
           # +spacing+ lays the blanks out, is the one least late.
           def steady_first_blank(blanks, spacing)
             blanks.each_with_index.map { |cycle, at| cycle - (at * spacing) }.min
+          end
+
+          # Where the screen was through this run (.screen_clock).
+          def screen_clock(blanks)
+            @screen_clock ||= self.class.screen_clock(blanks, display_switches)
           end
 
           # The moment of each wake the interpreter ran before +ran_to+, in order. A game that
@@ -354,6 +428,7 @@ module VBlank
             blanks = blank_cycles
             timeline = IR::SoundTimeline.of(program)
             @blank_clock = blank_clock = blanks.size >= 2 && !timeline.timer? && !timeline.switching?
+            @screen_clock = nil
             @call_stamp_difference = nil
             # A driver stamps its calls' lines, on the blank as on a timer; with no driver a call is
             # played where the cartridge reached it.
@@ -420,15 +495,8 @@ module VBlank
                                        "clock, which was on line #{read} as it was read"
           end
 
-          # The screen line at +cycle+, counted from the line the first frame's blank started. A
-          # blank's interrupt is taken no sooner than its dispatch after its line starts, so that
-          # much comes off the clock of the earliest one.
-          def line_at(cycle, blanks)
-            spacing = blank_spacing
-            line_cycles = spacing / Console::GBCHardware::LINES
-            start = steady_first_blank(blanks, spacing) - Console::GBCHardware::INTERRUPT_DISPATCH_CYCLES
-            Console::GBCHardware::LINES + ((cycle - start) / line_cycles).floor
-          end
+          # The screen line at +cycle+ (.screen_line).
+          def line_at(cycle, blanks) = self.class.screen_line(screen_clock(blanks), cycle)
 
           # The same clock on both sides, started at the same moment (#clock_at): the Color's chip,
           # which keeps no date, whichever console the program was built for.
