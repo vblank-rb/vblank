@@ -416,7 +416,7 @@ module VBlank
         return if name.start_with?("@") || !binding.local_variable_defined?(name)
 
         held = binding.local_variable_get(name)
-        @rebinds << [binding, name, held] if held.is_a?(DSL::Value) && held.handle?
+        @rebinds << [binding, name, held] if rebound_variable?(held)
       end
 
       # Remembers the variables the Hash in the local +name+ holds before its line runs, as
@@ -427,8 +427,12 @@ module VBlank
         hash = binding.local_variable_get(name)
         return unless hash.instance_of?(Hash)
 
-        hash.each { |key, held| @item_rebinds << [hash, key, held] if held.is_a?(DSL::Value) && held.handle? }
+        hash.each { |key, held| @item_rebinds << [hash, key, held] if rebound_variable?(held) }
       end
+
+      # Does a line that gives the name of +held+ a number write +held+? A `var` is written so. A
+      # draw is Ruby's own number, which the other places handed it keep (SetupWrites.draw?).
+      private def rebound_variable?(held) = held.is_a?(DSL::Value) && held.handle? && !SetupWrites.draw?(held)
 
       # +handle+ was given to a local of the setting up for +variable+, which a line that gives the
       # local anything now writes (#settle_rebinds).

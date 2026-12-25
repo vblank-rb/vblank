@@ -521,6 +521,67 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- one drawn number that several names hold ---
+
+  def test_a_block_keeps_the_draw_its_name_held
+    agrees("kept = -> { m }, n += 1", reads: %i[a b], passes: 2) do
+      a = 0
+      b = 0
+      n = rand(4..4)
+      m = n
+      kept = -> { m }
+      n += 1
+      held = kept.call
+      game_loop do
+        a = held
+        b = n
+      end
+    end
+  end
+
+  def test_a_hash_item_added_to_above_the_loop_leaves_the_draw
+    agrees("h = { x: r }, h[:x] += 1", reads: %i[a b], passes: 2) do
+      a = 0
+      b = 0
+      r = rand(4..4)
+      h = { x: r }
+      h[:x] += 1
+      game_loop do
+        a = h[:x]
+        b = r
+      end
+    end
+  end
+
+  def test_a_data_keeps_the_draw_it_was_made_with
+    agrees("Data.new(n), n += 1", reads: %i[a b], passes: 2) do
+      a = 0
+      b = 0
+      n = rand(4..4)
+      d = AnswerFixed.new(n)
+      n += 1
+      game_loop do
+        a = d.x
+        b = n
+      end
+    end
+  end
+
+  def test_an_array_item_keeps_the_draw_when_its_name_is_given_a_number
+    agrees("row = [r, 0], r = 9", reads: %i[a b], passes: 3) do
+      a = 0
+      b = 0
+      r = rand(4..4)
+      row = [r, 0]
+      r = 9
+      game_loop do
+        row[0] += 1
+        a = row[0]
+        b = r
+      end
+    end
+  end
+
   # --- a number a Hash is asked for ---
 
   def test_a_hash_asked_for_a_drawn_number_is_refused

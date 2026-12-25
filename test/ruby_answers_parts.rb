@@ -4,6 +4,9 @@
 # `require_relative`, so their methods are read as game code. Each is named for the
 # answers suite, apart from the other test files' Structs.
 
+# A record that keeps the number it was made with.
+AnswerFixed = Data.define(:x)
+
 # A point: where it is and how fast it falls.
 AnswerPoint = Struct.new(:x, :y, :vy)
 

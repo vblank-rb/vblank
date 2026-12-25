@@ -39,6 +39,10 @@ module VBlank
         end
       end
 
+      # Is +held+ a number setup drew (`rand`), as the draw's own variable holds it? To Ruby it is a
+      # number like any other: each place handed it keeps it when another place is given a new one.
+      def self.draw?(held) = DSL::Value === held && held.handle? && held.name.start_with?("__rand_")
+
       # Is +held+, what a local of the setting up holds, a number of the game's: a plain value, or
       # the variable of a draw (`x = rand(1..6)`), which VBlank named and the game did not? A local
       # that holds a `var` handle is that variable already.
@@ -173,7 +177,7 @@ module VBlank
         variable = @ruby_compiler_places.variable_of(key)
         return if variable&.handle.equal?(held)
         # A draw is the name's own number, unless the console writes the name's variable too.
-        return if own_draw?(held) && !@ruby_compiler_handed&.key?(variable&.handle&.name)
+        return if SetupWrites.draw?(held) && !@ruby_compiler_handed&.key?(variable&.handle&.name)
         # A count or a clock moves on by itself. A name the game never changes is left reading it.
         return unless reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
 
@@ -306,7 +310,7 @@ module VBlank
         host = binding.receiver
         # The setting up's own instance variable, which no method of the host reads.
         held = host.instance_variable_get(name) # rubocop:disable VBlank/ReachAround
-        return unless DSL::Value === held && !own_draw?(held)
+        return unless DSL::Value === held && !SetupWrites.draw?(held)
         return unless reads_number_that_changes?(held.node) || (@ruby_compiler_places.field_written_last_build?(name) && reads_counter?(held.node))
 
         keeping_numbers_from_writes do
@@ -317,9 +321,6 @@ module VBlank
           host.instance_variable_set(name, copy) # rubocop:disable VBlank/ReachAround
         end
       end
-
-      # A draw given to a name (`h = rand(1..6)`) is that name's own number.
-      def own_draw?(held) = held.handle? && held.name.start_with?("__rand_")
 
       def written_values = (@ruby_compiler_written_values ||= {}.compare_by_identity)
 
