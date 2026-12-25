@@ -80,8 +80,7 @@ class TestDOSBackgroundBeforeItsLine < Minitest::Test
   end
 
   # A painted menu until pass 8, then a room of tiles. The routine that declares the field runs
-  # at pass 4, over the menu, and the one that declares the status bar never does. The menu
-  # paints the whole screen after that line in each pass.
+  # at pass 4, over the menu, and the one that declares the status bar never does.
   private def painted_line_bar_game
     VBlank.game("DOSBARFIELD", consoles: %i[dos]) do
       screen :tiled
@@ -93,10 +92,7 @@ class TestDOSBackgroundBeforeItsLine < Minitest::Test
       state = 1
       tick = 0
       scene(:room) { screen :tiled }
-      scene(:menu) do
-        screen :bitmap
-        fill_rect 0, 0, 320, 200, :green
-      end
+      scene(:menu) { screen :bitmap }
       game_loop do
         tick += 1
         state = 0 if tick == 8

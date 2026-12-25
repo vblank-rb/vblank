@@ -455,8 +455,14 @@ def rg_bar_top_shown(bar)
   @rg_bar_placed[keeper] ? @rg_bar_tops[keeper] : declared
 end
 
-# Reference#bar_showing: the status bar on screen, or nil.
+# Reference#painted_beside_tiles?
+def rg_painted_beside_tiles? = rg_painted_screen? && @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
+
+# Reference#bar_showing: the status bar on screen, or nil. A painted screen beside tiled ones
+# has none.
 def rg_bar_showing
+  return if rg_painted_beside_tiles?
+
   @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times.find { |bg| rg_scenery_up?(bg) && rg_bar?(bg) }
 end
 
@@ -478,6 +484,8 @@ def rg_held_above_row?(background) = rg_background_field(background, RG_BG_ABOVE
 # Reference#row_held_alone_by_another: the row of a background up and shown alone above it,
 # where +background+ is another, or nil.
 def rg_row_held_alone_by_another(background)
+  return if rg_painted_beside_tiles?
+
   alone = @rg_game_picture_sizes[RG_SIZE_BACKGROUNDS].times.find do |bg|
     bg != background && rg_scenery_up?(bg) && rg_background_field(bg, RG_BG_ALONE) != 0
   end

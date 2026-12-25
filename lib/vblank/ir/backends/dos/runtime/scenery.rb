@@ -346,10 +346,17 @@ module VBlank
               # rt_scenery_restamp, with SI at a background's record and BX at its STATE: stamped, or built into the
               # view where a stamp would paint outside the part of the screen it is seen in (Reference#stamp_background).
               asm.label("rt_scenery_restamp")
+              # A painted screen beside tiled ones has no status bar and no background shown alone
+              # (Reference#bar_showing), so one put up over it does not stop the stamp.
+              if crosses
+                asm.cmp(word.call(SCREEN_KIND), PAINTED)
+                asm.je("rt_scenery_restamp_boxed")
+              end
               asm.cmp(word.call(BAR_SHOWN), 0)
               asm.jne("rt_scenery_request")
               asm.cmp(word.call(ALONE_SHOWN), 0)
               asm.jne("rt_scenery_request")
+              asm.label("rt_scenery_restamp_boxed")
               asm.cmp(X86.mem(:bx, BOXED, size: 32), 0)
               asm.jne("rt_scenery_request")
               asm.cmp(X86.mem(:bx, TURNED, size: 32), 0) # a stamp would put it back as drawn and lose its turn

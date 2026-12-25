@@ -39,6 +39,38 @@ class TestGBABackgroundBeforeItsLine < Minitest::Test
     assert_screens_agree(painted_line_bar_game, at: [5, 12, 20])
   end
 
+  def test_a_status_bar_does_not_stop_a_background_put_up_over_a_painted_menu
+    %i[never tiled over].each { |bar| assert_screens_agree(painted_bar_game(bar).program(console: :gba), at: [12, 14]) }
+  end
+
+  # A painted menu from pass 6 (from the start unless +bar+ is :tiled) whose scene puts the field
+  # up over it at pass 8. The status bar's line never runs (:never), or runs at pass 2, on the
+  # tiles (:tiled) or over the menu (:over).
+  private def painted_bar_game(bar)
+    VBlank.game("GBAPAINTBAR", consoles: %i[gba]) do
+      screen :tiled
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:b, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a, "b" => :b
+      func(:raise_field) { background :field, tiles: :t, map: ["a" * 20] * 25 }
+      func(:raise_bar) { status_bar :hud, tiles: :t, map: ["b" * 20], top: screen_height - 16 }
+      state = bar == :tiled ? 0 : 1
+      tick = 0
+      scene(:room) { screen :tiled }
+      scene(:menu) do
+        screen :bitmap
+        call :raise_field if tick == 8
+      end
+      game_loop do
+        tick += 1
+        state = 1 if tick == 6
+        call({ 0 => :room, 1 => :menu }, number: state)
+        call :raise_bar if tick == 2 && bar != :never
+        call :raise_bar if tick == 1000
+      end
+    end
+  end
+
   # A painted menu until pass 8, then a room of tiles. The routine that declares the field runs
   # at pass 4, over the menu, and the one that declares the status bar never does. The menu
   # paints the whole screen after that line in each pass.

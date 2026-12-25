@@ -472,8 +472,13 @@ static int32_t bar_top_shown(int32_t bar) {
   return bar_placed[keeper] ? bar_tops[keeper] : declared;
 }
 
-/* Reference#bar_showing: the status bar on screen, or -1. */
+/* Reference#painted_beside_tiles? */
+static int32_t painted_beside_tiles(void) { return painted_screen() && rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE]; }
+
+/* Reference#bar_showing: the status bar on screen, or -1. A painted screen beside tiled ones
+ * has none. */
 static int32_t bar_showing(void) {
+  if (painted_beside_tiles()) return -1;
   for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++)
     if (scenery_up(bg) && background_field(bg, RG_BG_BAR_TOP) != RG_NOT_A_BAR) return bg;
   return -1;
@@ -495,6 +500,7 @@ static int64_t rows_shown_of(int32_t background) {
 /* Reference#row_held_alone_by_another: the row of a background up and shown alone above it,
  * where +background+ is another, or RG_NOT_A_BAR. */
 static int32_t row_held_alone_by_another(int32_t background) {
+  if (painted_beside_tiles()) return RG_NOT_A_BAR;
   for (int32_t bg = 0; bg < rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]; bg++)
     if (bg != background && scenery_up(bg) && background_field(bg, RG_BG_ALONE)) return background_field(bg, RG_BG_ABOVE_ROW);
   return RG_NOT_A_BAR;

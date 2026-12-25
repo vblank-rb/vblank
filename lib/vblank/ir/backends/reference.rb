@@ -2547,7 +2547,14 @@ module VBlank
         def bar_top_shown(bar) = @bar_top.fetch(bar.name) { bar.bar_top.clamp(0, @screen.height) }
 
         # The status bar on screen now, or nil. The build lets one show at a time.
-        def bar_showing = scenery_up.find(&:bar?)
+        #
+        # A painted screen beside tiled ones has none. On the Advance the bar is a layer of tiles,
+        # and the painted modes show one layer only, the picture, in memory that also takes the
+        # bar's tiles and map (GBATEK, "LCD I/O Display Control", modes 3 to 5). A copy of the bar
+        # could be painted into the picture, as a background is. That none is painted is
+        # VBlank's choice, and every build follows it. So a bar whose line ran, or did not, never
+        # keeps a background off a painted screen.
+        def bar_showing = (scenery_up.find(&:bar?) unless painted_beside_tiles?)
 
         # How many rows from the top the backgrounds under a status bar are seen in: down to the
         # bar's top, or the whole screen while no bar shows.
@@ -2901,7 +2908,7 @@ module VBlank
         # is up is the machinery of the game's other screens, which runs every frame whichever
         # is showing. The scenery of the screen that follows is put up as that screen arrives.
         def request_repaint
-          return if painted_screen? && @changes_screen_kind
+          return if painted_beside_tiles?
 
           @picture_owed = true
           @owed_weights = capture_see_through_weights
@@ -3220,6 +3227,10 @@ module VBlank
         # read. A screen drawn from tiles is built a thing at a time.
         def painted_screen? = @screen_mode.nil? || !IR::SceneHandover.tiles?(@screen_mode)
 
+        # Is a painted screen up in a game that has tiled screens too? Its picture is left as the
+        # game paints it and never built again (#request_repaint).
+        def painted_beside_tiles? = painted_screen? && @changes_screen_kind
+
         # Paint one background where it sits in the view: as drawn, or in blocks while the
         # picture is shown in them.
         def paint_scenery(bg)
@@ -3248,7 +3259,12 @@ module VBlank
         # show the backdrop. So every other background is held to the rows from that row down, as if
         # to a box, which is how a display that switches layers line by line shows it. The row, where
         # such a background is up and +bg+ is another, or nil.
+        #
+        # A painted screen beside tiled ones has no background shown alone, as it has no status
+        # bar (#bar_showing).
         def row_held_alone_by_another(bg)
+          return if painted_beside_tiles?
+
           scenery_up.find { |held| held.alone && !held.equal?(bg) }&.above_row
         end
 
