@@ -36,13 +36,7 @@ module VBlank
         @asked = Set.new
         @compared = Set.new
         @number_uses = Set.new
-        @variables_lent = Hash.new(0)
       end
-
-      # The variable +name+, which held one call's local, now holds another's
-      # (PerFrameVerbs#local_copy_for): what goes into it from here has nothing to do with what went
-      # into it before.
-      def note_variable_lent(name) = @variables_lent[name] += 1
 
       # +value+ is what the read known by +site+ gives.
       def note(value, site) = value.handle? ? @flows[site] << spot_of(value) : @sites[value] = site
@@ -112,7 +106,7 @@ module VBlank
         case value
         when Kinds::Made then value.nil_spot
         when Symbol then [:list, value].freeze
-        when DSL::Value then @sites[value] || (value.handle? ? [:variable, value.name, @variables_lent.fetch(value.name, 0)].freeze : nil)
+        when DSL::Value then @sites[value] || (value.handle? ? [:variable, value.name].freeze : nil)
         end
       end
 

@@ -722,7 +722,7 @@ module VBlank
         @ruby_compiler_routine_origins = {} # ...and what each was made from, for #merge_copied_routines
         @ruby_compiler_hoisted_shapes = {} # the same, by what each holds
         @ruby_compiler_call_locals = [] # the variables each call being walked made for its locals
-        @ruby_compiler_free_locals = {} # variables of finished calls free to hold a local again, by #local_copy_key
+        @ruby_compiler_free_locals = {} # variables of finished calls free to hold their local again, by #local_copy_for's key
         @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
         @ruby_compiler_kept_calls = KeptCalls.new
@@ -1292,11 +1292,16 @@ module VBlank
       end
 
       # The variable for the local at +place+ that a method's call gives a number, +like+. Where the
-      # call (#keeping_call_locals) is of a method, a variable an earlier call freed holds it,
-      # whichever method and whichever local the earlier call had it for: a method called at a
-      # hundred lines, and a hundred methods called one after another, would keep a variable for
-      # each local, and the console's quick memory is small. Outside a call it is a new one, as
-      # ever.
+      # call (#keeping_call_locals) is of a method, the variable that an earlier call freed after
+      # it held the same local holds it again: a method called at a hundred lines would keep a
+      # variable for each, and the console's quick memory is small. Outside a call it is a new one,
+      # as ever.
+      #
+      # Another local gets another variable, though one is free. What a variable is known to be
+      # below (BoundedNames), and which reads give it nil (NilAnswers), are known of all its lines
+      # together, so a square of a board that shared one with a place on the screen would be bounded
+      # by neither. Two locals that are never alive together are given one variable later, once
+      # those are worked out (IR::SharedSlots).
       #
       # A freed variable is one its call has ended with and no answer names (#free_call_locals), so
       # nothing reads it again before this call sets it. A local another call has not yet ended with
@@ -1307,10 +1312,9 @@ module VBlank
         frame = @ruby_compiler_call_locals.last
         return local_copy_variable(like: like) if frame.nil? || @ruby_compiler_copies_set_earlier.to_i.positive?
 
-        key = [recording_owner, like.fraction? ? like.fraction_bits : nil]
+        key = [recording_owner, like.fraction? ? like.fraction_bits : nil, place, (place.offset if place.is_a?(Source::Place))]
         free = @ruby_compiler_free_locals[key]
         handle = free&.any? ? value_handle_for(free.pop) : local_copy_variable(like: like)
-        @nil_answers.note_variable_lent(handle.name)
         frame << [key, handle.name]
         handle
       end

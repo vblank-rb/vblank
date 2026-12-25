@@ -10,61 +10,44 @@ class TestWalksTakenBack < Minitest::Test
   include RubyAnswers
 
   # The loop is walked as three known rounds, taken back at the `break`, and walked again as the
-  # game's. Each walk is lent the variable `stand` is done with, for `rung`.
+  # game's. From the second call on, each of the two walks is lent the variables that the call
+  # before was done with: one for `rung`, and one for the `rung` of the ladder above, which is asked
+  # while the first is still to be read.
   class Ladder
     attr_reader :total
 
-    def initialize
+    def initialize(upper = nil)
+      @upper = upper
       @turn = 0
       @total = 0
     end
 
     def climb
       @turn += 1
-      stand(@turn)
-      rungs(@turn)
-      @total += height(@turn)
-    end
-
-    def stand(count)
-      own = count + 5
-      own += 1 if @turn == 2
-      @total = own
-      nil
+      @total = rungs(@turn)
+      @total += rungs(@turn + 1) * 10
+      @total += rungs(@turn + 2) * 100
     end
 
     def rungs(count)
       sum = 0
       3.times do |step|
         rung = count + step
-        rung += 1 if @turn == 2
+        rung += 1 if count == 2
         break if rung == 6
 
+        sum += @upper.rungs(rung) if @upper
         sum += rung
       end
-      @total += sum
-      nil
-    end
-
-    def height(count)
-      own = count + 1
-      own += 1 if @turn == 3
-      inner = width(own)
-      (own * 100) + inner
-    end
-
-    def width(count)
-      own = count + 7
-      own += 1 if @turn == 4
-      own
+      sum
     end
   end
 
   # A variable lent twice by one call, to the walk taken back and to the one that stays, is free
-  # once when the call ends. Free twice, it would hold `own` for `height` and for `width` inside it.
+  # once when the call ends. Free twice, it would hold `rung` for a ladder and for the one above it.
   def test_a_variable_lent_in_a_walk_taken_back_is_lent_to_one_call_at_a_time
-    agrees("a loop walked twice, then a call inside a call", reads: %i[total], passes: 9, on: COMPILER) do
-      ladder = Ladder.new
+    agrees("a loop walked twice, with a call of the same method inside it", reads: %i[total], passes: 9, on: COMPILER) do
+      ladder = Ladder.new(Ladder.new)
       total = 0
       game_loop do
         ladder.climb
@@ -73,18 +56,22 @@ class TestWalksTakenBack < Minitest::Test
     end
   end
 
-  # `rung` is lent the variable `stand` is done with, and once more in the walk that stays.
+  # The second call and the third keep their locals where the first kept them, though each walks its
+  # loop twice.
   def test_a_variable_lent_in_a_walk_taken_back_is_lent_again
-    program = built_program(:compiled) do
-      ladder = Ladder.new
-      total = 0
-      game_loop do
-        ladder.climb
-        total = ladder.total
+    one, three = [1, 3].map do |calls|
+      program = built_program(:compiled) do
+        ladder = Ladder.new
+        total = 0
+        game_loop do
+          total = 0
+          calls.times { |call| total += ladder.rungs(total + call) }
+        end
       end
+      variables_made_in(program).size
     end
 
-    assert_equal 2, variables_made_in(program).size, "variables the build made for the calls' locals"
+    assert_equal one, three, "variables the build made for the locals of one call, and of three"
   end
 
   # Reads two tables at places kept in locals, the second only where the first did not answer. Until

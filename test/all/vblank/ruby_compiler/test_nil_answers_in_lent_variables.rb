@@ -3,15 +3,13 @@
 require "test_helper"
 require "ruby_answers"
 
-# A variable that a finished call is done with holds a local of a later one. Whether a read may give
-# nil is asked of the local it goes into, not of every local that variable ever held
-# (VBlank::RubyCompiler::NilAnswers#note_variable_lent), and a nil that goes on from a call still
-# reaches whatever asks for it.
+# A variable that a finished call is done with holds the same local of a later one, and a nil that
+# goes on from a call still reaches whatever asks for it (VBlank::RubyCompiler::NilAnswers).
 class TestNilAnswersInLentVariables < Minitest::Test
   include RubyAnswers
 
-  # Two methods called one after the other, whose locals are kept in one variable. The first puts
-  # its number in an Array, and only the second asks for nil.
+  # A method called twice, whose local both calls keep in one variable and put in an Array by way of
+  # a field, and one that asks for nil.
   class Shelf
     attr_reader :kept, :missing
 
@@ -19,12 +17,14 @@ class TestNilAnswersInLentVariables < Minitest::Test
       @jars = [1, 2, 3]
       @lids = [4, 5]
       @kept = [0, 0, 0]
+      @hand = 0
       @at = 0
       @missing = 0
     end
 
     def step
       keep(@at)
+      keep(1 - @at)
       @missing = lacking(@at)
       @jars[0] += 1
       @lids[0] += 1
@@ -35,7 +35,8 @@ class TestNilAnswersInLentVariables < Minitest::Test
     def keep(at)
       jars = @jars[at]
       jars += 1 if at == 1
-      @kept[at] = jars
+      @hand = jars
+      @kept[at] = @hand
       nil
     end
 
@@ -47,7 +48,7 @@ class TestNilAnswersInLentVariables < Minitest::Test
   end
 
   def test_what_a_shelf_keeps
-    agrees("two calls' locals in one variable, one asked for nil", reads: %i[first second missing], passes: 6, on: COMPILER) do
+    agrees("two calls' local in one variable, then one asked for nil", reads: %i[first second missing], passes: 6, on: COMPILER) do
       shelf = Shelf.new
       first = second = missing = 0
       game_loop do

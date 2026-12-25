@@ -48,6 +48,29 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
     end
   end
 
+  # A part whose methods each keep one local across a line that writes what it was worked out from.
+  class LocalsOfTwoMethods
+    attr_reader :sum, :turn
+
+    def initialize
+      @items = [3, 1, 4, 1]
+      @turn = @sum = 0
+    end
+
+    def read_an_item
+      at = @turn % 4
+      @turn += 1
+      @items[at] = @turn & 7
+      @sum = (@sum + @items[at]) & 0xFFF
+    end
+
+    def add_a_large_number
+      large = @turn * 300
+      @turn += 1
+      @sum = (@sum + large) & 0xFFF
+    end
+  end
+
   # A part that asks of one button of four, at a place it works out in several ways.
   class Buttons
     def initialize(game, way = 0)
@@ -230,6 +253,25 @@ class TestArrayReadsAtBoundedVariables < Minitest::Test
     def add(square, way)
       @total += ROWS[(square * 4) + way]
     end
+  end
+
+  # Each method's local has a variable that no other local is kept in, so what bounds one is not
+  # lost to the other, and its reads test nothing.
+  def test_a_local_keeps_its_bound_beside_another_methods_local
+    game = proc do
+      part = LocalsOfTwoMethods.new
+      sum = 0
+      game_loop do
+        part.add_a_large_number
+        part.read_an_item
+        part.add_a_large_number
+        part.read_an_item
+        sum = part.sum
+      end
+    end
+
+    assert_empty(built_program(:compiled, &game).walk.select { |node| node.kind == :stop })
+    agrees("an item read between sums of a large number", reads: %i[sum], passes: 8, on: COMPILER, &game)
   end
 
   # The bound of the second is asked for in the same build as the first's.
