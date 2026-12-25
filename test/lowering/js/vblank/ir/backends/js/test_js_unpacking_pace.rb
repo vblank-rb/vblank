@@ -47,7 +47,7 @@ class TestJSUnpackingPace < Minitest::Test
           slots.numbers :samples, count: samples, width: :byte, signed: false
           slots.fill_from_copy do |reader, pack|
             phases = list(:pace_phases, capacity: voices, full_of: 0)
-            total = var(:pace_total, 0)
+            total = 0
             repeat(samples) do |at|
               total = 0
               # Two counts under sixty-four each, so Ruby writes every voice out one after another.

@@ -102,7 +102,7 @@ class TestNativeZig < Minitest::Test
   def test_a_program_that_prints_a_lot_ends_in_time_beside_busy_ruby_threads
     program = program_of do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       game_loop do
         clear_screen :red
         n += 1

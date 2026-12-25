@@ -33,7 +33,7 @@ class TestNativeWindowCache < Minitest::Test
   private def game_counting_by(step)
     VBlank.game("WINCACHE#{step}", consoles: %i[gba]) do
       screen :bitmap
-      counter = var :"counter_#{step}", 0
+      counter = 0
       game_loop { counter += step }
     end
   end

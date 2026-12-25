@@ -32,7 +32,7 @@ class TestJSSuite < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         clear_screen :black
         draw_rect_at x, 20, 2, 2, :green

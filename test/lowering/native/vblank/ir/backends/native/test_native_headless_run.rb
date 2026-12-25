@@ -292,9 +292,12 @@ class TestNativeHeadlessRun < Minitest::Test
   # Every variable at once, the way the interpreter's `vars` gives them.
   def test_every_variable_reads_back_together
     program = program_of do
-      a = var :a, 2
+      a = 2
       b = 0
-      game_loop { b += a }
+      game_loop do
+        a = 2 if pressed(:a) # a write, so that a is a number the game keeps
+        b += a
+      end
     end
 
     assert_equal({ a: 2, b: 6 }, HeadlessRun.new.run(program, frames: 3).vars.slice(:a, :b))

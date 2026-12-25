@@ -55,7 +55,7 @@ class TestShellCheck < Minitest::Test
         end
       end
       big = table :big, pack[:big]
-      step = var :step, 0
+      step = 0
       game_loop do
         draw_rect_at big[step] & 127, 40, 4, 4, :white
         step = (step + 1) & 63
@@ -138,7 +138,7 @@ class TestShellCheck < Minitest::Test
         screen :bitmap
         data_pack(from: from, version: "1") { |slots| slots.colors :palette, at: PALETTE_AT, count: 16 }
         spots = table :late_spots, [from.copy_if_set ? 10 : 50]
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           clear_screen :black
           draw_rect_at spots[0], 40, 4, 4, :white if pass > ShellCheck::STRETCH_PASSES
@@ -195,7 +195,7 @@ class TestShellCheck < Minitest::Test
         end
       end
       world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 4, set_cells: pack[:changes]
-      place = var :place, 0
+      place = 0
       game_loop do
         world.set_cell place, 1, place
         place += 1

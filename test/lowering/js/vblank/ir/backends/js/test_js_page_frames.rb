@@ -31,7 +31,7 @@ class TestJSPageFrames < Minitest::Test
       field = background :field, tiles: :set, map: Array.new(32) { |row| (row == blue_row ? "b" : "#") * 32 }
       doors = pool :door, x: 0, y: 0, capacity: 2, image: :door
       doors.spawn(x: 40, y: door_at)
-      view = var :view, 0
+      view = 0
       game_loop do
         doors.each { |door| door.y = door_at - view }
         view += 1

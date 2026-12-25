@@ -16,8 +16,8 @@ class TestRulesRun < Minitest::Test
       trail = list :trail, capacity: 8, width: :half, full_of: 0
       dots = pool :dot, x: 0, capacity: 4
       dots.spawn x: 3
-      score = var :score, 0
-      luck = var :luck, 0
+      score = 0
+      luck = 0
       game_loop do
         clear_screen :black
         score += 1 if held(:a)
@@ -78,10 +78,10 @@ class TestRulesRun < Minitest::Test
       image :dot, width: 8, height: 8, colors: :ink, places: Array.new(64, 1)
       image :floor, width: 8, height: 8, colors: :ink, places: Array.new(64, 0)
       tiles :set, "#" => :dot, "." => :floor, solid: ["#"]
-      bends = var :bends, 0
-      passes = var :passes, 0
-      state = var :state, 0
-      reached = var :reached, 0
+      bends = 0
+      passes = 0
+      state = 0
+      reached = 0
       room = background :room, tiles: :set,
                                map: { hall: ["..#.........", "............"], cave: ["......#.....", "............"] }
       room.scroll_each_row do |row|

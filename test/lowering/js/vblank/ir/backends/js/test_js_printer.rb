@@ -30,6 +30,7 @@ class TestJSPrinter < Minitest::Test
   # (locals of the routine) are read in every part.
   def test_a_routine_heavier_than_v8_optimises_plays_in_parts
     program = program_of(manual: true) do
+      # `var`: the blocks below are recorded as written, so each number they write is a handle.
       total = var :total, 0
       passes = var :passes, 0
       stop = var :stop, 0
@@ -82,7 +83,7 @@ class TestJSPrinter < Minitest::Test
   # one it does not is a call per number.
   def test_the_games_arithmetic_is_written_inline
     source = JS.new.lower(program_of do
-      x = var :x, 0
+      x = 0
       game_loop { x = (x + 3) >> 2 }
     end)
     main = functions(source).fetch("rg_game_main")

@@ -42,7 +42,7 @@ class TestRubyColorGames < Minitest::Test
       image :reed, "|" => :white, "~" => :blue, "." => :transparent do "~|~~....\n" * 8 end
       tiles :water, "~" => :reed
       water = background :water, tiles: :water, map: ["~ ~~ ~~~ ~~~~"] * 20
-      rows_worked_out = var :rows_worked_out, 0
+      rows_worked_out = 0
       water.scroll_each_row do |row|
         rows_worked_out += 1
         row % 8
@@ -72,7 +72,7 @@ class TestRubyColorGames < Minitest::Test
   private def hissing_program(console)
     program_of(console) do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         noise pitch: :high, volume: 15 if count == 1
@@ -91,7 +91,7 @@ class TestRubyColorGames < Minitest::Test
   def test_a_color_games_clock_reads_as_never_set_until_the_game_sets_it
     program = program_of do
       now = clock
-      set = var :set, -1
+      set = -1
       game_loop { if now.set? then set = 1 else set = 0 end }
     end
 
@@ -112,9 +112,9 @@ class TestRubyColorGames < Minitest::Test
   private def setting_program
     program_of do
       now = clock
-      passes = var :passes, 0
-      second = var :second, -1
-      set = var :set, -1
+      passes = 0
+      second = -1
+      set = -1
       game_loop do
         now.set_to(year: 2030, month: 6, day: 15, hour: 12, minute: 0, second: 0) if passes == 0
         second = now.second

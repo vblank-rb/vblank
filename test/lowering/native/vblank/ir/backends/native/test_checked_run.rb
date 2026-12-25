@@ -129,7 +129,7 @@ class TestCheckedRun < Minitest::Test
   # its keys from power-on, so a game that reads one before its first frame sees it down.
   def test_a_button_held_for_the_whole_run_is_down_before_the_first_frame
     program = program_of do
-      early = var :early, 0
+      early = 0
       func(:read_early) { early = 1 if held(:a) }
       call :read_early
       game_loop {}
@@ -145,7 +145,7 @@ class TestCheckedRun < Minitest::Test
   # holds the same buttons from power-on.
   def test_the_replay_that_finds_the_pixel_holds_buttons_from_power_on
     program = program_of do
-      early = var :early, 0
+      early = 0
       func(:read_early) { early = 1 if held(:a) }
       call :read_early
       game_loop {}

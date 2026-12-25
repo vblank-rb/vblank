@@ -17,7 +17,7 @@ class TestNativeTones < Minitest::Test
   def test_a_beep_has_the_consoles_pitch_tone_and_fade
     program = program_of do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 440, duty: :quarter, decay: :medium, volume: 15 if count == 4
@@ -82,7 +82,7 @@ class TestNativeTones < Minitest::Test
         end
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         fade_music_out frames: 20 if count == 100
@@ -106,7 +106,7 @@ class TestNativeTones < Minitest::Test
         end
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         music_volume 50 if count == 2
@@ -128,7 +128,7 @@ class TestNativeTones < Minitest::Test
     program = program_of do
       enable_sound
       sfx = sound_effects :sfx, { zap: zap }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         sfx.play :zap if count == 4
@@ -159,7 +159,7 @@ class TestNativeTones < Minitest::Test
         end
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         fade_music_out frames: 20 if count == 100
@@ -180,7 +180,7 @@ class TestNativeTones < Minitest::Test
     program = program_of do
       enable_sound
       sfx = sound_effects :sfx, { laser: laser }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         sfx.play :laser if count == 4
@@ -211,7 +211,7 @@ class TestNativeTones < Minitest::Test
         end
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         music_volume 60 if count == 40
@@ -232,7 +232,7 @@ class TestNativeTones < Minitest::Test
         voice(:harmony) { vibrato depth: 15, speed: 6; note :E4, :whole }
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 880, duty: :half, decay: :none, volume: 12 if count == 30
@@ -272,7 +272,7 @@ class TestNativeTones < Minitest::Test
     program = program_of do
       enable_sound
       sfx = sound_effects :sfx, { siren: siren }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         sfx.play :siren if count == 4
@@ -312,7 +312,7 @@ class TestNativeTones < Minitest::Test
         voice(:harmony) { duty %i[eighth quarter half three_quarter]; note :E4, :whole }
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         music_volume 60 if count == 40
@@ -338,7 +338,7 @@ class TestNativeTones < Minitest::Test
         voice(:drums, plays: :noise) { note :C4, :whole, decay: :none }
       end
       play_song :tune
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 880, duty: :half, decay: :none, volume: 12 if count == 100
@@ -360,7 +360,7 @@ class TestNativeTones < Minitest::Test
         tempo 60
         note :A4, :whole
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -384,7 +384,7 @@ class TestNativeTones < Minitest::Test
         voice(:melody) { note :A4, :whole }
         voice(:bass) { duty :quarter; note :E4, :whole }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -404,7 +404,7 @@ class TestNativeTones < Minitest::Test
   def test_the_wave_voice_plays_its_waveform_at_each_loudness
     program = program_of do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         wave :triangle, :A4 if count == 4
@@ -422,7 +422,7 @@ class TestNativeTones < Minitest::Test
   def test_hits_on_the_noise_voice_hiss_and_fade
     program = program_of do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         noise :explosion if count == 4
@@ -439,7 +439,7 @@ class TestNativeTones < Minitest::Test
   def test_the_built_in_hits_sound_like_the_consoles
     program = program_of do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         noise :kick if count == 4
@@ -460,7 +460,7 @@ class TestNativeTones < Minitest::Test
     [false, true].each do |rattles|
       program = program_of do
         enable_sound
-        count = var :count, 0
+        count = 0
         game_loop do
           count += 1
           noise pitch: :low, decay: :none, volume: 15, metallic: rattles if count == 4
@@ -516,7 +516,7 @@ class TestNativeTones < Minitest::Test
         voice(:pad, plays: :triangle) { volume 15; note :C4, :whole }
         voice(:drums, plays: :noise) { volume 15; decay :none; note 6000, :quarter; note 6000, :quarter; note 6000, :half }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -539,7 +539,7 @@ class TestNativeTones < Minitest::Test
         tempo 240
         voice(:pad, plays: :triangle) { note :C4, :quarter; note :E4, :quarter; note :G4, :quarter; note :C5, :quarter }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -593,7 +593,7 @@ class TestNativeTones < Minitest::Test
       enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         music.play 0

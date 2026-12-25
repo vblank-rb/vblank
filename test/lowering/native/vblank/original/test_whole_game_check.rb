@@ -61,7 +61,7 @@ class TestWholeGameCheck < Minitest::Test
       late = from.copy_if_set ? :white : :red
       screen :bitmap
       data_pack(from: from, version: "1") { |slots| slots.colors :palette, at: PALETTE_AT, count: 16 }
-      step = var :step, 0
+      step = 0
       game_loop do
         clear_screen :black
         step += 1
@@ -86,7 +86,7 @@ class TestWholeGameCheck < Minitest::Test
       enable_sound
       define_sound :late, frequency: from.copy_if_set ? 440 : 880
       data_pack(from: from, version: "1") { |slots| slots.colors :palette, at: PALETTE_AT, count: 16 }
-      step = var :step, 0
+      step = 0
       game_loop do
         clear_screen :black
         step += 1

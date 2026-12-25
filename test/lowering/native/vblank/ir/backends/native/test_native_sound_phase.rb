@@ -15,7 +15,7 @@ class TestNativeSoundPhase < Minitest::Test
   SETUP_SPINS.each do |spins|
     define_method(:"test_a_beep_fades_in_step_with_the_console_after_#{spins}_turns_of_setup") do
       program = program_of do
-        count = var :count, 0
+        count = 0
         repeat(spins) { count += 1 } if spins.positive?
         enable_sound
         game_loop do
@@ -40,7 +40,7 @@ class TestNativeSoundPhase < Minitest::Test
   private def five_beeps
     program_of do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 440, duty: :quarter, decay: :fast, volume: 15 if [4, 24, 44, 64, 84].include?(count)
@@ -117,7 +117,7 @@ class TestNativeSoundPhase < Minitest::Test
       enable_sound
       sound_driver
       music = songs :music, [tune]
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         music.play 0 if count == 4

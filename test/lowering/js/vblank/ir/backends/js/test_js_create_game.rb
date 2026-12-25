@@ -257,7 +257,7 @@ class TestJSCreateGame < Minitest::Test
   def test_a_game_that_ends_among_the_frames_it_owes_leaves_its_last_picture_up
     ending = VBlank.game "ENDING", consoles: %i[gba] do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         x += 1
         clear_screen :black
@@ -277,7 +277,7 @@ class TestJSCreateGame < Minitest::Test
   def test_a_game_that_runs_off_its_end_among_the_frames_it_owes_leaves_its_last_picture_up
     running_out = VBlank.game "RUNNINGOUT", consoles: %i[gba] do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       repeat(4) do
         x += 1
         clear_screen :black
@@ -338,7 +338,7 @@ class TestJSCreateGame < Minitest::Test
     VBlank.game "BEEPING", consoles: %i[gba] do
       screen :bitmap
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 440, duty: :half, decay: :none, volume: 15 if count == 4

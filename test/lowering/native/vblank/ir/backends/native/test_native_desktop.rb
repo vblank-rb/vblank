@@ -261,8 +261,8 @@ class TestNativeDesktop < Minitest::Test
         computer_keys a: :d
         screen :bitmap
         frames = 0
-        held_a = var(:held_a, 0)
-        held_right = var(:held_right, 0)
+        held_a = 0
+        held_right = 0
         game_loop do
           clear_screen :black
           frames += 1
@@ -289,7 +289,7 @@ class TestNativeDesktop < Minitest::Test
     Dir.mktmpdir do |dir|
       game = VBlank.game("PRESSES C", consoles: %i[genesis]) do
         screen :bitmap
-        held_c = var(:held_c, 0)
+        held_c = 0
         game_loop do
           clear_screen :black
           held_c += 1 if held(:c)
@@ -310,8 +310,8 @@ class TestNativeDesktop < Minitest::Test
     Dir.mktmpdir do |dir|
       game = VBlank.game("PRESSES L2", consoles: %i[ps1]) do
         screen :bitmap
-        held_l2 = var(:held_l2, 0)
-        pulled_r2 = var(:pulled_r2, 0)
+        held_l2 = 0
+        pulled_r2 = 0
         game_loop do
           clear_screen :black
           held_l2 += 1 if held(:l2)
@@ -334,8 +334,8 @@ class TestNativeDesktop < Minitest::Test
     Dir.mktmpdir do |dir|
       game = VBlank.game("TWO SNES", consoles: %i[snes], players: { computer: 1..2, else: 1 }) do
         screen :bitmap
-        x_two = var(:x_two, 0)
-        y_two = var(:y_two, 0)
+        x_two = 0
+        y_two = 0
         game_loop do
           clear_screen :black
           x_two += 1 if held(:x, player: 2)
@@ -361,9 +361,9 @@ class TestNativeDesktop < Minitest::Test
       game = VBlank.game("TWO AT ONE", consoles: %i[gba], players: { computer: 1..2, else: 1 }) do
         screen :bitmap
         frames = 0
-        right_one = var(:right_one, 0)
-        right_two = var(:right_two, 0)
-        a_two = var(:a_two, 0)
+        right_one = 0
+        right_two = 0
+        a_two = 0
         game_loop do
           clear_screen :black
           frames += 1
@@ -404,6 +404,7 @@ class TestNativeDesktop < Minitest::Test
       end
       play_song :tune
       frames = 0
+      # `var`: one number for each button, its name made from the button's, read back by name.
       counters = TestNativeDesktop::BUTTONS.map { |name| var(:"held_#{name}", 0) }
       game_loop do
         clear_screen :black

@@ -35,7 +35,7 @@ class TestLiveGameUnwatched < Minitest::Test
     b.instance_eval do
       screen :bitmap
       enable_sound
-      x = var :x, 0
+      x = 0
       game_loop do
         clear_screen :black
         fill_rect x, 20, 8, 8, :green
@@ -90,7 +90,7 @@ class TestLiveGameUnwatched < Minitest::Test
   private def objects_made_counting(frames)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
-      count = var :count, 0
+      count = 0
       game_loop { count += 1 }
     end
     b.finalize_program

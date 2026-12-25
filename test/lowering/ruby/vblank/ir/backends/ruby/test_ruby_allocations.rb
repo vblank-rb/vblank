@@ -24,7 +24,7 @@ class TestRubyAllocations < Minitest::Test
   MOVING = Ractor.make_shareable(VBlank.game("BORDERM", consoles: %i[gbc gba],
                                               variants: { gba: :color_screen }) do
     screen :bitmap
-    across = var :across, 0
+    across = 0
     game_loop do
       across += 1
       clear_screen :black

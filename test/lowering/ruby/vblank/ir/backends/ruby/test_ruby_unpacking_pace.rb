@@ -105,7 +105,7 @@ class TestRubyUnpackingPace < Minitest::Test
           stage = list(:pace_stage, capacity: operators, full_of: 0)
           loss = list(:pace_loss, capacity: operators, full_of: 0)
           sine = table(:pace_sine, (0...256).map { |at| (Math.sin(at * Math::PI / 128) * 2000).round }, width: :half)
-          total = var(:pace_total, 0)
+          total = 0
           repeat(operators) do |op|
             step[op] = reader.byte(op) + 1
             stage[op] = op & 1

@@ -16,6 +16,8 @@ class TestRubyFieldsKeptInPlace < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: game_console))
     b.instance_eval do
       screen :bitmap
+      # `var`: the test is about an object keeping many numbers, each a variable of its own name. An
+      # Array of plain numbers is one list.
       counts = Array.new(VARIABLES) { |i| var :"count_#{i}", i }
       game_loop do
         counts.each_index { |i| counts[i] += 1 }

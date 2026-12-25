@@ -44,7 +44,7 @@ class TestRubyBoxedBackgroundCost < Minitest::Test
       tiles :bar_tiles, "a" => :bar_art
       floor = background :floor, tiles: :floor_tiles, map: Array.new(32) { "a" * 32 }
       background :bar, tiles: :bar_tiles, map: Array.new(4) { "a" * 32 }, above_row: BAR_ROWS, alone: true
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 1
         floor.scroll_to across, 0
@@ -63,7 +63,7 @@ class TestRubyBoxedBackgroundCost < Minitest::Test
       image(:field_art, "#" => :green, "." => :blue) { (["#.#.#.#."] * 8).join("\n") }
       tiles :field_tiles, "a" => :field_art
       field = background :field, tiles: :field_tiles, map: Array.new(32) { "a" * 32 }
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 1
         field.scroll_to across, 0

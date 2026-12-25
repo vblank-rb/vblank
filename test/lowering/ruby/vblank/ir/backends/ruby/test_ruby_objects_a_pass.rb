@@ -59,7 +59,7 @@ class TestRubyObjectsAPass < Minitest::Test
       image(:field_art, "#" => :green, "." => :blue, "o" => :white) { (["#.o.#.o."] * 8).join("\n") }
       tiles :field_tiles, "a" => :field_art
       field = background :field, tiles: :field_tiles, map: Array.new(32) { "a" * 32 }
-      across = var :across, 0
+      across = 0
       tint :red, 30 if tinted
       game_loop do
         across += 1
@@ -76,7 +76,7 @@ class TestRubyObjectsAPass < Minitest::Test
       image(:field_art, "#" => :green, "." => :blue, "o" => :white) { (["#.o.#.o."] * 8).join("\n") }
       tiles :field_tiles, "a" => :field_art
       background :field, tiles: :field_tiles, map: Array.new(32) { "a" * 32 }
-      amount = var :amount, 0
+      amount = 0
       game_loop do
         amount += 7
         amount = 0 if amount > 100
@@ -121,7 +121,7 @@ class TestRubyObjectsAPass < Minitest::Test
     built do
       screen :bitmap
       image(:dot, "#" => :white, "." => :red) { "#.\n.#" }
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 1
         clear_screen :black

@@ -21,8 +21,8 @@ class TestNativeDataWidths < Minitest::Test
       unsigned_halves = table :unsigned_halves, [0, 40_000, 65_535], width: :half
       words = table :words, [-2_000_000_000, 7, 2_000_000_000], width: :word
       copied = list :copied, capacity: 3, width: :half
-      sum = var :sum, 0
-      i = var :i, 0
+      sum = 0
+      i = 0
       game_loop do
         sum = bytes[i] + unsigned_bytes[i] + halves[i] + unsigned_halves[i] + words[i]
         copied.copy_from unsigned_halves, at: i, count: 2

@@ -37,7 +37,7 @@ class TestRubyTintedPictureCost < Minitest::Test
       image(:field_art, "#" => :green, "." => :blue, "o" => :white) { (["#.o.#.o."] * 8).join("\n") }
       tiles :field_tiles, "a" => :field_art
       field = background :field, tiles: :field_tiles, map: Array.new(32) { "a" * 32 }
-      across = var :across, 0
+      across = 0
       tint :red, 30
       game_loop do
         across += 1

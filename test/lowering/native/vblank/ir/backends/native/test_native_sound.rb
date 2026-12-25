@@ -25,7 +25,7 @@ class TestNativeSound < Minitest::Test
     program = program_of do
       enable_sound
       define_sound :ping, frequency: 880, duty: :quarter, decay: :fast
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep :ping if count == 3
@@ -72,7 +72,7 @@ class TestNativeSound < Minitest::Test
         note :E4, :quarter
         rest :quarter
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -92,7 +92,7 @@ class TestNativeSound < Minitest::Test
       enable_sound
       song(:one) { tempo 300; note :C4, :quarter; note :D4, :quarter }
       song(:two) { tempo 300; note :A4, :eighth; note :B4, :eighth }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         play_song :one if count < 8
@@ -117,7 +117,7 @@ class TestNativeSound < Minitest::Test
   def test_the_wave_and_noise_verbs
     program = program_of do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         wave :triangle, :C4 if count == 2
@@ -176,7 +176,7 @@ class TestNativeSound < Minitest::Test
         voice(:pad, plays: PULSE) { note :C3, :half; rest :quarter; note :E3, :quarter }
         voice(:drums, plays: :noise) { note :C4, :quarter; note :C4, :quarter; rest :quarter; note :C4, :quarter }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -199,7 +199,7 @@ class TestNativeSound < Minitest::Test
         voice(:pad, plays: :triangle) { note :C3, :quarter; note :E3, :quarter }
         voice(:drums, plays: :noise) { note :C4, :quarter; note :C5, :quarter }
       end
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         play_song :tune if count < 20

@@ -12,6 +12,7 @@ NativePictureClock = Struct.new(:passes)
 # below nought.
 class NativePictureLake < VBlank::Scene
   def initialize(clock)
+    # `var`: read back by the name :asked. The build keeps a Scene's own @asked under another name.
     @asked = var(:asked, 0)
     @clock = clock
     water = background :water, tiles: :water, map: ["~ ~~ ~~~ ~~~~"] * 24
@@ -2135,8 +2136,8 @@ class TestNativePicture < Minitest::Test
       coin = sprite :ball, at: [60, 62]
       replaced = 0
       nowhere = 0
-      touching = var :touching, 0
-      var :ghost_row, 0
+      touching = 0
+      var :ghost_row, 0 # `var`: the hand-made bend below names it
       lonely = table :lonely, [4, 9, 2, 7]
       func(:count_replaced) { replaced += 1 }
       func(:count_nowhere) { nowhere += 1 }
@@ -2173,6 +2174,7 @@ class TestNativePicture < Minitest::Test
       image :reed, "|" => :white, "~" => :blue, "." => :transparent do "~|~~....\n" * 8 end
       tiles :water, "~" => :reed
       water = background :water, tiles: :water, map: ["~ ~~ ~~~ ~~~~" * 6] * 70
+      # `var`: the hand-made bend below names both.
       var :asked, 0
       var :row, 0
       n = 0

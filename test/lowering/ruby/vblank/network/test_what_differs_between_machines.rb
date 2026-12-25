@@ -26,8 +26,8 @@ class TestWhatDiffersBetweenMachines < Minitest::Test
 
   private def counting_game
     VBlank.game("COUNTS", consoles: %i[gba], players: 2) do
-      ticks = var :ticks, 0
-      seen = var :seen, 0
+      ticks = 0
+      seen = 0
       once_a_frame { ticks += 1 }
       game_loop do
         seen = frames_since_power_on
@@ -45,7 +45,7 @@ class TestWhatDiffersBetweenMachines < Minitest::Test
 
   private def stirring_game
     VBlank.game("STIRS", consoles: %i[gba], players: 2) do
-      pick = var :pick, 0
+      pick = 0
       game_loop do
         randomize
         pick = rand(0..9) if held(:a, player: 1) || held(:a, player: 2)
@@ -101,7 +101,7 @@ class TestWhatDiffersBetweenMachines < Minitest::Test
 
   def test_two_interpreters_with_different_clocks_would_split
     clocked = VBlank.game("CLOCKED", consoles: %i[gba]) do
-      hour = var :hour, 0
+      hour = 0
       game_loop { hour = clock.hour }
     end
     hours = [Time.utc(2030, 1, 1, 9), Time.utc(2030, 1, 1, 17)].map do |time|

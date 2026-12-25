@@ -69,7 +69,7 @@ class TestNativeNoiseFirstStep < Minitest::Test
     { 54 => 32.0, 55 => 48.0 }.each do |frame, console_ms|
       program = program_of do
         enable_sound
-        count = var :count, 0
+        count = 0
         game_loop do
           count += 1
           noise pitch: :mid, decay: :medium, volume: 13, metallic: true if count == frame

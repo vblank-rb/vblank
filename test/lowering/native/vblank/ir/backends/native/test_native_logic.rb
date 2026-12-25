@@ -88,11 +88,12 @@ class TestNativeLogic < Minitest::Test
   def test_numbers_wrap_divide_and_shift_the_way_the_interpreter_does
     program = program_of do
       big = 2_147_483_600
-      neg = var :neg, -7
+      neg = -7
       quotient = 0
       left = 0
       shifted = 0
       game_loop do
+        neg = -7 if pressed(:a) # a write, so that neg is a number the game keeps
         big += 20
         quotient = neg / 2
         left = neg % 64
@@ -290,7 +291,7 @@ class TestNativeLogic < Minitest::Test
 
   def test_calling_the_routine_a_named_state_says
     program = program_of do
-      mode = var :mode, :idle
+      mode = :idle
       score = 0
       func(:idle) do
         score += 1
@@ -319,10 +320,10 @@ class TestNativeLogic < Minitest::Test
   def test_random_numbers_follow_the_same_stream
     program = program_of do
       seed 1234
-      var :r, 0
+      r = 0
       hits = 0
       game_loop do
-        roll :r, 1..6
+        r = rand(1..6)
         hits += 1 if chance(30)
       end
     end

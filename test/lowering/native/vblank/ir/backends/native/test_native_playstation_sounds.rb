@@ -44,7 +44,7 @@ class TestNativePlaystationSounds < Minitest::Test
   def test_a_beep_fades_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 90) do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 220, decay: :none, volume: 0 if count == 2 # Beetle starts a voice late the first time (see above)
@@ -57,7 +57,7 @@ class TestNativePlaystationSounds < Minitest::Test
   def test_the_wave_voice_sounds_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 90) do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         wave :triangle, :A4 if count == 4
@@ -75,7 +75,7 @@ class TestNativePlaystationSounds < Minitest::Test
   def test_a_wave_stopped_and_started_on_the_next_pass_leaves_a_quiet_frame_as_on_the_playstation
     assert_sounds_like_the_playstation(frames: 55) do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         wave :sine, :A4 if count == 4
@@ -94,7 +94,7 @@ class TestNativePlaystationSounds < Minitest::Test
   private def noise_hits_game
     proc do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         noise pitch: :mid, decay: :none, volume: 0 if count == 2 # (see above)
@@ -117,7 +117,7 @@ class TestNativePlaystationSounds < Minitest::Test
         tempo 120
         voice(:melody) { duty :half; note :A4, :quarter; note :C5, :quarter; rest :quarter; note :E5, :half }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -138,7 +138,7 @@ class TestNativePlaystationSounds < Minitest::Test
         voice(:melody) { rest :whole }
         voice(:bass) { duty :eighth; volume 8; note :A3, :half; note :E3, :half }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -230,7 +230,7 @@ class TestNativePlaystationSounds < Minitest::Test
       enable_sound
       once = sample :once, pcm: CHIME * 400, rate: 13_000
       round = sample :round, pcm: CHIME * 50, rate: 13_000
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         once.play if count == 4
@@ -245,7 +245,7 @@ class TestNativePlaystationSounds < Minitest::Test
     assert_sounds_like_the_playstation(frames: 90) do
       enable_sound
       pad = sample :pad, pcm: CHIME * 50, rate: 13_000, envelope: { attack: 0.2, decay: 0.3, sustain: 0.5, release: 0.3 }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         pad.play(loop: true) if count == 4

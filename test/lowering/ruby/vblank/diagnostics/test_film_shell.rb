@@ -207,7 +207,7 @@ class TestFilmShell < Minitest::Test
         end
       end
       heights = table :heights, pack[:heights]
-      step = var :step, 0
+      step = 0
       game_loop do
         clear_screen :black
         draw_rect_at step, 40 + heights[0], 4, 4, :white

@@ -168,7 +168,7 @@ class TestJSPageMenu < Minitest::Test
   private def many_variables_game
     VBlank.game "MANY VARS", consoles: %i[gba] do
       screen :bitmap
-      frames = var :frames, 0
+      frames = 0
       %w[score lives ball_x ball_y paddle_x speed level best_score timer state hits misses].each_with_index do |name, at|
         var name.to_sym, (at * 37) - 100
       end
@@ -254,7 +254,7 @@ class TestJSPageMenu < Minitest::Test
       computer_keys right: :d
       computer_gamepad right: :north
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         x += 1 if held(:right)
         clear_screen :black
@@ -338,7 +338,7 @@ class TestJSPageMenu < Minitest::Test
   def test_w_q_and_c_press_nothing_on_an_advance_page
     game = VBlank.game "ANY", consoles: %i[gba] do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         x += 1 if held(:any)
         clear_screen :black

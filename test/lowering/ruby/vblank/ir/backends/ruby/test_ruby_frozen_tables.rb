@@ -52,7 +52,7 @@ class TestRubyFrozenTables < Minitest::Test
       letters = (("a".."z").to_a + ("A".."Z").to_a).first(kinds)
       tiles :field_tiles, letters.zip(names).to_h
       field = background :field, tiles: :field_tiles, map: Array.new(cells) { |row| Array.new(cells) { |col| letters[(row + col) % kinds] }.join }
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 1
         field.scroll_to across, 0

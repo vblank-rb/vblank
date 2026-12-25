@@ -125,7 +125,7 @@ class TestRubyPrinter < Minitest::Test
     program = program_of do
       bytes = list :bytes, capacity: 4, width: :byte, full_of: 0
       pass = 0
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         bytes[pass & 3] = 198 + pass if (pass >= 0) & (pass < 4)
         seen += bytes[(pass + 3) & 3]
@@ -177,8 +177,8 @@ class TestRubyPrinter < Minitest::Test
   # before a `return`. Checked against the interpreter on every frame, waits and all.
   def test_a_loop_cut_into_steps_turns_without_writing_its_counter
     program = program_of do
-      total = var :total, 0
-      unwaited = var :unwaited, 0
+      total = 0
+      unwaited = 0
       game_loop do
         repeat(50) do |turn|
           total += turn
@@ -213,9 +213,9 @@ class TestRubyPrinter < Minitest::Test
 
   def test_a_routine_longer_than_a_method_holds_plays_in_parts
     program = program_of do
-      total = var :total, 0
-      passes = var :passes, 0
-      stop = var :stop, 0
+      total = 0
+      passes = 0
+      stop = 0
       func(:long) do
         repeat(40, stop_when: stop == 1) do |round|
           SUMS_IN_A_LONG_LOOP.times { |n| total += (round & 3) + (n & 1) }
@@ -254,7 +254,7 @@ class TestRubyPrinter < Minitest::Test
 
   def test_a_routine_of_many_sums_keeps_few_locals_and_plays
     program = program_of do
-      total = var :total, 0
+      total = 0
       func(:many_sums) do
         SUMS_IN_A_ROUTINE.times { |n| total += (n & 3) + 1 }
         LOOPS_IN_A_ROUTINE.times { repeat(2) { |i| total += i * 0 } }

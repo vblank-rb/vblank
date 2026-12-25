@@ -17,7 +17,7 @@ class TestNativePausedFromAScript < Minitest::Test
 
   GAME = VBlank.game("PAUSEDSCRIPT", consoles: %i[gba]) do
     screen :bitmap
-    frames = var :frames, 0
+    frames = 0
     game_loop { frames += 1 }
   end
 

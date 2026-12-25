@@ -61,7 +61,7 @@ class TestJSOutputs < Minitest::Test
     VBlank.game "TABLED", consoles: %i[gba] do
       screen :bitmap
       places = table :places, (0...300).map { |i| (i * 7) % 200 }, width: :half
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         clear_screen :black
