@@ -62,9 +62,8 @@ class TestEveryExamplePlays < Minitest::Test
                                                  205..206 => %i[b] }),
     # The near layer slid right until it comes round, on a screen of any width, then back left.
     "parallax" => Watch.new(frames: 200, held: { 1..150 => %i[right], 151..190 => %i[left] }),
-    # Both hands through the tune's first five bars, past the fourth finger's first note. A Genesis
-    # sounds one recording at a time, so it has neither the chord nor half the melody yet.
-    "piano" => Watch.new(frames: 340, held: {}, left_out: %i[genesis]),
+    # Both hands through the tune's first five bars, past the fourth finger's first note.
+    "piano" => Watch.new(frames: 340, held: {}),
     # One picture painted once and left standing.
     "pixels" => Watch.new(frames: 4, held: {}),
     # The world panned left and up past its own edge, then right and down until the far edge shows,

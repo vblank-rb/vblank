@@ -18,8 +18,10 @@
 # foot and takes more keys to run the whole width, the two hands stay together over the middle of
 # it, and the title stays at the top.
 #
-# It is not built for a Genesis, which sounds one recording at a time: a note asked for while
-# another sounds is not heard, so the chord and every other note of the melody would be missing.
+# A Genesis plays one recording at a time, so from the recording alone it would have neither the
+# chord nor half the melody. Its own games made their music on its FM chip, so there the tune is
+# a `song` instead: three FM voices, all playing one electric piano instrument. The song starts
+# with the first note and comes round with the hands.
 #
 # The art and sound are files imported next to this script, drawn and synthesized
 # by tools/make_piano_assets.rb (re-run it to change them):
@@ -66,6 +68,22 @@ module Piano
   CHORD_HOLD  = 60             # frames the chord stays down before lifting
   RELEASE     = 4             # lift a melody finger this many frames before its note ends
 
+  # The Genesis's piano, for its FM chip: two pairs of operators (algorithm 4). In each pair the
+  # first bends the pitch of the second, and the second is heard. One pair is the body of the
+  # note. The other bends fourteen times higher, which is the chime of an electric piano's
+  # strike, and that bending is gone almost at once. Every operator rises at once and then
+  # falls, so a note is struck and dies away. The numbers are the chip's own
+  # (plutiedev.com/ym2612-registers).
+  ELECTRIC_PIANO = VBlank::Audio::FMInstrument.new(algorithm: 4, feedback: 3, operators: [
+    { multiple: 1, total_level: 36, attack: 31, decay: 10, sustain_level: 4, sustain_rate: 6, release: 7 },
+    { multiple: 1, total_level: 8, attack: 31, decay: 10, sustain_level: 3, sustain_rate: 10, release: 7 },
+    { multiple: 14, total_level: 46, attack: 31, decay: 18, sustain_level: 15, release: 7 },
+    { multiple: 1, detune: 3, total_level: 14, attack: 31, decay: 10, sustain_level: 3, sustain_rate: 10, release: 7 }
+  ])
+
+  # How a note's frames are written in that song, at 24 frames a quarter note.
+  NOTE_LENGTHS = { 24 => :quarter, 48 => :half, 96 => :whole }.freeze
+
   # The melody as two tables the piece reads by frame: the note that starts on a frame, and
   # the frames a finger lifts on. A frame with no entry reads nil, so most frames cost a
   # lookup and nothing else. TOTAL is the length of the piece in frames.
@@ -81,7 +99,7 @@ module Piano
   NOTE_STARTING.freeze
   FINGER_LIFTING.freeze
 
-  GAME = VBlank.game("PIANO", consoles: %i[gba snes ps1 dos]) do
+  GAME = VBlank.game("PIANO", consoles: %i[gba snes genesis ps1 dos]) do
     # Tiled mode: the console composites the hands and the key-lights as hardware
     # sprites over the keyboard background — no framebuffer, no redraw by hand.
     screen :tiled
@@ -148,10 +166,31 @@ module Piano
       ART
     end
 
-    # One note, pitched across the keys by `instrument`; the mixer lets the
-    # two hands' notes sound at once.
-    sound_driver
-    piano = instrument :piano, from: "assets/piano.wav", note: :C4
+    # One note, pitched across the keys by `instrument`; the mixer lets the two hands' notes
+    # sound at once. On a Genesis it is a song instead: the melody and the two notes of the chord,
+    # a voice each, for as many measures as the hands take to come round. There is no
+    # `sound_driver` there: the song then moves on once a frame, as the hands do, where on the
+    # sound timer it would creep ahead of them by a frame each time round.
+    fm_chip = built_for?(:genesis)
+    if fm_chip
+      song :mary do
+        tempo 150 # 24 frames a quarter note, as MELODY counts
+        voice :melody, plays: ELECTRIC_PIANO do
+          MELODY.each { |letter, frames| note MEL_PITCH[letter], NOTE_LENGTHS.fetch(frames) }
+        end
+        CHORD_PITCH.each do |pitch|
+          voice pitch, plays: ELECTRIC_PIANO do
+            (TOTAL / MEASURE).times do
+              note pitch, :half
+              rest :half
+            end
+          end
+        end
+      end
+    else
+      sound_driver
+      piano = instrument :piano, from: "assets/piano.wav", note: :C4
+    end
 
     layer(:ui) { draw_text "PIANO", :center, 8, :white } # a title (tiled text: declared above the loop)
 
@@ -173,13 +212,17 @@ module Piano
     seq = 0
 
     game_loop do
+      # The Genesis's song starts with the first note, and then comes round by itself: naming the
+      # song that is playing changes nothing.
+      play_song :mary if fm_chip && seq == 0
+
       # --- Right hand: the melody. At each note's start, sound it, press the right
       # finger, light the right key; lift shortly before the note ends so the next
       # (or a repeated) note re-strikes. ---
       note = NOTE_STARTING.fetch(seq, nil)
       MEL_KEY.each_key do |letter|
         if note == letter
-          piano.play(MEL_PITCH[letter])
+          piano.play(MEL_PITCH[letter]) unless fm_chip
           rhand.face(MEL_FACE[letter])
           melody_light.move_to(left + (MEL_KEY[letter] * KEY_W), down + HILITE_Y)
           melody_light.show
@@ -195,7 +238,7 @@ module Piano
       # two-hand chord — which the mixer holds without any of them cutting out. ---
       beat = seq % MEASURE
       if beat == 0
-        piano.play(*CHORD_PITCH)
+        piano.play(*CHORD_PITCH) unless fm_chip
         lhand.face(:chord)
         chord_lights.each(&:show)
       end
