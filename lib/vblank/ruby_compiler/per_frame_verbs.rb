@@ -2541,6 +2541,12 @@ module VBlank
         @ruby_compiler_call_locals.zip(mark.call_locals) { |held, count| held.slice!(count..) }
       end
 
+      # Has this build found something that the builds before it had not? The game is then built
+      # again (RubyCompiler.next_build), and all that is read of this build's program is which
+      # routines call which and what a handler names. A build that is kept found nothing, so it has
+      # had every pass. An error that a pass left out would raise comes from a later build.
+      def built_again? = @ruby_compiler_places.found_new?
+
       # Takes out the start of each variable of the build's own that was declared in a walk taken
       # back (#undo_to), where nothing the game does names the variable: the walk in its place made
       # another, and the start would take code and the variable memory for nothing.

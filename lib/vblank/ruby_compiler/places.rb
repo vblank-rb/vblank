@@ -1242,6 +1242,9 @@ module VBlank
       # for a refusal, so a new one is no reason to build again.
       def self.nothing_new?(found, known) = found.all? { |key| key.is_a?(WriteLineKey) || known.include?(key) }
 
+      # Has this build learned anything that the builds before it had not?
+      def found_new? = !Places.nothing_new?(@written, @known)
+
       def note_write_line(object, name, place, first_answer_method: nil)
         path = path_of(object) or return
         return if write_line(object, name)

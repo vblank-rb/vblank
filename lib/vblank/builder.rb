@@ -878,6 +878,7 @@ module VBlank
       complete_bounded_names # every line that writes a variable is in the program or set at power-on
       switch_sound_on_for_reached_plays # once every routine and call is built, before the boot sets
       emit_boot_inits
+      return if built_again? # what follows shapes the finished program, and this one is thrown away
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_starts_taken_back # after the boot sets join the program
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -1971,6 +1972,10 @@ module VBlank
     # Checks of an Array's size that the lines before them have answered, left out (IR::KnownSizes). The plain Ruby compiler
     # makes them, and turns this on where its shortcut is.
     def drop_checks_known_to_pass = nil
+
+    # Is the game built again from the start whatever comes of this build? The plain Ruby compiler
+    # builds a game until a build finds nothing new, and says.
+    def built_again? = false
 
     # The starts of variables that only a walk taken back declared, left out. The plain Ruby
     # compiler takes walks back, and does this.
