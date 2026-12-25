@@ -1545,20 +1545,20 @@ module VBlank
 
       # A `call` of the Symbol +handle+ holds, recorded: the stop where it names no scene (+stop+, a
       # branch), and the dispatch that runs scenes (+dispatch+). The +call+ is as RoutineCall has
-      # it, but for what it may run.
-      SceneByName = Data.define(:handle, :stop, :dispatch, :call)
+      # it, but for what it may run, and +made+ is the MadeName where the Symbol is one.
+      SceneByName = Data.define(:handle, :stop, :dispatch, :call, :made)
 
       # Records the dispatch that runs the scene whose name +handle+ holds. Which scenes the game
       # declares is known once its setup has run (#convert_scene_name_dispatches), so it is
       # completed then.
       def record_scene_by_name(handle, routine, live, place)
         stop = DSL::Condition.new(self, IR::Build.int(0)).open_branch
-        record_stop("#{place}: `call` names no routine of the game. To fix this, give the game a `scene` or a `func` of that " \
-                    "name, or give the Symbol the name of one it has.")
+        made = made_name_of(handle)
+        record_stop(no_routine_message(place, any_symbol_words(made)), values: any_symbol_values(made))
         close_branch
         dispatch = record(IR::Build.case_(handle.node.name, []))
         call = RoutineCall.new(from: routine, to: nil, live: live, place: place)
-        by_name = SceneByName.new(handle: handle, stop: stop, dispatch: dispatch, call: call)
+        by_name = SceneByName.new(handle: handle, stop: stop, dispatch: dispatch, call: call, made: made)
         @ruby_compiler_scenes_by_name << by_name
         @ruby_compiler_late_scenes_by_name << by_name if @ruby_compiler_scenes_known
       end
@@ -2822,25 +2822,85 @@ module VBlank
       public :record_made_name
 
       # A `blit` of the Symbol the variable +handle+ holds: the empty branch +body+ that
-      # #complete_blits_by_name fills with a draw for each picture it can name, and the +stop+ where it names none.
-      BlitByName = Data.define(:body, :stop, :handle, :x, :y, :place)
+      # #complete_blits_by_name fills with a draw for each picture it can name, and the +stop+ where it
+      # names none. +made+ is the MadeName where the Symbol is one.
+      BlitByName = Data.define(:body, :stop, :handle, :x, :y, :made, :place)
 
       # Records a `blit` of the picture whose name +handle+ holds, at +x+ and +y+. Which pictures
       # the Symbol can be is known once the whole game is walked, as for a made name, so the draws
       # are made then.
       def record_blit_by_name(handle, x, y, place)
         stop = DSL::Condition.new(self, IR::Build.int(0)).open_branch
-        made = @ruby_compiler_made_names.find { |each| each.state.name == handle.name }
-        held = made ? ":#{made.before}#{IR::Nodes::Stop::PLACE}#{made.after}" : "the Symbol"
-        record_stop("#{place}: `blit` names no picture of the game: #{held}. To fix this, give the game an `image` of " \
-                    "that name, or give the Symbol the name of one it has.", values: made ? [made.number.node] : [])
+        made = made_name_of(handle)
+        record_stop(no_picture_message(place, any_symbol_words(made)), values: any_symbol_values(made))
         close_branch
         body = DSL::Condition.new(self, IR::Build.int(1)).open_branch
         close_branch
-        @ruby_compiler_blits_by_name << BlitByName.new(body: body, stop: stop, handle: handle, x: x, y: y, place: place)
+        @ruby_compiler_blits_by_name << BlitByName.new(body: body, stop: stop, handle: handle, x: x, y: y, made: made,
+                                                       place: place)
       end
 
       public :record_blit_by_name
+
+      def no_routine_message(place, asked)
+        "#{place}: `call` names no routine of the game: #{asked} To fix this, give the game a `scene` or a `func` of that " \
+          "name, or give the Symbol the name of one it has."
+      end
+      private :no_routine_message
+
+      def no_picture_message(place, asked)
+        "#{place}: `blit` names no picture of the game: #{asked} To fix this, give the game an `image` of that name, " \
+          "or give the Symbol the name of one it has."
+      end
+      private :no_picture_message
+
+      def made_name_of(handle) = @ruby_compiler_made_names.find { |each| each.state.name == handle.name }
+      private :made_name_of
+
+      # How a stop writes the Symbol asked for where only the running game knows it: a made name
+      # by its written words around its number, which the stop keeps.
+      def any_symbol_words(made) = made ? ":#{made.before}#{IR::Nodes::Stop::PLACE}#{made.after}." : "the Symbol."
+      private :any_symbol_words
+
+      def any_symbol_values(made) = made ? [made.number.node] : []
+      private :any_symbol_values
+
+      # The Symbols the variable of +handle+ may hold: those the walk saw it given, or else those
+      # of the numbers the finished program puts in it (StateFlow), as for one picked from an Array.
+      def symbols_held(handle)
+        held = @state_names.held_by(handle.name)
+        return held.to_a if held
+
+        numbers = state_flow.numbers_of(handle.node).to_a
+        @ruby_compiler_states.select { |_, number| numbers.include?(number) }.keys
+      end
+      private :symbols_held
+
+      # A stop of its own for each of +others+, the Symbols the variable of +handle+ may hold that
+      # name nothing: the console holds a number, so the name is written into the stop's words. The
+      # block gives the words for what was asked, and +known+ are the names a near one comes from.
+      # The last stop is for any other number, and is a check where the names are written out.
+      def record_stops_naming(branch, handle, others, known, place, made)
+        record_in_place_of(branch) do
+          others.each do |name|
+            DSL::Condition.new(self, IR::Build.binop(:==, handle.node, IR::Build.int(state_number(name, place)))).open_branch
+            record_stop(yield("#{name.inspect}.#{near_name_words(name, known)}"))
+            close_branch
+          end
+          record_stop(yield(any_symbol_words(made)), checked: !others.empty?, values: any_symbol_values(made))
+        end
+      end
+      private :record_stops_naming
+
+      # " Did you mean :ship?" where one of +known+ is near +name+, or nothing.
+      def near_name_words(name, known)
+        return "" if name.nil?
+
+        own = known.map(&:to_s).reject { |each| each.start_with?("_") }
+        meant = DidYouMean::SpellChecker.new(dictionary: own).correct(name.to_s).first
+        meant ? " Did you mean :#{meant}?" : ""
+      end
+      private :near_name_words
 
       # A drawing verb given a colour the game works out as a Symbol: the empty branch +body+ that
       # #complete_colours_by_name fills with the verb called once for each colour name the Symbol
@@ -2912,7 +2972,8 @@ module VBlank
           raise Refused.not_built_yet(call.place, "`#{call.verb}` given a Symbol the game works out, which can hold a name that is not a colour")
         end
 
-        record_colour_calls(call, handle, colours, stop_at_none: true)
+        others = symbols_held(handle).reject { |name| name.nil? || name == MadeNameCalls::OTHER_NAME || colour.call(name) }
+        record_colour_calls(call, handle, colours, stop_at_none: true, others: others)
       end
       private :complete_colour_of_field
 
@@ -3005,12 +3066,13 @@ module VBlank
 
       def record_colour_calls(call, handle, colours, stop_at_none:, others: [])
         record_in_place_of(call.body) do
-          stop_at_no_colour(call, handle, colours) if stop_at_none
           others.each do |name|
             DSL::Condition.new(self, IR::Build.binop(:==, handle.node, IR::Build.int(state_number(name, call.place)))).open_branch
-            record_stop(PickedNames.name_not_taken_message(call.place, call.verb, name), checked: true)
+            words = stop_at_none ? no_colour_message(call, name.inspect) : PickedNames.name_not_taken_message(call.place, call.verb, name)
+            record_stop(words, checked: true)
             close_branch
           end
+          stop_at_no_colour(call, handle, colours) if stop_at_none
           colours.each do |name|
             DSL::Condition.new(self, IR::Build.binop(:==, handle.node, IR::Build.int(state_number(name, call.place)))).open_branch
             given = call.given.dup
@@ -3027,11 +3089,18 @@ module VBlank
       def stop_at_no_colour(call, handle, colours)
         none = colours.map { |name| IR::Build.binop(:!=, handle.node, IR::Build.int(state_number(name, call.place))) }
         DSL::Condition.new(self, none.reduce { |one, other| IR::Build.binop(:and, one, other) }).open_branch
-        record_stop("#{call.place}: `#{call.verb}` was given a Symbol that is no colour. To fix this, give it one of " \
-                    "these colours: #{known_colour_words}.", checked: true)
+        record_stop(no_colour_message(call, "a Symbol"), checked: true)
         close_branch
       end
       private :stop_at_no_colour
+
+      # +asked+ is the Symbol as written, or "a Symbol" where only the running game knows it.
+      def no_colour_message(call, asked)
+        near = asked.start_with?(":") ? near_name_words(asked.delete_prefix(":").to_sym, Graphics::Color::PRESETS.keys) : ""
+        "#{call.place}: `#{call.verb}` was given #{asked}, which is no colour." \
+          "#{near} To fix this, give it one of these colours: #{known_colour_words}."
+      end
+      private :no_colour_message
 
       # The Array +name+ is filled with nought only so the console holds no old number (StateFlow).
       def note_zero_filled_list(name) = (@zero_filled_lists ||= Set.new) << name # :nodoc:
@@ -3059,7 +3128,13 @@ module VBlank
 
           held = @state_names.held_by(blit.handle.name)&.to_a || @ruby_compiler_states.keys.compact
           pictures = held.select { |name| @images.key?(name) }
-          raise Refused.not_built_yet(blit.place, "`blit` of a Symbol the game works out, in a game with no picture it can name") if pictures.empty?
+          others = symbols_held(blit.handle) - pictures - [MadeNameCalls::OTHER_NAME]
+          refuse_blit_of_no_picture!(blit, others) if pictures.empty?
+          unless others.empty?
+            record_stops_naming(blit.stop, blit.handle, others, @images.keys, blit.place, blit.made) do |asked|
+              no_picture_message(blit.place, asked)
+            end
+          end
 
           arms = pictures.map { |name| [state_number(name, blit.place), name] }
           none = arms.map { |number, _| IR::Build.binop(:!=, blit.handle.node, IR::Build.int(number)) }.reduce { |one, other| IR::Build.binop(:and, one, other) }
@@ -3072,6 +3147,17 @@ module VBlank
             end
           end
         end
+      end
+
+      # A `blit` whose Symbol is never a picture's name draws nothing on any pass, so it is refused
+      # as the game is built.
+      private def refuse_blit_of_no_picture!(blit, others)
+        names = others.compact
+        asked = names.map { |name| "#{name.inspect}.#{near_name_words(name, @images.keys)}" }.join(" ")
+        asked = any_symbol_words(blit.made).sub(IR::Nodes::Stop::PLACE, '#{...}') if asked.empty? && blit.made
+        raise Refused.not_built_yet(blit.place, "`blit` of a Symbol the game works out, in a game with no picture it can name") if asked.empty?
+
+        raise Refused, no_picture_message(blit.place, asked)
       end
 
       # Fills each lookup: the state of the Symbol each number makes, among every routine and every
@@ -3128,7 +3214,9 @@ module VBlank
         arms = [*scenes, *funcs].map { |name| [state_number(name, call.place), name] }
         # Set before the return below, since a line walked late can give the variable a name
         # where the routines are as they were.
-        by_name.stop.set_operand(:cond, names_no_routine_test(by_name.handle, arms.map(&:first)))
+        test = names_no_routine_test(by_name.handle, arms.map(&:first))
+        by_name.stop.set_operand(:cond, test)
+        name_stops_of_call(by_name, test)
         return if before == [*scenes, *funcs]
 
         current = made || by_name.dispatch
@@ -3139,6 +3227,19 @@ module VBlank
         @ruby_compiler_name_dispatches[by_name] = [dispatch, [*scenes, *funcs]]
         note_routine_call(call.from, [*scenes, *funcs], call.live, call.place)
       end
+
+      # The words of +by_name+'s stop, which name each Symbol it may be given that is no routine.
+      # +test+ is the stop's: nought where it can never run.
+      def name_stops_of_call(by_name, test)
+        place = by_name.call.place
+        held = test.kind == :int ? [] : symbols_held(by_name.handle)
+        routines = @functions.keys.map { |name| name.to_s.delete_prefix("_scene_").to_sym }
+        others = held - routines - [MadeNameCalls::OTHER_NAME, nil]
+        record_stops_naming(by_name.stop, by_name.handle, others, routines, place, by_name.made) do |asked|
+          no_routine_message(place, asked)
+        end
+      end
+      private :name_stops_of_call
 
       # The test that the variable of +handle+ holds none of +numbers+, the names of routines: never
       # true where every number the build can follow it to is one of them, so no stop is warned of.
