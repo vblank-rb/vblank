@@ -547,7 +547,7 @@ module VBlank
       refuse_web_options_out_of_place!
       refuse_unpack_workers_out_of_place!
       refuse_data_pack_options_on_cartridge!
-      VBlank::Cartridge::BuildYJIT.turn_on
+      VBlank::Cartridge::BuildYJIT.enable
       case options[:format]
       when "game" then build_cartridges(game_file)
       when "ir" then build_ir(game_file)
@@ -1327,7 +1327,7 @@ module VBlank
       # The game then plays in a program of its own, which is told by itself (#play_with_yjit?), or
       # on the interpreter in this process, which a build's YJIT suits as well.
       if options[:yjit] && unattended?
-        VBlank::Cartridge::BuildYJIT.turn_on
+        VBlank::Cartridge::BuildYJIT.enable
       elsif options[:yjit] && defined?(RubyVM::YJIT) && !yjit_on? && !zjit_on?
         RubyVM::YJIT.enable
       end
@@ -1957,7 +1957,7 @@ module VBlank
 
     # Does a script or a tape play with YJIT, in the Ruby of its own that plays the game? Only
     # --no-yjit, a Ruby built without YJIT and a Ruby started with ZJIT say not. What keeps YJIT from
-    # a build (Cartridge::BuildYJIT.can_turn_on?) does not, as a play without it is several times
+    # a build (Cartridge::BuildYJIT.can_enable?) does not, as a play without it is several times
     # slower.
     def play_with_yjit? = !!(options[:yjit] && defined?(RubyVM::YJIT) && !zjit_on?)
 

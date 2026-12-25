@@ -195,7 +195,7 @@ and a small one needs a high number. `BuildYJIT::CALL_THRESHOLD` is 30,000: the 
 bottom.
 
 A game that builds itself from a Rakefile or a script calls
-`VBlank::Cartridge::BuildYJIT.turn_on` before `build_rom`. Ruby takes the number from inside the
+`VBlank::Cartridge::BuildYJIT.enable` before `build_rom`. Ruby takes the number from inside the
 process (`RubyVM::YJIT.enable(call_threshold:)`) as long as YJIT is still off. Test processes are
 given it on their command line.
 
@@ -341,7 +341,7 @@ The builds stay with YJIT for now.
   process: a game that puts a part back, and changes an object such a line gave it.
 - **A game that turns YJIT on itself** gets Ruby's 30, and so does a build from a script where
   the shell sets `RUBY_YJIT_ENABLE=1`. Such a game gains more by calling
-  `VBlank::Cartridge::BuildYJIT.turn_on`: Wolfenstein 3D took 165 s with its own number and 140
+  `VBlank::Cartridge::BuildYJIT.enable`: Wolfenstein 3D took 165 s with its own number and 140
   with ours.
 - **The Game Boy Color test run plays with YJIT off**, as it was slower with it. That was measured
   with the marks and at 30 calls, so it is worth measuring again.

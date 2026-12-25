@@ -36,7 +36,7 @@ module VBlank
     # takes as long as the longer of the two. Inside any other Ractor a process cannot be started,
     # so the all-in-one side is made after the starts, in this one.
     #
-    # The shell is played as Ruby (Live::Shell) with YJIT (Live.turn_on_yjit), the way `vblank run
+    # The shell is played as Ruby (Live::Shell) with YJIT (Live.enable_yjit), the way `vblank run
     # --shell` plays it, on a Headless device asked what the window is asked and opened at the
     # window's size. A machine
     # that names no copy stops at step 2 with Original::NotSet, whose words say how to name one. Any
@@ -135,7 +135,7 @@ module VBlank
           shell = Original::Shell.build(@game, console: console, err: nil)
           # Must come after the build, here and in #all_in_one_made: YJIT set for a play slows one
           # down (Cartridge::BuildYJIT). It stays on, so a second console's builds have it.
-          Live.turn_on_yjit
+          Live.enable_yjit
           copy = shell.original.copy
           live = Shell.from(shell)
           # The size `vblank run --shell` opens its window at, which refuses a picture of any other.
@@ -160,7 +160,7 @@ module VBlank
         pack = parts.data_pack_file or raise Failed, "#{@game.title} has no data_pack, so it has no shell to check."
         program = parts.program
         in_reach = ProgramShape.of(@game.shell_parts(err: nil, console: console).program)
-        Live.turn_on_yjit
+        Live.enable_yjit
         AllInOne.new(pack: pack, played: record_play(Session.new(program), program.described_console.framed_screen_size),
                      shell_in_reach: in_reach)
       end

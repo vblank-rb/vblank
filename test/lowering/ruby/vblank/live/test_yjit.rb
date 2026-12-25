@@ -4,7 +4,7 @@ require "test_helper"
 require "open3"
 require "tmpdir"
 
-# A game played as Ruby in this process plays with YJIT (Live.turn_on_yjit), as `vblank run` plays
+# A game played as Ruby in this process plays with YJIT (Live.enable_yjit), as `vblank run` plays
 # it, wherever the process was started: the shell check and a film of a shell turn it on in a Ruby
 # started without it, as a port's rake task or film script starts one. Each is played in a Ruby of
 # its own, started with YJIT off, which reports whether YJIT was on once the play was over.

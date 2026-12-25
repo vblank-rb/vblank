@@ -56,7 +56,7 @@ module VBlank
         said.close_on_exec = true
         sender = Sender.new(said)
         title = File.basename(game_file)
-        Cartridge::BuildYJIT.turn_on if yjit
+        Cartridge::BuildYJIT.enable if yjit
         begin
           slot.prepare
           inputs = BuildInputs.recording do

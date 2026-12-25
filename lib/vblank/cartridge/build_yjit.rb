@@ -5,7 +5,7 @@ module VBlank
     # YJIT, Ruby's compiler of hot methods to machine code, for a process that builds a game.
     #
     # `vblank build` turns it on, and so does the process that builds a game for `vblank run`. A
-    # game that builds itself from a Rakefile or a script calls VBlank::Cartridge::BuildYJIT.turn_on
+    # game that builds itself from a Rakefile or a script calls VBlank::Cartridge::BuildYJIT.enable
     # before `build_rom`. That does nothing where YJIT is on already, as it is where the shell sets
     # RUBY_YJIT_ENABLE=1: start such a script with `ruby --disable-yjit`.
     module BuildYJIT
@@ -18,9 +18,9 @@ module VBlank
       CALL_THRESHOLD = 30_000
 
       # Turns YJIT on for the rest of the process, for building. Does nothing where it is on already
-      # or is to stay off (.can_turn_on?).
-      def self.turn_on
-        RubyVM::YJIT.enable(call_threshold: CALL_THRESHOLD) if can_turn_on?
+      # or is to stay off (.can_enable?).
+      def self.enable
+        RubyVM::YJIT.enable(call_threshold: CALL_THRESHOLD) if can_enable?
       end
 
       # The words that give a Ruby started for building the same number, for its command line. None
@@ -28,7 +28,7 @@ module VBlank
       # well.
       def self.command_line_switches = defined?(RubyVM::YJIT) ? ["--yjit-call-threshold=#{CALL_THRESHOLD}"] : []
 
-      # The words that start a Ruby with YJIT off whatever its environment asks for, so .turn_on in
+      # The words that start a Ruby with YJIT off whatever its environment asks for, so .enable in
       # it gives YJIT the number of a build. None where this Ruby has no YJIT.
       def self.off_at_start_switches = defined?(RubyVM::YJIT) ? ["--disable-yjit"] : []
 
@@ -58,7 +58,7 @@ module VBlank
       # (RUBY_YJIT_ENABLE is "0", or RUBYOPT turns it off), and in a Ractor other than the main one:
       # a suite playing its tests in Ractors keeps YJIT off on purpose, as several Ractors at once
       # make it many times slower (Testing::TestTask#yjit?).
-      def self.can_turn_on?
+      def self.can_enable?
         return false unless defined?(RubyVM::YJIT) && !RubyVM::YJIT.enabled?
         return false if defined?(RubyVM::ZJIT) && RubyVM::ZJIT.enabled?
 

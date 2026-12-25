@@ -17,7 +17,7 @@ module VBlank
     #                                               parts: [1..2000])
     #
     # The shell is built with every copy hidden (Original::Shell.build) and played as Ruby
-    # (Live::Shell), with YJIT (Live.turn_on_yjit), as `vblank run --shell` and the shell check play
+    # (Live::Shell), with YJIT (Live.enable_yjit), as `vblank run --shell` and the shell check play
     # it. The game waits for no clock (FilmedDevice): each side plays it as fast as this machine can,
     # and the MP4 shows sixty frames a second whatever that took. The copy handed over is the
     # one this machine names (Original::Game#copy), so a machine that names none stops with
@@ -52,7 +52,7 @@ module VBlank
         @console = console ? Console.named(console) : game.consoles.first
         @built = Original::Shell.build(game, console: @console, err: nil)
         # Must come after the build: YJIT set for a play slows one down (Cartridge::BuildYJIT).
-        Live.turn_on_yjit
+        Live.enable_yjit
         @copy = @built.original.copy
         @game_began_on = nil
       end

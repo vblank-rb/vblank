@@ -35,7 +35,7 @@ module VBlankWindow
     match = launch["match"]&.transform_keys(&:to_sym)
     stop_with_parent if launch["stop_with_parent"]
     watch = build_watch(launch)
-    VBlankScript.turn_on_yjit if launch.fetch("yjit")
+    VBlankScript.enable_yjit if launch.fetch("yjit")
     window = open_window(launch, options) unless match && !match[:window]
     if watch
       outcome = watch.watch(window || VBlank::Live::BuildWatch::Unseen.new, refusal_frames: window ? options[:pictures] : 0,

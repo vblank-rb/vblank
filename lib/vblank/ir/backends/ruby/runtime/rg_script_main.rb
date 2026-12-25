@@ -32,7 +32,7 @@ module VBlankScript
     %i[scale pictures unpack-workers].each do |name|
       raise OptionParser::InvalidArgument, "--#{name} must be a whole number above 0" if options[name]&.<(1)
     end
-    turn_on_yjit
+    enable_yjit
     play(VBlank::IR::Backends::Ruby::WrittenGame.of(self), options)
   rescue OptionParser::ParseError => e
     warn e.message
@@ -42,7 +42,7 @@ module VBlankScript
   # YJIT turns the Ruby that runs most often into machine code as the game plays, which plays it
   # several times faster. A Ruby built without it plays the game slower, and one started with
   # ZJIT, the other of Ruby's compilers, keeps it.
-  def self.turn_on_yjit
+  def self.enable_yjit
     RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && !RubyVM::YJIT.enabled? && !zjit_on?
   end
 
