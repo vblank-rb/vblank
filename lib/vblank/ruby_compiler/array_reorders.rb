@@ -79,7 +79,6 @@ module VBlank
 
         refuse_not_built!(node, "`delete` on an Array that may hold nil") if room.or_nil?
         refuse_not_built!(node, "`delete` given #{Kinds::Variable.class_words(wanted)}") unless wanted.is_a?(Integer) || (wanted.is_a?(DSL::Value) && Kinds.of(wanted) == :number && !or_nil?(wanted))
-        @builder.nil_answers.note_number_use(wanted) if wanted.is_a?(DSL::Value)
         before = @builder.hidden_variable(:copy)
         before.write_value(room.size)
         kept = @builder.hidden_variable(:copy)

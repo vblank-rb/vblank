@@ -812,7 +812,6 @@ module VBlank
           arguments = arguments.map { |given| or_stop(given, "#{place(node)}: comparison of Integer with nil failed (ArgumentError)") }
         end
         refuse_not_built!(node, "`#{node.name}` given a value that may be nil") if arguments.any? { |given| or_nil?(given) }
-        arguments.each { |given| @builder.nil_answers.note_number_use(given) if given.is_a?(DSL::Value) } unless %i[upto downto].include?(node.name)
         if receiver.equal?(Array) && node.name == :new
           return make_array_with_block(node, block, arguments, keywords)
         end

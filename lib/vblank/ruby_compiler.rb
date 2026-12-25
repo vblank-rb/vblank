@@ -262,13 +262,45 @@ module VBlank
         rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
         watched = (watched_locals | (builder&.part_locals_to_watch || [])).freeze
         GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, watched, outside: outside)
+                 .trying(@stops_kept, @tried)
       end
+
+      # This game, settled, built again with the reads of +sites+ (Places::NilAnswerSite) giving nil
+      # past an Array's end, where they stopped the game. Where a line refuses such a nil,
+      # #stopping_again goes back to this one.
+      def trying_nil_answers(sites)
+        rebuilt_with(known: @known | sites | [Places::NilsTried.new]).trying(stops_kept || self, sites | (tried || Set.new))
+      end
+
+      # The settled game again, with the reads of +stops+ (Places::NilStopSite) stopping it past the
+      # end and the others it tried giving nil. With no +stops+, all of them stop it.
+      def stopping_again(stops)
+        stops = [Places::NilStopSite.new(site: nil)] if stops.empty?
+        kept = stops_kept.known | @known.grep(Places::NilStopSite) | stops
+        stopping = kept.grep(Places::NilStopSite).to_set(&:site)
+        again = stopping.include?(nil) ? Set.new : tried.reject { |site| stopping.include?(site.site) }.to_set
+        stops_kept.rebuilt_with(known: kept | again | [Places::NilsTried.new]).trying(stops_kept, again)
+      end
+
+      def trying(stops_kept, tried)
+        @stops_kept = stops_kept
+        @tried = tried
+        self
+      end
+
+      # The settled game whose reads past an end all stop it, which this one tries to better, or
+      # nil; and the reads it has tried.
+      attr_reader :stops_kept, :tried
 
       # This game, knowing all it knows, with the shortcut +name+ off (Shortcuts).
       def without_shortcut(name)
         settings = @settings.with(shortcuts: Shortcuts.without(*@settings.shortcuts.off, name))
         GameBlock.made(@setup, settings, @known, @played_onces, @changing_sites, @room_classes, @watched_locals, outside: outside)
+                 .trying(@stops_kept&.without_shortcut(name), @tried)
       end
+
+      # Does a read past an Array's end give nil in this build only because it was tried?
+      def tried_nil_answers? = !@tried.nil? && @tried.any?
     end
 
     # The block that starts the builder of a game's data pack unpacking on the compiler (UnpackingBlock.made): the
@@ -394,6 +426,22 @@ module VBlank
     def next_build(block, builder)
       return nil unless block.is_a?(GameBlock) && compiling?(builder)
 
+      settle(block, builder)
+    rescue Refused => e
+      raise unless block.stops_kept
+
+      stop_again(block, builder, e)
+    end
+
+    # The build after +block+'s, which gave nil from reads past an Array's end and was refused with
+    # +error+: the reads that the refused lines were given stop the game again, or every read where
+    # no line names one.
+    def stop_again(block, builder, error)
+      stops = (builder.nil_answers.refused | builder.nil_answers.met_by(error)).to_set { |site| Places::NilStopSite.new(site: site) }
+      block.stopping_again(stops - block.known)
+    end
+
+    def settle(block, builder)
       carried = builder.compiled_places.carried_past_unfit_walk
       return block.rebuilt_with(known: block.known | carried) if carried
 
@@ -414,9 +462,6 @@ module VBlank
       builder.nil_answers_found?
       written = found_by(builder, block.known) | builder.room_fields_learnt(block.known)
       if Places.nothing_new?(written, block.known)
-        # Which reads that are only compared give nil is asked of a walk that knows all else.
-        return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
-
         # A game that puts a part back asked about a line that was not watched. Only the round that
         # watches it can place what the line gave.
         return block.rebuilt_with unless builder.part_locals_to_watch.empty?
@@ -434,14 +479,11 @@ module VBlank
         builder.refuse_except_of_non_state!
         builder.var_copies.refuse_lost_changes!(builder.program)
         builder.var_copies.refuse_two_names!(builder.compiled_places)
-        return builder.refuse_changed_tables!
+        builder.refuse_changed_tables!
+        to_try = builder.compiled_places.nil_answers_to_try(builder.nil_answers.unproven)
+        return to_try.empty? ? nil : block.trying_nil_answers(to_try)
       end
 
-      # Bounds alone are left to find, and a read whose place one proves gives no nil whatever is
-      # known of its answer (Walk#read_array_item), so both are asked of the same walk.
-      if (written - block.known).all?(Places::BoundedName) && builder.compared_nil_answers_found?
-        written |= builder.compiled_places.written
-      end
       block.rebuilt_with(known: block.known | written)
     end
 
@@ -477,7 +519,11 @@ module VBlank
 
       builder.nil_answers_found?
       written = found_with_rooms(builder, block.known)
-      raise error if Places.nothing_new?(written, block.known) && builder.part_locals_to_watch.empty?
+      if Places.nothing_new?(written, block.known) && builder.part_locals_to_watch.empty?
+        raise error unless block.stops_kept
+
+        return stop_again(block, builder, e)
+      end
 
       block.rebuilt_with(known: block.known | written)
     rescue Once::MadeAsPlayed => e

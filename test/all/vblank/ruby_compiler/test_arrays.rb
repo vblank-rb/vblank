@@ -685,7 +685,7 @@ class TestCompiledArrays < Minitest::Test
       game_loop do
         a += 1
         xs[0] = a
-        b = xs[a]
+        b = xs[a] + 1
       end
     end
   end
@@ -698,7 +698,7 @@ class TestCompiledArrays < Minitest::Test
       game_loop do
         a -= 1
         xs[0] = a
-        b = xs[a]
+        b = xs[a] + 1
       end
     end
   end
@@ -718,7 +718,7 @@ class TestCompiledArrays < Minitest::Test
     stops("a = q.pop", /has no such item, so `pop` gives nil in Ruby/, on: COMPILER) do
       q = [1]
       a = 0
-      game_loop { a = q.pop }
+      game_loop { a = q.pop + 1 }
     end
   end
 
@@ -727,7 +727,7 @@ class TestCompiledArrays < Minitest::Test
       q = [1]
       a = 0
       game_loop do
-        a = q.max
+        a = q.max + 1
         q.clear
       end
     end

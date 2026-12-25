@@ -1309,7 +1309,7 @@ module VBlank
         return change_build_count(node, operator) if build_count_field?(node)
 
         now = taken(narrowed(field(node, @self, node.name)))
-        given = value(node.value)
+        given = operand_value(node, now)
         now = settled(now, node)
         stop_on_frozen!(node, @self)
         variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
@@ -1342,7 +1342,7 @@ module VBlank
       def change_by_call(node)
         with_receiver(node, node.read_name) do |receiver|
           now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
-          given = value(node.value)
+          given = operand_value(node, now)
           held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
           handles = choice_of(held)&.members&.map(&:object) || [held]
           written = "#{node.read_name} #{node.binary_operator}="

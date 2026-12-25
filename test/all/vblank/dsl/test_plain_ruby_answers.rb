@@ -5497,6 +5497,295 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Reads past the end of an Array, whose nil Ruby goes on with until a line uses it.
+  class AnswerPastEnd
+    attr_reader :found, :kept, :copy
+
+    def initialize
+      @items = Array.new(3) { |i| i + 5 }
+      @at = @found = @kept = @copy = 0
+    end
+
+    def next_place = @at = (@at + 1) % 6
+
+    def ignore(_given) = @found += 1
+
+    def item = @items[@at]
+
+    def add_where_it_is_there
+      value = @items[@at]
+      @found += value if @at < 3
+    end
+
+    def read_into_a_local_no_line_reads
+      _unread = @items[@at]
+      @found += 1
+    end
+
+    def hand_to_a_method_that_ignores_it = ignore(@items[@at])
+
+    def drop_the_answer_of_a_method
+      item
+      @found += 1
+    end
+
+    def copy_a_field_on
+      @kept = @items[@at]
+      @copy = @kept
+    end
+
+    def use_it_on_a_later_line
+      value = @items[@at]
+      @found += 1
+      @kept = value + 1
+    end
+  end
+
+  def test_an_item_past_the_end_used_only_where_there_is_one
+    agrees("a read past the end, used only in the Array", reads: %i[found], passes: 14) do
+      past = AnswerPastEnd.new
+      found = 0
+      game_loop do
+        past.next_place
+        past.add_where_it_is_there
+        found = past.found
+      end
+    end
+  end
+
+  def test_an_item_past_the_end_that_no_line_uses
+    agrees("a read past the end in a local no line reads", reads: %i[found], passes: 8) do
+      past = AnswerPastEnd.new
+      found = 0
+      game_loop do
+        past.next_place
+        past.read_into_a_local_no_line_reads
+        found = past.found
+      end
+    end
+    agrees("a read past the end given to a method that ignores it", reads: %i[found], passes: 8) do
+      past = AnswerPastEnd.new
+      found = 0
+      game_loop do
+        past.next_place
+        past.hand_to_a_method_that_ignores_it
+        found = past.found
+      end
+    end
+    agrees("a method's answer past the end, dropped", reads: %i[found], passes: 8) do
+      past = AnswerPastEnd.new
+      found = 0
+      game_loop do
+        past.next_place
+        past.drop_the_answer_of_a_method
+        found = past.found
+      end
+    end
+    agrees("a field past the end, only copied on", reads: %i[found], passes: 8) do
+      past = AnswerPastEnd.new
+      found = 0
+      game_loop do
+        past.next_place
+        past.copy_a_field_on
+        past.copy_a_field_on
+        found += 1
+      end
+    end
+  end
+
+  # The game shows what the lines between the read and the use do, and stops where Ruby does.
+  def test_an_item_past_the_end_used_on_a_later_line_stops_there
+    line = AnswerPastEnd.instance_method(:use_it_on_a_later_line).source_location[1] + 3
+    stops("a read past the end, used two lines on", /:#{line}: undefined method '\+' for nil/, passes: 8) do
+      past = AnswerPastEnd.new
+      found = 0
+      game_loop do
+        past.next_place
+        past.use_it_on_a_later_line
+        found = past.found
+      end
+    end
+  end
+
+  # Reads past the end of an Array used where Ruby reaches the use only on some passes: the right
+  # of `&&` and `||`, a `when`'s second test, a side of `?:`.
+  class AnswerPastEndGuarded
+    attr_reader :count
+
+    def initialize
+      @items = Array.new(3) { |i| i + 5 }
+      @at = @count = 0
+    end
+
+    def next_place = @at = (@at + 1) % 6
+
+    # Runs the test named +shape+, which is known while the game builds.
+    def play(shape)
+      case shape
+      when :equal_then_more then equal_then_more
+      when :guarded_either then guarded_either
+      when :either_then_both then either_then_both
+      when :guarded_both then guarded_both
+      when :second_test_of_a_when then second_test_of_a_when
+      when :side_of_a_choice then side_of_a_choice
+      when :or_write then or_write
+      when :and_write then and_write
+      when :safe_call_argument then safe_call_argument
+      when :reached_past_the_end then reached_past_the_end
+      when :reached_after_not_equal then reached_after_not_equal
+      end
+    end
+
+    def equal_then_more
+      value = @items[@at]
+      @count += 1 if value == 5 && value > 4
+    end
+
+    def guarded_either
+      value = @items[@at]
+      @count += 1 if @at < 3 && (value == 6 || value > 6)
+    end
+
+    def either_then_both
+      value = @items[@at]
+      @count += 1 if value == 5 || (@at < 3 && value < 7)
+    end
+
+    def guarded_both
+      value = @items[@at]
+      @count += 1 if @at < 3 && value > 5
+    end
+
+    def second_test_of_a_when
+      value = @items[@at]
+      case
+      when @at > 2, value > 5 then @count += 1
+      else @count += 10
+      end
+    end
+
+    def side_of_a_choice
+      value = @items[@at]
+      @count += (@at < 3 ? value + 1 : 100)
+    end
+
+    def or_write
+      value = @items[@at]
+      on = @at >= 3
+      on ||= value > 6
+      @count += 1 if on
+    end
+
+    def and_write
+      value = @items[@at]
+      on = @at < 3
+      on &&= value > 5
+      @count += 1 if on
+    end
+
+    def add(number) = @count += number
+
+    def safe_call_argument
+      value = @items[@at]
+      to = @at < 3 ? self : nil
+      to&.add(value + 1)
+    end
+
+    def reached_past_the_end
+      value = @items[@at]
+      @count += 1 if @at.positive? && value > 5
+    end
+
+    def reached_after_not_equal
+      value = @items[@at]
+      @count += 1 if value == 5 || value > 5
+    end
+  end
+
+  def test_an_item_past_the_end_on_the_right_of_a_test_ruby_does_not_reach
+    %i[equal_then_more guarded_either either_then_both guarded_both second_test_of_a_when side_of_a_choice
+       or_write and_write safe_call_argument].each do |shape|
+      agrees("a read past the end, #{shape}", reads: %i[count], passes: 14) do
+        past = AnswerPastEndGuarded.new
+        count = 0
+        game_loop do
+          past.next_place
+          past.play(shape)
+          count = past.count
+        end
+      end
+    end
+  end
+
+  def test_an_item_past_the_end_on_the_right_of_a_test_ruby_reaches_stops_there
+    %i[reached_past_the_end reached_after_not_equal].each do |shape|
+      line = AnswerPastEndGuarded.instance_method(shape).source_location[1] + 2
+      stops("a read past the end, #{shape}", /:#{line}: .*nil/, passes: 8) do
+        past = AnswerPastEndGuarded.new
+        count = 0
+        game_loop do
+          past.next_place
+          past.play(shape)
+          count = past.count
+        end
+      end
+    end
+  end
+
+  # Two of one class, whose method's local is kept in one variable: what one is given past the end
+  # of an Array says nothing of what the other holds.
+  class AnswerHeldNumber
+    attr_reader :held
+
+    def initialize = @held = 0
+
+    def fill(number)
+      own = number
+      own += 1 if own == 99
+      @held = own
+      nil
+    end
+  end
+
+  def test_a_number_past_the_end_given_to_one_object_is_not_taken_for_another_s
+    agrees("one asked for nil, the other the end of a Range", reads: %i[out], passes: 12) do
+      one = AnswerHeldNumber.new
+      two = AnswerHeldNumber.new
+      items = [1, 2, 3]
+      ends = [2, 1, 2]
+      at = turn = out = 0
+      game_loop do
+        at = (at + 1) % 5
+        turn = turn == 2 ? 0 : turn + 1
+        items[0] = at
+        ends[0] = at & 1
+        one.fill(items[at])
+        out += 1 if one.held.nil?
+        two.fill(ends[turn])
+        (0..two.held).each { |n| out += n }
+      end
+    end
+    agrees("the other put in an Array", reads: %i[out], passes: 12) do
+      one = AnswerHeldNumber.new
+      two = AnswerHeldNumber.new
+      items = [1, 2, 3]
+      ends = [2, 1, 2]
+      kept = [0, 0]
+      at = turn = out = 0
+      game_loop do
+        at = (at + 1) % 5
+        turn = turn == 2 ? 0 : turn + 1
+        items[0] = at
+        ends[0] = at & 1
+        one.fill(items[at])
+        out += 1
+        two.fill(ends[turn])
+        kept[turn & 1] = two.held
+        out += kept[0]
+      end
+    end
+  end
+
   def test_equality_questions_on_game_numbers
     agrees("uniq and index", reads: %i[m n]) do
       a = 3
@@ -6626,9 +6915,9 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # A short way out whose missing item is used as a number stops the game, in words for the line.
-  def test_a_short_way_out_used_as_a_number_stops_naming_the_target
-    stops("x, y = a short Array, y used as a number", /has no item for `y`, so `y` is nil in Ruby/, passes: 6) do
+  # A short way out whose missing item is used as a number stops the game on the line that uses it.
+  def test_a_short_way_out_used_as_a_number_stops
+    stops("x, y = a short Array, y used as a number", /nil can't be coerced into Integer/, passes: 6) do
       z = AnswerPassesOn.new
       n = a = 0
       game_loop do

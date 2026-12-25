@@ -650,9 +650,7 @@ module VBlank
 
       # +subject+ is held against +given+, a `when`'s: nil tells itself from a number, as a test of it does.
       def note_when(subject, given)
-        return unless subject.is_a?(DSL::Value)
-
-        given.nil? ? note_nil_asked(subject) : @builder.nil_answers.note_compared(subject)
+        note_nil_asked(subject) if given.nil? && subject.is_a?(DSL::Value)
       end
 
       # Ruby's `given === subject`, +given+ being a `when`'s at +condition+.
@@ -779,7 +777,6 @@ module VBlank
       # `range.include?(number)`: Ruby's own answer for a Range of numbers, which is the test `when range` makes: the number
       # is not below the first and is below (or at) the last.
       def range_includes(node, range, number)
-        @builder.nil_answers.note_number_use(number) if number.is_a?(DSL::Value)
         if range.is_a?(Walk::PlayedRange)
           range = settled_range(range, node)
           return range_test(node, number, range.low, range.high, range.exclusive)
@@ -812,7 +809,6 @@ module VBlank
 
       # `kind === value`: the kind of every value is known while building.
       def class_question(node, kind, value)
-        @builder.nil_answers.note_compared(value) if value.is_a?(DSL::Value)
         made_of =
           case value
           when Kinds::OrNil then return or_nil_class_question(node, kind, value)

@@ -42,9 +42,13 @@ module VBlank
         tables = record_tables(node, array)
         first = tables.values.first
         site = nil_answer_site(node, name)
-        return read_record_or_nil(node, array, tables, given) if @builder.nil_answer_site?(site) && !sure_place?(first, given)
+        if @builder.nil_answer_site?(site) && !sure_place?(first, given)
+          @builder.nil_answers.note_met(site)
+          return read_record_or_nil(node, array, tables, given).tap { |record| record.nil_spot ||= site if record.is_a?(Kinds::Made) }
+        end
 
         at = array_place(node, first, given) { no_record_message(node, name) } or return nil
+        note_unproven_read(node, site) unless sure_place?(first, given)
         record_at(array, tables, stepped_place(at)).tap { |record| record.nil_spot = site unless sure_place?(first, given) }
       end
 

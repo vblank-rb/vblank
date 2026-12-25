@@ -54,16 +54,15 @@ module VBlank
                       end
             if outcome == :accepted
               seed.note_accepted(kept)
+              run_rounds(@first_try, make) if @first_try
             else
-              loop do
-                @block = block
-                again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
-                round = block
-                block = again || RubyCompiler.next_build(round, @builder)
-                round.release_builder if round.is_a?(RubyCompiler::GameBlock)
-                break unless block
+              seeded = false
+              run_rounds(block, make) do |settled|
+                next if seed.nil? || seeded
+
+                seeded = true
+                seed.write(settled, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, settled.known))
               end
-              seed&.write(@block, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, @block.known))
             end
             @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
           ensure
@@ -90,8 +89,9 @@ module VBlank
 
         learnt = RubyCompiler.next_build(seeded, @builder)
         unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, seeded.known) - kept.unneeded
-        if learnt.nil? && unneeded.empty?
+        if (learnt.nil? || first_try?(learnt, seeded)) && unneeded.empty?
           VBlank.logger.info("known seed") { "used: #{seeded.known.size} places, one round" }
+          @first_try = learnt
           return true
         end
 
@@ -114,6 +114,25 @@ module VBlank
         false
       end
 
+      # Builds +block+ from the start until a round settles, and yields each round that settled: the
+      # last one, and before it the one whose reads past an Array's end are tried as nil next.
+      private def run_rounds(block, make)
+        while block
+          round = @block = block
+          again = RubyCompiler.build_onces_known(round) { run_block(round, make) }
+          block = again || RubyCompiler.next_build(round, @builder)
+          yield round if block_given? && (block.nil? || first_try?(block, round))
+          round.release_builder if round.is_a?(RubyCompiler::GameBlock)
+        end
+      end
+
+      # Is +block+, the next round, the first to try reads past an Array's end as nil, after +round+
+      # settled? What +round+ knew is what is kept for the next build: a try depends on nothing
+      # else, and what a try learns is not checked as a seed's places are.
+      private def first_try?(block, round)
+        block.is_a?(RubyCompiler::GameBlock) && block.stops_kept.equal?(round)
+      end
+
       private def run_block(block, make)
         Builder::Session.building(make) do |builder|
           @builder = builder
@@ -134,12 +153,27 @@ module VBlank
         end
       end
 
-      # The game with each copy of a method's routine kept apart (IR::CopiedRoutines), or nil where
-      # none were made one. One routine for several copies keeps in work memory the numbers it is
-      # handed, so a game that just fits a console without that may not fit with it. This block
-      # knows what the game writes, so one round builds it.
-      def with_copied_routines_apart
-        @read_again.call(@block.without_shortcut(:copied_routines_merged)) if @builder.copied_routines_merged?
+      # The game built to keep less in work memory, or nil where nothing is left to give up. This
+      # block knows what the game writes, so one round builds each.
+      #
+      # - One routine for several copies of a method's (IR::CopiedRoutines) keeps the numbers it is
+      #   handed, so first each copy is kept apart.
+      # - A local given an item that may be nil keeps whether it is, so then every read past the end
+      #   of an Array stops the game, but one the game asks about.
+      def with_less_in_work_memory
+        if @builder.copied_routines_merged?
+          @read_again.call(@block.without_shortcut(:copied_routines_merged)).kept_smaller_by("the copies of each routine kept apart")
+        elsif @block.is_a?(RubyCompiler::GameBlock) && @block.tried_nil_answers?
+          @read_again.call(@block.stopping_again([])).kept_smaller_by("each read past the end of an Array stopping the game")
+        end
+      end
+
+      # What this build gave up to keep less in work memory, in words, or nil.
+      attr_reader :smaller_by
+
+      def kept_smaller_by(words)
+        @smaller_by = words
+        self
       end
 
       # The op-tree the block built: what a backend lowers and what the reference

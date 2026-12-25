@@ -681,7 +681,6 @@ module VBlank
         other = array.find { |item| Kinds.of(item).nil? && !item.nil? && !item.instance_of?(String) }
         refuse_not_built!(node, "`#{name}` given #{Kinds::Variable.class_words(value)}, on an Array that holds #{Kinds::Variable.class_words(other)},") if other
 
-        note_compared_item(value)
         wanted = value.is_a?(DSL::Value) && value.names ? array.grep(Symbol).uniq : items_equal_to_some(array, value)
         if wanted.empty?
           unused_until_asked(value.is_a?(Kinds::State) ? value.handle : value)
@@ -707,8 +706,6 @@ module VBlank
         among_numbers = numbers.empty? ? false : number_of_mixed_test(node, value) { |number| known_array_includes(node, numbers, name, number) }
         others.reduce(among_numbers) { |found, item| either_test(found, truth(apply(node, value, :==, [item], {}))) }
       end
-
-      def note_compared_item(value) = value.is_a?(DSL::Value) && @builder.nil_answers.note_compared(value)
 
       # The different items of +array+ that a value of +value+'s kind can equal, each as one of its kind. No number the
       # game keeps is equal to one past those it can hold.
@@ -782,7 +779,8 @@ module VBlank
 
         site = nil_answer_site(node, name)
         if (@builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?) && !sure_place?(room, given)
-          return read_or_nil(node, room, given, past_end: PLACE_READS.include?(name) && !@ruby_compiler_key_read)
+          answer = read_or_nil(node, room, given, past_end: PLACE_READS.include?(name) && !@ruby_compiler_key_read)
+          return note_nil_answer(answer, site)
         end
 
         at = array_place(node, room, given) { no_item_message(node, room, name) } or return nil
@@ -791,6 +789,7 @@ module VBlank
         return item if room.or_nil? || room.mixed?
 
         sure = (room.known_size && (given.is_a?(Integer) || at.equal?(given))) || inside_place?(room, given)
+        note_unproven_read(node, site) unless sure
         note_array_answer(room, item, site) unless sure || room.words? || room.handles?
         item
       end
@@ -799,6 +798,23 @@ module VBlank
       def note_array_answer(room, answer, site)
         @builder.nil_answers.note(answer, site)
         @builder.nil_answers.flow_from_array(room.array, site)
+      end
+
+      # The read at +node+, known by +site+, stops the game where Ruby has nil. Used at once as a
+      # number, that nil stops Ruby on the same line. Any other use may be on another line, or none
+      # (NilAnswers).
+      def note_unproven_read(node, site)
+        return if used_at_once?(node)
+
+        @builder.nil_answers.note_unproven(site)
+        @unproven_reads[node] = site
+      end
+
+      # +answer+, which may be nil, is what the read known by +site+ gives.
+      def note_nil_answer(answer, site)
+        @builder.nil_answers.note_met(site)
+        @builder.nil_answers.note(answer.handle, site) if answer.is_a?(Kinds::OrNil) && answer.handle.is_a?(DSL::Value)
+        answer
       end
 
       # What the read of an Array at +node+ by +name+ is known by from one build of the game to the next.
@@ -862,10 +878,61 @@ module VBlank
       # that nil is only a read past the end, which is not warned of; a nil the game asked for
       # (`fetch(at, nil)`) is.
       def read_or_nil(node, room, given, past_end:)
+        return number_or_nil(node, room, given, past_end: past_end) if number_or_nil?(node, room, given)
+
         inside, at = place_in_array(node, room, given)
         return mixed_item_or_nil(room, inside, at) if room.mixed? && room.lists_kinds?
 
         item_where(node, room, inside, past_end: past_end) { |value, absent, slots| store_item(room, at, value, absent, slots) }
+      end
+
+      # Is the item of +room+'s Array at +given+ a plain number, with a nil only past the Array's
+      # end, which has a first item whatever the game does?
+      def number_or_nil?(node, room, given)
+        given.is_a?(DSL::Value) && room.known_size.to_i.positive? && !room.or_nil? && !room.nil_in_item? && !room.mixed? &&
+          !room.words? && !room.handles? && !(room.kind == :number && held_against(node))
+      end
+
+      # The item of +room+'s Array at +given+, or nil where there is none (#number_or_nil?). Past
+      # the end the first item is read, and the flag beside it says that it is nil.
+      #
+      # So the number is set whichever way the test goes. One set only where the place is inside
+      # would be read, on the other way, as an earlier line left it: a value the routine then takes
+      # from its caller, which keeps two copies of a method apart (IR::RoutineFlows).
+      def number_or_nil(node, room, given, past_end:)
+        refuse_place_kind!(node, given)
+        value = @builder.hidden_variable(:read_item, like: room.kind == :fraction ? 0.0 : nil)
+        absent, at = Array.new(2) { @builder.hidden_variable(:copy) }
+        absent.write_value(0)
+        at.write_value(given)
+        if @builder.place_below(given)
+          first_item_where(at >= room.size, at, absent, past_end: past_end)
+        else
+          not_from_front(room, at).open_branch
+          at.write_increase(room.size) # a negative place counts from the end, as in #worked_out_place
+          first_item_where(outside_array(room, at), at, absent, past_end: past_end)
+          @builder.close_branch
+        end
+        note_state_names(room, value)
+        value.write_value(room.read_number(at))
+        Kinds::OrNil.new(room.kind, value, absent: absent)
+      end
+
+      # Where +test+ holds, +at+ is the place of the first item and +absent+ says that the read
+      # gives nil.
+      def first_item_where(test, at, absent, past_end:)
+        test.open_branch
+        past_end ? @builder.record_past_end_nil(absent) : absent.write_value(1)
+        at.write_value(0)
+        @builder.close_branch
+      end
+
+      # The names an item of +room+'s Array may be, where its items are Symbols, are names +value+
+      # may be.
+      def note_state_names(room, value)
+        return unless room.kind == :state
+
+        room.names ? room.names.each { |name| @builder.state_names.note(value.name, name) } : @builder.state_names.note_any(value.name)
       end
 
       # The item at +at+ of +room+'s Array, which mixes kinds, where +inside+ holds, and nil where
@@ -918,9 +985,7 @@ module VBlank
         elsif other then value.write_value(other.is_a?(Integer) ? (other.zero? ? 1 : 0) : other ^ 1)
         else value.write_value(room.nil_number)
         end
-        if room.kind == :state
-          room.names ? room.names.each { |name| @builder.state_names.note(value.name, name) } : @builder.state_names.note_any(value.name)
-        end
+        note_state_names(room, value)
         slots = room.words? ? room.slot_holders : []
         test.open_branch
         yield value, absent, slots
@@ -1048,9 +1113,10 @@ module VBlank
         return room.extreme(name) if room.known_size
 
         site = nil_answer_site(node, site_name)
-        return extreme_or_nil(node, room, name, !array_empty(room)) if @builder.nil_answer_site?(site)
+        return note_nil_answer(extreme_or_nil(node, room, name, !array_empty(room)), site) if @builder.nil_answer_site?(site)
 
         stop_where(array_empty(room)) { no_item_message(node, room, name) }
+        note_unproven_read(node, site)
         room.extreme(name).tap { |answer| note_array_answer(room, answer, site) }
       end
 
@@ -1112,7 +1178,6 @@ module VBlank
       # Is +value+ an item of +room+'s Array, each item asked `==` as Ruby asks it?
       def array_includes(node, room, name, value)
         kind = Kinds.of(value)
-        @builder.nil_answers.note_compared(value) if value.is_a?(DSL::Value)
         if or_nil?(value)
           return false if room.empty_for_good?
 
@@ -1265,7 +1330,6 @@ module VBlank
 
         list = room.list_for_verb if room.instance_of?(ArrayRoom)
         refuse_not_built!(node, "`#{name}` on an Array that may hold nil, or that holds other than whole numbers,") unless list
-        @builder.nil_answers.note_number_use(arguments.first) if arguments.first.is_a?(DSL::Value)
         if name == :fill
           list.fill(*arguments, **keywords)
         else
@@ -1295,7 +1359,7 @@ module VBlank
         room.note_or_nil! if value.nil? || or_nil?(value) || (value.is_a?(Kinds::Mixed) && value.nilable?)
         # An Array that holds nil tells it from a number.
         note_nil_asked(value) if room.or_nil?
-        @builder.nil_answers.flow_into_array(value, room.array) if value.is_a?(DSL::Value)
+        @builder.nil_answers.flow_into_array(value, room.array) if value.is_a?(DSL::Value) || or_nil?(value)
         return if value.nil?
 
         return if room.kind_proven?
@@ -1381,10 +1445,11 @@ module VBlank
 
         site = nil_answer_site(node, name)
         if @builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?
-          return item_where(node, room, !array_empty(room), dropped: true) do |value, absent, slots|
+          taken_item = item_where(node, room, !array_empty(room), dropped: true) do |value, absent, slots|
             store_item(room, from == :back ? room.size - 1 : 0, value, absent, slots)
             room.drop(from)
           end
+          return note_nil_answer(taken_item, site)
         end
 
         item = read_array_item(node, room, name == :pop ? -1 : 0, name)
@@ -1452,6 +1517,7 @@ module VBlank
         receiver = taken(receiver_value(node, :[]))
         given = taken(value(node.arguments.arguments.first))
         unless receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
+          note_used_at_once(node) unless nil_answers?(node.binary_operator)
           now = taken(apply(node, settled(receiver, node), :[], [settled(given, node)], {}))
           sum = taken(change_of_item(node, now))
           apply(node, settled(receiver, node), :[]=, [settled(given, node), settled(sum, node)], {})
@@ -1505,7 +1571,7 @@ module VBlank
 
       # The right side of `array[at] += value`, and the operator with +now+, the item Ruby took.
       def change_of_item(node, now)
-        given = value(node.value)
+        given = operand_value(node, now)
         apply(node, settled(now, node), node.binary_operator, [given], {})
       end
 

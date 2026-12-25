@@ -141,7 +141,8 @@ module VBlank
         return if @kept_widths.empty?
 
         @program.kept_widths = @kept_widths.to_a
-        IR::KeptWidths.add_wraps(@program, @kept_widths) { |name, width, number| refuse_number_too_wide!(name, width, number) }
+        # A nil flag is only ever written 0, 1 or what another holds (#nil_flags).
+        IR::KeptWidths.add_wraps(@program, @kept_widths, always_fits: nil_flags) { |name, width, number| refuse_number_too_wide!(name, width, number) }
       end
       # The variables and lists that hold fractions, written on the program for whatever reads the
       # running game back (Program#fraction_vars). A pool's field holds fractions when its default

@@ -57,14 +57,16 @@ module VBlank
 
       # Every statement of +program+ that changes a variable in +widths+ ({name => width}) followed by
       # its wrap. +refuse+ is called with a variable, its width and a number written to it
-      # that it cannot hold.
-      def add_wraps(program, widths, &refuse)
+      # that it cannot hold. A variable in +always_fits+ is written nothing its width does not hold,
+      # so none of its writes needs one.
+      def add_wraps(program, widths, always_fits: [], &refuse)
+        wrapped = widths.except(*always_fits)
         program.walk.to_a.each do |node|
-          next unless node.children.any? { |child| widths.key?(written_by(child)) }
+          next unless node.children.any? { |child| wrapped.key?(written_by(child)) }
 
           followed = node.children.flat_map do |child|
             name = written_by(child)
-            next [child] unless widths.key?(name)
+            next [child] unless wrapped.key?(name)
 
             refuse_written_number(child, name, widths.fetch(name), &refuse)
             next [child] if fits?(child, widths.fetch(name), widths)

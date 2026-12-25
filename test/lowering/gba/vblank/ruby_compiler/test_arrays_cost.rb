@@ -156,8 +156,8 @@ class TestArraysCost < Minitest::Test
         game_loop do
           k += 1
           xs[2] = k
-          m = xs[k - 1]
-          m = xs[k - 2] if reads > 1
+          m = xs[k - 1] + 1
+          m = xs[k - 2] + 1 if reads > 1
         end
       end
     end
@@ -169,8 +169,8 @@ class TestArraysCost < Minitest::Test
         game_loop do
           k += 1
           xs[2] = k
-          m = xs[k - 1]
-          m = xs[k - 2] if reads > 1
+          m = xs[k - 1] + 1
+          m = xs[k - 2] + 1 if reads > 1
         end
       end
     end
@@ -215,6 +215,27 @@ class TestArraysCost < Minitest::Test
     end
 
     assert_operator (array.last - array.first) - (by_hand.last - by_hand.first), :<=, TOLD_READ_BYTES
+  end
+
+  # A number handed straight to a verb that needs one stops the game on that line where it is nil,
+  # so the read keeps its own stop and no byte beside it says it is nil: no more than the read used
+  # in a sum.
+  def test_a_read_handed_to_a_verb_costs_no_more_than_one_used_as_a_number
+    handed, added = [false, true].map do |sum|
+      emitted_size do
+        screen :bitmap
+        xs = [1, 2, 3]
+        k = 0
+        game_loop do
+          k += 1
+          xs.shift
+          xs << k
+          sum ? draw_number(xs[k % 4] + 0, 10, 10, :white) : draw_number(xs[k % 4], 10, 10, :white)
+        end
+      end
+    end
+
+    assert_operator handed, :<=, added
   end
 
   # A read held against a number in the code answers as nil does where there is no item: no more than the

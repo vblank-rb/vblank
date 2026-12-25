@@ -7,39 +7,103 @@ module VBlank
     # The reads of an Array where Ruby may give nil (an item past the end, `pop` of an empty one), and what a
     # game does with what they give.
     #
-    # A read whose answer is used as a number and nothing else needs no nil: Ruby raises where it is nil, so
-    # the game stops there and goes on with a number on every other path, at the cost of one check. A read
-    # whose nil the game can tell (asked `nil?`, held against something, the left of `||`, kept in a place that
-    # is, or that may be nil) gives nil as Ruby does (Kinds::OrNil), at the cost of keeping whether it is.
-    # Which it is, the walk knows only after it met the read, so a build notes where each answer goes and what
-    # is asked of it (#flow, #note_asked), and the game is built again with the reads found to give nil
-    # (Places::NilAnswerSite).
+    # - One whose nil the game can tell (asked `nil?`, the left of `||`, kept in a place that may be
+    #   nil) gives nil as Ruby does (Kinds::OrNil), at the cost of keeping whether it is.
+    # - One used at once as a number needs no nil. Ruby raises on that line where it is nil, so the
+    #   game stops there, at the cost of one check.
+    # - Any other may be used on a later line, on some passes, or never, and Ruby goes on until it is.
+    #   It is tried as nil (#unproven).
     #
-    # What an answer goes into is a variable or a room's list, and it is followed through those whatever order
-    # the lines run in. So a place given the answer of one read and asked anything anywhere has all its
-    # reads give nil. An answer put in an Array is followed to the reads of the Array that are asked for nil.
-    # One only compared keeps its stop where it goes into an Array, so no Array is made to hold nil for that.
+    # Which it is, the walk knows only after it met the read, so a build notes where each answer
+    # goes and what is asked of it (#flow, #note_asked), and the game is built again with the reads
+    # found to give nil (Places::NilAnswerSite).
     #
-    # Held against a number (`x == 3`, `when 3`), nil is false. That is asked by many games that never read past
-    # an end, and some use the number where nothing but a number is built yet (an end of a Range). So a
-    # read that is only compared keeps its stop where its answer reaches such a use (#note_number_use).
+    # ### The reads tried as nil
     #
-    # One that is missed stops the game where Ruby has nil, in plain words, and never goes on with a
-    # wrong number.
+    # They are tried once the build has settled with each of them stopping the game. Some lines take
+    # no value that may be nil yet, such as the end of a Range. Where one refuses the game, the
+    # reads whose answers it was given (#met_by) stop the game again, and it is built once more
+    # (RubyCompiler.stop_again). So no game is refused for a try, and a read that keeps its stop
+    # stops in plain words where Ruby has nil. It never goes on with a wrong number.
+    #
+    # ### Where an answer goes
+    #
+    # What an answer goes into is a variable or a room's list, and it is followed through those
+    # whatever order the lines run in. So a place given the answer of one read and asked for nil
+    # anywhere has all its reads give nil. An answer put in an Array is followed to the reads of the
+    # Array that are asked for nil. No other read whose answer goes into an Array is tried, so no
+    # Array is made to hold nil for a try.
     #
     # Method: points-to analysis (Andersen, 1994) of where each answer goes, over what the walk
-    # notes.
+    # notes. The try and the way back from it are our own.
     class NilAnswers
       def initialize
         @sites = {}.compare_by_identity
         @flows = Hash.new { |hash, from| hash[from] = Set.new }
         @asked = Set.new
-        @compared = Set.new
-        @number_uses = Set.new
+        @unproven = Hash.new(0)
+        @open_reads = {}
+        @met = []
+        @refused = Set.new
+        @met_by_error = {}.compare_by_identity
+        @variables_lent = Hash.new(0)
       end
+
+      # The variable +name+, which held one call's local, now holds another's
+      # (PerFrameVerbs#local_copy_for): what goes into it from here has nothing to do with what went
+      # into it before.
+      def note_variable_lent(name) = @variables_lent[name] += 1
 
       # +value+ is what the read known by +site+ gives.
       def note(value, site) = value.handle? ? @flows[site] << spot_of(value) : @sites[value] = site
+
+      # The read known by +site+ stops the game past the end, where Ruby has a nil that the line
+      # does not use at once.
+      def note_unproven(site) = @unproven[site] += 1
+
+      # The sites of those, each met more often than the lines after it used it at once
+      # (#close_read).
+      def unproven = @unproven.select { |site, times| times.positive? && !reaches_array?(site) }.keys
+
+      # The local kept in the variable +name+ was given what the read known by +site+ gives, a
+      # number or a stop, and +mark+ is where the program has come to (Builder#statement_mark).
+      def open_read(site, name, mark) = @open_reads[name] = [site, mark]
+
+      # The local kept in the variable +name+ is used where nil stops Ruby. If nothing between the
+      # read and here shows, or may not run, the read's own stop is Ruby's: the game stops on the
+      # read's line and Ruby on this one, with nothing to tell between them.
+      def close_read(name, mark)
+        site, opened = @open_reads.delete(name)
+        return unless opened&.container.equal?(mark.container)
+
+        since = mark.container.children.reverse_each.take_while { |statement| !statement.equal?(opened.last) }
+        @unproven[site] -= 1 if since.all? { |statement| unseen?(statement, name) }
+      end
+
+      # The line being walked was given +met+: the site of a read, a value or an Array.
+      def note_met(met) = @met << met
+
+      # Runs the block, the walk of one line. What stops it is found again by what the line was
+      # given (#note_error_kept).
+      def walking_line
+        outside = @met
+        @met = []
+        yield
+      rescue StandardError => e
+        @met_by_error[e] ||= @met
+        raise
+      ensure
+        @met = outside
+      end
+
+      # +error+ is told of the game: the reads whose answers its line was given are #refused.
+      def note_error_kept(error) = @refused.merge(met_by(error))
+
+      # The sites of the reads whose answers a refused line was given.
+      attr_reader :refused
+
+      # The sites of the reads whose answers the line that +error+ stopped was given.
+      def met_by(error) = @met_by_error.fetch(error, []).flat_map { |met| met.is_a?(Array) ? [met] : sites_of(met) }
 
       # +value+ was put in +target+: a variable's handle, or the name of a list.
       def flow(value, target)
@@ -76,52 +140,49 @@ module VBlank
       def note_list_read(value, list) = @sites[value] = spot_of(list)
 
       # +value+, or the place of it, was asked what tells nil from a number.
-      def note_asked(value) = note_in(@asked, value)
-
-      # +value+ was held against another, which nil is not equal to.
-      def note_compared(value) = note_in(@compared, value)
-
-      # +value+ was used where what may be nil is not built.
-      def note_number_use(value) = note_in(@number_uses, value)
+      def note_asked(value)
+        spot = spot_of(value)
+        @asked << spot if spot
+      end
 
       # The sites of the reads asked what tells nil from a number, as far as the walk has come.
       def sites_told = sites.select { |site| reaches?(site, @asked) }
 
       # The sites of the reads whose answer +value+ may be.
       def sites_of(value)
-        spot = spot_of(value)
-        spot ? sites.select { |site| reaches?(site, [spot]) } : []
-      end
-
-      # The sites of those only compared, and used nowhere that takes no nil.
-      def sites_compared
-        sites.select { |site| reaches?(site, @compared, into_arrays: false) && !reaches?(site, @number_uses, into_arrays: false) && !reaches_array?(site) }
+        spots = value.is_a?(ArrayRoom) ? [[:array, value.array.__id__], *value.list_names.map { |name| [:list, name] }] : [spot_of(value)].compact
+        spots.empty? ? [] : (sites | spots.select { |spot| spot.first == :nil_answer }).select { |site| reaches?(site, spots) }
       end
 
       private
 
-      def sites = [*@flows.keys, *@asked, *@compared].select { |spot| spot.first == :nil_answer }.uniq
-
-      def spot_of(value)
-        case value
-        when Kinds::Made then value.nil_spot
-        when Symbol then [:list, value].freeze
-        when DSL::Value then @sites[value] || (value.handle? ? [:variable, value.name].freeze : nil)
+      # Does +statement+ show nothing: a variable of the build's own set, not the one named +name+,
+      # or a stop tested for?
+      def unseen?(statement, name)
+        case statement.kind
+        when :set then statement.var != name && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
+        when :if then statement.else.nil? && statement.children.all? { |inner| inner.kind == :stop || unseen?(inner, name) }
+        else false
         end
       end
 
-      def note_in(spots, value)
-        spot = spot_of(value)
-        spots << spot if spot
+      def sites = [*@flows.keys, *@asked].select { |spot| spot.first == :nil_answer }.uniq
+
+      def spot_of(value)
+        case value
+        when Kinds::OrNil then spot_of(value.handle)
+        when Kinds::Made then value.nil_spot
+        when Symbol then [:list, value].freeze
+        when DSL::Value then @sites[value] || (value.handle? ? [:variable, value.name, @variables_lent.fetch(value.name, 0)].freeze : nil)
+        end
       end
 
       # Does what +from+ gives go into one of +spots+, through any number of places?
-      def reaches?(from, spots, seen = Set.new, into_arrays: true)
+      def reaches?(from, spots, seen = Set.new)
         return true if spots.include?(from)
-        return false if from.first == :array && !into_arrays
         return false unless seen.add?(from) && @flows.key?(from)
 
-        @flows[from].any? { |target| reaches?(target, spots, seen, into_arrays: into_arrays) }
+        @flows[from].any? { |target| reaches?(target, spots, seen) }
       end
 
       def reaches_array?(from, seen = Set.new)

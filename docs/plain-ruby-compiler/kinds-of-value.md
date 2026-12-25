@@ -104,11 +104,12 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
 - **A place** the game works out is checked: a negative one counts from the end. A loop's number below
   the size, a mask and a remainder of a known number are proven in the Array and need no check
   (PerFrameVerbs#place_below), which is read from the value's tree and no analysis of ranges.
-- **Where Ruby gives nil** (a read past the end, `pop`, `shift`, `first`, `max` of an empty Array used
-  for what it gives) the game stops on that pass in plain words, since a number or nil in one place is
-  a choice not built yet. A test of such an answer for nil (`while (x = queue.shift)`, `xs[i].nil?`,
-  `if xs[i]`) is refused while building. A `pop` or `shift` nothing reads the answer of does nothing on
-  an empty Array. A write at the size or past it, which makes an Array longer in Ruby, stops the game
+- **Where Ruby gives nil** (a read past the end, `pop`, `shift`, `first`, `max` of an empty Array) the
+  game goes on with nil as Ruby does, and stops on the line that uses it as a number (NilAnswers). One
+  used on the line that reads it stops there, at the cost of one check. Where a line that is given the
+  answer takes nothing that may be nil yet (the end of a Range, a drawing verb, an Array of numbers),
+  the read itself stops the game on that pass in plain words. A `pop` or `shift` nothing reads the
+  answer of does nothing on an empty Array. A write at the size or past it, which makes an Array longer in Ruby, stops the game
   too.
 - **`&&`, `||`, `and`, `or` and a `when`'s second test** whose right side does something (a check, a
   change of a number, a write of a local, a `break`, `next` or `return`) are a branch the game takes

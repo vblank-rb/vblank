@@ -1194,7 +1194,7 @@ module VBlank
         return if unpacking_builder? || !shortcuts.enabled?(:copied_routines_merged)
 
         origins = @ruby_compiler_routine_origins
-        held_as = ->(name) { [@fraction_vars[name], @kept_widths[name]] }
+        held_as = ->(name) { [@fraction_vars[name], @kept_widths[name], nil_flag?(name)] }
         before = @program.children.size
         unnamed = IR::CopiedRoutines.merge!(@program, origins, temporaries_of_the_build,
                                             kept: instance_routines.keys, kept_as: held_as) do |name, like, source|
@@ -1202,6 +1202,7 @@ module VBlank
           note_hidden_variable(name, :handed, source: source)
           @fraction_vars[name] = @fraction_vars[like] if @fraction_vars.key?(like)
           @kept_widths[name] = @kept_widths[like] if @kept_widths.key?(like)
+          note_nil_flag(name, @nil_flag_numbers.fetch(like)) if nil_flag?(like)
         end
         @ruby_compiler_copies_merged = @program.children.size < before
         forget_dropped_variables(unnamed)
@@ -1315,6 +1316,7 @@ module VBlank
         key = [recording_owner, like.fraction? ? like.fraction_bits : nil, place, (place.offset if place.is_a?(Source::Place))]
         free = @ruby_compiler_free_locals[key]
         handle = free&.any? ? value_handle_for(free.pop) : local_copy_variable(like: like)
+        @nil_answers.note_variable_lent(handle.name)
         frame << [key, handle.name]
         handle
       end
@@ -1468,6 +1470,7 @@ module VBlank
         raise unless e.is_a?(Refused) || verb_error?(e)
         raise if passing && e.is_a?(passing)
 
+        @nil_answers.note_error_kept(e)
         e = rewriting.call(e) if rewriting
         # A keeper of a whole routine: what follows the refused call in it was not walked.
         e = e.cut_short_routine if rewriting.nil? && e.is_a?(Refused)
@@ -2163,15 +2166,15 @@ module VBlank
 
       # Has the build found a read that surely gives nil, and that it took as a number? It is noted
       # for the next.
-      def nil_answers_found? = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_told)
+      #
+      # What the game asks was all found before the first read was tried as nil. After that, a place
+      # that holds a tried nil keeps whether it is one, which counts as asking, and would make the
+      # reads of every Array it is given an item of give nil too.
+      def nil_answers_found? = !@ruby_compiler_places.trying_nils? && @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_told)
 
       # May +value+ be what a read gives that this build takes as a number, and that the next gives
       # nil?
       def nil_unknown_yet?(value) = @nil_answers.sites_of(value).any? { |site| !nil_answer_site?(site) }
-
-      # ...and one that gives nil because it is only compared, which is known of a walk that knows
-      # all else?
-      def compared_nil_answers_found? = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_compared)
 
       # The number the game's loop named +name+ counts with is 0 or more and below +count+ while the
       # block runs.

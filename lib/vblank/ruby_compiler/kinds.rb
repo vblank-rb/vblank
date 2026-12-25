@@ -1059,8 +1059,6 @@ module VBlank
 
           @builder.nil_answers.flow(value, @handle)
           @builder.nil_answers.note_asked(@handle) if or_nil?
-          # A `var` line's number holds no nil.
-          @builder.nil_answers.note_number_use(@handle) if @site.nil?
         end
 
         # A write was left out of this build, of an object of another class: the place is a choice, or its class's

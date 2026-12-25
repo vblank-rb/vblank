@@ -26,6 +26,19 @@ end
 # The nil an Array gives for an item past its end, and for pop, shift, first, last, max and min of nothing:
 # the game has it as Ruby does wherever it can tell it from a number (VBlank::RubyCompiler::NilAnswers).
 class TestNilAnswers < Minitest::Test
+  # Stands in for a check of the finished build that refuses a nil no line was walked for, which
+  # refuses the first build that tries one.
+  module RefuseWhileSettling
+    def settle(block, builder)
+      if Ractor.current[:nil_answers_refusing] && block.tried_nil_answers?
+        Ractor.current[:nil_answers_refusing] = false
+        raise VBlank::RubyCompiler::Refused, "refused while settling"
+      end
+      super
+    end
+  end
+  VBlank::RubyCompiler.singleton_class.prepend(RefuseWhileSettling)
+
   include RubyAnswers
 
   def test_an_item_past_either_end_is_nil
@@ -271,6 +284,67 @@ class TestNilAnswers < Minitest::Test
     end
   end
 
+  # An end of a Range takes nothing that may be nil yet, so the read keeps its stop and the game
+  # builds.
+  def test_an_item_past_the_end_that_a_line_cannot_take_stops_at_the_read
+    stops("a read past the end, the end of a Range", /has no such item, so `\[\]` gives nil in Ruby/, passes: 6, on: COMPILER) do
+      items = [1, 2, 3]
+      at = sum = 0
+      game_loop do
+        at += 1
+        last = items[at]
+        (0..last).each { |n| sum += n } if at < 3
+      end
+    end
+  end
+
+  # Only the read whose nil a line cannot take keeps its stop: another beside it still gives nil.
+  def test_one_read_keeps_its_stop_and_another_past_the_end_gives_nil
+    agrees("a read for the end of a Range beside one no line uses", reads: %i[sum], passes: 8, on: COMPILER) do
+      items = [1, 2, 3]
+      at = sum = place = 0
+      game_loop do
+        at += 1
+        place = at > 2 ? 0 : at
+        last = items[place]
+        (0..last).each { |n| sum += n }
+        _unread = items[at]
+      end
+    end
+  end
+
+  # A refusal that names no line gives every read its stop back, so no game is refused for a try.
+  def test_a_tried_build_refused_while_it_settles_is_built_with_every_read_stopping
+    Ractor.current[:nil_answers_refusing] = true
+    stops("a read nothing uses, in a build refused while it settles", /has no such item/, passes: 6, on: COMPILER) do
+      items = [1, 2, 3]
+      at = seen = 0
+      game_loop do
+        at += 1
+        _unread = items[at]
+        seen += 1
+      end
+    end
+
+    refute Ractor.current[:nil_answers_refusing], "no build tried a nil, so nothing was refused"
+  ensure
+    Ractor.current[:nil_answers_refusing] = nil
+  end
+
+  # The line between the read and its use is played, as Ruby plays it, before the game stops.
+  def test_an_item_past_the_end_used_after_a_line_that_shows_stops_where_it_is_used
+    stops("a read past the end, used after a line that shows", /undefined method '\+' for nil/, passes: 6, on: COMPILER) do
+      items = [1, 2, 3]
+      at = seen = sum = 0
+      game_loop do
+        at += 1
+        value = items[at]
+        seen += 1
+        sum = value + 1
+      end
+    end
+  end
+
   # The reads a build finds are found together, however many, one after another or one inside another.
   def test_a_game_of_many_reads_is_built_again_once
     in_a_row = built_times do
@@ -382,5 +456,74 @@ class TestNilAnswers < Minitest::Test
       m = 0
       game_loop { m += q.pop }
     end
+  end
+
+  # Puts back what each of its Arrays holds for a turn, where two lines ask for it. On one turn of
+  # four there is nothing to put back.
+  class Undoing
+    attr_reader :sum
+
+    def initialize
+      @froms = [3, 1, 4]
+      @overs = [1, 5, 9]
+      @tos = [2, 6, 5]
+      @sides = [3, 5, 8]
+      @turn = @sum = @from = @over = @to = @mixed = @calls = 0
+    end
+
+    def step
+      @turn += 1
+      @turn = 0 if @turn == 4
+      put_back
+      @calls += 1
+      put_back if @calls.even?
+      @sum = (@sum + (@from * 5) + (@over * 3) + @to + @mixed) & 0xFFFF
+    end
+
+    def put_back
+      from = @froms[@turn]
+      over = @overs[@turn]
+      to = @tos[@turn]
+      side = @sides[@turn]
+      @froms[0] = @overs[1] = @tos[2] = @calls & 7
+      @over = over if side == 5
+      @from = from if side == 8
+      @to = to if side == 3
+      @mixed += side.nil? ? 1 : side
+      @mixed = (@mixed ^ from) & 0xFF if side == 3
+      @mixed = (@mixed ^ over) & 0xFF if side == 5
+      @mixed = (@mixed ^ to) & 0xFF if side == 8
+      nil
+    end
+  end
+
+  def undoing_game
+    proc do
+      undoing = Undoing.new
+      sum = 0
+      game_loop do
+        undoing.step
+        sum = undoing.sum
+      end
+    end
+  end
+
+  def test_a_method_that_keeps_reads_that_may_be_nil
+    agrees("four reads kept while their Arrays change", reads: %i[sum], passes: 9, on: COMPILER, &undoing_game)
+  end
+
+  # The number a read gives is set past the end too, so neither copy of the method takes one from
+  # its caller, and the two are one routine.
+  def test_a_method_that_keeps_reads_that_may_be_nil_is_one_routine
+    routines = built_program(:compiled, &undoing_game).children.select { |node| node.kind == :func }
+
+    assert_equal(1, routines.count { |routine| routine.name.to_s.include?("put_back") })
+  end
+
+  # What says that a number is nil is 0 or 1, which its byte holds, so nothing wraps it to one.
+  def test_what_says_a_number_is_nil_is_not_wrapped_to_its_byte
+    shifted = built_program(:compiled, &undoing_game).walk.select { |node| node.kind == :binop && node.op == :<< }
+
+    assert_empty(shifted)
   end
 end

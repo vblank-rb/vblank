@@ -99,6 +99,42 @@ class TestKnownSeed < Minitest::Test
     end
   end
 
+  # A read past the end of an Array whose answer no line uses: tried as nil once the game settled.
+  # With +ends_range+ a line refuses the nil, and the read stops the game after all.
+  private def game_reading_past_the_end(ends_range:)
+    runs_file = @runs_file
+    VBlank.game("SEEDED", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :bitmap
+      ball = SeedBall.new(0)
+      items = [1, 2, 3]
+      game_loop do
+        ball.x += 1
+        items[0] = ball.x & 3
+        last = items[ball.x & 7]
+        (0..last).each { |n| ball.x += n } if ends_range && (ball.x & 7) < 3
+        fill_rect ball.x, 10, 8, 8, :white
+      end
+    end
+  end
+
+  # What is kept is what the game knew before the try, which the next build makes again.
+  def test_a_game_with_a_read_tried_as_nil_is_built_the_same_from_its_seed
+    [false, true].each do |ends_range|
+      FileUtils.rm_rf(@folder)
+      first = digest_of(game_reading_past_the_end(ends_range: ends_range))
+      rounds_without_a_seed = setup_runs
+      forget_setup_runs
+      second = digest_of(game_reading_past_the_end(ends_range: ends_range))
+      rounds = setup_runs
+      forget_setup_runs
+
+      assert_equal first, second
+      assert_operator rounds, :<, rounds_without_a_seed, "the seed saves the rounds before the try"
+      assert_match(/known seed.*used/, @said.string)
+    end
+  end
+
   def test_the_second_build_takes_one_round_and_the_same_bytes
     first = digest_of_build
     rounds_without_a_seed = setup_runs

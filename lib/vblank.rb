@@ -264,24 +264,24 @@ module VBlank
       rom.instance_variable_numbers = evaluated.instance_variable_numbers if rom.respond_to?(:instance_variable_numbers=)
     end
   rescue WorkMemoryFull => e
-    # Copies of a method's routine made one keep in work memory the numbers they are handed, so a
-    # game that just fits its console without that may be stopped here. It is built once more with
-    # the copies apart. Where that stops too, for this reason or another, what is told is why the
-    # first build stopped.
+    # A game that just fits its console may be stopped here for what the build itself keeps in work
+    # memory (Cartridge::EvaluatedGame#with_less_in_work_memory). It is built once more without the
+    # first of that, and so on until it fits or nothing is left to give up. Where the last stops
+    # too, for this reason or another, what is told is why the first build stopped.
     held = StringIO.new
     rom = begin
-      apart = evaluated.with_copied_routines_apart or raise e
+      smaller = evaluated.with_less_in_work_memory or raise e
       build(title, code: code, maker: maker, validate: validate, out: out, err: held, progress: progress, profile: profile,
-                   settings: settings, cartridge: cartridge, evaluated: apart, **options.to_h, &block)
+                   settings: settings, cartridge: cartridge, evaluated: smaller, **options.to_h, &block)
     rescue StandardError => stopped
-      VBlank.logger.info("build") { "#{title} does not build with the copies of each routine kept apart: #{stopped.message}" } if apart
+      VBlank.logger.info("build") { "#{title} does not build with #{smaller.smaller_by}: #{stopped.message}" } if smaller
       raise e
     end
 
     why = findings&.errors&.first&.message || e.message
-    VBlank.logger.info("build") { "#{title} is built with the copies of each routine kept apart. With them made one it was refused: #{why}" }
+    VBlank.logger.info("build") { "#{title} is built with #{smaller.smaller_by}. Without that it was refused: #{why}" }
     err&.write(held.string)
-    evaluated = apart
+    evaluated = smaller
     findings = request = nil
     stopped_by_checks = false
     rom

@@ -311,6 +311,13 @@ module VBlank
       # A read of an Array that gives nil where Ruby does, in place of stopping the game (NilAnswers).
       NilAnswerSite = Data.define(:site)
 
+      # A read of an Array that keeps its stop past the end though Ruby has nil there, since a line
+      # refuses a value that may be nil (RubyCompiler.stop_again). A nil +site+ is every read.
+      NilStopSite = Data.define(:site)
+
+      # Known of a build that tries reads as nil (RubyCompiler::GameBlock#trying_nil_answers).
+      NilsTried = Data.define
+
       # A `repeat` whose number the build took as a place that needs no test (LoopPlaces), until a build found its block
       # writes what the proof rests on. +proof+ is :below (the number is 0 or more, and below the count) or :inside (it is
       # below the size of the Array the loop counts).
@@ -917,6 +924,17 @@ module VBlank
 
       # Does the read known by +site+ give nil in this build?
       def nil_answer_site?(site) = @known.include?(NilAnswerSite.new(site: site))
+
+      # The reads of +sites+ that stop the game and are to give nil: none that a build had to give
+      # its stop back.
+      def nil_answers_to_try(sites)
+        return Set.new if @known.include?(NilStopSite.new(site: nil))
+
+        sites.reject { |site| @known.include?(NilStopSite.new(site: site)) }.to_set { |site| NilAnswerSite.new(site: site) } - @known
+      end
+
+      # Is this a build that tries reads as nil?
+      def trying_nils? = @known.include?(NilsTried.new)
 
       # The reads known by +sites+ give nil from the next build on. Gives whether any did not in this one.
       def note_nil_answer_sites(sites)

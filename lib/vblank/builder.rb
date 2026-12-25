@@ -1970,6 +1970,12 @@ module VBlank
     # The compiler made +flag+, a variable that is 1 where the number +number+ holds nil.
     def note_nil_flag(flag, number) = @nil_flag_numbers[flag] = number
 
+    # The variables that say a number is nil, by name. Each is only ever written 0, 1 or what
+    # another of them holds, so a pass that puts two variables in one keeps them from any other.
+    def nil_flags = @nil_flag_numbers.keys
+
+    def nil_flag?(name) = @nil_flag_numbers.key?(name)
+
     # Is +name+ a variable the compiler made beside a number marked `saved: false`, that says
     # whether the number is nil? A game's own variable with a like name is not.
     def unsaved_nil_flag?(name) = @nil_flag_numbers.key?(name) && unsaved_variable?(@nil_flag_numbers.fetch(name))
@@ -2114,7 +2120,7 @@ module VBlank
       proven = unpacking_builder? ? {} : Console.for(@console.name).proven_widths(@program)
       dropped = IR::SharedSlots.share!(@program, kept, outside,
                                        across_routines: share_slots_across_routines, narrow: proven.keys.to_set) do |name|
-        [@fraction_vars[name], @kept_widths[name], proven[name]]
+        [@fraction_vars[name], @kept_widths[name], proven[name], nil_flag?(name)]
       end
       forget_dropped_variables(dropped)
     end

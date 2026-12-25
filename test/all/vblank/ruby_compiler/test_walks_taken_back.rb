@@ -146,7 +146,7 @@ class TestWalksTakenBack < Minitest::Test
     def look(place)
       five = @other % 5
       _next = FIVE[five]
-      _most = MANY[(place > five ? five : place)]
+      _most = MANY[(place > five ? five : place)] + 0 # Used at once, so no build tries it as nil
       TWELVE[place] + TWELVE[place]
     end
 

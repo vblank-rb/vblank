@@ -3,8 +3,10 @@
 require "test_helper"
 require "ruby_answers"
 
-# A variable that a finished call is done with holds the same local of a later one, and a nil that
-# goes on from a call still reaches whatever asks for it (VBlank::RubyCompiler::NilAnswers).
+# A variable that a finished call is done with holds the same local of a later one. Whether a read
+# may give nil is asked of the call whose local it goes into, not of every call that had the
+# variable (VBlank::RubyCompiler::NilAnswers#note_variable_lent), and a nil that goes on from a call
+# still reaches whatever asks for it.
 class TestNilAnswersInLentVariables < Minitest::Test
   include RubyAnswers
 

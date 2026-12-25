@@ -142,6 +142,8 @@ module VBlank
         @exit = nil
         @unused_calls = {}.compare_by_identity
         @only_tested = {}.compare_by_identity
+        @used_at_once = {}.compare_by_identity
+        @unproven_reads = {}.compare_by_identity
         @picked_arm_open = false
         @leaving_lines = 0
         @negated = nil
@@ -179,7 +181,11 @@ module VBlank
           @reading_handed = false
         end
         # A block that answers `[left, right]` gives the verb its two numbers, not the walk's Array.
-        answer.is_a?(PlayedArray) ? answer.items.map { |item| settled(item, @found.node) } : answer
+        return answer.items.map { |item| settled(item, @found.node) } if answer.is_a?(PlayedArray)
+
+        # Every verb that asks wants a number, so where Ruby would hand it nil the game stops.
+        or_stop(answer, "#{place(@found.node)}: This block gives nil, and it needs to give a number. " \
+                        "To fix this, give a number in its place, as `|| 0` does.")
       end
 
       # Walks the method this walk was made for, given +given+, its answer unused: a scene class's
@@ -294,6 +300,92 @@ module VBlank
       # Nothing uses more of what +node+ gives than whether it is nil or false.
       def note_only_tested(node) = @only_tested[written_in(node)] = true
 
+      # Does the line use the answer of +node+ where nil stops Ruby, as soon as it has it?
+      def used_at_once?(node) = @used_at_once.key?(node)
+
+      # The local that +node+ writes was given an Array's item, by a read that stops the game past
+      # the end.
+      def note_open_read(node)
+        site = @unproven_reads.delete(node.value) or return
+        held = pass_local?(node.depth) ? pass_scope(node.depth)[node.name]&.value : nil
+        @builder.nil_answers.open_read(site, held.handle.name, @builder.statement_mark) if held.instance_of?(Kinds::Variable)
+      end
+
+      # The local at +node+, where the line may be one that stops Ruby if the local is nil.
+      def local_read(node)
+        given = local(node)
+        if used_at_once?(node) && !may_skip?(node) && given.is_a?(DSL::Value) && given.handle?
+          @builder.nil_answers.close_read(given.name, @builder.statement_mark)
+        end
+        given
+      end
+
+      # May Ruby go on without working +node+ out: is it in a part of its line that only some
+      # passes reach (#skippable_child?)? A nil there may stop nothing.
+      def may_skip?(node)
+        @skippable_reads ||= {}.compare_by_identity
+        reads = @skippable_reads[@found.node] ||= skippable_reads(@found.node)
+        reads.key?(node)
+      end
+
+      # The local reads of +tree+ that are in such a part.
+      def skippable_reads(tree)
+        found = {}.compare_by_identity
+        look = lambda do |node, skippable|
+          found[node] = true if skippable && node.is_a?(Prism::LocalVariableReadNode)
+          node.compact_child_nodes.each { |child| look.call(child, skippable || skippable_child?(node, child)) }
+        end
+        look.call(tree, false)
+        found
+      end
+
+      # Is +child+ a part of +parent+ that Ruby works out only sometimes: the right of `&&` and
+      # `||`, or a `when`'s test after its first? The other parts Ruby may pass by, such as a side
+      # of `?:`, the walk builds in a branch of their own, which NilAnswers#close_read sees.
+      def skippable_child?(parent, child)
+        case parent
+        when Prism::AndNode, Prism::OrNode then child.equal?(parent.right)
+        when Prism::WhenNode then parent.conditions.drop(1).any? { |condition| condition.equal?(child) }
+        else false
+        end
+      end
+
+      # The answer of +node+ is used so, or is not where +used+ is false.
+      def note_used_at_once(node, used = true)
+        node = node.body.body.first while node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.one?
+        used ? @used_at_once[node] = true : @used_at_once.delete(node)
+      end
+
+      # No verb takes nil for a number (NilCalls#stops_given_nil?), so what +written+ hands one is
+      # used at once: the game stops on that line where it is nil, as it would with the read's own
+      # stop.
+      def note_verb_arguments_used_at_once(written)
+        written.each do |argument|
+          case argument
+          when Prism::KeywordHashNode then argument.elements.grep(Prism::AssocNode).each { |pair| note_used_at_once(pair.value) }
+          else note_used_at_once(argument)
+          end
+        end
+      end
+
+      # The methods of a number that raise where they are given nil.
+      REFUSE_NIL_OPERAND = %i[+ - * / % ** << >> < <= > >= div modulo].freeze
+
+      # Does +name+ on +receiver+ stop Ruby where it is given nil: a number's arithmetic, or an
+      # Array asked for an item?
+      def refuses_nil_operand?(receiver, name)
+        receiver = receiver.value if receiver.is_a?(Order::Taken)
+        return receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array) if name == :[]
+
+        REFUSE_NIL_OPERAND.include?(name) && %i[number fraction].include?(Kinds.of(or_nil?(receiver) ? receiver.handle : receiver))
+      end
+
+      # The right side of `x += value` at +node+, where x is +now+.
+      def operand_value(node, now)
+        note_used_at_once(node.value, refuses_nil_operand?(now, node.binary_operator))
+        value(node.value)
+      end
+
       # What +node+ gives: a known value or a played handle. An object kept by value is held as
       # this walk's own (Order#taken_made), however it was given.
       def value(node)
@@ -308,6 +400,7 @@ module VBlank
         given = slot_of_setup_object(given, node) if room_object?(given)
         given = changing_array_room(given, node) || given
         given = narrowed(given)
+        @builder.nil_answers.note_met(given) if or_nil?(given) || given.is_a?(ArrayRoom)
         given.is_a?(Kinds::Made) || given.is_a?(PooledArray) ? taken(given) : given
       end
 
@@ -346,9 +439,9 @@ module VBlank
         when Prism::LambdaNode then library_lambda(node)
         when Prism::ArrayNode then known_array(node)
         when Prism::HashNode then known_hash(node)
-        when Prism::LocalVariableReadNode then local(node)
+        when Prism::LocalVariableReadNode then local_read(node)
         when Prism::ItLocalVariableReadNode then pass_local(0, :it, node)
-        when Prism::LocalVariableWriteNode then write_local(node, node.name, node.depth, value(node.value))
+        when Prism::LocalVariableWriteNode then write_local(node, node.name, node.depth, value(node.value)).tap { note_open_read(node) }
         when Prism::LocalVariableOperatorWriteNode then change_local(node)
         when Prism::MultiWriteNode then multiple_write(node)
         when Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode then logical_write_local(node)
@@ -883,7 +976,7 @@ module VBlank
         operator = node.binary_operator
         variable = local_variable(node, node.depth, node.name)
         now = taken(narrowed(local(node)))
-        given = value(node.value)
+        given = operand_value(node, now)
         now = settled(now, node)
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number &&
            now.equal?(variable.handle) && holds_value?(variable)
@@ -1240,7 +1333,6 @@ module VBlank
         if [low, high].any? { |each_end| each_end.is_a?(Taken) && or_nil?(each_end.value) }
           refuse_not_built!(node, "A Range with an end that may be nil")
         end
-        [low, high].each { |each_end| @builder.nil_answers.note_number_use(each_end.value) if each_end.is_a?(Taken) && each_end.value.is_a?(DSL::Value) }
         return PlayedRange.new(low, high, node.exclude_end?) if [low, high].any?(Taken) || [low, high].any? { |each_end| made?(each_end) }
 
         Range.new(low, high, node.exclude_end?)
@@ -1568,9 +1660,13 @@ module VBlank
       end
 
       def call_arguments_unguarded(node, receiver)
+        written = node.arguments&.arguments || []
+        note_used_at_once(written.first, refuses_nil_operand?(receiver, node.name)) if written.one?
+        note_used_at_once(written.first, refuses_nil_operand?(receiver, :[])) if node.name == :[]= && written.size == 2
+        held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
+        note_verb_arguments_used_at_once(written) if !played?(held) && Calls.verb?(held, node.name)
         values, keywords = taken_arguments(node)
         receiver_live = lazy_unwritten?(receiver)
-        held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
         handles_live = receiver_live || own_method(held, node.name) || Calls.verb?(held, node.name) ||
                        (held.equal?(@builder) && game_pack_method?(node.name))
         values, keywords = if NAMING_VARIABLES.include?(node.name)
@@ -1699,6 +1795,7 @@ module VBlank
         outside = @receiver_read
         @receiver_read = nil_answers?(name) ? nil : written_in(node.receiver)
         note_only_tested(node.receiver) if name == :nil?
+        note_used_at_once(node.receiver, !nil_answers?(name) && !node.safe_navigation?)
         value(node.receiver)
       ensure
         @receiver_read = outside
@@ -1951,7 +2048,7 @@ module VBlank
         end
         return @builder.stop_here!(nil_operand_message(node, receiver, name)) if nil_operand?(receiver, name, arguments)
 
-        note_compared(receiver, name, arguments)
+        note_asked_for_nil(receiver, name, arguments)
         return undecided_test if asked_for_nil?(receiver, name, arguments)
         return nil_and_value(name, arguments.first) if receiver.nil? && VALUE_COMPARES.include?(name) && arguments.one? && played?(arguments.first)
         return same_known_array(receiver, arguments.first) if name == :equal? && receiver.is_a?(PlayedArray) && arguments.one?
@@ -2686,32 +2783,12 @@ module VBlank
       def undecided_test = DSL::Condition.new(@builder, IR::Build.int(1))
 
       # `name` on +receiver+ given +arguments+ is a test that nil answers otherwise than a number.
-      def note_compared(receiver, name, arguments)
-        note_nil_asked(receiver) if name == :nil?
-        return note_number_uses(receiver, name, arguments) unless VALUE_COMPARES.include?(name) && arguments.size == 1
+      def note_asked_for_nil(receiver, name, arguments)
+        return note_nil_asked(receiver) if name == :nil?
+        return unless VALUE_COMPARES.include?(name) && arguments.size == 1
 
-        [receiver, arguments.first].each do |side|
-          next unless side.is_a?(DSL::Value)
-
-          [receiver, arguments.first].any?(&:nil?) ? note_nil_asked(side) : @builder.nil_answers.note_compared(side)
-        end
-      end
-
-      # What a value that may be nil is asked as it is (NilCalls#or_nil_call).
-      ASKED_OF_NIL = %i[! nil? is_a? kind_of?].freeze
-
-      # `name` on +receiver+ given +arguments+ is one that a value that may be nil is not built for,
-      # if nil answers it too, or it takes what is no operator's number.
-      def note_number_uses(receiver, name, arguments)
-        # An order is nil where a side is, and what is asked of it says what the side is
-        # (#note_order_answer).
-        return if receiver.nil? || name == :<=> || ASKED_OF_NIL.include?(name) || NilCalls::NIL_BITS.include?(name)
-
-        @builder.nil_answers.note_number_use(receiver) if receiver.is_a?(DSL::Value) && nil.respond_to?(name)
-        return unless receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value)
-        return if NilCalls::COERCING.include?(name) || NilCalls::ORDERING.include?(name)
-
-        arguments.each { |given| @builder.nil_answers.note_number_use(given) if given.is_a?(DSL::Value) }
+        sides = [receiver, arguments.first]
+        sides.each { |side| note_nil_asked(side) } if sides.any?(&:nil?)
       end
 
       # Is +name+ `true == flag` or its relatives: true or false compared with a flag the game works
