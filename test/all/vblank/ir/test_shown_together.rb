@@ -92,6 +92,39 @@ class ShownTogetherElsif < VBlank::Scene
   end
 end
 
+# The same messages, each drawn by a method of its own.
+class ShownTogetherMethods < VBlank::Scene
+  def initialize
+    @ticks = 0
+    @message = :one
+  end
+
+  def update
+    @ticks += 1
+    @message = :two if @ticks == 4
+    @message = :three if @ticks == 8
+    @message = :four if @ticks == 12
+    @message = :five if @ticks == 16
+    case @message
+    when :one then first
+    when :two then second
+    when :three then third
+    when :four then fourth
+    else fifth
+    end
+  end
+
+  def first = draw_text("AAAAAAAAAAAAAAAAAAAA", 8, 8, :white)
+
+  def second = draw_text("BBBBBBBBBBBBBBBBBBBB", 8, 8, :white)
+
+  def third = draw_text("CCCCCCCCCCCCCCCCCCCC", 8, 8, :white)
+
+  def fourth = draw_text("DDDDDDDDDDDDDDDDDDDD", 8, 8, :white)
+
+  def fifth = draw_text("EEEEEEEEEEEEEEEEEEEE", 8, 8, :white)
+end
+
 # Two messages told apart by tests of one variable, with a change of it between them: both count.
 class ShownTogetherWriteBetween < VBlank::Scene
   def initialize
@@ -328,6 +361,14 @@ class TestShownTogether < Minitest::Test
     assert_shows_each_message(built_program do
       screen :tiled
       messages = scene ShownTogetherPicked
+      game_loop { messages.update }
+    end)
+  end
+
+  def test_a_method_called_from_each_branch_counts_as_that_branch
+    assert_shows_each_message(built_program do
+      screen :tiled
+      messages = scene ShownTogetherMethods
       game_loop { messages.update }
     end)
   end

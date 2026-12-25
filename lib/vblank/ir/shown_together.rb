@@ -17,6 +17,9 @@ module VBlank
     #   no line between them writes the variable.
     # - Everything else adds. When unsure, count both.
     #
+    # A routine that one call alone runs is read where it is called, so a method that draws a
+    # message counts with the branch that calls it.
+    #
     # A sprite counts as part of an arm or a test only where its own visibility holds that test,
     # which is what the console asks when it places the sprites. A sprite that a line shows and
     # leaves up (`sprite.show`) holds no such test, so the arms that show sprites add them.
@@ -35,6 +38,7 @@ module VBlank
       def initialize(program)
         @program = program
         @routines = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+        @read_at_call = routines_one_call_runs
         @written = {}.compare_by_identity # by statement, the variables it can write
         @written_in_routine = {}
       end
@@ -56,6 +60,8 @@ module VBlank
         shown = []
         tests = {} # by variable, what the tests of each value show
         statements.each do |statement|
+          next if statement.kind == :func && @read_at_call.key?(statement.name)
+
           written = written_by(statement)
           tests.keys.each { |name| shown.concat(heaviest(tests.delete(name).values)) if written.include?(name) }
           name, value = value_test(statement)
@@ -74,7 +80,7 @@ module VBlank
         case statement.kind
         when :object then of_object(statement)
         when :if then of_arms(statement)
-        else of_block(statement.children)
+        else of_block(statements_in(statement))
         end
       end
 
@@ -86,6 +92,19 @@ module VBlank
       def of_arms(test)
         arms = [of_block(test.children), test.else ? of_block(test.else.children) : []]
         one_arm_shows?(test) ? heaviest(arms) : arms.first + arms.last
+      end
+
+      # The routines named once in the whole program, by a call: what they draw shows only when
+      # that call runs.
+      def routines_one_call_runs
+        named = @program.walk.flat_map { |node| Reach.routines_named([node]).map { |name| [name, node.kind] } }
+        once = named.group_by(&:first).select { |_name, uses| uses.map(&:last) == [:call] }
+        @routines.slice(*once.keys)
+      end
+
+      def statements_in(statement)
+        routine = statement.kind == :call && @read_at_call[statement.target]
+        routine ? routine.children : statement.children
       end
 
       def heaviest(sets) = sets.max_by { |names| names.sum { |name| @weight.call(name) } }
@@ -113,9 +132,15 @@ module VBlank
       end
 
       # Does the visibility of every sprite under +statements+ hold a test the block accepts?
-      def sprites_hold?(statements)
+      def sprites_hold?(statements, &test)
         statements.all? do |statement|
-          statement.walk.all? { |node| node.kind != :object || ShownTogether.factors(node.active).any? { |f| yield f } }
+          statement.walk.all? do |node|
+            case node.kind
+            when :object then ShownTogether.factors(node.active).any?(&test)
+            when :call then sprites_hold?(@read_at_call[node.target]&.children || [], &test)
+            else true
+            end
+          end
         end
       end
 
