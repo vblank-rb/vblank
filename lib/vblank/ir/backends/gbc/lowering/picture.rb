@@ -1380,7 +1380,7 @@ module VBlank
             # up (GRID_UP), so a scene's arrival puts the declared map back; a put-up that keeps the cells is
             # told apart by a second number, the grid whose cells the layer holds (Runtime::Picture::GRID_KEPT),
             # rather than by a note of the lowering's own (SceneryWrites#emit_put_up_keeping_cells).
-            def put_up_again?(bg) = bg.parent&.kind != :program
+            def put_up_again?(bg) = @handover.line_can_run_late?(bg)
 
             # Whether a background is declared where the screen is painted: its scene's screen, or the
             # game's for one in no scene.

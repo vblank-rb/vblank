@@ -56,7 +56,44 @@ class TestBackgroundBeforeItsLine < Minitest::Test
     end
   end
 
+  # A line of the game block after waits for the screen runs after screens have been shown, so the
+  # change from the painted screen to tiles puts up nothing for it.
+  def test_a_line_of_the_game_block_after_a_wait_shows_nothing_before_it_runs
+    [1, 10].each do |waits|
+      built = late_block_game(waits: waits)
+
+      assert_nothing_shows built, frames: 2 if waits > 1
+      assert_background_shows built, frames: waits + 11
+    end
+  end
+
   private def color(name) = VBlank::Graphics::Color.resolve(name)
+
+  # A painted screen for a frame, then tiles, then +waits+ waits and the line of the background in
+  # the game block. A room of tiles and a painted menu take turns after it.
+  private def late_block_game(waits:)
+    console = game_console
+    VBlank.game("LATEBLOCK", consoles: [console]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :bitmap
+      fill_rect 0, 0, 40, 40, :green
+      wait_vblank
+      screen :tiled
+      waits.times { wait_vblank }
+      background :field, tiles: :t, map: ["a" * 10] * 8
+      state = 0
+      tick = 0
+      scene(:room) { screen :tiled }
+      scene(:menu) { screen :bitmap }
+      game_loop do
+        tick += 1
+        state = 1 if tick == 4
+        state = 0 if tick == 7
+        call({ 0 => :room, 1 => :menu }, number: state)
+      end
+    end
+  end
 
   private def assert_nothing_shows(built, frames:)
     screen = game_player.run(built.program(console: game_console), frames: frames).screen

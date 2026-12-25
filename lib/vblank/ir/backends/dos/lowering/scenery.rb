@@ -669,6 +669,8 @@ module VBlank
             # game left it. A status bar goes up at the row it was declared at, and where the game
             # has moved it, the writes after put it there.
             def emit_put_up(node, number)
+              note = up_note(node)
+              @asm.mov(X86.mem(nil, note, size: 32), 1) if note
               state = Runtime::Scenery.state_at(@memory, number)
               @asm.mov(:si, @art_places.fetch([:background, number]))
               @asm.mov(:bx, state)
@@ -683,6 +685,38 @@ module VBlank
                 emit_stamps_in_front(node) if painted_screen_possible?
               end
               emit_writes_on_put_up(node, number)
+            end
+
+            # Where the note that +node+ has been put up is kept: a word of the data segment,
+            # nought as the program starts. Only a background a change of screen can find still down
+            # has one: nil for a scene's own, for one whose line is in the game block, and in a game
+            # with one kind of screen.
+            def up_note(node)
+              return if node.scene || !crosses_screens?
+              return unless @plan.handover.line_can_run_late?(node)
+
+              number = background_number(node)
+              (@up_notes ||= {})[number] ||=
+                @memory.reserve(:"__background_up_#{number}", 4,
+                                what: "the note that background #{node.name.inspect} is up")
+            end
+
+            # +bg+ put up again after a screen of another kind, if it has been put up: by its line, or for
+            # a status bar beside another background (#emit_bar_beside).
+            def emit_put_up_again(bg)
+              note = up_note(bg) or return emit_put_up_beside(bg)
+
+              down = fresh_label("background_still_down")
+              @asm.cmp(X86.mem(nil, note, size: 32), 0)
+              @asm.je(down)
+              emit_put_up_beside(bg)
+              @asm.label(down)
+            end
+
+            # A background put up, and the status bar shown early with it (#emit_bar_beside).
+            def emit_put_up_beside(bg)
+              emit_put_up(bg, background_number(bg))
+              emit_bar_beside(bg)
             end
 
             # The writes of where the game left background number +number+
@@ -1137,7 +1171,7 @@ module VBlank
               always.scenery.each { |bg| emit_put_back(bg) }
               always.map_choices.each { |var| @asm.mov(number_at(var), 0) }
               always.painted_tiles.each { |run| emit_paint_run(run.name) }
-              always.scenery.each { |bg| emit_put_up(bg, background_number(bg)) }
+              always.scenery.each { |bg| emit_put_up_again(bg) }
             end
 
             # The drawing steps that leave the game's picture as it is: sprites are drawn over a copy of it as a frame

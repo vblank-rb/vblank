@@ -340,6 +340,14 @@ module VBlank
       # its background into the one picture where the statement is written, like any drawing.
       def on_arrival?(background) = !background.scene.nil? && drawn_from_tiles?(background.scene)
 
+      # Whether the line that declares +background+ can run after a screen has been shown, being in
+      # a routine or the game loop, or after a wait in the setting up of a game with screens of two
+      # kinds. Such a background can still be down at a change of screen, which puts up again only
+      # what has been put up (Reference#put_up_always_up).
+      def line_can_run_late?(background)
+        background.parent&.kind != :program || (crosses_screens? && after_wait?(background))
+      end
+
       # Whether a cell of +background+ can be changed before a line has put it up, so that a
       # lowering has to keep the change until the line runs. It cannot where the setting up
       # runs the line ahead of every change: a line of the program's own, or of a routine those
@@ -353,6 +361,14 @@ module VBlank
       end
 
       private
+
+      # Whether +line+, one of the program's own, follows a line that waits for the screen.
+      def after_wait?(line)
+        lines = @program.children
+        @first_waiting_line ||= lines.index { |node| reaches?(Reach.statements_under(node)) { |each| each.kind == :wait_vblank } } ||
+                                lines.length
+        lines.index { |node| node.equal?(line) } > @first_waiting_line
+      end
 
       # Whether the block is true of one of +statements+, or of a statement of a routine they call.
       def reaches?(statements, asked = {}, &wanted)
