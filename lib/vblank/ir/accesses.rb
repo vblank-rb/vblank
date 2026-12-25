@@ -9,6 +9,14 @@ module VBlank
     # A kind that never said answers ANY, which is every name there is: a pass that does not
     # know what a statement does has to take it that the statement can do anything.
     #
+    # ### What no node says
+    #
+    # A lowering also writes some variables with instructions of its own, in statements that do not
+    # declare them, and at power-on in none. A pass that reasons about every write of a variable
+    # takes those from where they are listed: the ones NumberRanges must prove nothing of
+    # (Backends::NumberRanges#written_by_lowerings), and the walk's own of a pool, which a lowering
+    # steps itself (WalkShape#own_variables).
+    #
     # Method: the read and write sets of an effect analysis, as RPython's WriteAnalyzer keeps
     # them: each operation says what it writes, and "anything" is a legal answer.
     module Accesses

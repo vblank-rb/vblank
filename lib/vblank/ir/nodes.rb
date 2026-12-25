@@ -275,6 +275,9 @@ module VBlank
         # drawn with now, written in the gap between frames (BackgroundColors).
         def self.live_colors_var(name) = :"__bg_#{name}_live_colors"
 
+        # Where the list in force is kept by a lowering that writes it there for itself.
+        def self.colors_at_var(name) = :"__bg_#{name}_colors_at"
+
         # For a background brought into view a strip at a time (see #streams?): which map the
         # cells around the view are copied from, and whether they hold it yet — 0 until they
         # are, which asks a target that copies strips for the whole view again. Only such a

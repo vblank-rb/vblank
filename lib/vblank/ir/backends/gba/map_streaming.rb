@@ -45,6 +45,12 @@ module VBlank
           # The grid such a background has in video memory: one block of 32x32 cells.
           STREAM_CELLS = 32
 
+          # The variables this part writes with instructions of its own for +backgrounds+: which
+          # map each one's cells come from, and whether they are copied yet.
+          def self.variables_written(backgrounds)
+            backgrounds.flat_map { |bg| IR::Nodes::Background.stream_vars(bg.name) }
+          end
+
           # A view that moved further than this many cells since the last frame is filled again
           # whole. Copying that many columns or rows one by one would cost more than the fill.
           MOST_STRIPS = 8

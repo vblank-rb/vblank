@@ -1075,8 +1075,8 @@ module VBlank
       refuse_coloring_turning_background!(name)
       at_boot(Build.set(:"__bg_#{name}_colors", Build.int(IR::Build::NO_RECOLOR)))
       at_boot(Build.set(:"__bg_#{name}_live_colors", Build.int(IR::Build::NO_RECOLOR)))
-      at_boot(Build.set(:"__bg_#{name}_colors_at", Build.int(0)))
-      [:"__bg_#{name}_colors", :"__bg_#{name}_live_colors", :"__bg_#{name}_colors_at"].each { |v| ensure_var(v) }
+      at_boot(Build.set(IR::Nodes::Background.colors_at_var(name), Build.int(0)))
+      [:"__bg_#{name}_colors", :"__bg_#{name}_live_colors", IR::Nodes::Background.colors_at_var(name)].each { |v| ensure_var(v) }
       declared_background(name).node
     end
 

@@ -63,6 +63,13 @@ module VBlank
       #
       # A raw instruction can write any variable or list in memory, so a program that holds one
       # has nothing proven of it: no variable, no list, and no declared width.
+      #
+      # A lowering writes some variables with instructions of its own, outside any statement of
+      # the program, and the interpreter has no such write. Those are listed beside the code that
+      # writes each, and nothing is proven of them (#written_by_lowerings); building the examples
+      # with every store watched finds one left out (test_lowering_writes.rb). Holding nothing of
+      # any name VBlank makes for scenery would need no lists, but costs the Color bytes: it keeps
+      # variables in one or two bytes by these proofs.
       class NumberRanges
         BYTE = (-0x80..0x7F)
         HALF = (-0x8000..0x7FFF)
@@ -125,6 +132,7 @@ module VBlank
           widths = raw ? [] : program.kept_widths || []
           @declared = widths.to_h.transform_values { |width| KeptWidths.lowest(width)..KeptWidths.highest(width) }
           whole = Set.new(also_whole) | Reach::FRAME_VARIABLES | @declared.keys
+          whole.merge(written_by_lowerings(program))
           @negations = []
           program.walk { |node| record_naming(node, whole) }
           @counted_limits = counted_limits(program)
@@ -202,6 +210,15 @@ module VBlank
         def self.inside?(range, bounds) = !range.nil? && range.begin >= bounds.begin && range.end <= bounds.end
 
         private
+
+        # The variables some lowering writes outside any statement of +program+.
+        def written_by_lowerings(program)
+          backgrounds = program.walk.select { |node| node.kind == :background }
+          lists = program.walk.select { |node| %i[color_list color_list_holds].include?(node.kind) }
+          IR::Clock::OFFSETS + GBA::MapStreaming.variables_written(backgrounds) +
+            GBA::BackgroundDrawing.variables_written(backgrounds) +
+            lists.map { |list| IR::Nodes::ColorList.source_var(list.name) }
+        end
 
         # Each list by its name. A name declared twice, as two scenes can, counts only where both
         # declarations hold the same: otherwise nothing is known of its slots or its length.

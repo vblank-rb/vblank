@@ -1842,7 +1842,7 @@ module VBlank
             keep_unpacked!(blob) # picked out of by a number the game works out, so it stays where it is put
             BackgroundColorLists.new(blob: blob, count: node.recolors.length,
                                      banks: node.drawn_lists.map { |list| bank_drawn_from(node, list, banks) },
-                                     at: :"__bg_#{node.name}_colors_at",
+                                     at: IR::Nodes::Background.colors_at_var(node.name),
                                      shift: BackgroundDrawing::COLOR_LIST_SHIFT + room.bit_length - 1, area_bytes: nil)
           end
 
@@ -1872,7 +1872,7 @@ module VBlank
             end.pack("v*")
             keep_unpacked!(blob)
             BackgroundColorLists.new(blob: blob, count: node.recolors.length, banks: groups_by_area,
-                                     at: :"__bg_#{node.name}_colors_at",
+                                     at: IR::Nodes::Background.colors_at_var(node.name),
                                      shift: BackgroundDrawing::COLOR_LIST_SHIFT + room.bit_length - 1,
                                      area_bytes: versions.length * room * BackgroundDrawing::COLOR_LIST_BYTES)
           end

@@ -15,6 +15,18 @@ module VBlank
         # Which layer each background uses and where its tiles and map sit was settled before
         # any code existed (see {ScreenLayout}); this writes the code that carries it out.
         class BackgroundDrawing
+          # The variable holding the size the display was last told to draw background +name+ at.
+          def self.told_size_var(name)
+            Messages::MadeNames.make(:told_turn, background: name, part: :size)
+          end
+
+          # The variables this part writes with instructions of its own for +backgrounds+: the size
+          # told (#forget_told_turns), and where each one's list of colours in force is.
+          def self.variables_written(backgrounds)
+            backgrounds.select(&:affine).map { |bg| told_size_var(bg.name) } +
+              backgrounds.map { |bg| IR::Nodes::Background.colors_at_var(bg.name) }
+          end
+
           # The statements this part writes (Lowering#statements_written_by), each by its own method.
           STATEMENT_KINDS = %i[
             scroll_background place_bar box_background affine_background set_tile set_tile_block show_map show_held_tiles
@@ -1685,7 +1697,8 @@ module VBlank
             @layout.screen.backgrounds.each do |name, background|
               next unless background.affine
 
-              @primitives.store_word_immediate(0, @primitives.var_addr(Messages::MadeNames.make(:told_turn, background: name, part: :size)))
+              told = @primitives.var_addr(BackgroundDrawing.told_size_var(name))
+              @primitives.store_word_immediate(0, told)
             end
           end
 
