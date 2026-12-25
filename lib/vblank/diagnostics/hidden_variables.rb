@@ -14,6 +14,8 @@ module VBlank
         copy: ["keeps the number it got on this line, as Ruby does.",
                IR::Guardrails::Checks::IwramBudget::COPY_ADVICE],
         swap: ["keeps one number while the others are written.", nil],
+        start_value: ["keeps the number setup gave a variable, for start_over to put back.",
+                      "Unneeded if nothing changes the variable after setup."],
         handed_copy: ["keeps a number of its own, as Ruby does: this instance variable was handed another " \
                       "place's number, and game code gives it another.",
                       "Unneeded if you change the other place itself (`cursor.selection = 5`) where you mean " \

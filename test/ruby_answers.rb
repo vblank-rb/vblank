@@ -77,6 +77,7 @@ module RubyAnswers
     def game_loop(&body)
       @trace.disable
       keep_starts
+      keep_local_starts
       @body = body
     end
 
@@ -156,8 +157,40 @@ module RubyAnswers
 
     # VBlank's `part` line: what is made from here on, the scenes and the objects of the game block, is in the part.
     def part(name)
+      note_part_locals
       @part_open = name
       @created_into = (@part_created ||= Hash.new { |parts, part| parts[part] = [] })[name]
+    end
+
+    # The locals of the game block given their first value since the last `part` line are that
+    # part's. A local with no value yet reads nil.
+    private def note_part_locals
+      return unless @setup_binding
+
+      # A local can hold a BasicObject, which answers neither `nil?` nor `is_a?`.
+      unset = @setup_binding.local_variables.select { |local| nil.equal?(@setup_binding.local_variable_get(local)) }
+      if @part_open
+        ((@part_locals ||= {})[@part_open] ||= []).concat(@unset_locals - unset)
+      end
+      @unset_locals = unset
+    end
+
+    # What each part's numbers and Arrays held as setup ended.
+    private def keep_local_starts
+      note_part_locals
+      @local_starts = (@part_locals || {}).transform_values do |locals|
+        locals.to_h { |local| [local, @setup_binding.local_variable_get(local)] }
+              .select { |_local, value| Numeric === value || Array === value }
+              .transform_values { |value| Array === value ? value.dup : value }
+      end
+    end
+
+    private def put_part_locals_back(name)
+      @local_starts&.fetch(name, nil)&.each do |local, start|
+        next @setup_binding.local_variable_set(local, start) unless start.is_a?(Array)
+
+        @setup_binding.local_variable_get(local).replace(start)
+      end
     end
 
     # VBlank's `start_over` of a scene object, or of a part. A scene is made again as Ruby makes
@@ -166,12 +199,14 @@ module RubyAnswers
     # with nothing looked for. The scene object the game holds takes the new object's place: it
     # holds what the new one holds.
     #
-    # A part also puts back what the game's block made in it: the instance variables of each object
-    # made, and the Arrays only those hold, as they were when setup ended. An object that something
+    # A part also puts back the numbers and Arrays its lines of the game block gave names, and
+    # what that block made in it: the instance variables of each object made, and the Arrays only
+    # those hold, all as they were when setup ended. An object that something
     # else reaches, or that the game handed in, is left alone.
     def start_over(*names)
       names.each { |name| remake_scene(name) unless name.is_a?(Symbol) }
       names.grep(Symbol).each { |name| @part_scenes&.fetch(name, nil)&.each { |scene| remake_scene(scene) } }
+      names.grep(Symbol).each { |name| put_part_locals_back(name) }
       owned = names.grep(Symbol).flat_map { |name| owned_by_part(name) }
       owned.each do |object|
         state = @starts.fetch(object)

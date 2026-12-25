@@ -1414,6 +1414,7 @@ module VBlank
         end
 
         handle = var_handle_item(receiver, given)
+        @places.join_drawn_item(receiver, handle, place(node)) if handle
         return write_handle_item(node, handle) if handle
 
         change_room_item(node, changed_array(node, receiver, :[]=), given)

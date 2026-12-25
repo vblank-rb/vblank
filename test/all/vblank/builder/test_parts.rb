@@ -64,6 +64,31 @@ module PartGames
     end
   end
 
+  # A part that draws while setting up: a number a name holds, one worked out from a draw and an
+  # Array's item. Each grows by ten a pass, the part starts over on the third pass, and the
+  # game keeps their sum as setup left it (+first+) and as the fourth pass finds it (+back+).
+  private def game_that_draws_while_setting_up
+    built do
+      screen :tiled, backdrop: :black
+      passes = 0
+      first = 0
+      back = 0
+      part :play
+      kept = rand(3..3)
+      more = rand(4..4) + 1
+      row = [rand(5..5), 0]
+      game_loop do
+        passes += 1
+        first = kept + more + row[0] if passes == 1
+        back = kept + more + row[0] if passes == 4
+        kept += 10
+        more += 10
+        row[0] += 10
+        start_over :play if passes == 3
+      end
+    end
+  end
+
   private def built(&block)
     VBlank.game("PARTS", consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
@@ -92,6 +117,68 @@ class TestParts < Minitest::Test
     assert_empty again.list(:trail)
     assert_equal [7, 7, 7], again.list(:marks)
     assert_empty again.pool(:spark, :x).compact
+  end
+
+  # `start_over` puts back the numbers setup drew, and draws no new ones.
+  def test_start_over_puts_back_what_setup_drew
+    run = game_player.run(game_that_draws_while_setting_up, frames: 8)
+
+    assert_equal [13, 13], [run[:first], run[:back]]
+  end
+
+  # A line of a routine setup calls is a line of setup.
+  def test_start_over_puts_back_what_a_routine_setup_called_gave
+    run = game_player.run(built do
+      screen :tiled, backdrop: :black
+      passes = 0
+      back = 0
+      part :play
+      x = 3
+      func(:bump) { x += 1 }
+      call :bump
+      game_loop do
+        passes += 1
+        back = x if passes == 4
+        x += 10
+        start_over :play if passes == 3
+      end
+    end, frames: 8)
+
+    assert_equal 4, run[:back]
+  end
+
+  # What a copy loads while setting up is no part of what setup gave: a new game is the number
+  # drawn, plus one, whatever the save held.
+  def test_start_over_after_a_load_puts_back_what_setup_drew
+    game = lambda do
+      built do
+        screen :tiled, backdrop: :black
+        part :play
+        x = rand(3..3) + 1
+        part :saved
+        files = save_data(:f, copies: 1) { keep x }
+        files[0].load
+        passes = 0
+        found = 0
+        back = 0
+        game_loop do
+          passes += 1
+          found = x if passes == 1
+          x += 1
+          files[0].save if pressed(:b)
+          if pressed(:a)
+            start_over :play
+            back = x
+          end
+        end
+      end
+    end
+    save = VBlank::IR::SaveImage.new
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call, frames: 40)
+    second = game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:a))).run(game.call, frames: 10)
+
+    assert_operator second[:found], :>, 4, "the save holds what the first run made of x"
+    assert_equal 4, second[:back]
   end
 
   def test_start_over_leaves_what_is_kept_between_games

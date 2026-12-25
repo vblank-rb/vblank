@@ -22,4 +22,11 @@ class TestPartsCartridge < Minitest::Test
       assert_equal oracle[name], v.var(name), name.to_s
     end
   end
+
+  def test_the_console_puts_back_what_setup_drew
+    rom = assemble_rom(game_that_draws_while_setting_up, name: "DRAWN")
+    v = assert_emulator_loads_rom(rom, frames: 8, vars: rom.var_addresses)
+
+    assert_equal [13, 13], [v.var(:first), v.var(:back)]
+  end
 end

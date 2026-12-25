@@ -5818,6 +5818,182 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # `start_over` puts back what setup gave, a number drawn as much as one written.
+
+  def test_start_over_puts_back_the_name_of_a_draw
+    agrees("x = rand, stepped, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      part :play
+      x = rand(4..4)
+      game_loop do
+        passes += 1
+        x += 1
+        a = x
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_a_draw_plus_one
+    agrees("x = rand + 1, stepped, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      part :play
+      x = rand(4..4) + 1
+      game_loop do
+        passes += 1
+        x += 1
+        a = x
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_a_draw_changed_above_the_loop
+    agrees("x = rand; x += 1, stepped, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      part :play
+      x = rand(4..4)
+      x += 1
+      game_loop do
+        passes += 1
+        x += 1
+        a = x
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_a_struct_field_of_a_draw
+    agrees("Pt.new(rand, 0), its field stepped, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      part :play
+      made = AnswerPlain.new(rand(4..4), 0)
+      game_loop do
+        passes += 1
+        made.x += 1
+        a = made.x
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_an_array_item_of_a_draw
+    agrees("[rand, 0], its item stepped, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      part :play
+      row = [rand(4..4), 0]
+      game_loop do
+        passes += 1
+        row[0] += 1
+        a = row[0]
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_keeps_a_number_worked_out_from_a_draw_that_no_line_changes
+    agrees("x = rand + 1, only read, start_over on the third pass", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      x = rand(4..4) + 1
+      game_loop do
+        passes += 1
+        b += 1
+        a = x
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_a_draw_that_two_names_hold
+    agrees("r = rand; x = r; x stepped, start_over on the third pass", reads: %i[a b], passes: 8) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      r = rand(4..4)
+      x = r
+      game_loop do
+        passes += 1
+        x += 1
+        a = x
+        b = r
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_an_item_of_a_draw_at_a_computed_place
+    agrees("[rand, 0], row[i] stepped, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      i = 0
+      part :play
+      row = [rand(4..4), 0]
+      game_loop do
+        passes += 1
+        row[i] += 1
+        a = row[0]
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_a_struct_field_of_a_draw_plus_one
+    agrees("Pt.new(rand + 1, 0), its field stepped, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0
+      passes = 0
+      part :play
+      made = AnswerPlain.new(rand(4..4) + 1, 0)
+      game_loop do
+        passes += 1
+        made.x += 1
+        a = made.x
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_the_last_number_setup_gave
+    agrees("x = 3, read by a loop of setup, x = 5, start_over on the third pass", reads: %i[a seen], passes: 8) do
+      a = 0
+      seen = 0
+      passes = 0
+      part :play
+      x = 3
+      repeat(1) { seen += x }
+      x = 5
+      game_loop do
+        passes += 1
+        x += 1
+        a = x
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_a_fraction_worked_out_from_a_draw
+    agrees("x = rand.to_f + 0.5, stepped, start_over on the third pass", reads: %i[a], passes: 8) do
+      a = 0.0
+      passes = 0
+      part :play
+      x = rand(4..4).to_f + 0.5
+      game_loop do
+        passes += 1
+        x += 1.0
+        a = x
+        start_over :play if passes == 3
+      end
+    end
+  end
+
   # The EQUALITY_QUESTIONS cases on a Ruby Array of two Structs, one with a field game code changes:
   # Ruby compares Structs by their fields.
   private def struct_equality_question(name)

@@ -25,11 +25,15 @@ module VBlank
     # or the end of the game. Given a block, it holds inside the block. A scene names a part too,
     # which is what its body declares.
     #
-    # What goes back:
+    # What goes back, and to what. The game's own numbers (a name, a Struct's field, an Array's
+    # item) go back to what setup left in them. The things the framework draws and counts for the
+    # game (a sprite's place and whether it shows, a timer) go back to what their own lines
+    # declared, so a later line of setup that moved or hid a sprite is not put back:
     #
-    # * A variable goes back to the number it started at. To start one from a number the game works
-    #   out then, set it again after `start_over`. A name set from `rand` while setting up is not
-    #   set back, so set it after `start_over` too.
+    # * A variable goes back to the number setup gave it. That is so for a number drawn with `rand`
+    #   while setting up too: it gets back the number it drew, not a new one. For a new number each
+    #   game, write `x = rand(1..6)` again after `start_over`. What a `save_data` copy loaded while
+    #   setting up is not what setup gave, and is not put back.
     # * An Array is made again as declared.
     # * An Array of Structs is emptied.
     # * An `every` or `after` counts from 0 again, so an `after` fires again.
@@ -59,7 +63,9 @@ module VBlank
     # What it costs. The putting back is one routine of the game's, built once the whole game is
     # read, and `start_over` is a call to it: it all happens on the pass that calls it, however
     # many things the part has. On the console each variable is a store of a number the code
-    # carries, a couple of instructions; a list is its length set again (and a full one filled
+    # carries, a couple of instructions (a number the build could not know, one drawn or worked
+    # out from a draw, is kept in one more variable as setup ends, and only where the game
+    # changes it); a list is its length set again (and a full one filled
     # by the copying engine); a pool is its free slots pushed back, one short loop.
     #
     # Why not one block copy of the starts from the cartridge into memory? That wants the part's
@@ -72,9 +78,10 @@ module VBlank
       # One thing a part puts back: +kind+ is :var (a variable's name), :list (a list's name),
       # :pool (the pool) or :shown (a SpriteShown). +framework+ is true for state the framework made
       # and named for itself (a timer's count, a sprite's place), and +saved+ false for state a
-      # save_data record keeping the part leaves out (SaveRecords#expand_kept_parts!).
-      Member = Data.define(:kind, :thing, :framework, :saved) do  # :nodoc:
-        def initialize(kind:, thing:, framework: false, saved: true) = super
+      # save_data record keeping the part leaves out (SaveRecords#expand_kept_parts!). +drawn+ is
+      # true for a number `rand` drew while setting up: named by the build, but the game's.
+      Member = Data.define(:kind, :thing, :framework, :saved, :drawn) do  # :nodoc:
+        def initialize(kind:, thing:, framework: false, saved: true, drawn: false) = super
       end
 
       # A sprite painted into the picture, and whether it was declared shown: put back with its
@@ -149,16 +156,23 @@ module VBlank
         known.empty? ? "The game has no parts or scenes." : "The game has #{known.join(', ')}."
       end
 
+      # A number `rand` drew while setting up is kept in a variable the build named, which a place
+      # of setup holds, so the parts of that place take it here, as `var` gives them a variable.
+      # Asked by the plain Ruby compiler as it makes the place (RubyCompiler::Places).
+      def add_drawn_number_to_parts(name) # :nodoc:
+        add_part_member(:var, name, framework: true, saved: false, drawn: true)
+      end
+
       private
 
       # A variable, list or pool the game just declared, as a member of every part and scene in
       # force here. Called by `var`, `list` and `pool`, where a name that starts with `_` is the
       # author's scratch and left out; the framework's own state that a new game puts back (a
       # timer's count, a job's running flag, a sprite's place) sets +framework+.
-      def add_part_member(kind, thing, framework: false, saved: true)
+      def add_part_member(kind, thing, framework: false, saved: true, drawn: false)
         return if !framework && thing.is_a?(Symbol) && thing.start_with?("_")
 
-        member = Member.new(kind: kind, thing: thing, framework: framework, saved: saved)
+        member = Member.new(kind: kind, thing: thing, framework: framework, saved: saved, drawn: drawn)
         part_owners_here.each do |owner|
           members = (part_members[owner] ||= [])
           members << member unless members.include?(member)
@@ -214,7 +228,7 @@ module VBlank
         refuse_unknown_part!(name, at)
         part_members.fetch(name, []).each do |member|
           case member.kind
-          when :var then emit_variable_start(member.thing)
+          when :var then emit_variable_start(member.thing, declared: member.framework && !member.drawn)
           when :list then emit_list_start(member.thing)
           when :pool then pool_refill_nodes(member.thing).each { |node| record(node) }
           when :shown then member.thing.shown ? member.thing.sprite.show : member.thing.sprite.hide
@@ -231,11 +245,86 @@ module VBlank
         record(Build.list_new_like(made))
       end
 
-      # The variable set to what power-on set it to. The start is the node power-on stored,
-      # copied, since a node belongs to one place in the program.
-      def emit_variable_start(name)
-        start = @boot_inits.find { |node| node.kind == :set && node.var == name }&.value
-        record(Build.set(name, start ? start.copy : Build.int(0)))
+      # The variable set back to what setup gave it: what its last line of setup left. With
+      # +declared+ (the framework's own state, a sprite's place or a timer's count), what its first
+      # line gave it, as a new game puts a thing back as declared and not as later lines of setup
+      # left it.
+      #
+      # Where that is a number written in the code, the code holds it. Any other (a draw, a number
+      # worked out from one) is kept in a variable of its own as setup writes it, and put back from
+      # there. Where no line of the game changes such a variable, there is nothing to put back.
+      def emit_variable_start(name, declared:)
+        writes = setup_writes_of(name)
+        writes = writes.take(1) if declared
+        if writes.all? { |write| number_set?(write, name) }
+          return record(Build.set(name, Build.int(writes.empty? ? 0 : writes.last.node.value.value)))
+        end
+        return unless changed_in_play?(name)
+
+        record(Build.set(name, Build.var_ref(start_value_variable(name, writes.last.statement))))
+      end
+
+      # A line setup runs that writes a variable: +node+, in the program statement +statement+.
+      SetupWrite = Data.define(:statement, :node)
+
+      def number_set?(write, name)
+        node = write.node
+        node.equal?(write.statement) && node.kind == :set && node.var == name && node.value.kind == :int
+      end
+
+      # The lines setup runs that write +name+, in the order it runs them, those of the routines it
+      # calls among them. A save's routines are left out: what a copy loads is not what setup gave.
+      def setup_writes_of(name)
+        setup_statements.flat_map do |statement|
+          nodes_run_by(statement, {}).select { |node| node.own_variables_written.include?(name) }
+                                     .map { |node| SetupWrite.new(statement: statement, node: node) }
+        end
+      end
+
+      # Statements whose bodies run when called or when something happens, not where they stand.
+      ROUTINE_KINDS = [:func, *IR::UnneededCopies::HANDLER_KINDS].freeze
+      private_constant :ROUTINE_KINDS
+
+      # Every statement setup runs: those registered for power-on, which join the program later, and
+      # the program's own above its game loop.
+      def setup_statements
+        above = @program.children.take_while { |statement| statement.kind != :loop }
+        [*@boot_inits, *above.reject { |statement| ROUTINE_KINDS.include?(statement.kind) }]
+      end
+
+      def nodes_run_by(statement, called)
+        statement.walk.flat_map do |node|
+          routines = node.callees.filter_map do |target|
+            next if called.key?(target) || Messages::MadeNames.read(target)&.first.to_s.start_with?("save_")
+
+            called[target] = true
+            @program.children.find { |child| child.kind == :func && child.name == target }
+          end
+          [node, *routines.flat_map { |routine| nodes_run_by(routine, called) }]
+        end
+      end
+
+      # Does a line that runs after setup change +name+: in the game loop, a routine or a timer's
+      # handler? Another `start_over`'s routine only puts it back.
+      def changed_in_play?(name)
+        statements = @program.children.reject do |child|
+          child.kind == :func && Messages::MadeNames.read(child.name)&.first == :start_over
+        end
+        first_loop = statements.index { |statement| statement.kind == :loop } || statements.size
+        played = statements.each_with_index.select { |child, at| at >= first_loop || ROUTINE_KINDS.include?(child.kind) }
+        played.any? { |child, _at| child.walk.any? { |node| node.own_variables_written.include?(name) } }
+      end
+
+      # The variable holding what setup gave +name+, set right after +written+, the last statement
+      # of setup that writes it.
+      def start_value_variable(name, written)
+        (@start_value_variables ||= {})[name] ||= begin
+          copy = hidden_variable(:start_value, like: value_handle_for(name)).name
+          above = @program.children.take_while { |statement| statement.kind != :loop }
+          last = above.find { |statement| statement.equal?(written) } || above.last
+          record_at(Builder::StatementMark.new(container: @program, last: last)) { record(Build.set(copy, Build.var_ref(name))) }
+          copy
+        end
       end
 
       # A part is named like a save record — letters and digits, with one underscore between

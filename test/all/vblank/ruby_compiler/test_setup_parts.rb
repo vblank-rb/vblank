@@ -279,8 +279,10 @@ class TestSetupParts < Minitest::Test
     end
   end
 
+  # The timer above the loop runs once, as setup does, so setup gave `a` 1, and 1 is what
+  # `start_over` puts back.
   def test_a_number_made_between_two_parts_goes_back_with_the_first
-    [[:one, [0, 5]], [:two, [1, 2]]].each do |part_put_back, expected|
+    [[:one, [1, 5]], [:two, [1, 2]]].each do |part_put_back, expected|
       puts_back("start_over #{part_put_back}", expected, %i[a b]) do
         k = 0
         part :one
@@ -290,6 +292,26 @@ class TestSetupParts < Minitest::Test
         b = 0
         game_loop do
           k += 1
+          b += 1
+          start_over part_put_back if k == 3
+        end
+      end
+    end
+  end
+
+  # The same parts with `a` changed by the loop, so putting it back shows.
+  def test_a_number_changed_between_two_parts_goes_back_with_the_first
+    [[:one, [21, 5]], [:two, [51, 2]]].each do |part_put_back, expected|
+      puts_back("start_over #{part_put_back}", expected, %i[a b]) do
+        k = 0
+        part :one
+        a = 0
+        every(1) { a += 1 }
+        part :two
+        b = 0
+        game_loop do
+          k += 1
+          a += 10
           b += 1
           start_over part_put_back if k == 3
         end
