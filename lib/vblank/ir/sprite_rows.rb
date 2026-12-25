@@ -66,9 +66,16 @@ module VBlank
       # machine gives them: for a machine that hands out rows as it places the sprites that show,
       # rather than settling them as the program is built. Each screen's names are its largest such
       # set (ShownTogether): of five messages drawn in one place, one.
+      #
+      # A sprite is on its scene's screen alone wherever its visibility holds the scene's test,
+      # with any other tests of its own, and whatever order the game draws it in. The plan above
+      # takes neither step: there a sprite is one scene's only where the scene's test is all that
+      # hides it, and every sprite of a screen keeps a row. Each sprite's row there is written by
+      # its own code into a table that keeps it, so two sprites can share a row only if the hidden
+      # one does not write over the shown one.
       def screens_shown_together(program, &weight)
         objects = Stacking.objects_in_draw_order(program)
-        key_of = shared_keys(Movement.objects_shown_by_scene(program), [])
+        key_of = keys_by_scene_test(objects, Movement.scene_dispatch_tests(program))
         shown = ShownTogether.new(program)
         screens_up(key_of).map do |key|
           on = objects.select { |node| !key_of.key?(node.name) || key_of[node.name] == key }
@@ -98,6 +105,20 @@ module VBlank
         state = groups.group_by(&:state).max_by { |_state, held| held.sum { |group| group.names.size } }.first
         groups.select { |group| group.state == state }
               .flat_map { |group| (group.names - ordered).map { |name| [name, [state, group.value]] } }.to_h
+      end
+
+      # The variable and value each sprite whose visibility holds its scene's test is up by, by
+      # name, for the variable that picks the most of them.
+      def keys_by_scene_test(objects, gates)
+        keys = objects.filter_map do |node|
+          state, value = gates[node.scene] if node.scene
+          held = state && ShownTogether.factors(node.active).any? { |f| Movement.scene_test?(f, state, value) }
+          [node.name, [state, value]] if held
+        end
+        return {} if keys.empty?
+
+        state = keys.group_by { |_name, key| key.first }.max_by { |_state, held| held.size }.first
+        keys.select { |_name, key| key.first == state }.to_h
       end
 
       # One entry for each screen: the variable and value that put it up, or nil for the one screen

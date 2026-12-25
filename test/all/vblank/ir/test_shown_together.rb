@@ -238,6 +238,68 @@ class ShownTogetherRowWriteBetween < VBlank::Scene
   end
 end
 
+# A scene is counted with its own text alone: here the title's first line takes its color from a
+# test, which changes nothing about which scene it is on.
+class ShownTogetherTitle < VBlank::Scene
+  def initialize(where)
+    @where = where
+    @picked = 1
+  end
+
+  def update
+    @picked = 0 if pressed(:b)
+    draw_text "TTTTTTTTTTTTTTTTTTTT", 8, 8, @picked == 1 ? :white : :gray
+    draw_text "UUUUUUUUUUUUUUUUUUUU", 8, 16, :white
+    draw_text "VVVVVVVVVVVVVVVVVVVV", 8, 24, :white if @picked == 1
+    @where.n = 1 if pressed(:a)
+  end
+end
+
+class ShownTogetherMatch < VBlank::Scene
+  def initialize(where)
+    @where = where
+  end
+
+  def update
+    draw_text "MMMMMMMMMMMMMMMMMMMM", 8, 8, :white
+    draw_text "NNNNNNNNNNNNNNNNNNNN", 8, 16, :white
+    draw_text "OOOOOOOOOOOOOOOOOOOO", 8, 24, :white
+  end
+end
+
+class ShownTogetherPlace
+  attr_accessor :n
+
+  def initialize = @n = 0
+end
+
+# The same two scenes with lines short enough for every console.
+class ShownTogetherShortTitle < VBlank::Scene
+  def initialize(where)
+    @where = where
+    @ticks = 0
+    @picked = 1
+  end
+
+  def update
+    @ticks += 1
+    draw_text "TTTTTTTT", 8, 8, @picked == 1 ? :white : :gray
+    draw_text "UUUUUUUU", 8, 16, :white if @picked == 1
+    @where.n = 1 if @ticks == 4
+  end
+end
+
+class ShownTogetherShortMatch < VBlank::Scene
+  def initialize(where)
+    @where = where
+  end
+
+  def update
+    draw_text "MMMMMMMM", 8, 8, :white
+    draw_text "NNNNNNNN", 8, 16, :white
+  end
+end
+
 # What has to fit a console's table of sprites is what one pass can show: the arms of one `if` or
 # `case` count as the largest, and so do tests of one variable against different values with no
 # write of it between them. Everything else adds.
@@ -276,6 +338,44 @@ class TestShownTogether < Minitest::Test
       messages = scene ShownTogetherElsif
       game_loop { messages.update }
     end)
+  end
+
+  def test_a_scene_whose_line_takes_its_color_from_a_test_counts_on_that_scene_alone
+    program = built_program do
+      screen :tiled
+      where = ShownTogetherPlace.new
+      title = scene ShownTogetherShortTitle, where
+      match = scene ShownTogetherShortMatch, where
+      game_loop do
+        case where.n
+        when 0 then title.update
+        else match.update
+        end
+      end
+    end
+    title = lines_alone("TTTTTTTT", "UUUUUUUU")
+    match = lines_alone("MMMMMMMM", "NNNNNNNN")
+
+    assert_equal words_on(title, 3), words_on(program, 3), "the title"
+    assert_equal words_on(match, 8), words_on(program, 8), "the match"
+  end
+
+  def test_a_scene_is_not_counted_with_the_text_of_another_scene
+    %i[genesis snes].each do |console|
+      message = refusal(console) do
+        screen :tiled
+        where = ShownTogetherPlace.new
+        title = scene ShownTogetherTitle, where
+        match = scene ShownTogetherMatch, where
+        game_loop do
+          case where.n
+          when 0 then title.update
+          else match.update
+          end
+        end
+      end
+      assert_nil message, "built for #{console}"
+    end
   end
 
   def test_a_change_between_two_tests_counts_both
