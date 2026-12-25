@@ -5,6 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
+- `play GAME do … end` — a game's own test plays it step by step, with assertions between the steps.
 - `VBlank.playthrough "name" do … end` — scripted presses on a cartridge; `vblank compare`.
 - `assert_heard_alike ours, original, tape, ...` — two cartridges' heard sound held alike; `game.last_frame_sound`.
 - `assert_sounds_like ours, "reference.wav", tape, ...` — a cartridge's sound held to a recording, as a person hears it: loudness, tone, noise floor, muffling.
@@ -13,6 +14,45 @@ verb here; the entries after it tell each one in full.
 - `VBlank.bot` + `vblank bot FILE` — a script plays in a match.
 
 ## In full
+
+- `play Walker::GAME do … end` → **your own test plays your game, step by step.** Each step runs as its line runs, so a plain assertion can stand between two steps and look at the game as it is then. Put `require "vblank/testing"` at the top of the test file and `include VBlank::Testing::Play` in the test class. The game plays from power-on as the tests play it: no cartridge is built, and no emulator is needed.
+
+  ```ruby
+  require "vblank/testing"
+  require_relative "../walker" # Walker::GAME: start leaves the title, then each frame of right adds 2 to x, from 40
+
+  class TestWalker < Minitest::Test
+    include VBlank::Testing::Play
+
+    def test_walking_right_from_the_title
+      play Walker::GAME do
+        press :start
+        hold :right, frames: 30
+        assert_equal 100, game.var(:x)
+      end
+    end
+  end
+  ```
+
+- **The steps** are a script's, each told under `VBlank.playthrough` below: `press`, `hold`, `wait`, `wait_until`, `hold_until`, `steer`, `repeat_until` and `moment`.
+- **`game` is the running game**, inside the block. `game.var(:x)` reads a number by the name the game gives it, `game.list(:trail)` reads an Array of numbers, and `game.screenshot("shot.png")` writes the picture. A test class that has a `let(:game)` of its own must give it another name.
+- **A failure says where it was** and how to see it again. With `assert_equal 120` in the test above, where x is 100, the report is:
+
+  ```text
+  Expected: 120
+    Actual: 100
+  at test/test_walker.rb:11, after step 2, frame 32
+
+  Steps   1  press start               frames 1-2
+          2  hold right for 30 frames  frames 3-32
+  State   x 100   (all of it: build/test/TestWalker-test_walking_right_from_the_title/state.txt)
+  Screen  build/test/TestWalker-test_walking_right_from_the_title/screen.png
+  Replay  bundle exec vblank run walker.rb --tape build/test/TestWalker-test_walking_right_from_the_title/play.tape
+  ```
+
+  A frame is one picture of the screen, about 60 a second. `State` shows the numbers the test asked for, or the first few of the game's where it asked for none. `Replay` is the command that plays the same presses again.
+- **The files** go in `build/test/`, under the folder the tests run in, in a folder named for the test: `screen.png` (the screen where it failed), `play.tape` (the buttons held on each frame) and `state.txt` (every number and Array of the game). A second `play` in one test has a folder of its own inside it, `play-2`. The next run of the test removes them.
+- **A wait that gives up** (`wait_until`, `hold_until`, `steer`, `repeat_until`) fails the test with its words and the frames it waited, and the same report. A test can ask for that failure, inside the play: `assert_raises(VBlank::Testing::Play::WaitFailed) { wait_until("the door opens") { game.var(:open) == 1 } }`.
 
 Not verbs either — these drive a built cartridge.
 
