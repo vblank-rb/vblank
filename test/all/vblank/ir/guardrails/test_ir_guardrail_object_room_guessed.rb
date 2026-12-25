@@ -39,6 +39,23 @@ class TestIRGuardrailObjectRoomGuessed < Minitest::Test
     assert_match(/rooms: \{ GuessedRoomBall => 16 \}/, said)
   end
 
+  # Setup made every ball and the game makes none, so the room is their count and there is no size
+  # for the game to choose.
+  def test_a_room_of_what_setup_made_says_nothing
+    said = build_warnings do
+      screen :bitmap
+      balls = Array.new(4) { |i| GuessedRoomBall.new(i) }
+      at = 0
+      game_loop do
+        balls[at].move(1)
+        at = (at + 1) % 4
+        fill_rect 0, 0, 4, 4, :white if balls[at].x > 40
+      end
+    end
+
+    refute_match(/live in a room/, said)
+  end
+
   def test_a_room_the_game_sized_says_nothing
     said = build_warnings(rooms: { GuessedRoomBall => 4 }) do
       screen :bitmap

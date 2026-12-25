@@ -3,7 +3,7 @@
 require "test_helper"
 
 # Games keep their Arrays in a part: two Arrays of 70 objects in the fields of one part, held by
-# a local of the game, are 140 objects, and the first refusal says so.
+# a local of the game, are 140 objects, and the first refusal of a room given too small says so.
 class TestRoomRefusalCountsTheArraysOfAPart < Minitest::Test
   Dot = Struct.new(:x, :y)
 
@@ -19,7 +19,7 @@ class TestRoomRefusalCountsTheArraysOfAPart < Minitest::Test
 
   def test_two_arrays_in_the_fields_of_a_part_suggest_the_total_the_first_time
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("ROOMPART", consoles: [game_console]) do
+      VBlank.game("ROOMPART", consoles: [game_console], rooms: { Dot => 8 }) do
         screen :bitmap
         level = Level.new
         total = 0

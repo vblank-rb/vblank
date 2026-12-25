@@ -481,8 +481,8 @@ module RubyAnswers
 
   # The case named +name+ is refused while it builds, with a friendly error holding +phrase+,
   # never a raw Ruby error, and in words that name no verb plain Ruby never writes.
-  private def refused(name, phrase, on: :compiled, &game)
-    error = assert_raises(StandardError, "#{name}: built #{on}, and it must be refused") { built_program(on, &game) }
+  private def refused(name, phrase, on: :compiled, rooms: {}, &game)
+    error = assert_raises(StandardError, "#{name}: built #{on}, and it must be refused") { built_program(on, rooms: rooms, &game) }
     refute RAW_ERRORS.any? { |raw| error.is_a?(raw) }, "#{name}: stopped with a raw Ruby error: #{error.class}: #{error.message}"
     assert_match phrase, error.message, "#{name}: refused in other words"
     refute_match INTERNAL_VERBS, error.message, "#{name}: refused in words that name a verb plain Ruby never writes"

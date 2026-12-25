@@ -5879,6 +5879,89 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Setup's count of a class's objects is known, so the room the game keeps them in holds them all
+  # and the game names no size.
+  AnswerTurn = Struct.new(:low)
+
+  class AnswerTurns
+    attr_reader :total
+
+    def initialize
+      @tallies = Array.new(20) { AnswerTurn.new(0) }
+      @depth = 0
+      @total = 0
+    end
+
+    def step
+      @tallies[@depth].low += @depth
+      @total += @tallies[@depth].low
+      @depth = (@depth + 1) % 20
+    end
+
+    # As #step, and one Array item in every thirty is a new object.
+    def step_replacing
+      step
+      @tallies[@depth] = AnswerTurn.new(@total % 7) if @total % 30 < 10
+    end
+  end
+
+  def test_twenty_objects_setup_made_in_a_class_need_no_room_set
+    agrees("twenty objects in a class", reads: %i[out], passes: 25) do
+      tallies = AnswerTurns.new
+      out = 0
+      game_loop do
+        tallies.step
+        out = tallies.total
+      end
+    end
+  end
+
+  def test_twenty_objects_setup_made_in_the_game_block_need_no_room_set
+    agrees("twenty objects in the game block", reads: %i[out], passes: 25) do
+      tallies = Array.new(20) { AnswerTurn.new(0) }
+      depth = 0
+      out = 0
+      game_loop do
+        tallies[depth].low += depth
+        out += tallies[depth].low
+        depth = (depth + 1) % 20
+      end
+    end
+  end
+
+  def test_a_game_that_makes_more_objects_than_its_twenty_needs_no_room_set
+    agrees("twenty objects and more made", reads: %i[out], passes: 60) do
+      tallies = AnswerTurns.new
+      out = 0
+      game_loop do
+        tallies.step_replacing
+        out = tallies.total
+      end
+    end
+  end
+
+  AnswerDot = Struct.new(:x, :y)
+
+  # A class made in play whose setup made as many objects as a room holds with no size given, and
+  # one fewer and one more: each needs a slot over them for the object made.
+  def test_seven_objects_with_one_made_anew_need_no_room_set = agrees_replacing_one_of(7)
+  def test_eight_objects_with_one_made_anew_need_no_room_set = agrees_replacing_one_of(8)
+  def test_nine_objects_with_one_made_anew_need_no_room_set = agrees_replacing_one_of(9)
+
+  private def agrees_replacing_one_of(count)
+    agrees("#{count} objects, one made anew each pass", reads: %i[m], passes: 20) do
+      dots = Array.new(count) { |i| AnswerDot.new(i, i) }
+      t = 0
+      m = 0
+      game_loop do
+        t += 1
+        dots[t % count] = AnswerDot.new(t, 1)
+        m = 0
+        dots.each { |dot| m += (dot.x * 3) + dot.y }
+      end
+    end
+  end
+
   def test_equality_questions_on_game_numbers
     agrees("uniq and index", reads: %i[m n]) do
       a = 3

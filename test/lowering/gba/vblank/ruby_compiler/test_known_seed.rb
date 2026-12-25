@@ -11,6 +11,7 @@ require "tmpdir"
 # round finds nothing new and writes every place the seed holds.
 # An object setup makes whose field per-frame code changes: a place the first round does not know is played.
 SeedBall = Struct.new(:x)
+SeedDot = Struct.new(:x, :y)
 
 # A game written in a module, as a game file does: nothing in its block belongs to a scope, so it is
 # cut loose from it.
@@ -116,6 +117,34 @@ class TestKnownSeed < Minitest::Test
         fill_rect ball.x, 10, 8, 8, :white
       end
     end
+  end
+
+  # A game that makes an object each pass, among as many as +count_file+ names that setup made. The
+  # count is read by setup, so two counts are one game to the seed, as an edit of the source is.
+  private def game_replacing_dots(count_file)
+    VBlank.game("SEEDED", consoles: %i[gba]) do
+      screen :bitmap
+      count = Integer(File.read(count_file))
+      dots = Array.new(count) { |i| SeedDot.new(i, i) }
+      t = 0
+      game_loop do
+        t += 1
+        dots[t % count] = SeedDot.new(t & 127, 1)
+        dots.each { |dot| fill_rect dot.x, dot.y, 1, 1, :white }
+      end
+    end
+  end
+
+  # An edit that lowers the count: the seed holds the size the room had for the count before.
+  def test_a_seed_kept_for_more_objects_than_setup_now_makes_does_not_size_their_room
+    count_file = File.join(@folder, "count")
+    File.write(count_file, "12")
+    digest_of(game_replacing_dots(count_file))
+    File.write(count_file, "8")
+    seeded = digest_of(game_replacing_dots(count_file))
+    FileUtils.rm_f(Dir.glob(File.join(@folder, "*.known")))
+
+    assert_equal digest_of(game_replacing_dots(count_file)), seeded
   end
 
   # What is kept is what the game knew before the try, which the next build makes again.

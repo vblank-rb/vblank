@@ -76,8 +76,9 @@ and costs nothing. A symbol is a game state: `call mode` runs the routine or sce
 ## Settings of the compiler
 
 `VBlank.game` takes `division:` (`:floor`, Ruby's, or `:toward_zero`) and `rooms:` (how many objects of a
-class the game may make as it plays). `plain_ruby:` was removed: a game that names it gets an
-`ArgumentError`, and takes the setting out.
+class the game may make as it plays). A class whose objects are all made in setup needs no `rooms:`
+size: its room holds them. `plain_ruby:` was removed: a game that names it gets an `ArgumentError`,
+and takes the setting out.
 
 ## What is refused
 

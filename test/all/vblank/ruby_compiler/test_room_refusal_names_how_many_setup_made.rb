@@ -2,13 +2,14 @@
 
 require "test_helper"
 
-# A class whose room is smaller than the objects setup made is refused saying how many setup
-# made, and the room it suggests is that many, one that will not be refused again.
+# A class whose `rooms:` size is smaller than the objects setup made is refused saying how many
+# setup made, and the room it suggests is that many, one that will not be refused again. A game
+# that sets no size gets a room that holds them.
 class TestRoomRefusalNamesHowManySetupMade < Minitest::Test
   Cell = Struct.new(:x, :y)
 
   def test_the_refusal_says_seventy_and_suggests_a_room_of_seventy
-    error = assert_raises(VBlank::RubyCompiler::Refused) { build_with_room(nil) }
+    error = assert_raises(VBlank::RubyCompiler::Refused) { build_with_room(69) }
 
     assert_includes error.message, "70 #{Cell.name} objects"
     assert_includes error.message, "rooms: { #{Cell.name} => 70 }"
@@ -16,6 +17,10 @@ class TestRoomRefusalNamesHowManySetupMade < Minitest::Test
 
   def test_the_suggested_room_is_enough
     assert build_with_room(70)
+  end
+
+  def test_a_game_that_sets_no_size_gets_a_room_for_all_seventy
+    assert build_with_room(nil)
   end
 
   private def build_with_room(room)
@@ -66,20 +71,16 @@ class TestRoomRefusalNamesHowManySetupMade < Minitest::Test
     end.program(console: game_console)
   end
 
-  # With no `rooms:` at all, the first refusal already counts what both Arrays hold, since a
-  # game that goes round twice, 70 and then 140, is told the wrong number first.
-  def test_two_arrays_with_no_room_set_suggest_the_total_the_first_time
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("ROOMNONE", consoles: [game_console]) do
-        screen :bitmap
-        first = Array.new(70) { |i| Cell.new(i, i) }
-        second = Array.new(70) { |i| Cell.new(i, i) }
-        total = 0
-        game_loop { total = first.map(&:x).length + second.map(&:x).length }
-      end.program(console: game_console)
+  # With no `rooms:` at all the room holds what both Arrays hold.
+  def test_two_arrays_with_no_room_set_need_none
+    game = VBlank.game("ROOMNONE", consoles: [game_console]) do
+      screen :bitmap
+      first = Array.new(70) { |i| Cell.new(i, i) }
+      second = Array.new(70) { |i| Cell.new(i, i) }
+      total = 0
+      game_loop { total = first.map(&:x).length + second.map(&:x).length }
     end
 
-    assert_includes error.message, "140 #{Cell.name} objects"
-    assert_includes error.message, "rooms: { #{Cell.name} => 140 }"
+    assert game.program(console: game_console)
   end
 end

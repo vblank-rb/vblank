@@ -401,7 +401,7 @@ class TestRefusalPrintsTheAuthorsRewrite < Minitest::Test
 
   def test_a_refusal_with_a_fix_of_its_own_keeps_it
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("ROOMPART", consoles: [game_console]) do
+      VBlank.game("ROOMPART", consoles: [game_console], rooms: { RewriteDot => 8 }) do
         screen :bitmap
         level = RewriteRoomLevel.new
         total = 0

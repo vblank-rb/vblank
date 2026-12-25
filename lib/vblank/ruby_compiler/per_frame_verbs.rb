@@ -2208,16 +2208,63 @@ module VBlank
       # +samples+ (name to a value of the field's kind). +place+ is the line that needs it.
       def object_room_for(kind, samples, place)
         @ruby_compiler_rooms.fetch(kind) do
-          # Where the game does not set it: the default, and twice what its Arrays of the class can
-          # hold, since an object taken out keeps its slot until the pass ends, so a pass that takes
-          # every one out and adds as many needs both.
-          size = @ruby_compiler_settings.rooms.fetch(kind.name) { ObjectRoom::DEFAULT_SLOTS + (2 * @ruby_compiler_places.objects_held(kind.name)) }
-          # What setup made of the class is counted only if the room turns out too small, for the
-          # words of that refusal (ObjectRoom#pinned_slot), so a game that fits pays nothing.
+          sized = @ruby_compiler_settings.rooms.key?(kind.name)
+          size = sized ? @ruby_compiler_settings.rooms.fetch(kind.name) : guessed_room_size(kind)
+          # The room is handed what setup made of the class only to word the refusal where it is
+          # too small (ObjectRoom#pinned_slot).
           setup_objects = -> { @ruby_compiler_places.setup_objects_of(kind) }
           room = ObjectRoom.new(self, kind, size, samples, room_pass_number(place), place,
-                                setup_objects: setup_objects)
+                                setup_objects: setup_objects, sized: sized)
           @ruby_compiler_rooms[kind] = room
+        end
+      end
+
+      # How many objects the room of +kind+, a class, holds where the game's `rooms:` does not set
+      # it. A room for a class the game makes no object of as it plays holds those setup made, and
+      # until a build has found that, it is sized as the other.
+      private def guessed_room_size(kind)
+        places = @ruby_compiler_places
+        name = kind.name
+        filled = places.room_count(Places::RoomFilledKey, name)
+        found = [places.room_count(Places::RoomTooSmallKey, name), filled].compact.max
+        return [found, 1].max if filled && !places.known?(Places::RoomMadeKey.new(kind_name: name))
+
+        made_room_size(kind, found: found.to_i)
+      end
+
+      # The size of a room of +kind+ for a game that makes objects of it as it plays: the default,
+      # and twice what its Arrays of the class can hold, since an object taken out keeps its slot
+      # until the pass ends, so a pass that takes every one out and adds as many needs both. Never
+      # under what setup made and the default beside it, which leaves an object made in play a
+      # slot. +found+ is the most a build before counted of those setup made.
+      private def made_room_size(kind, found: 0)
+        places = @ruby_compiler_places
+        usual = ObjectRoom::DEFAULT_SLOTS + (2 * places.objects_held(kind.name))
+        made_in_setup = [places.setup_objects_of(kind).size, found].max
+        made_in_setup.zero? ? usual : [usual, made_in_setup + ObjectRoom::DEFAULT_SLOTS].max
+      end
+
+      # What this build found of each room the game did not size, for the next: how many objects
+      # setup put in one the game makes none for, where the room is not that size, and that the game
+      # makes objects for one sized so. A room made for in play notes the same where it is not the
+      # size this build's own count gives, as where a count kept from an earlier build of the game
+      # sized it: a finding the kept ones lack, so they are not used (KnownSeed).
+      def room_sizes_learnt
+        places = @ruby_compiler_places
+        object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }.flat_map do |room|
+          name = room.kind.name
+          filled = Places::RoomFilledKey.new(kind_name: name, count: room.pinned_count)
+          made = Places::RoomMadeKey.new(kind_name: name)
+          keys =
+            if room.makes_objects?
+              if room.capacity != made_room_size(room.kind) then [filled, made]
+              elsif places.room_count(Places::RoomFilledKey, name) then [made]
+              else []
+              end
+            elsif room.capacity != [room.pinned_count, 1].max then [filled]
+            else []
+            end
+          keys.each { |key| places.note_found(key) }
         end
       end
 
@@ -2518,9 +2565,12 @@ module VBlank
       # Each room of many slots this build made (ObjectRoom).
       def object_rooms = @ruby_compiler_rooms.values
 
-      # Each room whose size the game's `rooms:` setting did not give, which the build warns of
-      # (IR::Guardrails::Checks::ObjectRoomGuessed).
-      def guessed_object_rooms = object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }
+      # Each room whose size the game's `rooms:` setting did not give and that the game makes
+      # objects for, which the build warns of (IR::Guardrails::Checks::ObjectRoomGuessed). One that
+      # holds what setup made needs no size from the game.
+      def guessed_object_rooms
+        object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) || !room.makes_objects? }
+      end
 
       # The number of the pass the game is on, which the rooms keep to tell an object made or let
       # go of in this pass (ObjectRoom): a variable that goes up by one at the top of each pass of

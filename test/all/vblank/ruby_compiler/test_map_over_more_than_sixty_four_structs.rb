@@ -26,7 +26,7 @@ class TestMapOverMoreThanSixtyFourStructs < Minitest::Test
 
   def test_seventy_structs_past_their_room_are_refused_naming_the_room
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("MAPSPOTSFULL", consoles: [game_console]) do
+      VBlank.game("MAPSPOTSFULL", consoles: [game_console], rooms: { Spot => 8 }) do
         screen :bitmap
         spots = Array.new(70) { |i| Spot.new(i, i * 2) }
         total = 0

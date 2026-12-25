@@ -466,7 +466,7 @@ module VBlank
       builder.note_setup_call_writes
       builder.refuse_names_written_before_calls!
       builder.nil_answers_found?
-      written = found_by(builder, block.known) | builder.room_fields_learnt(block.known)
+      written = found_by(builder, block.known) | builder.room_fields_learnt(block.known) | builder.room_sizes_learnt
       if Places.nothing_new?(written, block.known)
         # A game that puts a part back asked about a line that was not watched. Only the round that
         # watches it can place what the line gave.

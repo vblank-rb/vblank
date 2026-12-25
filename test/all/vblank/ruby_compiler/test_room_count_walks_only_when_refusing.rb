@@ -39,7 +39,7 @@ class TestRoomCountWalksOnlyWhenRefusing < Minitest::Test
 
   def test_a_refused_build_walks_once_for_the_count
     CountedWalks.calls.clear
-    assert_raises(VBlank::RubyCompiler::Refused) { build }
+    assert_raises(VBlank::RubyCompiler::Refused) { build(rooms: { Marker => 8 }) }
 
     assert_equal 1, CountedWalks.calls.count(false)
   end

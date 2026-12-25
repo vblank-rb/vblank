@@ -229,11 +229,25 @@ module VBlank
       end
 
       def skip_for_setup_count?(object)
+        # A BasicObject answers no `class`, and no room is for one.
+        return true unless Kernel === object # rubocop:disable Style/CaseEquality
         return true if object.class.name.to_s.start_with?("VBlank::")
 
         object.instance_of?(Array) && !object.empty? && unchanging?(object.first)
       end
       private :skip_for_setup_count?
+
+      # What the builds before found of the room of the class named +kind_name+, where the game sets
+      # no size (PerFrameVerbs#guessed_room_size): +count+ objects that setup made were more than a
+      # room held, or were all that a room the game made none for came to hold.
+      RoomTooSmallKey = Data.define(:kind_name, :count)
+      RoomFilledKey = Data.define(:kind_name, :count)
+
+      # A room sized by its RoomFilledKey that the game was then found to make objects for.
+      RoomMadeKey = Data.define(:kind_name)
+
+      # The most objects the keys of +key_class+ name for the class named +kind_name+, or nil.
+      def room_count(key_class, kind_name) = known_of(key_class).select { |key| key.kind_name == kind_name }.map(&:count).max
 
       # The items the Arrays of objects of the class named +kind_name+ have room for, as far as the builds before found.
       def objects_held(kind_name) = known_of(ObjectsHeldKey).select { |key| key.kind_name == kind_name }.sum(&:capacity)

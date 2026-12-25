@@ -1240,9 +1240,9 @@ class TestObjectRooms < Minitest::Test
   end
 
   # Each ball setup made that per-frame code reaches keeps a slot for all of the game, so nine of
-  # them do not fit a room of eight.
+  # them do not fit a room the game gave eight.
   def test_more_setup_objects_than_the_room_holds_is_refused_naming_the_setting
-    refused("nine balls setup made, each moved", /rooms: \{ RoomedBall => 9 \}/, on: :compiled) do
+    refused("nine balls setup made, each moved", /rooms: \{ RoomedBall => 9 \}/, on: :compiled, rooms: { RoomedBall => 8 }) do
       b1 = RoomedBall.new(1)
       b2 = RoomedBall.new(2)
       b3 = RoomedBall.new(3)
@@ -1265,6 +1265,20 @@ class TestObjectRooms < Minitest::Test
         b8.move(1)
         b9.move(1)
         b1 = RoomedBall.new(k) if k.odd?
+      end
+    end
+  end
+
+  # With no size set, the room holds every ball setup made.
+  def test_nine_setup_objects_need_no_room_set
+    agrees("nine balls setup made, each moved", reads: %i[m], passes: 3, on: COMPILER) do
+      balls = Array.new(9) { |i| RoomedBall.new(i) }
+      at = 0
+      m = 0
+      game_loop do
+        balls[at].move(1)
+        m += balls[at].x
+        at = (at + 1) % 9
       end
     end
   end

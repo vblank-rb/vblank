@@ -103,7 +103,7 @@ module VBlank
       # A room for +kind+ holding +capacity+ objects, whose fields are those of +samples+ (name to
       # a value of the field's kind), set aside before the game starts. +pass+ is the game's pass
       # number (PerFrameVerbs#room_pass_number). +place+ is the line that needed it.
-      def initialize(builder, kind, capacity, samples, pass, place, setup_objects: nil)
+      def initialize(builder, kind, capacity, samples, pass, place, setup_objects: nil, sized: true)
         Refused.own_identity!(kind, place) if Kinds.own_identity?(kind)
         named = DSL::GameVariables.chosen_names_of(kind).keys.first
         # Its objects' fields are items of lists, which have no names of their own.
@@ -123,6 +123,8 @@ module VBlank
         @pinned = {}.compare_by_identity
         @made_by_setup = {}.compare_by_identity
         @setup_objects = setup_objects
+        @sized = sized
+        @makes_objects = false
         @pinned_at = {}.compare_by_identity
         @unheld = {}
         @made_on_sets = {}
@@ -173,6 +175,12 @@ module VBlank
       def list_names
         [*@lists.values, *@absent_lists.values, *@tags.values, *@slot_lists.values.flatten, @holders, @made_on].map(&:name)
       end
+
+      # Does a line of the game make an object in the room as it plays?
+      def makes_objects? = @makes_objects
+
+      # How many slots the objects setup made took.
+      def pinned_count = @pinned.size
 
       # Was a slot of the room ever given to a holder that outlasts the pass?
       def held? = !@held_by.empty?
@@ -241,6 +249,7 @@ module VBlank
       # A slot no object holds, taken for one made at +place+: its number, a variable the game
       # sets here. The game stops here where every slot is held.
       def take_slot!(place)
+        @makes_objects = true
         found = @builder.hidden_variable(:copy)
         search(found)
         full = found < 0
@@ -399,6 +408,8 @@ module VBlank
             @setup_objects = nil
             made = [@made_by_setup.size, @pinned.size + 1].max
             name = @kind.name
+            # A room the game did not size is made bigger in the next build.
+            @builder.compiled_places.note_found(Places::RoomTooSmallKey.new(kind_name: name, count: made)) unless @sized
             what = "#{made} #{name} objects that setup made, more than the #{@capacity} its room holds,"
             raise Refused.at(place, what,
                              why: "Each #{name} that setup made and the game reaches keeps a place in " \

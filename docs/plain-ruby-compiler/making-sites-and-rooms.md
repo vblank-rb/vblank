@@ -102,9 +102,12 @@ Kinds::RoomField). Decisions, each the one easiest to undo:
   setup made given to such a place, or to a local the game sets under a test; and `equal?` asked
   of objects kept by value, which a room answers exactly.
 - **The size** is the game's setting, `VBlank.game ..., rooms: { Ball => 16 }` (Settings#rooms,
-  kept by the class's name), or 8. A room whose size the game did not give warns once, naming the
-  class, the size, the memory it takes and the setting
-  (IR::Guardrails::Checks::ObjectRoomGuessed).
+  kept by the class's name). Where the game gives none, a room of a class the game makes no object
+  of as it plays holds the objects setup made, and says nothing. A room of a class it does make
+  holds 8 more than setup made, or 8 and twice what its Arrays of the class hold where that is
+  more, and warns once, naming the class, the size, the memory it takes and the setting
+  (IR::Guardrails::Checks::ObjectRoomGuessed). A build learns for the next which classes the game
+  makes (PerFrameVerbs#guessed_room_size).
 - **The room** is a list for each field (a number or a fraction a word, a flag or a state a byte),
   a list of holders and a list of the pass each slot was last made or let go of in, all set aside
   before the game starts, and a pass number that goes up at the top of each pass of the
@@ -177,8 +180,8 @@ Kinds::RoomField). Decisions, each the one easiest to undo:
 Still refused, each in plain words: a field that holds nil, and a place
 that starts as nil (a choice with nil); a `once` made as the game plays that gives an object of a
 room; a place or a field given objects of two classes; an object of a room in a written-out Array; an object
-kept, or handed to a method, by its own `initialize` (`@me = self`); more objects setup made of one class than its room
-holds; `object_id` and `hash` of a made object; a game whose per-frame code is outside a
+kept, or handed to a method, by its own `initialize` (`@me = self`); more objects setup made of one class than the room the
+game gave it holds; `object_id` and `hash` of a made object; a game whose per-frame code is outside a
 `game_loop`, which has no pass number, and a second `game_loop` in a game with a room, which would
 count passes of its own (a `game_loop` inside per-frame code is refused by the walk already);
 `start_over` and `keep part:` in a game with a room, since putting a part back would have to put
