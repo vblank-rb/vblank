@@ -5,6 +5,9 @@ require "compiled_program"
 
 # A `var` line in a scene body names a game variable, and a write to it under a test changes that
 # variable, as the same write on its own line does.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or
+# about its handle.
 class TestVarWrittenUnderATestInAScene < Minitest::Test
   include CompiledProgram
 

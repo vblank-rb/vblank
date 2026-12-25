@@ -6,6 +6,9 @@ require "test_helper"
 # as true. A `while` written on one in setup never ends, and each turn of it records a statement.
 # The build must stop at once with the plain message a test on a game number in setup gets
 # (`if score > 3`), not after a million turns.
+#
+# The `var` lines in this file stay: a plain number that no loop writes is a constant above the
+# loop, and these cases need a number the game keeps.
 class TestSetupLoopThatNeverEnds < Minitest::Test
   def test_a_setup_while_on_a_number_the_game_works_out_is_refused
     error = assert_raises(VBlank::RubyCompiler::Refused) do

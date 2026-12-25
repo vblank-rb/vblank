@@ -6,6 +6,9 @@ require "ruby_answers"
 # A `var` line's number kept in a field of the game block or of a part, then given another number
 # there. In Ruby the field holds the number and the `var` local keeps its own, so the game changes
 # the field alone (RubyCompiler::VarCopies).
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or
+# about its handle.
 class TestVarNumberKeptInAField < Minitest::Test
   include RubyAnswers
 

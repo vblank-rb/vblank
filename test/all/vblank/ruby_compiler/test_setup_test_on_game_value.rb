@@ -4,6 +4,9 @@ require "test_helper"
 
 # Above the game loop the code runs as Ruby, and Ruby takes any object as true. A test on a value
 # the game works out (`over == 1`) is such an object, so the build stops and names the line.
+#
+# The `var` lines in this file stay: a plain number that no loop writes is a constant above the
+# loop, and these cases need a number the game keeps.
 class TestSetupTestOnGameValue < Minitest::Test
   def test_an_if_on_a_game_value_above_the_loop_is_refused_naming_its_line
     error = assert_raises(VBlank::RubyCompiler::Refused) do
@@ -19,7 +22,7 @@ class TestSetupTestOnGameValue < Minitest::Test
       end.program(console: game_console)
     end
 
-    assert_match(/test_setup_test_on_game_value\.rb:13/, error.message)
+    assert_match(/test_setup_test_on_game_value\.rb:16/, error.message)
     assert_match(/game_loop|scene/, error.message)
   end
 

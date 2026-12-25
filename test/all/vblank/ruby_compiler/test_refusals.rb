@@ -299,6 +299,9 @@ RefusedFourthV = Struct.new(:x)
 # What the plain Ruby compiler does not build, refused in words that name it, and Ruby's own errors,
 # which stop the game with Ruby's words. One program for each refusal or stop that no other test
 # meets.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or
+# about its handle.
 class TestRefusals < Minitest::Test
   include RubyAnswers
 

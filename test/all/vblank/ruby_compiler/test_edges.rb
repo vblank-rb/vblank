@@ -327,6 +327,9 @@ class EdgeFourthC; def initialize(n) = @n = n; attr_accessor :n; def up = @n += 
 class EdgeFourthD; def initialize(n, o) = (@n = n; @o = o); attr_accessor :n, :o; end
 
 # Programs that meet a branch of the plain Ruby compiler that no other test does, held to Ruby's answers.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or
+# about its handle.
 class TestEdges < Minitest::Test
   include RubyAnswers
 

@@ -49,6 +49,9 @@ ProcPoint = Struct.new(:x, :y)
 #
 # The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
 # its handle.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or
+# about its handle.
 class TestProcs < Minitest::Test
   include RubyAnswers
 

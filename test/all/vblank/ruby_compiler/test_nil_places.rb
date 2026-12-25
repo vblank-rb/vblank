@@ -126,6 +126,9 @@ end
 #
 # The `var` lines in this file stay: the cases are about a number a `var` line declares, or about
 # its handle.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or
+# about its handle.
 class TestNilPlaces < Minitest::Test
   include RubyAnswers
 

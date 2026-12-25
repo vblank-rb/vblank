@@ -4,6 +4,9 @@ require "test_helper"
 
 # A scene picked by a variable declared with its scene's name (`var :mode, :title`), then set to
 # other scene names, runs the scene the variable names each pass.
+#
+# The `var` lines in this file stay: the cases are about a number a `var` line declares, or
+# about its handle.
 class TestSceneNamedByVar < Minitest::Test
   private def two_scenes
     b = Builder.new
