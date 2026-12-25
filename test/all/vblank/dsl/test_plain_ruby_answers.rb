@@ -602,6 +602,20 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_var_given_a_name_after_its_line_runs_it_above_the_loop
+    agrees("call mode two times, mode a var", reads: %i[out], passes: 3) do
+      n = 1
+      out = 0
+      mode = var :mode, :d
+      func(:d) { mode = :e }
+      func(:e) { n = 9 }
+      call mode
+      call mode
+      m = n
+      game_loop { out = m }
+    end
+  end
+
   # `call f`, f naming one func, holds no number for the game to share.
   def test_a_number_held_after_a_call_of_a_name_above_the_loop
     agrees("call mode, then an object holds the number", reads: %i[out], passes: 3) do

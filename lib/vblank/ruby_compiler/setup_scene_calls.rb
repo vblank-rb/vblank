@@ -66,6 +66,21 @@ module VBlank
         running_setup_line? && !walking_library_method? ? renamed_call_routines(held.names.to_a) : super
       end
 
+      # A `var` holds the Symbols its line gave it, and those a later line gives it too. A call
+      # by it lists each at its number, so a routine's name given after the line runs.
+      def finalize_name_dispatches
+        super
+        @name_dispatches.each do |node, held|
+          given = node.which.kind == :var_ref && @state_names.held_by(node.which.name)
+          next unless given
+
+          targets = node.targets.dup
+          given.select { |name| @functions.key?(name) || declared_scene?(name) }.each { |name| targets[state_number(name, nil)] = name }
+          # A number nothing gives this `var` is never picked, and takes any name.
+          node.targets = targets.map { |name| name || targets.compact.first }
+        end
+      end
+
       # The routine a `call` of +name+ runs: the scene, where one is declared by now or the last
       # build found one below.
       private def setup_call_target(name)
