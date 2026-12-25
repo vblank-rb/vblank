@@ -422,6 +422,8 @@ module VBlank
         # does, for a run checked against the interpreter. A cartridge for a player is built without.
         def initialize(fast_cartridge: true, fast_code: true, progress: Messages::Progress.silent,
                        routine_profile: nil, stack_room: nil, checked: false)
+          @made_with = { fast_cartridge: fast_cartridge, fast_code: fast_code, progress: progress,
+                         routine_profile: routine_profile, stack_room: stack_room, checked: checked }
           @checked = checked
           @fast_cartridge = fast_cartridge
           @fast_code = fast_code
@@ -1263,7 +1265,6 @@ module VBlank
             emit_top_level(program)
             emit_halt_at_end(program)
           end
-          refuse_variables_past_quick_memory!
           emit_top_level_stops
           emit_functions
           emit_hot_functions # the routines worth running from the quick memory, as one block
@@ -1314,12 +1315,24 @@ module VBlank
           emit_save_signature if @uses_save # the marker that maps the save chip (past all code/data)
           # Only now does every variable have a home, so only now is it known where the
           # quick memory's spare room begins — which is where the moved block goes.
+          refuse_variables_past_quick_memory!
           place_hot_code
           # :fast_addr, :hot_size, :routine_word and :quick_word are Placement's own fixup kinds —
           # Emit doesn't know what "the quick memory" or "a DMA transfer's size" mean, so it hands
           # them to Placement#resolve_fixup rather than reaching for them by name.
           @emit.resolve_fixups(self)
           @emit.code
+        rescue QuickMemoryOverrun => e
+          # A build with `fast_code: false` measures no pass first (Placement#choose_fast_funcs), so
+          # the lists its variables run into are found here, and it lowers the program again.
+          raise if @fast_code || fast_funcs
+
+          freed = lists_freeing(self, e.bytes)
+          raise if freed.empty?
+
+          lists_to_roomy |= freed
+          reset_to_new
+          retry
         end
 
         # What is held back at the top of the quick memory for +program+, settled before anything
@@ -1334,6 +1347,15 @@ module VBlank
                                                see_through_runs: Faces.see_through_runs(program))
           @memory.ceiling = @top.ceiling
         end
+
+        # Drops all a lowering has set, to lower the same program again from the start. The
+        # caller reads the reports from this object, so it is this one that must start again.
+        def reset_to_new
+          made_with = @made_with
+          instance_variables.each { |name| remove_instance_variable(name) }
+          initialize(**made_with)
+        end
+        private :reset_to_new
 
         # Each variable's allocated IWRAM address (name => address), known once the
         # program has been lowered. This backend — not the builder — decides where a
@@ -1437,13 +1459,12 @@ module VBlank
 
         # The variables grow up from the base and the lists and buffers grow down from the
         # routines held at the top (TopOfQuickMemory), so a program with a great many of either
-        # has to be told rather than quietly overwriting the other. Asked once the game's own code
-        # is written and before the routines kept in the quick memory are, where only a game
-        # with a divide routine was ever asked it; the measuring pass moves lists out to make
-        # room (Placement#measure_routines) before a game is told.
+        # has to be told rather than quietly overwriting the other. Asked once every variable has
+        # its place, since a routine written late names some of its own; the measuring pass moves
+        # lists out to make room (Placement#measure_routines) before a game is told.
         def refuse_variables_past_quick_memory!
           over = @memory.overrun
-          return unless @top.divide_at && over.positive?
+          return unless over.positive?
 
           lists_near = @lists.near_list_bytes # small lists kept at the variables' end (Lists#near_list?)
           message = @top.overrun_message(over: over, variables: @memory.near_bytes - lists_near,

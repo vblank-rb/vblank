@@ -464,6 +464,130 @@ class TestRoomyMemory < Minitest::Test
     assert_backends_agree(roomy_counters_program, frames: 30)
   end
 
+  # --- variables never share memory with a list ---
+
+  # Two lists that fill the quick memory when they are placed, before the game's variables are.
+  # With nothing kept there to run faster and no divide, nothing else looks at the room left.
+  # The game writes its numbers and the list's in turn and paints green where all of them are
+  # still there.
+  private def two_lists_and_many_numbers(**marks)
+    proc do
+      screen :bitmap
+      most = list :most, capacity: 7000, **marks
+      last = list :last, capacity: 864, **marks
+      turn = 0
+      wrong = 0
+      a = 0
+      b = 0
+      c = 0
+      d = 0
+      e = 0
+      f = 0
+      g = 0
+      h = 0
+      j = 0
+      k = 0
+      clear_screen :black
+      game_loop do
+        turn += 1
+        a = turn + 1
+        b = turn + 2
+        c = turn + 3
+        d = turn + 4
+        e = turn + 5
+        f = turn + 6
+        g = turn + 7
+        h = turn + 8
+        j = turn + 9
+        k = turn + 10
+        repeat(864) { |n| last[n] = n + 1000 }
+        wrong += 1 if a + b + c + d + e + f + g + h + j + k != (turn * 10) + 55
+        a = 0
+        b = 0
+        c = 0
+        d = 0
+        e = 0
+        f = 0
+        g = 0
+        h = 0
+        j = 0
+        k = 0
+        repeat(864) { |n| wrong += 1 if last[n] != n + 1000 }
+        most[0] = turn
+        draw_rect_at 10, 10, 8, 8, :green if wrong == 0
+        draw_rect_at 10, 10, 8, 8, :red if wrong != 0
+      end
+    end
+  end
+
+  def test_a_list_gives_way_to_the_variables_named_after_it
+    rom = VBlank.build("NUMBERS", console: :gba, code: "BNUM", maker: "01", fast_code: false,
+                                  out: StringIO.new, err: StringIO.new, &two_lists_and_many_numbers)
+    seen = assert_emulator_loads_rom(rom, frames: 30)
+
+    assert seen.pixel_is?(12, 12, :green), "the numbers and the list both held what was written"
+    assert_includes rom.built.roomy_memory.collections.keys, :last
+  end
+
+  def test_the_build_stops_where_the_variables_run_into_lists_that_cannot_move
+    error = assert_raises(VBlank::BuildError) do
+      VBlank.build("NUMBERS", console: :gba, code: "BNUM", maker: "01", fast_code: false,
+                              out: StringIO.new, err: StringIO.new, &two_lists_and_many_numbers(fast: true))
+    end
+
+    assert_includes error.message, "does not fit in the quick memory"
+  end
+
+  # A pool gives way whole, as it does for a divide. 272 things and 6500 numbers fill the quick
+  # memory when they are placed, and the numbers named after them run into what is there.
+  def test_a_pool_gives_way_to_the_variables_named_after_it
+    rom = VBlank.build("NUMBERS", console: :gba, code: "BNUM", maker: "01", fast_code: false,
+                                  out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      most = list :most, capacity: 6500
+      rocks = pool :rock, x: 0, y: 0, capacity: 272
+      turn = 0
+      wrong = 0
+      total = 0
+      a = 0
+      b = 0
+      c = 0
+      d = 0
+      e = 0
+      f = 0
+      g = 0
+      h = 0
+      j = 0
+      k = 0
+      clear_screen :black
+      repeat(272) { |n| rocks.spawn(x: n, y: 1) }
+      game_loop do
+        turn += 1
+        a = turn + 1
+        b = turn + 2
+        c = turn + 3
+        d = turn + 4
+        e = turn + 5
+        f = turn + 6
+        g = turn + 7
+        h = turn + 8
+        j = turn + 9
+        k = turn + 10
+        total = 0
+        rocks.each { |rock| total += rock.x }
+        wrong += 1 if total != 36_856
+        wrong += 1 if a + b + c + d + e + f + g + h + j + k != (turn * 10) + 55
+        most[0] = turn
+        draw_rect_at 10, 10, 8, 8, :green if wrong == 0
+        draw_rect_at 10, 10, 8, 8, :red if wrong != 0
+      end
+    end
+    seen = assert_emulator_loads_rom(rom, frames: 30)
+
+    assert seen.pixel_is?(12, 12, :green), "the numbers and the pool both held what was written"
+    assert_includes rom.built.roomy_memory&.collections.to_h.keys, :__poolfield_rock__x
+  end
+
   # --- and it has to actually work ---
 
   # The one that matters: a list in the roomy memory is read and written like any other, and
