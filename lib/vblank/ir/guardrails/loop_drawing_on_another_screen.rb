@@ -13,6 +13,27 @@ module VBlank
         # interpreter shows the drawing there. It is a warning, not an error: a loop that draws
         # only while its own kind of screen is up plays right.
         #
+        # > The game loop can draw this `<verb>` while a <kind> screen is up. There a <console> loses
+        # > it, because the loop draws only for a <kind> screen. Draw it from the scene of the screen
+        # > that must show it.
+        #
+        # For a `background` line:
+        #
+        # > The game loop can run this `background` line of :<name> while a <kind> screen is up. There
+        # > a <console> loses the background, because the loop draws only for a <kind> screen. Call the
+        # > line from the scene of the screen that must show it.
+        #
+        # For a `sprite`, which a tear-free screen cannot show:
+        #
+        # > A `sprite` cannot show on that screen. To show the picture there, use `blit` in the scene
+        # > of the <kind> screen.
+        #
+        # Where the screen is a tiled one:
+        #
+        # > The game loop can draw this `<verb>` while a tiled screen is up. A tiled screen shows
+        # > backgrounds and sprites only, so a <console> does not show this drawing there. Draw it from
+        # > the scene of the painted screen that must show it.
+        #
         #--
         # A console's build that writes a line for one screen (Console::Description
         # #loop_draws_for_own_screen_only) writes the loop's for the game's own, which is mode_at.
