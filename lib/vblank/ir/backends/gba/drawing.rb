@@ -35,6 +35,19 @@ module VBlank
             blit blit_pose background save_region restore_region
           ].freeze
 
+          # +node+'s code, which the block writes, run only while a painted screen is up where
+          # Layout#paints_beside_tiles? asks for that: one test of which screen is up.
+          def emit_keeping_off_tiles(node)
+            return yield unless @layout.paints_beside_tiles?(node, @lowering.mode)
+
+            tiles = @emitter.gensym
+            @primitives.load_var(ACC, MODE_STATE)
+            @emitter.emit(ASM.cmp_imm(ACC, MODE_TILED))
+            @emitter.emit_branch(:bcond, tiles, cond: :ge)
+            yield
+            @emitter.place_label(tiles)
+          end
+
           def emit_statement(node)
             case node.kind
             when :screen then emit_screen(node)
@@ -140,6 +153,14 @@ module VBlank
             # screen is up as it runs.
             def stamps_or_layers?(node, mode)
               tiled && stamps_background?(node, mode) && put_ups.game_loop_runs_outside_scenes?(node)
+            end
+
+            # Is +node+, lowered for +mode+, a painted screen's drawing that the game loop can run
+            # while a tiled screen is up? A tiled screen keeps its tile pictures and maps in the
+            # memory the painting goes to, so such a line is skipped while one is up
+            # (Drawing#emit_keeping_off_tiles).
+            def paints_beside_tiles?(node, mode)
+              modes.crosses_display_systems? && IR::Modes::BITMAP_MODES.include?(mode) && put_ups.drawn_by_loop?(node)
             end
 
             # How many rows of the painted screen's memory the console shows: every row, or the

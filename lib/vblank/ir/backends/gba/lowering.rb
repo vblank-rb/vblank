@@ -64,10 +64,15 @@ module VBlank
           def statement(node)
             @progress.tick { "#{@emitter.pos} bytes" }
             @attribution.measure_statement(node) do
-              @statements.fetch(node.kind) { unknown_statement(node) }.emit_statement(node)
+              writer = @statements.fetch(node.kind) { unknown_statement(node) }
+              @keeps_off_tiles.emit_keeping_off_tiles(node) { writer.emit_statement(node) }
             end
             @emitter.note_gap_end if @gap_ends&.include?(node)
           end
+
+          # The writer of painted drawing, which keeps a statement's code off a tiled screen
+          # (Drawing#emit_keeping_off_tiles).
+          attr_writer :keeps_off_tiles
 
           # The statements each gap after a game loop's wait ends after (IR::Frames.gap_ends), held
           # by identity: two statements alike in every field are still two places in the program.

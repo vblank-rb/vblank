@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A painted screen keeps its picture in the video memory a tiled one keeps its tile pictures and
+# maps in. So what the game loop draws is left out while a scene has a tiled screen up, rather than
+# written over the tiles. The interpreter shows that drawing over the tiles, which a tiled screen
+# cannot, so these read the cartridge alone.
+class TestGBAPaintingOverTiles < Minitest::Test
+  VBlank::Testing::InRactors.share_constants(self)
+
+  def test_each_way_the_loop_draws_leaves_the_tile_pictures_whole
+    %i[fill clear repeated blit words number run].each do |drawing|
+      assert_equal 240 * 160, pixels_of(loop_game(drawing, up: :tiled), :red), drawing.to_s
+    end
+  end
+
+  def test_the_same_drawing_shows_while_a_painted_screen_is_up
+    %i[fill clear repeated blit words number run].each do |drawing|
+      assert_operator pixels_of(loop_game(drawing, up: :plain), :blue), :>, 0, drawing.to_s
+    end
+  end
+
+  def test_the_drawing_shows_again_when_the_painted_screen_is_back
+    assert_operator pixels_of(loop_game(:fill, up: :tiled, back_at: 10), :blue), :>, 0
+  end
+
+  # A plain painted game whose loop draws in blue, with a scene of an +up+ screen: a tiled one is
+  # covered with red tiles. The scene gives way to one of the game's own screen at pass +back_at+.
+  private def loop_game(drawing, up:, back_at: 1000)
+    VBlank.game("GBAOVERTILES", consoles: %i[gba]) do
+      screen :bitmap
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:dot, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      ("0".."9").each { |digit| image(:"digit_#{digit}", "#" => :blue) { (["#" * 8] * 8).join("\n") } }
+      font :numerals, pictures: ("0".."9").to_h { |digit| [digit, :"digit_#{digit}"] }
+      tiles :t, "#" => :a
+      state = 0
+      tick = 0
+      scene(:up) do
+        screen(up == :tiled ? :tiled : :bitmap)
+        background :field, tiles: :t, map: ["#" * 30] * 20 if up == :tiled
+      end
+      scene(:own) { screen :bitmap }
+      game_loop do
+        tick += 1
+        state = 1 if tick >= back_at
+        call({ 0 => :up, 1 => :own }, number: state)
+        fill_rect 0, 0, 240, 160, :blue if drawing == :fill
+        clear_screen :blue if drawing == :clear
+        repeat(20) { |i| fill_rect 0, i * 8, 240, 8, :blue } if drawing == :repeated
+        blit :dot, tick & 63, 40 if drawing == :blit
+        draw_text "HELLO", 40, 40, :blue if drawing == :words
+        draw_number tick, 40, 40, font: :numerals, digits: 3 if drawing == :number
+        if drawing == :run
+          fill_rect 0, 0, 240, 40, :blue
+          pixel tick & 63, 100, :blue
+          fill_rect 0, 80, 240, 40, :blue
+        end
+      end
+    end
+  end
+
+  private def pixels_of(game, color)
+    wanted = Color.resolve(color)
+    said = StringIO.new
+    reader = VBlank::Diagnostics::Verifier.new(game.build_rom(out: said, err: said, profile: false), frames: 30)
+    (0...160).sum { |y| (0...240).count { |x| reader.pixel_gba(x, y) == wanted } }
+  end
+end

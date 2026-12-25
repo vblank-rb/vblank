@@ -29,9 +29,6 @@ module VBlank
           NAME = :loop_drawing_on_another_screen
           PLAIN_NAME = "drawing from the game loop that another screen does not show"
 
-          # Every kind that writes into the painted picture.
-          PAINTS = (TiledDisplay::BITMAP_DRAWS + %i[draw_place fill_face]).freeze
-
           # The words for a screen of each kind that draws into a painted picture.
           SCREEN_WORDS = { Modes::DIRECT => "plain painted", Modes::BUFFERED => "tear-free" }.freeze
 
@@ -62,7 +59,7 @@ module VBlank
                         up: modes.scene_funcs.map { |scene| modes.mode_of(scene) }.uniq)
           end
 
-          def draws?(node) = node.kind == :background || PAINTS.include?(node.kind)
+          def draws?(node) = node.kind == :background || Backends::PaintedPutUps::PAINTING_KINDS.include?(node.kind)
 
           def findings(node, screens)
             built_for = screens.modes.mode_at(node)
@@ -143,8 +140,8 @@ module VBlank
 
           def tiled_message(verb, title)
             "The game loop can draw this `#{verb}` while a tiled screen is up. A tiled screen shows " \
-              "backgrounds and sprites only, so a #{title} does not show this drawing there, and the drawing " \
-              "can damage the tile pictures. Draw it from the scene of the painted screen that must show it."
+              "backgrounds and sprites only, so a #{title} does not show this drawing there. Draw it from the " \
+              "scene of the painted screen that must show it."
           end
         end
       end

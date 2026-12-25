@@ -8,6 +8,10 @@ module VBlank
       # program allows. Such a line is in no scene, is not a status bar's, and can run more than
       # once: it is in a routine or in the game loop.
       class PaintedPutUps
+        # Every kind that writes into the painted picture.
+        PAINTING_KINDS = %i[pixel fill_rect clear_screen draw_rect_at draw_column_at blit blit_pose draw_text
+                            draw_digit draw_place fill_face].freeze
+
         # The answers for +program+, worked out once for a written program (Node#cached).
         def self.of(program) = program.cached(:painted_put_ups) { new(program) }
 
@@ -34,6 +38,13 @@ module VBlank
         # Can +node+ run from the game loop, or a timer's handler, outside every scene?
         def runs_outside_scenes?(node) = outside_scenes.include?(node)
 
+        # Is +node+ drawing that the game loop, or a timer's handler, runs outside every scene? A
+        # copy of such a statement (an unrolled loop's) counts by the line it was written on.
+        def drawn_by_loop?(node)
+          PAINTING_KINDS.include?(node.kind) &&
+            (outside_scenes.include?(node) || (!node.source.nil? && loop_drawing_lines.include?(node.source)))
+        end
+
         # Can the game loop, or a timer's handler, run +bg+'s line outside every scene, in a game
         # with screens of both kinds? It then runs with whichever screen the scene of the pass put
         # up.
@@ -58,6 +69,12 @@ module VBlank
 
         def outside_scenes
           @outside_scenes ||= reached([*loops, *@tick_handlers], past: @painted + @tiled)
+        end
+
+        def loop_drawing_lines
+          @loop_drawing_lines ||= outside_scenes.filter_map do |node|
+            node.source if PAINTING_KINDS.include?(node.kind)
+          end.to_set
         end
 
         def while_painted

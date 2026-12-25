@@ -577,6 +577,7 @@ module VBlank
           @lowering.statements_written_by(@functions, Functions::STATEMENT_KINDS)
           @lowering.statements_written_by(@audio, Audio::STATEMENT_KINDS)
           @lowering.statements_written_by(@drawing, Drawing::STATEMENT_KINDS)
+          @lowering.keeps_off_tiles = @drawing
           @lowering.statements_written_by(@faces, Faces::STATEMENT_KINDS)
           @lowering.statements_written_by(@background_drawing, BackgroundDrawing::STATEMENT_KINDS)
           @lowering.statements_written_by(@raster, Raster::STATEMENT_KINDS)
