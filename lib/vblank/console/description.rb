@@ -226,7 +226,7 @@ module VBlank
                               :timer_makes_at_call_requests, :blank_wake_makes_at_call_requests, :timer_at_call_requests_unstamped, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake, :sound_shapes_step_by_time,
-                              :sound_player_steps_slides) do
+                              :sound_player_steps_slides, :hides_backgrounds_while_painted) do
       # +timer_makes_at_call_requests+ marks a console whose build can start a sound where the game asks
       # (`now: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -417,6 +417,10 @@ module VBlank
       # timer that does not wake once a frame counts the frames of slides too. It is false where the
       # voice slides by its own circuit (the Advance and the Color), and where the player steps
       # slides at the frame's blank (the PlayStation).
+      #
+      # +hides_backgrounds_while_painted+ marks a console that shows nothing of a `background` put up
+      # while a painted screen is up, where the interpreter shows it over the picture
+      # (Guardrails::Checks::BackgroundHiddenByPaintedScreen).
       def initialize(code_cache_bytes: nil, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
@@ -433,7 +437,7 @@ module VBlank
                      own_build_name: nil, own_sentence_name: nil,
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil, sound_shapes_step_by_time: false,
-                     sound_player_steps_slides: false,
+                     sound_player_steps_slides: false, hides_backgrounds_while_painted: false,
                      sound_phase_read: nil, unused_voice_db: nil,
                      **rest) = super
 
@@ -732,6 +736,8 @@ module VBlank
                             largest_list_bytes: 4 * 1024,
                             work_memory_bytes: 8 * 1024, work_memory_kept_bytes: 1952,
                             roomier_memory_bytes: 0, variables_go_far: false,
+                            # The painted picture is the console's one map of tiles.
+                            hides_backgrounds_while_painted: true,
                             # The sprite table and the scroll are sent from a copy as the wait
                             # ends, so a pass's are placed before it to show on the frame after.
                             # Each piece's attributes name its list (Backends::GBC::Lowering::Picture

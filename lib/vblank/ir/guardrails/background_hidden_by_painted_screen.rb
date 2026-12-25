@@ -17,7 +17,7 @@ module VBlank
           PLAIN_NAME = "a background that a painted screen does not show"
 
           def detect(program)
-            return [] unless program.kind == :program && program.described_build.name == :gbc
+            return [] unless program.kind == :program && program.described_build.hides_backgrounds_while_painted
 
             put_ups = Backends::PaintedPutUps.of(program)
             program.walk.select { |node| node.kind == :background }
