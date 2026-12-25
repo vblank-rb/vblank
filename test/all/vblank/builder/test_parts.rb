@@ -695,6 +695,39 @@ class TestParts < Minitest::Test
     end
   end
 
+  # A `hide` under a test that setup asked: a sprite comes back shown where the test failed, and
+  # hidden where it held.
+  def test_a_sprite_setup_hid_under_a_test_comes_back_as_the_test_left_it
+    %i[bitmap tiled].product([1, 3]).each do |kind, drawn|
+      run = played(game_with_a_hide_under_a_test(kind, drawn), :a, :b)
+      message = "#{kind}, drawn #{drawn}"
+
+      if drawn > 2
+        refute_equal Color.resolve(:white), run.screen.pixel(11, 21), "#{message}: hidden by setup"
+      else
+        assert_equal Color.resolve(:white), run.screen.pixel(11, 21), "#{message}: left showing by setup"
+      end
+    end
+  end
+
+  private def game_with_a_hide_under_a_test(kind, drawn)
+    built do
+      screen kind
+      clear_screen :blue if kind == :bitmap
+      image(:ball, "#" => :white) { "########\n" * 8 }
+      at_x = 0
+      part :play
+      n = rand(drawn..drawn)
+      ball = sprite :ball, at: [10, 20]
+      repeat(2) { if n > 2 then ball.hide end }
+      game_loop do
+        ball.hide if pressed(:a)
+        start_over :play if pressed(:b)
+        at_x = ball.x
+      end
+    end
+  end
+
   private def game_with_sprites_setup_changed(kind)
     built do
       screen kind

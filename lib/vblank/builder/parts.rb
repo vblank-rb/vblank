@@ -253,7 +253,7 @@ module VBlank
             written = last_setup_list_write_to_copy(member.thing)
             written ? emit_list_copied_back(member.thing, written) : emit_list_start(member.thing)
           when :pool then pool_refill_nodes(member.thing).each { |node| record(node) }
-          when :shown then shown_after_setup?(member.thing) ? member.thing.sprite.show : member.thing.sprite.hide
+          when :shown then emit_shown_start(member.thing)
           end
         end
       end
@@ -267,10 +267,32 @@ module VBlank
         record(Build.list_new_like(made))
       end
 
-      # Did setup leave the painted sprite of +state+ showing?
-      def shown_after_setup?(state)
-        last = setup_writes_of(state.sprite.shown_variable).last&.node
-        last&.kind == :set && last.value.kind == :int ? last.value.value == 1 : state.shown
+      # The painted sprite of +state+ shown or hidden as setup left it. A `show` or `hide` under a
+      # test or a `repeat` of the game's leaves what only setup's run knows, which is kept as a
+      # variable's number is (#emit_variable_start).
+      def emit_shown_start(state)
+        name = state.sprite.shown_variable
+        writes = setup_writes_of(name)
+        if writes.all? { |write| written_on_every_run?(write, name) }
+          shown = writes.empty? ? state.shown : writes.last.node.value.value == 1
+          return shown ? state.sprite.show : state.sprite.hide
+        end
+        return unless variable_changed_in_play?(name)
+
+        kept = Build.var_ref(start_value_variable(name, writes.last.statement))
+        push_container(Build.if_(Build.binop(:!=, kept, Build.int(0)))) { state.sprite.show }
+        push_container(Build.if_(Build.binop(:==, kept, Build.int(0)))) { state.sprite.hide }
+      end
+
+      # Does +write+ leave +name+ with the number written in it, whatever setup's numbers are? So
+      # does a line of its own, and a `show`, which writes it under a test of +name+ alone.
+      def written_on_every_run?(write, name)
+        return true if number_set?(write, name)
+
+        statement = write.statement
+        write.node.kind == :set && write.node.value.kind == :int && statement.kind == :if &&
+          statement.cond.walk.all? { |each| each.kind != :var_ref || each.name == name } &&
+          statement.children.any? { |child| child.equal?(write.node) }
       end
 
       # The variable set back to what setup gave it: what its last line of setup left. With
