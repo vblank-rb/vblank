@@ -179,6 +179,7 @@ module VBlank
       @save_memory = options.save_memory # kilobytes the game named, or nil to let its records decide
       @settings = settings.to_h.transform_keys(&:to_sym)
       @asked_settings = Set.new
+      @given_setting_kinds = {} # by name, what each given setting's text is read as
       @progress = progress
       @has_paced_loop = false  # set once a game_loop is pacing the program
       @dropped_syncs = 0       # `wait_vblank` calls the game loop already covers
@@ -945,6 +946,7 @@ module VBlank
       @program.collection_lines = @collection_lines.dup.freeze
       @program.array_parts = @array_parts.dup.freeze
       @program.fixed_width_lists = @fixed_width_lists.dup.freeze
+      @program.given_setting_kinds = @given_setting_kinds.transform_values { |kinds| kinds.to_a.freeze }.freeze
     end
 
     # A routine the framework writes whose body depends on every line of the game, built only

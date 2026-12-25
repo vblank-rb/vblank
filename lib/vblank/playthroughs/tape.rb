@@ -557,6 +557,17 @@ module VBlank
           @frames += frames
         end
 
+        # Takes off the end of the last hold the frames after +frames+, for a game that stopped with
+        # an error part way through it.
+        def end_at(frames)
+          extra = @frames - frames
+          return unless extra.positive?
+
+          last = @steps.pop
+          @steps << last.with(frames: last.frames - extra)
+          @frames = frames
+        end
+
         def moment(name) = @steps << Playthrough::Moment.new(name: name)
 
         # A step that waits on the game, for a tape of passes, where it is a line of its own.

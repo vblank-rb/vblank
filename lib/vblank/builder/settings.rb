@@ -106,7 +106,11 @@ module VBlank
       def setting(name, default = NO_DEFAULT)
         name = name.to_sym
         @asked_settings << name
-        return read_setting(name, @settings.fetch(name), default) if @settings.key?(name)
+        if @settings.key?(name)
+          note_given_setting_kind(name, default)
+          return read_setting(name, @settings.fetch(name), default)
+        end
+
         return default unless default.equal?(NO_DEFAULT)
 
         raise ArgumentError, "The setting :#{name} has no default, and this build did not give it. " \
@@ -156,19 +160,46 @@ module VBlank
           "To fix this, use one of those names, or ask for it with `setting :#{name}, <default>`."
       end
 
-      def read_setting(name, given, default)
-        return given unless given.is_a?(String) && !default.equal?(NO_DEFAULT) && !default.is_a?(String)
+      # Keeps what kind of value a given setting's text is read as, for a failed play to ask
+      # whether a command line can give the value back (Testing::ReplayCommand). Nothing is asked
+      # of the value here: a build does no work for a report that may never be made.
+      def note_given_setting_kind(name, default)
+        (@given_setting_kinds[name] ||= Set.new) << Settings.kind_read_as(default)
+      end
 
-        case default
-        when Integer then Integer(given, 10)
-        when Float then Float(given)
-        when Symbol then given.to_sym
-        when true, false then { "true" => true, "false" => false }.fetch(given)
-        else given
-        end
+      def read_setting(name, given, default)
+        return given unless given.is_a?(String)
+
+        Settings.value_of_text(given, Settings.kind_read_as(default))
       rescue ArgumentError, KeyError
         raise ArgumentError, "The setting :#{name} was given #{given.inspect}, and its default is " \
                              "#{default.inspect}. To fix this, give it the same kind of value as its default."
+      end
+
+      # What kind of value a setting's text is read as, by the +default+ the game asks with: :text,
+      # as it is, for no default, a text, or a default of a kind no text is read as.
+      def self.kind_read_as(default)
+        return :text if default.equal?(NO_DEFAULT)
+
+        case default
+        when Integer then :integer
+        when Float then :float
+        when Symbol then :symbol
+        when true, false then :boolean
+        else :text
+        end
+      end
+
+      # The value +text+ is read as, for one of the kinds .kind_read_as gives. Raises ArgumentError
+      # or KeyError for a text that is no value of that kind.
+      def self.value_of_text(text, kind)
+        case kind
+        when :integer then Integer(text, 10)
+        when :float then Float(text)
+        when :symbol then text.to_sym
+        when :boolean then { "true" => true, "false" => false }.fetch(text)
+        else text
+        end
       end
     end
   end

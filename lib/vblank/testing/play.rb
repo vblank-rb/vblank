@@ -1,0 +1,142 @@
+# frozen_string_literal: true
+
+require_relative "play_report"
+
+module VBlank
+  module Testing
+    # A game played step by step by its own test, each step run as its line runs, so that plain
+    # assertions stand between them:
+    #
+    #   class CheckersTest < Minitest::Test
+    #     include VBlank::Testing::Play
+    #
+    #     def test_the_title_opens_the_board
+    #       play Checkers::GAME do
+    #         press :a
+    #         wait_until("the board is up") { game.var(:screen) == 1 }
+    #         assert_equal 23, game.var(:pointer_square)
+    #       end
+    #     end
+    #   end
+    #
+    # The steps are a playthrough's (Playthroughs::Playthrough): +press+, +hold+, +wait+,
+    # +wait_until+, +hold_until+, +steer+, +repeat_until+ and +moment+. Inside the block +game+ is
+    # the running game. The game plays on the interpreter, from power-on, and no cartridge is built.
+    #
+    # A failure in the block says where it was, the steps with their frames, the state of the game,
+    # where a picture of the screen is, and the command that plays the same presses again.
+    #
+    # A frame is one picture of the screen, about 60 a second, so a step's frames are its time. The
+    # report of a failure keeps a tape: a text file of the buttons held on each frame, which
+    # `vblank run --tape` plays again.
+    #
+    # Where a whole suite includes this module in Minitest::Test, Minitest refuses `let(:game)`,
+    # since `game` is a method here. To fix this, give the `let` another name.
+    module Play
+      # A wait of a play that gave up (+wait_until+, +hold_until+, +steer+, +repeat_until+): a
+      # failure of the test, as an assertion that does not hold is. It is raised by the step, so a
+      # test can assert that a wait gives up.
+      class WaitFailed < Minitest::Assertion
+      end
+
+      # Plays +game+ (what `VBlank.game` gives back) with the steps in the block, and gives back
+      # what a playthrough gives (a Playthroughs::Playthrough::Played).
+      def play(game)
+        raise ArgumentError, "`play` needs a block of steps, like `play GAME do press :a end`." unless block_given?
+
+        unless game.is_a?(Cartridge::Game)
+          raise ArgumentError, "`play` takes a game, what `VBlank.game` gives back, such as `play Checkers::GAME`. " \
+                               "It was given #{game.inspect}."
+        end
+
+        if @running_play
+          raise ArgumentError, "A `play` cannot start inside another. To play a second game, or the same game " \
+                               "again, write it after the first `play` ends."
+        end
+
+        extend(RunningGame)
+        @plays_started = (@plays_started || 0) + 1
+        report = PlayReport.new(test_class: self.class.name, test_name: name, place: @plays_started)
+        report.remove_earlier_reports if @plays_started == 1
+        playing = Playthroughs::ImmediatePlaying.new(game.title, Play.read_once(game))
+        begin
+          @running_play = playing
+          yield
+          playing.played
+        rescue Minitest::Skip
+          raise
+        rescue Minitest::Assertion, StandardError => e
+          failure = report.failure_of(e, playing, game)
+          raise unless failure
+
+          raise failure, cause: e.cause
+        ensure
+          @running_play = nil
+          playing.finish
+        end
+      end
+
+      # +game+ read and checked, once in each Ractor however many plays and tests of it there are.
+      def self.read_once(game)
+        read = (Ractor.current[:vblank_games_read_to_play] ||= {}.compare_by_identity)
+        read[game] ||= Playthroughs::UnbuiltGame.of(game)
+      end
+
+      def press(*buttons) = running_play(:press).press(*buttons)
+      def hold(*buttons, frames:) = running_play(:hold).hold(*buttons, frames: frames)
+      def wait(frames:) = running_play(:wait).wait(frames: frames)
+      def wait_until(words, **limits, &condition)
+        failing_wait(words) { running_play(:wait_until).wait_until(words, **limits, &condition) }
+      end
+
+      def hold_until(words, *buttons, **limits, &condition)
+        failing_wait(words) { running_play(:hold_until).hold_until(words, *buttons, **limits, &condition) }
+      end
+
+      def steer(words, **limits, &chooser)
+        failing_wait(words) { running_play(:steer).steer(words, **limits, &chooser) }
+      end
+
+      def repeat_until(var, is:, **limits, &presses)
+        failing_wait("#{var} is #{is}", watched: var) do
+          running_play(:repeat_until).repeat_until(var, is: is, **limits, &presses)
+        end
+      end
+
+      def moment(name) = running_play(:moment).moment(name)
+
+      # The running game, inside a play.
+      def game = running_play(:game).game
+
+      private
+
+      # Raises a wait that gave up as a WaitFailed, its backtrace starting at the test's line.
+      # +watched+ is the variable the step waited on, to say what it reads.
+      def failing_wait(words, watched: nil)
+        yield
+      rescue Playthroughs::GaveUp => e
+        still = " #{watched} still reads #{game.var(watched)}." if watched
+        failure = WaitFailed.new("\"#{words}\" did not happen in #{e.waited} frames.#{still}\n" \
+                                 "If the game is right and only needs longer, give the step a bigger `within:`.")
+        failure.set_backtrace(e.backtrace.drop_while { |line| PlayReport.library_line?(line) })
+        raise failure
+      end
+
+      def running_play(word)
+        @running_play or
+          raise ArgumentError, "`#{word}` is a step of a play, and no play is running. To fix this, write it " \
+                               "inside `play GAME do ... end`."
+      end
+
+      # What a test that has played answers to +game+: the running game inside a play, over a
+      # method of that name the test has of its own, and that method outside one or with arguments.
+      module RunningGame
+        def game(*args, **named, &block)
+          return @running_play.game if @running_play && args.empty? && named.empty? && !block
+
+          super
+        end
+      end
+    end
+  end
+end

@@ -1,0 +1,109 @@
+# frozen_string_literal: true
+
+module VBlank
+  module Playthroughs
+    # A playthrough whose steps are played as each one is written, for a test that plays a game and
+    # asserts between the steps (Testing::Play). The words and their checks are a script's
+    # (Playthrough::Script), and the steps are played as a script's are (Playthrough::Playing), so
+    # a step does the same in a test as in a script.
+    #
+    # It plays on the interpreter, from power-on.
+    class ImmediatePlaying
+      # One step as it was written, and the frames it played, counted from 1. A step that played no
+      # frame (a moment) has a +last_frame+ before its +first_frame+. +written_at+ is the backtrace
+      # of the line that wrote it, which an error from inside the game does not have.
+      Step = Data.define(:words, :first_frame, :last_frame, :written_at)
+
+      # The game as it runs (a LoweredGame), and the steps so far.
+      attr_reader :game, :steps
+
+      # +cartridge+ is an UnbuiltGame, and +title+ the game's, which the errors of a step name.
+      def initialize(title, cartridge)
+        where = "in this play of #{title.inspect}"
+        @cartridge = cartridge
+        @script = Playthrough::Script.new(title, where: where)
+        started = Playthrough.power_on_and_lead_in(cartridge, on: "interpreter")
+        @game = started.game
+        @playing = Playthrough::Playing.new(title, cartridge, @game, nil, save: nil, folder: nil,
+                                                                          stepper: started.stepper, where: where,
+                                                                          keeps_picture_of_giving_up: false)
+        @steps = []
+        @step_running = false
+      end
+
+      def press(*buttons) = play_step("press #{buttons.join(', ')}") { @script.press(*buttons) }
+
+      def hold(*buttons, frames:)
+        play_step("hold #{buttons.join(', ')} for #{frames_in_words(frames)}") { @script.hold(*buttons, frames: frames) }
+      end
+
+      def wait(frames:) = play_step("wait #{frames_in_words(frames)}") { @script.wait(frames: frames) }
+
+      def wait_until(words, within: Playthrough::Script::LONGEST_WAIT, &condition)
+        play_step("wait_until #{words}") { @script.wait_until(words, within: within, &condition) }
+      end
+
+      def hold_until(words, *buttons, within: Playthrough::Script::LONGEST_WAIT, &condition)
+        play_step("hold_until #{words}, holding #{buttons.join(', ')}") do
+          @script.hold_until(words, *buttons, within: within, &condition)
+        end
+      end
+
+      def steer(words, within: Playthrough::Script::LONGEST_WAIT, &chooser)
+        play_step("steer #{words}") { @script.steer(words, within: within, &chooser) }
+      end
+
+      def repeat_until(var, is:, within: Playthrough::Until::LONGEST, &presses)
+        play_step("repeat_until #{var} is #{is}") { @script.repeat_until(var, is: is, within: within, &presses) }
+      end
+
+      def moment(name) = play_step("moment #{name}") { @script.moment(name) }
+
+      # The program that is played.
+      def program = @cartridge.source_program
+
+      # Did the game itself stop with +error+, as it played a frame?
+      def game_stopped_by?(error) = @game.stopped_by.equal?(error)
+
+      # How many frames have been played.
+      def frames_played = @playing.frames_played
+
+      # What the playing has come to so far (a Playthrough::Played).
+      def played = @playing.played
+
+      # The run of the game stopped where it stands.
+      def finish = @game.finish
+
+      private
+
+      def frames_in_words(frames) = frames == 1 ? "1 frame" : "#{frames} frames"
+
+      # The block writes a step on the script, which checks it, and what it wrote is then played. A
+      # step that stops part way, with a wait that gave up or an error in the game, is in #steps
+      # with the frames it did play.
+      def play_step(words)
+        if @step_running
+          raise ArgumentError, "A step cannot run inside the block of another step, and #{words.inspect} did. " \
+                               "The block of a step reads the game. To fix this, write the step after it."
+        end
+        written = @script.steps.size
+        yield
+        at = @steps.size
+        @steps << Step.new(words: words, first_frame: frames_played + 1, last_frame: nil, written_at: caller)
+        @step_running = true
+        begin
+          @script.steps.drop(written).each { |step| step.play(@playing) }
+        rescue StandardError => e
+          # The frames of the hold that were never played come off the tape, which then ends on the
+          # frame the game stopped in, and stops there again when it is played.
+          @playing.end_tape_at(@game.passes + 1) if game_stopped_by?(e)
+          raise
+        ensure
+          @step_running = false
+          @steps[at] = @steps[at].with(last_frame: frames_played)
+        end
+        self
+      end
+    end
+  end
+end

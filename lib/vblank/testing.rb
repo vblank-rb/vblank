@@ -38,6 +38,7 @@ require_relative "testing/plays_alike"
 require_relative "testing/heard_alike"
 require_relative "testing/pack_parity"
 require_relative "testing/sliced_tests"
+require_relative "testing/play"
 
 module VBlank
   module Testing

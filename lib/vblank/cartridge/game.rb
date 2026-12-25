@@ -50,6 +50,9 @@ module VBlank
       # +options+ is how the game is built (see {Options}), as the game set it.
       attr_reader :title, :code, :maker, :options
 
+      # What every build of this handle is told (#with_settings), by name.
+      attr_reader :settings
+
       # The slices the game declares in `slices:` (Cartridge::Slices), a Hash of Slice by name in
       # the order written: empty for a game that names none.
       attr_reader :slices
@@ -316,6 +319,10 @@ module VBlank
       # mark is the test kit's to make, not read from the handle's shape, since a game's helper may
       # build its whole game with a setting always given. A handle made from it is not marked.
       def as_whole_game = with_options(@options, whole: true)
+
+      # The game as declared, before any smaller build was made of it (#slice and what it is made
+      # of). Public for a failed play's report, which asks which slice a build is.
+      def as_declared = with_options(@options.with(features_built: nil, starts: {}, left_out: []), settings: {})
 
       # Whether this handle was marked by #as_whole_game.
       def marked_whole? = @whole_game

@@ -576,8 +576,11 @@ module VBlank
         # +match+ is the match a tape replays (a Tape::Match), for the tape this playing makes, or nil;
         # +seed+ the seed this playing added to the game's random numbers, for the tape too, or nil.
         def initialize(title, cartridge, game, at_each_moment, save:, folder:, stepper: game, frame_stepper: stepper,
-                       led_in: false, in_passes: nil, match: nil, seed: nil, progress: Messages::Progress.silent)
+                       led_in: false, in_passes: nil, match: nil, seed: nil, progress: Messages::Progress.silent,
+                       where: Playthrough.in_words(title), keeps_picture_of_giving_up: true)
+          @keeps_picture_of_giving_up = keeps_picture_of_giving_up
           @title = title
+          @where = where
           @seed = seed
           @progress = progress
           @cartridge = cartridge
@@ -596,10 +599,11 @@ module VBlank
           @picture_files = {}
         end
 
-        # Play +frames+ frames with +buttons+ down, and write that on the tape.
+        # Write +frames+ frames with +buttons+ down on the tape, and play them. The tape is written
+        # first, so a game that stops with an error part way through has the frames on its tape.
         def hold(buttons, frames)
-          @stepper.step(frames, keys: Playthrough.key_mask(buttons))
           @taping.hold(buttons, frames)
+          @stepper.step(frames, keys: Playthrough.key_mask(buttons))
           @progress.show_detail("frame #{@taping.frames}")
         end
 
@@ -625,14 +629,17 @@ module VBlank
             @in_passes ? @frames_waited_on_game += 1 : @taping.hold(buttons, 1)
             @progress.show_detail("frame #{frames_played}")
           end
-          raise step.gave_up(title: @title, frame: frames_played, game: @game) unless held
+          unless held
+            raise step.gave_up(title: @title, frame: frames_played, game: @game, picture: @keeps_picture_of_giving_up)
+          end
 
           @taping.add_until(step) if @in_passes
         end
 
         # How many frames have been played: the tape's count, or for a playing counted in passes the
         # frames its passes took and those its steps that wait on the game took.
-        private def frames_played = @in_passes ? @stepper.frames_played + @frames_waited_on_game : @taping.frames
+        # Public for a playing whose steps are asked for one at a time (ImmediatePlaying).
+        def frames_played = @in_passes ? @stepper.frames_played + @frames_waited_on_game : @taping.frames
 
         # Ask the block what to press, a frame at a time, until it answers that it is done. The block is
         # asked before each frame, so what it sees is the frame just played, and what it answers
@@ -654,14 +661,14 @@ module VBlank
         def refuse_unusable_steering!(words, answer)
           unless answer.is_a?(Array)
             raise ArgumentError,
-                  "The block of `steer #{words.inspect}`, in playthrough #{@title.inspect}, answered #{answer.inspect}. " \
+                  "The block of `steer #{words.inspect}`, #{@where}, answered #{answer.inspect}. " \
                   "It must answer a list of the buttons to hold, like `[:up, :b]` or `[]` for none, " \
                   "or `#{Steer::DONE.inspect}` when the step is over."
           end
           unknown = (answer - Playthrough.pressable_buttons).first or return
 
           raise ArgumentError,
-                "The block of `steer #{words.inspect}`, in playthrough #{@title.inspect}, answered #{unknown.inspect}, " \
+                "The block of `steer #{words.inspect}`, #{@where}, answered #{unknown.inspect}, " \
                 "a button the console does not have. The buttons are #{Playthrough.pressable_button_words}."
         end
 
@@ -669,8 +676,11 @@ module VBlank
         #
         # In a folder of its own that nothing takes away, unlike everything else a playing
         # makes: the picture is what the error points at, so it has to be there after the
-        # playing is gone.
+        # playing is gone. A playing that keeps none (a test's play, which writes its own report)
+        # gets nil.
         def write_picture_of_frame
+          return unless @keeps_picture_of_giving_up
+
           write_screen(PictureFolder.new(Dir.mktmpdir("playthrough"), []), "frame-#{@taping.frames}", @game.frame_gba)
         end
 
@@ -679,6 +689,10 @@ module VBlank
           folder.write(name, pixels, width: @game.screen_width, height: @game.screen_height)
         end
 
+        # Cuts the tape at +frames+, for a playing whose game stopped with an error part way through
+        # a hold. Public for ImmediatePlaying.
+        def end_tape_at(frames) = @taping.end_at(frames)
+
         # A watching block has to answer yes or no. Ruby takes every number for yes, nought
         # included, so a block that answers one — `flags & 4`, the way the test is written in
         # C — would end the wait on its first frame whatever the game was doing.
@@ -686,7 +700,7 @@ module VBlank
           return if [true, false].include?(answer)
 
           raise ArgumentError,
-                "The block that waits until #{words}, in playthrough #{@title.inspect}, answered #{answer.inspect}. " \
+                "The block that waits until #{words}, #{@where}, answered #{answer.inspect}. " \
                 "It must answer true or false. To ask about a number, compare it, " \
                 "like `(game.var(:flags) & 4) != 0`."
         end
@@ -777,6 +791,9 @@ module VBlank
           "#{written.call(:key_q)} or #{written.call(:key_f5)}"
       end
 
+      # How an error says which playthrough a step is in.
+      def self.in_words(title) = "in playthrough #{title.inspect}"
+
       # The buttons as the console reads them: one bit apiece, each named for its button.
       def self.key_mask(buttons) = IR::Buttons.mask(buttons)
 
@@ -848,24 +865,27 @@ module VBlank
         end
 
         # Play frames on +stepper+ with the pattern's buttons down, until +game+ reads the value, each
-        # frame's buttons handed to the block once it is played. Whether the value was read in time.
+        # frame's buttons handed to the block before the frame is played, so that a game that stops
+        # with an error in a frame has it on the tape. Whether the value was read in time.
         def play_pattern(game, stepper)
           within.times do |played|
             return true if held?(game)
 
             buttons = buttons_on(played)
-            stepper.step(1, keys: Playthrough.key_mask(buttons))
             yield buttons
+            stepper.step(1, keys: Playthrough.key_mask(buttons))
           end
           held?(game)
         end
 
         # What a step that never held raises: the step as a tape writes it, and what the variable read
         # when it gave up, with the picture of the screen then. +title+ and +frame+ are as for GaveUp.
-        def gave_up(title:, frame:, game:)
-          folder = PictureFolder.new(Dir.mktmpdir("playthrough"), [])
-          picture = folder.write("frame-#{frame}", game.frame_gba, width: game.screen_width, height: game.screen_height)
-          GaveUp.new(title: title, words: tape_line, waited: within, frame: frame, picture: picture,
+        def gave_up(title:, frame:, game:, picture: true)
+          if picture
+            folder = PictureFolder.new(Dir.mktmpdir("playthrough"), [])
+            written = folder.write("frame-#{frame}", game.frame_gba, width: game.screen_width, height: game.screen_height)
+          end
+          GaveUp.new(title: title, words: tape_line, waited: within, frame: frame, picture: written,
                      tried: "repeated `#{tape_line}`, and #{var} still read #{game.var(var)}",
                      longer: "give the step a bigger `within:`, or a tape line `within 7200`")
         end
@@ -930,9 +950,10 @@ module VBlank
       class Script
         attr_reader :steps
 
-        # +title+ is the playthrough's name, for the errors to say whose script it is.
-        def initialize(title)
+        # +title+ is the playthrough's name, and +where+ how the errors of a step say whose step it is.
+        def initialize(title, where: Playthrough.in_words(title))
           @title = title
+          @where = where
           @steps = []
           @named = []
         end
@@ -1000,7 +1021,7 @@ module VBlank
           refuse_watch_without_words!(:steer, words)
           unless chooser
             raise ArgumentError,
-                  "`steer(#{words.inspect})` in playthrough #{@title.inspect} has no block. Give it a block that reads " \
+                  "`steer(#{words.inspect})` #{@where} has no block. Give it a block that reads " \
                   "the game and answers the buttons to hold, like `{ |game| game.var(:x) < 100 ? [:right] : :done }`."
           end
           refuse_invalid_frame_count!(:steer, within, keyword: "within:")
@@ -1039,13 +1060,13 @@ module VBlank
         def refuse_unusable_until!(var, value)
           unless var.is_a?(Symbol) && Tape::VARIABLE_NAME.match?(var)
             raise ArgumentError,
-                  "`repeat_until` in playthrough #{@title.inspect} was given #{var.inspect}. It must start with the " \
+                  "`repeat_until` #{@where} was given #{var.inspect}. It must start with the " \
                   "name of a variable of the game, as a symbol, like `repeat_until :screen, is: 3`."
           end
           return if value.is_a?(Integer)
 
           raise ArgumentError,
-                "`repeat_until #{var.inspect}` in playthrough #{@title.inspect} was given is: #{value.inspect}. " \
+                "`repeat_until #{var.inspect}` #{@where} was given is: #{value.inspect}. " \
                 "is: must be a whole number, the number the variable reads when the step is over."
         end
 
@@ -1055,10 +1076,10 @@ module VBlank
         def pattern_from(var, block)
           return [] unless block
 
-          steps = Script.new(@title).tap { |script| script.instance_eval(&block) }.steps
+          steps = Script.new(@title, where: @where).tap { |script| script.instance_eval(&block) }.steps
           if steps.empty? || !steps.all?(Hold)
             raise ArgumentError,
-                  "The block of `repeat_until #{var.inspect}` in playthrough #{@title.inspect} must hold only " \
+                  "The block of `repeat_until #{var.inspect}` #{@where} must hold only " \
                   "`press`, `hold` and `wait` steps. These are repeated until the step is over. To let frames go " \
                   "by with nothing pressed, leave out the block."
           end
@@ -1079,7 +1100,7 @@ module VBlank
           return if words.is_a?(String) && !words.strip.empty?
 
           raise ArgumentError,
-                "`#{step_name}` in playthrough #{@title.inspect} must start with a few words that say what it " \
+                "`#{step_name}` #{@where} must start with a few words that say what it " \
                 "waits for, like `#{step_name}(\"the file menu is up\")`. It was given #{words.inspect}."
         end
 
@@ -1087,7 +1108,7 @@ module VBlank
           return if watch.condition
 
           raise ArgumentError,
-                "`#{step_name}(#{watch.words.inspect})` in playthrough #{@title.inspect} has no block. " \
+                "`#{step_name}(#{watch.words.inspect})` #{@where} has no block. " \
                 "Give it a block that reads the game and is true when the wait is over, " \
                 "like `{ |game| game.var(:screen) == 1 }`."
         end
@@ -1097,7 +1118,7 @@ module VBlank
           return unless buttons.empty?
 
           raise ArgumentError,
-                "`#{step_name}` in playthrough #{@title.inspect} names no button. " \
+                "`#{step_name}` #{@where} names no button. " \
                 "Name one or more of #{button_list}. To let frames go by with nothing pressed, use `#{otherwise}`."
         end
 
@@ -1105,7 +1126,7 @@ module VBlank
           unknown = (buttons - Playthrough.pressable_buttons).first or return
 
           raise ArgumentError,
-                "`#{step_name} #{unknown.inspect}` in playthrough #{@title.inspect} names a button " \
+                "`#{step_name} #{unknown.inspect}` #{@where} names a button " \
                 "the console does not have. The buttons are #{button_list}."
         end
 
@@ -1115,7 +1136,7 @@ module VBlank
           return if frames.is_a?(Integer) && frames >= 1
 
           raise ArgumentError,
-                "`#{step_name}` in playthrough #{@title.inspect} was given #{keyword} #{frames.inspect}. " \
+                "`#{step_name}` #{@where} was given #{keyword} #{frames.inspect}. " \
                 "#{keyword} must be a whole number, 1 or more."
         end
 
@@ -1125,7 +1146,7 @@ module VBlank
         def refuse_unusable_moment!(name)
           problem = Moment.problem_with(name, named: @named, any_frames: @steps.length > @named.length) or return
 
-          raise ArgumentError, "moment #{name.inspect} in playthrough #{@title.inspect} #{MOMENT_PROBLEMS.fetch(problem)}"
+          raise ArgumentError, "moment #{name.inspect} #{@where} #{MOMENT_PROBLEMS.fetch(problem)}"
         end
 
         MOMENT_PROBLEMS = {
@@ -1145,12 +1166,13 @@ module VBlank
     # it gave up on, and where it left a picture of the screen at that frame — which is
     # usually the whole answer: the game is on a screen the script did not expect.
     class GaveUp < StandardError
-      attr_reader :words, :frame, :picture
+      attr_reader :words, :waited, :frame, :picture
 
       # The picture's path gets a line of its own, so it can be copied whole.
       def initialize(title:, words:, waited:, frame:, picture:, tried: "waited until #{words}",
                      longer: "give the step a bigger `within:`")
         @words = words
+        @waited = waited
         @frame = frame
         @picture = picture
         super("Playthrough #{title.inspect} #{tried}. That did not happen in #{waited} frames. " \

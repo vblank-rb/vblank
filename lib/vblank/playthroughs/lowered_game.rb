@@ -91,7 +91,7 @@ module VBlank
         count.times do
           next unless @fiber.alive?
 
-          @fiber.resume
+          resume_frame
           @frames += 1 if @fiber.alive?
         end
         self
@@ -101,11 +101,23 @@ module VBlank
       # game that has ended finishes no more.
       def passes = @frames
 
+      # The error the game stopped with as it played a frame, or nil.
+      attr_reader :stopped_by
+
       # :yjit or :none, as the Ruby that plays a game built as Ruby reports of itself; nil for a way that
       # does not report it (the interpreter runs in this Ruby, C needs no compiler, node's is always on).
       def running_jit = (@run.running_jit if @run.respond_to?(:running_jit))
 
-      def var(name) = @run.var(name)
+      # The variables asked for by name, in the order first asked.
+      def names_asked = @names_asked ||= []
+
+      def var(name)
+        @run.var(name).tap { names_asked << name.to_sym unless names_asked.include?(name.to_sym) }
+      end
+
+      # Every variable, list and pool of the game as they stand now (IR::Backends::Reference::ReadingBack).
+      def game_state = @run.game_state
+
       def var?(name) = @run.var?(name)
       def raw_var(name) = @run.raw_var(name)
       def sprite(name) = @run.sprite(name)
@@ -144,6 +156,13 @@ module VBlank
       end
 
       private
+
+      def resume_frame
+        @fiber.resume
+      rescue StandardError => e
+        @stopped_by = e
+        raise
+      end
 
       def pressed(keys) = Playthrough.pressable_buttons.select { |button| keys.anybits?(Playthrough.key_mask([button])) }
     end

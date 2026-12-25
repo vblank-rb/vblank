@@ -2027,6 +2027,12 @@ module VBlank
 
         def fixed_width_lists = @fixed_width_lists || []
 
+        # What kind of value each given setting's text is read as, by name (Builder::Settings), for
+        # a failed play's report: empty for a game given none.
+        attr_writer :given_setting_kinds
+
+        def given_setting_kinds = @given_setting_kinds || {}
+
         def copy
           super.tap do |made|
             made.game_folder = game_folder
@@ -2034,6 +2040,7 @@ module VBlank
             made.collection_lines = collection_lines
             made.array_parts = array_parts
             made.fixed_width_lists = fixed_width_lists
+            made.given_setting_kinds = given_setting_kinds
           end
         end
 
