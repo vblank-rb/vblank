@@ -1424,7 +1424,7 @@ class TestFlagThenNumber < Minitest::Test
 
   # A String that may be nil is one `compact` may drop, which the build cannot count yet.
   def test_compact_of_a_string_that_may_be_nil_is_refused
-    refused("[name, 1].compact", /holds a String and whole numbers.*cannot run on the console yet/m) do
+    refused("[name, 1].compact", /`compact` of an Array.*\(`name`\).*test `name` for nil first/m) do
       passes = kept = 0
       game_loop do
         passes += 1

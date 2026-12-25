@@ -122,7 +122,7 @@ module VBlank
         in [:[] | :at, Integer => at] then settled(items[at], node)
         in [:first] then settled(items.first, node)
         in [:last] then settled(items.last, node)
-        in [:compact] if items.none? { |item| may_be_nil?(item.is_a?(Order::Taken) ? item.value : item) } then make_array(node, items.compact)
+        in [:compact] then compact_items(node, items)
         in [:drop, Integer => count] if count >= 0 then make_array(node, items.drop(count))
         in [:take, Integer => count] if count >= 0 then make_array(node, items.take(count))
         in [:sum] if items.all? { |item| ArrayRoom::KINDS.key?(Kinds.of(item.is_a?(Order::Taken) ? item.value : item)) }
@@ -136,6 +136,21 @@ module VBlank
         in [:<=>, Walk::PlayedArray | Array => other] then array_order(node, items, other.is_a?(Walk::PlayedArray) ? other.items : other)
         else ArrayCalls::NOT_ANSWERED
         end
+      end
+
+      # `items.compact`, where the build can tell which of the items are nil.
+      def compact_items(node, items)
+        at = items.index { |item| may_be_nil?(item.is_a?(Order::Taken) ? item.value : item) }
+        at ? refuse_unsure_compact!(node, items.size, at) : make_array(node, items.compact)
+      end
+
+      # Refuses `[name, 1].compact`, of +count+ items, where the one at +at+ is nil on some passes.
+      def refuse_unsure_compact!(node, count, at)
+        written = node.receiver.elements if node.receiver.is_a?(Prism::ArrayNode) && node.receiver.elements.size == count
+        maybe = "`#{written[at].slice}`" if written && !written[at].is_a?(Prism::SplatNode)
+        refuse_not_built_with_fix!(node, "`compact` of an Array with an item that is nil on some passes#{" (#{maybe})" if maybe}",
+                                   why: "The answer then has a different size from pass to pass.",
+                                   fix: "To fix this, test #{maybe || 'that item'} for nil first, and make the Array without `compact` in each case.")
       end
 
       # `items.reduce(operator)` or, given a +start+, `items.reduce(start, operator)`: the items
