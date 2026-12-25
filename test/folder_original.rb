@@ -72,7 +72,7 @@ module FolderOriginal
       tiles :walls, 0 => :wall_a, 1 => :wall_b
       background :room, tiles: :walls, map: [[0, 1, 0, 1], [1, 0, 1, 0]]
       heights = table :heights, pack[:heights]
-      step = var :step, 0
+      step = 0
       game_loop do
         draw_rect_at heights[step] * 4, 40, 4, 4, :white
         step = (step + 1) & 15

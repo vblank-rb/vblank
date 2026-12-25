@@ -33,7 +33,7 @@ module RecordedFractionVolumeGames
         game_loop { wait_vblank }
       else
         effects = sound_effects(:sfx, { chime: score })
-        passes = var :passes, 0
+        passes = 0
         game_loop do
           passes += 1
           effects.play 0 if passes == 2

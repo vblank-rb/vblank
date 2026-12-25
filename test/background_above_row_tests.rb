@@ -24,8 +24,8 @@ module BackgroundAboveRowTests
       layer(:under) { background :field, tiles: :field_set, map: Array.new(32) { "#" * 32 } }
       layer :over do
         bar = background :bar, tiles: :bar_set, map: Array.new(4) { "t" * 32 } + Array.new(4) { "l" * 32 }, above_row: ROWS
-        slid = var :slid, 0
-        changes = var :changes, 0
+        slid = 0
+        changes = 0
         game_loop do
           changes += 1
           slid += 4 if held(:a) && slid < 32
@@ -52,7 +52,7 @@ module BackgroundAboveRowTests
       background :walls, tiles: :field_set, map: Array.new(32) { "#" * 32 } if beside_two
       bar = background :bar, tiles: :bar_set, map: Array.new(32) { |row| (row / 4 == 1 ? "l" : "t") * 32 },
                              above_row: ROWS
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         bar.scroll_to 0, ROWS if passes == 3
@@ -73,8 +73,9 @@ module BackgroundAboveRowTests
       image(:low_tile, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       tiles :field_set, "#" => :field_tile
       tiles :bar_set, "t" => :top_tile, "l" => :low_tile
+      # `var`: never written, and picked by its name; a plain number would be fixed at build.
       var :state, 0
-      passes = var :passes, 0
+      passes = 0
       scene(:stage) do
         background :field, tiles: :field_set, map: Array.new(32) { "#" * 32 }
         bar = background :bar, tiles: :bar_set, map: Array.new(32) { |row| (row / 4 == 1 ? "l" : "t") * 32 },
@@ -131,8 +132,8 @@ module BackgroundAboveRowTests
       image(:top_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :field_set, "#" => :field_tile
       tiles :bar_set, "t" => :top_tile
-      state = var :state, 0
-      passes = var :passes, 0
+      state = 0
+      passes = 0
       scene(:held) do
         background :full, tiles: :bar_set, map: Array.new(8) { "t" * 32 }, above_row: ROWS
       end
@@ -179,7 +180,7 @@ module BackgroundAboveRowTests
       screen :tiled
       if crossing
         image(:crossing, "#" => :red) { Array.new(CROSSING_SIDE) { "#" * CROSSING_SIDE }.join("\n") }
-        climb = var :climb, 0
+        climb = 0
         square = sprite :crossing, at: [CROSSING_X, CROSSING_START]
       end
       image(:floor_art, "#" => :red, "." => :blue) { STRIPES.join("\n") }
@@ -359,6 +360,7 @@ module BackgroundAboveRowTests
       image(:top_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :bar_set, "t" => :top_tile
       background :score, tiles: :bar_set, map: Array.new(4) { "t" * 32 }, above_row: ROWS, alone: :without_sprites
+      # `var`: never written, and picked by its name; a plain number would be fixed at build.
       var :state, 0
       scene(:stage) { background :lives, tiles: :bar_set, map: Array.new(2) { "t" * 32 }, above_row: 16, alone: true }
       game_loop { call({ 0 => :stage }, number: :state) }
@@ -386,8 +388,8 @@ module BackgroundAboveRowTests
       image(:bar_art, "#" => :white, "." => :transparent) { STEPS.join("\n") }
       tiles :field_set, "#" => :field_tile
       tiles :bar_set, "a" => :bar_art
-      state = var :state, 0
-      passes = var :passes, 0
+      state = 0
+      passes = 0
       background :field, tiles: :field_set, map: Array.new(32) { "#" * 32 }
       scene(:held) { background :alone_bar, tiles: :bar_set, map: Array.new(4) { "a" * 32 }, above_row: ROWS, alone: true }
       if after == :plain_bar

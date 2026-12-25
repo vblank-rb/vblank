@@ -73,7 +73,7 @@ module SubtractingLayerGames
       full = Array.new(32) { "#" * 32 }
       half = Array.new(32) { ("#" * 16) + (" " * 16) }
       layers :back, :walkers, :words, :light
-      where = var :where, 0
+      where = 0
       scene :title do
         layer(:back) { background :title_floor, tiles: :sands, map: full }
         layer(:words, transparency: transparency, shows: shows, shows_behind: shows_behind) { background :name, tiles: :letters, map: half }

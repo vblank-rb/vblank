@@ -9,7 +9,8 @@ module SceneBackdropBesideLoopGames
   private def scene_backdrop_game(in_scene:, in_loop:, timer: nil, last: nil)
     VBlank.game("SCENEBD", consoles: [game_console]) do
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
-      pass = var :pass, 0
+      pass = 0
+      # `var`: never written, so a plain number would pick the scene at build.
       mode = var :mode, 0
       scene(:play) do
         in_scene ? screen(:tiled, backdrop: in_scene) : screen(:tiled)
@@ -35,6 +36,7 @@ module SceneBackdropBesideLoopGames
   private def first_scene_screen_game(draws:)
     VBlank.game("FIRSTBD", consoles: [game_console]) do
       image(:hero, "#" => :red) { (["########"] * 8).join("\n") }
+      # `var`: never written, so a plain number would pick the scene at build.
       mode = var :mode, 0
       scene(:play) do
         screen :tiled, backdrop: :blue

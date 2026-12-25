@@ -47,7 +47,7 @@ module SharesPackColorsGame
       walks = (0...(COLOR_PALETTE.length / COLOR_BANK_SIZE)).to_h do |at|
         [:"palette_#{at}", color_walk(:"palette_#{at}", from: :black, steps: COLOR_WALK_STEPS)]
       end
-      step = var :step, 0
+      step = 0
       game_loop do
         world.draw_with(walks, showing: step)
         belt&.show(step % 4)

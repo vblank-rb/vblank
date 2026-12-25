@@ -26,9 +26,9 @@ module TintedHandover
       TintedHandover.say_screen(self, from)
       image(:ground, "#" => ground) { tile }
       tiles :grass, "#" => :ground
-      state = var :state, 0
+      state = 0
       ticks = 0
-      level = var :level, 0
+      level = 0
       screens.each_with_index do |kind, i|
         scene :"screen#{i}" do
           TintedHandover.say_screen(self, kind)

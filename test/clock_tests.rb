@@ -23,8 +23,8 @@ module ClockTests
     b.instance_eval do
       now = clock
       present = 0
-      set = var :set, 0
-      hour = var :hour, -1
+      set = 0
+      hour = -1
       game_loop do
         present = 1 if now.present?
         set = 1 if now.set?
@@ -69,13 +69,16 @@ module ClockSetToTests
     b = Builder.new
     b.instance_eval do
       now = clock
+      # `var`: this reading is a variable's starting value, made before the save is read back. The
+      # plain number under it is read after it.
       var :hour_at_power_on, now.hour
-      before_the_loop = var :hour_before_the_loop, -1
-      before_the_loop = now.hour
+      hour_before_the_loop = now.hour
       passes = 0
-      set = var :set, 0
+      set = 0
+      # `var`: one number for each reading, under the reading's name.
       readings = TIME.to_h { |name| [name, var(name, -1)] }
       game_loop do
+        hour_before_the_loop = -1 if pressed(:a) # a write, so that it is a number the game keeps
         now.set_to(**to) if passes == set_on_pass
         readings[:hour] = now.hour
         readings[:minute] = now.minute

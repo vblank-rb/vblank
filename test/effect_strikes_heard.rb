@@ -75,8 +75,8 @@ module EffectStrikesHeard
       sound_driver interrupts_per_second: wakes if wakes
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       sfx = sound_effects :sfx, { chime: effect }
-      started = var :started, 0
-      sounded = var :sounded, 0
+      started = 0
+      sounded = 0
       game_loop do
         if started == 0 && frames_since_power_on >= STARTED_ON
           started = 1
@@ -162,7 +162,7 @@ module EffectStrikesHeard
       sound_driver interrupts_per_second: wakes if on_timer
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { chime: effect }
-      started = var :started, 0
+      started = 0
       game_loop do
         music.play 0
         if started == 0 && frames_since_power_on >= RELEASE_ASKED_ON

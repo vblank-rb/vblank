@@ -185,8 +185,8 @@ module StatusBarGames
       tiles :score_tiles, "#" => :blue_art
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
       sprite :ball, at: [40, screen_height - 12]
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:menu) do
         bar = status_bar :menu_bar, tiles: :menu_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
         bar.covers_sprites = true
@@ -242,7 +242,8 @@ module StatusBarGames
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
       bar = status_bar :score, tiles: :bar_tiles, map: ["w" * 32, "w" * 32], top: screen_height - BAR_HEIGHT
       text = table :text, numbers
-      step = var :step, 0
+      step = 0
+      # `var`: never written, so a plain number would pick the cell at build.
       column = var :column, 0
       game_loop do
         if step == 2
@@ -311,8 +312,8 @@ module BarAsPaintedScreenTakesOverTests
   private def bar_over_painted_title(bar_runs_on_title:)
     last_pass_with_bar = bar_runs_on_title ? 1000 : 4
     routine_bar_game do
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:play) { screen :tiled; background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
       scene(:title) { screen :bitmap; fill_rect 10, 10, 30, 30, :blue }
       game_loop do

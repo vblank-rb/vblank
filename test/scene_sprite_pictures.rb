@@ -65,9 +65,9 @@ module SceneSpritePictures
           sprite :"#{scene}_walker", at: [40, 40], frames: names, rate: 1
         end
       end
-      state = var :state, 0
+      state = 0
       tick = 0
-      seen = var :seen, 0 if clock
+      seen = 0 if clock
       game_loop do
         tick += 1
         seen = frames_since_power_on if seen

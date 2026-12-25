@@ -37,12 +37,12 @@ module InterruptedWalks
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      waiting = var :waiting, 0
-      mine = var :mine, 0
-      steps = var :steps, 0
-      walks = var :walks, 0
-      short = var :short, 0
-      done = var :done, 0
+      waiting = 0
+      mine = 0
+      steps = 0
+      walks = 0
+      short = 0
+      done = 0
       func(:own_step) { mine += 1 if waiting == 1 }
       func(:any_step) { steps += 1 }
       func(:walk) do

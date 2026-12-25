@@ -19,7 +19,7 @@ module WakeOnTheBlankTests
       sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame) if driver
       enable_sound
       effects = sound_effects :sfx, { chime: score }
-      asked = var(:asked, 0)
+      asked = 0
       game_loop do
         effects.play :chime if asked == 0
         asked = 1

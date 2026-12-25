@@ -15,7 +15,7 @@ module SongShapesAcrossAClockChange
       sound_driver interrupts_per_second: 240
       music = songs :music, [tune]
       music.play 0
-      pass = var(:pass, 0)
+      pass = 0
       game_loop do
         sound_driver_clock :timer if pass == 60
         sound_driver_clock :frames if pass == 120

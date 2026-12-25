@@ -29,7 +29,7 @@ module PaletteWalkTests
       image(:wall, "#" => :red, "." => :blue) { "#######.\n" * 8 }
       tiles :set, "#" => :wall
       background :field, tiles: :set, map: Array.new(16) { "#" * 18 }
-      level = var :level, 30
+      level = 30
       game_loop do
         level = (level + step) % 100
         tint :red, level

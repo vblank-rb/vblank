@@ -139,9 +139,9 @@ module SceneColorGames
           image :"#{name}_sprite_#{which}", width: 8, height: 8, data: SceneColorGames.sprite_picture(scene, which)
         end
       end
-      state = var :state, 0
-      pass = var :pass, 0
-      level = var :level, 0
+      state = 0
+      pass = 0
+      level = 0
       scene(:one) do
         background :one_world, tiles: pack[:video], map: pack[:one_map], colors: pack[:one_colors], across: 4, cell: 8
         SPRITES_AT.each_with_index { |at, which| sprite :"one_sprite_#{which}", at: at }
@@ -214,8 +214,8 @@ module SceneColorGames
       image :logo, width: 8, height: 8, data: halves.(TITLE_LISTS[:screen][1], TITLE_LISTS[:screen][2]), colors: :screen_colors
       image :lamp, width: 8, height: 8, data: halves.(TITLE_LISTS[:lights][1], TITLE_LISTS[:lights][2]), colors: :lights_colors
       LAIR_SPRITES.times { |which| image :"lair_#{which}", width: 8, height: 8, data: SceneColorGames.lair_picture(which) }
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       scene(:title) do
         sprite(:logo, at: LOGO_AT).draw_with :screen_colors
         sprite(:lamp, at: LAMP_AT).draw_with :lights_colors
@@ -257,8 +257,8 @@ module SceneColorGames
       image :lamp, width: 8, height: 8, data: halves.(lights[1], lights[2]), colors: :lights_colors
       image :glow, width: 8, height: 8, data: halves.(lights[2], lights[1]), colors: :lights_colors
       SHARED_POSE_LAIR_SPRITES.times { |which| image :"lair_#{which}", width: 8, height: 8, data: SceneColorGames.lair_picture(which) }
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       scene(:title) { sprite(:lamp, frames: %i[lamp glow], rate: 2, at: LAMP_AT).draw_with :lights_colors }
       scene(:shop) { sprite(:glow, at: [50, 10]) }
       scene(:lair) do
@@ -315,8 +315,8 @@ module SceneColorGames
         image :"whole_#{list}", width: 8, height: 8, colors: :"line_#{list}",
                                 data: Array.new(64) { |i| SceneColorGames.list_color(list, 1 + (i % 15)) }
       end
-      state = var :state, 0
-      pass = var :pass, 0
+      state = 0
+      pass = 0
       scene(:title) { sprite :badge, at: [100, 100] }
       scene(:pieces) do
         LIST_PICTURE_PLACES.each_index { |which| sprite :"piece_#{which}", at: SceneColorGames.list_picture_at(which) }

@@ -55,7 +55,7 @@ module PoseColorListGames
     pose_colors_game(**lists) do
       ship = sprite :ship, at: AT, facing: { left: :left, right: :right }
       instance_exec(ship, &before) if before
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         ship.face :right if pass >= TURN_PASS
@@ -79,7 +79,7 @@ module PoseColorListGames
       background(:title, tiles: :title_set, map: ["wc"]).draw_with({ warm: :warm, cold: :cold })
       ship = sprite :ship, at: AT, facing: { orange_first: :orange_first, right: :right }
       ship.draw_with({ warm: :warm, cold: :cold })
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         ship.face :right if pass >= TURN_PASS
@@ -99,7 +99,7 @@ module PoseColorListGames
       guards = pool :guard, x: 0, y: 0, way: 0, capacity: 2, facing: { left: :left, right: :right }
       guards.spawn x: AT[0], y: AT[1], way: 0
       guards.spawn x: 80, y: 40, way: 1
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         guards.each do |guard|

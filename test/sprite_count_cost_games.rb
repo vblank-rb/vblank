@@ -21,7 +21,7 @@ module SpriteCountCostGames
       things = Array.new(declared) { |i| sprite :"thing_#{i}", at: [(i * 29) % 200, (i * 17) % 120], facing: { down: :block } }
       draw_in_order(*things) if ordered
       things.drop(SHOWING).each(&:hide)
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         things.first(SHOWING).each_with_index { |thing, i| thing.y = (t + (i * 23)) & 127 }
@@ -67,8 +67,8 @@ module SpriteCountCostGames
     VBlank.game("SCENE SPRITES", consoles: [console]) do
       screen :tiled
       image(:block, "#" => :red) { block }
-      where = var :where, 0
-      t = var :t, 0
+      where = 0
+      t = 0
       scene(:play) do
         actors = Array.new(SHOWING) { |i| sprite :"actor_#{i}", at: [i * 40, 20], facing: { down: :block } }
         actors.each_with_index { |actor, i| actor.y = (t + (i * 23)) & 127 }

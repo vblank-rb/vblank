@@ -10,6 +10,7 @@ require "tmpdir"
 module ProbeByNameTests
   private def named_game
     VBlank.build("BYNAME", console: console, out: nil, err: nil) do
+      # `var`: the probe reads each by its name and width, and the game never writes them.
       var :hearts, 3
       var :lift, -3, width: :byte
       var :drop, -100_000
@@ -18,7 +19,7 @@ module ProbeByNameTests
       sprite :spot, image: :dot, at: [30, 40]
       trail = list :trail, capacity: 4
       guards = pool :guards, x: 0, capacity: 3
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         if step == 1

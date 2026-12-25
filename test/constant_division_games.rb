@@ -10,8 +10,9 @@ module ConstantDivisionGames
   # which no lowering can know while building. With +small+ the numbers stay under 32768.
   def digits_game(console, divisor, repeats:, small: false)
     VBlank.game("DIGITS", consoles: [console]) do
-      total = var :total, 0
-      n = var :n, 0
+      total = 0
+      n = 0
+      # `var`: never written, so a plain number would be one the build knows.
       d = var :d, 10
       game_loop do
         if small

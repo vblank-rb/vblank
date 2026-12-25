@@ -31,7 +31,7 @@ module BackgroundSwitchTests
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :sky_set, "#" => :green_tile
       tiles :front_set, "#" => :red_tile
-      passes = var :passes, 0
+      passes = 0
       layers :back, :front
       layer(:back) { background :sky, tiles: :sky_set, map: Array.new(32) { "#" * 32 } }
       layer :front do
@@ -83,8 +83,8 @@ module BackgroundSwitchTests
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :sky_set, "#" => :green_tile
       tiles :front_set, "#" => :red_tile
-      state = var :state, 0
-      passes = var :passes, 0
+      state = 0
+      passes = 0
       layers :back, :front
       layer(:back) { background :sky, tiles: :sky_set, map: Array.new(32) { "#" * 32 } }
       scene(:hidden) do

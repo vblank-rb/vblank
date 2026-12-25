@@ -19,7 +19,7 @@ module BackgroundOrderTests
         func(:put_front) { background :front, tiles: :reds, map: CHECKED_MAP }
         self.sprite :ball, at: [100, 100] if sprite
         call :put_front
-        step = var :step, 0
+        step = 0
         game_loop do
           step += 1
           call :put_late if step == 3
@@ -34,8 +34,8 @@ module BackgroundOrderTests
   def test_a_shared_background_put_up_over_a_scenes_own_stays_behind_it
     prog = ordered_game do
       func(:put_late) { background :late, tiles: :greens, map: FULL_MAP }
-      state = var :state, 0
-      step = var :step, 0
+      state = 0
+      step = 0
       scene(:one) { background :one, tiles: :reds, map: CHECKED_MAP }
       scene(:two) { background :two, tiles: :blues, map: CHECKED_MAP }
       game_loop do
@@ -53,8 +53,8 @@ module BackgroundOrderTests
   def test_a_shared_background_stays_behind_a_scenes_own_after_a_painted_screen
     prog = ordered_game do
       func(:put_late) { background :late, tiles: :greens, map: FULL_MAP }
-      state = var :state, 0
-      step = var :step, 0
+      state = 0
+      step = 0
       scene(:title) do
         screen :bitmap
         fill_rect 10, 10, 30, 30, :white
@@ -84,6 +84,7 @@ module BackgroundOrderTests
         layer(:sky) { background :sky, tiles: :blues, map: FULL_MAP }
         if in_a_scene
           scene(:play) { background :front, tiles: :reds, map: CHECKED_MAP }
+          # `var`: never written, and picked by its name; a plain number would be fixed at build.
           state = var :state, 0
           game_loop { call({ 0 => :play }, number: :state) }
         else

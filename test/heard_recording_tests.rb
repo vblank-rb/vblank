@@ -29,7 +29,7 @@ module HeardRecordingTests
     VBlank.build("HEARD", console: console, out: nil, err: nil) do
       enable_sound mix_rate: 13_379
       ha = sample :ha, pcm: samples, rate: rate
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         ha.play if pass == at

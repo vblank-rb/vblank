@@ -32,7 +32,7 @@ module SongInstrumentsSharing
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song(:tune) { tempo 150; voice(:melody, plays: :piano, &tune) } # a quarter is 24 frames
       clips = (0...CLIPS).map { |n| sample :"s#{n}", pcm: [25 + n, -25 - n] * 1000, rate: 2000 }
-      pass = var :pass, 0
+      pass = 0
       play_song :tune
       game_loop do
         pass += 1
@@ -198,7 +198,7 @@ module SongInstrumentsTests
       instrument :piano, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       song(:tune) { voice(:melody, plays: :piano) { note :C4, :whole } }
       song(:beeps) { note :C5, :whole }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if pass < 10

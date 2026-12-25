@@ -21,7 +21,7 @@ module UnsignedPlaceCostGames
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
       walkers = pool :walker, place_x: 0, place_y: 0, capacity: 8
       things.times { |i| walkers.spawn(place_x: 40_000 + (i * 3000), place_y: 1000 * i) }
-      past = var :past, 0
+      past = 0
       func(:step_all) do
         walkers.each do |w|
           w.place_x = (w.place_x + 96) & 0xFFFF

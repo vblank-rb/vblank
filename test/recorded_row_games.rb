@@ -24,7 +24,7 @@ module RecordedRowGames
       instrument :thump, pcm: [30, -30] * 300, rate: 8000, note: :C4, envelope: envelope
       instrument :tick, pcm: [60, -60] * 100, rate: 8000, note: :C4, envelope: envelope
       music = songs :music, [song]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 0
         count = count + 1

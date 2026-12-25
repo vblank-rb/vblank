@@ -24,7 +24,7 @@ module ScreenBackdropGames
     b.instance_eval do
       screen :tiled
       ScreenBackdropGames.declare_corner_tile(self)
-      state = var :state, 0
+      state = 0
       tick = 0
       scene(:title) do
         screen(:tiled, **title_screen) if title_screen

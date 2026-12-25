@@ -241,7 +241,7 @@ module PackGames
           set = sprite_tiles :ball_tiles, count: 4, colors: :ball
           image :spin, tiles_from: :ball_tiles, pieces: [[0, 0, 0], [8, 0, 1], [0, 8, 2], [8, 8, 3]]
           sprite :ball, at: [40, 20], facing: { spin: :spin }
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             set.copy_from :hero, at: 0, count: 4, to: 0 if pass == 1
@@ -396,7 +396,7 @@ module PackGames
           slots.pixels :art, at: 0, count: ART_BYTES
         end
         instance_exec(pack, &declares)
-        shown = var :shown, 7
+        shown = 7
         game_loop do
           clear_screen :blue
           draw_number shown, 10, 10, digits: 3, font: :numerals
@@ -586,7 +586,7 @@ module PackGames
           list = :"arena_colors_#{bank}"
           [list, color_walk(list, from: :black, steps: WALK_STEPS) + [list]]
         end
-        step = var :step, 0
+        step = 0
         fade_in frames: 1
         game_loop do
           arena.draw_with(walks, showing: step)
@@ -679,7 +679,7 @@ module PackGames
         words = [ADVANCE_CELL.(1), ADVANCE_CELL.(2, bank: 1), ADVANCE_CELL.(3), ADVANCE_CELL.(1, bank: 1, mirrored: true)]
         advance_background(folder, options, words, across: 4) do |world|
           lists.each_with_index { |list, at| colors :"other_#{at}", list }
-          step = var :step, 0
+          step = 0
           game_loop do
             world.draw_with({ palette_0: %i[other_0 other_1], palette_1: %i[other_2 other_3] }, showing: step)
             wait_vblank
@@ -693,7 +693,7 @@ module PackGames
         lists = [3, 5].map(&TURNED_LIST)
         advance_background(folder, options, [ADVANCE_CELL.(1), ADVANCE_CELL.(2, mirrored: true), ADVANCE_CELL.(3)], across: 3) do |world|
           lists.each_with_index { |list, at| colors :"other_#{at}", list }
-          step = var :step, 0
+          step = 0
           game_loop do
             world.draw_with({ palette_0: %i[other_0 other_1], palette_1: %i[other_0 other_1] }, showing: step)
             wait_vblank
@@ -715,7 +715,7 @@ module PackGames
         advance_background(folder, options, WORDS_OF_TWO_BANKS, across: 4) do |world|
           walks = { palette_0: color_walk(:palette_0, from: :black, steps: WALK_STEPS),
                     palette_1: color_walk(:palette_1, from: :black, steps: WALK_STEPS) }
-          step = var :step, 0
+          step = 0
           game_loop do
             world.draw_with(walks, showing: step)
             wait_vblank
@@ -727,7 +727,7 @@ module PackGames
       game(:background_given_one_walk_alone, passes: WALK_STEPS + 3) do |folder, options|
         words = [ADVANCE_CELL.(1, bank: 1), ADVANCE_CELL.(2, bank: 1, mirrored: true), ADVANCE_CELL.(3, bank: 1)]
         advance_background(folder, options, words, across: 3) do |world|
-          step = var :step, 0
+          step = 0
           game_loop do
             world.draw_with color_walk(:palette_1, from: :white, steps: WALK_STEPS), showing: step
             wait_vblank
@@ -744,7 +744,7 @@ module PackGames
         genesis_background(folder, options, words, across: 3) do |world|
           walks = { palette_0: color_walk(:palette_0, from: :black, steps: WALK_STEPS),
                     palette_1: color_walk(:palette_1, from: :white, steps: WALK_STEPS) }
-          step = var :step, 0
+          step = 0
           game_loop do
             world.draw_with(walks, showing: step)
             wait_vblank
@@ -776,7 +776,7 @@ module PackGames
           image :dot, width: 8, height: 8, places: Array.new(64, 2), colors: :palette_1
           dot = sprite :dot, at: [40, 40]
           dot.draw_with :palette_1
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             recolor :palette_1, %i[other palette_0], showing: pass - 2
             pass += 1
@@ -800,7 +800,7 @@ module PackGames
             image :"dot_#{at}", width: 8, height: 8, places: Array.new(64, 2), colors: bank
             sprite(:"dot_#{at}", at: [40 + (at * 20), 40]).draw_with bank
           end
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             recolor :palette_0, :first if pass >= 3
@@ -824,7 +824,7 @@ module PackGames
           screen :tiled
           shimmers = Array.new(4) { |bank| colors :"shimmer#{bank}", pack[:shimmer].bank(bank) }
           rays = background :rays, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 4
-          step = var :step, 0
+          step = 0
           game_loop do
             rays.draw_with({ palette_1: shimmers }, showing: step)
             wait_vblank
@@ -835,7 +835,7 @@ module PackGames
       game(:background_from_the_pack_faded, passes: 7) do |folder, options|
         words = [ADVANCE_CELL.(1), ADVANCE_CELL.(2, bank: 1), ADVANCE_CELL.(3), ADVANCE_CELL.(1, bank: 1, mirrored: true)]
         advance_background(folder, options, words, across: 4) do |_world|
-          level = var :level, 0
+          level = 0
           game_loop do
             fade :black, level
             wait_vblank
@@ -947,7 +947,7 @@ module PackGames
           world.draw_with({ town_colors_0: :town_colors_0, town_colors_1: :town_colors_1 })
           image :dot, width: 8, height: 8, places: Array.new(64, 2), colors: :town_colors_1
           sprite(:dot, at: [40, 40]).draw_with :town_colors_1
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             recolor :town_colors_1, %i[other town_colors_0], showing: pass - 2 if pass >= 2
@@ -1047,7 +1047,7 @@ module PackGames
         lists = [3, 5].map(&FOUR_COLOR_LIST)
         built(*map_cells_game_and_file(folder, :gbc, set_cells: ->(pack) { pack[:changes] }, changes: 3, options: options) do |world|
           lists.each_with_index { |list, at| colors :"other_#{at}", list }
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             world.draw_with({ palette_1: %i[other_0 other_1] }, showing: pass - 2)
             wait_vblank
@@ -1064,7 +1064,7 @@ module PackGames
         end
         built(*map_cells_game_and_file(folder, :gbc, set_cells: ->(pack) { pack[:changes] }, changes: 3, before: before,
                                                      options: options) do |world|
-          tick = var :tick, 0
+          tick = 0
           game_loop do
             wait_vblank
             tick += 1
@@ -1084,7 +1084,7 @@ module PackGames
             image :"dot_#{at}", width: 8, height: 8, places: Array.new(64, 2), colors: bank
             sprite(:"dot_#{at}", at: [40 + (at * 20), 40]).draw_with bank
           end
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             world.set_cell 2, 0, 1 if pass == 2
@@ -1099,7 +1099,7 @@ module PackGames
         base = ADVANCE_CELL.(FIRST_FONT_TILE, bank: 1)
         advance_cells_game(folder, options, MAP_TILES.flatten.map { |tile| ADVANCE_CELL.(tile) }, set_cells: base..(base + 1)) do |world|
           lists.each_with_index { |list, at| colors :"other_#{at}", list }
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             world.draw_with({ palette_1: %i[other_0 other_1] }, showing: pass - 2)
             wait_vblank
@@ -1118,7 +1118,7 @@ module PackGames
           image :dot, width: 8, height: 8, places: Array.new(64, 2), colors: :palette_1
           dot = sprite :dot, at: [40, 40]
           dot.draw_with :palette_1
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             recolor :palette_1, %i[other palette_0], showing: pass - 3
             pass += 1
@@ -1141,7 +1141,7 @@ module PackGames
             image :"dot_#{at}", width: 8, height: 8, places: Array.new(64, 2), colors: bank
             sprite(:"dot_#{at}", at: [40 + (at * 20), 40]).draw_with bank
           end
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             world.set_cell 2, 0, base + 1 if pass == 2
@@ -1153,6 +1153,7 @@ module PackGames
       # `set_tile` names a tile of the background's own, and which tiles the map draws is in the file.
       game(:set_tile_by_a_number_on_a_pack_background, passes: 4) do |folder, options|
         advance_cells_game(folder, options, MAP_TILES.flatten.map { |tile| ADVANCE_CELL.(tile) }, set_cells: [ADVANCE_CELL.(3)]) do |world|
+          # `var`: a plain number is refused, the build taking tile 0 as a cell it was not told of.
           which = var :which, 0
           game_loop do
             wait_vblank
@@ -1242,7 +1243,7 @@ module PackGames
           repeat(64) { canvas.push 0x21 }
           box = tiles :box, from: canvas, count: 2, colors: :ink
           background :front, tiles: :box, map: [[1, 2]]
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             if pass == 2
@@ -1269,7 +1270,7 @@ module PackGames
           repeat(32) { canvas.push 0x21 }
           letter = image :letter, from: canvas, width: 8, height: 8, colors: :ink
           tag = sprite :letter, at: [40, 20]
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             tag.draw_with :other_ink if pass >= 4
@@ -2060,7 +2061,7 @@ module PackGames
       game(:backgrounds_of_two_shapes_viewed_in_one_slot, passes: 5) do |folder, options|
         built(*two_shapes_game_and_file(slot_view_original(folder), views: true, options: options) do |layer|
           layer.turns_around(*PIVOT, map_point: MIDDLE).scale(2.0)
-          spin = var :spin, 0
+          spin = 0
           game_loop do
             spin += 11
             layer.rotate! spin
@@ -2154,7 +2155,7 @@ module PackGames
           image :ship, width: 8, height: 8, colors: :bank_2, places: SHIP
           ship = sprite :ship, at: SHIP_AT
           ship.draw_with :bank_2
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             recolor :bank_2, :bank_3 if pass == 2
@@ -2217,7 +2218,7 @@ module PackGames
           image :ship, width: 8, height: 8, colors: :ink, places: SHIP
           board = canvas :board, width: 16, height: 8, colors: :ink
           background :box, tiles: :board, map: board.cells
-          pass = var :pass, 0
+          pass = 0
           game_loop do
             pass += 1
             board.blit :ship, 4, 0 if pass == 2
@@ -2356,7 +2357,7 @@ module PackGames
           clear_screen :black
           pack = flagged_bytes_pack(self, from, by_method: true)
           unpacked = table :unpacked_bytes, pack[:unpacked]
-          step = var :step, 0
+          step = 0
           game_loop do
             draw_rect_at unpacked[step] * 2, step * 8, 4, 4, :white if step < FlaggedBytes::UNPACKED_COUNT
             step += 1

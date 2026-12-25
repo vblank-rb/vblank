@@ -10,7 +10,8 @@ module SharedPlaceCostGames
   def self.sibling_loops(console)
     VBlank.game("SIBLING LOOPS", consoles: [console]) do
       screen :bitmap
-      sum = var :sum, 0
+      sum = 0
+      # `var`: never written, so a plain number would be one the build knows.
       turns = var :turns, 3
       func(:one) { repeat(turns) { |i| sum += i } }
       func(:two) { repeat(turns) { |i| sum += i * 2 } }

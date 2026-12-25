@@ -37,8 +37,8 @@ module HeavyCopiesGame
       sound_driver interrupts_per_second: wakes
       music = songs :music, [tune]
       music.play 0
-      phase = var :phase, 0
-      count = var :count, 0
+      phase = 0
+      count = 0
       game_loop do
         cells.times { |n| world.set_tile n % 20, n / 20, phase }
         balls.each { |ball| ball.x = (count + ball.x) & 127 }

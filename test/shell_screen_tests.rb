@@ -98,7 +98,7 @@ module ShellScreenTests
                    size: [16, 8]
       sprite :hero, at: [120, 100]
       heights = table :heights, pack[:heights]
-      step = var :step, 0
+      step = 0
       game_loop do
         draw_rect_at heights[step] * 4, 40, 4, 4, :white
         step = (step + 1) & 15

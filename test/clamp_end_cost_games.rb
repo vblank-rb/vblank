@@ -24,8 +24,8 @@ module ClampEndCostGames
   # A game adding +line+'s answer to a number +lines+ times a pass.
   def self.game(console, lines, &line)
     VBlank.build("CLAMPS", console: console, out: StringIO.new, err: StringIO.new) do
-      x = var :x, 0
-      m = var :m, 0
+      x = 0
+      m = 0
       game_loop do
         x += 3
         lines.times { m += line.call(x) }

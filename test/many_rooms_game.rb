@@ -82,15 +82,16 @@ module ManyRoomsGame
       image :hero_b, width: 32, height: 32, data: ManyRoomsGame.art(2001, 32)
       image :heart, width: 16, height: 16, data: ManyRoomsGame.art(2002, 16)
       path = table :path, PATH + [PATH.last]
+      # `var`: never written, and picked by its name; a plain number would be fixed at build.
       var :state, 0
       tick = 0
+      step = 0
+      phase = 0
+      here = 0
+      beside = 0
+      across = 0
+      down = 0
       scene(:play) do
-        step = var :step, 0
-        phase = var :phase, 0
-        here = var :here, 0
-        beside = var :beside, 0
-        across = var :across, 0
-        down = var :down, 0
         rooms = picture_groups :rooms, (0...ROOMS).to_h { |room|
           [room, POT_PICTURES[room * POTS, POTS] + STATUE_PICTURES[room * STATUES, STATUES]]
         }, up_together: ManyRoomsGame.rooms_beside

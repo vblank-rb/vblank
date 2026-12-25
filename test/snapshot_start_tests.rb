@@ -25,7 +25,7 @@ module SnapshotStartTests
       tiles :set, "." => :sea
       background :field, tiles: :set, map: Array.new(32) { "." * 32 }
       box = sprite :box, at: [from, 60]
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         box.x += 1 if held(:right)

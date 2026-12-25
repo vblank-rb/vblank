@@ -91,6 +91,7 @@ module PlaceGames
     builder.instance_eval do
       screen :bitmap, tear_free: true if draw
       image :tile, width: 8, height: 8, data: TILE
+      # `var`: read back by name and never written, so a plain number would be dropped.
       var :width, screen_width
       var :height, screen_height
       corner = nil
@@ -101,10 +102,10 @@ module PlaceGames
       end
       spins = table :spins, turns, width: :word
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      frame = var :frame, 0
-      spin = var :spin, whole ? 0 : 0.0
-      x = var :x0, -1
-      y = var :y0, -1
+      frame = 0
+      spin = whole ? 0 : 0.0
+      x0 = -1
+      y0 = -1
       game_loop do
         if (frame % passes) == 0
           spin = spins[(frame / passes) % turns.length]
@@ -115,8 +116,8 @@ module PlaceGames
           draw_place :wall, seen_by: eye
         end
         spot = screen_spot(:wall, corner, seen_by: eye)
-        x = spot.x
-        y = spot.y
+        x0 = spot.x
+        y0 = spot.y
         frame += 1
       end
     end
@@ -205,6 +206,7 @@ module PlaceGames
                     levels: [[2, 3, 2, 3], [0, 1, 2, 3]]
       corners = list :corners, capacity: 48, full_of: 0
       numbers.each_with_index { |number, at| corners[at] = number }
+      # `var`: the hand-made nodes below name it.
       frame = var :frame, 0
       # Hand-built IR is made here, where setup runs as Ruby, and the loop only records it: the
       # loop's own code is built from its tree, which cannot hold a call of the IR's constructors.
@@ -371,10 +373,10 @@ module PlaceGames
         drawn = list :drawn, capacity: 4
         order.each { |number| drawn.push number }
       end
-      left = var :left, 0
-      top = var :top, 0
-      right = var :right, 0
-      bottom = var :bottom, 0
+      left = 0
+      top = 0
+      right = 0
+      bottom = 0
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
         clear_screen :black
@@ -518,7 +520,7 @@ module PlaceGames
       eye.turn :left, by: spin
       if windows
         edges = (0...4).map { |k| table(:"window_edge#{k}", windows.map { |window| window[k] }, width: :word) }
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           clear_screen see_through ? BEHIND_SEE_THROUGH : :black
           at = pass / WINDOW_PASSES
@@ -672,13 +674,13 @@ module PlaceGames
       spins = table :robot_spins, ROBOT_SPINS, width: :word
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       bot = viewer :bot, at: [1.5, 0.0, 5.0]
-      frame = var :frame, 0
-      across = var :across, -2.0
-      spin = var :spin, 0.0
-      x0 = var :x0, -1
-      y0 = var :y0, -1
-      x1 = var :x1, -1
-      y1 = var :y1, -1
+      frame = 0
+      across = -2.0
+      spin = 0.0
+      x0 = -1
+      y0 = -1
+      x1 = -1
+      y1 = -1
       game_loop do
         if (frame % passes) == 0
           spin = spins[(frame / passes) % ROBOT_SPINS.length]
@@ -856,21 +858,21 @@ module PlaceGames
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8]]
       end
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      x0 = var :x0, -1
-      y0 = var :y0, -1
-      behind0 = var :behind0, -1
-      x1 = var :x1, -1
-      y1 = var :y1, -1
-      behind1 = var :behind1, -1
-      x2 = var :x2, -1
-      y2 = var :y2, -1
-      behind2 = var :behind2, -1
-      x3 = var :x3, -1
-      y3 = var :y3, -1
-      behind3 = var :behind3, -1
-      x4 = var :x4, -1
-      y4 = var :y4, -1
-      behind4 = var :behind4, -1
+      x0 = -1
+      y0 = -1
+      behind0 = -1
+      x1 = -1
+      y1 = -1
+      behind1 = -1
+      x2 = -1
+      y2 = -1
+      behind2 = -1
+      x3 = -1
+      y3 = -1
+      behind3 = -1
+      x4 = -1
+      y4 = -1
+      behind4 = -1
       game_loop do
         numbers.each_with_index do |number, k|
           spot = screen_spot(:marks, number, seen_by: eye)
@@ -949,8 +951,8 @@ module PlaceGames
       end
       steps = table :door_steps, DOOR_STEPS, width: :word
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      pass = var :pass, 0
-      drawn = var :drawn, -1
+      pass = 0
+      drawn = -1
       change_picture :hall, slot: :door0, to: :door2 if named
       game_loop do
         unless named

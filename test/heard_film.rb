@@ -36,7 +36,7 @@ module HeardFilm
   private def beeping_game_source(beep_on)
     proc do
       enable_sound
-      shade = var :shade, 0
+      shade = 0
       game_loop do
         shade += 1
         beep 440, decay: :none if shade == beep_on

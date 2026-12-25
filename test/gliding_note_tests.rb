@@ -24,7 +24,7 @@ module GlidingNoteTests
       enable_sound
       instrument :tone, pcm: [60, -60] * (RATE * FRAMES / 60 / 2), rate: RATE, note: :C4
       sfx = sound_effects :sfx, { chirp: Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4) }
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         sfx.play 0 if passes == 2

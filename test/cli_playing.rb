@@ -25,8 +25,8 @@ module CLIPlaying
       screen :bitmap
       speed = setting :speed, 2
       red_at = setting :red_at, 100_000
-      ticks = var :ticks, 0
-      x = var :x, 20
+      ticks = 0
+      x = 20
       best = save_var :best, 0
       game_loop do
         ticks += 1

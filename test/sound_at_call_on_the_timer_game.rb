@@ -38,8 +38,8 @@ module SoundAtCallOnTheTimerGame
       end
       song(:other) { |s| s.voice(:lead) { |v| v.note :G4, :whole } }
       sfx = sound_effects :sfx, { chime: chime, bell: bell }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       setup.each do |ask|
         play_song :tune, now: true if ask == :now_song
         music_volume 40 if ask == :quieter
@@ -87,8 +87,8 @@ module SoundAtCallOnTheTimerGame
         voice(:lead) { |v| 8.times { v.note :C5, :eighth } }
       end
       sfx = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         asking = count & 7 == 5
         sfx.play :chime if asking

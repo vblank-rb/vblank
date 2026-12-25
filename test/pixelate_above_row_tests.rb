@@ -29,7 +29,7 @@ module PixelateAboveRowTests
       tiles :bar_tiles, "a" => :bar_art, "b" => :steps
       room = background(:room, tiles: :set, map: ROOM)
       background :bar, tiles: :bar_tiles, map: ROOM.first(4), above_row: BAR_ROWS if held
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 3
         room.scroll_to across, across / 2
@@ -77,7 +77,7 @@ module PixelateAboveRowTests
       tiles :bar_tiles, "a" => :bar_art, "b" => :bar_art
       background(:arena, tiles: :set, map: ROOM).scroll_to 0, 0
       background(:bar, tiles: :bar_tiles, map: ROOM.first(4), above_row: ARENA_BAR_ROWS).scroll_to 0, 0 if held
-      size = var :size, 1
+      size = 1
       game_loop do
         size += (15 - size).clamp(-1, 1) if grows
         pixelate size, sprites: false
@@ -171,8 +171,8 @@ module PixelateAboveRowTests
       tiles :cloud_tiles, "a" => :steps, "b" => :steps
       tiles :bar_tiles, "a" => :bar_art, "b" => :bar_art
       background(:room, tiles: :set, map: ROOM).scroll_to 5, 3
-      state = var :state, 0
-      step = var :step, 0
+      state = 0
+      step = 0
       scene(:menu) { status_bar :score, tiles: :bar_tiles, map: ROOM.first(2), top: screen_height - 16 }
       scene(:stage) { background(:clouds, tiles: :cloud_tiles, map: ROOM).scroll_to 2, 1 }
       game_loop do

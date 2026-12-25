@@ -115,9 +115,10 @@ def step_flagged_place_on(place) = place.write_increase(1)
 # `call` runs, into :by_routine. Each holds FlaggedBytes::PACKED's first byte.
 def flagged_byte_held_across_calls_game
   packed = table :packed, FlaggedBytes::PACKED, width: :byte
+  # `var`: written through its handle, by #step_flagged_place_on.
   at = var :at, 0
-  by_method = var :by_method, 0
-  by_routine = var :by_routine, 0
+  by_method = 0
+  by_routine = 0
   place = 0
   func(:step_flagged_place) { place += 1 }
   game_loop do

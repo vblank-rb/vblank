@@ -10,11 +10,12 @@ require "tmpdir"
 module ProbeWriteTests
   private def written_game
     VBlank.build("WRITTEN", console: console, out: nil, err: nil) do
+      # `var`: two numbers either side of what the probe writes, never written by the game.
       var :before, 0x1234
-      hearts = var :hearts, 3
+      hearts = 3
       var :after, 0x5678
-      shown = var :shown, 0
-      count = var :count, 0
+      shown = 0
+      count = 0
       game_loop do
         count += 1
         hearts += 1 if pressed(:start) # never pressed here, so the build keeps hearts in memory

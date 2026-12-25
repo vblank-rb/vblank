@@ -45,6 +45,7 @@ module BackgroundBoxTests
   # once it is open, columns 40 to 199 all the while.
   private def opening_box
     boxed_game do |dialogue|
+      # `var`: this block runs on every pass, where a plain local starts again each time.
       tall = var :tall, 0
       tall += 4 if tall < 64
       dialogue.show_only_inside 40, 80 - (tall / 2), 160, tall
@@ -105,6 +106,7 @@ module BackgroundBoxTests
 
   def test_show_everywhere_puts_the_whole_background_back
     game = boxed_game do |dialogue|
+      # `var`: this block runs on every pass, where a plain local starts again each time.
       passes = var :passes, 0
       passes += 1
       dialogue.show_only_inside 40, 40, 20, 20
@@ -125,8 +127,8 @@ module BackgroundBoxTests
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :sky_set, "#" => :green_tile
       tiles :box_set, "#" => :red_tile
-      state = var :state, 0
-      passes = var :passes, 0
+      state = 0
+      passes = 0
       layers :back, :front
       layer(:back) { background :sky, tiles: :sky_set, map: Array.new(32) { "#" * 32 } }
       scene(:boxed) do

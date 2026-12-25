@@ -121,7 +121,7 @@ module PackSlotViewGames
         steps = table :steps, BYTE_TILES[1].first(8)
         drops = table :drops, BYTE_TILES[1].first(8).map { |byte| byte - 256 }
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         clear_screen :black
         blit :art, 20, 20

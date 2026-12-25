@@ -44,8 +44,8 @@ module PixelateBackgroundsTests
       tiles :set, "a" => :stripes, "b" => :steps
       background(:room, tiles: :set, map: ROOM).scroll_to 5, 3
       sprite :hero, at: HERO, facing: { right: :patch }
-      size = var :size, 1
-      started = var :started, 0
+      size = 1
+      started = 0
       game_loop do
         started += 1
         fade_out frames: 15 if started == 1
@@ -94,9 +94,10 @@ module PixelateBackgroundsTests
       room = background(:room, tiles: :set, map: ROOM)
       status_bar :score, tiles: :bar_tiles, map: ROOM.first(2), top: screen_height - 16
       sprite :hero, at: HERO, facing: { right: :patch }
+      # `var`: read back by name and never written, so a plain number would be dropped.
       var :wide, screen_width
       var :tall, screen_height
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 3
         room.scroll_to across, across / 2
@@ -135,8 +136,9 @@ module PixelateBackgroundsTests
       tiles :bar_tiles, "a" => :steps, "b" => :stripes
       room = background(:room, tiles: :set, map: ROOM)
       status_bar :score, tiles: :bar_tiles, map: ROOM.first(3), top: screen_height - 21
+      # `var`: read back by name and never written, so a plain number would be dropped.
       var :tall, screen_height
-      across = var :across, 0
+      across = 0
       game_loop do
         across += 3
         room.scroll_to across, across / 2
@@ -188,7 +190,7 @@ module PixelateBackgroundsTests
       background(:floor, tiles: :floor_tiles, map: ROOM).scroll_to 2, 1
       background(:walls, tiles: :wall_tiles, map: ROOM).scroll_to 5, 3
       status_bar :score, tiles: :bar_tiles, map: ROOM.first(4), top: 0
-      size = var :size, 1
+      size = 1
       game_loop do
         size += (16 - size).clamp(-1, 1)
         pixelate size, sprites: false

@@ -65,7 +65,7 @@ module FlightOfTheBumblebee
       enable_sound
       sound_driver(**driver)
       tunes = songs :music, [score]
-      started = var :started, 0
+      started = 0
       game_loop do
         tunes.play 0 if started == 0
         started = 1

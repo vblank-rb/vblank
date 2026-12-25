@@ -24,7 +24,7 @@ module MusicFadeGame
       instrument :piano, from: VBlank.root.join("examples/assets/piano.wav").to_s, note: :C4, holds_from: 0.3
       music = songs :tune, [tune]
       buzz = sample :buzz, pcm: BUZZ, rate: 8192
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         buzz.play if pass == 9
@@ -59,7 +59,7 @@ module MusicFadeGame
       front.scroll_each_row { |row| -(row % 8) }
       music = songs :tune, [tune]
       buzz = sample :buzz, pcm: BUZZ, rate: 8192
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         buzz.play if pass == 9

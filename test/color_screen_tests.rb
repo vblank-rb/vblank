@@ -53,8 +53,8 @@ module ColorScreenGames
     tiles :red_tiles, "#" => :red_art
     tiles :blue_tiles, "#" => :blue_art
     tiles :bar_tiles, "#" => :green_art
-    state = var :state, 0
-    tick = var :tick, 0
+    state = 0
+    tick = 0
     scene(:play) do
       status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: 120
       background :field, tiles: :red_tiles, map: Array.new(32) { "#" * 32 }

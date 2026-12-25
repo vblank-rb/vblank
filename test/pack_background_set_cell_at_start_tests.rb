@@ -87,7 +87,7 @@ module PackBackgroundSetCellAtStartTests
     Dir.mktmpdir do |folder|
       game = lambda do |**settings|
         map_cells_game_and_file(folder, :gbc, set_cells: ->(pack) { pack[:changes] }, changes: 3, **settings) do |world|
-          t = var :t, 0
+          t = 0
           game_loop do
             t += 1
             world.fill_cells 0, 0, 4, 2, 1 if t == 2

@@ -49,6 +49,7 @@ module SpriteLayerChoiceTests
       layer(:ground) { background :ground_bg, tiles: :floors, map: (0...20).map { "#" * 30 } }
       layer(:scenery) { background :arch_bg, tiles: :arches, map: (0...20).map { ("#" * 13) + (" " * 17) } }
       hero = layer(:upper) { sprite :guy, at: [96, 64] }
+      # `var`: never written, so a plain number would pick the layer at build.
       depth = var :floor, floor
       game_loop { hero.put_in_layer %i[upper walking stairs], showing: depth }
     end

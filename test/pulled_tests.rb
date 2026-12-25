@@ -19,10 +19,10 @@ module PulledTests
   private def triggers
     builder = VBlank::Builder.new(options: BUILT_FOR_COMPUTER)
     builder.instance_eval do
-      left = var :left, 0
-      right = var :right, 0
-      second_left = var :second_left, 0
-      held_left = var :held_left, 0
+      left = 0
+      right = 0
+      second_left = 0
+      held_left = 0
       game_loop do
         left = pulled(:l2)
         right = pulled(:r2)

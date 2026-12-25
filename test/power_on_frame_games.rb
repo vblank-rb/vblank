@@ -63,6 +63,7 @@ module PowerOnFrameGames
     b = Builder.new
     b.instance_eval do
       screen :tiled, backdrop: :black
+      # `var`: as many variables as asked for, each with a name made from its number.
       many = Array.new(numbers) { |n| var :"number_#{n}", n + 1 }
       held = Array.new(lists) { |n| list :"list_#{n}", capacity: 16, full_of: n + 1 }
       passes = 0

@@ -58,10 +58,11 @@ module ManyPlayersTests
   private def crowd(players)
     b = VBlank::Builder.new(options: BUILT_FOR_COMPUTER)
     b.instance_eval do
+      # `var`: one number for each player, its name made from the number, read back by name.
       places = (1..players).map { |player| var(:"x#{player}", 0) }
-      anyone = var(:anyone, 0)
-      taps = var(:taps, 0)
-      connected = var(:connected, 0)
+      anyone = 0
+      taps = 0
+      connected = 0
       game_loop do
         (1..players).each { |player| places[player - 1] += player if held(:right, player: player) }
         anyone += 1 if held(:left, player: :any)

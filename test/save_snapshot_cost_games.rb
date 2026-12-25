@@ -29,10 +29,11 @@ module SaveSnapshotCostGames
       image(:floor, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :floor
       background :field, tiles: :set, map: Array.new(18) { "#" * 20 }
+      # `var`: never written, and the save keeps a variable.
       hearts = var :hearts, 3
       flags = list :flags, capacity: SaveSnapshotCostGames::ITEMS, width: :word, full_of: full ? 0 : nil
       files = save_data(:file) { keep hearts, flags }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         files[0].save if pass == SaveSnapshotCostGames::ASK_PASS

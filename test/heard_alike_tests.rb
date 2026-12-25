@@ -64,7 +64,7 @@ module HeardAlikeTests
           8.times { rest :whole }
         end
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune if pass == starts
@@ -512,7 +512,7 @@ module HeardVoiceTests
         bass = -> { voice(:bass) { volume bass_loudness; note bass_note, :whole; 8.times { rest :whole } } }
         (lead_first ? [lead, bass] : [bass, lead]).each(&:call)
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune if pass == START

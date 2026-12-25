@@ -40,9 +40,9 @@ module StateImageTests
     state_program("STATE1", frame_sync: :manual) do
       screen :bitmap
       best = save_var :best, 0
-      x = var :x, 0
-      spins = var :spins, 0
-      beats = var :beats, 0
+      x = 0
+      spins = 0
+      beats = 0
       trail = list :trail, capacity: 4, width: :byte
       sparks = pool :spark, x: 0, y: 0, capacity: 6
       beat = timer :beat, per_second: 25
@@ -120,7 +120,7 @@ module StateImageTests
     state_program("STATE2", frame_sync: :manual) do
       screen :bitmap, tear_free: tear_free
       image(:block, "#" => :green) { "####\n####\n####\n####" }
-      x = var :x, 0
+      x = 0
       walker = sprite :block, at: [0, 30]
       game_loop do
         x += rand(1..9)
@@ -154,10 +154,10 @@ module StateImageTests
   private def effects_game(tear_free:)
     state_program("STATE3", frame_sync: :manual) do
       screen :bitmap, tear_free: tear_free
-      n = var :n, 0
-      x = var :x, 0
-      level = var :level, 0
-      size = var :size, 1
+      n = 0
+      x = 0
+      level = 0
+      size = 1
       game_loop do
         n += 1
         x += rand(1..5)
@@ -209,9 +209,9 @@ module StateImageTests
       checks = Array.new(32) { |row| Array.new(32) { |col| (row + col).odd? ? "#" : "." }.join }
       stripes = Array.new(32) { |row| (row.even? ? "o" : ".") * 32 }
       field = background :field, tiles: :set, map: { checks: checks, stripes: stripes }
-      n = var :n, 0
-      x = var :x, 0
-      haze = var :haze, 30
+      n = 0
+      x = 0
+      haze = 30
       if boxed
         layers :fog
         sky = nil
@@ -265,7 +265,7 @@ module StateImageTests
       rays = background :rays, tiles: :wall, map: Array.new(32) { "#" * 32 }, held: true
       bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "o" * 32], top: screen_height - 16
       ship = sprite :white_t, at: [100, screen_height - 20]
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         ship.x = (n * 3) % 200
@@ -291,7 +291,7 @@ module StateImageTests
       image(:white_t, "#" => :white) { tile }
       tiles :t, "#" => :red_t, "." => :white_t
       board = background :board, tiles: :t, map: Array.new(32) { |row| Array.new(32) { |col| (row + col).odd? ? "#" : "." }.join }
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         board.rotate!(n * 7) if n % 6 == 1
@@ -320,7 +320,7 @@ module StateImageTests
   def test_scenery_following_several_lists_comes_back_from_the_state
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant))
     program = several_lists_game(builder: builder) do |sets, title|
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         recolor :words, sets.fetch(:words), showing: 1 if pass >= 5
@@ -355,7 +355,7 @@ module StateImageTests
       sprite :badge, at: [100, 120]
       ship = sprite :ship, at: [10, 100]
       buoys = Array.new(12) { |i| sprite :buoy, at: [i * 12, 40] }
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         ship.x = (n * 5) % 200
@@ -411,7 +411,7 @@ module StateImageTests
         boom = sample :boom, pcm: [0, 60, 0, -60] * 900, rate: 8000
         hum = sample :hum, pcm: [0, 30, 50, 30, 0, -30, -50, -30] * 50, rate: 16_000
       end
-      n = var :n, 0
+      n = 0
       play_song :tune
       game_loop do
         n += 1
@@ -477,7 +477,7 @@ module StateImageTests
       enable_sound
       sound_driver interrupts_per_second: 100, first_wake_at: 2
       music = songs :music, [tune]
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         music.play 0, now: true if n == 3
@@ -554,10 +554,10 @@ module StateImageTests
   private def waiting_handler_game
     state_program("STATE9", with_variant: false) do
       screen :bitmap
-      depth = var :depth, 0
-      turns = var :turns, 0
-      inner = var :inner, 0
-      x = var :x, 0
+      depth = 0
+      turns = 0
+      inner = 0
+      x = 0
       beat = timer :beat, per_second: 20
       beat.on_tick do
         depth += 1
@@ -643,7 +643,7 @@ module StateImageTests
   private def counting_game
     state_program("STATE10") do
       screen :bitmap
-      other_x = var :other_x, 0
+      other_x = 0
       game_loop { other_x += 1 }
     end
   end

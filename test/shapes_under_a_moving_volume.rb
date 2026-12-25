@@ -47,7 +47,7 @@ module ShapesUnderAMovingVolume
       enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
-      count = var :count, 0
+      count = 0
       music_volume 100
       music.play 0
       game_loop do

@@ -89,8 +89,8 @@ module LayerOverSpritesGames
         end
       end
       if scenes
-        where = var :where, 0
-        pass = var :pass, 0
+        where = 0
+        pass = 0
         scene(:title) { layer(:ground) { background :title_bg, tiles: :mists, map: Array.new(20) { "#" * 30 } } }
         scene(:room, &room)
         game_loop do

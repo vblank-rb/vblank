@@ -21,7 +21,7 @@ module DrawOrderCostGames
       crowd = pool :crowd, x: 0, y: 0, capacity: 3, image: :block
       draw_in_order(*things, crowd) if ordered
       3.times { |i| crowd.spawn(x: 30 + (i * 40), y: 100 - (i * 30)) }
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         things.each_with_index { |thing, i| thing.y = (t + (i * 23)) & 127 }

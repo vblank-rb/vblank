@@ -33,7 +33,7 @@ module FirstColorSolidPictureGames
       tiles :ground, drawn
       tiles :bars, "#" => :strip
       row = "##{(0...others.length).to_a.join}".ljust(32, "#")
-      step = var :step, 0
+      step = 0
       if sprite_behind
         image :mark, width: 8, height: 8, data: Array.new(64, :green)
         layers :behind, :front

@@ -94,9 +94,9 @@ module SlowPassGames
       image(:sea, "." => :blue) { "........\n" * 8 }
       tiles :set, "." => :sea
       background :field, tiles: :set, map: Array.new(32) { "." * columns }
-      passes = var :passes, 0
-      x = var :x, 20
-      work = var :work, 0
+      passes = 0
+      x = 20
+      work = 0
       box = sprite :box, at: [20, 60]
       game_loop do
         passes += 1

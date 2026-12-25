@@ -18,8 +18,8 @@ module FilmPressTests
   private def pressing_game
     VBlank.build("PRESSED", console: console, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      x = var :x, 8
-      y = var :y, 16
+      x = 8
+      y = 16
       game_loop do
         x += 1
         y += 1 if held(:a)
@@ -128,7 +128,7 @@ module FilmStartTests
   private def painted_game
     VBlank.build("PAINTED", console: console, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
-      x = var :x, 8
+      x = 8
       game_loop do
         x += 1
         clear_screen :blue
@@ -174,7 +174,7 @@ module FilmStartTests
       background :field, tiles: :set, map: Array.new(32) { "." * 32 }
       dot = sprite :dot, at: [8, 24]
       dot.hide
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         if passes > still

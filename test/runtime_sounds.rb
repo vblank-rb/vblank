@@ -33,7 +33,7 @@ module RuntimeSounds
       enable_sound
       sound_driver
       music = songs :music, [tune]
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         music.play 0 if count == 4
@@ -47,7 +47,7 @@ module RuntimeSounds
   def test_a_beep_sounds_as_on_the_native_runtime
     program = sound_program do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 440, duty: :quarter, decay: :medium, volume: 15 if count == 4
@@ -63,7 +63,7 @@ module RuntimeSounds
   def test_a_sequencer_phase_handed_to_the_run_moves_the_steps_as_on_the_native_runtime
     program = sound_program do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         beep 440, duty: :quarter, decay: :medium, volume: 15 if count == 4
@@ -82,7 +82,7 @@ module RuntimeSounds
     program = sound_program do
       enable_sound main_volume: 77
       song(:tune) { voice(:lead) { volume 15; note :A4, :whole } }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         play_song :tune
@@ -103,7 +103,7 @@ module RuntimeSounds
         voice(:melody) { duty :half; note :A4, :quarter; note :C5, :quarter; rest :quarter; note :E5, :quarter }
         voice(:bass) { duty :eighth; volume 8; note :A3, :half; note :E3, :half }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -129,7 +129,7 @@ module RuntimeSounds
         voice(:pad) { volume 0; swell :medium; note :E3, :whole }
         voice(:drums, plays: :noise) { note :C3, :quarter; note :C3, :quarter, swell: 2; rest :half }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -157,7 +157,7 @@ module RuntimeSounds
         end
         voice(:bass) { note :C3, :whole }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -183,7 +183,7 @@ module RuntimeSounds
         end
         voice(:pad, plays: :wave) { vibrato depth: 6, speed: 5; note :E4, :whole }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -204,7 +204,7 @@ module RuntimeSounds
         voice(:melody) { note :A4, :half; note :C5, :half, duty: :eighth }
         voice(:harmony) { duty %i[eighth quarter half three_quarter]; note :E4, :whole }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -228,7 +228,7 @@ module RuntimeSounds
         voice(:pad, plays: :wave) { pan :left; note :E4, :whole }
         voice(:drums, plays: :noise) { note :C4, :quarter; note :C5, :quarter, pan: :left }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -245,7 +245,7 @@ module RuntimeSounds
   def test_the_wave_and_noise_voices_sound_as_on_the_native_runtime
     program = sound_program do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         wave :triangle, :A4 if count == 4
@@ -268,7 +268,7 @@ module RuntimeSounds
   def test_a_wave_stopped_and_struck_again_sounds_as_on_the_native_runtime
     program = sound_program do
       enable_sound
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         wave :sine, :A4 if count == 4
@@ -294,7 +294,7 @@ module RuntimeSounds
         voice(:pad, plays: :sine) { volume 9; note :C3, :quarter; note :G3, :quarter; rest :quarter; note :C2, :quarter }
         voice(:drums, plays: :noise) { decay :slow; note :C3, :quarter; rest :quarter; note 4000, :quarter; note :C6, :quarter }
       end
-      count = var :count, 0
+      count = 0
       play_song :tune
       game_loop do
         count += 1
@@ -322,7 +322,7 @@ module RuntimeSounds
       enable_sound
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit }
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         music.play 0
@@ -341,7 +341,7 @@ module RuntimeSounds
       enable_sound
       boom = sample :boom, pcm: [0, 60, 0, -60] * 400, rate: 8000
       hum = sample :hum, pcm: ([0, 30, 50, 30, 0, -30, -50, -30] * 50), rate: 16_000
-      count = var :count, 0
+      count = 0
       game_loop do
         count += 1
         boom.play if count == 3
@@ -366,7 +366,7 @@ module RuntimeSounds
       music = songs :music, [score.new(tempo: 150, ticks_per_beat: 4, plays_once: true, parts: [score::Part.new(plays: :chime, notes: [
                                        score::Note.new(at: 0, hz: root, length: 4), score::Note.new(at: 6, hz: root * 2, length: 4, glides: true)
                                      ])])]
-      count = var :count, 0
+      count = 0
       music.play 0
       game_loop do
         count += 1

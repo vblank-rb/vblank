@@ -145,7 +145,7 @@ module MadeUpVBlankLayoutOriginals
   def self.emit_hero_loop(builder, acrosses, downs)
     builder.instance_eval do
       hero = sprite :hero, at: [0, 60]
-      step = var :step, 0
+      step = 0
       game_loop do
         wait_vblank
         hero.move_to acrosses[step] & 0xFF, downs[step]
