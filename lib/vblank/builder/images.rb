@@ -355,7 +355,7 @@ module VBlank
                 "blit :#{name} was given showing:, but it draws one picture. showing: picks between " \
                 "several, so give it a list: blit [:#{name}, :other], #{x}, #{y}, showing: ..."
         end
-        record(Build.blit(name, DSL::Value.node_for(x), DSL::Value.node_for(y)))
+        record(Build.blit(name, DSL::Value.node_for(x), DSL::Value.node_for(y), written_as: @blits_written_as))
         ensure_var(x)
         ensure_var(y)
       end
@@ -935,11 +935,23 @@ module VBlank
         refuse_nil_picture!("blit", names)
         same_size_blit!(names)
         showing = DSL::Value.whole(showing)
-        record(Build.blit_pose(names, DSL::Value.node_for(showing), DSL::Value.node_for(x), DSL::Value.node_for(y)))
+        record(Build.blit_pose(names, DSL::Value.node_for(showing), DSL::Value.node_for(x), DSL::Value.node_for(y),
+                               written_as: @blits_written_as || :blit))
         ensure_var(x)
         ensure_var(y)
         ensure_var(showing)
       end
+
+      # Records the pictures the block blits as drawn by +verb+, the verb the game wrote, so a
+      # message names that one and not `blit`.
+      def with_blits_written_as(verb)
+        outer = @blits_written_as
+        @blits_written_as = verb
+        yield
+      ensure
+        @blits_written_as = outer
+      end
+      private :with_blits_written_as
 
       # A list of pictures holding nil, as an Array built from verbs that answered nothing would.
       # +what+ is the verb, and the setting of it, that was given the list.

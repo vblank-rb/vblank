@@ -765,11 +765,14 @@ module VBlank
         end
       end
 
+      # A picture drawn at a place. +written_as+ is the verb the author wrote where it was another
+      # (`sprite`, `draw_text` in a font of pictures), so a message names that verb, as
+      # DrawRectAt's does. No backend reads it.
       class Blit
         include Node
         kind :blit
         category :draw
-        operands name: :name, x: :value, y: :value
+        operands name: :name, x: :value, y: :value, written_as: :option
         accesses_nothing
       end
 
@@ -777,7 +780,7 @@ module VBlank
         include Node
         kind :blit_pose
         category :draw
-        operands poses: :list, index: :value, x: :value, y: :value
+        operands poses: :list, index: :value, x: :value, y: :value, written_as: :option
         accesses_nothing
       end
 
@@ -1211,11 +1214,14 @@ module VBlank
       # it — the words are drawn in +picked+ while the test holds and in +color+ when it does
       # not. The words are one set however many colours they can be, so a backend paints them
       # once with the colour worked out first. Without +picked+, +showing+ is never read.
+      # +written_as+ is the verb the author wrote where the words are another verb's (a `menu`'s
+      # rows), as DrawRectAt's is.
       class DrawText
         include Node
         kind :draw_text
         category :draw
-        operands text: :text, x: :int, y: :int, color: :color, font: :name, picked: :color, showing: :value
+        operands text: :text, x: :int, y: :int, color: :color, font: :name, picked: :color, showing: :value,
+                 written_as: :option
         accesses_nothing
 
         def drawn_colors = [color, picked].compact

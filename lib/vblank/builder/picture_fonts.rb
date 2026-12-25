@@ -265,7 +265,8 @@ module VBlank
           if tiled
             hud_glyph_object(poses: pair, pose: pose.copy, x: x + dx, y: y)
           else
-            record(Build.blit_pose(pair, pose.copy, Build.int(x + dx), Build.int(y)))
+            record(Build.blit_pose(pair, pose.copy, Build.int(x + dx), Build.int(y),
+                                   written_as: @verb_owns_text || :draw_text))
           end
         end
         nil
@@ -322,7 +323,7 @@ module VBlank
 
       # Words at a column already worked out. On a bitmap screen each character is a blit; on a
       # tiled one, a sprite declared once and shown every frame, as any tiled text is.
-      def draw_pictures_of(text, x, y, picture_font)
+      def draw_pictures_of(text, x, y, picture_font, verb: :draw_text)
         tiled = Text::TILE_HARDWARE_MODES.include?(@screen_mode)
         require_hud_declared_once!("draw_text") if tiled
         picture_font.each_glyph_x(text) do |char, dx|
@@ -330,7 +331,7 @@ module VBlank
           if tiled
             hud_glyph_object(poses: [picture], pose: Build.int(0), x: x + dx, y: y)
           else
-            blit(picture, x + dx, y)
+            with_blits_written_as(@verb_owns_text || verb) { blit(picture, x + dx, y) }
           end
         end
         nil
@@ -382,9 +383,9 @@ module VBlank
         pad = [digits - text.length, 0].max
         filler = leading_zeros ? "0" : (" " if space)
         refuse_missing_characters!(text + filler.to_s, picture_font, font)
-        return draw_pictures_of((filler * pad) + text, x, y, picture_font) if filler
+        return draw_pictures_of((filler * pad) + text, x, y, picture_font, verb: :draw_number) if filler
 
-        draw_pictures_of(text, x + (pad * picture_font.cell_w), y, picture_font)
+        draw_pictures_of(text, x + (pad * picture_font.cell_w), y, picture_font, verb: :draw_number)
       end
 
       # A live number on a bitmap screen. Each column works out which picture to show, a digit,
@@ -427,7 +428,7 @@ module VBlank
           column = column * 2 if halved
           draw_digit = lambda do
             if poses.map { |pose| @images.fetch(pose) }.uniq.one?
-              blit(poses, column, DIGIT_ROW, showing: DIGIT_SHOWN)
+              with_blits_written_as(:draw_number) { blit(poses, column, DIGIT_ROW, showing: DIGIT_SHOWN) }
             else
               emit_blit_by_digit_shown(poses, column)
             end
@@ -442,7 +443,7 @@ module VBlank
       def emit_blit_by_digit_shown(poses, column)
         poses.each_with_index do |pose, k|
           record(Build.if_(Build.binop(:==, Build.var_ref(DIGIT_SHOWN), Build.int(k)),
-                           Build.blit(pose, column.node, Build.var_ref(DIGIT_ROW))))
+                           Build.blit(pose, column.node, Build.var_ref(DIGIT_ROW), written_as: :draw_number)))
         end
       end
 

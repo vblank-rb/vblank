@@ -403,6 +403,7 @@ require_relative "guardrails/border_not_made_yet"
 require_relative "guardrails/bigger_pixels_not_made_yet"
 require_relative "guardrails/black_shows_backdrop"
 require_relative "guardrails/background_hidden_by_painted_screen"
+require_relative "guardrails/loop_drawing_on_another_screen"
 require_relative "guardrails/web_portability" # not always on: the web build runs it, and a game may register it
 
 module VBlank
@@ -478,7 +479,8 @@ module VBlank
       # not make yet, or shows wrong, where the C, JavaScript and Ruby builds, which play the game
       # as any console, make it.
       CARTRIDGE_CHECKS = Ractor.make_shareable([Checks::SoundDriverNotMadeYet.new,
-                                                Checks::BackgroundHiddenByPaintedScreen.new])
+                                                Checks::BackgroundHiddenByPaintedScreen.new,
+                                                Checks::LoopDrawingOnAnotherScreen.new])
     end
   end
 end

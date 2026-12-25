@@ -13,6 +13,7 @@ Boy Color's answers are in `.claude/dsl/game-boy-color.md`.
 - `screen_width` — works: 240 on a Game Boy Advance. 120 with `pixel_size: 2`. 160 on a game built with `variants: { gba: :color_screen }`, which is laid out for a Game Boy Color.
 - `screen_height` — works: 160 on a Game Boy Advance. 80 with `pixel_size: 2`. 144 with `variants: { gba: :color_screen }`.
 - `border` — works: with `variants: { gba: :color_screen }`, the build shows the game's 160×144 screen at its own size in the middle of the screen, and the border fills the 40 columns at each side and the 8 rows above and below. Without `border`, the build draws a border of its own. A fade or a tint does not change the border, and `hide_sprites` does not hide it. A status bar is in the game's screen. That build does not make a light, a fade held to a rectangle or under a layer, a background bent row by row or one that turns, `pixelate` or `read_scanline` yet, and refuses each. It gives the game 32 fewer sprites, which draw the border. Without the variant, `border` does nothing.
+- `game_loop` — works: What the game loop draws on a painted screen is built for the game's own screen. A scene can put up a screen of another kind, and that drawing does not show there. The build warns of such a line.
 - `draw_place` — works: on `screen :bitmap, tear_free: true` only. The processor turns each point and fills each face a pixel at a time. Each `perspective:` setting is made.
 - `shading` — works: the processor finds each lit pixel's colour in a table the build makes from the shading, one load a pixel. Each pixel is the colour the shading gives, exactly.
 - `fade` — works: `fade ..., by:` and `back_by:` move each of red, green and blue by the same number of its 31. They are refused in a game with a plain `screen :bitmap`, which keeps a colour in every pixel. `screen :bitmap, tear_free: true` takes them.
@@ -53,18 +54,18 @@ Boy Color's answers are in `.claude/dsl/game-boy-color.md`.
 
 These work as their group files say:
 
-`setting`, `feature?`, `console`, `wait_vblank`, `halt`, `debug_halt`, `game_loop`,
-`once_a_frame`, `frames_since_power_on`, `hold_frame`, `each_pass`, `every`, `after`, `repeat`,
-`timer`, `pixel`, `fill_rect`, `draw_rect_at`, `draw_column_at`, `clear_screen`, `inside`,
-`grid`, `camera`, `redraw_on_change`, `place`, `viewer`, `screen_spot`, `change_picture`,
-`tint`, `fade_in`, `fade_out`, `flash_screen`, `fade_level`, `shake_screen`, `pixelate`,
-`pixelate_in`, `pixelate_out`, `pixelate_size`, `spotlight`, `iris_in`, `iris_out`,
-`iris_shut?`, `pulse`, `camera_follows`, `image`, `color`, `rgb`, `rgb8`, `colors`,
-`colors_in_use`, `colors_name_of`, `color_walk`, `mirror`, `upside_down`, `blit`,
-`draw_in_order`, `hide_sprites`, `picture_groups`, `pool`, `box`, `tiles`, `canvas`,
-`tile_pictures`, `sprite_tiles`, `draw_text`, `draw_number`, `text_width`, `text_height`,
-`menu`, `save_var`, `save_data`, `save_list`, `clock`, `saves_keep_everything`, `part`,
-`start_over`, `list`, `func`, `call`, `scene`, `max_players`, `seed`, `randomize`, `roll`,
-`rand`, `chance`, `random_numbers`, `define_sound`, `beep`, `noise`, `wave`, `stop_wave`,
-`play_song`, `stop_music`, `hold_music`, `release_music`, `music_volume`, `fade_music_in`,
-`fade_music_out`, `legacy_sound`, `sample`, `instrument`.
+`setting`, `feature?`, `console`, `wait_vblank`, `halt`, `debug_halt`, `once_a_frame`,
+`frames_since_power_on`, `hold_frame`, `each_pass`, `every`, `after`, `repeat`, `timer`,
+`pixel`, `fill_rect`, `draw_rect_at`, `draw_column_at`, `clear_screen`, `inside`, `grid`,
+`camera`, `redraw_on_change`, `place`, `viewer`, `screen_spot`, `change_picture`, `tint`,
+`fade_in`, `fade_out`, `flash_screen`, `fade_level`, `shake_screen`, `pixelate`, `pixelate_in`,
+`pixelate_out`, `pixelate_size`, `spotlight`, `iris_in`, `iris_out`, `iris_shut?`, `pulse`,
+`camera_follows`, `image`, `color`, `rgb`, `rgb8`, `colors`, `colors_in_use`, `colors_name_of`,
+`color_walk`, `mirror`, `upside_down`, `blit`, `draw_in_order`, `hide_sprites`,
+`picture_groups`, `pool`, `box`, `tiles`, `canvas`, `tile_pictures`, `sprite_tiles`,
+`draw_text`, `draw_number`, `text_width`, `text_height`, `menu`, `save_var`, `save_data`,
+`save_list`, `clock`, `saves_keep_everything`, `part`, `start_over`, `list`, `func`, `call`,
+`scene`, `max_players`, `seed`, `randomize`, `roll`, `rand`, `chance`, `random_numbers`,
+`define_sound`, `beep`, `noise`, `wave`, `stop_wave`, `play_song`, `stop_music`, `hold_music`,
+`release_music`, `music_volume`, `fade_music_in`, `fade_music_out`, `legacy_sound`, `sample`,
+`instrument`.

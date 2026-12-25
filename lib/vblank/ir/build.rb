@@ -201,9 +201,9 @@ module VBlank
       #
       # +picked+ and +showing+ give it a second colour and the test that picks it: the words
       # are drawn in +picked+ while +showing+ is not zero, and in +color+ otherwise.
-      def draw_text(text, x, y, color, font: :default, picked: nil, showing: nil)
+      def draw_text(text, x, y, color, font: :default, picked: nil, showing: nil, written_as: nil)
         Nodes.build(:draw_text, text: text, x: x, y: y, color: color, font: font,
-                                picked: picked, showing: showing || int(0))
+                                picked: picked, showing: showing || int(0), **{ written_as: written_as }.compact)
       end
 
       # Draw the single decimal digit of +value+ (a run-time 0..9) at the fixed
@@ -717,16 +717,18 @@ module VBlank
       # Draw a defined bitmap with its top-left at (x, y). x/y may be constants or
       # variables (a moving object). A part pushed off a screen edge is clipped, not
       # wrapped.
-      def blit(name, x, y)
-        Nodes.build(:blit, name: name, x: to_value_node(x), y: to_value_node(y))
+      # +written_as+ is the verb the author wrote, where it was not this one (Nodes::Blit).
+      def blit(name, x, y, written_as: nil)
+        Nodes.build(:blit, name: name, x: to_value_node(x), y: to_value_node(y), **{ written_as: written_as }.compact)
       end
 
       # Draw one of a set of same-size images, chosen by a run-time index — a sprite
       # showing the pose that matches which way it faces, or a frame of an animation.
       # +poses+ is a list of defined image names; +index+ selects one (0-based) at
       # run time. Like a run-time-selected blit: costs one draw, not the whole set.
-      def blit_pose(poses, index, x, y)
-        Nodes.build(:blit_pose, poses: poses, index: to_value_node(index), x: to_value_node(x), y: to_value_node(y))
+      def blit_pose(poses, index, x, y, written_as: nil)
+        Nodes.build(:blit_pose, poses: poses, index: to_value_node(index), x: to_value_node(x), y: to_value_node(y),
+                                **{ written_as: written_as }.compact)
       end
 
       # A run-time test: do the visible (non-transparent) pixels of two posed things

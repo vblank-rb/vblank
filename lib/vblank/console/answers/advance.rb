@@ -42,7 +42,9 @@ module VBlank
                         "`pixelate` or `read_scanline` yet, and refuses each. It gives the game 32 fewer " \
                         "sprites, which draw the border. Without the variant, `border` does nothing."),
           wait_vblank: works, halt: works, debug_halt: works,
-          game_loop: works, once_a_frame: works, frames_since_power_on: works, hold_frame: works, each_pass: works,
+          game_loop: works("What the game loop draws on a painted screen is built for the game's own screen. " \
+                           "A scene can put up a screen of another kind, and that drawing does not show there. " \
+                           "The build warns of such a line."), once_a_frame: works, frames_since_power_on: works, hold_frame: works, each_pass: works,
           every: works, after: works, repeat: works, timer: works,
 
           # --- drawing on a painted screen ---

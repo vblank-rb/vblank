@@ -411,9 +411,9 @@ module VBlank
       # blit of whichever pose it's currently facing.
       def blit_op(x_node, y_node)
         if faceted?
-          Build.blit_pose(@poses, pose_index_node, x_node, y_node)
+          Build.blit_pose(@poses, pose_index_node, x_node, y_node, written_as: :sprite)
         else
-          Build.blit(@image, x_node, y_node)
+          Build.blit(@image, x_node, y_node, written_as: :sprite)
         end
       end
 

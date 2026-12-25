@@ -31,6 +31,9 @@ module VBlank
           while_painted.include?(bg)
         end
 
+        # Can +node+ run from the game loop, or a timer's handler, outside every scene?
+        def runs_outside_scenes?(node) = outside_scenes.include?(node)
+
         # Can the game loop, or a timer's handler, run +bg+'s line outside every scene, in a game
         # with screens of both kinds? It then runs with whichever screen the scene of the pass put
         # up.

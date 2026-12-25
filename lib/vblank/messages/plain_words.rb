@@ -89,7 +89,7 @@ module VBlank
       # `fill_rect` given a number the game works out is drawn as a `draw_rect_at`, and the node
       # remembers the verb it was written as (IR::Nodes::DrawRectAt#written_as).
       def self.verb_written(node)
-        written = node.kind == :draw_rect_at ? node.written_as : nil
+        written = node.respond_to?(:written_as) ? node.written_as : nil
         written ? written.to_s : verb(node.kind)
       end
 
