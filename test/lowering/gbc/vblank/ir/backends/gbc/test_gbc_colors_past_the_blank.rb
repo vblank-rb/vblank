@@ -28,8 +28,32 @@ class TestGBCColorsPastTheBlank < Minitest::Test
   end
 
   def test_every_list_changed_beside_bent_rows_and_a_recording_shows
-    assert_colors_show(changing_game(recording: true, bent: true))
-    assert_colors_show(changing_game(recording: false, bent: true))
+    assert_colors_show(changing_game(recording: true, bent: 1))
+    assert_colors_show(changing_game(recording: false, bent: 1))
+  end
+
+  # Fifteen lists are a write that ends a little past the blank, so what it lost is the last
+  # sprites' colours, on a game with no bent rows.
+  def test_a_write_that_ends_just_past_the_blank_is_sent_again
+    assert_colors_show(changing_game(recording: true, lists: 15, every: 4))
+  end
+
+  # Bent rows, a status bar, a recording and a sprite tile load leave the blank that sends them
+  # again too short as well, so what it lost goes a third time.
+  def test_colors_that_miss_a_second_blank_are_sent_a_third_time
+    assert_colors_show(changing_game(recording: true, bent: 3, bar: true, every: 3, load: 8))
+  end
+
+  # A write can end as the display scans a line for its sprites, with the lines before it drawn and
+  # their writes lost. Only line 0's scan comes before any of them.
+  def test_a_write_that_ends_in_the_scan_of_a_later_line_is_sent_again
+    assert_colors_show(changing_game(recording: true, bent: 3, bar: true, every: 4, cells: 12))
+  end
+
+  # Where rows are bent, the scroll waits with the rest of the upload for the next blank: written
+  # part way down a frame, it would put the line being drawn out of its place.
+  def test_the_rest_of_the_upload_waits_for_a_blank_where_rows_are_bent
+    assert_colors_show(changing_game(recording: true, bent: 3, lists: 15, every: 5, cells: 3))
   end
 
   # A pass whose colours do not all get into its blank is shown a frame later, and no pass takes
@@ -83,10 +107,13 @@ class TestGBCColorsPastTheBlank < Minitest::Test
   end
 
   # `lists` lists of colours on the screen, the first seven of the background's and the rest the
-  # sprites', all tinted on every eighth pass or on every pass. +recording+ plays a recording beside
-  # a song, on the sound driver unless +driver+ is false; +load+ loads that many sprite tiles with
-  # each change; +bent+ bends the rows of the background.
-  private def changing_game(recording:, lists: 16, driver: true, load: 0, each_pass: false, bent: false)
+  # sprites', all tinted on every +every+th pass or on every pass. +recording+ plays a recording
+  # beside a song, on the sound driver unless +driver+ is false; +load+ loads that many sprite tiles
+  # with each change; +bent+ bends the rows of the background, each by its number's low bits that
+  # +bent+ keeps; +bar+ puts a status bar up; +cells+ changes that many cells of the background on
+  # every pass.
+  private def changing_game(recording:, lists: 16, driver: true, load: 0, each_pass: false, bent: nil, bar: false,
+                            every: EVERY, cells: 0)
     front = [lists - 8, 0].max
     back = [lists, 8].min
     front = [front, load > 0 ? 7 : 8].min # the loaded tiles' list is one of the sprites' eight
@@ -101,7 +128,7 @@ class TestGBCColorsPastTheBlank < Minitest::Test
       end
       front.times do |i|
         colors :"front#{i}", [:transparent, rgb(31, i * 4, 9), rgb(0, 31, i), rgb(i * 4, 9, 31)]
-        image :"dot#{i}", width: 8, height: 8, colors: :"front#{i}", places: Array.new(64, 1)
+        image :"dot#{i}", width: 8, height: 8, colors: :"front#{i}", places: Array.new(64) { |a| 1 + ((a + i) % 3) }
         sprite :"dot#{i}", at: [i * 16, 130]
       end
       if load > 0
@@ -119,7 +146,8 @@ class TestGBCColorsPastTheBlank < Minitest::Test
       rows = keys.keys.each_slice(20).map { |row| row.join.ljust(20, last) }
       rows << (last * 20) while rows.size < 18
       ground = background :ground, tiles: :field, map: rows
-      ground.scroll_each_row { |row| row & 1 } if bent
+      ground.scroll_each_row { |row| row & bent } if bent
+      status_bar :score, tiles: :field, map: [last * 32, last * 32], top: 112 if bar
       sound_driver if driver
       hum = sample :hum, pcm: Array.new(2048) { |i| (i / 16).even? ? 60 : -60 } if recording
       song :tune do
@@ -134,14 +162,15 @@ class TestGBCColorsPastTheBlank < Minitest::Test
           play_song :tune
           hum.play(loop: true) if recording
         end
+        cells.times { |n| ground.set_tile n % 20, 8 + (n / 20), pass.even? ? keys.keys.first : last }
         if each_pass
           tint :red, 6 + ((pass & 3) * 10)
           3.times { |p| set.copy_from(:"art#{p}", at: 0, count: load, to: 0) if pass % 3 == p } if load > 0
         end
         unless each_pass
-          if pass % EVERY == 0
-            tint :red, 6 + (((pass / EVERY) % 3) * 10)
-            3.times { |p| set.copy_from(:"art#{p}", at: 0, count: load, to: 0) if (pass / EVERY) % 3 == p } if load > 0
+          if pass % every == 0
+            tint :red, 6 + (((pass / every) % 3) * 10)
+            3.times { |p| set.copy_from(:"art#{p}", at: 0, count: load, to: 0) if (pass / every) % 3 == p } if load > 0
           end
         end
       end
