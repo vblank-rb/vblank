@@ -131,11 +131,22 @@ class TestGBCBentBigMaps < Minitest::Test
   # The column beside the screen on each side, read in the console's grid: a background that bends
   # has the map's cells there, and one that does not has nothing put there.
   def test_only_a_background_that_bends_keeps_the_columns_beside_the_screen
-    assert_equal [true, true], columns_beside_the_screen(bends: true)
-    assert_equal [false, false], columns_beside_the_screen(bends: false)
+    assert_equal [true, true], columns_beside_the_screen(->(row) { row & 2 })
+    assert_equal [false, false], columns_beside_the_screen(nil)
   end
 
-  private def columns_beside_the_screen(bends:)
+  # A row bent 0 or 1 pixel stays in the screen's own columns, so such a bend adds none, and costs
+  # nothing.
+  def test_a_bend_that_stays_in_the_screen_s_columns_keeps_no_more
+    assert_equal [false, false], columns_beside_the_screen(->(row) { row & 1 })
+  end
+
+  # A bend the build cannot prove stays there keeps them.
+  def test_a_bend_the_build_cannot_work_out_keeps_the_columns_beside_the_screen
+    assert_equal [true, true], columns_beside_the_screen(->(row) { (row * 0.25).to_i })
+  end
+
+  private def columns_beside_the_screen(bend)
     map = map_rows(64, 24)
     program = VBlank.game("BESIDE", consoles: %i[gbc]) do
       screen :tiled
@@ -147,7 +158,7 @@ class TestGBCBentBigMaps < Minitest::Test
       end
       tiles :t, "a" => :a, "b" => :b
       ground = background :ground, tiles: :t, map: map
-      ground.scroll_each_row { |row| row & 1 } if bends
+      ground.scroll_each_row(&bend) if bend
       game_loop {}
     end
     rom = program.build_rom(console: :gbc, out: StringIO.new, err: StringIO.new, profile: false)

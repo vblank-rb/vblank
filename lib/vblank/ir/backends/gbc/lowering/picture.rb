@@ -1524,8 +1524,30 @@ module VBlank
               end
             end
 
-            # Does a row of the background bend (RowBends)?
-            def bent?(bg) = !@plan.row_bends.bend_for(bg.name).nil?
+            # A row bent no further than this shows the screen's own columns of a big map and no
+            # other, wherever the view is: not a pixel before its first, and at most a pixel past
+            # its last.
+            BENDS_IN_SCREEN_COLUMNS = 0..1
+
+            # Does a row of the background bend (RowBends) past the columns the screen can show?
+            # A bend the build cannot prove stays in them counts.
+            def bent?(bg)
+              bend = @plan.row_bends.bend_for(bg.name)
+              return false unless bend
+
+              rows = 0..(Console::GBCHardware::SCREEN_HEIGHT - 1)
+              offsets = bend_ranges.range_of_value(bend.offset) { |name| rows if name == bend.row }
+              !NumberRanges.inside?(offsets, BENDS_IN_SCREEN_COLUMNS)
+            end
+
+            # The plan's ranges (LoweringPlan#number_ranges), with nothing proved of a bend's row:
+            # the lowering writes it, and no statement of the program does.
+            def bend_ranges
+              @program.cached(:gbc_bend_ranges) do
+                written = @plan.game_loops.flat_map { |node| @plan.console_loop(node).variables }
+                NumberRanges.new(@program, also_whole: written + @plan.row_bends.bends.map(&:row))
+              end
+            end
 
             # The number of a big map the game changes, kept at its place in work memory.
             def changed_big_map(bg, which)
