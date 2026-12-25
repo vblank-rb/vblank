@@ -117,9 +117,11 @@ module VBlank
             modes = screens.modes
             lines.filter_map do |node|
               next if node.kind == :background || !modes.painted_game_line_outside_scenes?(node)
-              next if Modes::BITMAP_MODES.include?(modes.mode_at(node))
 
-              warn_of(node, setup_message(node, modes.mode_at(node), screens.title))
+              tiles = modes.tiles_screen_running(node) || modes.mode_at(node)
+              next if Modes::BITMAP_MODES.include?(tiles)
+
+              warn_of(node, setup_message(node, tiles, screens.title))
             end
           end
 

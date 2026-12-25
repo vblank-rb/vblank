@@ -121,6 +121,30 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
     refute_includes warned_of(game), "tiled screen"
   end
 
+  def test_a_routine_the_title_and_the_setting_up_on_tiles_call_is_warned_of
+    text = warned_of(routine_game(from: :title_and_setup))
+
+    assert_includes text, "This `fill_rect` runs after `screen :tiled`"
+  end
+
+  # The loop runs on the screen the setting up ends on, so its call decides what the routine is
+  # built for, ahead of a call the setting up made on tiles.
+  def test_a_routine_the_loop_and_a_setting_up_on_tiles_call_builds_for_the_loops_screen
+    game = VBlank.game("TILEDANDLOOP", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      screen :tiled
+      background :field, tiles: :t, map: ["aa"] * 2
+      func(:paint) { fill_rect 0, 0, 16, 16, :blue }
+      call :paint
+      wait_vblank
+      screen :bitmap
+      game_loop { call :paint }
+    end
+
+    assert warned_of(game)
+  end
+
   private def warned_of(game)
     out = StringIO.new
     game.build_rom(console: :gba, out: out, err: out, profile: false)
@@ -130,19 +154,24 @@ class TestIRGuardrailLoopDrawingOnAnotherScreen < Minitest::Test
   # A painted title, then tiles. +from+ says who draws: the game loop's routine, a tiled scene's, a
   # routine the setting up calls, or a line of the setting up.
   private def routine_game(from:)
+    both = from == :title_and_setup
     VBlank.game("TITLEROUTINE", consoles: %i[gba]) do
       image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :t, "a" => :a
-      screen :bitmap
-      wait_vblank
-      screen :tiled
-      background :field, tiles: :t, map: ["aa"] * 2
       func(:paint) do
         fill_rect 0, 0, 16, 16, :blue
         pixel 40, 40, :blue
         blit :a, 60, 60
       end
-      call :paint if from == :setup
+      func(:raise_sky) { background :sky, tiles: :t, map: ["aa"] * 2 }
+      screen :bitmap
+      call :paint if both
+      call :raise_sky if both
+      wait_vblank
+      screen :tiled
+      background :field, tiles: :t, map: ["aa"] * 2
+      call :paint if from == :setup || both
+      call :raise_sky if both
       fill_rect 0, 0, 16, 16, :blue if from == :line
       state = 0
       scene(:room) { call :paint if from == :scene }

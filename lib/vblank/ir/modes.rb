@@ -173,6 +173,13 @@ module VBlank
         !func || (@main_body_routines.include?(func.name) && declared_mode(func.children).nil?)
       end
 
+      # The screen of tiles on which a line of the setting up runs the routine +node+ is in, or
+      # nil. The routine can be built for a painted screen all the same, one it also runs on.
+      def tiles_screen_running(node)
+        func = routine_of(node)
+        func && @routines_on_tiles[func.name]
+      end
+
       # The statement subtrees that draw in buffered mode: the main body when the
       # boot mode is buffered, plus every func that draws in buffered mode. A
       # consumer that cares only about buffered drawing (the palette, which only
@@ -317,6 +324,22 @@ module VBlank
         loops.each { |statement| assign_call_modes!(statement, scenes, first_wins: changed) }
         tiled.each { |statement| assign_call_modes!(statement, scenes, first_wins: true) }
         @main_body_routines = @func_mode.keys - scene_reached
+        @routines_on_tiles = routines_run_on_tiles(tiled, scenes)
+      end
+
+      # The routines a statement of +tiled+ runs, the ones they call among them, each with the
+      # screen of tiles that statement is on.
+      def routines_run_on_tiles(tiled, scenes)
+        tiled.each_with_object({}) do |statement, run|
+          waiting = statement.walk.reject { |node| node.kind == :case }.flat_map(&:callees)
+          until waiting.empty?
+            name = waiting.shift
+            next if run.key?(name) || scenes.include?(name) || !@funcs.key?(name)
+
+            run[name] = mode_of_statement(statement)
+            waiting.concat(call_targets(@funcs[name]))
+          end
+        end
       end
 
       def assign_call_modes!(statement, scenes, first_wins:)

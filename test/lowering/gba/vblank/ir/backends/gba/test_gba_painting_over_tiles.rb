@@ -33,7 +33,7 @@ class TestGBAPaintingOverTiles < Minitest::Test
   # The same drawn by a routine: one the loop calls, one the title calls too, and one only the
   # setting up calls after the screen has changed. Then lines of the setting up.
   def test_painting_after_a_painted_title_leaves_the_tile_pictures_whole
-    %i[loop title_and_loop setup line].each do |from|
+    %i[loop title_and_loop setup title_and_setup line].each do |from|
       %i[plain tear_free].each do |title|
         game = routine_game(from: from, title: title)
 
@@ -50,6 +50,26 @@ class TestGBAPaintingOverTiles < Minitest::Test
     end
   end
 
+  def test_a_background_in_a_routine_the_title_and_the_setting_up_on_tiles_call_shows_on_the_tiles
+    %i[plain tear_free].each do |title|
+      assert_equal 240 * 160, pixels_of(field_routine_game(title: title), :red), "#{title} title"
+    end
+  end
+
+  private def field_routine_game(title:)
+    VBlank.game("GBAFIELDTWICE", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "#" => :a
+      func(:raise_field) { background :field, tiles: :t, map: ["#" * 30] * 20 }
+      screen :bitmap, tear_free: title == :tear_free
+      call :raise_field
+      20.times { wait_vblank }
+      screen :tiled
+      call :raise_field
+      game_loop {}
+    end
+  end
+
   private def routine_game(from:, title:)
     VBlank.game("GBAROUTINE", consoles: %i[gba]) do
       image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
@@ -61,11 +81,11 @@ class TestGBAPaintingOverTiles < Minitest::Test
         blit :dot, 60, 60
       end
       screen :bitmap, tear_free: title == :tear_free
-      call :paint if from == :title_and_loop
+      call :paint if %i[title_and_loop title_and_setup].include?(from)
       20.times { wait_vblank }
       screen :tiled
       background :field, tiles: :t, map: ["#" * 30] * 20
-      call :paint if from == :setup
+      call :paint if %i[setup title_and_setup].include?(from)
       fill_rect 0, 0, 240, 160, :green if from == :line
       game_loop { call :paint if %i[loop title_and_loop].include?(from) }
     end

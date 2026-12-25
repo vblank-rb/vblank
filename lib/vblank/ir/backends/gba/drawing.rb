@@ -149,10 +149,12 @@ module VBlank
             def stamps_background?(node, mode) = !tiled || (IR::Modes::BITMAP_MODES.include?(mode) && !node.bar?)
 
             # Does +node+'s line, lowered for +mode+, stamp the picture and also run with tiles up?
-            # A line the game loop runs, in a game whose own screen is painted, then asks which
-            # screen is up as it runs.
+            # A line the game loop runs, in a game whose own screen is painted, or one in a routine
+            # the setting up also runs on tiles, then asks which screen is up as it runs.
             def stamps_or_layers?(node, mode)
-              tiled && stamps_background?(node, mode) && put_ups.game_loop_runs_outside_scenes?(node)
+              return false unless tiled && stamps_background?(node, mode)
+
+              put_ups.game_loop_runs_outside_scenes?(node) || !modes.tiles_screen_running(node).nil?
             end
 
             # Is +node+, lowered for +mode+, painted drawing that can run while a tiled screen is
@@ -162,8 +164,10 @@ module VBlank
             def paints_beside_tiles?(node, mode)
               return false unless modes.crosses_display_systems?
 
-              put_ups.drawn_by_loop?(node) ||
-                (PaintedPutUps::PAINTING_KINDS.include?(node.kind) && !IR::Modes::BITMAP_MODES.include?(mode))
+              return true if put_ups.drawn_by_loop?(node)
+              return false unless PaintedPutUps::PAINTING_KINDS.include?(node.kind)
+
+              !IR::Modes::BITMAP_MODES.include?(mode) || !modes.tiles_screen_running(node).nil?
             end
 
             # How many rows of the painted screen's memory the console shows: every row, or the
