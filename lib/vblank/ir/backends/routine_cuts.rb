@@ -131,7 +131,9 @@ module VBlank
           list.each do |node|
             # A statement holding a `break` or `next` of a loop around it stays in that loop's
             # routine, where the loop's labels are (IR::LoopJumps); what it holds is cut instead.
-            if LoopJumps.escapes?(node)
+            # So does one that calls a routine which calls itself: from a part, each such call
+            # would take a second place on the return stack.
+            if LoopJumps.escapes?(node) || @plan&.calls_reentrant?(node)
               flush.call
               next kept << cut_inside(node, base, parts)
             end

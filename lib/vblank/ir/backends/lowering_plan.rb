@@ -684,6 +684,11 @@ module VBlank
           end
         end
 
+        # Whether +node+, or a statement under it, calls a routine that can call itself.
+        def calls_reentrant?(node)
+          node.walk.any? { |inner| inner.callees.any? { |name| @funcs[name]&.reentrant } }
+        end
+
         # The capacities each list is declared with, by name: one, or several where scenes declare a
         # list of one name each their own way. Each declaration makes the list anew at its own
         # capacity (Reference#exec_list_new), so a lowering keeps room for the most of them and, for
