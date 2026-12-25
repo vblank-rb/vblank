@@ -2169,8 +2169,7 @@ module VBlank
             # wakes stay held, so the next blank is all the copies'. Played there too, a wake that
             # comes due about once a frame plays beside every blank and the copies stop. No two
             # shares in a row keep them: kept longer, more wakes than the next blank has room
-            # for are left to play. Where the copies are all made at the blank after such a
-            # share, the pass ends there (rt_timer_share_caught_up).
+            # for are left to play.
             def emit_upload_whole(asm, memory, share_asm)
               h = Console::GBCHardware
               shares = upload_shares?(memory)
@@ -2186,10 +2185,7 @@ module VBlank
                 asm.label("rt_upload_next_share")
                 emit_upload_again(asm, memory)
                 asm.jump_relative(:c, "rt_upload_share_end")
-                asm.load(:a, [memory[SHARE_WAS_HELD]])
-                asm.and_a(:a)
-                asm.ret(:z)
-                asm.jump("rt_timer_share_caught_up")
+                asm.ret
                 asm.label("rt_upload_share_end")
                 asm.call_banked("rt_upload_share_held")
                 asm.dec(:b)
@@ -2215,7 +2211,6 @@ module VBlank
 
               emit_upload_share_begin(share_asm, memory)
               emit_upload_share_held(share_asm, memory)
-              DriverTimer.emit_take_waiting(share_asm, memory)
             end
 
             # The upload in a blank after the pass's first. Where tiles or palettes missed the blank

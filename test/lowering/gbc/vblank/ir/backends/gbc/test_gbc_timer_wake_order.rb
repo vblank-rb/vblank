@@ -2,12 +2,14 @@
 
 require "test_helper"
 require "heavy_copies_game"
+require "ractor_workers"
 
 # Where a Color cartridge on its sound driver's timer enters each wake, held to the interrupts the
 # timer raised (Core#take_raises) and to the order the runtime's routines were reached in
 # (GBC::TimerWakeOrder), with no allowance in dots. Real cartridges are played in the emulator
 # by the checked run; the nearest-wrong ones are cartridges built to hold wakes the wrong way.
 class TestGBCTimerWakeOrder < Minitest::Test
+  include RactorWorkers
   runs_on_the_main_ractor! # a nearest-wrong cartridge is built with the runtime's hold window changed for the build
 
   GBC = VBlank::IR::Backends::GBC
@@ -38,6 +40,78 @@ class TestGBCTimerWakeOrder < Minitest::Test
     yield
   ensure
     DriverTimer.module_eval { remove_const(held) && const_set(held, written) }
+  end
+
+  # Where a wake is left waiting, the end of a wait has sorted it into the next pass by the blank it
+  # named, so the pass's frames are counted to that blank: a blank taken after the last look at the
+  # count would make the pass a frame longer than the one its wakes were sorted by. This cartridge
+  # says a wake is waiting at the end of one pass, and spins for a whole frame just after that look.
+  # The checked run cannot judge it, since it cuts a pass at the clock its wait ended on, so the
+  # frame counts the passes took are read instead.
+  def test_a_blank_taken_after_the_ends_last_look_is_not_counted_in_the_pass
+    marks = []
+    counts = spinning_a_frame_after_last_look(marks: marks) { counts_of_passes(waiting_game, marks, frames: 60) }
+
+    assert_includes counts, 30, "the pass spun in takes the blank its wakes were sorted by"
+    refute_includes counts, 31
+  end
+
+  # The frame counts the passes took, as the cartridge holds the last one (Runtime::Frame's
+  # FRAMES_MARK, whose place the build puts in +marks+) at each of +frames+ frames' ends.
+  private def counts_of_passes(program, marks, frames:)
+    VBlank::Diagnostics::Emulator.load!
+    cartridge = GBC.new.build(program)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "game.gbc")
+      File.binwrite(path, cartridge.bytes)
+      core = RubyGBAEmulator::Probe.new(path, save_dir: dir)
+      counts = Array.new(frames) do
+        core.step(1)
+        core.read8(marks.first.call)
+      end
+      core.close
+      counts.uniq
+    end
+  end
+
+  # Builds a cartridge that, at the end of the wait of the pass whose frame count's low byte is
+  # +at+, has a wake waiting and stays just after the look at the count until the next blank has
+  # begun. +marks+ is given the place of the last pass's frame count.
+  private def spinning_a_frame_after_last_look(marks:, at: 30)
+    frame = GBC::Runtime::Frame
+    hardware = VBlank::Console::GBCHardware
+    while_swapped(DriverTimer, :emit_next_round_if_blank_passed, lambda do |asm, memory, **options|
+      counted = memory[frame::FRAMES]
+      marks << -> { memory[frame::FRAMES_MARK] }
+      asm.push(:af)
+      asm.load(:a, [counted])
+      asm.cp_a(at)
+      asm.jump_relative(:nz, "rt_test_waiting_done")
+      asm.load(:a, 1)
+      asm.load([memory[DriverTimer::WAITING_WAKES]], :a)
+      asm.label("rt_test_waiting_done")
+      asm.pop(:af)
+      asm.define_singleton_method(:label) do |name|
+        super(name)
+        next unless name == "rt_timer_held_end_looked"
+
+        push(:af)
+        load(:a, [counted])
+        cp_a(at)
+        jump_relative(:nz, "rt_test_spin_done")
+        label("rt_test_spin_drawing") # into the drawn lines
+        load_high(:a, hardware::LY)
+        cp_a(hardware::SCREEN_HEIGHT)
+        jump_relative(:nc, "rt_test_spin_drawing")
+        label("rt_test_spin_blank") # and on into the blank after them
+        load_high(:a, hardware::LY)
+        cp_a(hardware::SCREEN_HEIGHT + 1)
+        jump_relative(:nz, "rt_test_spin_blank")
+        label("rt_test_spin_done")
+        pop(:af)
+      end
+      __real_emit_next_round_if_blank_passed(asm, memory, **options)
+    end) { yield }
   end
 
   # The most copies the build lets a pass a frame long make, with wakes held for them and
@@ -311,6 +385,22 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/not at the end of its pass/, order_of(arrivals, [40_000, 60_000]).difference([39_900]))
   end
 
+  # A wait that ran over two blanks ends on the second. A wake due by that one is the pass's, and
+  # may not be left to the wakes played after the wait; one due after it may.
+  def test_a_wake_due_by_the_blank_its_pass_ended_on_is_refused_the_next_pass
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:wake_decided, 47_060], [:wake_waits, 47_080], [:blank, 61_600],
+                [:copies_done, 61_700], [:held_run, 61_720], [:wait_over, 62_000], [:waiting_run, 62_050], [:timer_wake, 62_100]]
+
+    assert_match(/was due by the blank its pass ended on/, order_of(arrivals, [47_010, 100_000]).difference([47_000]))
+  end
+
+  def test_a_wake_due_after_the_blank_its_pass_ended_on_may_wait_for_the_next_pass
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:blank, 61_600], [:wake_decided, 61_660], [:wake_waits, 61_680],
+                [:copies_done, 61_700], [:held_run, 61_720], [:wait_over, 62_000], [:waiting_run, 62_050], [:timer_wake, 62_100]]
+
+    assert_nil order_of(arrivals, [61_655, 100_000]).difference([61_650])
+  end
+
   # A wake held for the copies past its pass's end is moved to the waiting ones with no arrival of
   # its own, and the run that plays it plays too a wake that comes due while it is still to be
   # played.
@@ -489,24 +579,41 @@ class TestGBCTimerWakeOrder < Minitest::Test
     assert_match(/wake 1.*copies ran past 1 more blank/, found)
   end
 
+  # A share that sent no copies puts the pass's end off to the blank after it, so a wake held at
+  # that blank and due after it is the next pass's: it is played as the wait is over.
+  private def held_at_blank_after_empty_share(due:)
+    arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:share_held, 46_800], [:blank, 61_600], [:wake_decided, 61_660],
+                [:wake_held, 61_680], [:copies_done, 61_900], [:wait_over, 62_000], [:waiting_run, 62_050], [:timer_wake, 62_100]]
+    order_of(arrivals, [due + 5, 100_000]).difference([due])
+  end
+
+  def test_a_wake_held_and_due_after_the_blank_an_empty_share_put_the_end_off_to_is_the_next_passes
+    assert_nil held_at_blank_after_empty_share(due: 61_640)
+  end
+
+  # The nearest wrong cartridge: a wake due just before that blank is this pass's.
+  def test_a_wake_due_before_the_blank_an_empty_share_put_the_end_off_to_is_refused_the_next_pass
+    assert_match(/held for the blank's copies, was played by something else/, held_at_blank_after_empty_share(due: 61_590))
+  end
+
   # A wake made to wait after a share that sent nothing is the pass's own where the copies are all
   # made at the next blank: the pass ends there, and it is played with the held ones.
-  private def waiting_after_an_empty_share(due:, caught_up:)
+  private def waiting_after_an_empty_share(due:, end_moved:)
     arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:share_held, 46_800], [:wake_decided, due + 60], [:wake_waits, due + 80],
-                [:blank, 61_600], [:copies_done, 61_700], *([[:caught_up, 61_710]] if caught_up), [:held_run, 61_720],
+                [:blank, 61_600], [:copies_done, 61_700], *([[:end_moved, 61_710]] if end_moved), [:held_run, 61_720],
                 [:timer_wake, 61_750], [:wait_over, 62_000]]
     order_of(arrivals.sort_by(&:last), [due + 10, 100_000]).difference([due])
   end
 
   def test_a_wake_made_to_wait_after_an_empty_share_is_played_with_the_copies_it_missed
-    assert_nil waiting_after_an_empty_share(due: 47_000, caught_up: true)
+    assert_nil waiting_after_an_empty_share(due: 47_000, end_moved: true)
   end
 
   # One held, and due after the blank the share before put the end off to, is the pass's own too:
   # the copies are made a blank later, and the pass ends there.
   def test_a_wake_held_past_an_end_moved_again_by_the_copies_is_played_with_them
     arrivals = [[:wait_begins, 40_000], [:blank, 46_200], [:share_over, 46_800], [:blank, 61_600], [:share_held, 62_200],
-                [:wake_decided, 62_560], [:wake_held, 62_580], [:blank, 77_000], [:copies_done, 77_100], [:caught_up, 77_110],
+                [:wake_decided, 62_560], [:wake_held, 62_580], [:blank, 77_000], [:copies_done, 77_100], [:end_moved, 77_110],
                 [:held_run, 77_120], [:timer_wake, 77_150], [:wait_over, 77_500]]
 
     assert_nil order_of(arrivals, [62_510, 100_000]).difference([62_500])
@@ -514,7 +621,7 @@ class TestGBCTimerWakeOrder < Minitest::Test
 
   # The nearest wrong cartridge: the pass's end is not moved to the blank the copies are made at.
   def test_a_wake_made_to_wait_and_played_with_the_copies_with_the_end_left_unmoved_is_refused
-    assert_match(/held for the next pass, was played by something else/, waiting_after_an_empty_share(due: 47_000, caught_up: false))
+    assert_match(/held for the next pass, was played by something else/, waiting_after_an_empty_share(due: 47_000, end_moved: false))
   end
 
   # The end of a share plays the wakes made to wait in its blank, and the wait goes on: a wake

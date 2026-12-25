@@ -244,8 +244,8 @@ class TestGBCSoundBank < Minitest::Test
   end
 
   # More than fit this game in the part of the cartridge always in view with the whole start-up
-  # there too.
-  PAINTED_AND_TILED_EFFECTS = 20
+  # there too, and few enough to leave room there once the start-up is in a bank.
+  PAINTED_AND_TILED_EFFECTS = 14
 
   # A painted screen and a tiled one with sprites, and the sound driver: the painter's lists and
   # the runtime's other places leave no room for the table of the sprites placed, which only the

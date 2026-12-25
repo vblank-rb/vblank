@@ -391,6 +391,13 @@ module VBlank
                 asm.xor_a(:a)
                 asm.load([memory[DriverTimer::END_DECIDED]], :a)
               end
+              # Beside a sound timer the frame count is taken with them held off, in E, for
+              # rt_read_buttons: a blank taken first would be one more than the wakes were sorted
+              # by.
+              if DriverTimer.any?(memory)
+                asm.load(:a, [memory[FRAMES]])
+                asm.load(:e, :a)
+              end
               asm.load(:a, [memory[HOLD]])
               asm.ei
               asm.and_a(:a)
@@ -926,7 +933,11 @@ module VBlank
               asm.load([memory[PAD_PRESSED]], :a)
               asm.load(:a, [memory[PAD_HELD]])
               asm.load([memory[HELD]], :a)
-              asm.load(:a, [memory[FRAMES]])
+              if DriverTimer.any?(memory)
+                asm.load(:a, :e) # counted where the wait ended
+              else
+                asm.load(:a, [memory[FRAMES]])
+              end
               asm.ei
               asm.load(:b, :a)
               asm.load(:hl, memory[FRAMES_MARK])

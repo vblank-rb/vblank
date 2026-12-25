@@ -52,6 +52,14 @@ class TestGBCColorsPastTheBlank < Minitest::Test
     assert_colors_show(changing_game(recording: true, bent: 3, bar: true, every: 3, load: 8))
   end
 
+  # The wakes held for a blank's copies play after them, and another blank can begin while they
+  # play. The wakes made to wait in that one are the same pass's, so another round plays them
+  # (Runtime::DriverTimer#emit_next_round_if_blank_passed).
+  def test_a_blank_begun_while_the_held_wakes_play_is_followed_by_another_round
+    GBC::CheckedRun.new.run(changing_game(recording: true, bent: 3, lists: 14, cells: 40, every: 4), frames: 70)
+    pass
+  end
+
   # A write can end as the display scans a line for its sprites, with the lines before it drawn and
   # their writes lost. Only line 0's scan comes before any of them.
   def test_a_write_that_ends_in_the_scan_of_a_later_line_is_sent_again
@@ -62,6 +70,14 @@ class TestGBCColorsPastTheBlank < Minitest::Test
   # part way down a frame, it would put the line being drawn out of its place.
   def test_the_rest_of_the_upload_waits_for_a_blank_where_rows_are_bent
     assert_colors_show(changing_game(recording: true, bent: 3, lists: 15, every: 5, cells: 3))
+  end
+
+  # A pass that waits over a second blank plays the wakes held for its copies as the first share
+  # of them ends. Where those wakes run past the second blank, the pass ends on a third, and a wake
+  # due between them is still this pass's to play.
+  def test_the_wakes_of_a_pass_held_over_two_blanks_are_played_in_it
+    assert_colors_show(changing_game(recording: true, bent: 3, cells: 30, every: 4))
+    assert_colors_show(changing_game(recording: true, bent: 3, cells: 30, every: 8))
   end
 
   # A pass whose colours do not all get into its blank is shown a frame later, and no pass takes

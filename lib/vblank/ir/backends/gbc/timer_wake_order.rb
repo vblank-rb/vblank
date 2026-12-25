@@ -297,7 +297,9 @@ module VBlank
           # the copies; rt_timer_share_over, as a blank's share of them ends; rt_timer_run_waiting,
           # as the wait is over).
           def played_after_hold_difference(where, fate, between, due)
-            held = caught_up_to?(between, due) || (fate.kind == :wake_held && !held_for_next_pass?(fate, due))
+            held = end_moved_to?(between, due) || (fate.kind == :wake_held && !held_for_next_pass?(fate, due))
+            return "#{where}, was due by the blank its pass ended on, and was left for the next pass" if !held && due_by_end?(between, due)
+
             runs = held ? %i[held_run share_over] : %i[waiting_run]
             return "#{where}, held for #{held ? "the blank's copies" : 'the next pass'}, was played by something else than the routine that plays held wakes" unless between.any? { |arrival| runs.include?(arrival.kind) }
 
@@ -305,14 +307,24 @@ module VBlank
                                  GAME_CODE_KINDS + (held ? [:wait_over] : []))
           end
 
-          # Whether the copies were all made at a later blank than the one whose share sent none of
-          # them, among the arrivals +between+, with +due+ before it: the pass ends on that blank,
-          # and a wake made to wait for the next pass before then is played with the held ones
-          # (rt_timer_share_caught_up).
-          def caught_up_to?(between, due)
-            caught = between.find { |arrival| arrival.kind == :caught_up }
-            !!caught && due <= blank_after(caught.cycle) - @frame_cycles
+          # Whether the wait ran past the blank named for the pass's end, among the arrivals
+          # +between+, with +due+ no later than the blank it had come to: the pass ends on that one or
+          # after it, so a wake made to wait for the next pass before then is played with the held
+          # ones (Runtime::DriverTimer#emit_end_of_wait_round).
+          def end_moved_to?(between, due)
+            between.any? { |arrival| arrival.kind == :end_moved && due <= last_blank_by(arrival.cycle) }
           end
+
+          # Whether the wait that the play among the arrivals +between+ follows ended on a blank no
+          # earlier than +due+: the pass ends on it, and a wake due by then is that pass's, which
+          # may not be left to be played after the wait.
+          def due_by_end?(between, due)
+            over = between.find { |arrival| arrival.kind == :wait_over }
+            !!over && due <= last_blank_by(over.cycle)
+          end
+
+          # The clock of the last blank begun at or before +cycle+, on the screen's rhythm.
+          def last_blank_by(cycle) = @frame_start + (((cycle - @frame_start) / @frame_cycles).floor * @frame_cycles)
 
           # A wake held for the copies whose moment is after the blank that ends the pass is the
           # next pass's: the runtime moves it to the wakes that wait for the pass
@@ -325,7 +337,13 @@ module VBlank
             shared = (began...position).reverse_each.find { |at| @arrivals[at].kind == :share_over }
             return next_pass_after_share?(shared, position, due) if shared
 
-            blanks = ((end_named_at(began, position) || began)...position).select { |at| @arrivals[at].kind == :blank }
+            since = (end_named_at(began, position) || began)...position
+            blanks = since.select { |at| @arrivals[at].kind == :blank }
+            # One blank is not counted: that of a share that sent no copies (rt_upload_holds_wakes,
+            # reached since the wait began, or since the pass's end was named). The copies wait for
+            # the blank after it, so the pass ends on that one, and a wake held and due after it is
+            # the next pass's.
+            blanks = blanks.drop(uncounted_blanks(since))
             # A second blank since the wait began: the first ended it and the game's pass is
             # running on, a pass of several frames that has not reached its wait. A wake held then
             # is held for the copies of the blank it comes due before, and the pass it is the next

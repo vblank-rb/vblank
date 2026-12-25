@@ -787,23 +787,18 @@ module VBlank
               emit_next(asm, memory, plan)
             end
 
-            # rt_timer_run_held_for_blank: the wakes that waited for the blank's copies, played now
-            # those are done and before the pass is counted as taken, and no more held until the
-            # next pass ends. Each is one of this pass's only while its moment is before the blank
-            # that ends the pass; any after that waits with the rest for the next pass. Comes back
-            # with interrupts held off.
+            # rt_timer_run_held_for_blank: the end of a pass's wait, and the one place that says
+            # which pass a wake not played yet is in: the pass that ends at the first blank at or
+            # after the wake's moment. No wake is played after it. Each held wake is played where
+            # its moment is not past END_FRAME, and any after waits with the rest for the next pass
+            # (#emit_end_of_wait_round says how END_FRAME comes to be the blank the pass ends on).
+            # Comes back with interrupts held off.
             def emit_run_held_for_blank(asm, memory, plan)
               asm.label("rt_timer_run_held_for_blank")
-              # The wait is over, so the blank that ended the pass is known: what the pass asked for
-              # is stamped with it before a held wake is played, or a wake of an earlier blank, in a
-              # pass that took several frames, would hear it (rt_timer_restamp).
-              # Only where a wake is held to play: a bent row cannot always spare the restamp.
               unless blank?(memory)
-                asm.load(:a, [memory[HELD_FOR_BLANK]])
-                asm.and_a(:a)
-                asm.jump_relative(:z, "rt_timer_held_restamped")
-                emit_restamp_if_waited_on(asm, memory)
-                asm.label("rt_timer_held_restamped")
+                emit_end_of_wait_round(asm, memory, low_byte: true, bent: plan.uses_line_interrupt)
+                asm.call("rt_timer_held_play")
+                emit_next_round_if_blank_passed(asm, memory)
               end
               asm.label("rt_timer_held_play")
               asm.di
@@ -812,6 +807,72 @@ module VBlank
               end
               asm.load(:a, 1)
               asm.load([memory[COPIES_DONE]], :a)
+              asm.ret
+            end
+
+            # One round at the end of a wait. The pass ends on the last blank before the wait is
+            # over, and that is later than the one named where the copies, or the wakes played, ran
+            # past it. Then what the pass asked for is stamped with the blank come to (or a wake of
+            # an earlier blank would hear it), and the wakes that waited, which were past the blank
+            # named, are counted with the held ones to be judged again. The held ones came due
+            # first, so the two counts add. Where the end has not moved, nothing is judged again.
+            #
+            # With +low_byte+ only the low byte of the two is compared, which tells them apart (they
+            # are never 256 frames apart) in seven fewer bytes of the part always in view.
+            def emit_end_of_wait_round(asm, memory, low_byte: false, bent: false)
+              asm.label("rt_timer_held_round")
+              # A second round is entered with interrupts off, and a game that bends rows needs them
+              # on: its restamp leaves the display's interrupt on only where they are on at all.
+              asm.ei if bent
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.load(:hl, memory[END_FRAME])
+              asm.cp_a([:hl])
+              if low_byte
+                asm.jump_relative(:z, "rt_timer_held_waited_no_further")
+              else
+                asm.jump_relative(:nz, "rt_timer_held_restamp")
+                asm.load(:a, [memory[Frame::FRAMES] + 1])
+                asm.inc(:hl)
+                asm.cp_a([:hl])
+                asm.jump_relative(:z, "rt_timer_held_waited_no_further")
+              end
+              asm.label("rt_timer_held_restamp")
+              asm.call("rt_timer_restamp")
+              asm.di
+              asm.load(:hl, memory[WAITING_WAKES])
+              asm.load(:a, [:hl])
+              asm.load([:hl], 0)
+              asm.load(:hl, memory[HELD_FOR_BLANK])
+              asm.add_a([:hl])
+              asm.load([:hl], :a)
+              asm.label("rt_timer_held_moved_run") # the reader of a run takes this as held wakes played
+              asm.ei
+              asm.label("rt_timer_held_waited_no_further")
+            end
+
+            # Playing a round's wakes takes lines, so another blank can begin meanwhile, which then
+            # ends the pass: a wake left waiting can be due by it. Then another round is made.
+            # Returns with interrupts held off. What is owed is taken first, a blank's interrupt
+            # among them, and a bent row's is not held back further.
+            #
+            # Where a wake is waiting, the frame count is compared with them held off, and they stay
+            # off as this returns: a blank taken between the compare and rt_wait_vblank's read of
+            # the count would be one more than the wakes were sorted by. With no wake waiting none
+            # was sorted by it, so a blank taken there is counted in the pass, and rt_wait_vblank's
+            # own rt_timer_restamp moves what the pass asked for on to it.
+            def emit_next_round_if_blank_passed(asm, memory)
+              asm.ei
+              asm.load(:a, [memory[WAITING_WAKES]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_timer_held_rounds_done")
+              asm.di
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.load(:hl, memory[END_FRAME])
+              asm.cp_a([:hl]) # the low byte tells: the two are never 256 frames apart
+              asm.label("rt_timer_held_end_looked") # where a test puts a blank
+              asm.jump_relative(:nz, "rt_timer_held_round")
+              asm.label("rt_timer_held_rounds_done")
+              asm.di
               asm.ret
             end
 
@@ -842,54 +903,6 @@ module VBlank
               asm.jump(:nz, "rt_timer_run_waiting") # which comes back with interrupts on
               asm.ei
               asm.ret
-              emit_share_caught_up(asm, memory)
-            end
-
-            # rt_timer_share_caught_up: the copies are all made at the blank after one whose share
-            # sent none of them, so the pass ends on this blank. The wakes made to wait for the pass
-            # since the empty share came due before that end after all, and are held with the
-            # others (rt_timer_take_waiting): rt_timer_run_held_for_blank plays them, and gives back
-            # to the next pass any that came due after it. A, D, E, H and L are spent.
-            def emit_share_caught_up(asm, memory)
-              asm.label("rt_timer_share_caught_up")
-              asm.load(:a, [memory[END_DECIDED]])
-              asm.and_a(:a)
-              asm.ret(:z)
-              asm.call("rt_timer_restamp")
-              asm.label("rt_timer_share_caught_up_run") # the reader of a run takes this as the end moved here
-              asm.call_banked("rt_timer_take_waiting")
-              asm.ret
-            end
-
-            # rt_timer_take_waiting, in the bank of the upload's shares: the wakes waiting are
-            # counted as held for the blank. A, H and L are spent.
-            def emit_take_waiting(asm, memory)
-              asm.label("rt_timer_take_waiting")
-              asm.di
-              asm.load(:hl, memory[WAITING_WAKES])
-              asm.load(:a, [:hl])
-              asm.load([:hl], 0)
-              asm.load(:hl, memory[HELD_FOR_BLANK])
-              asm.add_a([:hl])
-              asm.load([:hl], :a)
-              asm.ei
-              asm.ret
-            end
-
-            # rt_timer_restamp where the wait went on past the blank guessed (FRAMES is not
-            # END_FRAME). Comes back with interrupts on.
-            def emit_restamp_if_waited_on(asm, memory)
-              asm.load(:a, [memory[Frame::FRAMES]])
-              asm.load(:hl, memory[END_FRAME])
-              asm.cp_a([:hl])
-              asm.jump_relative(:nz, "rt_timer_held_restamp")
-              asm.load(:a, [memory[Frame::FRAMES] + 1])
-              asm.inc(:hl)
-              asm.cp_a([:hl])
-              asm.jump_relative(:z, "rt_timer_held_waited_no_further")
-              asm.label("rt_timer_held_restamp")
-              asm.call("rt_timer_restamp")
-              asm.label("rt_timer_held_waited_no_further")
             end
 
             # A jump to +target+ where the wake at the place FRAME, INTO_FRAME is after the blank
