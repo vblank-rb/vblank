@@ -190,7 +190,17 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
   end
 
   # At such a look only the register that command writes may still hold what it held before, or
-  # hold its new value. These are the nearest ways to be wrong beside that.
+  # hold its new value. Whether the first look finds the command still on its way turns on how
+  # many instructions the game takes to get there, so these tests make it so
+  # (#run_writing_with_a_command_on_its_way) rather than count on it.
+  def test_the_old_value_where_a_command_is_on_its_way_agrees
+    run = run_writing_with_a_command_on_its_way(DSP::MAIN_RIGHT, 0)
+    run.run(old_player_striking_game, frames: FRAMES)
+
+    assert_equal DSP::MAIN_RIGHT, run.register_on_way_each_read.first
+  end
+
+  # ...and these are the nearest ways to be wrong beside that.
   def test_the_old_value_still_there_at_the_next_look_disagrees
     wrong = run_writing_look(2, DSP::MAIN_RIGHT, 0) do |run|
       # Every look finds a command on its way, a different one each frame.
@@ -201,13 +211,13 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
   end
 
   def test_another_register_a_step_behind_where_a_command_is_on_its_way_disagrees
-    wrong = run_writing_look(1, DSP::MAIN_LEFT, 0)
+    wrong = run_writing_with_a_command_on_its_way(DSP::MAIN_LEFT, 0)
     assert_disagrees(wrong, old_player_striking_game, /pass 1: .*\$0C holds \$00, the log says \$7F/)
     assert_equal DSP::MAIN_RIGHT, wrong.register_on_way_each_read.first
   end
 
   def test_a_third_value_where_a_command_is_on_its_way_disagrees
-    wrong = run_writing_look(1, DSP::MAIN_RIGHT, 0x60)
+    wrong = run_writing_with_a_command_on_its_way(DSP::MAIN_RIGHT, 0x60)
     assert_disagrees(wrong, old_player_striking_game, /pass 1: .*\$1C holds \$60, the log says \$7F/)
     assert_equal DSP::MAIN_RIGHT, wrong.register_on_way_each_read.first
   end
@@ -260,6 +270,15 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     end.new
     yield run if block_given?
     run
+  end
+
+  # A checked run that counts a command as on its way at its first look, whatever the timing, and
+  # whose +register+ holds +value+ at that look. The last command sent by then is the one that
+  # sets the main volume on the right.
+  private def run_writing_with_a_command_on_its_way(register, value)
+    run_writing_look(1, register, value) do |run|
+      run.define_singleton_method(:unanswered_command) { super() || (1 if @dsp_reads.empty?) }
+    end
   end
 
   # A checked run whose KON holds +bits+ at the +nth+ read (counted from 1) and is as it is otherwise.
