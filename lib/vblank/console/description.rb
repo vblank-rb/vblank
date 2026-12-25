@@ -226,7 +226,8 @@ module VBlank
                               :timer_makes_at_call_requests, :blank_wake_makes_at_call_requests, :timer_at_call_requests_unstamped, :timer_takes_effects_at_call, :call_rounds_ticks, :timer_hears_last_request_alone,
                               :timer_rows_end_with_frame, :sound_timer_rate, :sound_timer_by_default, :frame_rate_wake_from_blank,
                               :mix_lines_before_blank, :sound_walks_every_due_tick, :sound_most_ticks_a_wake, :sound_shapes_step_by_time,
-                              :sound_player_steps_slides, :background_lines_hidden_while_painted, :loop_draws_for_own_screen_only) do
+                              :sound_player_steps_slides, :background_lines_hidden_while_painted,
+                              :loop_draws_for_own_screen_only, :drops_backgrounds_across_turning_screen) do
       # +timer_makes_at_call_requests+ marks a console whose build can start a sound where the game asks
       # (`now: true`) in a game whose sound driver wakes on a timer. A build that cannot
       # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
@@ -427,6 +428,10 @@ module VBlank
       # +loop_draws_for_own_screen_only+ marks a console whose build writes what the game loop draws
       # for the game's own screen, whatever screen a scene has up
       # (Guardrails::Checks::LoopDrawingOnAnotherScreen).
+      #
+      # +drops_backgrounds_across_turning_screen+ marks a console that loses a background where the
+      # setting up changes between the tiled screen and the turning one
+      # (Guardrails::Checks::BackgroundAcrossTurningScreen).
       def initialize(code_cache_bytes: nil, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
@@ -444,6 +449,7 @@ module VBlank
                      sound_timer_rate: nil, sound_timer_by_default: false, frame_rate_wake_from_blank: false, mix_lines_before_blank: 0, sound_walks_every_due_tick: false,
                      sound_most_ticks_a_wake: nil, sound_shapes_step_by_time: false,
                      sound_player_steps_slides: false, background_lines_hidden_while_painted: :none, loop_draws_for_own_screen_only: false,
+                     drops_backgrounds_across_turning_screen: false,
                      sound_phase_read: nil, unused_voice_db: nil,
                      **rest) = super
 
@@ -591,6 +597,7 @@ module VBlank
                               # A plain painted screen keeps a colour a pixel and a tear-free one a
                               # colour's number in two pages, so a line is built to draw on one.
                               loop_draws_for_own_screen_only: true,
+                              drops_backgrounds_across_turning_screen: true,
                               # What a pass asks of its sound waits in a list until the pass ends
                               # (IR::Backends::GBA::SoundRequests).
                               sound_requests_wait_for_pass_end: true, timer_makes_at_call_requests: false,

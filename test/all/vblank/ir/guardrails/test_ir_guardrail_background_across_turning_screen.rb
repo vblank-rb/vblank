@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+require "stringio"
+
+# A setting up that puts up a background and then changes between the tiled screen and the
+# turning one: the Advance loses the background there, so its build refuses the game.
+class TestIRGuardrailBackgroundAcrossTurningScreen < Minitest::Test
+  def test_a_background_put_up_before_the_screen_starts_or_stops_turning_is_refused
+    { tiled: :rotozoom, rotozoom: :tiled }.each do |first, second|
+      said = refusal([first, :background, second])
+
+      assert_includes said, "This `screen :#{second}` line comes after a `background` line", first.to_s
+    end
+  end
+
+  def test_a_painted_screen_between_the_two_is_refused_too
+    assert_includes refusal(%i[tiled background bitmap rotozoom]), "comes after a `background` line"
+  end
+
+  def test_a_routine_that_puts_up_the_background_is_followed
+    assert_includes refusal(%i[tiled routine rotozoom]), "comes after a `background` line"
+  end
+
+  def test_a_background_put_up_after_the_change_builds
+    assert_nil refusal(%i[rotozoom tiled background])
+    assert_nil refusal(%i[tiled rotozoom background])
+  end
+
+  private def refusal(steps)
+    out = StringIO.new
+    turning_game(steps).build_rom(console: :gba, out: out, err: out, profile: false)
+    nil
+  rescue VBlank::StoppedByChecks
+    out.string.gsub(/\s+/, " ")
+  end
+
+  private def turning_game(steps)
+    VBlank.game("TURNINGSETUP", consoles: %i[gba]) do
+      image(:a, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :t, "a" => :a
+      map = ["a" * 16] * 16
+      func(:raise_field) { background :field, tiles: :t, map: map } if steps.include?(:routine)
+      steps.each do |step|
+        case step
+        when :background then background :field, tiles: :t, map: map
+        when :routine then call :raise_field
+        else screen step
+        end
+      end
+      game_loop {}
+    end
+  end
+end
