@@ -1512,9 +1512,7 @@ module VBlank
             # A big map the game changes put up from its copy in memory, as the map shown.
             def emit_big_put_up_from_memory(bg)
               emit_for_map_shown(bg) do |which|
-                cols, rows = TileMap.size_of(bg.every_map.fetch(which))
-                runtime_call(big_put_up_routine(bg),
-                             [Build.int(@art.big_map_in_memory(cols, rows, changed_big_place(bg), repeats: !bg.streams?))])
+                runtime_call(big_put_up_routine(bg), [Build.int(changed_big_map(bg, which))])
               end
             end
 
@@ -1524,6 +1522,15 @@ module VBlank
                 cols, rows = TileMap.size_of(map)
                 cols > Art::GRID_CELLS || rows > Art::GRID_CELLS
               end
+            end
+
+            # Does a row of the background bend (RowBends)?
+            def bent?(bg) = !@plan.row_bends.bend_for(bg.name).nil?
+
+            # The number of a big map the game changes, kept at its place in work memory.
+            def changed_big_map(bg, which)
+              cols, rows = TileMap.size_of(bg.every_map.fetch(which))
+              @art.big_map_in_memory(cols, rows, changed_big_place(bg), repeats: !bg.streams?, bent: bent?(bg))
             end
 
             # A background's map number +which+ kept whole, for a background one of whose maps is
@@ -1538,7 +1545,7 @@ module VBlank
                 cells = bg.every_map.fetch(which).map do |row|
                   Array(row).map { |tile| tile.nil? || tile.negative? ? nil : placed_cell_of(bg, tile, tile_room(bg, which)) }
                 end
-                @art.big_map(cells, repeats: !bg.streams?)
+                @art.big_map(cells, repeats: !bg.streams?, bent: bent?(bg))
               end
             end
 
@@ -2358,8 +2365,7 @@ module VBlank
               return runtime_call(routine, [Build.int(big_map_of(bg, which))]) unless cells_changed?(bg)
 
               runtime_call("rt_big_copy_in", [Build.int(big_map_of(bg, which)), Build.int(changed_big_place(bg))])
-              cols, rows = TileMap.size_of(bg.every_map.fetch(which))
-              runtime_call(routine, [Build.int(@art.big_map_in_memory(cols, rows, changed_big_place(bg), repeats: !bg.streams?))])
+              runtime_call(routine, [Build.int(changed_big_map(bg, which))])
             end
 
             # A big map whose scroll is written straight after it goes up
@@ -2393,12 +2399,17 @@ module VBlank
             # The copy of the grid a map bigger than it is worked out into — at an address that is a
             # multiple of 32 (Runtime::BigMaps::BUFFER_ALIGN) — and the list for the blank.
             def keep_big_map_places
-              return unless @backgrounds.each_value.any? { |bg| big?(bg) }
+              big = @backgrounds.each_value.select { |bg| big?(bg) }
+              return if big.empty?
 
               align = Runtime::BigMaps::BUFFER_ALIGN
               copy = @memory.reserve("the copy of a big map's grid", Runtime::BigMaps::BUFFER_BYTES + align - 1)
               staged = @memory.reserve(Runtime::BigMaps::STAGED, Runtime::BigMaps::STAGED_BYTES)
               @big_map_places = [(copy + align - 1) & -align, staged]
+              return unless big.any? { |bg| bent?(bg) }
+
+              @memory.reserve(Runtime::BigMaps::BEND_VIEW, Runtime::BigMaps::BEND_BYTES)
+              @art.keep_big_map_margins!
             end
 
             # Reference#exec_background_colors: the background's tiles drawn from another of its lists

@@ -65,7 +65,28 @@ module VBlank
             VIEW_ROWS = (Console::GBCHardware::SCREEN_HEIGHT / 8) + 1
 
             # Bytes an entry of the big maps' table takes: where its rows are, a byte unused, its size.
+            # A game with a bent big map has one byte more, its margin (#Columns).
             ENTRY_BYTES = 5
+
+            # ### The columns a bent row reads
+            #
+            # A row bent with `scroll_each_row` starts before the screen's first column, or ends
+            # past its last. So a background that bends keeps BENT_MARGIN columns more on each side
+            # of the screen's own, which covers a bend of 8 pixels each way. A view that moves a
+            # cell sideways still brings in one column. A row brought in is two cells longer.
+            BENT_MARGIN = 1
+            # In a game with a bent big map, what the big map up keeps, written as it is put up:
+            # its margin (nought for one that does not bend), its columns, and how many cells in
+            # the list for the blank leave no room for a column and a row. SIDES_STALE is not
+            # nought once a map wider than the screen has been up, and NARROW is 1 while a bent map
+            # no wider than it is up (#emit_sides_cleared).
+            BEND_VIEW = "rt big map columns"
+            MARGIN = 0
+            KEPT_COLUMNS = 1
+            NO_ROOM = 2
+            SIDES_STALE = 3
+            NARROW = 4
+            BEND_BYTES = 5
 
             # The copy of the grid: the cells' tiles, then their colours. It starts on a multiple of
             # 32 (BUFFER_ALIGN), so a row of it is one high byte and a column the low byte's bottom five
@@ -80,6 +101,62 @@ module VBlank
             STAGED_NO_ROOM_FOR_EDGES = STAGED_MOST - VIEW_COLS - VIEW_ROWS + 1
             STAGED_BYTES = 1 + (STAGED_MOST * 4)
 
+            # How many columns of a big map's view the grid keeps, as the runtime's code asks for
+            # it. In a game with no bent big map it is the screen's, written into the code (+at+
+            # is nil). Else it is read from BEND_VIEW at +at+, since the maps differ.
+            Columns = Data.define(:at) do
+              def self.of(memory) = new(memory.reserved?(BEND_VIEW) ? memory[BEND_VIEW] : nil)
+
+              def read_from_memory? = !at.nil?
+
+              def entry_bytes = read_from_memory? ? ENTRY_BYTES + 1 : ENTRY_BYTES
+
+              # A = the columns.
+              def emit_load(asm) = asm.load(:a, read_from_memory? ? [at + KEPT_COLUMNS] : VIEW_COLS)
+
+              # A = the columns less one: the last column's place.
+              def emit_load_last(asm)
+                return asm.load(:a, VIEW_COLS - 1) unless read_from_memory?
+
+                emit_load(asm)
+                asm.dec(:a)
+              end
+
+              # Compare A with the columns. HL is used where they are read from memory.
+              def emit_compare(asm)
+                return asm.cp_a(VIEW_COLS) unless read_from_memory?
+
+                asm.load(:hl, at + KEPT_COLUMNS)
+                asm.cp_a([:hl])
+              end
+
+              # Compare A, the cells in the list, with the number that leaves no room for a column
+              # and a row. HL is used where it is read from memory.
+              def emit_compare_no_room(asm)
+                return asm.cp_a(STAGED_NO_ROOM_FOR_EDGES) unless read_from_memory?
+
+                asm.load(:hl, at + NO_ROOM)
+                asm.cp_a([:hl])
+              end
+
+              # A held to no more than the columns. +label+ is a label of the caller's own. C is
+              # used where they are read from memory.
+              def emit_at_most(asm, label)
+                if read_from_memory?
+                  asm.load(:c, :a)
+                  emit_load(asm)
+                  asm.cp_a(:c)
+                  asm.jump_relative(:c, label)
+                  asm.load(:a, :c)
+                else
+                  asm.cp_a(VIEW_COLS)
+                  asm.jump_relative(:c, label)
+                  emit_load(asm)
+                end
+                asm.label(label)
+              end
+            end
+
             module_function
 
             def reserve(memory) = memory.reserve(STATE, BYTES)
@@ -93,15 +170,16 @@ module VBlank
             def emit(asm, memory, buffer: nil, staged: nil, repeats: false, scrolls: false, held: false,
                      timed_sound: false)
               at = memory[STATE]
-              emit_want(asm)
+              columns = Columns.of(memory)
+              emit_want(asm, columns)
               return emit_none(asm) unless buffer
 
-              emit_put_up(asm, memory, at, repeats, held)
-              emit_copy_in(asm, at)
-              emit_set(asm, at, staged, repeats)
-              emit_prepare(asm, memory, at, buffer, staged, scrolls, timed_sound)
+              emit_put_up(asm, memory, at, buffer, repeats, held, columns)
+              emit_copy_in(asm, at, columns)
+              emit_set(asm, at, staged, repeats, columns)
+              emit_prepare(asm, memory, at, buffer, staged, scrolls, timed_sound, columns)
               emit_cells(asm, at, buffer, staged, repeats)
-              emit_whole(asm, at, buffer, repeats)
+              emit_whole(asm, at, buffer, repeats, columns)
               emit_view(asm, at, staged)
             end
 
@@ -145,13 +223,32 @@ module VBlank
             end
 
             # rt_big_want: DE = the view's x or y in pixels, made the cell it is in.
-            def emit_want(asm)
+            #
+            # rt_big_want_x: the same for x, made the first column the grid keeps: the cell less the
+            # margin. With no margin in the game it is rt_big_want.
+            def emit_want(asm, columns)
+              asm.label("rt_big_want_x") unless columns.read_from_memory?
               asm.label("rt_big_want")
+              emit_cell_of_pixels(asm)
+              asm.ret
+              return unless columns.read_from_memory?
+
+              # Written out again rather than called: it runs each time a game moves a view.
+              asm.label("rt_big_want_x")
+              emit_cell_of_pixels(asm)
+              asm.load(:a, [columns.at + MARGIN])
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.dec(:de) # the margin is one column
+              asm.ret
+            end
+
+            # DE = a place in pixels, made the cell it is in.
+            def emit_cell_of_pixels(asm)
               3.times do
                 asm.sra(:d)
                 asm.rr(:e)
               end
-              asm.ret
             end
 
             # rt_big_put_up(map): big map +map+ of the table (art_big_maps) up as declared — its view at
@@ -166,7 +263,7 @@ module VBlank
             # lowering scrolls straight after: rt_background_scroll then works out the whole view
             # once, where the game has it, instead of at the corner first and there after. The blank
             # sends nothing of the view until that scroll has run, since only a wait sends it.
-            def emit_put_up(asm, memory, at, repeats, held)
+            def emit_put_up(asm, memory, at, buffer, repeats, held, columns)
               asm.label("rt_big_put_up")
               asm.xor_a(:a)
               asm.load(:hl, at + WANT)
@@ -174,24 +271,33 @@ module VBlank
               asm.load(:hl, memory[Picture::SCROLL])
               asm.load([:hli], :a)
               asm.load([:hl], :a)
+              emit_put_up_at_margin(asm, at, columns) if columns.read_from_memory?
               asm.label("rt_big_show")
               asm.load_hl_sp(2)
               asm.load(:a, [:hl])
-              if held # rt_big_show's work is a routine of its own, which the held put-up shares
+              # rt_big_show's work is a routine of its own where another put-up shares it.
+              named = held || columns.read_from_memory?
+              if named
                 asm.call("rt_big_named")
                 asm.jump("rt_big_prepare")
-                asm.label("rt_big_put_up_held")
-                asm.load_hl_sp(2)
-                asm.load(:a, [:hl])
+                if held
+                  asm.label("rt_big_put_up_held")
+                  asm.load_hl_sp(2)
+                  asm.load(:a, [:hl])
+                end
                 asm.label("rt_big_named")
               end
               asm.load(:e, :a)
               asm.load(:d, 0)
               asm.load(:hl, "art_big_maps")
-              ENTRY_BYTES.times { asm.add_hl(:de) }
+              columns.entry_bytes.times { asm.add_hl(:de) }
               asm.load(:de, at + MAP)
               asm.load(:b, ENTRY_BYTES)
               asm.call("rt_copy_b")
+              if columns.read_from_memory?
+                emit_columns_set(asm, columns)
+                emit_sides_cleared(asm, at, buffer, columns)
+              end
               emit_wraps_set(asm, at) if repeats
               asm.xor_a(:a)
               asm.load([at + VALID], :a)
@@ -205,7 +311,95 @@ module VBlank
               asm.load([memory[Picture::GRID_ROWS] + Picture::GRID_ROWS_REACHED], :a)
               asm.load(:a, 1)
               asm.load([at + ON], :a)
-              held ? asm.ret : asm.jump("rt_big_prepare")
+              named ? asm.ret : asm.jump("rt_big_prepare")
+            end
+
+            # Of a put-up in a game with a bent big map: the map named (rt_big_named), and the view
+            # at the corner started a margin left of it.
+            def emit_put_up_at_margin(asm, at, columns)
+              asm.load_hl_sp(2)
+              asm.load(:a, [:hl])
+              asm.call("rt_big_named")
+              asm.load(:a, [columns.at + MARGIN])
+              asm.cpl
+              asm.inc(:a) # nought, or 0xFF: minus one, both bytes of it
+              asm.load([at + WANT], :a)
+              asm.load([at + WANT + 1], :a)
+              asm.jump("rt_big_prepare")
+            end
+
+            # What BEND_VIEW holds for the map just named, from the byte after its entry, which HL
+            # points at: its margin, the screen's columns with a margin each side, and the cells in
+            # the list that leave no room for one of those and a column.
+            def emit_columns_set(asm, columns)
+              asm.load(:a, [:hl])
+              asm.load([columns.at + MARGIN], :a)
+              asm.add_a(:a)
+              asm.add_a(VIEW_COLS)
+              asm.load([columns.at + KEPT_COLUMNS], :a)
+              asm.load(:c, :a)
+              asm.load(:a, STAGED_MOST - VIEW_ROWS + 1)
+              asm.sub_a(:c)
+              asm.load([columns.at + NO_ROOM], :a)
+            end
+
+            # A map no wider than the screen has nothing off its sides, so while one that bends is
+            # up, the copy's columns past the screen's own must hold nothing, to the grid's last:
+            # its rows are brought in without them (#emit_side_columns_skipped), and a row bent
+            # far enough shows them. A wider map that was up before leaves its cells there.
+            #
+            # It also sets NARROW, 1 for a bent map no wider than the screen, else nought.
+            def emit_sides_cleared(asm, at, buffer, columns)
+              asm.load(:a, [at + COLS])
+              asm.cp_a(VIEW_COLS + 1)
+              asm.jump_relative(:c, "rt_big_sides_narrow")
+              asm.load(:a, 1)
+              asm.load([columns.at + SIDES_STALE], :a)
+              asm.xor_a(:a)
+              asm.load([columns.at + NARROW], :a)
+              asm.jump_relative("rt_big_sides_done")
+              asm.label("rt_big_sides_narrow")
+              asm.load(:a, [columns.at + MARGIN])
+              asm.load([columns.at + NARROW], :a) # the margin of a bent map is one column
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_big_sides_done")
+              asm.load(:a, [columns.at + SIDES_STALE])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_big_sides_done")
+              asm.xor_a(:a)
+              asm.load([columns.at + SIDES_STALE], :a)
+              asm.load(:hl, buffer + VIEW_COLS)
+              asm.load(:de, VIEW_COLS) # from past a row's last cell to the next row's first of these
+              asm.load(:b, Art::GRID_CELLS * 2) # the rows of tiles, then the rows of colours
+              asm.label("rt_big_sides_row")
+              (Art::GRID_CELLS - VIEW_COLS).times { asm.load([:hli], :a) }
+              asm.add_hl(:de)
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_big_sides_row")
+              asm.label("rt_big_sides_done")
+            end
+
+            # In rt_big_prepare, B = the row of the view coming in: for a bent map no wider than
+            # the screen, seen from its first column, the screen's own columns alone are brought
+            # in. The columns beside them are off the map and hold nothing already
+            # (#emit_sides_cleared), so the row brings in the cells an unbent one does.
+            #
+            # A bent big map always comes round, at 32 columns when it is this narrow, as the
+            # grid does. So "from its first column" is the margin's column landing on the grid's
+            # last: WANT plus one, counted round 32, is nought.
+            def emit_side_columns_skipped(asm, at, columns)
+              asm.load(:a, [at + WANT])
+              asm.inc(:a)
+              asm.and_a(31)
+              asm.jump_relative(:nz, "rt_big_prepare_row")
+              asm.load(:a, [columns.at + NARROW])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_big_prepare_row")
+              asm.call("rt_big_from_want") # A = 1: one across, past the margin's column
+              asm.load(:a, VIEW_COLS)
+              asm.load(:b, 0)
+              asm.jump("rt_big_cells")
+              asm.label("rt_big_prepare_row")
             end
 
             # COL_WRAP and ROW_WRAP for the map just named: for one that comes round, the grid's size
@@ -236,14 +430,14 @@ module VBlank
             #
             # rt_big_copy_in(map, to): big map +map+ of the table, from the cartridge, a row after
             # another into work memory at +to+.
-            def emit_copy_in(asm, at)
+            def emit_copy_in(asm, at, columns)
               asm.label("rt_big_copy_in")
               asm.load_hl_sp(6)
               asm.load(:a, [:hl])
               asm.load(:e, :a)
               asm.load(:d, 0)
               asm.load(:hl, "art_big_maps")
-              ENTRY_BYTES.times { asm.add_hl(:de) }
+              columns.entry_bytes.times { asm.add_hl(:de) }
               asm.load(:a, [:hli]) # where its rows are
               asm.load([at + CELL], :a)
               asm.load(:a, [:hli])
@@ -301,7 +495,7 @@ module VBlank
             # rt_big_set(col, row, cell): the cell of the big map up at (+col+, +row+) made +cell+ —
             # its tile in the low byte and its colours in the next — in work memory, and in the grid
             # too while the view is over it. A cell off the map changes nothing.
-            def emit_set(asm, at, staged, repeats)
+            def emit_set(asm, at, staged, repeats, columns)
               asm.label("rt_big_set")
               asm.load(:a, [at + ON])
               asm.and_a(:a)
@@ -356,7 +550,9 @@ module VBlank
               asm.load([:hl], :a)
               # In the view the grid holds: column and row each less than the view's size past its corner
               # — counted round the grid, for a map that comes round past its edges.
-              [[CELL, DRAWN, VIEW_COLS, COL_WRAP], [CELL + 2, DRAWN + 2, VIEW_ROWS, ROW_WRAP]].each do |cell, drawn, size, wrap|
+              compare_columns = -> { columns.emit_compare(asm) }
+              compare_rows = -> { asm.cp_a(VIEW_ROWS) }
+              [[CELL, DRAWN, compare_columns, COL_WRAP], [CELL + 2, DRAWN + 2, compare_rows, ROW_WRAP]].each do |cell, drawn, compare_size, wrap|
                 if repeats
                   asm.load(:a, [at + wrap])
                   asm.and_a(:a)
@@ -367,7 +563,7 @@ module VBlank
                   asm.load(:a, [at + cell])
                   asm.sub_a(:c)
                   asm.and_a(:b)
-                  asm.cp_a(size)
+                  compare_size.call
                   asm.ret(:nc)
                   asm.jump_relative("rt_big_set_seen_#{wrap}")
                   asm.label("rt_big_set_plain_#{wrap}")
@@ -383,7 +579,7 @@ module VBlank
                 asm.sbc_a(:b)
                 asm.ret(:nz)
                 asm.load(:a, :c)
-                asm.cp_a(size)
+                compare_size.call
                 asm.ret(:nc)
                 asm.label("rt_big_set_seen_#{wrap}") if repeats
               end
@@ -407,7 +603,7 @@ module VBlank
             # starts the screen's frame over (Pan Docs, "LCD Control"). Sound that keeps its time
             # by the frames counted from the first one then runs late. So beside such sound
             # (+timed_sound+) the cells stay in the list for the blank, however many.
-            def emit_return_if_not_moved(asm, at, staged, timed_sound)
+            def emit_return_if_not_moved(asm, at, staged, timed_sound, columns)
               asm.load(:hl, at + WANT)
               asm.load(:de, at + DRAWN)
               4.times do |byte|
@@ -419,15 +615,15 @@ module VBlank
                 asm.cp_a([:hl])
                 asm.jump_relative(:nz, "rt_big_prepare_moved")
               end
-              emit_return_unless_whole_view(asm, staged, timed_sound)
+              emit_return_unless_whole_view(asm, staged, timed_sound, columns)
               asm.label("rt_big_prepare_moved")
             end
 
-            def emit_return_unless_whole_view(asm, staged, timed_sound)
+            def emit_return_unless_whole_view(asm, staged, timed_sound, columns)
               return asm.ret if timed_sound
 
               asm.load(:a, [staged])
-              asm.cp_a(STAGED_NO_ROOM_FOR_EDGES)
+              columns.emit_compare_no_room(asm)
               asm.ret(:c)
               asm.jump("rt_big_prepare_whole")
             end
@@ -438,7 +634,7 @@ module VBlank
             # In a game that moves a view (+scrolls+), a view still on the cell the grid holds
             # returns at once (#emit_return_if_not_moved). Most passes of a smooth scroll stay on
             # one cell, and so does the second scroll of a pass that put the map up.
-            def emit_prepare(asm, memory, at, buffer, staged, scrolls, timed_sound)
+            def emit_prepare(asm, memory, at, buffer, staged, scrolls, timed_sound, columns)
               asm.label("rt_big_prepare")
               asm.load(:a, [at + ON])
               asm.and_a(:a)
@@ -446,7 +642,7 @@ module VBlank
               asm.load(:a, [at + VALID])
               asm.and_a(:a)
               asm.jump(:z, "rt_big_prepare_whole")
-              emit_return_if_not_moved(asm, at, staged, timed_sound) if scrolls
+              emit_return_if_not_moved(asm, at, staged, timed_sound, columns) if scrolls
               [[WANT, DRAWN, STEP_X], [WANT + 2, DRAWN + 2, STEP_Y]].each do |want, drawn, step|
                 asm.load(:hl, at + want)
                 asm.load(:de, at + drawn)
@@ -457,7 +653,7 @@ module VBlank
               end
               # Room in the list for a column and a row, or the whole view after all.
               asm.load(:a, [staged])
-              asm.cp_a(STAGED_NO_ROOM_FOR_EDGES)
+              columns.emit_compare_no_room(asm)
               asm.jump(:nc, "rt_big_prepare_whole")
               asm.call("rt_big_drawn_is_wanted")
               asm.load(:a, 1)
@@ -469,7 +665,7 @@ module VBlank
               asm.cp_a(1)
               asm.load(:a, 0)
               asm.jump_relative(:nz, "rt_big_prepare_left")
-              asm.load(:a, VIEW_COLS - 1)
+              columns.emit_load_last(asm)
               asm.label("rt_big_prepare_left")
               asm.load(:b, 0)
               asm.call("rt_big_from_want")
@@ -486,9 +682,10 @@ module VBlank
               asm.jump_relative(:nz, "rt_big_prepare_top")
               asm.load(:b, VIEW_ROWS - 1)
               asm.label("rt_big_prepare_top")
+              emit_side_columns_skipped(asm, at, columns) if columns.read_from_memory?
               asm.xor_a(:a)
               asm.call("rt_big_from_want")
-              asm.load(:a, VIEW_COLS)
+              columns.emit_load(asm)
               asm.load(:b, 0)
               asm.jump("rt_big_cells")
 
@@ -721,7 +918,7 @@ module VBlank
             # is nothing, the backdrop, as rt_big_cells makes it. A row off the map is all nothing.
             # A map that comes round has its columns worked out round the grid instead
             # (#emit_whole_columns_round), and its rows brought round as each is found.
-            def emit_whole(asm, at, buffer, repeats)
+            def emit_whole(asm, at, buffer, repeats, columns)
               asm.label("rt_big_whole")
               if repeats
                 asm.load(:a, [at + COL_WRAP])
@@ -743,10 +940,10 @@ module VBlank
               asm.and_a(:a)
               asm.jump_relative(:nz, "rt_big_whole_lead_all")
               asm.load(:a, :c)
-              asm.cp_a(VIEW_COLS)
+              columns.emit_compare(asm)
               asm.jump_relative(:c, "rt_big_whole_lead_some")
               asm.label("rt_big_whole_lead_all")
-              asm.load(:a, VIEW_COLS)
+              columns.emit_load(asm)
               asm.label("rt_big_whole_lead_some")
               asm.load([at + LEAD], :a)
               asm.xor_a(:a)
@@ -771,7 +968,7 @@ module VBlank
               asm.load(:b, :a)
               asm.load(:a, [at + LEAD])
               asm.load(:c, :a)
-              asm.load(:a, VIEW_COLS)
+              columns.emit_load(asm)
               asm.sub_a(:c)
               asm.cp_a(:b)
               asm.jump_relative(:c, "rt_big_whole_run_set")
@@ -785,7 +982,7 @@ module VBlank
               asm.load(:a, [at + LEAD])
               asm.add_a(:b)
               asm.load(:b, :a)
-              asm.load(:a, VIEW_COLS)
+              columns.emit_load(asm)
               asm.sub_a(:b)
               asm.load([at + TRAIL], :a)
               if repeats # nothing past the grid's last column for a map that stops at its edges
@@ -806,18 +1003,18 @@ module VBlank
               asm.jump_relative(:nz, "rt_big_whole_rows")
               asm.jump("rt_bank_back")
 
-              emit_whole_columns_round(asm, at) if repeats
-              emit_whole_row(asm, at, buffer, repeats)
+              emit_whole_columns_round(asm, at, columns) if repeats
+              emit_whole_row(asm, at, buffer, repeats, columns)
               emit_whole_cells(asm)
             end
 
             # rt_big_whole_round, A the grid's columns less one (COL_WRAP): the view's columns round
             # the grid. They start at the view's column round the grid (START) and run to the grid's
             # last column or the view's, those below the map's size on it (RUN) and the rest not
-            # (TRAIL); the view's 21 columns are fewer than the grid's, so they come round once at most,
-            # and go on from the grid's first column, on the map (RUN2) and past it (TRAIL2). B, H and
-            # L are used.
-            def emit_whole_columns_round(asm, at)
+            # (TRAIL); the view's columns are fewer than the grid's, so they come round once at
+            # most, and go on from the grid's first column, on the map (RUN2) and past it (TRAIL2).
+            # B, C, H and L are used.
+            def emit_whole_columns_round(asm, at, columns)
               asm.label("rt_big_whole_round")
               asm.load(:b, :a)
               asm.load(:a, [at + WANT])
@@ -829,10 +1026,7 @@ module VBlank
               asm.load(:a, :b) # the columns to the grid's last: its size less START
               asm.inc(:a)
               asm.sub_a(:l)
-              asm.cp_a(VIEW_COLS)
-              asm.jump_relative(:c, "rt_big_round_first")
-              asm.load(:a, VIEW_COLS)
-              asm.label("rt_big_round_first")
+              columns.emit_at_most(asm, "rt_big_round_first")
               asm.load(:h, :a)
               asm.load(:a, [at + COLS]) # on the map: its columns from START, up to the first part
               asm.sub_a(:l)
@@ -850,7 +1044,7 @@ module VBlank
               asm.load(:a, :h)
               asm.sub_a(:l)
               asm.load([at + TRAIL], :a)
-              asm.load(:a, VIEW_COLS) # the rest, from the grid's first column
+              columns.emit_load(asm) # the rest, from the grid's first column
               asm.sub_a(:h)
               asm.load(:h, :a)
               asm.load(:a, [at + COLS])
@@ -868,7 +1062,7 @@ module VBlank
 
             # rt_big_whole_row: row C of the view. DE = its first cell's tile in the copy: the grid's
             # row (the map's row round 32) × 32, and the view's first column round 32.
-            def emit_whole_row(asm, at, buffer, repeats)
+            def emit_whole_row(asm, at, buffer, repeats, columns)
               asm.label("rt_big_whole_row")
               asm.load(:a, [at + WANT + 2])
               asm.add_a(:c)
@@ -947,7 +1141,7 @@ module VBlank
               end
               asm.jump_relative("rt_big_whole_nothing")
               asm.label("rt_big_whole_row_off")
-              asm.load(:a, VIEW_COLS)
+              columns.emit_load(asm)
             end
 
             # rt_big_whole_nothing: A cells of nothing from DE on, none for 0. HL is kept.

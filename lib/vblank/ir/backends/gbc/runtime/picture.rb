@@ -3466,13 +3466,13 @@ module VBlank
               asm.load([memory[SCROLL] + 1], :a)
               # ...and, for a map bigger than the grid, the cell each is in (Runtime::BigMaps).
               big = memory[BigMaps::STATE]
-              [[6, BigMaps::WANT], [2, BigMaps::WANT + 2]].each do |from, want|
+              [[6, BigMaps::WANT, "rt_big_want_x"], [2, BigMaps::WANT + 2, "rt_big_want"]].each do |from, want, cell_of|
                 asm.load_hl_sp(from)
                 asm.load(:a, [:hli])
                 asm.load(:e, :a)
                 asm.load(:a, [:hl])
                 asm.load(:d, :a)
-                asm.call("rt_big_want")
+                asm.call(cell_of)
                 asm.load(:a, :e)
                 asm.load([big + want], :a)
                 asm.load(:a, :d)
