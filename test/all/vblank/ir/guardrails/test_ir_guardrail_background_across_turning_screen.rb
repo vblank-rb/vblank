@@ -37,6 +37,16 @@ class TestIRGuardrailBackgroundAcrossTurningScreen < Minitest::Test
     end
   end
 
+  # The last change carries the background the middle one put up, with nothing after it.
+  def test_a_change_back_with_no_background_after_it_is_refused
+    assert_includes refusal(%i[tiled background rotozoom second tiled]), "This `screen :tiled` line"
+    assert_includes refusal(%i[rotozoom background tiled second rotozoom]), "This `screen :rotozoom` line"
+  end
+
+  def test_a_screen_line_that_names_the_screen_already_up_is_not_a_change
+    assert_nil refusal(%i[tiled background rotozoom second rotozoom])
+  end
+
   private def refusal(steps)
     out = StringIO.new
     turning_game(steps).build_rom(console: :gba, out: out, err: out, profile: false)

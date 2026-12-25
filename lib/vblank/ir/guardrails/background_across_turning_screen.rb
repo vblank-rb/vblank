@@ -35,15 +35,15 @@ module VBlank
             carried = [] # the `screen` lines a background cannot be kept up across
             followed = 0 # how many of them have a `background` line after them
             screen = nil # the screen of backgrounds up
-            put_up = nil # and the one a background went up on
+            put_up_on = [] # and those a background went up on
             program.children.reject { |node| %i[func loop].include?(node.kind) }.each do |statement|
               each_line_run(statement, funcs, []) do |node|
                 if node.kind == :background
                   followed = carried.size
-                  put_up ||= screen
+                  put_up_on |= [screen].compact
                 elsif node.kind == :screen && Modes::TILE_SCREENS.include?(node.mode)
+                  carried << node if node.mode != screen && put_up_on.any? { |on| on != node.mode }
                   screen = node.mode
-                  carried << node if put_up && put_up != screen
                 end
               end
             end
