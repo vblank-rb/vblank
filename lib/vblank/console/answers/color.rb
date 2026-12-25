@@ -196,7 +196,12 @@ module VBlank
                             "`show_only_inside` is refused: a Game Boy Color cannot hide its " \
                             "background outside a box. Its one window is a layer that covers the background " \
                             "from a corner to the bottom right of the screen. The console holds 32×32 cells of a map at " \
-                            "once, so a bigger map is brought into view as the view moves. A second " \
+                            "once, so a bigger map is brought into view as the view moves. If a bigger map is " \
+                            "also more than 21 cells wide, `scroll_each_row` is right only for a row offset from " \
+                            "0 to 1 pixel. Hold the offset there with `clamp`. An offset of more than 1 can show " \
+                            "wrong cells at the right side of the screen. An offset of less than 0 can show them " \
+                            "at the left side. To bend a row further, use a map of 32×32 cells or less, or a map " \
+                            "of 21 cells or less across. A second " \
                             "background showing at once is refused, and so are `rotate` and `scale`: a " \
                             "Game Boy Color cannot turn or resize a background. The console holds 512 " \
                             "different background tiles at once. When a game needs more, each scene's own " \
