@@ -291,7 +291,7 @@ class TestScenes < Minitest::Test
   def test_a_hash_of_scenes_picked_by_an_item_or_from_two_keys_says_to_keep_it_in_a_variable
     { item: [{ 1 => :title }, ->(at) { [1, at][at] }], two_keys: [{ 1 => :title, 2 => :play }, ->(at) { at + 1 }] }.each do |way, (routines, number)|
       error = assert_raises(ArgumentError, way.to_s) do
-        VBlank.build("PICKED", console: :gba) do
+        VBlank.build("PICKED", console: :gba, out: nil, err: nil) do
           screen :tiled
           at = 0
           scene(:title) { at = 1 }

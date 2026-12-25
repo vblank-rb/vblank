@@ -5721,7 +5721,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # One item asked for nil leaves the others numbers, which a verb that draws one takes.
   def test_a_nil_item_of_two_values_leaves_the_other_a_number
-    VBlank.build("Two", console: :gba) do
+    VBlank.build("Two", console: :gba, out: nil, err: nil) do
       screen :tiled
       z = AnswerPassesOn.new
       n = a = b = 0
