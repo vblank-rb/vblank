@@ -99,7 +99,7 @@ class TestBots < Minitest::Test
     error = outcomes.filter_map(&:error).first
     assert_kind_of ArgumentError, error
     assert_match(/no variable named :no_such/, error.message)
-    assert_match(/hue1/, error.message)
+    assert_match(/colors_picked_0_hue/, error.message)
   end
 
   # The game's state as its runtime keeps it, 1.5 stored as 1.5 * 65536, read back as the game wrote it.

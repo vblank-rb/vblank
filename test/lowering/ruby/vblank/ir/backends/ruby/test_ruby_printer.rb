@@ -36,7 +36,10 @@ class TestRubyPrinter < Minitest::Test
   def test_a_condition_is_compared_with_nought
     nodes = nodes_of_method(printed do
       x = 0
-      game_loop { x = 0 if x > 6 }
+      game_loop do
+        x += 1
+        x = 0 if x > 6
+      end
     end, :rg_game_main)
 
     compared = if_tests(nodes).find do |test|
@@ -77,20 +80,27 @@ class TestRubyPrinter < Minitest::Test
 
   # `&` and `|` work out both sides (TestDSLExpression), so a second side that can stop the game is
   # worked out even when the first settles the answer. Played through a checked run the interpreter
-  # stops first and hides whether the program did too, so the program is played alone here.
+  # stops first and hides whether the program did too, so the program is played alone here. `hits`
+  # moves every pass, so the build cannot prove the first side and drop the line.
   def test_the_program_works_out_both_sides_of_and_and_or
     games = [
       proc do
         items = list :items, capacity: 4
         items.push 7
         hits = 0
-        game_loop { hits += 1 if (hits > 100) & (items[3] > 0) }
+        game_loop do
+          hits += 1
+          hits += 1 if (hits > 100) & (items[3] > 0)
+        end
       end,
       proc do
         items = list :items, capacity: 4
         items.push 7
         hits = 0
-        game_loop { hits += 1 if (hits < 100) | (items[3] > 0) }
+        game_loop do
+          hits += 1
+          hits += 1 if (hits < 100) | (items[3] > 0)
+        end
       end
     ]
     games.each do |game|
@@ -211,23 +221,22 @@ class TestRubyPrinter < Minitest::Test
   # from goes on to its next pass. Checked against the interpreter on every frame.
   SUMS_IN_A_LONG_LOOP = 1_500
 
+  # The trees of both long routines are made by hand: game code's `N.times` is a loop, so it does
+  # not write the sums one after another.
   def test_a_routine_longer_than_a_method_holds_plays_in_parts
-    program = program_of do
-      total = 0
-      passes = 0
-      stop = 0
-      func(:long) do
-        repeat(40, stop_when: stop == 1) do |round|
-          SUMS_IN_A_LONG_LOOP.times { |n| total += (round & 3) + (n & 1) }
-          stop = 1 if round == 2 + passes
-        end
-        stop = 0
-      end
-      game_loop do
-        call :long
-        passes += 1
-      end
+    build = VBlank::IR::Build
+    turn = build.var_ref(:round)
+    sums = Array.new(SUMS_IN_A_LONG_LOOP) do |n|
+      build.add(:total, build.binop(:+, build.binop(:&, turn, build.int(3)), build.int(n & 1)))
     end
+    last_turn = build.binop(:+, build.int(2), build.var_ref(:passes))
+    stopping = build.if_(build.binop(:==, turn, last_turn), build.set(:stop, 1))
+    told = build.binop(:==, build.var_ref(:stop), build.int(1))
+    program = build.program(
+      build.set(:total, 0), build.set(:passes, 0), build.set(:stop, 0),
+      build.loop_(build.wait_vblank, build.call(:long), build.add(:passes, build.int(1))),
+      build.func(:long, build.repeat(40, :round, *sums, stopping, stop_when: told), build.set(:stop, 0))
+    )
     printed = printed_program(program)
     longest = method_bodies(printed).max_by { |body| body.scan(/ \? |\bif\b|\bwhile\b/).size }
 
@@ -253,14 +262,13 @@ class TestRubyPrinter < Minitest::Test
   LOOPS_IN_A_ROUTINE = 150
 
   def test_a_routine_of_many_sums_keeps_few_locals_and_plays
-    program = program_of do
-      total = 0
-      func(:many_sums) do
-        SUMS_IN_A_ROUTINE.times { |n| total += (n & 3) + 1 }
-        LOOPS_IN_A_ROUTINE.times { repeat(2) { |i| total += i * 0 } }
-      end
-      game_loop { call :many_sums }
+    build = VBlank::IR::Build
+    sums = Array.new(SUMS_IN_A_ROUTINE) { |n| build.add(:total, build.int((n & 3) + 1)) }
+    loops = Array.new(LOOPS_IN_A_ROUTINE) do |at|
+      build.repeat(2, :"turn#{at}", build.add(:total, build.binop(:*, build.var_ref(:"turn#{at}"), build.int(0))))
     end
+    program = build.program(build.set(:total, 0), build.loop_(build.wait_vblank, build.call(:many_sums)),
+                            build.func(:many_sums, *sums, *loops))
     most = VBlank::IR::Backends::Ruby::Printer::MOST_LOCALS_A_METHOD
     locals = locals_by_method(printed_program(program))
 

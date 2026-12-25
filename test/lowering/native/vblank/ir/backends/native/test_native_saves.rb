@@ -154,9 +154,17 @@ class TestNativeSaves < Minitest::Test
       name = list :name, capacity: 3, width: :byte
       slot = 0
       files = save_data(:file, copies: 3) { keep hearts, name }
-      shown = Array.new(3) { |n| var :"shown#{n}", 0 }
-      named = Array.new(3) { |n| var :"named#{n}", 0 }
-      states = Array.new(3) { |n| var :"state#{n}", 0 }
+      # One number of each kind for each file, written out, so each is read back by its name and
+      # compared on every frame.
+      shown0 = 0
+      shown1 = 0
+      shown2 = 0
+      named0 = 0
+      named1 = 0
+      named2 = 0
+      state0 = 0
+      state1 = 0
+      state2 = 0
       game_loop do
         slot += 1 if pressed(:up)
         if pressed(:a)
@@ -172,14 +180,24 @@ class TestNativeSaves < Minitest::Test
           hearts = 99
           files[slot].save
         end
-        3.times do |n|
-          shown[n] = files[n].peek(hearts)
-          named[n] = files[n].peek(name).length
-          states[n] = 0 if files[n].empty?
-          states[n] = 1 if files[n].erased?
-          states[n] = 2 if files[n].good?
-          states[n] = 3 if files[n].damaged?
-        end
+        shown0 = files[0].peek(hearts)
+        named0 = files[0].peek(name).length
+        state0 = 0 if files[0].empty?
+        state0 = 1 if files[0].erased?
+        state0 = 2 if files[0].good?
+        state0 = 3 if files[0].damaged?
+        shown1 = files[1].peek(hearts)
+        named1 = files[1].peek(name).length
+        state1 = 0 if files[1].empty?
+        state1 = 1 if files[1].erased?
+        state1 = 2 if files[1].good?
+        state1 = 3 if files[1].damaged?
+        shown2 = files[2].peek(hearts)
+        named2 = files[2].peek(name).length
+        state2 = 0 if files[2].empty?
+        state2 = 1 if files[2].erased?
+        state2 = 2 if files[2].good?
+        state2 = 3 if files[2].damaged?
       end
     end
   end
