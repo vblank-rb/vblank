@@ -285,6 +285,9 @@ end
 #
 # The `var` lines in this file stay: the trees are hand-built, and each answer is read by a computed
 # name.
+#
+# The `var` lines in this file stay: the cases make variables under made-up names, and each
+# refusal is of a number the game works out, which a plain number no loop writes is not.
 class TestBitOperations < Minitest::Test
   include BitOperationsCases
 

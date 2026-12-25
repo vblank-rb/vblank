@@ -188,7 +188,7 @@ class TestSaveDataKeepPart < Minitest::Test
     game = lambda do
       built do
         screen :tiled, backdrop: :black
-        lives = var :lives, 3, width: :byte
+        lives = var :lives, 3, width: :byte # `var`: the case is a narrow variable
         save = save_data(:game) { keep lives }
         save[0].load
         game_loop do

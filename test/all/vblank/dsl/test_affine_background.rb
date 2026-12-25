@@ -34,7 +34,7 @@ class TestAffineBackground < Minitest::Test
         screen :rotozoom
         image :white, "#" => :white do "########\n" * 8 end
         tiles :t, "#" => :white
-        aim = var :aim, 40
+        aim = var :aim, 40 # `var`: a number the game keeps, which the refusal is about
         background(:board, tiles: :t, map: map).turns_around(aim, 80)
       end
     end
