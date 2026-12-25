@@ -103,6 +103,7 @@ module VBlank
           # +cycles+ is the clock each wake of the interpreter is at, by its number from 1, for the
           # wakes the run was long enough to ask for.
           def difference(cycles)
+            @dues = cycles
             return "the emulator dropped #{@records_missed} records of the run, which is too many to read its order" if @records_missed.positive?
             return "the sound timer raised no interrupt in the whole run" if @by_raises && cycles.any? && @raises.empty?
 
@@ -217,12 +218,41 @@ module VBlank
             pending_at(position, index, :wake_waits) + moved
           end
 
+          # The waiting wakes earlier than wake +index+ that are counted with the held ones at
+          # +position+. Where the wait ran past the blank named for the pass's end, the runtime adds
+          # the wakes waiting to the held ones (`add_a` before the label rt_timer_held_moved_run,
+          # Runtime::DriverTimer#emit_end_of_wait_round), and the run that plays the held ones
+          # plays them. Only one made to wait before that move, and due by the blank the pass
+          # came to: one due after it goes back to waiting (rt_timer_held_are_next_pass).
+          def moved_to_held(position, index)
+            (0...index).count do |earlier|
+              next false unless pending?(position, earlier, :wake_waits)
+
+              since = @arrivals[(@decided[earlier] + 1)...position]
+              ended = since.index { |arrival| arrival.kind == :end_moved } or next false
+              since.drop(ended + 1).any? { |arrival| arrival.kind == :held_run } &&
+                end_moved_to?(since, @dues[earlier])
+            end
+          end
+
+          # The end_moved arrival whose moved wakes (#moved_to_held) the wake held at +position+
+          # waits behind, or nil. The end has moved to the last blank begun by then, so the held
+          # wake due after it is the next pass's, and goes to the waiting ones as the run
+          # reaches it.
+          def end_that_moved_wakes_ahead_of(position)
+            index = @decided.rindex { |decided| decided < position }
+            return unless moved_to_held(position, index).positive?
+
+            (0...position).reverse_each { |at| return @arrivals[at] if @arrivals[at].kind == :end_moved }
+          end
+
           def fate_difference(where, index, position, due)
             fate = fate_of(position) or return nil
             case fate.kind
             when :wake_held
-              return "#{where}, was held for the blank's copies while a wake waits for the next pass, where the runtime has it wait too" if pending_at(position, index, :wake_waits).positive?
-              holding = pending_at(position, index, :wake_held)
+              moved = moved_to_held(position, index)
+              return "#{where}, was held for the blank's copies while a wake waits for the next pass, where the runtime has it wait too" if pending_at(position, index, :wake_waits) > moved
+              holding = pending_at(position, index, :wake_held) + moved
               return "#{where}, was held for the blank's copies #{lines_before_blank(fate)&.round(1).inspect} lines before the blank, " \
                      "where the runtime holds from #{@lines_held}" unless holds_allowed?(fate, holding)
             when :wake_waits
@@ -255,7 +285,9 @@ module VBlank
           def run_behind(fate, position, index)
             return run_in_progress(position) if fate.kind == :wake_waits && waiting_ahead(position, index).positive?
 
-            held_run_in_progress(position) if fate.kind == :wake_held && pending_at(position, index, :wake_held).positive?
+            return unless fate.kind == :wake_held
+
+            held_run_in_progress(position) if (pending_at(position, index, :wake_held) + moved_to_held(position, index)).positive?
           end
 
           # The place of the run of the held wakes, as the copies or a share of them end, that place
@@ -373,6 +405,9 @@ module VBlank
           # (rt_timer_held_are_next_pass), and it is played as the wait is over.
           def held_for_next_pass?(held, due)
             position = @arrivals.index(held)
+            moved_end = end_that_moved_wakes_ahead_of(position)
+            return due > last_blank_by(moved_end.cycle) if moved_end
+
             return false if copies_go_on_after_share?(position)
 
             began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
