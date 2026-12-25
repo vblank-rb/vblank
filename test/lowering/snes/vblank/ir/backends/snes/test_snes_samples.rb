@@ -37,20 +37,49 @@ class TestSNESSamples < Minitest::Test
     assert_equal [:clip], run.active_samples
   end
 
-  # The recording in the sound unit's memory, decoded as fullsnes decodes BRR with filter nought:
-  # each four-bit sample shifted left by the block's range and right by one. Every step of sixteen
-  # comes back as that step times 128, the sixteen bits a sample the DSP mixes in.
-  def test_the_recording_is_kept_in_brr
-    run = game(Build.play_sample(:clip, loop: true), frames: 2)
+  # The first +blocks+ blocks of the recording on the first recording voice, decoded as fullsnes
+  # decodes BRR with filter nought: each four-bit sample shifted left by the block's range and
+  # right by one.
+  private def decoded_blocks(run, blocks)
     ram = run.apu_ram
     source = run.dsp_registers.getbyte(VOICE + 4)
     start = ram.getbyte(TABLE + (source * 4)) | (ram.getbyte(TABLE + (source * 4) + 1) << 8)
-    decoded = ram.byteslice(start, 9 * 4).bytes.each_slice(9).flat_map do |header, *bytes|
+    ram.byteslice(start, 9 * blocks).bytes.each_slice(9).flat_map do |header, *bytes|
       range = header >> 4
       bytes.flat_map { |byte| [byte >> 4, byte & 0xF] }.map { |n| ((n >= 8 ? n - 16 : n) << range) >> 1 }
     end
+  end
 
-    assert_equal RAMP.map { |sample| sample * 128 }, decoded
+  # A byte comes back as 64 of itself: the recording is kept at half (SNES::Samples::BYTE_TO_SAMPLE),
+  # and the decoder keeps fifteen bits of the sixteen.
+  def test_the_recording_is_kept_in_brr
+    run = game(Build.play_sample(:clip, loop: true), frames: 2)
+
+    assert_equal RAMP.map { |sample| sample * 64 }, decoded_blocks(run, 4)
+  end
+
+  # Steps of one are the smallest a recording has, and each comes back as half too.
+  def test_a_quiet_recording_is_kept_at_half
+    quiet = [-3, -2, -1, 0, 1, 2, 3, 0] * 8
+    program = Build.program(Build.enable_sound, Build.sample(:quiet, quiet.pack("c*"), 32_000),
+                            Build.play_sample(:quiet, loop: true), Build.loop_(Build.wait_vblank))
+    program.console = :snes
+    run = SNES::CheckedRun.new.run(program, frames: 2)
+
+    assert_equal quiet.map { |sample| sample * 64 }, decoded_blocks(run, 4)
+  end
+
+  # Held from the fourth of 40 samples, the recording is laid out as one block up to the loop and
+  # 37 blocks round it (Samples.recording), the held part going on across the seam.
+  def test_the_seam_of_a_loop_is_kept_at_half
+    samples = CLIP.byteslice(0, 40).unpack("c*")
+    program = Build.program(Build.enable_sound, Build.sample(:held, CLIP.byteslice(0, 40), 32_000, holds_from: 3),
+                            Build.play_sample(:held, loop: true), Build.loop_(Build.wait_vblank))
+    program.console = :snes
+    run = SNES::CheckedRun.new.run(program, frames: 2)
+    laid = samples.first(3) + samples.drop(3).cycle.take((38 * 16) - 3)
+
+    assert_equal laid.map { |sample| sample * 64 }, decoded_blocks(run, 38)
   end
 
   # A recording played once ends: 64 samples at 32000 a second last two milliseconds, gone by the next

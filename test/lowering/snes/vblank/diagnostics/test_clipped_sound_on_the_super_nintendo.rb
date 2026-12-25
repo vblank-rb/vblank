@@ -13,7 +13,7 @@ class TestClippedSoundOnTheSuperNintendo < Minitest::Test
   LIMIT = 32_511
 
   def test_recordings_that_sum_past_the_mix_are_reported
-    assert_only_the_sum_past_the_mixer_is_reported(:snes, fits: [ClippingGames.sine(60), 2], cuts: [ClippingGames.sine(70), 2])
+    assert_only_the_sum_past_the_mixer_is_reported(:snes, fits: [FULL_SCALE_SINE, 2], cuts: [FULL_SCALE_SINE, 3])
   end
 
   def test_sounds_shorter_than_a_frame_are_counted

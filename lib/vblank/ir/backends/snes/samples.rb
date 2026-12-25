@@ -47,7 +47,15 @@ module VBlank
           END_ONLY = 1 # The end of a recording played once
           ROW = 4  # A table row: start, loop
           MOST_RANGE = 12 # The largest shift a block takes before fullsnes's decoding goes wrong
-          BYTE_TO_SAMPLE = 256 # A byte of a game's recording, as the Advance's mix reads it (see #recording)
+          # What a byte of a game's recording is multiplied by: half of what the Advance's mix reads
+          # it as, so a recording at full plays at half the most the chip puts out.
+          #
+          # The chip adds its voices to 16 bits and holds what goes past (fullsnes, "SNES APU DSP
+          # Mixer"), before the main volume, so only the voices' own level makes room. At half, two
+          # recordings at full scale fit together, or one with a square at full volume over it.
+          # Three recordings, or two with a square over them, do not, and Diagnostics::Clipping
+          # tells of what is cut. Lower would leave this the quiet console beside the others.
+          BYTE_TO_SAMPLE = 128
 
           module_function
 
@@ -125,13 +133,12 @@ module VBlank
           end
 
           # A game's own recording, +bytes+ (a byte a sample, -128..127), as BRR, and how far into it
-          # its loop point is, in bytes. The Advance's mix reads a recording's byte as a sample of
-          # sixteen bits times 256; here each is kept as that over two, decoding as the byte times 128
-          # (fullsnes: a four-bit sample comes out shifted left by its block's range and right by
-          # one), so a recording at its loudest is as loud as a beep at 15. Each block's range is the
-          # least that keeps its samples inside four bits (four bits a sample is all the filter
-          # nought keeps; fullsnes's other filters, which predict a sample from the two before it,
-          # would keep more and are not used).
+          # its loop point is, in bytes. Each sample is kept as its byte times BYTE_TO_SAMPLE over
+          # two, which is how it comes out again (fullsnes: a four-bit sample comes out shifted left
+          # by its block's range and right by one). Each block's range is the least that keeps its
+          # samples inside four bits (four bits a sample is all the filter nought keeps; fullsnes's
+          # other filters, which predict a sample from the two before it, would keep more and are
+          # not used).
           #
           # One that goes on reads back +back+ samples at its end (Assets::Sample#loop_length). The
           # DSP loops only by whole blocks from a block's start, so the samples after the loop point
