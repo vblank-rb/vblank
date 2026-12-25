@@ -186,7 +186,6 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - a sound driver clock that changes: reached with `sound_driver_clock`; the steps `sound_clock`
 - a block of tiles set at once: reached with `background`; the steps `set_tile_block`
 - the 640 × 480 screen (variants: { dos: :vesa_640x480 }): a game that uses one is refused.
-- sprites put in order by a list: a game that uses one is refused.
 - a screen of tiles with other colours, or a sprite turning in blocks; sprites painted from a list: a game that uses one is refused.
 - a fade of part of the screen (`inside:`, `outside:`, `under:`): a game that uses one is refused.
 - recordings with a loudness shape (`envelope:`): a game that uses one is refused.

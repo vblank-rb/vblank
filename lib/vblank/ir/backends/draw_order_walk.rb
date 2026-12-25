@@ -4,17 +4,19 @@ module VBlank
   module IR
     module Backends
       # A run of sprites drawn in the order a list holds, read as the interpreter reads any list
-      # (Reference#names_in_draw_order), for the Color's, the Super Nintendo's, the Genesis's and the
-      # PlayStation's lowerings: every entry the list holds now, however many; a place below nought counting back
-      # from the run's last sprite, as a Ruby array's does; and a place naming none of the run's
-      # sprites stopping the game with the interpreter's words (CartridgeFaults::DRAW_ORDER_NAMES_NONE).
+      # (Reference#names_in_draw_order), for the Color's, the Super Nintendo's, the Genesis's, the
+      # PlayStation's and DOS's lowerings: every entry the list holds now, however many; a place
+      # below nought counting back from the run's last sprite, as a Ruby array's does; and a place
+      # naming none of the run's sprites stopping the game with the interpreter's words
+      # (CartridgeFaults::DRAW_ORDER_NAMES_NONE).
       #
-      # The Color, the Super Nintendo and the Genesis read the builder's own list a slot an entry, with
-      # nothing tested: that list holds every place of its run once, always (Build::DrawOrder#permutation).
-      # The PlayStation walks every list here, the builder's too. This walk is for every other
-      # list — one written by hand, or one the game takes items from the front of, whose slots move
-      # round — so each of those consoles stops on a bad entry where the interpreter stops, rather
-      # than placing nothing on one and jumping through a stray address on another.
+      # The Color, the Super Nintendo, the Genesis and DOS read the builder's own list a slot an
+      # entry, with nothing tested: that list holds every place of its run once, always
+      # (Build::DrawOrder#permutation). The PlayStation walks every list here, the builder's too.
+      # This walk is for every other list — one written by hand, or one the game takes items from
+      # the front of, whose slots move round — so each of those consoles stops on a bad entry where
+      # the interpreter stops, rather than placing nothing on one and jumping through a stray
+      # address on another.
       #
       # What the lowering supplies, beside ControlFlow's fresh_label, place_label, jump, jump_unless,
       # keep_local, statement and emit_increment:

@@ -127,7 +127,7 @@ module DrawInOrderGames
   # keeps its own list full of the run's places, so only a run written onto the frame's drawing by hand
   # reaches the rest. Two blocks overlap at OVERLAP: the red one first in the run, the green one second.
   # The block is handed the list and writes the game.
-  private def hand_ordered_program(&game)
+  private def hand_ordered_program(capacity: 4, &game)
     block = BLOCK
     enemy_at = ENEMY_AT
     prog = raw_program do
@@ -136,7 +136,7 @@ module DrawInOrderGames
       image(:hero, "#" => :green) { block }
       sprite :enemy, at: enemy_at
       sprite :hero, at: [enemy_at[0] + 8, enemy_at[1] + 6]
-      instance_exec(list(:order, capacity: 4, width: :byte), &game)
+      instance_exec(list(:order, capacity: capacity, width: :byte), &game)
     end
     prog.walk.select { |node| node.kind == :present_objects }.each do |drawn|
       run = VBlank::IR::Build::DrawOrder.new(objects: drawn.names, order: :order)
@@ -1320,6 +1320,28 @@ class TestDrawInOrder < Minitest::Test
     assert_equal RED, game_player.run(prog, frames: 2).screen.pixel(*RED_ALONE), "and red is drawn"
     assert_equal GREEN, shown(prog, frames: 6), "the list names green alone"
     refute_equal RED, game_player.run(prog, frames: 6).screen.pixel(*RED_ALONE), "and red is not drawn"
+  end
+
+  # A list holding more entries than the run has sprites draws one for each, as the interpreter
+  # does: the last is in front. Sixteen entries, so a build that kept room for the run's two alone
+  # would write past its sprites into what the game keeps. No more than sixteen: the two blocks
+  # share lines, and past that a console that draws only so much on one line leaves some out.
+  def test_an_order_list_longer_than_its_run_draws_each_entry
+    prog = hand_ordered_program(capacity: 40) do |order|
+      8.times do
+        order.push 1
+        order.push 0
+      end
+      kept = list(:kept, capacity: 4, width: :byte)
+      kept.push 7
+      seen = var :seen, 0 # `var`: the tree is changed by hand, so it is built as written
+      game_loop { seen = kept[0] }
+    end
+
+    played = game_player.run(prog, frames: 4)
+
+    assert_equal RED, played.screen.pixel(*OVERLAP), "the last entry is the red block"
+    assert_equal 7, played[:seen], "and what the game keeps is as it was"
   end
 
   # A place that names none of the run's sprites stops the game, on every console as in the interpreter:

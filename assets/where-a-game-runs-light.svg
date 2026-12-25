@@ -23,8 +23,8 @@
 <text x="616" y="208" fill="#59636e" font-size="14" text-anchor="end">26 / 64</text>
 <text x="24" y="242" fill="#1f2328" font-size="14">DOS</text>
 <rect x="174" y="232" width="382" height="12" rx="6" fill="#eaeef2"/>
-<rect x="174" y="232" width="235.1" height="12" rx="6" fill="#2f81f7"/>
-<text x="616" y="242" fill="#59636e" font-size="14" text-anchor="end">16 / 26</text>
+<rect x="174" y="232" width="249.8" height="12" rx="6" fill="#2f81f7"/>
+<text x="616" y="242" fill="#59636e" font-size="14" text-anchor="end">17 / 26</text>
 <text x="24" y="276" fill="#1f2328" font-size="14">Desktop program</text>
 <rect x="174" y="266" width="382" height="12" rx="6" fill="#eaeef2"/>
 <rect x="174" y="266" width="154.9" height="12" rx="6" fill="#2f81f7"/>

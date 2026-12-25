@@ -18,7 +18,13 @@ module VBlank
           # of tiles in front of all its scenery (Runtime::Scenery), in its own colours or another list's,
           # upright or turned and resized (Runtime::Turning). The plain sprite of a painted screen is no sprite
           # of this kind at all: the game paints it into the picture itself, keeping and putting back the patch
-          # under it (Lowering#emit_save_region). Sprites a list puts in order are refused by name.
+          # under it (Lowering#emit_save_region).
+          #
+          # SPRITES A LIST PUTS IN ORDER (`draw_in_order`) are placed by number: each one's placing
+          # steps are a routine, reached through a table of one jump a sprite, and the list is
+          # walked calling the routine for each place it holds (#emit_ordered_run). The sprites are
+          # otherwise the same, and the table of sprites placed is in the order the list holds,
+          # which is the order they are drawn in.
           #
           # A SPRITE DRAWN WITH ANOTHER LIST OF COLOURS (`draw_with`, `recolor`). The card has one palette
           # for the whole screen and a sprite's pixels are entries of it, so there is no list of a sprite's
@@ -28,13 +34,17 @@ module VBlank
           # list the game changes (`recolor`), whichever set that list holds now (SET_HELD). Drawing one
           # costs what drawing any picture costs.
           module Sprites
+            include Backends::DrawOrderWalk
+
             STATEMENT_KINDS = %i[present_objects color_list_holds hide_sprites load_sprite_tiles show_picture_group].freeze
 
             # Whether the next placing of the sprites places none (`hide_sprites`, Reference @sprites_hidden).
             HIDDEN = "sprites hidden"
 
-            # The part of the build a game with such a sprite waits for, for a test run to count skips by.
-            PART = "sprites put in order by a list"
+            # What a refusal of a sprite on a painted screen that is not over the picture is counted
+            # by. The builder makes no such sprite (it paints it into the picture), so no page lists
+            # it.
+            PART = "a sprite on a painted screen that is not over the picture"
 
             # Where a list of colours the game changes keeps which set it holds: nought for the colours it
             # was declared with, and one more than the set's number for each other.
@@ -60,8 +70,29 @@ module VBlank
               memory.reserve(HIDDEN, 4) if program.walk.any? { |node| node.kind == :hide_sprites }
             end
 
-            # How many sprites +program+ has: none for a game that needs none of the runtime's sprites.
-            def self.count_in(program) = program.walk.select { |node| node.kind == :object }.map(&:name).uniq.size
+            # How many places the sprite table needs: one for each sprite +program+ has, and for a
+            # run whose list is walked as it is (Backends::DrawOrderWalk), as many more as that list
+            # can hold past the run's own, since each entry places a sprite. None for a game that
+            # needs none of the runtime's sprites.
+            def self.count_in(program)
+              program.walk.select { |node| node.kind == :object }.map(&:name).uniq.size + entries_past_runs(program)
+            end
+
+            def self.entries_past_runs(program)
+              dropped = lists_dropped_from_front(program)
+              capacities = program.walk.select { |node| node.kind == :list_new }.to_h { |node| [node.name, node.capacity] }
+              program.walk.select { |node| node.kind == :present_objects }.map do |present|
+                present.orders.to_a.sum do |run|
+                  next 0 if DrawOrderWalk.read_by_slots?(run, dropped)
+
+                  [capacities.fetch(run.order) - run.objects.length, 0].max
+                end
+              end.max.to_i
+            end
+
+            def self.lists_dropped_from_front(program)
+              program.walk.filter_map { |node| node.name if node.kind == :list_drop && node.from == :front }.uniq
+            end
 
             def sprite_count = sprite_objects.size
 
@@ -78,11 +109,6 @@ module VBlank
                                      "To fix this, show the sprite over a painted picture (`over_picture: true`), " \
                                      "upright and in its own colours, for now.", part: PART)
               end
-              return unless @program.walk.any? { |node| node.kind == :present_objects && !node.orders.to_a.empty? }
-
-              raise NotMadeYet.new("This game draws sprites in an order a list holds. The #{CONSOLE.title} build does " \
-                                   "not make that yet. To fix this, leave the sprites in the order they are declared " \
-                                   "for now.", part: PART)
             end
 
             # What about +sprite+ the build does not make yet, in words, or nil.
@@ -260,7 +286,9 @@ module VBlank
               return if sprite_objects.empty? # a pass ends by placing the sprites in a game with none too
 
               @asm.mov(runtime_at(Runtime::Sprites::PLACED), 0)
-              sprites = node.names.map { |name| sprite_objects.fetch(name) }
+              sprites = IR::Stacking.items_in_draw_order(node).map do |item|
+                item.is_a?(Build::DrawOrder) ? item : sprite_objects.fetch(item)
+              end
               placed = fresh_label("sprites_placed")
               if @memory.places.key?(HIDDEN)
                 shown = fresh_label("sprites_shown")
@@ -408,34 +436,136 @@ module VBlank
             # Reference#exec_hide_sprites: the next placing places none.
             def emit_hide_sprites = @asm.mov(runtime_at(HIDDEN), 1)
 
-            # Each of +sprites+ put in the table, in the order they are drawn, or a level at a time in a game whose
-            # sprites are drawn at their levels.
-            def emit_sprites_placed(sprites)
-              return sprites.each { |sprite| emit_sprite_placed(sprite) } unless sprites_stacked?
+            # Each of +items+ put in the table, in the order they are drawn, or a level at a time in
+            # a game whose sprites are drawn at their levels. An item is a sprite, or a run put in
+            # order as the game runs (Build::DrawOrder), whose sprites are placed in the order its
+            # list holds.
+            def emit_sprites_placed(items)
+              return emit_sprites_by_level(items) if sprites_stacked?
 
-              emit_sprites_by_level(sprites)
+              items.each { |item| item.is_a?(Build::DrawOrder) ? emit_ordered_run(item) : emit_sprite_placed(item) }
             end
 
             # Sprites drawn into the view at their levels, placed a level at a time from the back, in the order they
             # are drawn inside each: the table is then back to front, as the interpreter counts the sprites drawn
             # (Reference#sprites_by_depth). A sprite that can be put in other layers is placed at the level its
             # variable picks now.
-            def emit_sprites_by_level(sprites)
+            def emit_sprites_by_level(items)
               depths = stacked_picture.depths
+              sprites = items.flat_map { |item| item.is_a?(Build::DrawOrder) ? run_sprites(item) : item }
               sprites.flat_map { |sprite| Stacking.levels_of(depths, sprite) }.uniq.sort.each do |level|
-                sprites.each do |sprite|
-                  levels = Stacking.levels_of(depths, sprite)
-                  next unless levels.include?(level)
-                  next emit_sprite_placed(sprite, level) if levels.uniq.size == 1
-
-                  elsewhere = fresh_label("sprite_at_another_level")
-                  emit_sprite_level(sprite)
-                  @asm.cmp(:dl, level)
-                  @asm.jne(elsewhere)
-                  emit_sprite_placed(sprite, level)
-                  @asm.label(elsewhere)
+                items.each do |item|
+                  item.is_a?(Build::DrawOrder) ? emit_ordered_run(item, level) : emit_sprite_at_level(item, level)
                 end
               end
+            end
+
+            # +sprite+ put in the table if it can be at +level+ and is there now.
+            def emit_sprite_at_level(sprite, level)
+              return unless at_level?(sprite, level)
+              return emit_sprite_placed(sprite, level) if Stacking.levels_of(stacked_picture.depths, sprite).uniq.size == 1
+
+              elsewhere = fresh_label("sprite_at_another_level")
+              emit_sprite_level(sprite)
+              @asm.cmp(:dl, level)
+              @asm.jne(elsewhere)
+              emit_sprite_placed(sprite, level)
+              @asm.label(elsewhere)
+            end
+
+            def at_level?(sprite, level) = level.nil? || Stacking.levels_of(stacked_picture.depths, sprite).include?(level)
+
+            # --- a run of sprites in the order a list holds ---
+
+            def run_sprites(run) = run.objects.map { |name| sprite_objects.fetch(name) }
+
+            def lists_dropped_from_front = (@lists_dropped_from_front ||= Sprites.lists_dropped_from_front(@program))
+
+            # +run+'s sprites placed in the order its list holds, at +level+ only where one is
+            # named. Each sprite's placing is a routine, and the table of one jump a sprite reaches
+            # it by its place.
+            def emit_ordered_run(run, level = nil)
+              sprites = run_sprites(run)
+              return if sprites.none? { |sprite| at_level?(sprite, level) }
+
+              table = fresh_label("ordered_placings")
+              past = fresh_label("past_ordered_placings")
+              nothing = fresh_label("ordered_placing_none")
+              placings = sprites.map { |sprite| at_level?(sprite, level) ? fresh_label("ordered_placing") : nothing }
+              @asm.jmp(past)
+              @asm.label(table)
+              placings.each { |placing| @asm.jmp(placing) }
+              sprites.zip(placings).each do |sprite, placing|
+                next if placing == nothing
+
+                @asm.label(placing)
+                level ? emit_sprite_at_level(sprite, level) : emit_sprite_placed(sprite)
+                @asm.ret
+              end
+              @asm.label(nothing)
+              @asm.ret
+              @asm.label(past)
+              emit_ordered_walk(run, table)
+            end
+
+            # The list walked, the routine of +table+ called for each place it holds. The builder's
+            # own list holds every place of its run once (Build::DrawOrder#permutation), so it is
+            # read a slot an entry with nothing asked of it; any other is read as the interpreter
+            # reads a list.
+            def emit_ordered_walk(run, table)
+              unless order_read_by_slots?(run, lists_dropped_from_front)
+                return emit_draw_order_walk(run) do |place|
+                  @asm.mov(:eax, number_at(place))
+                  emit_sprite_dispatch(table)
+                end
+              end
+
+              index = keep_local(:draw_order_index)
+              next_entry = fresh_label("next_ordered_sprite")
+              statement(Build.set(index, Build.int(0)))
+              place_label(next_entry)
+              @asm.mov(:eax, number_at(index))
+              @asm.mov(flat? ? :ebx : :bx, list_place(run.order))
+              @asm.call("rt_list_slot")
+              @asm.call("rt_list_read_slot")
+              emit_sprite_dispatch(table)
+              emit_increment(index)
+              jump_unless(Build.binop(:>=, Build.var_ref(index), Build.int(run.objects.length)), next_entry)
+            end
+
+            # The routine of a run's +table+ for the place in EAX called: the table is one jump a
+            # sprite, so the jump for a place is that many jumps along (three bytes each, five in
+            # 32-bit code), and the routine it goes to returns here.
+            def emit_sprite_dispatch(table)
+              back = fresh_label("ordered_sprite_placed")
+              if flat?
+                @asm.mov(:ebx, :eax)
+                @asm.shl(:ebx, 2)
+                @asm.add(:ebx, :eax)
+                @asm.mov_offset(:cx, table)
+                @asm.add(:ebx, :ecx)
+                @asm.mov_offset(:cx, back)
+                @asm.push(:ecx)
+                @asm.push(:ebx)
+              else
+                @asm.mov(:bx, :ax)
+                @asm.add(:bx, :ax)
+                @asm.add(:bx, :ax)
+                @asm.mov_offset(:cx, table)
+                @asm.add(:bx, :cx)
+                @asm.mov_offset(:cx, back)
+                @asm.push(:cx)
+                @asm.push(:bx)
+              end
+              @asm.ret
+              @asm.label(back)
+            end
+
+            # DrawOrderWalk's: the place the variable +name+ holds and the run's +count+, the
+            # fault's two numbers.
+            def emit_draw_order_fault(name, count)
+              emit_value(Build.var_ref(name))
+              emit_fault(CartridgeFaults::DRAW_ORDER_NAMES_NONE, first: :eax, second: count)
             end
 
             # One sprite put in the table, if it is shown and its pose picks one of its pictures; with its +level+

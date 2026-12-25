@@ -202,7 +202,7 @@ module VBlank
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
                    channel_fades: false,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
             second = sprites || view
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
@@ -227,7 +227,7 @@ module VBlank
             Flat.emit_load_art(asm, memory, extended_art) if extended_art
             emit_number_routines(asm)
             emit_fraction_divide(asm) if fractions
-            Lists.emit(asm, memory, sorts: sorts, packs: packs) if lists
+            Lists.emit(asm, memory, sorts: sorts, shown_sorts: shown_sorts, packs: packs) if lists
             Overlap.emit(asm, memory) if overlaps
             Scenery.emit(asm, memory, **scenery) if scenery
             Turning.emit_matrix(asm) if (sprites && Sprites.turned?(memory)) || scenery&.fetch(:turned, nil)&.any?

@@ -35,6 +35,7 @@ module VBlank
             # puts one in order, which is a routine of its own.
             def self.used_in?(program) = program.walk.any? { |node| (STATEMENT_KINDS + VALUE_KINDS).include?(node.kind) }
             def self.sorted_in?(program) = program.walk.any? { |node| node.kind == :list_sort }
+            def self.shown_sorted_in?(program) = program.walk.any? { |node| node.kind == :list_sort && node.shown }
             def self.packed_in?(program) = program.walk.any? { |node| node.kind == :list_pack }
 
             # Where each list is, as a reader takes it: [place, capacity, bytes a slot, name].
@@ -168,10 +169,33 @@ module VBlank
             def emit_list_sort(node)
               return node.children.each { |child| emit_statement(child) } if node.by.nil? # the items alone: the insertion sort that means it
 
+              flags = emit_shown_flags(node) if node.shown
               @asm.mov(:bx, list_place(node.name))
               @asm.mov(:di, list_place(node.by))
               @asm.mov(:dl, node.descending ? 1 : 0)
-              @asm.call("rt_list_sort")
+              return @asm.call("rt_list_sort") unless flags
+
+              @asm.mov(:si, flags)
+              @asm.call("rt_list_sort_shown")
+            end
+
+            # For a sort that leaves out what is not showing (IR ListSort's +shown+, a draw
+            # order's): a byte for each place of the numbers, 1 where the place shows as the sort is
+            # reached and nought where it does not, for rt_list_sort_shown. Returns where the bytes
+            # are.
+            def emit_shown_flags(node)
+              name = "whether each place of #{node.name.inspect} shows"
+              flags = @memory.reserved?(name) ? @memory[name] : @memory.reserve(name, node.shown.length)
+              node.shown.each_with_index do |showing, place|
+                not_showing = fresh_label("place_not_showing")
+                @asm.mov(X86.mem(nil, flags + place, size: 8), 0)
+                emit_value(showing)
+                @asm.cmp(:eax, 1)
+                @asm.jne(not_showing)
+                @asm.mov(X86.mem(nil, flags + place, size: 8), 1)
+                @asm.label(not_showing)
+              end
+              flags
             end
 
             # Reference#exec_list_copy: the list made to hold a run of a table's entries, from the place asked

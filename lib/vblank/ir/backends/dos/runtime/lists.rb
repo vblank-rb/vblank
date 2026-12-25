@@ -41,14 +41,15 @@ module VBlank
 
             module_function
 
-            # +sorts+ is whether the game puts a list in order, which is a routine of its own.
-            def emit(asm, memory, sorts:, packs: false)
+            # +sorts+ is whether the game puts a list in order, which is a routine of its own, and +shown_sorts+
+            # whether any such order leaves out what is not showing (IR ListSort's +shown+).
+            def emit(asm, memory, sorts:, shown_sorts: false, packs: false)
               emit_slots(asm)
               emit_counts(asm)
               emit_get_and_set(asm)
               emit_push_and_drop(asm)
               emit_fill(asm)
-              emit_sort(asm) if sorts
+              emit_sort(asm, shown: shown_sorts) if sorts
               emit_pack(asm) if packs
               emit_faults(asm, memory)
             end
@@ -275,12 +276,29 @@ module VBlank
             #
             # What it keeps is on the stack: BP+0 the item being placed and +4 its number, +8 which item that
             # is, +10 where it has moved back to, +12 how many there are, +14 whether the biggest go first.
-            def emit_sort(asm)
+            #
+            # +shown+ adds rt_list_sort_shown, for a sort that leaves out what is not showing: the
+            # items are first split, the ones not showing to the front in the order they stood
+            # (rt_list_part_shown), and only the rest are put in order, from BP+16 on, which
+            # rt_list_sort makes nought.
+            def emit_sort(asm, shown: false)
               kept = ->(offset, size) { X86.mem(:bp, offset, size: size) }
-              asm.label("rt_list_sort")
+              frame = shown ? 18 : 16
+              if shown
+                emit_part_shown(asm)
+                asm.label("rt_list_sort")
+                asm.xor(:cx, :cx)
+                asm.jmp("rt_list_sort_from")
+                asm.label("rt_list_sort_shown")
+                asm.call("rt_list_part_shown")
+                asm.label("rt_list_sort_from")
+              else
+                asm.label("rt_list_sort")
+              end
               asm.push(:bp)
-              asm.sub(:sp, 16)
+              asm.sub(:sp, frame)
               asm.mov(:bp, :sp)
+              asm.mov(kept.call(16, 16), :cx) if shown
               asm.xor(:dh, :dh)
               asm.mov(kept.call(14, 16), :dx)
               asm.mov(:ax, X86.mem(:bx, LENGTH, size: 16))
@@ -298,7 +316,13 @@ module VBlank
               asm.inc(kept.call(8, 16))
               asm.jmp("rt_list_sort_check")
               asm.label("rt_list_sort_checked")
-              asm.mov(kept.call(8, 16), 1)
+              if shown
+                asm.mov(:ax, kept.call(16, 16))
+                asm.inc(:ax)
+                asm.mov(kept.call(8, 16), :ax)
+              else
+                asm.mov(kept.call(8, 16), 1)
+              end
               asm.label("rt_list_sort_item")
               asm.mov(:ax, kept.call(8, 16))
               asm.cmp(:ax, kept.call(12, 16))
@@ -314,7 +338,7 @@ module VBlank
               asm.mov(kept.call(4, 32), :eax)
               asm.label("rt_list_sort_back")
               asm.mov(:ax, kept.call(10, 16))
-              asm.test(:ax, :ax)
+              shown ? asm.cmp(:ax, kept.call(16, 16)) : asm.test(:ax, :ax)
               asm.je("rt_list_sort_place")
               asm.dec(:ax)
               asm.call("rt_list_slot")
@@ -347,7 +371,74 @@ module VBlank
               asm.inc(kept.call(8, 16))
               asm.jmp("rt_list_sort_item")
               asm.label("rt_list_sort_done")
-              asm.add(:sp, 16)
+              asm.add(:sp, frame)
+              asm.pop(:bp)
+              asm.ret
+            end
+
+            # rt_list_part_shown: the items of the list at BX split by whether they show, a byte at
+            # SI for each item's number, nought for one that does not. The ones not showing are
+            # moved to the front in the order they stood, and the ones showing keep theirs after
+            # them; CX is how many are not showing. A list already split so costs a look an item.
+            # Keeps BX, BP, DI and DX.
+            #
+            # What it keeps is on the stack: BP+0 where the bytes are, +2 how many are not showing,
+            # +4 which item is looked at, +6 how many there are.
+            def emit_part_shown(asm)
+              kept = ->(offset) { X86.mem(:bp, offset, size: 16) }
+              asm.label("rt_list_part_shown")
+              asm.push(:bp)
+              asm.push(:dx)
+              asm.push(:di)
+              asm.sub(:sp, 8)
+              asm.mov(:bp, :sp)
+              asm.mov(kept.call(0), :si)
+              asm.mov(kept.call(2), 0)
+              asm.mov(kept.call(4), 0)
+              asm.mov(:ax, X86.mem(:bx, LENGTH, size: 16))
+              asm.mov(kept.call(6), :ax)
+              asm.label("rt_list_part_item")
+              asm.mov(:ax, kept.call(4))
+              asm.cmp(:ax, kept.call(6))
+              asm.jae("rt_list_part_done")
+              asm.call("rt_list_slot")
+              asm.call("rt_list_read_slot")
+              asm.mov(:si, kept.call(0))
+              asm.add(:si, :ax)
+              asm.cmp(X86.mem(:si, 0, size: 8), 0)
+              asm.jne("rt_list_part_next")
+              # Not showing: the ones showing before it move up one, and it goes after the last not
+              # showing.
+              asm.push(:eax)
+              asm.mov(:di, kept.call(4))
+              asm.label("rt_list_part_back")
+              asm.mov(:ax, :di)
+              asm.cmp(:ax, kept.call(2))
+              asm.jbe("rt_list_part_place")
+              asm.dec(:ax)
+              asm.call("rt_list_slot")
+              asm.call("rt_list_read_slot")
+              asm.push(:eax)
+              asm.mov(:ax, :di)
+              asm.call("rt_list_slot")
+              asm.pop(:edx)
+              asm.call("rt_list_write_slot")
+              asm.dec(:di)
+              asm.jmp("rt_list_part_back")
+              asm.label("rt_list_part_place")
+              asm.mov(:ax, :di)
+              asm.call("rt_list_slot")
+              asm.pop(:edx)
+              asm.call("rt_list_write_slot")
+              asm.inc(kept.call(2))
+              asm.label("rt_list_part_next")
+              asm.inc(kept.call(4))
+              asm.jmp("rt_list_part_item")
+              asm.label("rt_list_part_done")
+              asm.mov(:cx, kept.call(2))
+              asm.add(:sp, 8)
+              asm.pop(:di)
+              asm.pop(:dx)
               asm.pop(:bp)
               asm.ret
             end

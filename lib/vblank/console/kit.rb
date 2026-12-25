@@ -709,7 +709,6 @@ module VBlank
       def answers = Answers::DOS
       def answers_page = answers.reference(not_yet: IR::Backends::DOS::Lowering::NOT_LOWERED_YET,
                                            parts_not_made: [IR::Backends::DOS::Lowering::VARIANT_PART,
-                                                            IR::Backends::DOS::Lowering::Sprites::PART,
                                                             IR::Backends::DOS::Lowering::Scenery::PART,
                                                             IR::Backends::DOS::Lowering::PART_FADE,
                                                             IR::Backends::DOS::Lowering::Sound::PART_RECORDING_SHAPES,

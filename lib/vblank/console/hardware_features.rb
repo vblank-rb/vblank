@@ -327,7 +327,7 @@ module VBlank
         driven("Layers of backgrounds and a status bar", :layers, :layer, :status_bar),
         driven("Sprites drawn by the processor", :sprite),
         driven("Pixelate", :pixelate),
-        not_yet("Sprites put in order by a list"),
+        driven("Sprites put in order by a list", :draw_in_order),
         not_yet("A screen of tiles with other colours"),
         not_yet("Sprites and backgrounds that turn and resize in blocks"),
         not_yet("Spotlight and iris"),
