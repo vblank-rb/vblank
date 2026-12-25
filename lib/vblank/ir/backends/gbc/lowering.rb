@@ -2066,23 +2066,19 @@ module VBlank
 
           # The names of the lists #fixed_slot reads straight from: only one made before anything can
           # read or write it (LoweringPlan#lists_made_before_use), since until it is made it holds
-          # nothing, and a read there stops the game.
+          # nothing, and a read there stops the game; and only one nothing makes longer, shorter or
+          # empty again once it is made full (IR::Accesses.lists_resized_once_made).
           def fixed_length_lists
             @fixed_length_lists ||= begin
               first = @plan.lists_made_before_use
               full = @program.walk.filter_map do |node|
                 node.name if node.kind == :list_new && !node.full_of.nil? && first.include?(node.name)
               end
-              others = @program.walk.reject { |node| FIXED_LENGTH_STEPS.include?(node.kind) }
-              named = others.flat_map { |node| node.attrs.values.flat_map { |value| Array(value) } }.grep(Symbol)
+              resized = IR::Accesses.lists_resized_once_made(@program.walk)
               # A list declared with several capacities is as long as the declaration run last made it.
-              full - named - full.select { |name| @plan.list_capacity_varies?(name) }
+              full.reject { |name| resized.include?(name) || @plan.list_capacity_varies?(name) }
             end
           end
-
-          # The steps that leave a list as long as it is: a sort moves its items and its numbers' items
-          # within their slots.
-          FIXED_LENGTH_STEPS = %i[list_new list_get list_set list_len list_sort].freeze
 
           # The lists some reachable step takes an item from the front of.
           def front_dropped_lists

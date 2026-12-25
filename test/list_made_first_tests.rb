@@ -25,6 +25,15 @@ module ListMadeFirstTests
     end
   end
 
+  # Made again empty, a list that was made full holds nothing.
+  def test_a_full_list_made_again_empty_stops_the_cartridge_at_a_read
+    program = B.program(B.list_new(:again, 4, full_of: 5), B.list_new(:again, 4),
+                        B.set(:got, B.list_get(:again, B.int(1))), B.halt)
+    err = assert_raises(VBlank::IR::ProgramError) { cartridge_run.run(program, frames: 3) }
+
+    assert_match(/out of range/i, err.message)
+  end
+
   # ...and made first, it holds its capacity: a read at a number inside it reads the slot.
   def test_a_full_list_made_first_reads_its_slot
     program = B.program(B.list_new(:early, 4, full_of: 5), B.set(:at, 9),
