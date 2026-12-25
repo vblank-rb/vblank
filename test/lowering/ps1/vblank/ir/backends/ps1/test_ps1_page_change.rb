@@ -47,9 +47,9 @@ class TestPS1PageChange < Minitest::Test
   private def swept_game(camera:, fades:, blocks:)
     VBlank.game("PAGE CHANGE", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
-      turns = var :turns, 0
-      side = var :side, 1
-      sum = var :sum, 0
+      turns = 0
+      side = 1
+      sum = 0
       game_loop do
         clear_screen :blue
         fill_rect 100, 70, 40, 20, :red

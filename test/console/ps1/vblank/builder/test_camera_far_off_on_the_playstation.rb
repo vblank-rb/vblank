@@ -16,7 +16,7 @@ class TestCameraFarOffOnThePlayStation < Minitest::Test
       screen :bitmap, tear_free: tear_free
       at_x = table :at_x, places.map(&:first), width: :word
       at_y = table :at_y, places.map(&:last), width: :word
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         clear_screen :blue
         fill_rect 0, 0, 1, screen_height, :red
@@ -54,7 +54,7 @@ class TestCameraFarOffOnThePlayStation < Minitest::Test
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
       end
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         clear_screen :blue
         draw_place :wall, seen_by: eye
@@ -72,7 +72,7 @@ class TestCameraFarOffOnThePlayStation < Minitest::Test
   def test_a_handler_that_waits_is_shown_with_the_camera
     prog = VBlank.game("WAITCAM", consoles: [game_console]) do
       screen :bitmap, tear_free: true
-      at = var :at, 0
+      at = 0
       beat = timer :beat, per_second: 10
       beat.on_tick do
         fill_rect at * 8, 50, 6, 6, :green
@@ -80,7 +80,7 @@ class TestCameraFarOffOnThePlayStation < Minitest::Test
         camera at, at
         wait_vblank
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         clear_screen :blue
         pass += 1

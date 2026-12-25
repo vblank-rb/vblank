@@ -11,11 +11,12 @@ class TestPS1Multitap < Minitest::Test
   # how many are connected (a game of one that asked would read the second port to count it).
   def self.game(players)
     VBlank.game("TAP #{players}", consoles: %i[ps1], players: players) do
+      # `var`: a number of its own for each player, read by its made-up name below.
       steps = (1..players).map { |player| var(:"steps#{player}", 0) }
-      connected = var :connected, 1
+      connected = 1
       game_loop do
         steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
-        connected = players_connected if players > 1
+        connected = players > 1 ? players_connected : 1 # one player writes it too
       end
     end
   end

@@ -40,7 +40,7 @@ class TestPS1VerifierInARactor < Minitest::Test
         tiles :set, "." => :sea
         background :field, tiles: :set, map: Array.new(32) { "." * 40 }
         hero = sprite :box, at: [30, 40]
-        steps = var :steps, 7
+        steps = 7
         beep 440, decay: :none, volume: 15
         game_loop do
           steps += 1

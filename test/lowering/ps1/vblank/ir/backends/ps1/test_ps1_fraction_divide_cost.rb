@@ -19,10 +19,12 @@ class TestPS1FractionDivideCost < Minitest::Test
     divides = DIVIDES_A_PASS
     VBlank.game("DIVIDES", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
-      n = var :n, numerator
-      d = var :d, divisor
-      total = var :total, 0.0
+      n = numerator
+      d = divisor
+      total = 0.0
       game_loop do
+        n = numerator if pressed(:a) # a write, so that n is a number the game keeps
+        d = divisor if pressed(:a) # a write, so that d is a number the game keeps
         repeat(divides) { total = n / d }
       end
     end

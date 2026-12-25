@@ -24,8 +24,8 @@ class TestPS1ColumnsCost < Minitest::Test
     VBlank.game("COLUMNS COST", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       image :wall, width: 64, height: 64, data: PICTURE
-      height = var :height, 0
-      total = var :total, 0
+      height = 0
+      total = 0
       game_loop do
         clear_screen :gray
         repeat(320) do |i|

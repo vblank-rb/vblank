@@ -17,8 +17,8 @@ class TestPS1HeldDrawing < Minitest::Test
   private def game(camera, blocks: false)
     VBlank.game("HELD DRAWING", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
-      pass = var :pass, 0
-      ticks = var :ticks, 0
+      pass = 0
+      ticks = 0
       beat = timer :beat, per_second: 60
       beat.on_tick do
         fill_rect 0, 0, 100, 200, :green

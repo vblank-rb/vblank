@@ -19,7 +19,7 @@ class TestPS1DrawOrder < Minitest::Test
     program = two_blocks_and_a_list do |order|
       order.push(-1)
       order.push 0
-      n = var :n, 0
+      n = 0
       game_loop do
         if n == 3
           order[0] = 0

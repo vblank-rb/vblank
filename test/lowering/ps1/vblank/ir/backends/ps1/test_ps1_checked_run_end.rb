@@ -64,8 +64,8 @@ class TestPS1CheckedRunEnd < Minitest::Test
       end
       song(:other) { |s| s.voice(:lead) { |v| v.note :G4, :whole } } if ask == :song
       clip = sample(:clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000)
-      passes = var(:passes, 0)
-      busy = var(:busy, 0)
+      passes = 0
+      busy = 0
       game_loop do
         clip.play loop: true if passes == 0 && extras
         play_song :tune if passes == 1
@@ -118,8 +118,8 @@ class TestPS1CheckedRunEnd < Minitest::Test
       console = VBlank::Console.described(:ps1)
       sound_driver interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame)
       items = [1, 2, 3]
-      passes = var(:passes, 0)
-      sum = var(:sum, 0)
+      passes = 0
+      sum = 0
       game_loop do
         passes += 1
         sum += items[passes > 21 ? 9 : 0]

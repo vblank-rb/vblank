@@ -20,9 +20,9 @@ class TestPS1PoolLayouts < Minitest::Test
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
       things = pool :thing, x: 0, y: 0, dx: 0, hits: 0, capacity: 6, widths: { y: :half, dx: :byte, hits: :byte },
                             layout: layout
-      fired = var :fired, 0
-      last = var :last, 0
-      oldest_x = var :oldest_x, 0
+      fired = 0
+      last = 0
+      oldest_x = 0
       things.func(:step) do |e|
         e.x += e.dx
         things.each do |other|
@@ -61,9 +61,9 @@ class TestPS1PoolLayouts < Minitest::Test
       things = pool :thing, x: 0, hits: 0, drift: 0, rise: 0, capacity: 5, widths: { hits: :byte, rise: :half }
       sparks = pool :spark, x: 0, age: 0, capacity: 5, widths: { age: :byte }
       seeds = pool :seed, x: 0, age: 0, capacity: 6, widths: { age: :byte }
-      fired = var :fired, 0
-      total = var :total, 0
-      oldest = var :oldest, 0
+      fired = 0
+      total = 0
+      oldest = 0
       game_loop do
         fired += 1
         things.spawn(x: fired * 3, hits: 0)

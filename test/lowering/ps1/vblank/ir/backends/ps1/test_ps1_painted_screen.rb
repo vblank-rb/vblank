@@ -69,7 +69,7 @@ class TestPS1PaintedScreen < Minitest::Test
   def test_a_picture_cut_into_pieces_lands_whole_and_clipped
     run = PS1::CheckedRun.new.run(program_of do
       image :band, data: Array.new(300 * 4) { |i| ((i * 37) & 0x7FFF) | 1 }, width: 300, height: 4
-      x = var :x, -40
+      x = -40
       game_loop do
         clear_screen :black
         blit :band, x, 10
@@ -90,7 +90,7 @@ class TestPS1PaintedScreen < Minitest::Test
     run = PS1::CheckedRun.new.run(program_of do
       names = pictures.each_index.map { |n| :"picture#{n}" }
       names.zip(pictures) { |name, data| image name, data: data, width: 192, height: 256, transparent: true }
-      shown = var :shown, 0
+      shown = 0
       game_loop do
         clear_screen :red
         blit names, (shown * 13) - 20, -8, showing: shown
@@ -191,7 +191,7 @@ class TestPS1PaintedScreen < Minitest::Test
   def test_a_tear_free_screen_stopping_under_a_new_fade_shows_the_page_before_faded
     run = PS1::CheckedRun.new.run(program_of do
       screen :bitmap, tear_free: true
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         clear_screen :blue
@@ -217,7 +217,7 @@ class TestPS1PaintedScreen < Minitest::Test
       image :eye, "K" => :black, "W" => :white, "R" => :red, "." => :transparent do
         "WKR.\nRWK."
       end
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         fade :black, n * 20
@@ -237,7 +237,7 @@ class TestPS1PaintedScreen < Minitest::Test
     picture = picture_of_colors(1, 256)
     run = PS1::CheckedRun.new.run(program_of do
       image :many, data: picture, width: 192, height: 256, transparent: true
-      n = var :n, 0
+      n = 0
       game_loop do
         n += 1
         fade :black, n * 20
@@ -280,7 +280,7 @@ class TestPS1PaintedScreen < Minitest::Test
     program_of do
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
       tiles :ground, "#" => :stripe
-      mode = var :mode, 0
+      mode = 0
       scene :title do
         screen :bitmap
         camera mode, 0
@@ -290,6 +290,7 @@ class TestPS1PaintedScreen < Minitest::Test
         count.times { |n| background :"field#{n}", tiles: :ground, map: ["#" * cells] * cells }
       end
       game_loop do
+        mode = 0 if pressed(:a) # a write, so that mode is a number the game keeps
         case mode
         when 0 then call :title
         when 1 then call :field

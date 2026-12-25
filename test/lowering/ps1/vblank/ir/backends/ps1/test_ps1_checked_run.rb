@@ -79,14 +79,14 @@ class TestPS1CheckedRun < Minitest::Test
     run = PS1::CheckedRun.new
     run.input_each_frame { |frame| frame.even? && frame.between?(2, 28) ? [BUTTONS[(frame - 2) / 2]] : [] }
     run.run(program_of do
-      counts = BUTTONS.map { |button| var :"#{button}_count", 0 }
+      counts = Array.new(BUTTONS.size, 0)
       BUTTONS.each_with_index do |button, at|
         once_a_frame { counts[at] += 1 if pressed(button) }
       end
       game_loop {}
     end, frames: 34)
 
-    assert_equal [1] * BUTTONS.size, BUTTONS.map { |button| run[:"#{button}_count"] }
+    assert_equal [1] * BUTTONS.size, run.list(:counts)
   end
 
   # A pass too heavy for one frame spans several, and what keeps real time — `once_a_frame` — moves

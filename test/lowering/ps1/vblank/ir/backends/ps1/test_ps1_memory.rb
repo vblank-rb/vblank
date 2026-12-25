@@ -12,8 +12,10 @@ class TestPS1Memory < Minitest::Test
   # More variables than the scratchpad holds, each set to its own number and summed every pass: the
   # ones past the scratchpad are in main RAM, and every one is read and written where it is.
   MORE_THAN_FITS = VBlank.game("MANY NUMBERS", consoles: %i[ps1]) do
+    # `var`: each is a number of its own, by a made-up name; an Array would be one list, kept
+    # elsewhere.
     numbers = Array.new(MANY) { |i| var :"number#{i}", i }
-    total = var :total, 0
+    total = 0
     game_loop do
       total = 0
       numbers.each { |number| total += number }
@@ -27,9 +29,9 @@ class TestPS1Memory < Minitest::Test
   BIG_LIST_SLOTS = 60_000
   BIG_LISTS = VBlank.game("BIG LISTS", consoles: %i[ps1]) do
     lists = Array.new(3) { |which| list :"big#{which}", capacity: BIG_LIST_SLOTS }
-    first = var :first, 0
-    last = var :last, 0
-    filled = var :filled, 0
+    first = 0
+    last = 0
+    filled = 0
     game_loop do
       if filled.zero?
         lists.each { |big| repeat(BIG_LIST_SLOTS) { |at| big.push at + 7 } }

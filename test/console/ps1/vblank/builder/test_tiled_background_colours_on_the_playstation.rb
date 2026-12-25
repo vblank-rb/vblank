@@ -36,7 +36,7 @@ class TestTiledBackgroundColoursOnThePlayStation < Minitest::Test
       end
       tiles :many, (0...count).to_h { |tile| [(65 + tile).chr, :"many_#{tile}"] }
       background :board, tiles: :many, map: (0...count).map { |tile| (65 + tile).chr }.join
-      passes = var :passes, 0
+      passes = 0
       game_loop { passes += 1 }
     end
     b.finalize_program

@@ -33,11 +33,11 @@ class TestPS1TableGroups < Minitest::Test
       names = table :names, [100, 200, 300]
       levels = table_groups :levels, words.each_index.to_h { |level| [level, [:"map#{level}"]] }
       clock = timer :clock, per_second: 60
-      level = var :level, 0
-      passes = var :passes, 0
-      read = var :read, 0
-      named = var :named, 0
-      ticks = var :ticks, 0
+      level = 0
+      passes = 0
+      read = 0
+      named = 0
+      ticks = 0
       game_loop do
         levels.load level
         read = maps[0][words[0] - 1] if level == 0

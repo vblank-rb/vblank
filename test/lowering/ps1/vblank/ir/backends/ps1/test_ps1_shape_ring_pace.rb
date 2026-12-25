@@ -81,7 +81,7 @@ class TestPS1ShapeRingPace < Minitest::Test
     place(:balls) { AHEAD.each { |middle| TestPS1ShapeRingPace.declare_ball(self, middle, { picture: :tile }) } }
     balls = setting(:balls, :none)
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
-    step = var :step, 0.01
+    step = 0.01
     game_loop do
       clear_screen :black
       eye.move :left, by: step

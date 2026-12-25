@@ -59,7 +59,7 @@ class TestPS1LitPace < Minitest::Test
       end
     end
     eye = viewer :eye, at: [0.0, 0.0, 0.1]
-    phase = var :phase, 0
+    phase = 0
     game_loop do
       if phase < 8
         eye.turn :left, by: 1

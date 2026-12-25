@@ -45,6 +45,8 @@ class TestDrawColumnAtOnThePlayStation < Minitest::Test
 
   def test_the_largest_height_there_is_ends_where_it_ends
     program = game do
+      # `var`: this block runs inside the loop, where a plain number is worked out at build; this
+      # test is about a height the game keeps.
       height = var :height, 2_147_483_647
       draw_column_at :rows, slice: 0, x: 10, top: 100 - height, height: height
     end

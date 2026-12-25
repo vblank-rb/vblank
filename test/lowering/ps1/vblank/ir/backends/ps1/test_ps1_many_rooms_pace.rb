@@ -85,18 +85,18 @@ class TestPS1ManyRoomsPace < Minitest::Test
     drawn = list :drawn, capacity: 16
 
     eye = viewer :eye, at: [0.0, 0.0, 0.5]
-    phase = var :phase, 0
-    seen = var :seen, 1
-    open = var :open, 1
-    left = var :left, 0
-    top = var :top, 0
-    right = var :right, 0
-    bottom = var :bottom, 0
-    behind = var :behind, 0
-    at = var :at, 0
-    first = var :first, 0
-    past = var :past, 0
-    each_face = var :each_face, 0
+    phase = 0
+    seen = 1
+    open = 1
+    left = 0
+    top = 0
+    right = 0
+    bottom = 0
+    behind = 0
+    at = 0
+    first = 0
+    past = 0
+    each_face = 0
 
     eye.turn :right, by: 12
     game_loop do

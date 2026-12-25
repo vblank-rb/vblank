@@ -111,8 +111,8 @@ class TestPS1ColumnShapes < Minitest::Test
       screen :bitmap, tear_free: true
       image :short, width: 3, height: 16, data: Array.new(48) { |at| %i[red green blue white yellow cyan magenta][(at + (at / 3)) % 7] }
       image :long, width: 140, height: 300, data: Array.new(42_000) { |at| %i[red green blue white yellow][((at % 140) + (at / 140)) % 5] }
-      height = var :height, 0
-      top = var :top, 0
+      height = 0
+      top = 0
       game_loop do
         clear_screen :gray
         cases.each do |i, x, from, tall, slice|

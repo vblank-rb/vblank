@@ -18,8 +18,8 @@ class TestPS1TickHandlers < Minitest::Test
   def test_a_handler_waiting_on_a_tear_free_screen_shows_its_drawing_where_the_interpreter_does
     program = program_of do
       screen :bitmap, tear_free: true
-      waiting = var :waiting, 0
-      passes = var :passes, 0
+      waiting = 0
+      passes = 0
       beat = timer :beat, per_second: 20
       beat.on_tick do
         if waiting.zero?
@@ -84,7 +84,7 @@ class TestPS1TickHandlers < Minitest::Test
         image(:dot, "G" => :green) { "GGGG\nGGGG" }
         sprite :dot, at: [100, 100], over_picture: true
       end
-      waiting = var :waiting, 0
+      waiting = 0
       beat = timer :beat, per_second: 60
       beat.on_tick do
         if waiting.zero?

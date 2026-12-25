@@ -15,7 +15,7 @@ class TestPS1PoolBulletsCost < Minitest::Test
       tiles :set, "#" => :floor
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
       bullets = pool :bullet, x: 0, y: 0, dx: 0, dy: 0, capacity: 16
-      fired = var :fired, 0
+      fired = 0
       game_loop do
         bullets.each do |b|
           b.x += b.dx

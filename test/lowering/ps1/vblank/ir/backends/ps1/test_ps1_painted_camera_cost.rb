@@ -15,8 +15,9 @@ class TestPS1PaintedCameraCost < Minitest::Test
 
   STILL = VBlank.game("CAMERA STILL COST", consoles: %i[ps1]) do
     screen :bitmap, tear_free: true
-    at = var :at, 0
+    at = 0
     game_loop do
+      at = 0 if pressed(:a) # a write, so that at is a number the game keeps
       clear_screen :blue
       fill_rect 100, 70, 40, 20, :red
       camera at, 0
@@ -25,7 +26,7 @@ class TestPS1PaintedCameraCost < Minitest::Test
 
   MOVING = VBlank.game("CAMERA MOVE COST", consoles: %i[ps1]) do
     screen :bitmap, tear_free: true
-    at = var :at, 0
+    at = 0
     game_loop do
       clear_screen :blue
       fill_rect 100, 70, 40, 20, :red

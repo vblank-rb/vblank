@@ -250,7 +250,7 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
       world = background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: side,
                                  cells_in_front: true
       PackCellsInFrontFieldGames.cover_screen(self)
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1 if passes < PASSES_SCROLLED
         world.scroll_to start_x + (passes * step_x), start_y + (passes * step_y)
@@ -328,7 +328,7 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
       background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
                          cells_in_front: true
       PackCellsInFrontFieldGames.cover_screen(self)
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1 if passes < 8
         if passes <= 4
@@ -361,7 +361,7 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
       background :world, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: 32,
                          cells_in_front: true
       PackCellsInFrontFieldGames.cover_screen(self)
-      amount = var :amount, 0
+      amount = 0
       game_loop do
         amount += 10 if amount < 40
         tint :red, amount
@@ -379,7 +379,7 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
                                      cells_in_front: true, set_cells: [marked, behind]
       image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
       sprite :walker, at: SPRITE_AT
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         machine.set_cell WRITTEN_AT % ACROSS, WRITTEN_AT / ACROSS, marked if passes == 2
@@ -396,8 +396,8 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
                                      cells_in_front: true, set_cells: [marked, behind]
       image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
       sprite :walker, at: SPRITE_AT
-      passes = var :passes, 0
-      written = var :written, marked
+      passes = 0
+      written = marked
       game_loop do
         passes += 1
         written = behind if passes == 5
@@ -412,7 +412,7 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
   private def put_up_again_game(folder)
     marked = GENESIS_FRONT_CELL.(*WRITTEN)
     field_game(folder, [CELLS]) do |pack|
-      passes = var :passes, 0
+      passes = 0
       func(:show_machine) do
         machine = background :machine, tiles: pack[:video], map: pack[:map0], colors: pack[:palette], across: ACROSS,
                                        cells_in_front: true, set_cells: [marked]
@@ -441,8 +441,8 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
       end
       image :walker, width: SPRITE_SIDE, height: SPRITE_SIDE, data: Array.new(SPRITE_SIDE * SPRITE_SIDE, SPRITE_COLOR)
       sprite :walker, at: SPRITE_AT
-      passes = var :passes, 0
-      stage = var :stage, 0
+      passes = 0
+      stage = 0
       game_loop do
         passes += 1
         stage = 1 if passes == 4
@@ -481,7 +481,7 @@ class TestPackCellsInFrontOnThePlayStation < Minitest::Test
       front_one = background :front, tiles: pack[:video], map: pack[:map1], colors: pack[:palette], across: 64,
                                      cells_in_front: true, set_cells: [marked]
       PackCellsInFrontFieldGames.cover_screen(self)
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         back_one.scroll_to WIDE_SCROLL, 0

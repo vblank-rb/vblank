@@ -117,7 +117,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { beep: beep }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         sfx.play :beep if count & 31 == 12
         count = count + 1
@@ -224,8 +224,8 @@ class TestPS1SoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES if sound == :timer
       music = songs :music, [tune]
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         music.play 0 if count == 0 && sound != :none
         repeat(2_000_000_000) { busy += 1 } if count == 3
@@ -290,9 +290,10 @@ class TestPS1SoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
-      turns = var(:turns, asked)
+      count = 0
+      turns = asked
       game_loop do
+        turns = asked if pressed(:a) # a write, so that turns is a number the game keeps
         if count == 10
           repeat(turns) do
             sfx.play :chime
@@ -328,9 +329,10 @@ class TestPS1SoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: 55, first_wake_at: 1 # none until long after both passes
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
-      turns = var(:turns, 33)
+      count = 0
+      turns = 33
       game_loop do
+        turns = 33 if pressed(:a) # a write, so that turns is a number the game keeps
         if count >= 3
           if count <= 4
             repeat(turns) do
@@ -367,7 +369,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 12
           sfx.play :chime
@@ -398,7 +400,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0, now: true if count == 8
         hold_music if count == 45
@@ -436,8 +438,8 @@ class TestPS1SoundDriverTimer < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         if count == pass_asked
           sfx.play :chime
@@ -469,8 +471,8 @@ class TestPS1SoundDriverTimer < Minitest::Test
   private def slow_game_without_timer(turns)
     pass_asked = SLOW_PASS
     proc do
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         repeat(turns) { busy += 1 } if count == pass_asked
         count = count + 1

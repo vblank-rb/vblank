@@ -29,7 +29,7 @@ class TestPS1EffectsAtOnce < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play 0 if count == 3
         list.play 1 if count == 5
@@ -62,8 +62,8 @@ class TestPS1EffectsAtOnce < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate, effects_at_once: 1
       fx = sound_effects :sfx, effects
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         fx.play :sounding if count == 2
         asked.each { |name| fx.play name if count == 6 }

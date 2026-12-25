@@ -45,7 +45,7 @@ class TestPixelateOnThePlayStation < Minitest::Test
       screen :bitmap, tear_free: tear_free
       size_of = table :sizes, sizes, width: :word
       instance_exec(&paint)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         instance_exec(&paint) if tear_free
         pixelate size_of[pass]
@@ -86,7 +86,7 @@ class TestPixelateOnThePlayStation < Minitest::Test
       at_y = table :at_y, moves.map { |_, y, _| y }, width: :word
       size_of = table :sizes, moves.map(&:last), width: :word
       instance_exec(&paint)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         instance_exec(&paint) if tear_free
         shake_screen intensity: 5, frames: 9 if shake && pass == 1
@@ -113,7 +113,7 @@ class TestPixelateOnThePlayStation < Minitest::Test
       prog = game_of do
         screen :bitmap, tear_free: tear_free
         clear_screen :gray
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           fill_rect pass * 7, 30, 4, 4, :red
           pixelate 16 if pass == 2
@@ -134,7 +134,7 @@ class TestPixelateOnThePlayStation < Minitest::Test
     game_of do
       screen :bitmap, tear_free: tear_free
       instance_exec(&paint)
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         instance_exec(&paint) if tear_free
         camera pass * 7 - 20, 13 - pass * 3 if camera
@@ -166,7 +166,7 @@ class TestPixelateOnThePlayStation < Minitest::Test
         image(:hero, "#" => :green, "o" => :white) { (["########", "#oooooo#"] * 4).join("\n") }
         hero = sprite :hero, at: [33, 41], over_picture: true
         other = sprite :hero, at: [301, 229], over_picture: true
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           instance_exec(&paint) if tear_free
           hero.x += 3
@@ -187,8 +187,8 @@ class TestPixelateOnThePlayStation < Minitest::Test
     [false, true].each do |tear_free|
       prog = game_of do
         screen :bitmap, tear_free: tear_free
-        at = var :at, 0
-        pass = var :pass, 0
+        at = 0
+        pass = 0
         beat = timer :beat, per_second: 20
         beat.on_tick do
           fill_rect (at % 30) * 9, 100, 5, 7, :white
@@ -213,7 +213,7 @@ class TestPixelateOnThePlayStation < Minitest::Test
       prog = game_of do
         screen :bitmap, tear_free: tear_free
         clear_screen :blue
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           clear_screen :blue
           fill_rect pass * 5, 10, 9, 9, :red
@@ -234,8 +234,8 @@ class TestPixelateOnThePlayStation < Minitest::Test
   def test_a_change_of_scene_and_of_pages_while_in_blocks
     prog = game_of do
       screen :bitmap
-      mode = var :mode, 0
-      pass = var :pass, 0
+      mode = 0
+      pass = 0
       scene(:one) do
         screen :bitmap
         clear_screen :blue
@@ -288,7 +288,7 @@ class TestPixelateOnThePlayStation < Minitest::Test
       prog = game_of do
         screen :bitmap, tear_free: tear_free
         instance_exec(&paint)
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           instance_exec(&paint) if tear_free
           pixelate_out frames: 5 if pass == 1

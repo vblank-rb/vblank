@@ -38,8 +38,8 @@ class TestCoveredBackgroundsOnThePlayStation < Minitest::Test
       background :back, tiles: :back_set, map: Array.new(32) { "#" * 32 }
       scene(:covered) { background :middle, tiles: :middle_set, map: Array.new(32) { "#" * 32 } }
       scene(:bare) { nil }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > 3

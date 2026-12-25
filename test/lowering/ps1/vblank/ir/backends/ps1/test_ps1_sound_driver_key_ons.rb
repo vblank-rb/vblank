@@ -114,7 +114,7 @@ class TestPS1SoundDriverKeyOns < Minitest::Test
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 1
         sfx.play :chime if count == 40

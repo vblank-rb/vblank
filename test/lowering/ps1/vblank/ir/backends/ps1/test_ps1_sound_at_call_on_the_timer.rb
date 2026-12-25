@@ -137,7 +137,7 @@ class TestPS1SoundAtCallOnTheTimer < Minitest::Test
         parts: [VBlank::Audio::Score::Part.new(plays: :noise, notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 1)])]
       )
       sfx = sound_effects :sfx, { chime: chime }
-      busy = var(:busy, 0)
+      busy = 0
       game_loop do
         repeat(12) do
           sfx.play :chime, now: true

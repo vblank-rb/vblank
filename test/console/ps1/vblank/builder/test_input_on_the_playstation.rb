@@ -12,13 +12,13 @@ class TestInputOnThePlayStation < Minitest::Test
   private def counting_game
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      held_l2 = var :held_l2, 0
-      pressed_l2 = var :pressed_l2, 0
-      held_r2 = var :held_r2, 0
-      any = var :any, 0
-      cross = var :cross, 0
-      triangle = var :triangle, 0
-      second_l2 = var :second_l2, 0
+      held_l2 = 0
+      pressed_l2 = 0
+      held_r2 = 0
+      any = 0
+      cross = 0
+      triangle = 0
+      second_l2 = 0
       game_loop do
         held_l2 += 1 if held(:l2)
         pressed_l2 += 1 if pressed(:l2)
@@ -59,7 +59,7 @@ class TestInputOnThePlayStation < Minitest::Test
   def test_l2_reads_all_or_nothing_however_far_it_is_held
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval do
-      total = var :total, 0
+      total = 0
       game_loop { total += pulled(:l2) }
     end
     builder.finalize_program

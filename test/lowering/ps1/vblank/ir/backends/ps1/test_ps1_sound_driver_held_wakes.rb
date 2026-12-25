@@ -84,8 +84,8 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
       sound_driver(**driver)
       clip = sample :clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000
       music = songs :music, [tune]
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         clip.play loop: true if count == 0
         music.play 0 if count == 1
@@ -134,7 +134,7 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
       sound_driver(**driver)
       clip = sample :clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000
       songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         clip.play loop: true if count == 0
         repeat(requests) { stop_music } if count == 14
@@ -168,8 +168,8 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
       sound_driver(**driver)
       clip = sample :clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000
       music = songs :music, [tune]
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         clip.play loop: true if count == 0
         if count == 14

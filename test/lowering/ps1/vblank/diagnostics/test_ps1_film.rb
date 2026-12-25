@@ -202,7 +202,7 @@ class TestPS1Film < Minitest::Test
   # The square game written once for two consoles, as a game file names them.
   private def two_console_game
     VBlank.game("FILMED", consoles: %i[gba ps1]) do
-      x = var :x, 16
+      x = 16
       game_loop do
         x += 1 if held(:right)
         clear_screen :blue
@@ -213,7 +213,7 @@ class TestPS1Film < Minitest::Test
 
   private def game
     @game ||= VBlank.build("FILMED", console: :ps1, out: StringIO.new, err: StringIO.new) do
-      x = var :x, 16
+      x = 16
       game_loop do
         x += 1 if held(:right)
         clear_screen :blue

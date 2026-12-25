@@ -105,8 +105,8 @@ class TestLayerTransparencyOnThePlayStation < Minitest::Test
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(32) { "#" * 32 } }
       scene(:hall) { layer(:walls) { background :wall, tiles: :frontset, map: Array.new(32) { "#" * 32 } } }
       scene(:room) { layer(:mist, transparency: 50) { background :fog, tiles: :frontset, map: Array.new(32) { "#" * 32 } } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick > 4
@@ -136,8 +136,8 @@ class TestLayerTransparencyOnThePlayStation < Minitest::Test
         layer(:deep) { background :glow_floor, tiles: :backset, map: full }
         layer(:glow, shows: 100, shows_behind: 100) { background :glow_pane, tiles: :greys, map: full }
       end
-      where = var :where, 0
-      pass = var :pass, 0
+      where = 0
+      pass = 0
       game_loop do
         pass += 1
         where = 1 if pass == 5
@@ -155,7 +155,7 @@ class TestLayerTransparencyOnThePlayStation < Minitest::Test
       image(:front, "#" => :white) { SOLID_TILE }
       tiles :backset, "#" => :back
       tiles :frontset, "#" => :front
-      clear = var :clear, 100
+      clear = 100
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(32) { "#" * 32 } }
       layer(:glass, transparency: clear) { background :pane, tiles: :frontset, map: Array.new(32) { "#" * 32 } }

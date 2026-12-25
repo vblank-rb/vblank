@@ -19,9 +19,10 @@ class TestPS1FaceNumbers < Minitest::Test
     VBlank.game("FACE NUMBERS", consoles: [:ps1]) do
       screen :bitmap, tear_free: true
       image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      # `var`: a crowd of numbers of their own, by made-up names; an Array would be one list.
       many = Array.new(CROWD) { |i| var :"n#{i}", i }
-      total = var :total, 0
-      mode = var :mode, :play
+      total = 0
+      mode = :play
       clock = timer :clock, per_second: 10
       place :wall do
         face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 2.0), point(1.0, -1.0, 2.0), point(-1.0, -1.0, 2.0),
@@ -31,9 +32,9 @@ class TestPS1FaceNumbers < Minitest::Test
       end
       spins = table :spins, turns, width: :word
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
-      frame = var :frame, 0
-      spin = var :spin, 0.0
-      k = var :k, 3
+      frame = 0
+      spin = 0.0
+      k = 3
       func(:a) { repeat(k) { |i| total += i } }
       func(:b) { repeat(k) { |i| repeat(k) { |j| total += i * j } } }
       scene(:play) do

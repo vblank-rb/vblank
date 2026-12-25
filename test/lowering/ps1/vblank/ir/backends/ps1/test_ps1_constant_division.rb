@@ -15,10 +15,11 @@ class TestPS1ConstantDivision < Minitest::Test
   private def digits(divisor)
     VBlank.game("DIGITS", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
-      total = var :total, 0
-      n = var :n, 0
-      d = var :d, 10
+      total = 0
+      n = 0
+      d = 10
       game_loop do
+        d = 10 if pressed(:a) # a write, so that d is a number the game keeps
         n += 7919
         repeat(300) do |i|
           total += divisor == :worked_out ? ((n + i) / d) % d : ((n + i) / 10) % 10

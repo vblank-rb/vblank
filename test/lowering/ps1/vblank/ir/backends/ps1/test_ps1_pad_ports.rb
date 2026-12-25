@@ -26,6 +26,7 @@ class TestPS1PadPorts < Minitest::Test
   # Each player's steps counted while they hold right.
   def self.game
     VBlank.game("PORTS", consoles: %i[ps1], players: 2) do
+      # `var`: a number of its own for each player, read by its made-up name below.
       steps = (1..2).map { |player| var(:"steps#{player}", 0) }
       game_loop do
         steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }

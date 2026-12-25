@@ -13,7 +13,7 @@ class TestPS1PaintedFadeCost < Minitest::Test
   FADING = VBlank.game("FADE COST", consoles: %i[ps1]) do
     screen :bitmap
     image(:dot, "#" => :white, "." => :red) { Array.new(8) { "#.#.#.#." }.join("\n") }
-    level = var :level, 0
+    level = 0
     clear_screen :blue
     game_loop do
       repeat(100) { |i| blit :dot, (i * 7) % 300, (i * 3) % 220 }
