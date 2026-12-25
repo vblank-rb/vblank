@@ -199,6 +199,12 @@ module VBlank
           DATA = SM83::Holding.new(what: "the game's tables and its variables' starting values",
                                    fix: "make its tables shorter, or use fewer of them")
           ROUTINES = SM83::Holding.new(what: "the game's routines", fix: "make its routines shorter, or use fewer of them")
+          # The routine that shows the sprites, in a game with more letters of text than the console
+          # shows at once: texts that take turns, whose letters' code is what fills it.
+          TEXT_ROUTINES = SM83::Holding.new(
+            what: "the game's routines that draw text",
+            fix: "use shorter texts, or fewer of them: each letter of text is a sprite with code of its own"
+          )
 
           # The label of the routine the program itself is, which the runtime calls at power-on.
           MAIN = "main"
@@ -728,7 +734,7 @@ module VBlank
           # the game loop, a timer — which a profile says its time by (#section_routines).
           def routine_section(label, body, routine:)
             @section_routines[label] = routine
-            @asm = SM83.new(label, home: :banked, holds: ROUTINES)
+            @asm = SM83.new(label, home: :banked, holds: routine_holding(body))
             @routine = label
             @labels = 0
             @constants = {}
@@ -743,6 +749,17 @@ module VBlank
             end
             emit_routine_data
             @asm.section
+          end
+
+          # What a routine of +body+ is to the author, for a cartridge too full for it. The one that
+          # shows the sprites holds code for each of them, and a letter of text is a sprite the game
+          # never declared by name.
+          private def routine_holding(body)
+            shows = body.grep(IR::Node).any? { |node| node.walk.any? { |held| held.kind == :present_objects } }
+            return ROUTINES unless shows
+
+            letters, named = @program.walk.select { |node| node.kind == :object }.partition { |node| node.declared.nil? }
+            letters.size > [CONSOLE.sprite_places, named.size].max ? TEXT_ROUTINES : ROUTINES
           end
 
           # Data kept beside the code that reads it, in a game whose indexes are in banks

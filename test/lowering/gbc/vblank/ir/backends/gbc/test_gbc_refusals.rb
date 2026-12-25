@@ -129,6 +129,14 @@ class TestGBCRefusals < Minitest::Test
     assert_match(/holds 3 colours and the backdrop/, error.message)
   end
 
+  # Fourteen messages of eighteen letters, one at a time, fit the sprites the Color shows, and their
+  # letters' code is what does not fit: the refusal names the letters.
+  def test_a_scene_too_big_for_a_bank_with_its_letters_is_told_of_the_letters
+    error = assert_raises(GBC::Linker::TooBig) { GBC.new.build(messages_program) }
+
+    assert_match(/each letter of text is a sprite with code of its own/, error.message)
+  end
+
   private
 
   # The amount the ghosts layer is seen through: a plain 40, or a number the game keeps and changes.
@@ -176,6 +184,35 @@ class TestGBCRefusals < Minitest::Test
 
     assert_match(/tested pixel by pixel/, error.message)
     assert_match(/give the sprite a hitbox:/, error.message)
+  end
+
+  private def messages_program
+    color_program do
+      screen :tiled
+      which = 0
+      scene :field do
+        which += 1 if pressed(:a)
+        draw_text "AAAAAAAAAAAAAAAAAA", 8, 8, :white if which == 0
+        draw_text "BBBBBBBBBBBBBBBBBB", 8, 8, :white if which == 1
+        draw_text "CCCCCCCCCCCCCCCCCC", 8, 8, :white if which == 2
+        draw_text "DDDDDDDDDDDDDDDDDD", 8, 8, :white if which == 3
+        draw_text "EEEEEEEEEEEEEEEEEE", 8, 8, :white if which == 4
+        draw_text "FFFFFFFFFFFFFFFFFF", 8, 8, :white if which == 5
+        draw_text "GGGGGGGGGGGGGGGGGG", 8, 8, :white if which == 6
+        draw_text "HHHHHHHHHHHHHHHHHH", 8, 8, :white if which == 7
+        draw_text "IIIIIIIIIIIIIIIIII", 8, 8, :white if which == 8
+        draw_text "JJJJJJJJJJJJJJJJJJ", 8, 8, :white if which == 9
+        draw_text "KKKKKKKKKKKKKKKKKK", 8, 8, :white if which == 10
+        draw_text "LLLLLLLLLLLLLLLLLL", 8, 8, :white if which == 11
+        draw_text "MMMMMMMMMMMMMMMMMM", 8, 8, :white if which == 12
+        draw_text "NNNNNNNNNNNNNNNNNN", 8, 8, :white if which == 13
+      end
+      at = 0
+      game_loop do
+        at += 1 if pressed(:b)
+        call({ 0 => :field }, number: at)
+      end
+    end
   end
 
   def color_program(&game)
