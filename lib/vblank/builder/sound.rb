@@ -40,8 +40,23 @@ module VBlank
     # noise :explosion
     # ```
     #
-    # A game that plays a sound has its sound on: no line switches it on. How all of it is played
-    # is set where the game is named, `sound: { main_volume: 0.5 }` (see Cartridge::SoundSettings).
+    # A game that plays a sound has its sound on: no line switches it on. How all of it is played is
+    # set where the game is named, with `sound:`. It takes two settings, and a game needs neither:
+    #
+    # * `main_volume:` - how loud everything the game plays is, songs and effects alike: a share from
+    #   0.0 to 1.0, or a whole number from 0 to 127. The Game Boy Advance and the Game Boy Color take
+    #   the nearest of eight steps. The Sega Genesis has no main volume and refuses it.
+    # * `mix_rate:` - how many samples a second recordings are mixed at, from 1000 to 65536.
+    #
+    # Either can be given by console, and a console not named plays as if nothing were set.
+    #
+    # ```ruby
+    # VBlank.game "PONG", consoles: %i[gba genesis],
+    #                     sound: { main_volume: { gba: 0.5 } } do
+    #   # the game
+    # end
+    # ```
+    #
     # Songs are in their own verbs, `song` and `play_song`.
     #--
     # The sound-effect verbs: name reusable presets and fire one-off beeps on the square-wave
