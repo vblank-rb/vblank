@@ -214,6 +214,9 @@ module VBlank
       #++
       def draw_text(text, x, y, color = nil, font: :default, within: nil, showing: nil, from: nil, length: nil,
                     digits: DEFAULT_DIGITS)
+        if TILE_HARDWARE_MODES.include?(@screen_mode)
+          stop_walk_declaring_sprites(words: true, given: [text, x, y, color, within, showing, from, length])
+        end
         (color.is_a?(Array) ? color : [color]).each { |each| refuse_unknown_color!(each) unless each.nil? }
         x = DSL::Value.whole(x)
         y = DSL::Value.whole(y)
@@ -299,6 +302,9 @@ module VBlank
       # * `leading_zeros:` - `true` fills the field with zeros, as a clock does: 7 in a field of two
       #   reads 07.
       def draw_number(value, x, y, color = nil, digits: DEFAULT_DIGITS, font: :default, within: nil, leading_zeros: false)
+        if TILE_HARDWARE_MODES.include?(@screen_mode)
+          stop_walk_declaring_sprites(words: true, given: [value, x, y, color, within])
+        end
         unless DSL::Whole.positive?(digits)
           raise ArgumentError, "draw_number needs a positive number of digits, written in the program. " \
                                "You gave #{Messages::PlainWords.words_for_given(digits)}."

@@ -17,7 +17,8 @@ module VBlank
     # count are known is gone round while building.
     module Loops
       # The most rounds of a known count written out one after another. A count above it is a loop
-      # the game runs, with its count known.
+      # the game runs, with its count known, unless a round needs its number while building
+      # (#write_out_where_needed).
       MOST_ROUNDS_WRITTEN_OUT = 64
 
       # The most rounds of a walk with no end the build goes round before it stops. Ruby would go on
@@ -31,7 +32,7 @@ module VBlank
       MOST_ROUNDS_WRITTEN_OUT_WHOLE = 4096
 
       # The most lines a walk written out for its colors may record, the walks inside it included
-      # (#write_out_where_color_mixed). Each round written out costs lines of the cartridge of its
+      # (#write_out_where_needed). Each round written out costs lines of the cartridge of its
       # own, some tens of bytes for a pixel, and the DOS build keeps all of a game's code in 64 KB.
       # This leaves most of that to the game, and is well past what a game paints with a color of
       # its own in one walk: a ramp across the screen, a 16 by 16 swatch of 256.
@@ -143,6 +144,26 @@ module VBlank
           @name = name
           super("a color mixed from a number the game works out")
         end
+      end
+
+      # A line that declares a sprite (`sprite`, or words and numbers on a tiled screen, a sprite a
+      # letter), met in a walk the game runs that can be written out instead. A sprite is declared
+      # once, where its line is written, so a loop would declare one and show it for the last
+      # round's number. An Exception outside StandardError, as PlayedJump is.
+      class PlayedSprite < Exception # rubocop:disable Lint/InheritException -- the compiler's own
+        def initialize(words: false)
+          @words = words
+          super("a sprite declared in a walk the game runs")
+        end
+
+        # Is the line words or a number, rather than `sprite`?
+        def words? = @words
+      end
+
+      # A wait for the next frame, met in a walk being written out for its words. An Exception
+      # outside StandardError, as PlayedJump is.
+      class PlayedWait < Exception # rubocop:disable Lint/InheritException -- the compiler's own
+        def initialize(message = "a wait in a walk written out for its words") = super
       end
 
       # A jump under a played test, met while a known loop was gone round: that loop must be the
@@ -488,7 +509,7 @@ module VBlank
         counted = -> { played_while(node, stops_when) }
         written = -> { known_while(node, stops_when, most: nil, otherwise: counted) }
         known_while(node, stops_when, most: MOST_ROUNDS_WRITTEN_OUT,
-                                      otherwise: -> { write_out_where_color_mixed(node, nil, counted, written) })
+                                      otherwise: -> { write_out_where_needed(node, nil, counted, written) })
       end
 
       # The rounds of a `while` gone round while building, as Ruby goes round them. +otherwise+ is
@@ -1758,40 +1779,64 @@ module VBlank
       COLOR_MIXES = %i[rgb rgb8].freeze
 
       # Is +name+ asked of +receiver+ a color mixed from a number the game works out, met where a
-      # walk around it can be written out instead (#write_out_where_color_mixed)?
+      # walk around it can be written out instead (#write_out_where_needed)?
       def color_mixed_from_played?(receiver, name, arguments)
-        COLOR_MIXES.include?(name) && @builder.catches_color_mixes? &&
+        COLOR_MIXES.include?(name) && @builder.catches_write_out_signals? &&
           (receiver.equal?(@builder) || receiver.equal?(Graphics::Color)) && arguments.any? { |given| played?(given) }
       end
 
       # Runs +counted+, the walk at +node+ as one the game runs, of +count+ rounds (nil for a
-      # `while`). A color is a number the build must know, so where a round mixes one from a number
-      # the game works out, the walk is taken back and +written+ writes it out, each round's number
-      # then known.
+      # `while`). Some lines need their round's number while building: a color, which is a number
+      # the build must know, and a line that declares a sprite. Where a round meets one, the walk
+      # is taken back and +written+ writes it out, each round's number then known.
       #
-      # A mix that is still played while written out is of a number the game keeps. A walk around
-      # this one that still catches mixes has its turn first, since the number may be its round's.
-      # Where none does, the walk is taken back once more and run as +counted+, so the mix is
-      # refused once, as in any walk.
-      def write_out_where_color_mixed(node, count, counted, written)
-        mix = color_mix_taken_back { return @builder.catching_color_mixes(&counted) }
-        refusal = long_color_walk_refusal(node, count, mix)
-        again = color_mix_taken_back do
-          return @builder.writing_out_for_color(refusal) { @builder.catching_color_mixes(&written) }
+      # A line that still cannot build while written out depends on a number the game keeps. A walk
+      # around this one that still catches it has its turn first, since the number may be its
+      # round's. Where none does, the walk is taken back once more and run as +counted+, so it is
+      # met once, as in any walk.
+      def write_out_where_needed(node, count, counted, written)
+        signal = signal_taken_back { return @builder.catching_write_out_signals(&counted) }
+        again = signal_taken_back do
+          return write_out_sprites(signal, counted, written) if signal.is_a?(PlayedSprite)
+
+          refusal = long_color_walk_refusal(node, count, signal)
+          return @builder.writing_out_for_color(refusal) do
+            @builder.catching_write_out_signals(&written)
+          end
         end
-        raise again if @builder.catches_color_mixes?
+        raise again if @builder.catches_write_out_signals?
 
         counted.call
       end
 
-      # Runs the block. Where a color mix stops it, what it recorded is taken back and the mix is
-      # given.
-      def color_mix_taken_back
+      # Writes out the walk +signal+ stopped. Words and numbers in a walk whose rounds wait for a
+      # frame are the exception: one round shows at a time, as with a count shown going up, so one
+      # set of sprites holds each round's words in turn and the walk stays the game's loop,
+      # +counted+. A round that waits only under a test counts too, since any round may be the one
+      # that shows a frame. The waits are asked of what the rounds do, so one in a method or in a
+      # walk inside the walk is met.
+      def write_out_sprites(signal, counted, written)
+        return @builder.catching_write_out_signals(&written) unless signal.words?
+
+        signal_taken_back(PlayedWait) do
+          mark = @builder.statement_mark
+          answer = @builder.stopping_at_waits { @builder.catching_write_out_signals(&written) }
+          return answer unless @builder.calls_waiting_routine?(mark)
+
+          raise PlayedWait
+        end
+        counted.call
+      end
+
+      # Runs the block. Where one of +signals+ stops it, what it recorded is taken back and the
+      # signal is given.
+      def signal_taken_back(*signals)
+        signals = [PlayedColorMix, PlayedSprite] if signals.empty?
         mark = @builder.undo_mark
         saved = @scopes.map(&:dup)
         yield
         nil
-      rescue PlayedColorMix => e
+      rescue *signals => e
         @builder.undo_to(mark)
         @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
         e
@@ -1822,7 +1867,7 @@ module VBlank
         return rounds_of_one(node, block, rounds, receiver) if rounds_of_one?(block, count)
 
         long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) &&
-               !makes_sprites?(block) && !hash_of_variables?(receiver) &&
+               !hash_of_variables?(receiver) &&
                !(reads_walked_item?(node, block) && items_hold_arrays?(node, receiver)) &&
                !slot_named_by_round?(block, count) && !plays_walked_name?(block, count, receiver)
         # A long walk that records nothing is written out: each round is worked out while building
@@ -1844,7 +1889,8 @@ module VBlank
         end
         return write_out.call(false, played) unless long
 
-        write_out.call(true, -> { write_out_where_color_mixed(node, count, played, -> { write_out.call(false, played) }) })
+        written_out = -> { write_out.call(false, played) }
+        write_out.call(true, -> { write_out_where_needed(node, count, played, written_out) })
       end
 
       # Does the block of a walk of +count+ rounds over the names in +receiver+ hand a name of the
@@ -2003,22 +2049,6 @@ module VBlank
         end
       end
 
-      # Does +block+ make a sprite (`sprite :dot, at: [...]`)? Each round makes a sprite of its
-      # own, and a loop the game runs would make one, where Ruby makes a sprite for every round.
-      # The rounds are written out however many there are, and the build checks how many sprites
-      # the game keeps places for.
-      def makes_sprites?(block)
-        body = block.is_a?(Prism::BlockNode) ? block.body : nil
-        sprite_call_in?(body)
-      end
-
-      def sprite_call_in?(node)
-        return false if node.nil?
-        return true if node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :sprite
-
-        node.compact_child_nodes.any? { |child| sprite_call_in?(child) }
-      end
-
       # Is +receiver+ an Array that setup filled with `var`s or tables? Each round of its walk
       # names a variable or a table of its own, which a loop the game runs cannot, so the walk
       # is written out however long the Array is.
@@ -2119,7 +2149,7 @@ module VBlank
         end
         return written.call unless long
 
-        write_out_where_color_mixed(node, rounds.count, played, written)
+        write_out_where_needed(node, rounds.count, played, written)
       end
     end
   end

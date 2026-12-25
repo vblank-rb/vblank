@@ -713,7 +713,9 @@ module VBlank
         @ruby_compiler_kept_errors = []
         @ruby_compiler_random_source = nil
         @ruby_compiler_whole_walks = 0
-        @ruby_compiler_color_mix_catchers = 0
+        @ruby_compiler_write_out_catchers = 0
+        @ruby_compiler_round_words = []
+        @ruby_compiler_stops_at_waits = 0
         @ruby_compiler_statements_recorded = 0
         @ruby_compiler_color_write_out = nil
         @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name, each the variables it writes
@@ -1527,17 +1529,116 @@ module VBlank
       # May a line of the walk be left out on its own where it is refused (#walking_whole)?
       def lines_left_out? = @ruby_compiler_whole_walks.zero?
 
-      # Runs the block, a walk that is taken back and written out where it mixes a color from a
-      # number the game works out (Loops#write_out_where_color_mixed).
-      def catching_color_mixes
-        @ruby_compiler_color_mix_catchers += 1
-        yield
+      # Runs the block, a walk that is taken back and written out where a line in it needs its
+      # round's number while building (Loops#write_out_where_needed).
+      def catching_write_out_signals
+        # How deep the outermost such walk records, so #stop_walk_declaring_sprites can tell a
+        # loop the game runs inside it from one around it.
+        @ruby_compiler_write_out_from = @container_stack.size unless catches_write_out_signals?
+        @ruby_compiler_write_out_catchers += 1
+        noted = @ruby_compiler_round_words.size
+        answer = yield
+        stop_walk_with_words_a_round_changed(noted)
+        answer
       ensure
-        @ruby_compiler_color_mix_catchers -= 1
+        @ruby_compiler_write_out_catchers -= 1
+        @ruby_compiler_round_words.clear unless catches_write_out_signals?
       end
 
-      # Is a walk around this line one that catches such a mix?
-      def catches_color_mixes? = @ruby_compiler_color_mix_catchers.positive?
+      # A line of words kept in a loop, since what it was handed had not been written in that loop
+      # when the line was met: the names it +reads+, and the +loops+ around it.
+      RoundWords = Data.define(:reads, :loops)
+
+      # A round can write a number after the line that reads it. Asked of the lines noted since
+      # +noted+ once a walk is over, for each of their loops it has closed.
+      private def stop_walk_with_words_a_round_changed(noted)
+        changed = @ruby_compiler_round_words.drop(noted).any? do |words|
+          closed = words.loops.reject { |loop| @container_stack.any? { |open| open.equal?(loop) } }
+          closed.any? { |loop| written_in_loop?(words.reads, loop) }
+        end
+        raise RubyCompiler::Loops::PlayedSprite.new(words: true) if changed
+      end
+
+      # Is a walk around this line one that catches such a line?
+      def catches_write_out_signals? = @ruby_compiler_write_out_catchers.positive?
+
+      # Runs the block, a walk being written out for its words, which a wait for a frame stops
+      # (Loops#write_out_sprites).
+      def stopping_at_waits
+        @ruby_compiler_stops_at_waits += 1
+        yield
+      ensure
+        @ruby_compiler_stops_at_waits -= 1
+      end
+
+      private def stop_walk_that_waits
+        raise RubyCompiler::Loops::PlayedWait if @ruby_compiler_stops_at_waits.positive?
+      end
+
+      # Does a statement recorded since +mark+ call a routine that waits for a frame? A routine
+      # made before the walk had its waits walked then.
+      def calls_waiting_routine?(mark)
+        funcs = IR::Guardrails::FrameReach.index_funcs(@program)
+        recorded_after(mark).to_a.any? do |statement|
+          waits = false
+          each_routine_reached(statement, funcs) { |routine| waits ||= routine.walk.any? { |node| node.kind == :wait_vblank } }
+          waits
+        end
+      end
+
+      # A sprite is declared where its line is written, so a loop the game runs cannot hold the
+      # line: the walk is stopped here and written out (Loops#write_out_where_needed). +words+ is
+      # true for a line of words or a number, and +given+ is then what the line was handed. Words
+      # that are the same every round are one set of sprites, and their walk stays the loop.
+      private def stop_walk_declaring_sprites(words: false, given: nil)
+        return unless catches_write_out_signals?
+        inside = @container_stack.drop(@ruby_compiler_write_out_from)
+        loops = inside.select { |open| open.kind == :repeat }
+        return if loops.empty?
+        return if words && same_words_every_round?(given, inside.drop_while { |open| open.kind != :repeat }, loops)
+
+        raise RubyCompiler::Loops::PlayedSprite.new(words: words)
+      end
+
+      # Is a line handed +given+ the same in every round of +loops+, as far as the lines walked so
+      # far can tell? Neither what it was handed nor a test it stands under reads a number a
+      # loop writes. A line inside anything but a test or a loop is taken to differ.
+      private def same_words_every_round?(given, inside, loops)
+        return false unless inside.all? { |open| %i[repeat if else].include?(open.kind) }
+
+        reads = (names_handed(given) + @shown_while.flat_map { |test| names_read_by(test) }).uniq
+        return false if loops.any? { |loop| written_in_loop?(reads, loop) }
+
+        @ruby_compiler_round_words << RoundWords.new(reads:, loops:)
+        true
+      end
+
+      # The variables and lists the values among +given+ read.
+      private def names_handed(given)
+        case given
+        when DSL::Value then names_read_by(given.node)
+        when Range then names_handed([given.begin, given.end])
+        when Array then given.flat_map { |each| names_handed(each) }
+        when Symbol then [given]
+        else []
+        end
+      end
+
+      private def names_read_by(node)
+        node.walk.flat_map { |each| [*each.own_variables_read, *each.own_lists_read] }
+      end
+
+      # Does +loop+ write one of the names in +reads+? A routine it calls can write anything.
+      private def written_in_loop?(reads, loop)
+        return false if reads.empty?
+
+        loop.walk.any? do |node|
+          next true if %i[call call_one_of case].include?(node.kind)
+
+          written = [node.own_variables_written, node.own_lists_written]
+          written.any? { |names| reads.any? { |name| names.include?(name) } }
+        end
+      end
 
       # A walk being written out for its colors: how many statements were recorded before it, and
       # what is raised past the most it may record.
@@ -2559,7 +2660,7 @@ module VBlank
       # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, what
       # is known not to be nil, and how many errors of lines left out are kept.
       UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted, :recorded, :hidden_variables,
-                             :starts, :free_locals, :call_locals)
+                             :starts, :free_locals, :call_locals, :sprites)
 
       # How many tests from one line can wait unused before the build stops. Setup is Ruby, which
       # takes a test on a game number as true, so a `while` on one never ends and builds one a turn.
@@ -2574,7 +2675,8 @@ module VBlank
       def undo_mark = UndoMark.new(statement_mark, expression_log_lengths, @pending_conditions.dup, @ruby_compiler_present.dup,
                                    @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size,
                                    @ruby_compiler_statements_recorded, hidden_variables_made, @boot_inits.size,
-                                   @ruby_compiler_free_locals.transform_values(&:dup), @ruby_compiler_call_locals.map(&:size))
+                                   @ruby_compiler_free_locals.transform_values(&:dup),
+                                   @ruby_compiler_call_locals.map(&:size), @declared_sprites&.size.to_i)
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
       # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
@@ -2593,7 +2695,10 @@ module VBlank
         forget_variables_made_since(mark.hidden_variables)
         (@ruby_compiler_starts_taken_back ||= []).concat(@boot_inits.drop(mark.starts))
         give_back_locals_lent_since(mark)
-        forget_later_readers(take_round_since(mark.statements).flat_map { |statement| statement.walk.to_a })
+        taken_back = take_round_since(mark.statements)
+        forget_later_readers(taken_back.flat_map { |statement| statement.walk.to_a })
+        forget_sprite_objects_in(taken_back)
+        @declared_sprites&.slice!(mark.sprites..)
         forget_routines_hoisted_since(mark.hoisted)
         truncate_expression_logs(mark.expressions)
         @pending_conditions.replace(mark.conditions)
@@ -2704,7 +2809,10 @@ module VBlank
 
         gone.each { |name| @ruby_compiler_hoisted.delete(name) }
         @ruby_compiler_hoisted_shapes.delete_if { |_, name| gone.include?(name) }
-        @container_stack.first.children.delete_if { |statement| statement.kind == :func && gone.include?(statement.name) }
+        top = @container_stack.first.children
+        routines, others = top.partition { |statement| statement.kind == :func && gone.include?(statement.name) }
+        top.replace(others)
+        forget_sprite_objects_in(routines)
       end
 
       # Runs the block, and gives back its answer and the use it makes of each of +names+ it takes

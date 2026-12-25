@@ -1619,6 +1619,17 @@ module VBlank
       @later_read_names = @later_readers.each_value.with_object(Set.new) { |names, read| read.merge(names) }
     end
 
+    # Takes the sprites that +statements+ declare off the lists each frame draws from, for
+    # statements taken out of the program.
+    def forget_sprite_objects_in(statements) # :nodoc:
+      declared = statements.flat_map { |statement| statement.walk.to_a }
+      gone = declared.select { |node| node.kind == :object }.map(&:name)
+      return if gone.empty?
+
+      @sprite_objects -= gone
+      @hud_objects -= gone
+    end
+
     # How many variables the build has named so far, for #forget_unnamed_variables_since.
     def variables_named = @variables.size # :nodoc:
 

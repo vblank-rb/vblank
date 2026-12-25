@@ -100,6 +100,7 @@ module VBlank
       #++
       def wait_vblank
         refuse_verb_in_scene_setup!(:wait_vblank, :frames)
+        stop_walk_that_waits
         paced = @frame_sync == :auto && @has_paced_loop
         return @dropped_syncs += 1 if paced && recording_pass_body?
 
@@ -137,6 +138,7 @@ module VBlank
       #++
       def hold_frame
         refuse_verb_in_scene_setup!(:hold_frame, :frames)
+        stop_walk_that_waits
         record(Build.wait_vblank)
       end
 
@@ -198,6 +200,9 @@ module VBlank
       end
       # Internal machinery, not something a game writes: `game_loop` calls it.
       private :emit_frame_boundary
+
+      # A walk written out for its words stops at a wait (RubyCompiler::Loops#write_out_sprites).
+      private def stop_walk_that_waits = nil
 
       # Runs the block over and over for as long as the game is on: once for each picture shown.
       #
