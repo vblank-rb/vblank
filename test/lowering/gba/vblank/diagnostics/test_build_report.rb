@@ -138,14 +138,15 @@ class TestBuildReport < Minitest::Test
     assert_match(/\d+(\.\d)?K in all/, note, "and what it came to")
   end
 
-  # A value held in a Ruby variable is one node written into every statement that uses it,
-  # so asking it which statement holds it answers with the last one — here a line of another
-  # routine, which is not in the routine the note is about at all.
+  Held = Data.define(:heavy)
+
+  # A value held in a Data is one node written into every statement that uses it, so asking it
+  # which statement holds it answers with the last one, here a line of another routine, which is
+  # not in the routine the note is about at all.
   #
-  # The local stays one shared node only while nothing can change `x` before it is read
-  # (LocalNames#copy_kept): both routines are called by name, and neither writes `x`. A call
-  # through a variable (`call mode`) can change anything, so the local would keep its number
-  # in a hidden variable, each statement would read that, and nothing would be shared.
+  # A Data keeps the sum itself, since nothing writes `x`. A local or a field that can be written
+  # is given a copy of the number where setup works it out (SetupWrites), each statement reads
+  # that, and nothing is shared.
   def test_a_value_shared_by_many_statements_is_charged_to_each_of_them
     rom = VBlank.build("BRSHARE", console: :gba, maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :tiled
@@ -153,13 +154,13 @@ class TestBuildReport < Minitest::Test
       # `var`: a handle's arithmetic is written into each statement that uses it, which is the
       # shared value this test measures. A plain number's is worked out once.
       x = var :x, 3
-      heavy = (x * 37) + (x / 7) + (x * x)
+      held = Held.new((x * 37) + (x / 7) + (x * x))
       slot = 0
       func(:play) do
         sprite :dot, at: [0, 0]
-        40.times { 40.times { slot = heavy } }
+        40.times { 40.times { slot = held.heavy } }
       end
-      func(:elsewhere) { z = var(:z, 0); z = heavy } # `var`: declared in a routine's body.
+      func(:elsewhere) { z = var(:z, 0); z = held.heavy } # `var`: declared in a routine's body.
       game_loop do
         call :play
         call :elsewhere
