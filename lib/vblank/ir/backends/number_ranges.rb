@@ -255,12 +255,12 @@ module VBlank
           @sorted_lists.merge([node.name, node.by].compact) if node.kind == :list_sort
         end
 
-        # Every name a statement holds, however deep in its operands, and the ones
-        # Reach::VARIABLES_OF knows it names, apart from the operands that name a thing
+        # Every name a statement holds, however deep in its operands, and the variables its kind
+        # says it names (IR::Accesses), apart from the operands that name a thing
         # (THING_NAME_FIELDS). A list's name is caught too, which is harmless: it is never a
         # variable written by a bounded statement, or if it is, that variable is not proven.
         def names_in(node)
-          found = [*Reach::VARIABLES_OF[node.kind]&.call(node)]
+          found = [*node.own_variables_named]
           things = THING_NAME_FIELDS[node.kind]
           node.attrs.each do |field, value|
             next if things&.include?(field)

@@ -11,24 +11,6 @@ module VBlank
       # The variables the framework keeps the frame count in, first of every program's (IR::Frames).
       FRAME_VARIABLES = [Frames::COUNT, Frames::SEEN, Frames::STEP].freeze
 
-      # Which kinds of statement name a variable, and where. The interpreter keeps a variable that
-      # has never been written as 0, so a lowering keeps every one of these from power-on, at 0, and
-      # the program's own `set`s give it its first value.
-      VARIABLES_OF = Ractor.make_shareable({
-                                             set: ->(n) { [n.var] }, add: ->(n) { [n.var] },
-                                             sub: ->(n) { [n.var] }, negate: ->(n) { [n.var] },
-                                             abs: ->(n) { [n.var] }, negate_abs: ->(n) { [n.var] },
-                                             clamp: ->(n) { [n.var] }, copy: ->(n) { [n.dest, n.src] },
-                                             var_ref: ->(n) { [n.name] }, repeat: ->(n) { [n.index].compact },
-                                             every: ->(n) { [n.counter] }, after: ->(n) { [n.counter] },
-                                             case: ->(n) { [n.var] }, scroll_rows: ->(n) { [n.row] },
-                                             shade_outside: ->(n) { [n.row] },
-                                             copy_owed_tiles: ->(n) { n.masks },
-                                             save_init: ->(n) { n.vars.map(&:name) }, save_store: ->(n) { [n.var] },
-                                             save_load_list: ->(n) { [n.index] }, save_store_list: ->(n) { [n.index] },
-                                             list_pack: ->(n) { [n.index] }
-                                           })
-
       module_function
 
       # The statements under +root+ and everything they hold, stopping at a routine's declaration,
@@ -84,14 +66,12 @@ module VBlank
       end
 
       # Every variable +program+ names, the framework's own included, in the order they first
-      # appear.
+      # appear. Which of its operands name a variable each kind says (IR::Accesses). The
+      # interpreter keeps a variable that has never been written as 0, so a lowering keeps every
+      # one of these from power-on, at 0, and the program's own `set`s give it its first value.
       def variables(program)
         names = FRAME_VARIABLES.dup
-        program.walk do |node|
-          reader = VARIABLES_OF[node.kind]
-          names.concat(reader.call(node)) if reader
-          node.operand_nodes.each { |operand| names << operand if operand.is_a?(Symbol) }
-        end
+        program.walk { |node| names.concat(node.own_variables_named) }
         names.uniq
       end
     end

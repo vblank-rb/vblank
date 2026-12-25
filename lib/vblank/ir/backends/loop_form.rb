@@ -65,7 +65,7 @@ module VBlank
             end
             next if node.kind == :var_ref
 
-            Reach::VARIABLES_OF[node.kind]&.call(node)&.each { |name| @statements_naming[name] += 1 }
+            node.own_variables_named.each { |name| @statements_naming[name] += 1 }
           end
           @kept_apart = Set.new.compare_by_identity
           Reach.statements_from(*apart_in).each { |node| @kept_apart << node if node.kind == :repeat }
@@ -73,7 +73,7 @@ module VBlank
         end
 
         # Whether +node+, a repeat, can count its turns in the game's own variable: it has one, no
-        # other statement names it (Reach::VARIABLES_OF) but to read it, and its routine is not called
+        # other statement names it (IR::Accesses) but to read it, and its routine is not called
         # again while it is part way through.
         def counts_in_index?(node) = !node.index.nil? && @statements_naming[node.index] == 1 && !@kept_apart.include?(node)
 
@@ -145,11 +145,11 @@ module VBlank
         end
 
         # Whether +node+ writes any of +names+. A read is a var_ref, and what else writes a variable
-        # is listed in Reach::VARIABLES_OF, which a test holds to what the interpreter writes.
+        # each kind says (IR::Accesses), which a test holds to what the interpreter writes.
         def names_any?(node, names)
           return false if node.kind == :var_ref
 
-          (Reach::VARIABLES_OF[node.kind]&.call(node) || []).intersect?(names)
+          node.own_variables_named.intersect?(names)
         end
 
         # The number the statement just before +node+ sets +variable+ to, or nil.

@@ -358,26 +358,9 @@ module VBlank
             declarations
           end
 
-          # The kinds that name a variable, and which of their attributes hold the name(s).
-          # Every variable that reserves a word is reached by one of these — a read
-          # (var_ref), a write (set/add/…), or a loop/timer's hidden counter.
-          VARIABLES_OF = Ractor.make_shareable({
-            set: ->(n) { [n.var] }, add: ->(n) { [n.var] }, sub: ->(n) { [n.var] },
-            negate: ->(n) { [n.var] }, abs: ->(n) { [n.var] }, negate_abs: ->(n) { [n.var] },
-            clamp: ->(n) { [n.var] }, copy: ->(n) { [n.dest, n.src] },
-            var_ref: ->(n) { [n.name] }, repeat: ->(n) { [n.index] },
-            every: ->(n) { [n.counter] }, after: ->(n) { [n.counter] }
-          })
-
-          # The distinct variable names the program uses — each is one word of IWRAM.
-          def variable_names(program)
-            names = {}
-            program.walk do |node|
-              reader = VARIABLES_OF[node.kind] or next
-              reader.call(node).each { |name| names[name] = true }
-            end
-            names.keys
-          end
+          # The distinct variable names the program uses — each is one word of IWRAM. Which of
+          # its operands name a variable each kind says (IR::Accesses).
+          def variable_names(program) = program.walk.flat_map(&:own_variables_named).uniq
 
           # Total bytes for the save-under buffers moving sprites keep (a width x height
           # patch of 16-bit pixels, padded to a whole word), deduped by name.

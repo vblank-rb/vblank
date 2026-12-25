@@ -271,7 +271,7 @@ module VBlank
           def statements_of(names) = names.flat_map { |name| Reach.statements_under(@funcs.fetch(name)) }
 
           def named_in(names)
-            statements_of(names).flat_map { |node| Reach::VARIABLES_OF[node.kind]&.call(node) || [] }.uniq
+            statements_of(names).flat_map(&:own_variables_named).uniq
           end
 
           def written_in(names)

@@ -37,13 +37,13 @@ class TestSaveDataWorkMemoryOnTheColor < Minitest::Test
     with - without
   end
 
-  # The variables a program names, as the build's memory check counts them: each takes a word of the Color's
-  # work memory. Which kinds of node name one is the check's own table (Guardrails::Checks::IwramBudget),
-  # so the loops of `every` and `after` are counted here too.
+  # The variables a program names, as the build's memory check counts them: each takes a word of
+  # the Color's work memory. Which of its operands name one each kind of node says
+  # (IR::Accesses), so the loops of `every` and `after` are counted here too.
   private def variable_count(program)
     names = {}
     program.walk do |node|
-      VBlank::IR::Guardrails::Checks::IwramBudget::VARIABLES_OF[node.kind]&.call(node)&.each { |name| names[name] = true }
+      node.own_variables_named.each { |name| names[name] = true }
     end
     names.size
   end

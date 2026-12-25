@@ -333,9 +333,7 @@ module VBlank
               handlers = Nodes::OnTimer.of(@program).values
               called = Reach.routines_called_from(@program, handlers)
               routines = @program.walk.select { |each| each.kind == :func && called.include?(each.name) }
-              Reach.statements_from(*handlers, *routines).flat_map do |each|
-                [*(each.name if each.kind == :var_ref), *Reach::VARIABLES_OF[each.kind]&.call(each)]
-              end.to_set
+              Reach.statements_from(*handlers, *routines).flat_map(&:own_variables_named).to_set
             end
             @handler_names[@program.object_id].intersect?(names)
           end

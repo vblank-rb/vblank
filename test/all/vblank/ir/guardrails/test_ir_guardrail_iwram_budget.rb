@@ -63,6 +63,16 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     assert_empty findings_for(prog), "it goes in the roomier memory instead"
   end
 
+  # A variable only the save memory's loading names takes its word like any other.
+  def test_variables_named_only_by_a_save_are_counted
+    saved = Array.new((QUICK_FREE / Budget::WORD) + 100) do |i|
+      VBlank::IR::SavedVar.new(name: :"kept_#{i}", default: 0, slot: i)
+    end
+    prog = program(screen(:bitmap), save_init(vars: saved, magic: 1), loop_(wait_vblank, halt))
+
+    assert_equal %i[error], findings_for(prog).map(&:severity)
+  end
+
   def test_past_both_memories_is_a_fatal_error
     prog = program(
       screen(:bitmap),

@@ -68,7 +68,7 @@ module VBlank
       def note_named_elsewhere(node)
         return if READING_KINDS.include?(node.kind)
 
-        Array(IR::Reach::VARIABLES_OF[node.kind]&.call(node)).each { |name| @from_game << [:variable, name] }
+        node.own_variables_named.each { |name| @from_game << [:variable, name] }
         return if LIST_KEEPING_KINDS.include?(node.kind)
 
         node.named_operands.each do |_field, held|

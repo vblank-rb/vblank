@@ -34,7 +34,7 @@ module VBlank
         private
 
         def count_under(node, weight, counts)
-          Reach::VARIABLES_OF[node.kind]&.call(node)&.each { |name| counts[name] += weight }
+          node.own_variables_named.each { |name| counts[name] += weight }
           Reach.routines_named([node]).each do |routine|
             routine_counts(routine).each { |name, count| counts[name] += count * weight }
           end
