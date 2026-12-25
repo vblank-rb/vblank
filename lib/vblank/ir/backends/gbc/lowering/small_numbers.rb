@@ -180,6 +180,9 @@ module VBlank
             end
 
             def emit_carry_when_half_below(one, other)
+              name = any_variable_named(other)
+              return emit_carry_when_half_below_variable(one, name) if name && [one, other].all? { |side| proven_within?(side, 0..0x7FFF) }
+
               emit_low_bytes_of_pair(one, other, 2)
               @asm.load(:a, :h)
               @asm.xor_a(0x80)
@@ -195,6 +198,9 @@ module VBlank
 
             # Two sides from 0 to 65535: the borrow out of the high bytes of +one+ less +other+.
             def emit_carry_when_unsigned_half_below(one, other)
+              name = any_variable_named(other)
+              return emit_carry_when_half_below_variable(one, name) if name
+
               emit_low_bytes_of_pair(one, other, 2)
               @asm.load(:a, :e)
               @asm.sub_a(:l)

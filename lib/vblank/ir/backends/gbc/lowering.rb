@@ -157,6 +157,7 @@ module VBlank
           include Clock
           include WrittenNumbers
           include SmallNumbers
+          include WideComparisons
           include Division
           include KeptVariables
           include KeyedSort
@@ -2842,6 +2843,9 @@ module VBlank
             elsif (equal = equality_of_byte_item(condition))
               compare_byte_item_with_number(*equal)
               @asm.jump(condition.op == :== ? :nz : :z, label)
+            elsif (equal = equality_with_variable(condition))
+              emit_zero_when_equal_to_variable(*equal)
+              @asm.jump(condition.op == :== ? :nz : :z, label)
             elsif (equal = small_equality(condition))
               emit_zero_when_small_equal(*equal)
               @asm.jump(condition.op == :== ? :nz : :z, label)
@@ -2867,6 +2871,10 @@ module VBlank
             elsif (ordered = ordering_with_variable(condition))
               other, name, below = ordered
               emit_carry_when_below_variable(other, name)
+              @asm.jump(below ? :nc : :c, label)
+            elsif (ordered = ordering_with_kept_variable(condition))
+              other, name, below = ordered
+              emit_carry_when_below_kept_variable(other, name)
               @asm.jump(below ? :nc : :c, label)
             elsif binop?(condition, :and) && right_side_skippable?(condition)
               # The interpreter works both sides out; the second is skipped here when the first has
@@ -3143,6 +3151,15 @@ module VBlank
                 emit_carry_when_below_variable(other, name)
                 return emit_bool_of_carry(below)
               end
+              if (ordered = ordering_with_kept_variable(node))
+                other, name, below = ordered
+                emit_carry_when_below_kept_variable(other, name)
+                return emit_bool_of_carry(below)
+              end
+              if (equal = equality_with_variable(node))
+                emit_zero_when_equal_to_variable(*equal)
+                return @asm.call(node.op == :== ? "rt_bool_of_z" : "rt_bool_of_nz")
+              end
 
               compare(node)
               _, holds_when = COMPARISONS.fetch(node.op)
@@ -3156,6 +3173,8 @@ module VBlank
             return if %i[<< >>].include?(node.op) && emit_shift_by_written_count(node)
             return if node.op == :/ && emit_divide_by_number(node)
             return if node.op == :% && emit_remainder_by_number(node)
+
+            return if emit_sum_with_kept_variable(node)
 
             sum_of_two(node.lhs, node.rhs, SUMS.fetch(node.op))
           end

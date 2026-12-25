@@ -307,7 +307,7 @@ module VBlank
               left, right = node.lhs, node.rhs
               left, right = right, left if node.op != :- && folded(left)
               number = folded(right)
-              name = variable_kept_at_least(right, bytes)
+              name = variable_kept_at_least(right, bytes) || positive_kept_variable(right)
               unless number || name
                 low_value(right, bytes)
                 @asm.push(:de)
@@ -332,8 +332,15 @@ module VBlank
 
               name ? @asm.load(:hl, kept_place_of(name)) : @asm.pop(:hl)
               %i[e d].first(bytes).each_with_index do |register, i|
+                if name && i >= variable_byte_count(name)
+                  # The byte above one kept in a byte and never below nought is nought.
+                  next if byte_kept_by?(node.op, 0)
+                  next @asm.load(register, 0) if node.op == :&
+                end
                 @asm.load(:a, register)
-                if name
+                if name && i >= variable_byte_count(name)
+                  emit_byte_sum(node.op, 0, carried: true)
+                elsif name
                   @asm.inc(:hl) unless i.zero?
                   emit_byte_sum(node.op, [:hl], carried: !i.zero?)
                 else
@@ -438,6 +445,9 @@ module VBlank
             # over, which settles it unless they are the same, and then the three below them
             # subtracted as they are. A clobbers H and L.
             def emit_carry_when_below_variable(operand, name)
+              kept = kept_variable_named(operand)
+              return emit_carry_when_kept_below_variable(kept, name) if kept && never_below_nought?(kept)
+
               place = place_of(name)
               decided = fresh("compared")
               value(operand)
