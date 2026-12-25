@@ -37,8 +37,9 @@ module Lint
     Layout/LineLength
   ].freeze
 
-  # A mistake Ruby says nothing of, which RuboCop's own cop finds.
-  MISTAKE_COPS = %w[Lint/DuplicateMethods].freeze
+  # Mistakes Ruby says nothing of: a method defined twice, which RuboCop's own cop finds, and a test
+  # that minitest never runs, being private (tools/rubocop/non_public_test.rb).
+  MISTAKE_COPS = %w[Lint/DuplicateMethods VBlank/NonPublicTest].freeze
 
   # The project's own cops (tools/rubocop/), which the hook has always run on committed files.
   PROJECT_COPS = %w[
@@ -48,7 +49,7 @@ module Lint
   ].freeze
 
   # Where the hook and `fix` look: the same folders the project's cops cover.
-  CHECKED_FILE = %r{\A(?:lib|test|examples|tools)/.*\.rb\z}
+  CHECKED_FILE = %r{\A(?:lib|test|examples|tools|ruby-[^/]+-emulator/test)/.*\.rb\z}
 
   module_function
 

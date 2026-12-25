@@ -21,6 +21,8 @@
 #    VBlank/NextInsteadOfWrapping (tools/rubocop/next_instead_of_wrapping.rb) to the files
 #    under examples/: a verb's block written as one `if` or a flag where `next` says it. So does
 #    VBlank/FlagsWrittenAsNumbers (tools/rubocop/flags_written_as_numbers.rb): flags written as 0 and 1.
+#    In test files, the emulator gems' too, VBlank/NonPublicTest (tools/rubocop/non_public_test.rb):
+#    a test that is private, which minitest never runs.
 
 set -e
 
@@ -33,7 +35,7 @@ if git diff --cached --name-only --diff-filter=ACM | grep -q '^lib/.*\.rb$'; the
   }
 fi
 
-staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(lib|test|examples|tools)/.*\.rb$' || true)
+staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(lib|test|examples|tools|ruby-[^/]+-emulator/test)/.*\.rb$' || true)
 if [ -n "$staged" ]; then
   # The mechanical style cops and the project's own, from tools/lint.rb; see .rubocop.yml for each.
   # First the whitespace cops (indentation, blank lines, trailing space) are autocorrected on

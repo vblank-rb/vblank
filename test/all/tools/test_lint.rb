@@ -70,6 +70,12 @@ class TestLint < Minitest::Test
     end
   end
 
+  def test_a_test_minitest_never_runs_is_reported
+    with_scratch_file("class TestThing\n  private\n\n  def test_hidden; end\nend\n") do |path|
+      assert_includes capture_check([path], { path => Set[1] }), ":4:7: VBlank/NonPublicTest"
+    end
+  end
+
   def test_check_passes_when_the_only_long_comment_is_old
     with_scratch_file("#{OLD_LONG}\nx = 1\ny = 2\n") do |path|
       assert_equal [true, ""], check_result([path], { path => Set[3] })
