@@ -4,22 +4,25 @@
 # `dx = -dx`), held to what the verbs that used to change a game's `var` in place (`x.clamp!(0, 9)`,
 # `dx.flip!`) cost. Those verbs are gone and these numbers are what they cost, measured on the
 # commit before they were removed with the verb's game and the plain game built side by side
-# (49cd970c0, each game's size once, and what a second copy of its line adds). A line of plain
-# assignment must build no bigger than the verb's did, so the pins go down when the build gets
-# smaller and never up. Each game is written out in full because the compiler reads a game's own
-# lines.
+# (49cd970c0).
+#
+# Each number is a difference: what the game with the step took over the same game without it, and
+# what a second copy of the step's line added. The console's start-up code is in both games, so it
+# can change without moving a number. A line of plain assignment must build no bigger than the
+# verb's did, so the pins go down when the build gets smaller and never up. Each game is written
+# out in full because the compiler reads a game's own lines.
 module PlainAssignmentCostGames
   NAMES = %w[clamp! flip! abs! negate_abs! increase! decrease! store! approach! bounce!].freeze
 
-  # The bytes of cartridge that a game of one line of each step took as the verb, by console and
-  # step (the size of the game, the padding left out).
-  VERB_GAME_BYTES = {
-    gba: { "clamp!" => 681, "flip!" => 658, "abs!" => 665, "negate_abs!" => 665, "increase!" => 662,
-           "decrease!" => 662, "store!" => 656, "approach!" => 703, "bounce!" => 699 },
-    gbc: { "clamp!" => 5919, "flip!" => 5949, "abs!" => 5949, "negate_abs!" => 5971, "increase!" => 5921,
-           "decrease!" => 5921, "store!" => 5918, "approach!" => 5998, "bounce!" => 6036 },
-    snes: { "clamp!" => 4269, "flip!" => 4256, "abs!" => 4260, "negate_abs!" => 4268, "increase!" => 4245,
-            "decrease!" => 4245, "store!" => 4239, "approach!" => 4308, "bounce!" => 4320 }
+  # The bytes of cartridge that one line of each step added, as the verb, to a game without it, by
+  # console and step (the padding left out).
+  VERB_STEP_BYTES = {
+    gba: { "clamp!" => 31, "flip!" => 8, "abs!" => 15, "negate_abs!" => 15, "increase!" => 12,
+           "decrease!" => 12, "store!" => 6, "approach!" => 53, "bounce!" => 49 },
+    gbc: { "clamp!" => 14, "flip!" => 44, "abs!" => 44, "negate_abs!" => 66, "increase!" => 16,
+           "decrease!" => 16, "store!" => 13, "approach!" => 93, "bounce!" => 131 },
+    snes: { "clamp!" => 36, "flip!" => 23, "abs!" => 27, "negate_abs!" => 35, "increase!" => 12,
+            "decrease!" => 12, "store!" => 6, "approach!" => 75, "bounce!" => 87 }
   }.freeze
 
   # What a second copy of the step added to that game as the verb.
@@ -31,6 +34,19 @@ module PlainAssignmentCostGames
     snes: { "clamp!" => 48, "flip!" => 23, "abs!" => 27, "negate_abs!" => 35, "increase!" => 12,
             "decrease!" => 12, "store!" => 6, "approach!" => 76, "bounce!" => 86 }
   }.freeze
+
+  # The games' shape with no step in it, built as +console+.
+  def self.stepless_game(console)
+    VBlank.build("PLAIN", console: console, out: nil, err: nil) do
+      x = 0
+      dx = 2
+      game_loop do
+        dx = 1 if pressed(:a)
+        x += dx
+        wait_vblank
+      end
+    end
+  end
 
   # Each game that changes plain numbers by assignment, the step written once, built as +console+.
   def self.plain_games(console)
@@ -242,17 +258,19 @@ module PlainAssignmentCostGames
     bytes.each_byte.count { |byte| !byte.zero? && byte != 0xFF }
   end
 
-  # Asserts that each plain spelling builds no bigger than its verb did on +console+, as a game and
-  # as one more line of it.
+  # Asserts that each plain spelling builds no bigger than its verb did on +console+, as a step in a
+  # game and as one more line of it.
   def assert_plain_assignments_cost_no_more(console)
+    stepless = PlainAssignmentCostGames.size_of(PlainAssignmentCostGames.stepless_game(console))
     once = PlainAssignmentCostGames.plain_games(console)
     twice = PlainAssignmentCostGames.plain_games_twice(console)
     PlainAssignmentCostGames::NAMES.each do |name|
       game = PlainAssignmentCostGames.size_of(once.fetch(name))
+      step = game - stepless
       line = PlainAssignmentCostGames.size_of(twice.fetch(name)) - game
-      verb_game = PlainAssignmentCostGames::VERB_GAME_BYTES.fetch(console).fetch(name)
+      verb_step = PlainAssignmentCostGames::VERB_STEP_BYTES.fetch(console).fetch(name)
       verb_line = PlainAssignmentCostGames::VERB_LINE_BYTES.fetch(console).fetch(name)
-      assert_operator game, :<=, verb_game, "#{name}: a game of the plain line on #{console} is #{game} bytes, the verb's was #{verb_game}"
+      assert_operator step, :<=, verb_step, "#{name}: the plain line adds #{step} bytes to a game on #{console}, the verb's added #{verb_step}"
       assert_operator line, :<=, verb_line, "#{name}: one more plain line on #{console} adds #{line} bytes, the verb's added #{verb_line}"
     end
   end
