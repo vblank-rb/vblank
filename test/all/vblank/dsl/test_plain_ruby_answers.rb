@@ -9158,4 +9158,20 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  def test_a_method_outside_every_class_given_an_object_or_number_that_may_be_nil
+    agrees("what may be nil handed to a method outside every class", reads: %i[a k], passes: 4) do
+      def shown(p, v)
+        (p ? p.x : 7) + (v || 30)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        q = k.odd? ? AnswerPlain.new(k, 2) : nil
+        v = nil
+        v = k if k > 2
+        a = shown(q, v)
+      end
+    end
+  end
 end
