@@ -25,7 +25,7 @@ class TestGenesisSongSlides < Minitest::Test
       sound_driver interrupts_per_second: wakes if wakes
       music = songs :music, [tune]
       music.play 0 if begin_on == 0
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         music.play 0, now: true if passes == begin_on

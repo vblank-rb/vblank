@@ -93,8 +93,8 @@ class TestGenesisSceneColors < Minitest::Test
       end
       image :every_scene, width: 8, height: 8, data: fifteen.(6)
       sprite :every_scene, at: [100, 100]
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { 2.times { |which| sprite :"pose_0_#{which}", at: [16 + (which * 16), 16] } }
       scene(:two) { 2.times { |which| sprite :"pose_1_#{which}", at: [16 + (which * 16), 16] } }
       dispatch = lambda do

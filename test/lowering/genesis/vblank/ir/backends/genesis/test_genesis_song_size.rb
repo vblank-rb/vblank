@@ -64,7 +64,7 @@ class TestGenesisSongSize < Minitest::Test
       screen :bitmap
       enable_sound
       music = songs :music, [score]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count.zero?
         count += 1
@@ -118,7 +118,7 @@ class TestGenesisSongSize < Minitest::Test
       instrument :drum, pcm: [60, -60] * 400, rate: 8000, note: :C4
       clap = sample :clap, pcm: [30, -30] * 300, rate: 8000
       music = songs :music, [score]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count.zero?
         clap.play if count == 100
@@ -155,7 +155,7 @@ class TestGenesisSongSize < Minitest::Test
     game = VBlank.game "TITLE", consoles: %i[gba genesis] do
       enable_sound
       music = songs :music, [score]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count.zero?
         count += 1

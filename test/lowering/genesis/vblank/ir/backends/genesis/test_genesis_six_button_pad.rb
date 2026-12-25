@@ -12,8 +12,8 @@ class TestGenesisSixButtonPad < Minitest::Test
   # A game counting the frames X is held and the frames right is held.
   private def counting_game(button = :x)
     VBlank.game("SIX PAD", consoles: %i[genesis]) do
-      pressed_count = var :pressed_count, 0
-      right_count = var :right_count, 0
+      pressed_count = 0
+      right_count = 0
       game_loop do
         pressed_count = pressed_count + 1 if held(button)
         right_count = right_count + 1 if held(:right)

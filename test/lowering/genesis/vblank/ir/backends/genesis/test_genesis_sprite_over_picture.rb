@@ -18,7 +18,7 @@ class TestGenesisSpriteOverPicture < Minitest::Test
     program = program_of do
       image(:stripes, "R" => :red, "G" => :green, "B" => :blue, "." => :transparent) { STRIPES }
       sprite :stripes, at: [100, 60], over_picture: true
-      level = var :level, 0
+      level = 0
       game_loop do
         clear_screen :cyan
         fill_rect 96, 56, 40, 40, :yellow

@@ -27,7 +27,7 @@ class TestGenesisZ80Requests < Minitest::Test
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       effects = sound_effects :sfx, { chime: chime }
       tunes = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         tunes.play 0 if count == SONG_PASS
         effects.play :chime if count == CHIME_PASS
@@ -119,7 +119,7 @@ class TestGenesisZ80Requests < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       effects = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 2
           asks.times { effects.play :chime }

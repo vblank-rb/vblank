@@ -85,8 +85,8 @@ class TestGenesisSoundAtCallWakesDue < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate
       music = songs :music, [tune]
-      count = var(:count, 0)
-      work = var(:work, 0)
+      count = 0
+      work = 0
       game_loop do
         count += 1
         if count == pass

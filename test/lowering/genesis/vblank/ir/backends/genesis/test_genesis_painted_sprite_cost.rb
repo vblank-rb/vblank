@@ -29,6 +29,8 @@ class TestGenesisPaintedSpriteCost < Minitest::Test
   def test_a_sprite_part_way_off_any_edge_of_a_painted_screen_still_leaves_a_quarter_of_the_frame
     PAST_AN_EDGE.each do |edge, (x, y)|
       assert_one_frame_a_pass("past the #{edge} edge", at: [x, y]) do |square|
+        # `var`: kept from pass to pass; this block runs inside the loop, where a plain number
+        # starts again on every pass.
         nudged = var :nudged, 0
         nudged = 1 - nudged
         square.x = x + nudged
@@ -73,7 +75,7 @@ class TestGenesisPaintedSpriteCost < Minitest::Test
       wide = sprite :beam, at: [-9, 30]
       tall = sprite :mast, at: [100, -3]
       far = sprite :ring, at: [0, 0]
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         wide.x = (step % 7) - 12

@@ -153,10 +153,10 @@ class TestGenesisSceneChangeWakes < Minitest::Test
         music.play 0
       end
       hum = sample :hum, pcm: Array.new(RECORDING_SAMPLES) { |i| (i % 101) - 50 }, rate: RECORDING_RATE if recording
-      state = var :state, 0
-      pass = var :pass, 0
-      seen = var :seen, 0
-      x = var :x, 0
+      state = 0
+      pass = 0
+      seen = 0
+      x = 0
       # A second plane under every scene, its rows bent.
       if sprites
         tiles :bar_set, "#" => :dot

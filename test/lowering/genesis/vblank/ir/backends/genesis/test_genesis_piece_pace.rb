@@ -129,7 +129,7 @@ module PiecePaceGames
       rows = ["##..##..##..##..#.#.#...", "#.#.#.#.##..#..#.##..#.."] * 4
       image(:ship, "#" => :red, "." => :transparent, colors: :hull) { (rows + ["#" * 8 + "." * 16] * 8).join("\n") }
       things = Array.new(40) { |i| sprite :"thing_#{i}", at: [(i % 8) * 28, (i / 8) * 30], facing: { down: :ship } }
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         things.each_with_index do |thing, i|
@@ -187,11 +187,11 @@ module PiecePaceGames
       things.each_slice(IN_AN_ORDER) { |run| draw_in_order(*run) }
       line = table :line, LINE
       font = table :font, FONT_TABLE
-      column = var :column, 0
-      letter = var :letter, 0
+      column = 0
+      letter = 0
       func(:put_letter) { world.set_cell column, 20, font[letter] + font_base }
-      t = var :t, 0
-      turn = var :turn, 0
+      t = 0
+      turn = 0
       game_loop do
         t += 1
         things.each_with_index do |thing, i|
@@ -262,7 +262,7 @@ class TestGenesisPiecePace < Minitest::Test
       screen :tiled
       image(:dot, "#" => :red, "." => :blue) { (["#.#.#..#"] * 8).join("\n") }
       dots = Array.new(80) { |i| sprite :"dot_#{i}", at: [(i % 16) * 18, (i / 16) * 20], facing: { down: :dot } }
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         dots.each_with_index { |dot, i| dot.move_to ((i % 16) * 18) + (t & 7), (i / 16) * 20 }

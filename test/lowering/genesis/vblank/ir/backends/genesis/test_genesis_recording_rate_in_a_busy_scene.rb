@@ -54,7 +54,7 @@ class TestGenesisRecordingRateInABusyScene < Minitest::Test
         end
         play_song :tune
       end
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         far.scroll_by 1, 0

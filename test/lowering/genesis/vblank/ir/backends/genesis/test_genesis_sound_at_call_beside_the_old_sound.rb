@@ -133,8 +133,8 @@ class TestGenesisSoundAtCallBesideTheOldSound < Minitest::Test
       sound == :old ? legacy_sound : sound_driver(interrupts_per_second: rate)
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { hit: hit, bell: bell }
-      count = var(:count, 0)
-      work = var(:work, 0)
+      count = 0
+      work = 0
       game_loop do
         count += 1
         if count == asked_on

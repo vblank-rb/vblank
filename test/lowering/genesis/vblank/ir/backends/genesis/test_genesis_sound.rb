@@ -33,7 +33,7 @@ class TestGenesisSound < Minitest::Test
         enable_sound
         song(:tune) { voice(:lead) { |v| 4.times { v.note 880, :eighth, slide_down: :slow } } }
         play_song :tune
-        pass = var :pass, 0
+        pass = 0
         game_loop do
           pass += 1
           hold_music if pass == 3
@@ -321,7 +321,7 @@ class TestGenesisSound < Minitest::Test
     heard = pitch_while do
       image(:dot, "#" => :red) { Array.new(8, "########").join("\n") }
       things = Array.new(80) { |i| sprite :dot, at: [8 + ((i % 16) * 16), 8 + ((i / 16) * 20)] }
-      t = var :t, 0
+      t = 0
       game_loop do
         t += 1
         things.each_with_index { |thing, i| thing.move_to 8 + ((i % 16) * 16) + (t & 7), 8 + ((i / 16) * 20) }

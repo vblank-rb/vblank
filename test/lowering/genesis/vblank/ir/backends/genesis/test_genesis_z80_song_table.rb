@@ -344,7 +344,7 @@ class TestGenesisZ80SongTable < Minitest::Test
         enable_sound
         sound_driver interrupts_per_second: WAKES
         tunes = songs :music, scores
-        count = var(:count, 0)
+        count = 0
         game_loop do
           tunes.play 0 if count == 2
           count = count + 1

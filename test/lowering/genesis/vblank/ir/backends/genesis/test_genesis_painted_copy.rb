@@ -26,7 +26,7 @@ class TestGenesisPaintedCopy < Minitest::Test
   def test_the_whole_screen_changing_colour_every_pass_agrees_over_several_blanks
     run = Genesis::CheckedRun.new.run(program_of do
       screen :bitmap
-      flip = var :flip, 0
+      flip = 0
       game_loop do
         flip = 1 - flip
         if flip == 1
@@ -43,7 +43,7 @@ class TestGenesisPaintedCopy < Minitest::Test
   def test_a_clear_after_painting_puts_back_what_the_painting_changed
     Genesis::CheckedRun.new.run(program_of do
       screen :bitmap
-      t = var :t, 0
+      t = 0
       game_loop do
         clear_screen :black
         t += 1

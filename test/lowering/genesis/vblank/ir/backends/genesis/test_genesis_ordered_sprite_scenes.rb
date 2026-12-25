@@ -19,8 +19,8 @@ class TestGenesisOrderedSpriteScenes < Minitest::Test
       screen :tiled
       image(:dot, "#" => :red, "." => :blue) { (["#.#.#..#"] * 8).join("\n") }
       image(:blob, "#" => :green, "." => :yellow) { (["##..##.."] * 8).join("\n") }
-      t = var :t, 0
-      state = var :state, 0
+      t = 0
+      state = 0
       scene(:title) do
         actors = Array.new(TITLE_SPRITES) do |i|
           sprite :"actor_#{i}", at: [(i % 10) * 30, (i / 10) * 40 + ((t + i) & 15)], facing: { down: :dot }

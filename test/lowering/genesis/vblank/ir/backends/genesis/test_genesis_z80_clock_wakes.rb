@@ -36,7 +36,7 @@ class TestGenesisZ80ClockWakes < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: wakes_a_second
       songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         count = count + 1
         wait_vblank

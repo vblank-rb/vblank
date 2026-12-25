@@ -161,7 +161,7 @@ class TestGenesisPaintedUploadWakes < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: 60
       songs(:music, [tune]).play 0
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         instance_exec(pass, &paint)
@@ -230,9 +230,9 @@ class TestGenesisPaintedUploadWakes < Minitest::Test
         music.play 0
       end
       hum = sample :hum, pcm: Array.new(RECORDING_SAMPLES) { |i| (i % 101) - 50 }, rate: RECORDING_RATE if recording
-      pass = var :pass, 0
-      seen = var :seen, 0
-      painting = var :painting, 0
+      pass = 0
+      seen = 0
+      painting = 0
       game_loop do
         pass += 1
         once_a_frame { seen += 1 }

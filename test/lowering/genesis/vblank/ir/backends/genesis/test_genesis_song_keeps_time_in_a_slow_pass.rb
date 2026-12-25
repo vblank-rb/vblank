@@ -51,8 +51,8 @@ class TestGenesisSongKeepsTimeInASlowPass < Minitest::Test
       sound_driver interrupts_per_second: timer if timer
       music = songs :music, [tune]
       clip = sample :clip, pcm: clip_pcm, rate: 8000 if recording
-      count = var(:count, 0)
-      work = var(:work, 0)
+      count = 0
+      work = 0
       game_loop do
         clip.play if recording && count == 5
         music.play 0 if count == 1 && ask.nil?

@@ -119,7 +119,6 @@ class TestGenesisRecolorManyLists < Minitest::Test
     end
   end
 
-
   # A meadow, or +ground+ tiles all different, and the sprites the block declares: each one it gives back drawn with
   # the six lists, showing the list SHOWING names each pass.
   private def posed_game(ground: nil, &sprites)
@@ -138,7 +137,7 @@ class TestGenesisRecolorManyLists < Minitest::Test
       names = test.outfits_declared(self)
       drawn = instance_exec(&sprites)
       showing = table :showing, SHOWING
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         drawn.first.draw_with names, showing: showing[pass]
         drawn.last.draw_with names, showing: showing[pass + 3] if drawn.length > 1
@@ -185,7 +184,7 @@ class TestGenesisRecolorManyLists < Minitest::Test
       end
       walker = sprite :walker, at: [16, 8]
       showing = table :showing, SHOWING
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         walker.draw_with names, showing: showing[pass]
         pass += 1
@@ -210,7 +209,7 @@ class TestGenesisRecolorManyLists < Minitest::Test
       end
       walker = sprite :walker, facing: poses.to_h { |pose| [pose, pose] }, at: [16, 8]
       showing = table :showing, SHOWING.map { |n| n.between?(0, lists.length - 1) ? n + 1 : 0 }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         walker.face poses, showing: showing[pass]
         pass += 1

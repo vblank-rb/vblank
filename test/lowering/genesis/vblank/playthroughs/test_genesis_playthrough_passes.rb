@@ -15,10 +15,10 @@ class TestGenesisPlaythroughPasses < Minitest::Test
   # changes it.
   private def cartridge
     @cartridge ||= VBlank.build("PASSES", console: :genesis, out: StringIO.new, err: StringIO.new) do
-      pass = var :pass, 0
-      seen = var :seen, 0
-      spent = var :spent, 0
-      heard = var :heard, 0
+      pass = 0
+      seen = 0
+      spent = 0
+      heard = 0
       game_loop do
         pass += 1
         seen = 0

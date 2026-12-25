@@ -43,7 +43,7 @@ class TestGenesisProfile < Minitest::Test
   # all under the routine's name, so a routine that is most of a pass is listed as most of it.
   def test_a_routine_is_listed_once_whatever_places_its_loops_and_tests_have
     game = VBlank.game("BRANCHY", consoles: %i[genesis]) do
-      total = var :total, 0
+      total = 0
       func(:hard_work) do
         repeat(20) do
           if total > 30

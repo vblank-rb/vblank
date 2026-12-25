@@ -27,9 +27,10 @@ class TestGenesisZ80SoundRequestsPerPass < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: wakes
       effects = sound_effects :sfx, { chime: sound }
-      count = var(:count, 0)
-      times = var(:times, loop_count || 0)
+      count = 0
+      times = loop_count || 0
       game_loop do
+        times = (loop_count || 0) if pressed(:a) # a write, so that times is a number the game keeps
         if on.include?(count)
           if branches
             if count == 3

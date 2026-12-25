@@ -166,8 +166,8 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
-      count = var(:count, 0)
-      work = var(:work, 0)
+      count = 0
+      work = 0
       game_loop do
         music.play 0 if count == 1
         sfx.play :chime if count == 40
@@ -390,7 +390,7 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
       sound_driver interrupts_per_second: Game::WAKES
       music = songs :music, [song]
       list = sound_effects :sfx, { blip: blip }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count.zero?
         list.play :blip if (count % 4).zero? && count.positive?

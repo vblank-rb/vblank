@@ -20,8 +20,8 @@ class TestGenesisScenery < Minitest::Test
       screen :tiled
       scene(:one) { background :one, tiles: :red_set, map: Array.new(20) { "#" * 30 } }
       scene(:two) { background :two, tiles: :blue_set, map: Array.new(20) { "#" * 30 } }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick == 5
@@ -38,8 +38,8 @@ class TestGenesisScenery < Minitest::Test
       screen :tiled
       scene(:first) { background :first, tiles: :red_set, map: Array.new(20) { "#" * 30 } }
       scene(:bare) { nil }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick == 5
@@ -56,8 +56,8 @@ class TestGenesisScenery < Minitest::Test
       background :backdrop, tiles: :green_set, map: Array.new(20) { "#" * 30 }
       scene(:one) { background :one, tiles: :red_set, map: Array.new(20) { |row| (row.even? ? "#" : " ") * 30 } }
       scene(:two) { nil }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
         tick += 1
         state = 1 if tick == 5
@@ -77,8 +77,11 @@ class TestGenesisScenery < Minitest::Test
           background :near, tiles: :red_set, map: Array.new(20) { "#" * 30 }
           background :nearer, tiles: :blue_set, map: Array.new(20) { "#" * 30 }
         end
-        state = var :state, 0
-        game_loop { call({ 0 => :one }, number: :state) }
+        state = 0
+        game_loop do
+          state = 0 if pressed(:a) # a write, so that state is a number the game keeps
+          call({ 0 => :one }, number: :state)
+        end
       end)
     end
 
@@ -106,8 +109,9 @@ class TestGenesisScenery < Minitest::Test
         screen :tiled
         background :field, tiles: :red_set, map: Array.new(20) { "#" * 30 }
         scene(:one) { background :near, tiles: :red_set, map: ["#"] }
-        state = var :state, 0
+        state = 0
         game_loop do
+          state = 0 if pressed(:a) # a write, so that state is a number the game keeps
           screen :tiled, backdrop: :blue
           call({ 0 => :one }, number: :state)
         end
@@ -126,8 +130,11 @@ class TestGenesisScenery < Minitest::Test
         layers :back, :ground, :front
         layer(:ground) { background :world, tiles: :set, map: "###\n###\n###" }
         hero = layer(:front) { sprite :red, at: [4, 4] }
-        which = var :which, 0
-        game_loop { hero.put_in_layer %i[back front], showing: which }
+        which = 0
+        game_loop do
+          which = 0 if pressed(:a) # a write, so that which is a number the game keeps
+          hero.put_in_layer %i[back front], showing: which
+        end
       end)
     end
 
@@ -151,8 +158,9 @@ class TestGenesisScenery < Minitest::Test
           background :near, tiles: :near_set, map: near
         end
         scene(:tiny) { background :tiny, tiles: :small_set, map: small }
-        state = var :state, 0
+        state = 0
         game_loop do
+          state = 0 if pressed(:a) # a write, so that state is a number the game keeps
           call({ 0 => :huge, 1 => :tiny }, number: :state)
         end
       end)

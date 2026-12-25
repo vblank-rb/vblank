@@ -696,9 +696,10 @@ class TestGenesisZ80OwnSounds < Minitest::Test
   # the build accepts it as it does any other sound a loop makes.
   def test_a_wave_in_a_loop_counted_by_a_variable_is_heard_as_the_interpreter_hears_it
     program = wave_game(100, "WAVES IN A VARIABLE LOOP") do |tunes|
-      times = var(:times, 2)
+      times = 2
       count = 0
       game_loop do
+        times = 2 if pressed(:a) # a write, so that times is a number the game keeps
         tunes.play 0 if count == 2
         repeat(times) { |_turn| wave :sawtooth, :C4, volume: :full } if count < 20
         count += 1

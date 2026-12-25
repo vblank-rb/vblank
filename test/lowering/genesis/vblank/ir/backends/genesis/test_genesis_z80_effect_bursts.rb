@@ -28,7 +28,7 @@ class TestGenesisZ80EffectBursts < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, sounds
-      count = var(:count, 0)
+      count = 0
       game_loop do
         names.each { |name| repeats.times { sfx.play name } } if on.include?(count)
         count = count + 1

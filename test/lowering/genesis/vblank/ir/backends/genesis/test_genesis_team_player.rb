@@ -12,8 +12,9 @@ class TestGenesisTeamPlayer < Minitest::Test
   # connected.
   def self.game(players)
     VBlank.game("TAP #{players}", consoles: %i[genesis], players: players) do
+      # `var`: a number of its own for each player, read by its made-up name below.
       steps = (1..players).map { |player| var(:"steps#{player}", 0) }
-      connected = var :connected, 0
+      connected = 0
       game_loop do
         steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
         connected = players_connected
@@ -130,8 +131,8 @@ class TestGenesisTeamPlayer < Minitest::Test
   # third player and the Y of the fourth through it, as the interpreter has them.
   def test_a_team_player_of_six_button_pads_hands_over_x_and_y
     game = VBlank.game("TAP XY", consoles: %i[genesis], players: 4) do
-      xs = var :xs, 0
-      ys = var :ys, 0
+      xs = 0
+      ys = 0
       game_loop do
         xs = xs + 1 if pressed(:x, player: 3)
         ys = ys + 1 if pressed(:y, player: 4)
@@ -168,7 +169,7 @@ class TestGenesisTeamPlayer < Minitest::Test
     game = VBlank.game("TAP SOUND #{players}", consoles: %i[genesis], players: players) do
       enable_sound
       sample(:clip, pcm: CLIP, rate: 13_000).play(loop: true)
-      connected = var :connected, 0
+      connected = 0
       game_loop { connected = players_connected }
     end
     run.run(game.program(console: :genesis), frames: 240)

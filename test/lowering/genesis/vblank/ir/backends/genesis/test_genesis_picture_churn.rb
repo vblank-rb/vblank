@@ -28,6 +28,8 @@ class TestGenesisPictureChurn < Minitest::Test
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     b.instance_eval do
       screen :bitmap
+      # `var`: a script given with -e is not a file the compiler reads, so a plain number here
+      # is Ruby's own, worked out once.
       count = var(:count, 0)
       game_loop do
         clear_screen :blue

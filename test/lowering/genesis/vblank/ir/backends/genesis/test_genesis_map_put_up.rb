@@ -56,8 +56,8 @@ class TestGenesisMapPutUp < Minitest::Test
       image(:green_art, "#" => :green) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
       background :first, tiles: :set, map: Array.new(28) { "g" * 40 }
-      down = var :down, rows
-      across = var :across, 40
+      down = rows
+      across = 40
       scene(:waiting) { nil }
       scene(:boxed) do
         room = background :room, tiles: :set, map: Array.new(size[1]) { "." * size[0] }
@@ -83,9 +83,11 @@ class TestGenesisMapPutUp < Minitest::Test
           end
         end
       end
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       game_loop do
+        down = rows if pressed(:a) # a write, so that down is a number the game keeps
+        across = 40 if pressed(:a) # a write, so that across is a number the game keeps
         tick += 1
         state = 1 if tick == 3
         call({ 0 => :waiting, 1 => :boxed }, number: :state)

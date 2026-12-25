@@ -30,7 +30,7 @@ class TestGenesisTicksPerWakeCost < Minitest::Test
       sound_driver interrupts_per_second: WAKES
       music = songs :music, { tune: song }
       sfx = sound_effects(:sfx, { chime: chime }) if effects_and_volume
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play :tune
