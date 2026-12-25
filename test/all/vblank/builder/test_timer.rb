@@ -185,6 +185,38 @@ class TestTimer < Minitest::Test
     game_player.run(b.program)
   end
 
+  Held = Struct.new(:x)
+
+  # A field holds a number as it was worked out, though the tick goes on to change what it was
+  # worked out from: at 60 ticks a second, ten frames add 200 to :r and nothing to the field.
+  def test_a_field_holds_a_number_worked_out_before_a_tick_changes_it
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      r = 3
+      repeat(2) { r += 1 }
+      kept = Held.new(r + 1)
+      beat = timer :beat, per_second: 60
+      beat.on_tick { r += 20 }
+      field = 0
+      now = 0
+      fc = 0
+      game_loop do
+        wait_vblank
+        field = kept.x
+        now = r
+        fc += 1
+        halt if fc == 10
+      end
+    end
+    b.finalize_program
+
+    run = game_player.run(b.program)
+
+    assert_equal 6, run[:field]
+    assert_equal 205, run[:now]
+  end
+
   # At 60/sec on a 60fps model the handler runs once per frame — so after N frames it has
   # run N times.
   def test_on_tick_runs_the_handler_on_each_overflow

@@ -799,14 +799,17 @@ class TestCompiledArrays < Minitest::Test
 
   # Setup stored a number the game works out (a table entry at a place the game picks) into an Array the game then
   # changes: the refusal names that, not the class the number would have.
-  def test_an_item_setup_worked_out_names_a_number_the_game_works_out
-    refused("items[axis] = table[n]", /An Array that holds a number the game works out, and that the game changes/, on: :compiled) do
+  def test_an_item_setup_read_from_a_table_keeps_the_number_it_was_given
+    agrees("items[axis] = table[n]; n += 1; items[1] += 1", reads: %i[a], passes: 3, on: COMPILER) do
       steps = table :worked_steps, [4, 5, 6], width: :half
       n = var :worked_n, 1 # var: setup reads the table at it, where a plain number is a constant
       items = [1, 2]
       2.times { |axis| items[axis] = steps[n] }
+      n += 1
+      a = 0
       game_loop do
         items[1] += 1
+        a = (items[0] * 1000) + (items[1] * 10) + n
       end
     end
   end

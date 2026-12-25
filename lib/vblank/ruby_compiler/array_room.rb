@@ -800,13 +800,21 @@ module VBlank
         kinds.first
       end
 
-      # The kind of +item+ as setup left it: a drawn number another place holds too is a whole
-      # number where the Array holds only those and whole numbers (Places#shares_draw?).
+      # The kind of +item+ as setup left it. A number the game works out is a number where the
+      # Array keeps a list of its own numbers and each item is one (Places#list_of_own_numbers?).
       private def kind_of_setup_item(item)
-        places = @builder.compiled_places
-        return ArrayRoom.kind_of_item(item) unless places.copied_number?(item)
+        return ArrayRoom.kind_of_item(item) unless given_later?(item)
+        return unless @builder.compiled_places.list_of_own_numbers?(@array) && @array.all? { |each| number_of_setup?(each) }
 
-        :number if places.shares_draw?(@array) && @array.all? { |each| each.nil? || each.is_a?(Integer) || places.copied_number?(each) }
+        item.fraction? ? :fraction : :number
+      end
+
+      private def number_of_setup?(item) = item.nil? || item.is_a?(Integer) || item.is_a?(Float) || given_later?(item)
+
+      # Is +item+ a number the list is given after the line of setup that works it out: one `rand`
+      # drew, one setup writes, or a place's own copy of one worked out from those?
+      private def given_later?(item)
+        @builder.compiled_places.copied_number?(item) || @builder.held_copy_number?(item)
       end
 
       # Setup left both true or false and whole numbers in the Array: it holds either, with a byte
@@ -874,7 +882,7 @@ module VBlank
         name = @builder.compiled_array_name(@label, @array, @place)
         @builder.note_collection_line(name, @settings.line) if @settings.line
         items = start_numbers
-        filled = items.size == capacity && !@sized && items.uniq.one? && !SetupWrites.draw?(items.first) ? items.first : nil
+        filled = items.size == capacity && !@sized && items.uniq.one? && !(DSL::Value === items.first) ? items.first : nil
         @list = declare_with_items(name, items, filled, width: item_width, holds: @kind == :fraction ? 0.0 : nil)
         note_width_choice
         declare_absent if or_nil?
@@ -925,11 +933,12 @@ module VBlank
         @builder.note_array_part(name, @builder.collections_from_arrays.fetch(@list.name).to_s)
       end
 
-      # Pushes +items+ on to +list+. A number `rand` drew, or one setup writes, is pushed as 0 and
-      # stored after the line that gives it (SetupWrites#at_boot), so the items keep their places.
+      # Pushes +items+ on to +list+. A number `rand` drew, one setup writes or one worked out from
+      # them is pushed as 0 and stored after the line that gives it (SetupWrites#at_boot), so the
+      # items keep their places.
       private def push_start_items(list, items)
-        later = items.map { |item| @builder.compiled_places.copied_number?(item) }
-        items.each_with_index { |item, at| list.push(later[at] ? 0 : item) }
+        later = items.map { |item| given_later?(item) }
+        items.each_with_index { |item, at| list.push(later[at] ? zero : item) }
         items.each_with_index { |item, at| list[at] = item if later[at] }
       end
 

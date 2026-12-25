@@ -450,6 +450,7 @@ module VBlank
         @scopes.push(locals.transform_values { |each_value| Slot.new(value: each_value, depth: @played_depth) })
         @scope_starts.push(@builder.statement_mark)
         @scope_depths.push(repeating_depth)
+        @builder.copy_worked_numbers_held unless @places.walking? || @builder.walking_library_method?
         @places.while_walking { yield }
       ensure
         @scopes.pop

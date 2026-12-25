@@ -1039,6 +1039,8 @@ module VBlank
 
       # The game block has run to its end, so no setup code runs between one walk and the next: a once that runs while
       # building still says so (#locals_changed!), and what a walk learnt of where setup's objects are stays for the next.
+      def setup_finished? = @setup_finished
+
       def setup_finished!
         @setup_finished = true
         locals_changed!
@@ -1899,7 +1901,9 @@ module VBlank
       # Does a second place depend on the variable of the handle +value+? For a draw that is also a
       # place holding a number worked out from it (`x * 2` in a Struct's field), which is worked out
       # where the game reads it.
-      private def held_twice?(value) = places_holding(value.name, worked_out: SetupWrites.draw?(value)).size > 1
+      private def held_twice?(value, through_copies: false)
+        places_holding(value.name, worked_out: SetupWrites.draw?(value), through_copies: through_copies).size > 1
+      end
 
       # A variable of its own for a local that holds a draw another place holds too. In Ruby each
       # keeps the number it was given, so a place the game writes writes a copy and the draw's
@@ -2454,13 +2458,18 @@ module VBlank
 
       # Every place setup's locals reach that holds the `var` line's number +variable+, as a message names it: a local
       # of the game block, or a part's field or an item. With +worked_out+, also each place that
-      # holds a number worked out from +variable+.
-      def places_holding(variable, worked_out: false)
+      # holds a number worked out from +variable+, and with +through_copies+ one that reads the copy
+      # made for it of such a number (#copy_worked_numbers_held).
+      def places_holding(variable, worked_out: false, through_copies: false)
         holds = lambda do |value|
           next false unless value.is_a?(DSL::Value)
           next value.name == variable if value.handle?
 
-          worked_out && value.node.walk.any? { |node| node.kind == :var_ref && node.name == variable }
+          worked_out && value.node.walk.any? do |node|
+            next false unless node.kind == :var_ref
+
+            node.name == variable || (through_copies && @builder.held_copy_sources(node.name).include?(variable))
+          end
         end
         places = objects_by_local_name.select { |_name, held| held.any?(&holds) }.keys.map(&:to_s)
         places.concat(builder_fields_holding(&holds).map(&:to_s))
@@ -2475,19 +2484,29 @@ module VBlank
       # worked out from it, what the block makes of it: a line is about to give the variable a new
       # number, and in Ruby those places keep the one they have. +roots+ are what the locals of the
       # setting up hold. +place+ is that line. +skip+ is the Hash and key it writes, left as it is.
-      def replace_held_number(held, roots, place, skip: nil)
+      def replace_held_number(held, roots, place, skip: nil, &)
+        replace_held(roots, ->(part) { reads_variable?(part, held.name) }, skip: skip) do |object, step, part|
+          replace_part(object, step, place) { yield part }
+        end
+      end
+
+      # Gives the block each field, item and value of what +roots+ and the parts hold that
+      # +matching+ answers true of, with the object and step that reach it. +skip+ is the Hash and
+      # key to leave out.
+      def replace_held(roots, matching, skip: nil)
         seen = {}.compare_by_identity
         queue = [*roots, *builder_parts.map(&:last)]
         until queue.empty?
           object = queue.shift
-          next if seen[object] || unchanging?(object) || DSL::Value === object || object.equal?(@builder) || object.is_a?(Module)
+          next if seen[object] || unchanging?(object) || DSL::Value === object || object.equal?(@builder) || Module === object
+          next unless ::Kernel === object # an object with no Kernel holds nothing that can be read
 
           seen[object] = true
           parts(object).each do |step, part|
             next if skip && skip.first.equal?(object) && skip.last == step
-            next queue << part unless reads_variable?(part, held.name)
+            next queue << part unless matching.call(part)
 
-            replace_part(object, step, place) { yield part }
+            yield object, step, part
           end
         end
       end
@@ -2499,24 +2518,33 @@ module VBlank
         value.node.walk.any? { |node| node.kind == :var_ref && node.name == name }
       end
 
+      def cannot_replace_part?(object) = object.is_a?(Data) || object.frozen?
+
       private def replace_part(object, step, place)
-        if object.is_a?(Data) || object.frozen?
+        if cannot_replace_part?(object)
           raise Refused.at(place, "A new number for a variable whose number an object that cannot change holds,",
                            why: "A Data and a frozen object keep the number they were made with, and the console cannot give them a copy of it.",
                            fix: "To fix this, keep the new number in a variable of another name: `total = r + 3`.")
         end
 
+        set_part(object, step, yield)
+      end
+
+      # Puts +value+ in the field, item or Hash value of +object+ that +step+ reaches.
+      def set_part(object, step, value)
         case object
-        when Array, Hash, Struct then object[step] = yield
-        else Places.set_field(object, step, yield)
+        when Array, Hash, Struct then object[step] = value
+        else Places.set_field(object, step, value)
         end
       end
 
-      # Does another place hold a number that an item of +array+ holds, one that `rand` drew or
-      # that the console writes? In Ruby each place keeps its own, so such an Array the game changes
-      # keeps its numbers in a list (ArrayRoom), and one whose numbers are all its own writes each
-      # item's variable.
-      def shares_draw?(array) = array.any? { |item| copied_number?(item) && held_twice?(item) }
+      # Does an item of +array+ hold a number another place holds too, one that `rand` drew or
+      # that the console writes, or a number worked out from variables? In Ruby each place keeps
+      # its own, so such an Array the game changes keeps its numbers in a list (ArrayRoom). One
+      # whose numbers are all its own writes each item's variable.
+      def list_of_own_numbers?(array)
+        array.any? { |item| (copied_number?(item) && held_twice?(item, through_copies: true)) || @builder.held_copy_number?(item) }
+      end
 
       # Is +item+ a variable's handle that stands for a number Ruby copies: one `rand` drew, or one
       # setup writes? A `var` line's handle stands for its variable.

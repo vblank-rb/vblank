@@ -6392,12 +6392,11 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # A number worked out from a draw (`r + 1`) is refused the same way, on purpose and in either
-  # order. The build sees only what setup left: not whether `r + 1` was worked out before the
-  # `repeat` or after it, and the two give different numbers.
+  # A number worked out from one (`r + 1`) is the number as it was: worked out before the
+  # `repeat` it is kept from before it, and after the `repeat` it is from the number then.
 
-  def test_a_number_worked_out_from_a_draw_after_a_repeat_is_refused
-    refused("repeat { r += 1 }; q = Pt.new(r + 1)", CHANGED_AWAY_FROM_ITS_LINE) do
+  def test_a_number_worked_out_from_a_draw_after_a_repeat_agrees
+    agrees("repeat { r += 1 }; q = Pt.new(r + 1)", reads: %i[a]) do
       r = rand(3..3)
       repeat(3) { r += 1 }
       q = AnswerPoint.new(r + 1, 0, 0)
@@ -6408,14 +6407,412 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_number_worked_out_from_a_draw_before_a_repeat_is_refused
-    refused("q = Pt.new(r + 1); repeat { r += 1 }", CHANGED_AWAY_FROM_ITS_LINE) do
+  def test_a_number_worked_out_from_a_draw_before_a_repeat_agrees
+    agrees("q = Pt.new(r + 1); repeat { r += 1 }", reads: %i[a]) do
       r = rand(3..3)
       q = AnswerPoint.new(r + 1, 0, 0)
       repeat(3) { r += 1 }
       a = 0
       game_loop do
         a = (q.x * 100) + r
+      end
+    end
+  end
+
+  # A field, item, Hash value or object that holds a number worked out from one the game changes
+  # holds the number as it was, in every place that holds it.
+
+  def test_a_struct_field_holds_the_number_worked_out_before_the_loop_changes_it
+    agrees("r = 3; repeat { r += 1 }; q = Pt.new(r + 1); r += 20", reads: %i[a], passes: 3) do
+      r = 3
+      repeat(2) { r += 1 }
+      q = AnswerPoint.new(r + 1, 0, 0)
+      a = 0
+      game_loop do
+        r += 20
+        a = (q.x * 1000) + r
+      end
+    end
+  end
+
+  def test_two_fields_of_one_worked_out_number_are_two_numbers
+    agrees("m = r + 1; q = Pt.new(m); s = Pt.new(m); q.x += 40", reads: %i[a], passes: 3) do
+      r = 3
+      repeat(2) { r += 1 }
+      m = r + 1
+      q = AnswerPoint.new(m, 0, 0)
+      s = AnswerPoint.new(m, 0, 0)
+      a = 0
+      game_loop do
+        r += 20
+        q.x += 40
+        a = (q.x * 10_000) + (s.x * 100) + r
+      end
+    end
+  end
+
+  def test_an_item_and_a_hash_value_hold_the_number_a_func_changes
+    agrees("row = [r + 1, 1]; h = { x: r * 2 }; func r += 20", reads: %i[a b], passes: 3) do
+      r = rand(3..3)
+      func(:go) { r += 20 }
+      row = [r + 1, 1]
+      h = { x: r * 2 }
+      a = 0
+      b = 0
+      game_loop do
+        call :go
+        a = (row[0] * 1000) + r
+        b = (h[:x] * 1000) + r
+      end
+    end
+  end
+
+  def test_an_object_holds_the_number_an_every_changes
+    agrees("b = Box.new(r + 1); every r += 20", reads: %i[a], passes: 3) do
+      r = 3
+      repeat(2) { r += 1 }
+      box = AnswerCarrier.new(r + 1)
+      a = 0
+      game_loop do
+        every(1) { r += 20 }
+        a = (box.x * 1000) + r
+      end
+    end
+  end
+
+  def test_a_data_that_holds_a_number_worked_out_from_one_the_game_changes_is_refused
+    refused("s = Data.new(r + 1); r += 20", "keeps the number it was made with") do
+      r = 3
+      repeat(2) { r += 1 }
+      s = AnswerFixed.new(r + 1)
+      a = 0
+      game_loop do
+        r += 20
+        a = (s.x * 1000) + r
+      end
+    end
+  end
+
+  # A place that holds a number worked out from a draw is a place like any other: its object can
+  # be added to an Array, taken out, sorted and searched.
+
+  def test_an_object_at_a_worked_out_drawn_position_whose_array_grows
+    agrees("stars = Array.new(3) { Pt.new(rand * 10) }; <<", reads: %i[a], passes: 4) do
+      stars = Array.new(3) { AnswerPoint.new(rand(2..2) * 10, 5, 0) }
+      a = 0
+      game_loop do
+        stars << AnswerPoint.new(4, 5, 0) if stars.size < 5
+        stars.each { |star| star.x += 1 }
+        a = stars.sum { |star| star.x }
+      end
+    end
+  end
+
+  def test_an_object_at_a_worked_out_drawn_position_whose_array_shrinks
+    agrees("stars = Array.new(3) { Pt.new(rand * 10) }; reject!", reads: %i[a], passes: 4) do
+      stars = Array.new(3) { AnswerPoint.new(rand(2..2) * 10, 5, 0) }
+      a = 0
+      game_loop do
+        stars.reject! { |star| star.x > 21 } if stars.size > 2
+        stars.each { |star| star.x += 1 }
+        a = stars.sum { |star| star.x } + (stars.size * 1000)
+      end
+    end
+  end
+
+  def test_an_object_at_a_worked_out_drawn_position_whose_array_is_read_at_a_number
+    agrees("stars = Array.new(3) { Pt.new(rand * 10) }; stars[i].x", reads: %i[a], passes: 4) do
+      stars = Array.new(3) { AnswerPoint.new(rand(2..2) * 10, 5, 0) }
+      i = 0
+      a = 0
+      game_loop do
+        stars[i].x += 1
+        a = stars.sum { |star| star.x }
+        i += 1 if i < 2
+      end
+    end
+  end
+
+  def test_an_object_at_a_worked_out_drawn_position_whose_array_holds_a_cursor
+    agrees("stars = Array.new(3) { Pt.new(rand * 10) }; cur = other", reads: %i[a], passes: 4) do
+      stars = Array.new(3) { AnswerPoint.new(rand(2..2) * 10, 5, 0) }
+      i = 0
+      a = 0
+      game_loop do
+        cur = stars[i]
+        cur = stars[2] if i > 0
+        cur.x += 1
+        a = stars.sum { |star| star.x }
+        i += 1 if i < 2
+      end
+    end
+  end
+
+  def test_an_object_at_a_worked_out_drawn_position_whose_array_is_sorted
+    agrees("stars = Array.new(3) { Pt.new(rand * 10) }; sort_by!", reads: %i[a], passes: 4) do
+      stars = Array.new(3) { AnswerPoint.new(rand(2..2) * 10, 5, 0) }
+      a = 0
+      game_loop do
+        stars[0].x += 1
+        stars.sort_by! { |star| -star.x }
+        a = (stars[0].x * 100) + stars[2].x
+      end
+    end
+  end
+
+  def test_an_object_at_a_worked_out_drawn_position_whose_array_is_searched
+    agrees("stars = Array.new(3) { Pt.new(rand * 10) }; find", reads: %i[a], passes: 4) do
+      stars = Array.new(3) { AnswerPoint.new(rand(2..2) * 10, 5, 0) }
+      a = 0
+      game_loop do
+        found = stars.find { |star| star.x >= 0 }
+        found.x += 1 if found
+        a = stars.sum { |star| star.x }
+      end
+    end
+  end
+
+  def test_an_object_at_a_worked_out_drawn_position_whose_array_gives_its_least
+    agrees("stars = Array.new(3) { Pt.new(rand * 10) }; min_by", reads: %i[a], passes: 4) do
+      stars = Array.new(3) { AnswerPoint.new(rand(2..2) * 10, 5, 0) }
+      a = 0
+      game_loop do
+        least = stars.min_by { |star| star.x }
+        least.x += 1
+        a = stars.sum { |star| star.x }
+      end
+    end
+  end
+
+  def test_an_array_of_numbers_beside_a_place_worked_out_from_its_draw_is_changed_and_grows
+    agrees("s = [rand, 0]; q = Pt.new(s[0] + 1); s[i] += 5; t << 4", reads: %i[a b], passes: 4) do
+      s = [rand(7..7), 0]
+      t = [rand(3..3), 0]
+      q = AnswerPoint.new(s[0] + 1, t[0] * 2, 0)
+      i = 0
+      a = 0
+      b = 0
+      game_loop do
+        s[i] += 5
+        t << 4 if t.size < 4
+        a = (q.x * 1000) + s[0]
+        b = (q.y * 1000) + t.size
+        i = 1
+      end
+    end
+  end
+
+  def test_a_data_that_holds_a_worked_out_draw_nothing_changes
+    agrees("r = rand + 3; q = Data.new(r + 1)", reads: %i[a]) do
+      a = 0
+      r = rand(2..2) + 3
+      q = AnswerFixed.new(r + 1)
+      game_loop do
+        a = q.x
+      end
+    end
+  end
+
+  def test_a_data_only_setup_reads_where_the_loop_steps_its_source
+    agrees("q = Data.new(r + 1); b = q.x; r += 20", reads: %i[a]) do
+      r = 3
+      repeat(2) { r += 1 }
+      q = AnswerFixed.new(r + 1)
+      b = q.x
+      a = 0
+      game_loop do
+        r += 20
+        a = (b * 1000) + r
+      end
+    end
+  end
+
+  def test_a_test_worked_out_from_a_number_keeps_its_answer
+    agrees("q = Pt.new(r > 25); r += 20", reads: %i[a], passes: 3) do
+      r = 20
+      repeat(2) { r += 1 }
+      q = AnswerPoint.new(r > 25, 0, 0)
+      a = 0
+      game_loop do
+        r += 20
+        a = q.x ? 1 : 2
+      end
+    end
+  end
+
+  def test_a_number_worked_out_from_a_var_or_a_sprite_keeps_what_it_was
+    agrees("v = var(:v, 3); q = Pt.new(v + 1); y = v + 2; sprite s.x + 1", reads: %i[a b], passes: 3) do
+      image :dot, "#" => :white do
+        "#"
+      end
+      v = var(:v, 3) # `var`: the case is a number worked out from a `var` line's variable
+      s = sprite :dot, at: [3, 4]
+      q = AnswerPoint.new(v + 1, s.x + 1, 0)
+      y = v + 2
+      a = 0
+      b = 0
+      game_loop do
+        v += 20
+        s.x += 30
+        a = (q.x * 100) + y
+        b = q.y
+      end
+    end
+  end
+
+  # An Array that holds a number worked out from a draw, and that the game changes, keeps its
+  # numbers in a list of its own, given them after the draws.
+
+  def test_a_changed_array_holds_numbers_worked_out_from_a_draw
+    agrees("row = [rand + 1, rand, 7]; each_index { row[i] += 1 }", reads: %i[a b]) do
+      row = [rand(3..3) + 1, rand(2..2), 7]
+      twice = Array.new(3, rand(5..5) * 2)
+      a = 0
+      b = 0
+      game_loop do
+        row.each_index { |i| row[i] += 1 }
+        twice[0] += 1
+        a = row.sum
+        b = (twice[0] * 100) + twice[1]
+      end
+    end
+  end
+
+  def test_an_array_of_worked_out_draws_is_written_at_a_number_the_game_changes
+    agrees("row = Array.new(3) { rand + 1 }; row[i] += 1", reads: %i[a], passes: 3) do
+      row = Array.new(3) { rand(3..3) + 1 }
+      i = 0
+      a = 0
+      game_loop do
+        row[i] += 1
+        a = (row[0] * 100) + row[1]
+        i = 1
+      end
+    end
+  end
+
+  def test_an_array_holds_its_own_copy_of_a_name_worked_out_from_a_draw
+    agrees("y = rand + 1; row = [y, 5]; row[0] += 1", reads: %i[a]) do
+      y = rand(3..3) + 1
+      row = [y, 5]
+      a = 0
+      game_loop do
+        row[0] += 1
+        a = (row[0] * 100) + y
+      end
+    end
+  end
+
+  def test_an_array_of_a_worked_out_draw_grows
+    agrees("row = [rand * 2]; row << 4 if row.size < 3", reads: %i[a], passes: 3) do
+      row = [rand(3..3) * 2]
+      a = 0
+      game_loop do
+        row << 4 if row.size < 3
+        a = row.sum
+      end
+    end
+  end
+
+  def test_a_changed_array_holds_a_fraction_worked_out_from_a_draw
+    agrees("row = [rand * 0.5, 5]; row[0] += 0.5", reads: %i[a]) do
+      row = [rand(3..3) * 0.5, 5]
+      a = 0.0
+      game_loop do
+        row[0] += 0.5
+        a = row[0] + row[1]
+      end
+    end
+  end
+
+  def test_start_over_puts_back_an_array_of_a_worked_out_draw
+    agrees("part; row = [rand + 1, 5]; row[0] += 1; start_over", reads: %i[a], passes: 4) do
+      part :play
+      row = [rand(3..3) + 1, 5]
+      passes = 0
+      a = 0
+      game_loop do
+        passes += 1
+        a = (row[0] * 100) + row[1]
+        row[0] += 1
+        start_over :play if passes == 2
+      end
+    end
+  end
+
+  # A line of setup may write what a number was worked out from after a place was given it: the
+  # place's copy is taken ahead of that line.
+
+  def test_a_var_given_another_number_after_a_field_was_worked_out_from_it
+    agrees("q = Pt.new(v + 1); v = 9", reads: %i[a], passes: 3) do
+      v = var(:v, 3) # `var`: the case is a number worked out from a `var` line's variable
+      q = AnswerPoint.new(v + 1, 5, 0)
+      v = 9
+      a = 0
+      game_loop do
+        q.x += 1
+        a = (q.x * 100) + v
+      end
+    end
+  end
+
+  def test_a_var_added_to_after_an_array_was_worked_out_from_it
+    agrees("row = [v + 1, 5]; v += 3; row[0] += 1", reads: %i[a], passes: 3) do
+      v = var(:v, 3) # `var`: as above, held by an Array
+      row = [v + 1, 5]
+      v += 3
+      a = 0
+      game_loop do
+        row[0] += 1
+        a = (row[0] * 100) + v
+      end
+    end
+  end
+
+  def test_a_draw_given_another_number_after_a_repeat_and_a_field_worked_out_from_it
+    agrees("repeat { r += 1 }; q = Pt.new(r + 1); r = 9", reads: %i[a], passes: 3) do
+      r = rand(3..3)
+      repeat(2) { r += 1 }
+      q = AnswerPoint.new(r + 1, 5, 0)
+      r = 9
+      a = 0
+      game_loop do
+        q.x += 1
+        a = (q.x * 100) + r
+      end
+    end
+  end
+
+  # A routine setup calls is built after the setting up, so what it writes is known from the
+  # build before. A place holds the number from before the call.
+
+  def test_a_number_held_before_setup_calls_a_routine_keeps_what_it_was
+    agrees("repeat { r += 1 }; q = Pt.new(r + 1); call :up", reads: %i[a], passes: 3) do
+      r = 3
+      repeat(1) { r += 1 }
+      func(:up) { r += 1 }
+      q = AnswerPoint.new(r + 1, 0, 0)
+      row = [r, r * 2]
+      h = { x: r }
+      call :up
+      a = 0
+      game_loop do
+        a = (q.x * 10_000) + (row[0] * 1000) + (row[1] * 10) + (h[:x] * 100_000) + r
+      end
+    end
+  end
+
+  def test_a_number_held_before_a_repeat_that_calls_a_routine_that_calls_another
+    agrees("q = Pt.new(r + 1); repeat { call :up }, where :up calls :more", reads: %i[a], passes: 3) do
+      r = 3
+      repeat(1) { r += 1 }
+      func(:up) { call :more }
+      func(:more) { r += 1 }
+      q = AnswerPoint.new(r + 1, r, 0)
+      repeat(2) { call :up }
+      a = 0
+      game_loop do
+        a = (q.x * 10_000) + (q.y * 100) + r
       end
     end
   end

@@ -180,7 +180,9 @@ module VBlank
         handed = [variable&.handle&.name, held.name].any? { |name| @ruby_compiler_handed&.key?(name) }
         return if SetupWrites.draw?(held) && !handed
         # A count or a clock moves on by itself. A name the game never changes is left reading it.
-        return unless reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
+        # A worked-out number is worked out once. A variable's handle is that variable.
+        worked_out = !held.handle? && !variables_read(held.node).empty?
+        return unless worked_out || reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
 
         keeping_numbers_from_writes do
           # The variable starts at 0, of the number's kind, and the line stores it where it stands.
@@ -221,9 +223,13 @@ module VBlank
         mark = statement_mark
         super
         note_setup_write_mark(node) if writing_at_setup?
+        # A local given another value is written after its line has run, so any write of the
+        # setting up counts here.
+        copy_worked_numbers_ahead_of(node, mark) if node.leaf? && @ruby_compiler_in_setup && !@ruby_compiler_places.walking?
         if running_setup_line?
-          hand_locals_written_by(node)
+          # The copies come first, so no place holds the variable as the local is rebound.
           keep_numbers_held_before(node, mark) if node.leaf? && node.callees.any? && mark.container.equal?(@program)
+          hand_locals_written_by(node)
         end
         node
       end
@@ -269,6 +275,212 @@ module VBlank
       # Is +name+ the variable of a number Ruby copies from place to place: one `rand` drew, or one
       # setup writes?
       def handed_on_number?(name) = super || !!@ruby_compiler_handed&.key?(name)
+
+      # The variables the copy +name+ made for a place (#copy_worked_numbers_held) was set from, and
+      # theirs; none for any other variable. The place that reads the copy holds those numbers too.
+      def held_copy_sources(name) = (@ruby_compiler_held_copies&.[](name) || []).flat_map { |each| [each, *held_copy_sources(each)] }
+
+      # Game code is about to be walked. A field, item or Hash value that holds a number or a test
+      # worked out from variables takes it as an expression of one more variable, set as setup left
+      # it: Ruby worked it out once, and the walk would work it out again where it is read, from
+      # the variables as play has left them. A place treats the two expressions alike, so only the
+      # number read is another. A copy of a number play never changes is left out
+      # (#drop_unneeded_held_copies).
+      def copy_worked_numbers_held(ahead = nil)
+        # A game whose setting up works nothing out has no such place to look for. Nothing setup
+        # holds can change once it has finished, so one look after that is enough.
+        return unless @ruby_compiler_setup_reads && !@ruby_compiler_copied_after_setup
+
+        @ruby_compiler_copied_after_setup = @ruby_compiler_places.setup_finished?
+        worked = ->(value) { worked_from_variables?(value) }
+        replaced = []
+        @ruby_compiler_places.replace_held(setup_holder_roots, worked) do |object, step, value|
+          next note_fixed_holder(value) if @ruby_compiler_places.cannot_replace_part?(object)
+
+          # One for each place, though two hold one number: a write to one changes no other.
+          replaced << [object, step, read_of_copy(value, ahead)]
+        end
+        replaced.each { |object, step, value| @ruby_compiler_places.set_part(object, step, value) }
+      end
+
+      # Is +value+ a number held by a field or an item, read from a copy made for that place? A
+      # list can be given it after the lines that set the copies.
+      def held_copy_number?(value)
+        DSL::Value === value && !value.handle? && held_copy_read?(value.node)
+      end
+
+      # The setting up worked a number or a test out, which a place may hold: the variables it
+      # was worked out from are noted (#copy_worked_numbers_held).
+      def track_expression(value)
+        note_variables_worked_in_setup(value.node)
+        super
+      end
+
+      def track_condition(condition)
+        note_variables_worked_in_setup(condition.node)
+        super
+      end
+
+      private def note_variables_worked_in_setup(node)
+        return if @ruby_compiler_places&.walking? || walking_library_method?
+
+        read = variables_read(node)
+        (@ruby_compiler_setup_reads ||= Set.new).merge(read) unless read.empty?
+      end
+
+      # Is +value+ a number or a test worked out from variables, not yet read from a copy made
+      # here? A variable's own handle is that variable, which the setting up's copies cover.
+      private def worked_from_variables?(value)
+        case value
+        when DSL::Value then !value.handle? && !held_copy_read?(value.node) && !variables_read(value.node).empty?
+        when DSL::Condition then !held_copy_read?(value.node) && !variables_read(value.node).empty?
+        else false
+        end
+      end
+
+      # Is +node+ already the read of a copy made here, or the test of one?
+      private def held_copy_read?(node)
+        names = variables_read(node)
+        (node.kind == :var_ref || node == flag_test(names.first)) && !!@ruby_compiler_held_copies&.key?(names.first)
+      end
+
+      # A number or a test like +value+ that reads a copy of it, not a variable of its own.
+      private def read_of_copy(value, ahead)
+        return test_of_copy(value, ahead) if value.is_a?(DSL::Condition)
+
+        copy = copy_of_worked_number(value, ahead)
+        DSL::Value.new(self, IR::Build.var_ref(copy.name), fraction_bits: value.fraction_bits, names: value.names, tracked: false)
+      end
+
+      private def test_of_copy(test, ahead)
+        test.discard!
+        copy = copy_of_worked_number(DSL::Value.new(self, test.node, tracked: false), ahead)
+        DSL::Condition.new(self, flag_test(copy.name)).tap(&:discard!)
+      end
+
+      private def flag_test(name) = IR::Build.binop(:!=, IR::Build.var_ref(name), IR::Build.int(0))
+
+      # What the locals of the setting up hold, which the parts are reached from as well.
+      private def setup_holder_roots
+        binding = setup_binding
+        binding ? binding.local_variables.map { |name| binding.local_variable_get(name) } : []
+      end
+
+      # The variables +node+ reads.
+      private def variables_read(node) = node.walk.filter_map { |each| each.name if each.kind == :var_ref }
+
+      private def note_fixed_holder(value)
+        (@ruby_compiler_fixed_holders ||= {}.compare_by_identity)[value] = true
+      end
+
+      # A copy of +value+ set ahead of the block being walked, or of the line now where none is.
+      # With +ahead+, it is set at that mark, before a line that writes a number it was worked out
+      # from. Every other change setup made since a place took the number has copied it for that
+      # place already.
+      private def copy_of_worked_number(value, ahead)
+        hidden_variable(:handed_copy, like: value).tap do |copy|
+          mark = ahead || mark_ahead_of_walk
+          record_at(mark) { copy.write_value(value) }
+          (@ruby_compiler_held_copies ||= {})[copy.name] = variables_read(value.node)
+          note_held_copy_mark(copy.name, line_after(mark))
+        end
+      end
+
+      # The mark ahead of the walked block, or the end of the program where none is walked.
+      private def mark_ahead_of_walk
+        lines = @program.children
+        walked = @container_stack[1]
+        at = (walked && lines.index { |line| line.equal?(walked) }) || lines.size
+        Builder::StatementMark.new(container: @program, last: (lines[at - 1] if at.positive?))
+      end
+
+      # The line of the program that follows +mark+.
+      private def line_after(mark)
+        lines = @program.children
+        lines[mark.last ? lines.index { |line| line.equal?(mark.last) } + 1 : 0]
+      end
+
+      # +statement+, a line of the setting up recorded after +mark+, is about to write a variable a
+      # number was worked out from: each place that holds such a number takes its copy ahead of
+      # that line.
+      private def copy_worked_numbers_ahead_of(statement, mark)
+        return unless @ruby_compiler_setup_reads && mark.container.equal?(@program)
+
+        names = nodes_run_by(statement, {}).flat_map { |node, _| node.own_variables_written }
+        names |= steps_run_by(statement).filter_map { |step, _| step.writes } unless statement.callees.empty?
+        copy_worked_numbers_held(mark) if names.any? { |name| @ruby_compiler_setup_reads.include?(name) }
+      end
+
+      # A place's start that reads the copy +name+ is set after +line+, the line that sets it.
+      private def note_held_copy_mark(name, line)
+        @ruby_compiler_marks_made = @ruby_compiler_marks_made.to_i + 1
+        mark = Builder::StatementMark.new(container: @program, last: line)
+        (@ruby_compiler_write_marks ||= {})[name.to_s] = WriteMark.new(order: @ruby_compiler_marks_made, at: mark)
+      end
+
+      private def drop_unwritten_handed_copies
+        super
+        drop_unneeded_held_copies
+      end
+
+      # Each copy #copy_worked_numbers_held made that play writes nothing of, neither it nor what
+      # it was worked out from, is left out: its reads work the number out, as with no copy.
+      private def drop_unneeded_held_copies
+        refuse_changed_fixed_holders!
+        return unless @ruby_compiler_held_copies
+
+        sets = sets_of(@ruby_compiler_held_copies.keys)
+        kept = sets.values.flat_map { |set| [set.var, *variables_read(set.value)] }
+        written = names_written_by_play(kept, sets.values)
+        unneeded = sets.reject { |name, set| [name, *variables_read(set.value)].any? { |each| written.include?(each) } }
+        return if unneeded.empty?
+
+        IR::UnneededCopies.replace_reads(@program, unneeded)
+        IR::UnneededCopies.remove_sets(@program, unneeded.values)
+        forget_dropped_variables(unneeded.keys)
+      end
+
+      # The variable of each of +names+ => the first line that sets it.
+      private def sets_of(names)
+        wanted = names.to_set
+        @program.walk.each_with_object({}) do |node, found|
+          found[node.var] ||= node if node.kind == :set && wanted.include?(node.var)
+        end
+      end
+
+      # Those of +names+ that a line of the game writes, other than the +starts+ that give the
+      # copies their numbers: a line of the loop, a routine or a timer, or one of setup's after
+      # the first of those starts.
+      private def names_written_by_play(names, starts)
+        lines = @program.children
+        first = lines.index { |line| starts.any? { |start| start.equal?(line) } } || 0
+        play = lines.each_with_index.select { |line, at| at > first || %i[loop func on_timer].include?(line.kind) }
+        nodes = play.flat_map { |line, _| line.walk.to_a }
+        names_written_in(nodes, names, starts)
+      end
+
+      # A Data and a frozen object keep the number they were made with, which the game reads as the
+      # expression it was made from. That is refused where the game changes what it reads. A read
+      # by setup alone is Ruby's own.
+      private def refuse_changed_fixed_holders!
+        return unless @ruby_compiler_fixed_holders
+
+        played = nodes_played
+        used = played.each_with_object({}.compare_by_identity) { |node, found| found[node] = true }
+        read = @ruby_compiler_fixed_holders.keys.filter_map do |value|
+          [value, variables_read(value.node)] if used.key?(value.node)
+        end
+        written = names_written_in(played, read.flat_map(&:last), [])
+        value, names = read.find { |_, each| each.any? { |name| written.include?(name) } }
+        return unless value
+
+        name = names.find { |each| written.include?(each) }
+        local, = @ruby_compiler_handed&.fetch(name, nil)
+        source = "`#{local || (name.start_with?('__rand_') ? 'rand' : name)}`"
+        raise Refused.at(value.source, "A Data or a frozen object that holds a number worked out from #{source}, which the game changes,",
+                         why: "It keeps the number it was made with, and the console cannot give it a copy of it.",
+                         fix: "To fix this, keep that number in a Struct or in a local of the game block.")
+      end
 
       # A number is put in a place right after the line that draws it. So where setup also changes
       # the number with a `repeat`, an `every` or a routine it calls, a place could get the number
@@ -350,12 +562,16 @@ module VBlank
 
       # Those of +names+ that a line of the game writes, other than the lines that draw them, the
       # +starts+ that copy them and the routines of `start_over`, which put back what setup gave.
-      private def names_play_writes(names, starts)
+      private def names_play_writes(names, starts) = names_written_in(@program.walk, names, starts)
+
+      # Those of +names+ that one of +nodes+ writes, the lines that #names_play_writes leaves out
+      # not counted.
+      private def names_written_in(nodes, names, starts)
         skip = starts.each_with_object({}.compare_by_identity) { |node, found| found[node] = true }
         start_over = @program.children.select { |child| child.kind == :func && Messages::MadeNames.read(child.name)&.first == :start_over }
         start_over.each { |routine| routine.walk.each { |node| skip[node] = true } }
         wanted = names.to_set
-        @program.walk.each_with_object(Set.new) do |node, found|
+        nodes.each_with_object(Set.new) do |node, found|
           next if skip.key?(node) || draw_lines.key?(node)
 
           wanted.each { |name| found << name if node.own_variables_written.include?(name) }
@@ -393,7 +609,7 @@ module VBlank
 
         names = node.walk.reject { |each| each.equal?(node) }.flat_map { |each| each.attrs.values }.grep(Symbol)
         # A line's number: a draw, or the number the build gave a local.
-        written = names.select { |name| handed_on_number?(name) }
+        written = names.select { |name| handed_on_number?(name) || @ruby_compiler_held_copies&.key?(name) }
         written.filter_map { |name| @ruby_compiler_write_marks[name.to_s] }.max_by(&:order)&.at
       end
 
@@ -402,13 +618,40 @@ module VBlank
         mark = statement_mark
         answer = super
         if running_setup_line?
+          unless %i[func loop on_timer].include?(node.kind)
+            copy_worked_numbers_ahead_of(node, mark)
+            keep_numbers_held_before(node, mark) if mark.container.equal?(@program)
+          end
           hand_locals_written_by(node)
-          keep_numbers_held_before(node, mark) if mark.container.equal?(@program) && !%i[func loop on_timer].include?(node.kind)
         end
         answer
       end
 
       private
+
+      # +statement+ and each statement inside it and in the routines it calls, the statement itself
+      # first, each as [its KnownWrites::Step, is it part of a save's `load`]. A routine is built
+      # after the setting up, so what it holds is what the build before found (#gather_routines):
+      # none on the first build.
+      private def steps_run_by(statement)
+        routines = {}
+        statement.walk { |node| node.callees.each { |name| gather_routines(name, routines) } }
+        found = []
+        add_steps_run(KnownWrites.step(statement, {}), routines, Set.new, false, found)
+        found
+      end
+
+      private def add_steps_run(step, routines, reached, loading, found)
+        found << [step, loading]
+        inner = [*step.children, *step.attrs.values.grep(KnownWrites::Step)]
+        inner.each { |each| add_steps_run(each, routines, reached, loading, found) }
+        step.callees.each do |name|
+          next unless reached.add?(name) && routines[name]
+
+          from_load = loading || save_made_name?(name)
+          routines[name].steps.each { |each| add_steps_run(each, routines, reached, from_load, found) }
+        end
+      end
 
       # A line gave a local that the console also writes a plain value: the variable takes it too.
       def write_plain_local(name, held, place)
@@ -528,8 +771,10 @@ module VBlank
       # their lines, in a `repeat` or a routine it calls. The places that hold one of them were
       # given it before, so each takes its copy at +mark+, ahead of the change.
       private def keep_numbers_held_before(statement, mark)
-        written = nodes_run_by(statement, {}).map(&:first).reject { |node| node.equal?(statement) && node.leaf? }
-        written.flat_map(&:own_variables_written).uniq.each do |name|
+        nodes = nodes_run_by(statement, {}).map(&:first).reject { |node| node.equal?(statement) && node.leaf? }
+        steps = steps_run_by(statement)
+        steps = steps.drop(1) if statement.leaf?
+        (nodes.flat_map(&:own_variables_written) | steps.filter_map { |step, _| step.writes }).each do |name|
           next unless @ruby_compiler_handed&.key?(name)
 
           held = DSL::Value.new(self, IR::Build.var_ref(name), name: name)
