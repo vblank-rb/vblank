@@ -177,6 +177,15 @@ module VBlank
 
               @asm.mov(:si, flags)
               @asm.call("rt_list_sort_shown")
+              @asm.mov(X86.mem(nil, hidden_count_at(node.name), size: 16), :cx)
+            end
+
+            # Where the number of places of +list+ not showing is kept, as its last sort counted
+            # them (rt_list_sort_shown), for the walk that places the sprites to start past them. A
+            # word of work memory, its upper half never written, so that it reads as a number.
+            def hidden_count_at(list)
+              name = "how many places of #{list.inspect} are not showing"
+              @memory.reserved?(name) ? @memory[name] : @memory.reserve(name, 4)
             end
 
             # For a sort that leaves out what is not showing (IR ListSort's +shown+, a draw

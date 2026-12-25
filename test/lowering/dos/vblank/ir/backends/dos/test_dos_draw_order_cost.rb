@@ -23,22 +23,39 @@ class TestDOSDrawOrderCost < Minitest::Test
   # About a fifth above what a piece costs now.
   MOST_CYCLES_A_PIECE = 320
 
+  # A place of the Array with nothing in it is still the sort's: whether it shows is asked, and it
+  # is looked at to stay at the front. The sort's check of its number and the walk that places the
+  # sprites start past it. About a fifth above what one costs now.
+  MOST_CYCLES_AN_EMPTY_PLACE = 105
+  ROOM = 256
+
   def test_an_order_of_twenty_four_pieces_costs_under_its_budget_a_piece
     cost = (awake_share(ordered: true) - awake_share(ordered: false)) * FRAME_CYCLES / PIECES
 
     assert_operator cost, :<, MOST_CYCLES_A_PIECE, "the order costs #{cost.round(1)} cycles a piece"
   end
 
+  def test_an_order_of_an_array_with_room_to_spare_costs_under_its_budget_an_empty_place
+    added = lambda do |room|
+      awake_share(ordered: true, room: room) - awake_share(ordered: false, room: room)
+    end
+    cost = (added.call(ROOM) - added.call(PIECES)) * FRAME_CYCLES / (ROOM - PIECES)
+
+    assert_operator cost, :<, MOST_CYCLES_AN_EMPTY_PLACE,
+                    "the order costs #{cost.round(1)} cycles an empty place"
+  end
+
   private
 
-  def awake_share(ordered:)
-    rom = board(ordered).build_rom(console: :dos, out: StringIO.new, err: StringIO.new, profile: false)
+  def awake_share(ordered:, room: PIECES)
+    rom = board(ordered, room)
+          .build_rom(console: :dos, out: StringIO.new, err: StringIO.new, profile: false)
     1 - rom.profile(out: StringIO.new, settle: 30, frames: 60).idle_share
   end
 
-  def board(ordered)
+  def board(ordered, room)
     order = ordered
-    VBlank.game("ORDERCOST #{ordered}", consoles: %i[dos]) do
+    VBlank.game("ORDERCOST #{ordered} #{room}", consoles: %i[dos]) do
       screen :tiled
       image(:piece, "#" => :red, "." => :transparent) { "#{"." * 24}\n#{".#{"#" * 22}.\n" * 22}#{"." * 24}\n" }
       image(:mark, "#" => :white) { ("#" * 8 + "\n") * 8 }
@@ -47,7 +64,7 @@ class TestDOSDrawOrderCost < Minitest::Test
       background :board, tiles: :squares, map: Array.new(20) { "#" * 30 }
 
       4.times { |i| sprite :mark, at: [30 + (i * 20), 24] }
-      pieces = Array.new(capacity: PIECES)
+      pieces = Array.new(capacity: room)
       pointer = sprite :mark, at: [20, 76]
       draw_in_order(pieces, &:nearness) if order
 

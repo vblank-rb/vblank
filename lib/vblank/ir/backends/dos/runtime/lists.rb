@@ -303,7 +303,13 @@ module VBlank
               asm.mov(kept.call(14, 16), :dx)
               asm.mov(:ax, X86.mem(:bx, LENGTH, size: 16))
               asm.mov(kept.call(12, 16), :ax)
-              asm.mov(kept.call(8, 16), 0)
+              # The places not showing were each looked at by rt_list_part_shown, by their item.
+              if shown
+                asm.mov(:ax, kept.call(16, 16))
+                asm.mov(kept.call(8, 16), :ax)
+              else
+                asm.mov(kept.call(8, 16), 0)
+              end
               asm.label("rt_list_sort_check")
               asm.mov(:ax, kept.call(8, 16))
               asm.cmp(:ax, kept.call(12, 16))
@@ -371,6 +377,7 @@ module VBlank
               asm.inc(kept.call(8, 16))
               asm.jmp("rt_list_sort_item")
               asm.label("rt_list_sort_done")
+              asm.mov(:cx, kept.call(16, 16)) if shown
               asm.add(:sp, frame)
               asm.pop(:bp)
               asm.ret

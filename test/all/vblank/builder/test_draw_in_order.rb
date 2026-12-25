@@ -439,6 +439,35 @@ class TestDrawInOrder < Minitest::Test
     assert_backends_agree(prog, frames: [12, 20])
   end
 
+  # An order with nothing showing places no sprite, and places the things that come after. A build
+  # whose walk starts past the places not showing has here none left to start at.
+  def test_an_order_with_nothing_showing_draws_what_comes_after
+    prog = emptied_order_program
+
+    assert_equal RED, shown(prog, frames: 6)
+    refute_equal RED, shown(prog, frames: 12), "all taken away"
+    assert_equal RED, shown(prog, frames: 20), "spawned again"
+    assert_backends_agree(prog, frames: [12, 20])
+  end
+
+  private def emptied_order_program
+    block = BLOCK
+    enemy_at = ENEMY_AT
+    program do
+      screen :tiled
+      image(:walker, "#" => :red) { block }
+      walkers = pool :walker, x: 0, y: 0, capacity: 3, image: :walker
+      draw_in_order walkers
+      walkers.spawn(x: enemy_at[0] + 8, y: enemy_at[1] + 6)
+      t = 0
+      game_loop do
+        t += 1
+        walkers.each(&:remove) if t == 10
+        walkers.spawn(x: enemy_at[0] + 8, y: enemy_at[1] + 6) if t == 14
+      end
+    end
+  end
+
   # The number is the game's to work out. A puff of smoke starts a step nearer the front and
   # drops back; here a variable the game owns decides, and `front: :lowest` reverses it.
   private def keyed_program(boost, front:)

@@ -522,7 +522,18 @@ module VBlank
 
               index = keep_local(:draw_order_index)
               next_entry = fresh_label("next_ordered_sprite")
-              statement(Build.set(index, Build.int(0)))
+              walked = fresh_label("ordered_sprites_walked")
+              if shown_sorted_lists.include?(run.order)
+                # The places not showing are the list's first (the builder sorts it just before
+                # the sprites are placed), and placing one would place nothing, so the walk starts
+                # past them.
+                @asm.mov(:eax, X86.mem(nil, hidden_count_at(run.order), size: 32))
+                emit_store(index)
+                places = Build.int(run.objects.length)
+                jump_unless(Build.binop(:<, Build.var_ref(index), places), walked)
+              else
+                statement(Build.set(index, Build.int(0)))
+              end
               place_label(next_entry)
               @asm.mov(:eax, number_at(index))
               @asm.mov(flat? ? :ebx : :bx, list_place(run.order))
@@ -531,6 +542,15 @@ module VBlank
               emit_sprite_dispatch(table)
               emit_increment(index)
               jump_unless(Build.binop(:>=, Build.var_ref(index), Build.int(run.objects.length)), next_entry)
+              place_label(walked)
+            end
+
+            # The lists a sort leaves what is not showing at the front of (IR ListSort's +shown+).
+            def shown_sorted_lists
+              @shown_sorted_lists ||= begin
+                sorts = @program.walk.select { |node| node.kind == :list_sort && node.shown }
+                sorts.map(&:name).uniq
+              end
             end
 
             # The routine of a run's +table+ for the place in EAX called: the table is one jump a
