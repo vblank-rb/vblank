@@ -268,9 +268,7 @@ module VBlank
 
       # Is +name+ the variable of a number Ruby copies from place to place: one `rand` drew, or one
       # setup writes?
-      def handed_on_number?(name)
-        name.start_with?("__rand_") || !!@ruby_compiler_handed&.key?(name)
-      end
+      def handed_on_number?(name) = super || !!@ruby_compiler_handed&.key?(name)
 
       # A number is put in a place right after the line that draws it. So where setup also changes
       # the number with a `repeat`, an `every` or a routine it calls, a place could get the number
@@ -383,7 +381,7 @@ module VBlank
 
         names = node.walk.reject { |each| each.equal?(node) }.flat_map { |each| each.attrs.values }.grep(Symbol)
         # A line's number: a draw, or the number the build gave a local.
-        written = names.select { |name| name.start_with?("__rand_") || @ruby_compiler_handed&.key?(name) }
+        written = names.select { |name| handed_on_number?(name) }
         written.filter_map { |name| @ruby_compiler_write_marks[name.to_s] }.max_by(&:order)&.at
       end
 

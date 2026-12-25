@@ -2118,6 +2118,10 @@ module VBlank
       forget_dropped_variables(IR::UnneededCopies.drop_unwritten!(@program, @handed_copies - needed))
     end
 
+    # Is +name+ the variable of a number Ruby copies from place to place: one `rand` drew? The
+    # plain Ruby compiler adds the ones setup writes (RubyCompiler::SetupWrites).
+    def handed_on_number?(name) = name.start_with?("__rand_")
+
     # The handed copies of a number that a line changes later, which keep theirs: only the plain
     # Ruby compiler hands one on (RubyCompiler::SetupWrites).
     def copies_of_numbers_play_changes = []

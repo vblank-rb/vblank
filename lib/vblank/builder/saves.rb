@@ -29,7 +29,7 @@ module VBlank
       Port = Data.define(:handle, :record, :repeat, :at_boot, :ensure_var, :declare_func, :run_each_pass,  # :nodoc:
                          :start_value, :list_new_node, :save_var, :saved_vars, :pool_refill, :save_memory,
                          :save_memories, :console, :fraction_bits, :loop_counter, :chosen_list_start,
-                         :emit_list_start, :kept_part_name, :read_kept_places)
+                         :emit_list_start, :kept_part_name, :read_kept_places, :handed_on_number)
 
       include SaveProgram
       include SaveRecords
@@ -475,7 +475,8 @@ module VBlank
             note_kept_part(part)
             kept_part_name(part)
           end,
-          read_kept_places: ->(kept) { read_kept_places(kept) }
+          read_kept_places: ->(kept) { read_kept_places(kept) },
+          handed_on_number: ->(name) { handed_on_number?(name) }
         ))
       end
 

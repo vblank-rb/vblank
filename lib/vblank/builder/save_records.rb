@@ -92,7 +92,7 @@ module VBlank
       # is the record's name, or the SaveList that holds them until it is given to a record.
       private def kept_entries(record, things)
         things.each_with_index.map do |thing, at|
-          held = plain_value?(thing) || drawn_number?(thing) || table_read_without_name?(thing)
+          held = plain_value?(thing) || shared_number?(thing) || table_read_without_name?(thing)
           plain = held && !thing.is_a?(KeptPart) && !pool_part?(thing)
           next thing unless plain
 
@@ -102,8 +102,9 @@ module VBlank
         end
       end
 
-      # Is +thing+ a number `rand` drew while setting up, which a place of setup holds?
-      private def drawn_number?(thing) = DSL::Value === thing && thing.name.to_s.start_with?("__rand_")
+      # Is +thing+ a number that other places of setup hold too (Builder#handed_on_number?), so that
+      # the one to keep is read from the line?
+      private def shared_number?(thing) = DSL::Value === thing && !thing.name.nil? && @port.handed_on_number.call(thing.name)
 
       # Puts +entries+ (#kept_entries) in what record +name+ keeps, after the ones it keeps already.
       private def keep_entries(name, entries)

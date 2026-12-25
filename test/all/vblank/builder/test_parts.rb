@@ -312,6 +312,38 @@ class TestParts < Minitest::Test
     end
   end
 
+  # A place that shares a number setup counted is kept by that place too.
+  def test_a_record_keeps_the_number_of_a_place_that_shares_a_counted_number
+    game = lambda do
+      built do
+        screen :tiled, backdrop: :black
+        n = 4
+        repeat(2) { n += 1 }
+        place = DrawnSpot.new(n)
+        passes = 0
+        found = 0
+        counted = 0
+        files = save_data(:f, copies: 1) { keep place.x }
+        game_loop do
+          passes += 1
+          if passes == 1
+            files[0].load
+            found = place.x
+            counted = n
+          end
+          place.x += 10
+          files[0].save if pressed(:b)
+        end
+      end
+    end
+    save = VBlank::IR::SaveImage.new
+    game_player(save: save).input_each_frame(&presses_from_first_pass(presses(:b))).run(game.call, frames: 40)
+    second = game_player(save: save).run(game.call, frames: 4)
+
+    assert_operator second[:found], :>, 15, "found is what the first run saved"
+    assert_equal 6, second[:counted]
+  end
+
   # A number only a load writes is still changed in play, so a new game puts back the number drawn.
   def test_start_over_puts_back_a_drawn_number_only_a_load_changes
     game = lambda do |steps|
