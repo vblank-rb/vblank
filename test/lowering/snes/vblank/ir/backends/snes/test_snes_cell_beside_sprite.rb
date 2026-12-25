@@ -20,8 +20,8 @@ class TestSNESCellBesideSprite < Minitest::Test
       tiles :set, "#" => :wall, "." => :floor
       room = background :room, tiles: :set, map: Array.new(28) { "#" * 32 }
       hero = sprite :dot, at: [40, 40]
-      passes = var :passes, 0
-      busy = var :busy, 0
+      passes = 0
+      busy = 0
       game_loop do
         passes += 1
         repeat(work) { busy += 1 }

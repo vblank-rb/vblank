@@ -46,7 +46,7 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
       sound_driver interrupts_per_second: WAKES, **driver
       list = sound_effects :sfx, effects
       music = songs(:music, [tune]) if song_on
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0, sent_after_rows: song_on.last if song_on && count == song_on.first
         music_volume 0 if silent_on && count == silent_on

@@ -23,11 +23,14 @@ class TestBackgroundAboveRow < Minitest::Test
       image(:bar_art, "#" => :white, "." => :transparent) { STEPS.join("\n") }
       tiles :field_set, "#" => :field_tile
       tiles :bar_set, "a" => :bar_art
-      var :state, 0
+      state = 0
       background :field, tiles: :field_set, map: Array.new(32) { "#" * 32 }
       scene(:held) { background :alone_bar, tiles: :bar_set, map: Array.new(4) { "a" * 32 }, above_row: ROWS, alone: true }
       scene(:never) { background :never_bar, tiles: :bar_set, map: Array.new(8) { "a" * 32 }, above_row: NEVER_ROWS }
-      game_loop { call({ 0 => :held }, number: :state) }
+      game_loop do
+        state = 0 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :held }, number: :state)
+      end
     end
     b.finalize_program
     b.program
@@ -63,7 +66,7 @@ class TestBackgroundAboveRow < Minitest::Test
       background :walls, tiles: :wall_set, map: Array.new(32) { "#" * 32 } if walls
       field = background :field, tiles: :field_set, map: Array.new(32) { "#" * 32 }
       background :bar, tiles: :bar_set, map: Array.new(4) { "a" * 32 }, above_row: ROWS, alone: true
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         field.show_only_inside left + passes, top, width, height

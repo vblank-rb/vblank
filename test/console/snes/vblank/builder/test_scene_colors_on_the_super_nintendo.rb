@@ -28,9 +28,9 @@ class TestSceneColorsOnTheSuperNintendo < Minitest::Test
       row = SceneColorLists.declare(self, :one_set, (0...8).to_a)
       SceneColorLists.declare(self, :two_set, (8...16).to_a)
       colors :dusk, dusk if dusk
-      state = var :state, 0
-      tick = var :tick, 0
-      faded = var :faded, 0
+      state = 0
+      tick = 0
+      faded = 0
       scene(:one) do
         first = background :one, tiles: :one_set, map: Array.new(4) { row }
         first.draw_with({ one_set_list0: :dusk }) if dusk && tick == 1
@@ -92,8 +92,8 @@ class TestSceneColorsOnTheSuperNintendo < Minitest::Test
       row = SceneColorLists.declare(self, :one_set, (0...8).to_a)
       SceneColorLists.declare(self, :two_set, (8...16).to_a)
       colors :dusk, dusk
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :world, tiles: :one_set, map: Array.new(4) { row } }
       scene(:two) do
         world = background :world, tiles: :two_set, map: Array.new(4) { row }
@@ -121,8 +121,8 @@ class TestSceneColorsOnTheSuperNintendo < Minitest::Test
       row = SceneColorLists.declare(self, :one_set, (2...8).to_a)
       SceneColorLists.declare(self, :two_set, (8...14).to_a)
       background :always, tiles: :always_set, map: ["#{always}#{' ' * 4}"] * 2
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :one, tiles: :one_set, map: [" " * 6, " " * 6, row] }
       scene(:two) { background :two, tiles: :two_set, map: [" " * 6, " " * 6, row] }
       game_loop do
@@ -157,8 +157,8 @@ class TestSceneColorsOnTheSuperNintendo < Minitest::Test
         canvas_one.push 0x11
         canvas_two.push 0x11
       end
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) do
         tiles :box_one, from: canvas_one, count: 1, colors: :ink_one
         background :painted_one, tiles: :box_one, map: [[1]]
@@ -194,8 +194,8 @@ class TestSceneColorsOnTheSuperNintendo < Minitest::Test
       row = SceneColorLists.declare(self, :one_set, (9...14).to_a)
       SceneColorLists.declare(self, :two_set, (14...19).to_a)
       background :always, tiles: :always_set, map: [always[0, 1] + " " * 4]
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :one, tiles: :one_set, map: [" " * 5, row] }
       scene(:two) { background :two, tiles: :two_set, map: [" " * 5, row] }
       game_loop do
@@ -232,8 +232,8 @@ class TestSceneColorsOnTheSuperNintendo < Minitest::Test
       tiles :lamps, "#" => :lamp
       tiles :panels, "#" => :panel
       layers :arena, :light, :bar
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :one, tiles: :one_set, map: Array.new(4) { row } }
       scene(:two) do
         layer(:arena) { background :floor, tiles: :sands, map: Array.new(32) { "#" * 32 } }
@@ -281,8 +281,8 @@ class TestSceneColorsOnTheSuperNintendo < Minitest::Test
       tiles :sands, "#" => :sand
       tiles :lamps, "#" => :lamp
       layers :arena, :light, :bar
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       below = Array.new(4) { " " * 7 } + Array.new(4) { row }
       scene(:one) do
         background :one, tiles: :one_set, map: below

@@ -59,8 +59,8 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
         play_song :tune
       end
       sfx = sound_effects :sfx, { chime: chime }
-      pass = var :pass, 0
-      started = var :started, 0
+      pass = 0
+      started = 0
       game_loop do
         pass += 1
         # Never reached. A beep keeps the game off the sound program, on the console's own player.
@@ -108,7 +108,7 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       fx = sound_effects :sfx, { click: click }
       music = songs :music, [song]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 0
         fx.play :click if count % 41 == 7
@@ -131,7 +131,7 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
       sound_driver interrupts_per_second: WAKES
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       music = songs :music, [song]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 0
         count = count + 1
@@ -154,7 +154,7 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
       sound_driver interrupts_per_second: WAKES
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       music = songs :music, [song]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 0
         count = count + 1
@@ -390,7 +390,7 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
       enable_sound
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       music = songs :music, [song]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 0
         count = count + 1

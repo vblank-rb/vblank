@@ -28,9 +28,9 @@ class TestSNESChipBanks < Minitest::Test
     VBlank.game("CHIP TWO BANKS", consoles: %i[snes], variants: { snes: :superfx }) do
       screen :bitmap
       image(:ball, "." => :transparent, "#" => :yellow) { TestSNESChipBanks::BALL }
-      a = var :a, 1
-      b = var :b, 2
-      n = var :n, 0
+      a = 1
+      b = 2
+      n = 0
 
       # A routine a round, each made and called as the game is set up: that is what makes the
       # chip's code long. A loop inside a routine is run by the game, and takes a few bytes.

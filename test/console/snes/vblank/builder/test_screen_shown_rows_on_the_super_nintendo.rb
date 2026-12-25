@@ -15,8 +15,8 @@ class TestScreenShownRowsOnTheSuperNintendo < Minitest::Test
   private def striped_game(rows:)
     VBlank.game("SHORTPICTURE", consoles: %i[snes]) do
       screen :bitmap, shown_rows: rows
-      step = var :step, 0
-      stripe = var :stripe, 0
+      step = 0
+      stripe = 0
       game_loop do
         step += 1
         stripe = (step * 7) % 200
@@ -51,7 +51,7 @@ class TestScreenShownRowsOnTheSuperNintendo < Minitest::Test
   def test_a_fade_to_black_dims_the_rows_kept
     game = VBlank.game("SHORTFADE", consoles: %i[snes]) do
       screen :bitmap, shown_rows: 40...180
-      started = var :started, 0
+      started = 0
       game_loop do
         started += 1
         clear_screen :blue

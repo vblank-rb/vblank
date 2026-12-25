@@ -33,8 +33,8 @@ class TestSNESChipColumns < Minitest::Test
       screen :bitmap
       image :wall, width: 64, height: 64, data: WALL
       image :grate, width: 16, height: 16, data: GRATE, transparent: true
-      step = var :step, 0
-      tall = var :_tall, 0
+      step = 0
+      tall = 0
 
       func :walls, on_chip: true do
         repeat(columns) do |col|
@@ -78,8 +78,8 @@ class TestSNESChipColumns < Minitest::Test
       screen :bitmap
       image :wall, width: 64, height: 64, data: BLACK_STRIPED_WALL
       image :grate, width: 16, height: 16, data: GRATE, transparent: true
-      step = var :step, 0
-      tall = var :_tall, 0
+      step = 0
+      tall = 0
       func :walls, on_chip: true do
         repeat(61) do |col|
           tall = 60 + (((col * 7) + (step * 5)) % 90)
@@ -106,8 +106,8 @@ class TestSNESChipColumns < Minitest::Test
     game = VBlank.game("CHIP BARS", consoles: %i[snes], variants: { snes: :superfx }) do
       screen :bitmap
       image :wall, width: 64, height: 64, data: WALL
-      step = var :step, 0
-      top = var :top, 0
+      step = 0
+      top = 0
       func :walls, on_chip: true do
         repeat(60) { |col| draw_column_at :wall, slice: col + step, x: col * 2, top: top, height: 64 }
       end
@@ -134,7 +134,7 @@ class TestSNESChipColumns < Minitest::Test
     game = VBlank.game("CHIP FADED BARS", consoles: %i[snes], variants: { snes: :superfx }) do
       screen :bitmap
       image :wall, width: 64, height: 64, data: WALL
-      step = var :step, 0
+      step = 0
       func :walls, on_chip: true do
         repeat(40) { |col| draw_column_at :wall, slice: col + step, x: col * 3, top: 80, height: 64 }
       end
@@ -157,8 +157,8 @@ class TestSNESChipColumns < Minitest::Test
   def test_a_big_view_cut_at_any_line_looks_as_on_the_interpreter
     game = VBlank.game("CHIP CUTS", consoles: %i[snes], variants: { snes: :superfx }) do
       screen :bitmap
-      step = var :step, 0
-      spent = var :_spent, 0
+      step = 0
+      spent = 0
       game_loop do
         step += 1
         clear_screen :black
@@ -246,8 +246,8 @@ class TestSNESChipColumns < Minitest::Test
     game = VBlank.game("CHIP WIDE", consoles: %i[snes], variants: { snes: :superfx }) do
       screen :bitmap
       image :wall, width: 64, height: 64, data: WALL
-      step = var :step, 0
-      tall = var :_tall, 0
+      step = 0
+      tall = 0
       func :walls, on_chip: true do
         repeat(128) do |col|
           tall = 40 + (((col * 11) + (step * 7)) % 200)
@@ -300,8 +300,8 @@ class TestSNESChipColumns < Minitest::Test
   def test_many_one_tile_runs_picked_at_any_line_look_as_on_the_interpreter
     game = VBlank.game("CHIP DOTS", consoles: %i[snes], variants: { snes: :superfx }) do
       screen :bitmap
-      step = var :step, 0
-      spent = var :_spent, 0
+      step = 0
+      spent = 0
       game_loop do
         step += 1
         repeat(14) do |across|
@@ -342,7 +342,7 @@ class TestSNESChipColumns < Minitest::Test
     game = VBlank.game("CHIP CLEARS", consoles: %i[snes], variants: { snes: :superfx }) do
       screen :bitmap
       image :wall, width: 64, height: 64, data: WALL
-      step = var :step, 0
+      step = 0
       func :walls, on_chip: true do
         repeat(6) { |col| draw_column_at :wall, slice: col + step, x: (col * 9) + (step % 5), top: 70, height: 40 }
       end
@@ -383,8 +383,8 @@ class TestSNESChipColumns < Minitest::Test
     b.instance_eval do
       screen :bitmap
       image :wall, width: 64, height: 64, data: WALL
-      step = var :step, 0
-      spent = var :spent, 0
+      step = 0
+      spent = 0
       func :walls, on_chip: true do
         repeat(columns) { |col| draw_column_at :wall, slice: col + step, x: col, top: 112 - (tall / 2), height: tall }
       end

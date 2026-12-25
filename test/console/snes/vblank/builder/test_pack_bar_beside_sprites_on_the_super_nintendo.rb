@@ -102,8 +102,8 @@ class TestPackBarBesideSpritesOnTheSuperNintendo < Minitest::Test
       colors :hurt, %i[transparent yellow blue]
       SPRITES.times { |n| image(:"craft_#{n}", width: 32, height: 32, colors: :hero, places: SPRITE_PLACES.fetch(n)) }
       image(:crossing, width: CROSSING_SIDE, height: CROSSING_SIDE, colors: :hero, places: Array.new(CROSSING_SIDE**2, 1)) if crossing
-      var :state, 0
-      walk = var :walk, 0
+      state = 0
+      walk = 0
       scene(:stage) do
         layer(:scenery) do
           arena = background :arena, tiles: :arena_tiles, map: [ARENA_FIRST_ROW, *Array.new(31) { ARENA_ROW }]
@@ -122,6 +122,7 @@ class TestPackBarBesideSpritesOnTheSuperNintendo < Minitest::Test
         end
       end
       game_loop do
+        state = 0 if pressed(:a) # a write, so that state is a number the game keeps
         walk += 1
         call({ 0 => :stage }, number: :state)
       end

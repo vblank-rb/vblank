@@ -20,8 +20,8 @@ class TestSNESChipBlit < Minitest::Test
       image(:ball, "." => :transparent, "#" => :yellow) { TestSNESChipBlit::BALL }
       image(:box, "#" => :red, "+" => :blue) { TestSNESChipBlit::BOX }
       image(:wide, "#" => :green, "." => :transparent) { TestSNESChipBlit::WIDE }
-      n = var :n, 0
-      c = var :c, 0
+      n = 0
+      c = 0
       game_loop do
         clear_screen :cyan
         blit :ball, (n * 7) - 30, (n * 5) - 20
@@ -47,7 +47,7 @@ class TestSNESChipBlit < Minitest::Test
     VBlank.game("CHIP THREE PICTURES", consoles: %i[snes]) do
       screen :bitmap
       image(:ball, "." => :transparent, "#" => :yellow) { TestSNESChipBlit::BALL }
-      n = var :n, 0
+      n = 0
       game_loop do
         clear_screen :black
         repeat(3) { |i| blit :ball, (i * 60) + (n & 7), 50 }
@@ -65,7 +65,7 @@ class TestSNESChipBlit < Minitest::Test
       screen :bitmap
       image(:ball, "." => :transparent, "#" => :yellow) { TestSNESChipBlit::BALL }
       image(:box, "#" => :red, "+" => :blue) { TestSNESChipBlit::BOX }
-      n = var :n, 0
+      n = 0
       func :walls, on_chip: true do
         repeat(20) { |col| draw_column_at :box, slice: col + n, x: (col * 3) + 60, top: 40 + (col & 7), height: 30 + col }
       end
@@ -87,8 +87,8 @@ class TestSNESChipBlit < Minitest::Test
     VBlank.game("CHIP SUMS PICTURES", consoles: %i[snes]) do
       screen :bitmap
       image(:ball, "." => :transparent, "#" => :yellow) { TestSNESChipBlit::BALL }
-      n = var :n, 0
-      total = var :total, 0
+      n = 0
+      total = 0
       func :sums, on_chip: true do
         repeat(8) { |i| total += i + n }
       end

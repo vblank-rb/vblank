@@ -21,7 +21,7 @@ class TestFadeByStepsOnTheSuperNintendo < Minitest::Test
       image :brick, width: 8, height: 8, data: Array.new(64, rgb(3, 17, 29))
       tiles :ground, "#" => :brick
       background :field, tiles: :ground, map: ["#" * 32] * 32
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         said.each { |passes, fade| instance_exec(&fade) if pass >= passes.first && pass <= passes.last }

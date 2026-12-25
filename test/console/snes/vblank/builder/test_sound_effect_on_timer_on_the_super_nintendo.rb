@@ -34,7 +34,7 @@ class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: NOMINAL, tick_count_at_song_start: 0 # the effects stay on the driver's count
       list = sound_effects :sfx, { chime: effect }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play :chime if count % ASKED_EVERY == ASKED_ON
         count = count + 1

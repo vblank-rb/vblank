@@ -73,7 +73,7 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
       sound_driver interrupts_per_second: WAKES, effects_tempo: :song, tick_count_at_song_start: 255 / 256r
       list = sound_effects :sfx, effects
       music = songs :music, tunes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count.zero?
         list.play :chime if count % ASKED_EVERY == ASKED_ON

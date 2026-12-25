@@ -61,8 +61,8 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
       end
       first_pictures = first.map { |n| test.declare_picture(self, n) }
       second_pictures = second.map { |n| test.declare_picture(self, n) }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       row = lambda do |pictures|
         pictures.each_with_index do |name, at|
           if mixed && at >= 4
@@ -119,8 +119,8 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
       colors :walking, SceneColorLists.full_list(20)
       colors :dusk, SceneColorLists.full_list(22)
       test.declare_picture(self, 21)
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) do
         first_pictures.each_with_index { |name, at| sprite name, at: [at * 8, 0] }
         walker = sprite :sprite_picture21, at: [56, 0]
@@ -181,8 +181,8 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
         colors :"walk#{n}", SceneColorLists.full_list(n)
         colors :"dusk#{n}", SceneColorLists.full_list(20 + (n % 12))
       end
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       row = lambda do |lists|
         lists.each_with_index do |n, at|
           walker = sprite :walker, at: [at * 8, 0]
@@ -285,8 +285,8 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
       shows = poses > 1 ? { frames: walk, rate: 60 } : { image: walk.first }
       [10, 11, 12, 13].each { |n| colors :"list#{n}", SceneColorLists.full_list(n) }
       players.each_with_index { |n, at| colors :"list#{n}", test.player_list(n, at) }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:title) do
         title_pictures.each_with_index { |name, at| sprite name, at: [at * 8, 0] }
         [10, 11].each_with_index do |n, at|
@@ -383,13 +383,16 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
       colors :calm, [:transparent, :green]
       colors :hurt, [:transparent, :red]
       image(:ship, width: 8, height: 8, colors: :calm, places: Array.new(64, 1))
-      state = var :state, 0
+      state = 0
       scene(:stage) do
         wait_vblank
         wait_vblank
         sprite :ship, at: [40, 40], draw_with: :hurt
       end
-      game_loop { call({ 0 => :stage }, number: :state) }
+      game_loop do
+        state = 0 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :stage }, number: :state)
+      end
     end
 
     shown = (1..4).map { |frames| shown_by(prog, frames).pixel(44, 44) }
@@ -484,8 +487,8 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
         image(:spark, width: 2, height: 1, colors: :walker_list, places: [3, 4])
       end
       spark_spot = SPARK_SPOT
-      state = var :state, (stage_list == :shown_first ? 1 : 0)
-      tick = var :tick, 0
+      state = stage_list == :shown_first ? 1 : 0
+      tick = 0
       if stage_list
         colors :stage_list, test.stage_list
         stage_pictures = test::STAGE_PICTURE_LISTS.map { |n| test.declare_picture(self, n) }
@@ -595,8 +598,8 @@ class TestSceneSpriteColorsOnTheSuperNintendo < Minitest::Test
       both = test.declare_picture(self, 30)
       first_pictures = (0...7).map { |n| test.declare_picture(self, n) }
       second_pictures = (8...15).map { |n| test.declare_picture(self, n) }
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) do
         sprite both, at: [0, 0]
         first_pictures.each_with_index { |name, at| sprite name, at: [(at + 1) * 8, 0] }

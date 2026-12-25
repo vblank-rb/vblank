@@ -24,7 +24,7 @@ class TestSoundEffectsAtOnceOnTheSuperNintendo < Minitest::Test
       enable_sound
       sound_driver(interrupts_per_second: WAKES, effects_at_once: cap)
       fx = sound_effects :sfx, effects
-      pass = var(:pass, 0)
+      pass = 0
       game_loop do
         pass = pass + 1
         # All ten at once, then three more on later passes with some of them still sounding, and e5 asked again while it sounds.
@@ -59,7 +59,7 @@ class TestSoundEffectsAtOnceOnTheSuperNintendo < Minitest::Test
       sound_driver interrupts_per_second: WAKES
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       fx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.each_key { |name| fx.play name } if pass == 35

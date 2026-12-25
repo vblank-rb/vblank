@@ -16,7 +16,7 @@ class TestGroupedEffectsOnTheTimerOnTheSuperNintendo < Minitest::Test
                          parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: key, length: 4)])])]
       end
       sfx = sound_effects :sfx, lists
-      count = var(:count, 0)
+      count = 0
       game_loop do
         sfx.play :b if count == 5 || count == 20
         sfx.play :a if count == 40

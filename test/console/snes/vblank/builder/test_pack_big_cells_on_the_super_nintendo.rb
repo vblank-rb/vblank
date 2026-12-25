@@ -77,9 +77,10 @@ class TestPackBigCellsOnTheSuperNintendo < Minitest::Test
         end
         world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 2, cell: 16,
                                    set_cells: [letter, turned]
-        which = var :which, letter
-        pass = var :pass, 0
+        which = letter
+        pass = 0
         game_loop do
+          which = letter if pressed(:a) # a write, so that which is a number the game keeps
           wait_vblank
           pass += 1
           if pass == 2
@@ -116,9 +117,10 @@ class TestPackBigCellsOnTheSuperNintendo < Minitest::Test
         lamp = tile_pictures :lamp, tiles: { pack[:video].tile(17) => [pack[:video].tile(19), pack[:video].tile(3)] }
         world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 2, cell: 16,
                                    set_cells: [written]
-        which = var :which, written
-        pass = var :pass, 0
+        which = written
+        pass = 0
         game_loop do
+          which = written if pressed(:a) # a write, so that which is a number the game keeps
           wait_vblank
           pass += 1
           world.set_cell pass - 1, 0, which if pass == 2

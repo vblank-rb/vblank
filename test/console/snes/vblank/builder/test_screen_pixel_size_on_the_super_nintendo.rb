@@ -27,8 +27,8 @@ class TestScreenPixelSizeOnTheSuperNintendo < Minitest::Test
       image(:face, "." => :transparent, "#" => :orange) { FACE }
       right = screen_width - 1
       bottom = screen_height - 1
-      x = var :x, 10
-      walk = var :walk, -8
+      x = 10
+      walk = -8
       game_loop do
         clear_screen :blue
         fill_rect 0, 0, screen_width, 2, :white
@@ -98,7 +98,7 @@ class TestScreenPixelSizeOnTheSuperNintendo < Minitest::Test
       screen :bitmap, pixel_size: 2
       image(:wall, "r" => :red, "g" => :green, "b" => :blue, "y" => :yellow, "w" => :white,
                    "." => :transparent) { WALL }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         clear_screen :black
@@ -123,7 +123,7 @@ class TestScreenPixelSizeOnTheSuperNintendo < Minitest::Test
       screen :bitmap, pixel_size: 2
       image(:wall, "r" => :red, "g" => :green, "b" => :blue, "y" => :yellow, "w" => :white,
                    "." => :transparent) { WALL }
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         clear_screen :black
@@ -151,7 +151,7 @@ class TestScreenPixelSizeOnTheSuperNintendo < Minitest::Test
       image(:wall, "r" => :red, "g" => :green, "b" => :blue, "y" => :yellow, "w" => :white,
                    "." => :transparent) { WALL }
       image(:ball, "#" => :magenta, "." => :transparent) { BALL }
-      step = var :step, 0
+      step = 0
       clear_screen :black
       fill_rect 0, 56, screen_width, 56, :gray
       repeat(screen_width) do |column|

@@ -12,11 +12,11 @@ class TestSNESVerifier < Minitest::Test
       screen :tiled
       image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
       hero = sprite :dot, at: [30, 40]
-      steps = var :steps, 7
-      background_color = var :seen, 0
+      steps = 7
+      seen = 0
       game_loop do
         wait_vblank
-        background_color += 1
+        seen += 1
         if held(:right)
           steps += 1
           hero.x = 50
@@ -100,7 +100,7 @@ class TestSNESVerifier < Minitest::Test
 
   def test_a_step_holds_the_second_controllers_buttons
     built = VBlank.build("JOINS", console: :snes, out: StringIO.new, err: StringIO.new) do
-      joins = var :joins, 0
+      joins = 0
       game_loop { joins += 1 if pressed(:start, player: 2) }
     end
     reader = Verifier.new(built, frames: 8, vars: built.var_addresses)
@@ -176,7 +176,7 @@ class TestSNESVerifier < Minitest::Test
       screen :bitmap
       enable_sound
       define_sound :ping, frequency: 880, decay: :none
-      n = var :n, 0
+      n = 0
       game_loop do
         beep :ping if n == 3
         n += 1

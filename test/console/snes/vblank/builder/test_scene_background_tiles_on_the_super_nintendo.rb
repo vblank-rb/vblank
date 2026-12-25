@@ -17,8 +17,8 @@ class TestSceneBackgroundTilesOnTheSuperNintendo < Minitest::Test
       first = ManyTiles.declare(self, :one_set, 600, :red)
       second = ManyTiles.declare(self, :two_set, 600, :green, from: 600)
       instance_eval(&shown_by_every_screen) if shown_by_every_screen
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :one, tiles: :one_set, map: first }
       scene(:two) { background :two, tiles: :two_set, map: second }
       game_loop do
@@ -57,8 +57,8 @@ class TestSceneBackgroundTilesOnTheSuperNintendo < Minitest::Test
       water = tile_pictures :water, colors: :pond, tiles: { top: %i[red_tile blue_tile] }
       tiles :near, "w" => water[:top], "#" => :green_tile, "o" => :two_set_1
       tiles :far, "#" => :filler, "g" => :green_tile, "w" => water[:top], "o" => :two_set_2
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :one, tiles: :one_set, map: first }
       scene(:two) do
         ground = background(:ground, tiles: { near: :near, far: :far },

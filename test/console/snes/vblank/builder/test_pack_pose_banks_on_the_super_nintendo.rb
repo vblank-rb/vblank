@@ -162,6 +162,8 @@ class TestPackPoseBanksOnTheSuperNintendo < Minitest::Test
     switch = SWITCH_AT
     Dir.mktmpdir do |folder|
       program = game_of(folder, each_pass: -> {
+        # `var`: this block is run in each pass, where a plain local starts again each time; `var`
+        # keeps the number from one pass to the next.
         tick = var :tick, 0
         state = var :state, 0
         tick += 1

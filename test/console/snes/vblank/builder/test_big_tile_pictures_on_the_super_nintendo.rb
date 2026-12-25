@@ -38,7 +38,7 @@ class TestBigTilePicturesOnTheSuperNintendo < Minitest::Test
       blocks = tile_pictures :blocks, colors: :block, tiles: { soft: %i[first second] }
       tiles :stage, "s" => blocks[:soft], "#" => :wall
       background :ground, tiles: :stage, map: ["s#s"]
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         instance_exec(blocks, tick, &step)
@@ -90,7 +90,7 @@ class TestBigTilePicturesOnTheSuperNintendo < Minitest::Test
       blocks = tile_pictures :blocks, colors: :block, tiles: { soft: %i[first second] }
       tiles :stage, "s" => blocks[:soft], "#" => :wall
       ground = background :ground, tiles: :stage, map: ["s#s"]
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         instance_exec(blocks, ground, tick, &step)

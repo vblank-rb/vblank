@@ -47,7 +47,7 @@ class TestSNESCappedEffectsWakeBound < Minitest::Test
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       fx = sound_effects :sfx, effects
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 2
         music_volume 60 if count == 30

@@ -26,9 +26,9 @@ class TestSNESBackgroundBoxCost < Minitest::Test
       layer(:back) { background :sky, tiles: :sky_set, map: Array.new(32) { "#" * 32 } }
       layer :front do
         dialogue = background :dialogue, tiles: :box_set, map: Array.new(32) { "#" * 32 }
-        passes = var :passes, 0
-        across = var :across, 0
-        tall = var :tall, 0
+        passes = 0
+        across = 0
+        tall = 0
         game_loop do
           passes += 1
           across = 40 + (passes & 63)

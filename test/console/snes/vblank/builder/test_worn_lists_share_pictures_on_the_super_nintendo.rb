@@ -35,6 +35,8 @@ class TestWornListsSharePicturesOnTheSuperNintendo < Minitest::Test
       colors :first_list, SceneColorLists.full_list(1)
       colors :second, SceneColorLists.full_list(2)
       colors :third, FLASH
+      # `var`: `showing:` above the loop follows a `var` as the game runs; a plain number is read
+      # once there, and the cartridge then holds no choice between the lists.
       shown = var :shown, which
       pictures.each_with_index do |places, n|
         image :"picture#{n}", width: SIZE, height: SIZE, colors: :first_list, places: places
@@ -64,8 +66,11 @@ class TestWornListsSharePicturesOnTheSuperNintendo < Minitest::Test
         one.draw_with :second
         two.draw_with :third
       end
-      var :state, 0
-      game_loop { call({ 0 => :stage }, number: :state) }
+      state = 0
+      game_loop do
+        state = 0 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :stage }, number: :state)
+      end
     end
     b.finalize_program
     b.program
@@ -91,6 +96,7 @@ class TestWornListsSharePicturesOnTheSuperNintendo < Minitest::Test
       colors :third, FLASH
       colors :shape, %i[transparent white black]
       colors :shape_flash, %i[transparent red black]
+      # `var`: as above, so that the list is chosen as the game runs.
       shown = var :shown, 0
       pictures.each_with_index do |places, n|
         image :"picture#{n}", width: SIZE, height: SIZE, colors: :first_list, places: places
@@ -134,8 +140,11 @@ class TestWornListsSharePicturesOnTheSuperNintendo < Minitest::Test
       recolor :list7, :list6 if last_list_recolored
       scene(:one) { PICTURES.times { |n| sprite :"picture#{n}", at: [(n % COLUMNS) * SIZE, (n / COLUMNS) * SIZE] } }
       scene(:two) { PICTURES.times { |n| sprite :"picture#{n + PICTURES}", at: [(n % COLUMNS) * SIZE, (n / COLUMNS) * SIZE] } }
-      var :state, 0
-      game_loop { call({ 0 => :one, 1 => :two }, number: :state) }
+      state = 0
+      game_loop do
+        state = 0 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :one, 1 => :two }, number: :state)
+      end
     end
     b.finalize_program
     b.program
@@ -177,8 +186,11 @@ class TestWornListsSharePicturesOnTheSuperNintendo < Minitest::Test
         end
         solid.last(6).each_with_index { |name, at| sprite name, at: [at * 8, 152] }
       end
-      var :state, 0
-      game_loop { call({ 0 => :one, 1 => :two }, number: :state) }
+      state = 0
+      game_loop do
+        state = 0 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :one, 1 => :two }, number: :state)
+      end
     end
     b.finalize_program
     b.program
@@ -218,6 +230,7 @@ class TestWornListsSharePicturesOnTheSuperNintendo < Minitest::Test
       enemy = instance_exec(:enemy, ENEMY_POSES, :list5, 200, &poses)
       sign = instance_exec(:sign, 1, :list4, 300, &poses).first
       instance_exec(:ghost, 1, :list6, 400, &poses)
+      # `var`: as above, so that the list is chosen as the game runs.
       worn = var :worn, shown
       scene(:title) { layer(:ghosts, shows: 100, shows_behind: 100) { sprite :ghost0, at: [0, 0] } }
       scene(:stage) do
@@ -230,8 +243,11 @@ class TestWornListsSharePicturesOnTheSuperNintendo < Minitest::Test
         sprite :enemy, frames: enemy, rate: 60, at: [128, 0]
         sprite(sign, at: [160, 0]).draw_with :list4
       end
-      var :state, 1
-      game_loop { call({ 0 => :title, 1 => :stage }, number: :state) }
+      state = 1
+      game_loop do
+        state = 1 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :title, 1 => :stage }, number: :state)
+      end
     end
     b.finalize_program
     b.program

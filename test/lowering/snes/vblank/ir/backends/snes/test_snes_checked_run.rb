@@ -271,6 +271,7 @@ class TestSNESCheckedRun < Minitest::Test
 
   def test_a_game_that_never_waits_runs_to_its_end
     run = checked do
+      # `var`: with no game loop, a plain number is settled when the game is built.
       x = var :x, 5
       x = x * x
     end
@@ -324,8 +325,8 @@ class TestSNESCheckedRun < Minitest::Test
       song(:tune) { voice(:lead) { 64.times { note :C4, :eighth; note :E4, :sixteenth } } }
       play_song :tune
       beep :high
-      work = var :work, 0
-      size = var :size, 0
+      work = 0
+      size = 0
       game_loop do
         size = (size + 13) % 700
         repeat(size + 100) { work += 1 }
@@ -347,8 +348,8 @@ class TestSNESCheckedRun < Minitest::Test
       enable_sound
       song(:tune) { voice(:lead) { 64.times { note :C4, :eighth; note :E4, :sixteenth } } }
       play_song :tune
-      work = var :work, 0
-      size = var :size, 0
+      work = 0
+      size = 0
       game_loop do
         size = (size + 13) % 700
         repeat(size + 100) { work += 1 }
@@ -374,7 +375,7 @@ class TestSNESCheckedRun < Minitest::Test
     program = VBlank.game("LATE WAKE", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if pass == 20
@@ -399,7 +400,7 @@ class TestSNESCheckedRun < Minitest::Test
     program = VBlank.game("LATE END", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.each_key { |name| sfx.play name } if pass == 20

@@ -45,7 +45,7 @@ class TestRowSongAfterAPlainOneOnTheSuperNintendo < Minitest::Test
       song(:tune) { |s| s.voice(:lead) { |v| 16.times { v.note :C5, :quarter } } }
       song(:other) { |s| s.voice(:lead) { |v| 16.times { v.note :G4, :quarter } } }
       sfx = sound_effects :sfx, { chime: chime }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         play_song :tune if count == 5
         asks.each do |ask|
@@ -69,7 +69,7 @@ class TestRowSongAfterAPlainOneOnTheSuperNintendo < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 133)
       music = songs :music, tunes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 5
         music.play 1, sent_after_rows: 100 if count == 30
@@ -86,7 +86,7 @@ class TestRowSongAfterAPlainOneOnTheSuperNintendo < Minitest::Test
       sound_driver interrupts_per_second: Rational(8000, 133)
       song(:tune) { |s| s.voice(:lead) { |v| 16.times { v.note :C5, :quarter } } }
       song(:other) { |s| s.voice(:lead) { |v| 16.times { v.note :G4, :quarter } } }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         play_song :tune if count == 5
         play_song :other, sent_after_rows: 100 if count == row_on_pass

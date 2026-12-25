@@ -102,7 +102,7 @@ class TestFadeOnTheSuperNintendo < Minitest::Test
       tiles :set, "#" => :art
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
       field.scroll_to 0, 0
-      started = var :started, 0
+      started = 0
       game_loop do
         started += 1
         flash_screen :black, frames: frames if started == 2

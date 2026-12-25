@@ -26,7 +26,7 @@ class TestBackgroundBoxOnTheSuperNintendo < Minitest::Test
       layer(:back) { sky = background :sky, tiles: :sky_set, map: Array.new(32) { "#" * 32 } }
       layer :front do
         background :dialogue, tiles: :box_set, map: Array.new(4) { "#" * 32 }
-        passes = var :passes, 0
+        passes = 0
         game_loop do
           passes += 1
           sky.show_only_inside passes * 9, 20, 120, 100 + (passes * 20)

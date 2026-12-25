@@ -147,7 +147,7 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
       sound_driver interrupts_per_second: Rational(8000, 133)
       sfx = sound_effects :sfx, effects
       music = songs :music, tunes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         count += 1
         if count == 1
@@ -182,8 +182,8 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 67)
       sfx = sound_effects :sfx, { a: chime }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         works.each_with_index do |turns, at|
           if count == 5 + (at * 5)
@@ -203,8 +203,8 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 255)
       sfx = sound_effects :sfx, effects
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         if count % 9 == 5
           repeat(1) { busy += 1 }
@@ -229,7 +229,7 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
       sound_driver interrupts_per_second: Rational(800, 7)
       sfx = sound_effects :sfx, effects
       music = songs :music, tunes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         count += 1
         if count == 20
@@ -255,8 +255,8 @@ class TestSNESCallSendHeldToTheCall < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 40)
       song(:tune) { |s| s.voice(:lead) { |v| 16.times { v.note :C5, :quarter } } }
-      count = var(:count, 0)
-      busy = var(:busy, 0)
+      count = 0
+      busy = 0
       game_loop do
         if count == 5
           repeat(6_000) { busy += 1 }

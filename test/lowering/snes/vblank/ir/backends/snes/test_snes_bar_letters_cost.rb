@@ -36,8 +36,8 @@ class TestSNESBarLettersCost < Minitest::Test
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
       bar = status_bar :bar, tiles: :bar_tiles, map: [names.first * 32, names.first * 32], top: screen_height - 16
       text = table :text, Array.new(64) { |n| (n * 7) % names.length }
-      shift = var :shift, 0
-      column = var :column, 0
+      shift = 0
+      column = 0
       game_loop do
         letters.times do |col|
           if column_kept

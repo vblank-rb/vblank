@@ -27,9 +27,9 @@ class TestSceneBackdropOnTheSuperNintendo < Minitest::Test
     b.instance_eval do
       screen :tiled
       ScreenBackdropGames.declare_corner_tile(self)
-      state = var :state, 0
+      state = 0
       tick = 0
-      faded = var :faded, 0
+      faded = 0
       scene(:board) { background :board, tiles: :corner_set, map: ["c"] }
       scene(:title) do
         screen(:tiled, backdrop: sky)

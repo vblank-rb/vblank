@@ -155,13 +155,14 @@ class TestSpritesOnALineOnTheSuperNintendo < Minitest::Test
                     places: Array.new(256) { |at| (at / 16 >= 8) && ((at % 16) >= 8) ? 0 : random.rand(1..2) }
         name
       end
-      var :state, 1
+      state = 1
       scene(:title) { sprite :word, at: [40, 40] }
       scene(:crowded) do
         sprite :far, at: [80, 150], facing: names.to_h { |name| [name, name] }
         17.times { |i| sprite :"row#{i}", at: [i * 14, 80], image: names.last }
       end
       game_loop do
+        state = 1 if pressed(:a) # a write, so that state is a number the game keeps
         call({ 0 => :title, 1 => :crowded }, number: :state)
       end
     end

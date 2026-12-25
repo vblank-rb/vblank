@@ -56,7 +56,7 @@ class TestSNESBRRAsGiven < Minitest::Test
     cartridge = VBlank.build("BRRHEARD", console: :snes, out: nil, err: nil) do
       enable_sound
       clip = sample :clip, brr: bytes, brr_loop: loop_at, rate: 32_000
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         clip.play(loop: true) if pass == 3

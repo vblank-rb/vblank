@@ -29,7 +29,7 @@ class TestSNESVerifierInARactor < Minitest::Test
         music = songs :music, [score.new(parts: [score::Part.new(plays: :hum, notes: [score::Note.new(at: 0, hz: 440)])],
                                          length: 96)]
         hero = sprite :dot, at: [30, 40]
-        steps = var :steps, 7
+        steps = 7
         game_loop do
           music.play 0
           steps += 1

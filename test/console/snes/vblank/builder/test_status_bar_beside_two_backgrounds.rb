@@ -42,7 +42,7 @@ class TestStatusBarBesideTwoBackgrounds < Minitest::Test
         sprite :over_bar, at: [100, BAR_TOP + 2]
       end
       status_bar :score, tiles: :bar_tiles, map: ["gy" * 16, "gy" * 16], top: BAR_TOP
-      moved = var :moved, 0
+      moved = 0
       game_loop do
         if moved < DRIFT
           moved += 8

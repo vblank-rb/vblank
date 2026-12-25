@@ -29,8 +29,8 @@ class TestSceneSpriteTilesOnTheSuperNintendo < Minitest::Test
       first = test.declare_pictures(self, :one, 1)
       second = test.declare_pictures(self, :two, 301)
       image(:both, "#" => :white) { "########\n" * 8 } if shared
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) do
         sprite first.first, at: [0, 0], frames: first, rate: 2
         sprite :both, at: [100, 100] if shared
@@ -81,9 +81,9 @@ class TestSceneSpriteTilesOnTheSuperNintendo < Minitest::Test
       screen :tiled
       first = test.declare_pictures(self, :one, 1)
       second = test.declare_pictures(self, :two, 301)
-      opened = var :opened, -1
-      state = var :state, 0
-      tick = var :tick, 0
+      opened = -1
+      state = 0
+      tick = 0
       scene(:one) { sprite first.first, at: [0, 0], frames: first, rate: 2 }
       scene(:two) { sprite second.first, at: [0, 0], frames: second, rate: 2 }
       game_loop do

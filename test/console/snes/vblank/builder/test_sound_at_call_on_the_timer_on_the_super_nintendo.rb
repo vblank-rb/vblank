@@ -83,7 +83,7 @@ class TestSoundAtCallOnTheTimerOnTheSuperNintendo < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: rate
       sfx = sound_effects :sfx, lists
-      count = var(:count, 0)
+      count = 0
       game_loop do
         asks.each { |name, at_call| at_call ? sfx.play(name, now: true) : sfx.play(name) } if count & 15 == 5
         count += 1
