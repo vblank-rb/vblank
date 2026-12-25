@@ -523,6 +523,63 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # --- one drawn number that several names hold ---
 
+  def test_an_array_item_that_holds_a_draw_changes_alone
+    agrees("row = [r, 0], row[0] += 1", reads: %i[a b], passes: 3) do
+      a = 0
+      b = 0
+      r = rand(4..4)
+      row = [r, 0]
+      game_loop do
+        row[0] += 1
+        a = row[0]
+        b = r
+      end
+    end
+  end
+
+  def test_an_array_of_a_shared_draw_changed_at_a_place_the_game_works_out
+    agrees("row[i] += 1 where row holds r", reads: %i[a b], passes: 3) do
+      a = 0
+      b = 0
+      i = 0
+      r = rand(4..4)
+      row = [r, 0]
+      game_loop do
+        row[i] += 1
+        a = row[i]
+        b = r
+        i = 1 - i
+      end
+    end
+  end
+
+  def test_each_item_of_an_array_made_of_one_draw_changes_alone
+    agrees("Array.new(3, rand)", reads: %i[a b], passes: 3) do
+      a = 0
+      b = 0
+      row = Array.new(3, rand(4..4))
+      game_loop do
+        row[0] += 1
+        a = row[0]
+        b = row[1]
+      end
+    end
+  end
+
+  def test_a_dup_of_an_array_of_a_draw_keeps_its_own_number
+    agrees("row.dup", reads: %i[a b], passes: 3) do
+      a = 0
+      b = 0
+      row = [rand(4..4), 0]
+      copy = row.dup
+      game_loop do
+        row[0] += 1
+        a = row[0]
+        b = copy[0]
+      end
+    end
+  end
+
   def test_a_block_keeps_the_draw_its_name_held
     agrees("kept = -> { m }, n += 1", reads: %i[a b], passes: 2) do
       a = 0
@@ -563,6 +620,20 @@ class TestPlainRubyAnswers < Minitest::Test
       game_loop do
         a = d.x
         b = n
+      end
+    end
+  end
+
+  def test_an_array_item_changed_above_the_loop_leaves_the_draw
+    agrees("repeat(2) { row[0] += 1 }", reads: %i[a b], passes: 2) do
+      a = 0
+      b = 0
+      r = rand(4..4)
+      row = [r, 0]
+      repeat(2) { row[0] += 1 }
+      game_loop do
+        a = row[0]
+        b = r
       end
     end
   end

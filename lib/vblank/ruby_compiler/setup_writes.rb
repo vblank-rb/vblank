@@ -276,7 +276,7 @@ module VBlank
 
       # Where the setting up last wrote a number of a line that the start +node+ reads, or nil.
       private def setup_write_mark_read(node)
-        return unless node.kind == :set && @ruby_compiler_write_marks
+        return unless %i[set list_set].include?(node.kind) && @ruby_compiler_write_marks
 
         names = node.walk.reject { |each| each.equal?(node) }.flat_map { |each| each.attrs.values }.grep(Symbol)
         # A line's number: a draw, or the number the build gave a local.

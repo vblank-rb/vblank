@@ -1421,12 +1421,13 @@ module VBlank
 
       # The `var` that setup put at place +at+ of a plain Array, `vars[-1]` of
       # `Array.new(n) { var ... }`: a place written in the game, so known while the game
-      # is built. Nil where the item is anything else.
+      # is built. Nil where the item is anything else. A drawn number another place holds too
+      # is a plain number to Ruby, which the Array keeps of its own (Places#shares_draw?).
       def var_handle_item(array, at)
         return unless array.instance_of?(Array) && at.is_a?(Integer)
 
         item = array[at]
-        item if item.is_a?(DSL::Value) && item.handle?
+        item if item.is_a?(DSL::Value) && item.handle? && !(SetupWrites.draw?(item) && @places.shares_draw?(array))
       end
 
       # `vars[at] += 1` on a `var` in an Array changes the variable, as `count += 1` does on

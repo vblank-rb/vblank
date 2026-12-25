@@ -740,8 +740,8 @@ module VBlank
       # numbers.
       def kind_of_items
         @array.each { |item| Fractions.refuse_unkept_place!(item, @place) }
-        kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
-        refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
+        kinds = @array.compact.map { |item| kind_of_setup_item(item) }.uniq
+        refuse!("An Array that holds #{item_words(@array.compact.find { |item| kind_of_setup_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
         return note_started_mixed_named! if (kinds & %i[words state]).any? && kinds.size > 1 && (kinds - %i[flag number words state]).empty?
         return note_started_mixed! if kinds.sort == %i[flag number]
         return note_started_fractions! if kinds.sort == %i[fraction number]
@@ -749,6 +749,14 @@ module VBlank
         refuse!("An Array that holds #{kinds.map { |each| KINDS.fetch(each) }.join(' and ')}, and that the game changes,") if kinds.size > 1
         refuse!("An Array of #{KINDS.fetch(kinds.first)} that also holds nil, and that the game changes,") if NAMED_KINDS.include?(kinds.first) && kinds.first != :words && @array.any?(&:nil?)
         kinds.first
+      end
+
+      # The kind of +item+ as setup left it: a drawn number another place holds too is a whole
+      # number where the Array holds only those and whole numbers (Places#shares_draw?).
+      private def kind_of_setup_item(item)
+        return ArrayRoom.kind_of_item(item) unless SetupWrites.draw?(item)
+
+        :number if @builder.compiled_places.shares_draw?(@array) && @array.all? { |each| each.nil? || each.is_a?(Integer) || SetupWrites.draw?(each) }
       end
 
       # Setup left both true or false and whole numbers in the Array: it holds either, with a byte
@@ -816,7 +824,7 @@ module VBlank
         name = @builder.compiled_array_name(@label, @array, @place)
         @builder.note_collection_line(name, @settings.line) if @settings.line
         items = start_numbers
-        filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
+        filled = items.size == capacity && !@sized && items.uniq.one? && !SetupWrites.draw?(items.first) ? items.first : nil
         @list = declare_with_items(name, items, filled, width: item_width, holds: @kind == :fraction ? 0.0 : nil)
         note_width_choice
         declare_absent if or_nil?
@@ -851,7 +859,7 @@ module VBlank
             list = @builder.declare_list(name, capacity: [capacity, 1].max, width: width, fast: @settings.fast, holds: holds, full_of: filled)
             @made << @builder.statement_mark.last
             pushed = @builder.statement_mark
-            items.each { |item| list.push(item) } unless filled
+            push_start_items(list, items) unless filled
             @builder.note_list_start_pushes(list.name, @builder.recorded_after(pushed).dup)
             list
           end
@@ -865,6 +873,13 @@ module VBlank
       # it.
       private def note_beside_items(name)
         @builder.note_array_part(name, @builder.collections_from_arrays.fetch(@list.name).to_s)
+      end
+
+      # Pushes +items+ on to +list+. A drawn number is pushed as 0 and stored after the line that
+      # draws it (SetupWrites#at_boot), so the items keep their places.
+      private def push_start_items(list, items)
+        items.each { |item| list.push(SetupWrites.draw?(item) ? 0 : item) }
+        items.each_with_index { |item, at| list[at] = item if SetupWrites.draw?(item) }
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.

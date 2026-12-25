@@ -2432,6 +2432,11 @@ module VBlank
         places
       end
 
+      # Does another place hold a number that an item of +array+ drew with `rand`? In Ruby each
+      # place keeps its own, so such an Array the game changes keeps its numbers in a list
+      # (ArrayRoom), and one whose draws are all its own writes each item's variable.
+      def shares_draw?(array) = array.any? { |item| SetupWrites.draw?(item) && places_holding(item.name).size > 1 }
+
       # The builder's own instance variables (`@held`) that hold what +holds+ is true of: a field of
       # the game block is a place of its own to Ruby, though no part of the game is behind it.
       def builder_fields_holding(&holds)
