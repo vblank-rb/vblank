@@ -419,6 +419,49 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_plain_write_between_two_loops_the_console_runs_above_the_loop
+    agrees("a write between two `repeat`s above the loop", reads: %i[out], passes: 3) do
+      v = var(:v, 2)
+      x = 1
+      w = 0
+      out = 0
+      x += 2
+      repeat(v) { w += 5 }
+      x += 1
+      repeat(3) { w += v + x }
+      x += 1
+      game_loop do
+        x += 4 if v < 5
+        out = x + (w * 1000)
+      end
+    end
+    agrees("a write after a `repeat` that read the number", reads: %i[out], passes: 3) do
+      v = var(:v, 2)
+      x = 1
+      w = 0
+      out = 0
+      repeat(v) { w += x }
+      x += 1
+      repeat(3) { w += x }
+      x += 1
+      game_loop { out = x + (w * 100) }
+    end
+    agrees("writes of an item and a field between two `repeat`s", reads: %i[out], passes: 3) do
+      v = var(:v, 2)
+      at = AnswerPoint.new(1, 0, 0)
+      row = [1, 2]
+      w = 0
+      out = 0
+      repeat(v) { w += at.x + row[0] }
+      at.x += 1
+      row[0] += 3
+      repeat(3) { w += at.x + row[0] }
+      at.x += 1
+      row[0] += 1
+      game_loop { out = at.x + (row[0] * 100) + (w * 10_000) }
+    end
+  end
+
   # A name that is a `func` stays a plain call.
   def test_a_func_picked_by_name_above_the_loop
     agrees("call mode, a func", reads: %i[a], passes: 3) do

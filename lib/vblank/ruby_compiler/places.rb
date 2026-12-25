@@ -3069,8 +3069,12 @@ module VBlank
         @variables[key] = @builder.with_part_owners(owners) do
           kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place, [key].freeze)
         end
-        store_numbers_set_again(@variables[key], sets) if sets
-        note_started_in_setup(key, start) unless sets
+        if sets
+          store_numbers_set_again(@variables[key], sets)
+          note_started_in_setup(key, sets.last.number, stored: @builder.numbers_set_in_setup(key.name).size)
+        else
+          note_started_in_setup(key, start)
+        end
         @variables[key]
       end
 
@@ -3084,25 +3088,27 @@ module VBlank
         sets && sets.last.number != start ? sets.first.number : start
       end
 
-      # The variable of the game block's own local +key+ was made while setup still ran, from the
-      # number +start+ the local held then. A line or a block that setup runs after that gives the
-      # local another number, which #store_numbers_setup_left stores where it was given.
-      private def note_started_in_setup(key, start)
+      # The variable of the game block's own local +key+ was made while setup still ran, holding
+      # the number +start+, with the first +stored+ of the local's numbers
+      # (Builder#numbers_set_in_setup) written to it already. A line or a block that setup runs
+      # after that gives the local another number, which #store_numbers_setup_left stores where it
+      # was given.
+      private def note_started_in_setup(key, start, stored: 0)
         return unless start.is_a?(Integer) && @builder.setup_end_mark.nil? && @builder.numbers_set_in_setup_own?(key)
 
-        (@started_in_setup ||= {})[key] = start
+        (@started_in_setup ||= {})[key] = [start, stored]
       end
 
       # Setup is over, and +binding+ is the game block's: each variable made while it ran from a
       # local of the block takes the numbers the local was given afterwards, each stored where the
       # line that gave it ended, as ruby played the statements between with the number before it.
       def store_numbers_setup_left(binding)
-        (@started_in_setup || {}).each do |key, started|
+        (@started_in_setup || {}).each do |key, (started, stored)|
           variable = @variables[key] or next
           final = binding.local_variable_get(key.name)
           next unless final.is_a?(Integer)
 
-          steps = (@builder.numbers_set_in_setup(key.name) || []).map { |set| [set.mark, set.number] }
+          steps = (@builder.numbers_set_in_setup(key.name) || []).drop(stored).map { |set| [set.mark, set.number] }
           steps << [before_game_loop(@builder.setup_end_mark), final]
           store_each_number_given(variable, started, steps)
         end
