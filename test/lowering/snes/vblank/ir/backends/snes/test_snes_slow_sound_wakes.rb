@@ -26,7 +26,7 @@ class TestSNESSlowSoundWakes < Minitest::Test
       sound_driver interrupts_per_second: WAKES, **cap
       instrument :organ, pcm: [50, -50] * 400, rate: 8000, note: :C4, holds_from: 0
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.each_key { |name| sfx.play name } if pass == ASKED_AT
@@ -134,7 +134,7 @@ class TestSNESSlowSoundWakes < Minitest::Test
       sound_driver interrupts_per_second: rate
       instrument :organ, pcm: [50, -50] * 400, rate: 8000, note: :C4, holds_from: 0
       music = songs :music, { tune: tune }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play :tune if pass == ASKED_AT

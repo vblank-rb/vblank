@@ -27,7 +27,7 @@ class TestSNESTimerWakes < Minitest::Test
       enable_sound
       sound_driver(interrupts_per_second: WAKES, **driver)
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play :low if count % low_every == 3
         list.play :high if count % high_every == 5
@@ -102,7 +102,7 @@ class TestSNESTimerWakes < Minitest::Test
       sound_driver interrupts_per_second: WAKES, silent_music_stops_ticks: silent, **driver
       list = sound_effects :sfx, effects
       music = songs(:music, [tune, quick])
-      count = var(:count, 0)
+      count = 0
       music.play 0
       game_loop do
         music.play 1 if count == 300
@@ -142,7 +142,7 @@ class TestSNESTimerWakes < Minitest::Test
       sound_driver(interrupts_per_second: WAKES, tick_count_at_song_start: Rational(1, 3))
       list = sound_effects :sfx, effects
       music = songs(:music, [tune, tune])
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 2
         music.play 1 if count == 150
@@ -319,7 +319,7 @@ class TestSNESTimerWakes < Minitest::Test
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects
       music = songs :music, [song] if recorded
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if recorded && pass == 2

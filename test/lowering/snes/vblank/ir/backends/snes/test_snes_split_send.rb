@@ -46,8 +46,8 @@ class TestSNESSplitSend < Minitest::Test
       instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       fx = sound_effects :sfx, effects
       music = songs :music, [tune]
-      count = var(:count, 0)
-      side = var(:side, 0)
+      count = 0
+      side = 0
       game_loop do
         music.play 0 if count == 2
         if count % every == 1 % every && count < asks_until

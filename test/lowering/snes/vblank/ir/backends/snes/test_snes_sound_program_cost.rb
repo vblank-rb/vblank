@@ -2074,7 +2074,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       sound_driver interrupts_per_second: Rational(8000, 96)
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4
       music = songs :music, [song]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == 3
         count = count + 1
@@ -2512,7 +2512,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       end
       sfx = sound_effects :sfx, effects
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         asked.each { |name| sfx.play name } if pass % every == 0
@@ -2560,7 +2560,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       end
       sfx = sound_effects(:sfx, effects) unless effects.empty?
       music_volume 80 if levels
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if pass % 60 < 30
@@ -2580,7 +2580,7 @@ class TestSNESSoundProgramCost < Minitest::Test
     VBlank.game("QUIET", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         effects.each_key { |name| sfx.play name } if pass % every == 0
@@ -2598,7 +2598,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       end
       sfx = sound_effects :sfx, effects
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         asked.each { |name| sfx.play name } if pass % every == 0
@@ -2632,7 +2632,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       end
       sfx = sound_effects :sfx, effects
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         # In parts: a loop over very many is built as the game's own, and `play` takes a name.
@@ -2734,7 +2734,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       end
       sfx = sound_effects :sfx, { long: long, short: short }
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :long if pass == 20
@@ -2845,7 +2845,7 @@ class TestSNESSoundProgramCost < Minitest::Test
           end
         end
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         if pass % 90 < 45

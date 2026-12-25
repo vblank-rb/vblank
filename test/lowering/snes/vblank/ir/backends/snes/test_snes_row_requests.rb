@@ -34,7 +34,7 @@ class TestSNESRowRequests < Minitest::Test
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, chimes
       music = songs :music, tunes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         effects.each do |pass, asks|
           asks.each { |name, row| list.play name, sent_after_rows: row if count == pass }
@@ -102,7 +102,7 @@ class TestSNESRowRequests < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, chimes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         repeat(12) { list.play :low, sent_after_rows: 200 } if count == 5
         count = count + 1
@@ -123,7 +123,7 @@ class TestSNESRowRequests < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, chimes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 5
           10.times { |i| list.play :low, sent_after_rows: 100 + i * 10 }
@@ -172,7 +172,7 @@ class TestSNESRowRequests < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: WAKES
       list = sound_effects :sfx, chimes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         if count == 20
           list.play :late, sent_after_rows: row
@@ -210,7 +210,7 @@ class TestSNESRowRequests < Minitest::Test
       sound_driver interrupts_per_second: Rational(8000, 250), keeps_last_request: true
       list = sound_effects :sfx, chimes
       music = songs :music, tunes
-      count = var(:count, 0)
+      count = 0
       game_loop do
         asks.each { |pass, name, row| list.play name, sent_after_rows: row if count == pass }
         tunes_asked.each { |pass, index, row| music.play index, sent_after_rows: row if count == pass }

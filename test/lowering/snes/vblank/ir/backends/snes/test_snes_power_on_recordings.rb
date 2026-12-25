@@ -23,7 +23,7 @@ class TestSNESPowerOnRecordings < Minitest::Test
     b.instance_eval do
       enable_sound
       roar_sound = sample :roar, pcm: roar, rate: 32_000
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         roar_sound.play(loop: true) if step == STARTS

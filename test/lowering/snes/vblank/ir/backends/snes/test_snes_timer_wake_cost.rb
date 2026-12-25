@@ -29,7 +29,7 @@ class TestSNESTimerWakeCost < Minitest::Test
       enable_sound
       sound_driver(**driver) if driver
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play :low if count == 3
         list.play :high, sent_after_rows: 40 if rows && count == 4

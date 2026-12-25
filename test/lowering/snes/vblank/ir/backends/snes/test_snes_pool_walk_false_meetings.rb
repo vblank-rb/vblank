@@ -26,16 +26,16 @@ class TestSNESPoolWalkFalseMeetings < Minitest::Test
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
       enemies = pool :enemy, place_x: 0, place_y: 0, dir: 0, capacity: 8,
                              widths: { place_x: :unsigned_half, place_y: :unsigned_half, dir: :byte }
-      staged = var :staged, false
+      staged = false
       step_x = table :step_x, [96, 0, -96, 0], width: :half
       step_y = table :step_y, [0, 96, 0, -96], width: :half
-      apart_x = var :apart_x, 0
-      apart_y = var :apart_y, 0
-      met = var :met, false
-      mover = var :mover, 0
-      turns = var :turns, 0
-      before_x = var :before_x, 0
-      before_y = var :before_y, 0
+      apart_x = 0
+      apart_y = 0
+      met = false
+      mover = 0
+      turns = 0
+      before_x = 0
+      before_y = 0
       enemies.func(:step_straight) do |e|
         before_x = e.place_x
         before_y = e.place_y
@@ -65,12 +65,12 @@ class TestSNESPoolWalkFalseMeetings < Minitest::Test
         end
       end
       # A distance kept whole, as one from a place far off the screen needs.
-      far = var :far, 0
+      far = 0
       func(:touch) do
         apart_x = far - 40
         far += 70_000
       end
-      ahead_x = var :ahead_x, 0
+      ahead_x = 0
       enemies.func(:test_ahead) do |e|
         ahead_x = (e.place_x >> 8) + 16
       end

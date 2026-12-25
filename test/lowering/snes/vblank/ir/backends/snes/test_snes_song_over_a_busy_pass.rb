@@ -120,7 +120,7 @@ class TestSNESSongOverABusyPass < Minitest::Test
         voice(:under, plays: :piano) { 8.times { note :C4, :whole } }
       end
       play_song :recorded
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         fade_music_out frames: 60 if passes == 20
@@ -151,7 +151,7 @@ class TestSNESSongOverABusyPass < Minitest::Test
       hit = score::Note.new(at: 0, key: :G4, length: 24)
       sfx = sound_effects :sfx, { hit: score.new(parts: [score::Part.new(plays: :piano, notes: [hit])], tempo: 150, ticks_per_beat: 24) }
       music.play 0
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         passes += 1
         fade_music_out frames: 96 if passes == fade_from
@@ -174,7 +174,7 @@ class TestSNESSongOverABusyPass < Minitest::Test
       music = songs :music, [tune]
       music.play 0
       fade_music_out frames: 120
-      work = var :work, 0
+      work = 0
       game_loop { repeat(steps) { work += 1 } }
     end
     game.program(console: :snes)
@@ -202,7 +202,7 @@ class TestSNESSongOverABusyPass < Minitest::Test
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
       music = songs :music, [tune]
       music.play 0
-      work = var :work, 0
+      work = 0
       game_loop { repeat(steps) { work += 1 } }
     end
     game.program(console: :snes)

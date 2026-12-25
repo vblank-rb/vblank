@@ -18,7 +18,7 @@ class TestSNESTileSizesByScene < Minitest::Test
       image(:small, "#" => :red, "." => :green) { SMALL }
       tiles :large, "#" => :big
       tiles :little, "#" => :small
-      state = var :state, 0
+      state = 0
       step = 0
       scene(:title) { background :logo, tiles: :large, map: Array.new(8) { "#" * 8 } }
       scene(:stage) { instance_exec(&stage) }
@@ -50,7 +50,7 @@ class TestSNESTileSizesByScene < Minitest::Test
       tiles :large, "#" => :big
       tiles :little, "#" => :small
       layers :behind, :ground
-      state = var :state, 0
+      state = 0
       step = 0
       scene(:title) do
         layer(:behind) { sprite :small, at: [8, 8] }

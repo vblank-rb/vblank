@@ -609,7 +609,7 @@ class TestSNESSoundProgram < Minitest::Test
         end
       end
       play_song :tune
-      work = var :work, 0
+      work = 0
       game_loop { repeat(turns) { work += 3 } }
     end
     run = SNES::CheckedRun.new.run(game.program(console: :snes), frames: 3)
@@ -628,7 +628,7 @@ class TestSNESSoundProgram < Minitest::Test
     game = VBlank.game("POWER ON", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      seen = var :seen, 0
+      seen = 0
       game_loop do
         seen = frames_since_power_on
         sfx.play :tone3 if seen == 12
@@ -1056,7 +1056,7 @@ class TestSNESSoundProgram < Minitest::Test
         end
       end
       sfx = sound_effects :sfx, { shimmer: shimmer }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :band
@@ -1099,7 +1099,7 @@ class TestSNESSoundProgram < Minitest::Test
         end
       end
       sfx = sound_effects :sfx, { pluck: pluck }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :band
@@ -1133,7 +1133,7 @@ class TestSNESSoundProgram < Minitest::Test
         end
       end
       sfx = sound_effects :sfx, { dive: dive }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :band
@@ -1174,7 +1174,7 @@ class TestSNESSoundProgram < Minitest::Test
         end
       end
       sfx = sound_effects :sfx, { warble: warble }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :band
@@ -1201,8 +1201,8 @@ class TestSNESSoundProgram < Minitest::Test
         voice(:lead) { 8.times { |i| note(i.even? ? :G4 : :B4, :sixteenth) } }
       end
       play_song :tune
-      work = var :work, 0
-      pass = var :pass, 0
+      work = 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :other if pass == 3
@@ -1227,7 +1227,7 @@ class TestSNESSoundProgram < Minitest::Test
       end
       sfx = sound_effects :sfx, effects
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :lo if pass == 2 # nothing of its group pending
@@ -1280,8 +1280,8 @@ class TestSNESSoundProgram < Minitest::Test
       end
       sfx = sound_effects :sfx, { ping: ping }
       play_song :tune
-      work = var :work, 0
-      pass = var :pass, 0
+      work = 0
+      pass = 0
       game_loop do
         pass += 1
         sfx.play :ping if pass == 1
@@ -1386,8 +1386,8 @@ class TestSNESSoundProgram < Minitest::Test
       ping = score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :G5), score::Note.new(at: 9, key: :D5)])])
       sfx = sound_effects :sfx, { ping: ping } if asked == :effect
       play_song :tune
-      work = var :work, 0
-      pass = var :pass, 0
+      work = 0
+      pass = 0
       game_loop do
         pass += 1
         if asked == :effect
@@ -1507,7 +1507,7 @@ class TestSNESSoundProgram < Minitest::Test
         voice(:bass) { |v| v.note :A3, :half }
       end
       sfx = sound_effects :sfx, { pluck: pluck, dive: dive }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :band
@@ -1550,7 +1550,7 @@ class TestSNESSoundProgram < Minitest::Test
         end
       end
       sfx = sound_effects :sfx, { pluck: pluck }
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :band
@@ -1600,7 +1600,7 @@ class TestSNESSoundProgram < Minitest::Test
           v.note :E5, :whole
         end
       end
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :band
@@ -1697,7 +1697,7 @@ class TestSNESSoundProgram < Minitest::Test
         voice(:drum, plays: :noise) { 15.times { note :C2, :eighth; rest :eighth } }
       end
       play_song :tune
-      work = var :work, 0
+      work = 0
       pass = 0
       game_loop do
         if levels

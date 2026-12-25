@@ -36,7 +36,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       fx = sound_effects :sfx, { click: chime }
       music = songs :music, [song]
-      count = var(:count, 0)
+      count = 0
       game_loop do
         music.play 0 if count == start
         music_volume 60 if volume && count == 20
@@ -124,7 +124,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
       sound_driver interrupts_per_second: Rational(8000, 133)
       instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
       fx = sound_effects :sfx, { click: click }
-      count = var(:count, 0)
+      count = 0
       game_loop do
         fx.play :click if count % 5 == 3
         count = count + 1
@@ -152,7 +152,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
         sound_driver interrupts_per_second: WAKES
         instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
         fx = sound_effects :sfx, { two: effect }
-        count = var(:count, 0)
+        count = 0
         game_loop do
           fx.play :two if count % 41 == 7
           count = count + 1

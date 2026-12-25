@@ -21,7 +21,7 @@ class TestSNESShownRows < Minitest::Test
       else
         screen :bitmap
       end
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         if step % 2 == 1
@@ -66,7 +66,7 @@ class TestSNESShownRows < Minitest::Test
   def test_a_big_fill_on_a_picture_that_stops_early_is_stored_and_shows_as_the_interpreter
     game = VBlank.game("HALF", consoles: %i[snes]) do
       screen :bitmap, shown_rows: 32...192
-      n = var :n, 0
+      n = 0
       game_loop do
         clear_screen :black
         fill_rect 4, 36, 8, 8, :white

@@ -351,7 +351,7 @@ class TestSNESRequestStampMoves < Minitest::Test
       enable_sound
       sound_driver interrupts_per_second: Rational(8000, 250), effects_start: :on_next_tick, keeps_last_request: keeps_last_request
       list = sound_effects :sfx, effects
-      count = var(:count, 0)
+      count = 0
       game_loop do
         list.play :low if count % 29 == 3
         list.play :high if count % 29 == 4

@@ -48,6 +48,8 @@ class TestSNESWrittenNumberPaths < Minitest::Test
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       edges = table :edges, TestSNESWrittenNumberPaths::EDGES, width: :word
+      # `var` in this game: its loop is recorded by hand through handles (`write_value`,
+      # `write_increase`) and by name, which a plain number does not have.
       at = var :at, 0
       n = var :n, 0
       kept = ->(what, list) { list.each_index.map { |i| var :"#{what}#{i}", 0 } }
@@ -128,6 +130,7 @@ class TestSNESWrittenNumberPaths < Minitest::Test
   # variable of its own at once, so every answer is held to the interpreter's.
   def self.narrow_sums(builder, n, narrow, halves)
     builder.instance_eval do
+      # `var`: the index has to be a number read as the game runs, in sums recorded through handles.
       one = var :one, 1
       sums = [
         [narrow, 0, -> { narrow[1] + 1 }],
@@ -160,11 +163,13 @@ class TestSNESWrittenNumberPaths < Minitest::Test
   def self.game_of_far_halves
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
+      # `var`: numbers of their own that fill low work RAM, by made-up names; an Array would be one
+      # list.
       many = Array.new(1900) { |i| var :"many#{i}", i }
-      n = var :n, 0x1234_5678
-      low = var :low, 0
-      high = var :high, 0
-      total = var :total, 0
+      n = 0x1234_5678
+      low = 0
+      high = 0
+      total = 0
       func(:touch_every_one) { many.each { |each_one| total += each_one } }
       game_loop do
         low = n & 0xFF

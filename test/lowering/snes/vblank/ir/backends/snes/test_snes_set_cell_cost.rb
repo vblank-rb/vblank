@@ -112,8 +112,8 @@ class TestSNESSetCellCost < Minitest::Test
       lamp = (tile_pictures :lamp, tiles: { pack[:video].tile(MOVING_TILE) => [pack[:video].tile(0), pack[:video].tile(1)] } if moving)
       arena = background :arena, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: ACROSS, cell: 16,
                                  set_cells: told
-      pass = var :pass, 0
-      word = var :word, 0
+      pass = 0
+      word = 0
       game_loop do
         pass += 1
         lamp.show((pass / 2) % 2) if showing

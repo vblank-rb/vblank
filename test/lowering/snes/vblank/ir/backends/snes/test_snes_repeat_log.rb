@@ -69,7 +69,7 @@ class TestSNESRepeatLog < Minitest::Test
   def test_the_same_screen_every_pass_looks_as_on_the_interpreter
     game = superfx do
       screen :bitmap
-      passes = var :passes, 0
+      passes = 0
       game_loop do
         clear_screen :black
         10.times { |n| draw_text "SCORE #{n}", 8, 8 + (n * 20), :white }
@@ -87,10 +87,9 @@ class TestSNESRepeatLog < Minitest::Test
     game = superfx do
       screen :bitmap
       image :ball, width: 16, height: 16, data: BALL
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
-        phase = var :_phase, 0
         phase = (step / 3) % 7
         if phase == 6
           clear_screen :blue
@@ -120,7 +119,7 @@ class TestSNESRepeatLog < Minitest::Test
   def test_a_pass_that_does_not_clear_looks_as_on_the_interpreter
     game = superfx do
       screen :bitmap
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         clear_screen :black if step % 4 != 2
@@ -140,7 +139,7 @@ class TestSNESRepeatLog < Minitest::Test
     game = superfx do
       screen :bitmap
       image :wall, width: 64, height: 64, data: wall
-      step = var :step, 0
+      step = 0
       func :walls, on_chip: true do
         repeat(20) { |col| draw_column_at :wall, slice: col + step, x: col * 4, top: 60, height: 40 + (step % 3) }
       end

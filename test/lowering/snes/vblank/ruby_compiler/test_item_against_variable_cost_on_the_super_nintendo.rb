@@ -24,6 +24,8 @@ class TestItemAgainstVariableCostOnTheSuperNintendo < Minitest::Test
       ys = Array.new(capacity: 64)
       xs.push 3
       ys.push 4
+      # `var`: `roll` writes these by their names, and a plain number nothing else writes is settled
+      # when the game is built.
       food_x = var :food_x, 0
       food_y = var :food_y, 0
       placed = false

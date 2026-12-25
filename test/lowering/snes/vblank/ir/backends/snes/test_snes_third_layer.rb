@@ -168,7 +168,7 @@ class TestSNESThirdLayer < Minitest::Test
       map = Array.new(4) { "t" * 32 }
       map += ["h" * 32] if row_below
       top = background :top, tiles: :top_tiles, map: map, above_row: 32
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         top.set_tile 0, 0, "h" if changes && pass == 3
@@ -196,7 +196,7 @@ class TestSNESThirdLayer < Minitest::Test
       clouds = background :clouds, tiles: :cloud_tiles, map: Array.new(32) { "o   " * 8 }
       row = bar_colors.each_index.map(&:to_s).join
       bar = status_bar :score, tiles: :bar_tiles, map: [(row * 32)[0, 32], (row * 32)[0, 32]], top: 208
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         clouds.scroll_by 1, 1
@@ -232,7 +232,7 @@ class TestSNESThirdLayer < Minitest::Test
       background :arena, tiles: :arena_tiles, map: Array.new(32) { "#" * 32 }
       clouds = background :clouds, tiles: :cloud_tiles, map: Array.new(32) { "o   " * 8 }
       bar = background :bar, tiles: :bar_tiles, map: Array.new(4) { "~^" * 16 }, above_row: 32, alone: :without_sprites
-      step = var :step, 0
+      step = 0
       shades = steps.to_h { |list, lists| [list, lists.each_index.map { |n| :"#{list}#{n}" }] }
       game_loop do
         clouds.scroll_by 1, 1

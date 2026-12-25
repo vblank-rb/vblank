@@ -9,8 +9,8 @@ class TestTapeSecondController < Minitest::Test
 
   private def joining_game
     VBlank.build("JOINS", console: :snes, out: StringIO.new, err: StringIO.new) do
-      joins = var :joins, 0
-      firsts = var :firsts, 0
+      joins = 0
+      firsts = 0
       game_loop do
         joins += 1 if pressed(:start, player: 2)
         firsts += 1 if pressed(:start)

@@ -44,12 +44,12 @@ class TestSNESPooledWalkersCost < Minitest::Test
         [[40, 40, 0], [120, 72, 1], [72, 120, 2]].each do |x, y, d|
           walking.spawn(x: x, y: y, px: x * 256, py: y * 256, dir: d)
         end
-        me_x = var :me_x, 0
-        me_y = var :me_y, 0
-        me = var :me, 0
-        bumped = var :bumped, 0
-        col = var :col, 0
-        row = var :row, 0
+        me_x = 0
+        me_y = 0
+        me = 0
+        bumped = 0
+        col = 0
+        row = 0
 
         walking.func(:step_straight) do |e|
           col = (e.px >> 8) >> 4
@@ -91,8 +91,8 @@ class TestSNESPooledWalkersCost < Minitest::Test
         end
       end
 
-      t = var :t, 0
-      reach = var :reach, 0
+      t = 0
+      reach = 0
       game_loop do
         t += 1
         reach = (t & 7) * 6
@@ -117,7 +117,7 @@ class TestSNESPooledWalkersCost < Minitest::Test
       tiles :set, "#" => :floor
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
       sprite :dot, at: [40, 40] if sprites
-      t = var :t, 0
+      t = 0
       game_loop { t += 1 }
     end
   end

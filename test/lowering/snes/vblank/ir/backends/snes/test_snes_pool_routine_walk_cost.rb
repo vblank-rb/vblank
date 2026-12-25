@@ -19,7 +19,7 @@ class TestSNESPoolRoutineWalkCost < Minitest::Test
     background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
     enemies = pool :enemy, place_x: 0, place_y: 0, near: 0, capacity: 4
     enemies.spawn(place_x: 40, place_y: 40)
-    bumped = var :bumped, 0
+    bumped = 0
     enemies.func(:step_straight) do |e|
       e.place_x += 1
       bumped = 0

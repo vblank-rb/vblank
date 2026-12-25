@@ -93,8 +93,8 @@ class TestSNESProfile < Minitest::Test
       instrument :tone, pcm: [60, -60] * 4000, rate: 8000, note: :C4
       note = score::Note.new(at: 0, key: :C4, length: 240)
       sfx = sound_effects :sfx, (0...32).to_h { |n| [:"effect#{n}", score.new(parts: [score::Part.new(plays: :tone, notes: [note])], tempo: 150, ticks_per_beat: 4)] }
-      passes = var :passes, 0
-      work = var :work, 0
+      passes = 0
+      work = 0
       game_loop do
         passes += 1
         sfx.play 0 if playing && passes == 2
@@ -164,7 +164,7 @@ class TestSNESProfile < Minitest::Test
     blocks = tile_pictures :blocks, colors: :block, tiles: { soft: %i[first second] }
     tiles :stage, "s" => blocks[:soft]
     background :ground, tiles: :stage, map: Array.new(5) { "s" * 7 }
-    tick = var :tick, 0
+    tick = 0
     game_loop do
       tick += 1
       blocks.show((tick / 7) % 2)

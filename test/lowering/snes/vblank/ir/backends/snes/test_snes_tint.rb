@@ -20,7 +20,7 @@ class TestSNESTint < Minitest::Test
       background :room, tiles: :set, map: "####\n####\n"
       image(:ship, "." => :transparent, "o" => rgb(9, 9, 27)) { "oooo\no..o\noooo\n" }
       sprite :ship, at: [40, 3]
-      t = var :t, -10
+      t = -10
       game_loop do
         t += 7
         fade :black, t if t < 60
@@ -37,7 +37,7 @@ class TestSNESTint < Minitest::Test
       screen :bitmap
       clear_screen rgb(20, 11, 30)
       fill_rect 10, 10, 30, 20, :yellow
-      level = var :level, 0.0
+      level = 0.0
       game_loop do
         level += 3.3
         fade :white, level

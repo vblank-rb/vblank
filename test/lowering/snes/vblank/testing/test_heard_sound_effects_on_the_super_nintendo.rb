@@ -40,7 +40,7 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
       strike = Score.new(tempo: 150, priority: 1, length: 14,
                          parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: :G5, length: note_length, volume: volume)])])
       sfx = sound_effects :sfx, [strike]
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         music.play 0 if tune && pass == 2

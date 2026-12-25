@@ -292,7 +292,7 @@ class TestSNESSongs < Minitest::Test
       enable_sound
       song(:tune) { voice(:lead) { |v| 4.times { v.note :C5, :eighth, slide_down: :slow } } }
       play_song :tune
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         hold_music if pass == 3

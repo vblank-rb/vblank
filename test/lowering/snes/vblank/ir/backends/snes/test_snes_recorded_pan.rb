@@ -38,7 +38,7 @@ class TestSNESRecordedPan < Minitest::Test
       end
       play_song :tune
       if sfx || beeps
-        passes = var :passes, 0
+        passes = 0
         game_loop do
           passes += 1
           sfx.play 0 if passes == 2 && sfx

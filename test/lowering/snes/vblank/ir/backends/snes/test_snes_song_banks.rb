@@ -77,8 +77,10 @@ class TestSNESSongBanks < Minitest::Test
     VBlank.game("CROWDED SONG", consoles: %i[gba snes]) do
       enable_sound
       music = songs :music, [tune]
+      # `var`: numbers of their own that fill the direct page, by made-up names; an Array would be
+      # one list.
       many = Array.new(80) { |i| var :"number#{i}", i * 1000 }
-      total = var :total, 0
+      total = 0
       game_loop do
         music.play 0, now: true # on the console's player, whose banks these are
         many.each_index { |at| many[at] += 1 }

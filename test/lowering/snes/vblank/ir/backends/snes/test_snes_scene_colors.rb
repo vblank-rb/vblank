@@ -20,8 +20,8 @@ class TestSNESSceneColors < Minitest::Test
       screen :tiled
       row = SceneColorLists.declare(self, :one_set, (0...8).to_a) * 4
       SceneColorLists.declare(self, :two_set, (8...16).to_a)
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:one) { background :one, tiles: :one_set, map: Array.new(32) { row } }
       scene(:two) { background :two, tiles: :two_set, map: Array.new(32) { row.reverse } }
       game_loop do
@@ -67,8 +67,9 @@ class TestSNESSceneColors < Minitest::Test
         screen :tiled
         row = SceneColorLists.declare(self, :one_set, (0...9).to_a)
         scene(:crowded) { background :crowded, tiles: :one_set, map: [row] }
-        state = var :state, 0
+        state = 0
         game_loop do
+          state = 0 if pressed(:a) # a write, so that state is a number the game keeps
           call({ 0 => :crowded }, number: :state)
         end
       end
@@ -95,8 +96,8 @@ class TestSNESSceneColors < Minitest::Test
         colors :hero, %i[transparent white red]
         colors :hurt, %i[transparent yellow blue]
         CRAFT_IMAGES.times { |n| image(:"craft_#{n}", width: 32, height: 32, colors: :hero, places: places.fetch(n)) }
-        var :state, 0
-        walk = var :walk, 0
+        state = 0
+        walk = 0
         scene(:stage) do
           layer(:scenery) { background :arena, tiles: :arena, map: [arena_row] }
           layer(:craft) { CRAFT_IMAGES.times { |n| sprite(:"craft_#{n}", at: [(n % 6) * 36, 40 + ((n / 6) * 34)]).draw_with :hurt } }
@@ -106,6 +107,7 @@ class TestSNESSceneColors < Minitest::Test
           end
         end
         game_loop do
+          state = 0 if pressed(:a) # a write, so that state is a number the game keeps
           walk += 1
           call({ 0 => :stage }, number: :state)
         end

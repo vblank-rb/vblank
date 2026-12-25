@@ -47,14 +47,17 @@ class TestSNESPressToPicture < Minitest::Test
       image(:mark, "#" => :red) { "########\n" * 8 }
       ticks = 0
       once_a_frame { ticks += 1 }
-      var :state, 0
+      state = 0
       scene(:title) do
         cursor = sprite :ball, at: [40, 100]
         mark = sprite :mark, at: [100, 20]
         draw_in_order cursor, mark
         cursor.x += 16 if pressed(:down)
       end
-      game_loop { call({ 0 => :title }, number: :state) }
+      game_loop do
+        state = 0 if pressed(:a) # a write, so that state is a number the game keeps
+        call({ 0 => :title }, number: :state)
+      end
     end
     b.finalize_program
     b.program

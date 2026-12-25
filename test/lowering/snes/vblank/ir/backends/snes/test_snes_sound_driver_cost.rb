@@ -56,7 +56,9 @@ class TestSNESSoundDriverCost < Minitest::Test
       sound_driver interrupts_per_second: WAKES, **driver
       list = sound_effects :sfx, effects
       music = songs :music, [tune]
-      count = var(:count, 0)
+      count = 0
+      # `var`: a plain number is settled when the game is built, and the test measures an effect
+      # picked by number as the game runs.
       which = var(:which, 0) if asks == :by_number
       game_loop do
         case asks

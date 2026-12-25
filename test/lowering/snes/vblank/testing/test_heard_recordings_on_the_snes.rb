@@ -36,7 +36,7 @@ class TestHeardRecordingsOnTheSuperNintendo < Minitest::Test
   private def noise_game(first_strike)
     VBlank.build("HISS", console: console, out: nil, err: nil) do
       enable_sound
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         noise pitch: :high, decay: :none, volume: 12 if pass == first_strike

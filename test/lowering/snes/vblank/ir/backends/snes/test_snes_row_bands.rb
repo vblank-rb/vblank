@@ -33,7 +33,7 @@ class TestSNESRowBands < Minitest::Test
       image(:dot, "#" => :white, "." => :blue) { ART }
       tiles :set, "#" => :dot
       split = 100
-      work = var :work, 0
+      work = 0
       if inside_scene
         title = scene SNESRowBandsTitle, split
         game_loop do
@@ -41,8 +41,10 @@ class TestSNESRowBands < Minitest::Test
           repeat(steps) { work += 1 }
         end
       else
+        # `var`: a plain number is settled when the game is built, and the bend would not read it as
+        # the screen is drawn.
         upper = var :upper, 0
-        lower = var :lower, 0
+        lower = 0
         layer = background :logo, tiles: :set, map: "####"
         layer.scroll_each_row { |row| row >= split ? lower - upper : 0 }
         game_loop do

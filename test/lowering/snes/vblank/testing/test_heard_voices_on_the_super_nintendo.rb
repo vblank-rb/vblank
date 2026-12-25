@@ -30,7 +30,7 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
         end
       end
       define_sound :ping, frequency: 880, decay: :slow, volume: beep_volume
-      pass = var :pass, 0
+      pass = 0
       game_loop do
         pass += 1
         play_song :tune if pass == TUNE_STARTS
