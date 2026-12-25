@@ -266,8 +266,9 @@ module VBlank
           layer: works("see `layers`."),
 
           # --- text ---
-          draw_text: works("painted on a painted screen; on a tiled one each letter is a sprite, so they " \
-                           "count towards the 80, 20 pieces to a row."),
+          draw_text: works("painted on a painted screen; on a tiled one words are sprites of up to 32 pixels " \
+                           "and each digit of a number is a sprite. They count towards the 80, with 20 sprites " \
+                           "and 320 pixels to a row."),
           draw_number: works("see `draw_text`."),
           font: works("a font of the game's own pictures (`pictures:` or `strip:`) draws each character as its " \
                       "picture: a `blit` on a painted screen, a sprite on a tiled one."),

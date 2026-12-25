@@ -21,8 +21,9 @@ module VBlank
         # > The :<scene> scene has <number> sprites. This count includes the sprites that every
         # > scene shows.
         #
-        # The message then says how the places were spent: letters of text (on a tiled screen
-        # each character of `draw_text` is a sprite), the places of each Array of Structs drawn as
+        # The message then says how the places were spent: the sprites of text (on a tiled screen
+        # each character of `draw_text` is a sprite, or a Sega Genesis draws the words in wider
+        # ones), the places of each Array of Structs drawn as
         # sprites, and the sprites the game declared. To fix this, use fewer sprites. For text,
         # use shorter words, or draw the text on a `screen :bitmap`, where text takes no sprites.
         # Such an Array takes one place for each thing it can hold, so give it a smaller
@@ -64,8 +65,8 @@ module VBlank
         # (Console::Description#sprite_places); a game over that has a sprite with nowhere to go.
         #
         # This used to be a number an author counted, until tiled text: the console draws
-        # every character of a tiled `draw_text` as a sprite of its own, and a menu is two
-        # of those per row, so a game crosses the line by rewording a label. The count
+        # the words of a tiled `draw_text` as sprites, a letter each on most consoles, so
+        # a game crosses the line by rewording a label. The count
         # alone is no help then. The tree records what every sprite is — a letter's is named
         # by the framework, a pool's comes from its pool, and the rest from the picture
         # the game named — so the refusal says how the places were spent.
@@ -100,7 +101,7 @@ module VBlank
 
             sprites = Stacking.objects_in_draw_order(program)
             settled = console.sprite_rows_settled
-            message = plan.busiest.count > most ? busiest_message(plan, sprites, most, settled) : between_message(plan, sprites, most)
+            message = plan.busiest.count > most ? busiest_message(plan, sprites, console, settled) : between_message(plan, sprites, most)
             [Finding.new(check: NAME, severity: :error, node: last_counted(plan, sprites), message: message)]
           end
 
@@ -120,11 +121,12 @@ module VBlank
           end
 
           # The busiest screen is over by itself: say how its places were spent.
-          def busiest_message(plan, sprites, most, settled)
+          def busiest_message(plan, sprites, console, settled)
+            most = console.sprite_places
             on_screen = sprites.select { |node| plan.busiest.names.include?(node.name) }
             letters, rest = on_screen.partition { |node| node.declared.nil? }
             pooled, declared = rest.partition { |node| SpriteWords.pool?(node) }
-            shares = [letters_sentence(letters), *pool_sentences(pooled), declared_sentence(declared)].compact
+            shares = [letters_sentence(letters, console), *pool_sentences(pooled), declared_sentence(declared)].compact
             "#{count_sentence(plan, most, settled)} #{shares.join(' ')}#{between_sentence(plan, sprites)} " \
               "To fix this, use fewer sprites.#{letters_hint(letters, settled)}#{pool_hint(pooled)}"
           end
@@ -173,8 +175,13 @@ module VBlank
             pictures.join(", ")
           end
 
-          def letters_sentence(letters)
+          def letters_sentence(letters, console)
             return nil if letters.empty?
+
+            if console.text_sprite_width
+              return "#{letters.size} are text: on a tiled screen, a #{console.title} draws words in sprites of up to " \
+                     "#{console.text_sprite_width} pixels and each digit of a number as a sprite."
+            end
 
             "#{letters.size} are letters of text: on a tiled screen, the console draws each " \
               "character as a sprite."

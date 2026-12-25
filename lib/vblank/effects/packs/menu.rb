@@ -239,7 +239,8 @@ module VBlank
         # :tiled` every character is one little sprite of its own, out of the same table of 128 the
         # game's own sprites come from. Reckon about one sprite for each character of a label, and
         # none for a space. Eight rows of ten characters is about 72, and twelve rows of twelve does
-        # not fit, and says so.
+        # not fit, and says so. A Sega Genesis draws the words in sprites of up to 32 pixels, so a
+        # row takes far fewer there, and it has 80 sprites in its table.
         #
         # * `name` - a name for this menu, as a symbol, so that two menus keep their own pick.
         # * `at:` - where the first row's label starts, as `[x, y]`.
@@ -586,9 +587,9 @@ module VBlank
         end
 
         # How many sprite slots the block's drawing took. Zero on a bitmap screen, where
-        # text is painted into the picture; on a tiled screen every character the console
-        # composites is one little sprite of its own, and they come out of the same table
-        # the game's own sprites do.
+        # text is painted into the picture; on a tiled screen the sprites of its words, a
+        # letter each or wider where the console draws words so, which come out of the same
+        # table the game's own sprites do.
         def menu_sprites_spent
           before = @hud_objects.length
           yield
@@ -604,10 +605,15 @@ module VBlank
         def refuse_menu_over_sprite_limit!(name, spent)
           return if spent <= console.sprites
 
+          drawn = if console.text_sprite_width
+                    "words in sprites of up to #{console.text_sprite_width} pixels"
+                  else
+                    "each character as its own little sprite"
+                  end
           raise ArgumentError,
                 "menu :#{name} needs #{spent} sprites for its rows, and a #{console.title} draws at " \
                 "most #{console.sprites} at once. On a tiled screen the console draws " \
-                "each character as its own little sprite. To fix this, use shorter labels or " \
+                "#{drawn}. To fix this, use shorter labels or " \
                 "fewer rows. Or put the menu on a `screen :bitmap`, where text costs no " \
                 "sprites at all."
         end

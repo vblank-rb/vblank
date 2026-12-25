@@ -98,8 +98,8 @@
       "data": 3536
     },
     "everywhere@genesis": {
-      "code": 5986,
-      "data": 792
+      "code": 5890,
+      "data": 648
     },
     "everywhere@snes": {
       "code": 6592,
@@ -274,8 +274,8 @@
       "data": 13744
     },
     "pacman@genesis": {
-      "code": 9860,
-      "data": 4826
+      "code": 9780,
+      "data": 4682
     },
     "pacman@ps1": {
       "code": 17628,
@@ -322,8 +322,8 @@
       "data": 0
     },
     "piano@genesis": {
-      "code": 6412,
-      "data": 9276
+      "code": 6316,
+      "data": 9132
     },
     "piano@ps1": {
       "code": 16976,

@@ -3,10 +3,17 @@
 require "test_helper"
 require "ruby_answers"
 
+# Writes a line a letter at a time, so each letter is a sprite of its own on every tiled screen. A
+# line written whole is drawn in fewer, wider sprites where the console's sprites are wide.
+module LettersApart
+  def apart(letter, count, row) = count.times { |at| draw_text letter, 8 + (at * 6), row, :white }
+end
+
 # Messages shown one at a time in the same place, written the ways a game writes them. Each is 20
-# letters, and each letter is a sprite on a tiled screen, so five of them are 100 sprites declared
-# and 20 shown.
+# letters, each a sprite, so five of them are 100 sprites declared and 20 shown.
 class ShownTogetherIfs < VBlank::Scene
+  include LettersApart
+
   def initialize
     @ticks = 0
     @message = :one
@@ -18,15 +25,17 @@ class ShownTogetherIfs < VBlank::Scene
     @message = :three if @ticks == 8
     @message = :four if @ticks == 12
     @message = :five if @ticks == 16
-    draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @message == :one
-    draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 8, :white if @message == :two
-    draw_text "CCCCCCCCCCCCCCCCCCCC", 8, 8, :white if @message == :three
-    draw_text "DDDDDDDDDDDDDDDDDDDD", 8, 8, :white if @message == :four
-    draw_text "EEEEEEEEEEEEEEEEEEEE", 8, 8, :white if @message == :five
+    apart "A", 20, 8 if @message == :one
+    apart "B", 20, 8 if @message == :two
+    apart "C", 20, 8 if @message == :three
+    apart "D", 20, 8 if @message == :four
+    apart "E", 20, 8 if @message == :five
   end
 end
 
 class ShownTogetherCase < VBlank::Scene
+  include LettersApart
+
   def initialize
     @ticks = 0
     @message = :one
@@ -39,11 +48,11 @@ class ShownTogetherCase < VBlank::Scene
     @message = :four if @ticks == 12
     @message = :five if @ticks == 16
     case @message
-    when :one then draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white
-    when :two then draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 8, :white
-    when :three then draw_text "CCCCCCCCCCCCCCCCCCCC", 8, 8, :white
-    when :four then draw_text "DDDDDDDDDDDDDDDDDDDD", 8, 8, :white
-    when :five then draw_text "EEEEEEEEEEEEEEEEEEEE", 8, 8, :white
+    when :one then apart "A", 20, 8
+    when :two then apart "B", 20, 8
+    when :three then apart "C", 20, 8
+    when :four then apart "D", 20, 8
+    when :five then apart "E", 20, 8
     end
   end
 end
@@ -60,18 +69,20 @@ class ShownTogetherPicked < VBlank::Scene
     @message = :three if @ticks == 8
     @message = :four if @ticks == 12
     @message = :five if @ticks == 16
-    words = case @message
-            when :one then "AAAAAAAAAAAAAAAAAAAA"
-            when :two then "BBBBBBBBBBBBBBBBBBBB"
-            when :three then "CCCCCCCCCCCCCCCCCCCC"
-            when :four then "DDDDDDDDDDDDDDDDDDDD"
-            else "EEEEEEEEEEEEEEEEEEEE"
-            end
-    draw_text words, 8, 8, :white
+    letter = case @message
+             when :one then "A"
+             when :two then "B"
+             when :three then "C"
+             when :four then "D"
+             else "E"
+             end
+    20.times { |at| draw_text letter, 8 + (at * 6), 8, :white }
   end
 end
 
 class ShownTogetherElsif < VBlank::Scene
+  include LettersApart
+
   def initialize
     @ticks = 0
   end
@@ -79,21 +90,23 @@ class ShownTogetherElsif < VBlank::Scene
   def update
     @ticks += 1
     if @ticks >= 16
-      draw_text "EEEEEEEEEEEEEEEEEEEE", 8, 8, :white
+      apart "E", 20, 8
     elsif @ticks >= 12
-      draw_text "DDDDDDDDDDDDDDDDDDDD", 8, 8, :white
+      apart "D", 20, 8
     elsif @ticks >= 8
-      draw_text "CCCCCCCCCCCCCCCCCCCC", 8, 8, :white
+      apart "C", 20, 8
     elsif @ticks >= 4
-      draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 8, :white
+      apart "B", 20, 8
     else
-      draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white
+      apart "A", 20, 8
     end
   end
 end
 
 # The same messages, each drawn by a method of its own.
 class ShownTogetherMethods < VBlank::Scene
+  include LettersApart
+
   def initialize
     @ticks = 0
     @message = :one
@@ -114,70 +127,78 @@ class ShownTogetherMethods < VBlank::Scene
     end
   end
 
-  def first = draw_text("AAAAAAAAAAAAAAAAAAAA", 8, 8, :white)
+  def first = apart("A", 20, 8)
 
-  def second = draw_text("BBBBBBBBBBBBBBBBBBBB", 8, 8, :white)
+  def second = apart("B", 20, 8)
 
-  def third = draw_text("CCCCCCCCCCCCCCCCCCCC", 8, 8, :white)
+  def third = apart("C", 20, 8)
 
-  def fourth = draw_text("DDDDDDDDDDDDDDDDDDDD", 8, 8, :white)
+  def fourth = apart("D", 20, 8)
 
-  def fifth = draw_text("EEEEEEEEEEEEEEEEEEEE", 8, 8, :white)
+  def fifth = apart("E", 20, 8)
 end
 
 # Two messages told apart by tests of one variable, with a change of it between them: both count.
 class ShownTogetherWriteBetween < VBlank::Scene
+  include LettersApart
+
   def initialize
     @message = :one
   end
 
   def update
-    draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @message == :one
+    apart "A", 30, 8 if @message == :one
     @message = :two if pressed(:a)
-    draw_text "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 8, 16, :white if @message == :two
-    draw_text "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", 8, 24, :white
+    apart "B", 30, 16 if @message == :two
+    apart "C", 30, 24
   end
 end
 
 # The same lines with the change before both tests.
 class ShownTogetherWriteBefore < VBlank::Scene
+  include LettersApart
+
   def initialize
     @message = :one
   end
 
   def update
     @message = :two if pressed(:a)
-    draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @message == :one
-    draw_text "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 8, 16, :white if @message == :two
-    draw_text "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", 8, 24, :white
+    apart "A", 30, 8 if @message == :one
+    apart "B", 30, 16 if @message == :two
+    apart "C", 30, 24
   end
 end
 
 class ShownTogetherWriteInside < VBlank::Scene
+  include LettersApart
+
   def initialize
     @message = :one
   end
 
   def update
     if @message == :one
-      draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 8, 8, :white
+      apart "A", 30, 8
       @message = :two
     end
-    draw_text "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 8, 16, :white if @message == :two
-    draw_text "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", 8, 24, :white
+    apart "B", 30, 16 if @message == :two
+    apart "C", 30, 24
   end
 end
 
 class ShownTogetherCallBetween < VBlank::Scene
+  include LettersApart
+
   def initialize
     @message = :one
   end
 
   def update
-    draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @message == :one
+    apart "A", 30, 8 if @message == :one
     move_on
-    draw_text "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 8, 16, :white if @message == :two
-    draw_text "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", 8, 24, :white
+    apart "B", 30, 16 if @message == :two
+    apart "C", 30, 24
   end
 
   def move_on
@@ -186,6 +207,8 @@ class ShownTogetherCallBetween < VBlank::Scene
 end
 
 class ShownTogetherTwoVariables < VBlank::Scene
+  include LettersApart
+
   def initialize
     @a = 1
     @b = 1
@@ -194,35 +217,39 @@ class ShownTogetherTwoVariables < VBlank::Scene
   def update
     @a += 1 if pressed(:a)
     @b += 1 if pressed(:b)
-    draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @a == 1
-    draw_text "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 8, 16, :white if @b == 2
-    draw_text "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", 8, 24, :white
+    apart "A", 30, 8 if @a == 1
+    apart "B", 30, 16 if @b == 2
+    apart "C", 30, 24
   end
 end
 
 class ShownTogetherValueAndOrder < VBlank::Scene
+  include LettersApart
+
   def initialize
     @a = 1
   end
 
   def update
     @a += 1 if pressed(:a)
-    draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @a == 1
-    draw_text "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 8, 16, :white if @a > 0
-    draw_text "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", 8, 24, :white
+    apart "A", 30, 8 if @a == 1
+    apart "B", 30, 16 if @a > 0
+    apart "C", 30, 24
   end
 end
 
 class ShownTogetherTwice < VBlank::Scene
+  include LettersApart
+
   def initialize
     @a = 1
   end
 
   def update
     @a += 1 if pressed(:a)
-    draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @a == 1
-    draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 8, 16, :white if @a == 1
-    draw_text "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", 8, 24, :white
+    apart "A", 30, 8 if @a == 1
+    apart "A", 30, 16 if @a == 1
+    apart "C", 30, 24
   end
 end
 
@@ -248,32 +275,38 @@ end
 
 # Two messages on one row, told apart by the arms of a test, or with a change between them.
 class ShownTogetherRowArms < VBlank::Scene
+  include LettersApart
+
   def initialize
     @message = :one
   end
 
   def update
     @message = :two if pressed(:a)
-    draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @message == :one
-    draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 8, :white if @message == :two
+    apart "A", 20, 8 if @message == :one
+    apart "B", 20, 8 if @message == :two
   end
 end
 
 class ShownTogetherRowWriteBetween < VBlank::Scene
+  include LettersApart
+
   def initialize
     @message = :one
   end
 
   def update
-    draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @message == :one
+    apart "A", 20, 8 if @message == :one
     @message = :two if pressed(:a)
-    draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 8, :white if @message == :two
+    apart "B", 20, 8 if @message == :two
   end
 end
 
 # A scene is counted with its own text alone: here the title's first line takes its color from a
 # test, which changes nothing about which scene it is on.
 class ShownTogetherTitle < VBlank::Scene
+  include LettersApart
+
   def initialize(where)
     @where = where
     @picked = 1
@@ -281,22 +314,24 @@ class ShownTogetherTitle < VBlank::Scene
 
   def update
     @picked = 0 if pressed(:b)
-    draw_text "TTTTTTTTTTTTTTTTTTTT", 8, 8, @picked == 1 ? :white : :gray
-    draw_text "UUUUUUUUUUUUUUUUUUUU", 8, 16, :white
-    draw_text "VVVVVVVVVVVVVVVVVVVV", 8, 24, :white if @picked == 1
+    20.times { |at| draw_text "T", 8 + (at * 6), 8, @picked == 1 ? :white : :gray }
+    apart "U", 20, 16
+    apart "V", 20, 24 if @picked == 1
     @where.n = 1 if pressed(:a)
   end
 end
 
 class ShownTogetherMatch < VBlank::Scene
+  include LettersApart
+
   def initialize(where)
     @where = where
   end
 
   def update
-    draw_text "MMMMMMMMMMMMMMMMMMMM", 8, 8, :white
-    draw_text "NNNNNNNNNNNNNNNNNNNN", 8, 16, :white
-    draw_text "OOOOOOOOOOOOOOOOOOOO", 8, 24, :white
+    apart "M", 20, 8
+    apart "N", 20, 16
+    apart "O", 20, 24
   end
 end
 
@@ -425,12 +460,13 @@ class TestShownTogether < Minitest::Test
   def test_scenes_picked_by_two_variables_count_together
     message = refusal do
       screen :tiled
-      scene(:one) { draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white }
-      scene(:two) { draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 8, :white }
-      scene(:hud) { draw_text "CCCCCCCCCCCCCCCCCCCC", 8, 16, :white }
-      scene(:box) { draw_text "DDDDDDDDDDDDDDDDDDDD", 8, 16, :white }
-      draw_text "EEEEEEEEEEEEEEEEEEEEEEEEE", 8, 24, :white
-      draw_text "FFFFFFFFFFFFFFFFFFFFFFFFF", 8, 32, :white
+      # A letter a line of the loop, so that each is a sprite (LettersApart).
+      scene(:one) { 20.times { |at| draw_text "A", 8 + (at * 6), 8, :white } }
+      scene(:two) { 20.times { |at| draw_text "B", 8 + (at * 6), 8, :white } }
+      scene(:hud) { 20.times { |at| draw_text "C", 8 + (at * 6), 16, :white } }
+      scene(:box) { 20.times { |at| draw_text "D", 8 + (at * 6), 16, :white } }
+      25.times { |at| draw_text "E", 8 + (at * 6), 24, :white }
+      25.times { |at| draw_text "F", 8 + (at * 6), 32, :white }
       first = 0
       second = 0
       game_loop do

@@ -630,8 +630,8 @@ module VBlank
               "To fix this, #{deferred_layer_fix(wrote, layer)}"
       end
 
-      # What a held node is, in the words the message needs. Text on a tiled screen is one
-      # little sprite per character, so a glyph really is a sprite here.
+      # What a held node is, in the words the message needs. Text on a tiled screen is
+      # little sprites, so a glyph really is a sprite here.
       HELD_THING = { object: "A sprite", background: "A background" }.freeze  # :nodoc:
 
       # The way round that works, which is not the same for the two. A declaration inside

@@ -99,7 +99,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `sprite_tiles` — **refused**: this build does not make it yet. The console can draw poses from tiles the game loads. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).
 - `layers` — works: a layer holds a background or sprites. A layer cannot be see-through: a Genesis cannot mix one layer into another, so `transparency:`, `shows:`, `shows_behind:` and `subtract: true` are refused. Its shadow and highlight make a cell or a sprite darker or brighter by one fixed step. They cannot take one layer away from another.
 - `layer` — works: see `layers`.
-- `draw_text` — works: painted on a painted screen; on a tiled one each letter is a sprite, so they count towards the 80, 20 pieces to a row.
+- `draw_text` — works: painted on a painted screen; on a tiled one words are sprites of up to 32 pixels and each digit of a number is a sprite. They count towards the 80, with 20 sprites and 320 pixels to a row.
 - `draw_number` — works: see `draw_text`.
 - `font` — works: a font of the game's own pictures (`pictures:` or `strip:`) draws each character as its picture: a `blit` on a painted screen, a sprite on a tiled one.
 - `text_width` — works: the same as on the Advance.

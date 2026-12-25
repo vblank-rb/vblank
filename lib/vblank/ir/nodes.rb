@@ -1792,6 +1792,14 @@ module VBlank
         # is how that console tells which sprite's pixel to show before it asks the priority.
         # Absent otherwise.
         #
+        # +words+ is set on a sprite of words or of a number on a tiled screen, on a console that
+        # draws words in wider sprites (Console::Description#text_sprite_width). Its first item is
+        # the number of the line of words it is a part of, or nil for a sprite that is one letter or
+        # one digit. The first sprite of a line holds a second item: each letter of the line as
+        # [its column, its pictures, one for each colour] (IR::TextLines). A live number's place
+        # that it can be too short to reach holds a second item: the pictures it shows until
+        # then, none where it is hidden (Guardrails::Checks::ConsoleAnswers). Absent otherwise.
+        #
         # +drawn_with_from_start+ means it never shows in its own colours: +recolor+ starts at one of
         # its +recolors+ from power-on, and it is never told its own colours or a list picked by a
         # number. A target that keeps sets of colours by scene keeps none for a picture's own colours
@@ -1802,7 +1810,7 @@ module VBlank
                  scale: :value, layer: :name, scene: :name,
                  recolor: :value, recolors: :list,
                  layers: :list, layer_pick: :name, over_picture: :flag, follows: :name, follows_each: :list,
-                 follows_unchanging: :list, in_front: :flag, drawn_with_from_start: :flag
+                 follows_unchanging: :list, in_front: :flag, drawn_with_from_start: :flag, words: :list
         accesses_nothing
 
         # The ColorList a pose drawn from the list named +colors_name+ follows (see +follows_each+),

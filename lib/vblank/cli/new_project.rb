@@ -69,8 +69,8 @@ module VBlank
       # The game's title, as the cartridge holds it: 12 characters at most.
       def title = title_within(12)
 
-      # The title on the screen. Each letter there is a sprite on a tiled screen, and the Game Boy
-      # Color shows ten in a row.
+      # The title on the screen. On a tiled screen its letters are sprites, and the Game Boy Color
+      # shows ten sprites in a row.
       def screen_title = title_within(10)
 
       # The name in capitals, as many of its words as +length+ characters hold, or its first word

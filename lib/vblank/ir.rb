@@ -58,6 +58,7 @@ require_relative "ir/whole_screen"          # Which statements paint over the wh
 require_relative "ir/movement"              # Which stacked things move, so the rest need not be redrawn
 require_relative "ir/shown_together"        # Which sprites one pass can show at once
 require_relative "ir/sprite_rows"           # Which sprites of scenes never up together share a row of the table
+require_relative "ir/text_lines"            # Lines of words drawn in wide sprites, and back to a sprite a letter
 require_relative "ir/picture_group_places"  # Where pictures grouped by room go in sprite memory
 require_relative "ir/see_through"           # The layers a program can be seen through, and their mix
 require_relative "ir/fading"                # The one rule saying which part of the display a fade uses

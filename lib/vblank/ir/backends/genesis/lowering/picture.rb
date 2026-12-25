@@ -683,6 +683,32 @@ module VBlank
               end
             end
 
+            # The lines of words to draw a letter at a time next try, beside +unjoined+, where
+            # the pictures of this one need more tiles than there is room for, or nil where there is
+            # no line left to draw so. The shortest lines first, since a long line saves the most
+            # sprites, as many as hold the tiles past the room and those their letters take.
+            public def lines_unjoined_after(unjoined)
+              scene, excess = @art.tiles_past_room
+              return nil unless excess
+
+              lines = IR::TextLines.joined(@program)
+              lines = lines.select { |line| line.scene.nil? || line.scene == scene } if scene && @scene_tiles == :sprites
+              return nil if lines.empty?
+
+              widths = @program.walk.select { |node| node.kind == :bitmap }.to_h { |node| [node.name, node.width] }
+              picked = []
+              held = {} # picture name => the tiles it takes
+              letters = {} # a letter's picture name => true, each a tile
+              lines.sort_by { |line| [line.length, line.number] }.each do |line|
+                break if held.values.sum - letters.size >= excess
+
+                picked << line.number
+                line.sprites.flat_map(&:poses).each { |name| held[name] = widths.fetch(name) / Console::GenesisHardware::CELL_PIXELS }
+                line.sprites.first.words.fetch(1).each { |_, poses| poses.each { |name| letters[name] = true } }
+              end
+              (unjoined + picked).freeze
+            end
+
             # A try sure to run out of tiles stops before its code is made. Every picture's tiles are
             # in video memory's list by then but those a `set_tile` names in a game whose scenes share
             # their tiles, made as its code is, and those only add to the count. So a count past the
@@ -691,7 +717,8 @@ module VBlank
             def refuse_tiles_past_room_early!
               return unless places_sprites? && @art.too_many_tiles?
 
-              @art.refuse_too_many_tiles! if scene_tiles_after(@scene_tiles) || streamed_after(@streamed)
+              later = scene_tiles_after(@scene_tiles) || lines_unjoined_after([]) || streamed_after(@streamed)
+              @art.refuse_too_many_tiles! if later
             end
 
             def one_dispatch? = tiled? && @program.walk.count { |node| node.kind == :case } == 1

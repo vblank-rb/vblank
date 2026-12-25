@@ -3,7 +3,8 @@
 require "test_helper"
 
 # A full screen of lines and one of five messages under them: 160 sprites are declared and 80
-# shown on any pass, which is every row the Sega Genesis has in its sprite table.
+# shown on any pass, which is every row the Sega Genesis has in its sprite table. Each letter is
+# written on its own, so that each is a sprite: the letters of one line are drawn as fewer.
 class ShownTogetherOnTheGenesisGame < VBlank::Scene
   def initialize
     @ticks = 0
@@ -16,14 +17,17 @@ class ShownTogetherOnTheGenesisGame < VBlank::Scene
     @message = :three if @ticks == 40
     @message = :four if @ticks == 60
     @message = :five if @ticks == 80
-    draw_text "VVVVVVVVVVVVVVVVVVVV", 8, 32, :white
-    draw_text "WWWWWWWWWWWWWWWWWWWW", 8, 40, :white
-    draw_text "XXXXXXXXXXXXXXXXXXXX", 8, 48, :white
-    draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white if @message == :one
-    draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 8, :white if @message == :two
-    draw_text "CCCCCCCCCCCCCCCCCCCC", 8, 8, :white if @message == :three
-    draw_text "DDDDDDDDDDDDDDDDDDDD", 8, 8, :white if @message == :four
-    draw_text "EEEEEEEEEEEEEEEEEEEE", 8, 8, :white if @message == :five
+    20.times do |at|
+      column = 8 + (at * 6)
+      draw_text "V", column, 32, :white
+      draw_text "W", column, 40, :white
+      draw_text "X", column, 48, :white
+      draw_text "A", column, 8, :white if @message == :one
+      draw_text "B", column, 8, :white if @message == :two
+      draw_text "C", column, 8, :white if @message == :three
+      draw_text "D", column, 8, :white if @message == :four
+      draw_text "E", column, 8, :white if @message == :five
+    end
   end
 end
 

@@ -207,7 +207,8 @@ module VBlank
       #--
       # On a tiled screen the console draws each character as its own little sprite out of a table
       # of 128, so two draws are two sprites for every character where a colour pair is one sprite
-      # that changes colour. On a bitmap screen the words are painted pixel by pixel, so two draws
+      # that changes colour. A console that draws words in wider sprites spends two there for
+      # one in the same way. On a bitmap screen the words are painted pixel by pixel, so two draws
       # are every pixel twice over where a pair paints them once with the colour picked first. A
       # menu's rows cost half as much for it (see the `menu` verb).
       #++
@@ -486,7 +487,7 @@ module VBlank
         if x.is_a?(DSL::Value) && TILE_HARDWARE_MODES.include?(@screen_mode)
           raise ArgumentError,
                 "#{verb} on a tiled screen takes a left edge written in the program, or :left, :center or " \
-                ":right. Each letter is a sprite, and the build places it. " \
+                ":right. The words are sprites, and the build places them. " \
                 "You gave #{Messages::PlainWords.words_for_given(x)}. " \
                 "To fix this, write the column, or draw on a bitmap screen."
         end
@@ -503,7 +504,7 @@ module VBlank
       end
 
       # The row is settled while the game is built too: on a bitmap screen the words are painted
-      # at a fixed place, and on a tiled one each letter is a sprite placed once. So the top edge
+      # at a fixed place, and on a tiled one the words are sprites placed once. So the top edge
       # must be a number written in the program.
       def refuse_unwritten_row!(y, verb)
         return if y.is_a?(Integer)
@@ -751,13 +752,101 @@ module VBlank
       def draw_text_tiled(text, x, y, colors, font, showing)
         f = font_table.get(font)
         pose = colors.length == 1 ? Build.int(0) : glyph_color_pose(showing)
-        f.each_glyph_x(text) do |ch, dx|
-          next if f.glyph_pixels(ch).zero? # a space, or a character the font lacks: nothing to draw
+        letters = []
+        # A space, or a character the font lacks, has nothing to draw.
+        f.each_glyph_x(text) { |ch, dx| letters << [ch, dx] unless f.glyph_pixels(ch).zero? }
+        cuts = wide_text_cuts(text, font, f, letters, x) if @console.text_sprite_width
+        return draw_text_in_wide_sprites(cuts, letters, x, y, colors, font, pose) if cuts
 
+        letters.each do |ch, dx|
           hud_glyph_object(poses: colors.map { |c| glyph_image(font, ch, c) }, pose: pose.copy,
                            x: x + dx, y: y)
         end
         nil
+      end
+
+      # One sprite of a line of words drawn in sprites wider than a letter: where it starts in the
+      # line, how wide it is, and the pixels of the line it holds, counted from its own left edge.
+      WideCut = Data.define(:left, :width, :pixels)
+
+      # The line cut into sprites as wide as the console's (Console::Description#text_sprite_width),
+      # or nil where a sprite for each of +letters+ costs no more. The letters are drawn as one
+      # picture and cut at pixel columns, so a letter can be in two sprites. Each sprite starts at
+      # the next lit column, so a run of spaces takes none, and is as wide as the whole tiles its
+      # lit pixels need. A console that takes a sprite's whole width from what it draws on a row
+      # pays for the blank columns a sprite spans too, so where that costs more than the letters
+      # would, a sprite also ends before a blank column.
+      def wide_text_cuts(text, font, metrics, letters, x)
+        fits_glyph_tile!(font, metrics)
+        lit = []
+        metrics.each_pixel(text) { |dx, dy| lit << [dx, dy] }
+        lit.sort!
+        [false, true].each do |at_blanks|
+          cuts = cut_lit_pixels(lit, ending_at_blank_columns: at_blanks)
+          return cuts if wide_cuts_worth_drawing?(cuts, letters, x)
+        end
+        nil
+      end
+
+      # +lit+, the lit pixels of a line sorted by column, cut into WideCuts. With
+      # +ending_at_blank_columns+, a sprite ends where a column of it a tile wide would be blank.
+      def cut_lit_pixels(lit, ending_at_blank_columns:)
+        most = @console.text_sprite_width
+        cuts = []
+        from = 0
+        while from < lit.length
+          left = lit[from].first
+          to = from + 1
+          to += 1 while to < lit.length && lit[to].first < left + most &&
+                        !(ending_at_blank_columns && blank_column_between?(left, lit[to - 1].first, lit[to].first))
+          width = (((lit[to - 1].first - left) / HUD_GLYPH_PX) + 1) * HUD_GLYPH_PX
+          cuts << WideCut.new(left: left, width: width, pixels: lit[from...to].map { |dx, dy| [dx - left, dy] }.sort)
+          from = to
+        end
+        cuts
+      end
+
+      # Whether a sprite starting at column +left+ that reaches from the lit column +last+ to the
+      # lit column +column+ would have a tile's width of columns with nothing in it between them.
+      def blank_column_between?(left, last, column) = (column - left) / HUD_GLYPH_PX > ((last - left) / HUD_GLYPH_PX) + 1
+
+      # Whether +cuts+ cost a row less than a sprite for each of +letters+, drawn from column +x+:
+      # fewer sprites, and no more pixels of sprite. A sprite wholly off the screen is never sent to
+      # the console, so it costs nothing.
+      def wide_cuts_worth_drawing?(cuts, letters, x)
+        wide = cuts.select { |cut| on_screen_across?(x + cut.left, cut.width) }
+        single = letters.count { |_, dx| on_screen_across?(x + dx, HUD_GLYPH_PX) }
+        cuts.length < letters.length && wide.length <= single && wide.sum(&:width) <= single * HUD_GLYPH_PX
+      end
+
+      def on_screen_across?(left, width) = left + width > 0 && left < @console.screen_width
+
+      # The line as one sprite for each cut. The first keeps each letter it stands for (its place
+      # and its pictures), and every one names the line, so a build with no room for the line's
+      # tiles can draw it a letter at a time again (IR::TextLines).
+      def draw_text_in_wide_sprites(cuts, letters, x, y, colors, font, pose)
+        line = (@text_line_seq += 1)
+        each_letter = letters.map { |ch, dx| [x + dx, colors.map { |c| glyph_image(font, ch, c) }] }
+        cuts.each_with_index do |cut, at|
+          hud_glyph_object(poses: colors.map { |c| wide_text_image(cut, c) }, pose: pose.copy,
+                           x: x + cut.left, y: y, words: at.zero? ? [line, each_letter] : [line])
+        end
+        nil
+      end
+
+      # The picture of one cut of a line in +color+. The same pixels in the same color are one
+      # picture, so words written in two places share its tiles.
+      def wide_text_image(cut, color)
+        @wide_text_images[[cut.width, cut.pixels, color]] ||= begin
+          data = Array.new(cut.width * HUD_GLYPH_PX, Images::TRANSPARENT_PIXEL)
+          cut.pixels.each { |dx, dy| data[(dy * cut.width) + dx] = color }
+          name = :"__words#{@wide_text_images.size}"
+          pin_declarations do
+            define_pixel_image(name, width: cut.width, height: HUD_GLYPH_PX,
+                                     data: data, transparent: Images::TRANSPARENT_PIXEL)
+          end
+          name
+        end
       end
 
       # Which of a glyph's two colours to show, as a value node that is only ever 0 or 1.
@@ -786,8 +875,9 @@ module VBlank
         poses = [blank_glyph_image] + ("0".."9").map { |d| glyph_image(font, d, color) }
         digits.times do |i|
           place = 10**(digits - 1 - i)
+          blank = [blank_glyph_image] unless place == 1 || leading_zeros
           hud_glyph_object(poses: poses, pose: hud_digit_pose(source, place, leading_zeros: leading_zeros),
-                           x: x + i * cell, y: y)
+                           x: x + i * cell, y: y, unreached_poses: blank)
         end
         nil
       end
@@ -852,9 +942,14 @@ module VBlank
 
       # Declare one glyph sprite (an object) at a fixed screen spot and remember it so
       # every frame's repaint draws it, on top of the game.
-      # +shown_while+, a value node of 0 or 1, hides it while it is 0.
-      def hud_glyph_object(poses:, pose:, x:, y:, shown_while: Build.int(1))
+      # +shown_while+, a value node of 0 or 1, hides it while it is 0. +unreached_poses+ is given
+      # for a digit's place a live number can be too short to reach: the pictures it shows until
+      # then, none where it is hidden.
+      def hud_glyph_object(poses:, pose:, x:, y:, shown_while: Build.int(1), words: nil, unreached_poses: nil)
         name = :"__hud#{@sprite_seq += 1}"
+        # Where a console draws words in wider sprites, every glyph says it is one of the words,
+        # which the build's checks ask (a row past the console's sprites names its line).
+        words ||= [nil, *([unreached_poses] if unreached_poses)] if @console.text_sprite_width
         # A HUD glyph is always shown, so active starts at 1 — and then picks up the two
         # things that can narrow it. gated_by_scene scopes it to when its scene is the live
         # one, so a scene's HUD comes and goes with the scene. gated_by_open_conditions carries the
@@ -862,7 +957,7 @@ module VBlank
         # instead of standing still. Neither needs anything toggled by hand.
         record(Build.object(name, poses: poses, pose: pose, x: Build.int(x), y: Build.int(y),
                                   active: gated_by_open_conditions(gated_by_scene(shown_while)),
-                                  scene: declaring_scene))
+                                  scene: declaring_scene, words: words))
         @hud_objects << name
         name
       end

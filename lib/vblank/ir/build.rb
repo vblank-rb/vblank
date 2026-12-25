@@ -1135,14 +1135,15 @@ module VBlank
       # Nodes::Object): drawn over that picture, never into it.
       def object(name, poses:, pose:, x:, y:, active:, angle: 0, scale: SCALE_ONE, layer: nil, scene: nil,
                  recolor: NO_RECOLOR, recolors: [], declared: nil, layers: [], layer_pick: nil, over_picture: false,
-                 in_front: false)
+                 in_front: false, words: nil)
         Nodes.build(:object, name: name, poses: poses, pose: to_value_node(pose),
                           x: to_value_node(x), y: to_value_node(y), active: to_value_node(active),
                           angle: to_value_node(angle), scale: to_value_node(scale),
                           recolor: to_value_node(recolor), recolors: recolors,
                           **layer_choice_fields(layers, layer_pick),
                           **declared_field(declared), **layer_field(layer), **scene_field(scene),
-                          **(over_picture ? { over_picture: true } : {}), **(in_front ? { in_front: true } : {}))
+                          **(over_picture ? { over_picture: true } : {}), **(in_front ? { in_front: true } : {}),
+                          **(words ? { words: words } : {}))
       end
 
       # The +recolor+ an object that is drawn in its own colours holds: a number that names

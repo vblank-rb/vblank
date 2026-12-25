@@ -269,6 +269,8 @@ module VBlank
       @hud_objects = []        # tiled-mode text/number glyph sprites, drawn on top after every wait_vblank
       @camera_fixed_objects = [] # names of sprites declared `fixed: true`, which the tiled camera leaves where they are
       @glyph_images = {}       # [font, char, color] → a cached glyph image name (one 8x8 sprite tile per glyph)
+      @wide_text_images = {}   # [width, pixels, color] → the picture of a sprite of a line of words
+      @text_line_seq = 0       # counts the lines of words drawn in wide sprites, to tell them apart
       @picture_fonts = {}      # font name → Graphics::PictureFont, a font of the game's own pictures
       @pack_picture_options = {} # picture name → the image options of a picture made from a data pack's tiles
       @lettering_fonts = {}    # font name → PictureFonts::Lettering, a font of a pack's pixels with the pack left out

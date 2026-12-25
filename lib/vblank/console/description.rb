@@ -2,6 +2,7 @@
 
 require_relative "hardware"
 require_relative "dos_hardware"
+require_relative "genesis_hardware"
 
 module VBlank
   module Console
@@ -44,6 +45,8 @@ module VBlank
     # pixels wide the console fetches, starting from the entry furthest back (the Super Nintendo's
     # 34), and +sprite_pixels_drawn_a_line+ how many pixels it draws, starting from the front, each
     # entry spending its whole width (the Genesis's 320); either is nil where it counts no such thing.
+    # +text_sprite_width+ is how wide a sprite the words written in a game are drawn in on a tiled
+    # screen (Builder::Text), or nil where each letter is a sprite of its own.
     # +sprite_piece_shape+ is what one entry of its table draws, which is how a picture is cut into
     # entries: :small, a square of 8×8 (or 8×16, as a game asks); :squares, those or squares of 16×16;
     # :rectangles, up to four squares of 8×8 across and four down (Backends::SpriteLines.picture_places).
@@ -203,7 +206,7 @@ module VBlank
     Description = Data.define(:name, :title, :screen_width, :screen_height, :buttons, :controllers,
                               :holds_background_above_row, :background_box, :cells_in_front, :sprites_over_cells_in_front, :area_clips_called_routines,
                               :glides_recordings, :sets_main_volume, :sprites, :sprite_places,
-                              :sprites_a_row, :sprite_pieces_drawn_a_line, :sprite_slivers_drawn_a_line,
+                              :sprites_a_row, :sprite_pieces_drawn_a_line, :sprite_slivers_drawn_a_line, :text_sprite_width,
                               :sprite_pixels_drawn_a_line, :sprite_piece_shape, :sprite_pieces_drawn_a_screen,
                               :sprite_table_filled_from, :turning_sprites, :sprite_sizes, :tile_planes, :backgrounds, :turning_backgrounds,
                               :backgrounds_beside_turning, :bar_is_a_background, :layer_for_held_rows, :bar_shares_display,
@@ -445,7 +448,7 @@ module VBlank
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
                      gives_up_rows: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
-                     sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front,
+                     sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front, text_sprite_width: nil,
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, sprites_read_pool_order: false, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
                      cycles_a_line: nil, draws_solid_first_colour: false, save_snapshots_in_save_memory: false, mix_rates: nil,
@@ -939,6 +942,9 @@ module VBlank
                               # the screen too (measured in Genesis Plus GX).
                               sprites_a_row: 20, sprite_pieces_drawn_a_line: 20, sprite_pixels_drawn_a_line: 320,
                               sprite_piece_shape: :rectangles,
+                              # One entry holds up to four tiles across, so words written in the
+                              # game are drawn as sprites of that width, not one for each letter.
+                              text_sprite_width: GenesisHardware::SPRITE_MOST_CELLS * GenesisHardware::CELL_PIXELS,
                               # The table's 80 rows, filled from the sprite furthest back, so past
                               # them the pieces in front are not drawn (measured in Genesis Plus GX).
                               sprite_pieces_drawn_a_screen: 80, sprite_table_filled_from: :back,

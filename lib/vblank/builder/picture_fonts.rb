@@ -465,10 +465,14 @@ module VBlank
           place = 10**(digits - 1 - i)
           at = x + (i * cell)
           if blank
-            hud_glyph_object(poses: [blank] + numerals, pose: hud_digit_pose(source, place), x: at, y: y)
+            space = [blank] unless place == 1
+            hud_glyph_object(poses: [blank] + numerals, pose: hud_digit_pose(source, place), x: at, y: y,
+                             unreached_poses: space)
           else
-            reached = place == 1 || leading_zeros ? Build.int(1) : Build.binop(:>=, read_of_source(source), Build.int(place))
-            hud_glyph_object(poses: numerals, pose: digit_at(source, place), x: at, y: y, shown_while: reached)
+            always = place == 1 || leading_zeros
+            reached = always ? Build.int(1) : Build.binop(:>=, read_of_source(source), Build.int(place))
+            hud_glyph_object(poses: numerals, pose: digit_at(source, place), x: at, y: y, shown_while: reached,
+                             unreached_poses: ([] unless always))
           end
         end
         nil

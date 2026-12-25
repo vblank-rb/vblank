@@ -137,6 +137,13 @@ module VBlank
         # biggest scene's backgrounds is built once more with :sprites too, each scene's sprite
         # pictures taking turns with its backgrounds.
         #
+        # Words written in the game are drawn in wide sprites (Builder::Text), whose pictures take
+        # tiles of their own, and scenes that take turns go black at a change of scene. So before
+        # they take turns, lines of words are drawn a letter at a time instead (IR::TextLines), the
+        # shortest first (+unjoined+), and the game is built that way where it is enough. Where it
+        # is not, the scenes take turns with the words still wide, and lines are drawn a letter at
+        # a time only where the turns are not enough either, or there are no scenes to take them.
+        #
         # A game whose pictures need more than the console's four palettes is built again the same way
         # with each scene's own colours written into the palettes as it takes over (+scene_colors+,
         # Art), so what has to fit is one scene's with what every screen keeps: :backgrounds first,
@@ -166,19 +173,35 @@ module VBlank
         # What every try works out from the program alone is worked out once, in +cache+
         # (BuildCache), made for this build and handed to each try.
         def build(program, title: "VBLANK", cache: BuildCache.for(Genesis, program), song_notes: nil)
-          @build_tries = BuildTries.new(Lowering::CONSOLE.title, Tried.first)
-          @build_tries.run(next_settings: ->(error, try) { settings_after(error, try) }) do |try|
-            build_try(program, title, try, cache, song_notes)
+          # What a try lowers: +program+, or a copy of it with lines of words drawn a letter at a
+          # time (IR::TextLines), each with what was worked out from it.
+          lowered = Hash.new do |made, unjoined|
+            split = IR::TextLines.split(program, unjoined)
+            made[unjoined] = [split, BuildCache.for(Genesis, split)]
           end
+          lowered[[].freeze] = [program, cache]
+          @build_tries = BuildTries.new(Lowering::CONSOLE.title, Tried.first)
+          rom = @build_tries.run(next_settings: ->(error, try) { settings_after(error, try) }) do |try|
+            tried, cache_of_tried = lowered[try.settings.unjoined]
+            refuse_unjoined_past_sprites!(tried) unless try.settings.unjoined.empty?
+            build_try(tried, title, try, cache_of_tried, song_notes)
+          end
+          warn_of_unjoined_lines(program, lowered[@build_tries.tries.last.settings.unjoined].first)
+          rom
         end
 
         # How many times the last #build lowered the game: one for a game that fits as it first tries.
         def tries = @build_tries&.count || 0
 
         # The settings of one try (#build, BuildTries): +scene_tiles+, +scene_colors+, +streamed+ and
-        # +remapped_lists+, each the Lowering's setting of the same name.
-        Tried = Data.define(:scene_tiles, :scene_colors, :streamed, :remapped_lists) do
-          def self.first = new(scene_tiles: false, scene_colors: false, streamed: [].freeze, remapped_lists: false)
+        # +remapped_lists+, each the Lowering's setting of the same name, +unjoined+, the numbers
+        # of the lines of words drawn a letter at a time (IR::TextLines), and +letters_only+, a try
+        # made to see whether drawing more lines so is enough to fit.
+        Tried = Data.define(:scene_tiles, :scene_colors, :streamed, :remapped_lists, :unjoined, :letters_only) do
+          def self.first
+            new(scene_tiles: false, scene_colors: false, streamed: [].freeze, remapped_lists: false, unjoined: [].freeze,
+                letters_only: false)
+          end
         end
 
         private
@@ -189,8 +212,12 @@ module VBlank
           settings = try.settings
           case error
           when Art::TooManyTiles
+            letters = settings_with_more_letters(try)
+            return letters if settings.letters_only
+
             later = try.made.scene_tiles_after(settings.scene_tiles)
-            return settings.with(scene_tiles: later) if later
+            return turns_or_letters_first(settings.with(scene_tiles: later), letters) if later
+            return letters if letters
 
             streamed = try.made.streamed_after(settings.streamed)
             settings.with(streamed: streamed) if streamed
@@ -200,6 +227,34 @@ module VBlank
 
             settings.with(remapped_lists: true, scene_colors: false) if try.made.remap_helps?
           end
+        end
+
+        # The settings that draw more lines of words a letter at a time after +try+, or nil where no
+        # line is left to draw so.
+        def settings_with_more_letters(try)
+          unjoined = try.made.lines_unjoined_after(try.settings.unjoined)
+          try.settings.with(unjoined: unjoined) if unjoined
+        end
+
+        # Scenes that take turns load their tiles as each takes over, with the screen off meanwhile,
+        # so it goes black at a change of scene. Where lines of words drawn a letter at a time fit
+        # without that (+letters+), that is what the game gets: the turns (+turns+) are what the
+        # build goes back to where they do not.
+        def turns_or_letters_first(turns, letters)
+          return turns unless letters
+
+          BuildTries::Attempt.new(settings: letters.with(letters_only: true), otherwise: turns)
+        end
+
+        # A letter is a sprite, so the lines of words drawn that way can take more sprites than
+        # the game can keep places for.
+        def refuse_unjoined_past_sprites!(program)
+          message = IR::Guardrails::Checks::TooManySprites.new.refusal_message(program)
+          return unless message
+
+          raise LoweringError, "The pictures of some lines of words do not fit in the video memory of the Genesis. " \
+                               "So the build draws them one sprite for each letter, and then there are too many " \
+                               "sprites. #{message}"
         end
 
         # One try of #build (BuildTries::Try): the cartridge where it fits. Its lowering is the
@@ -301,6 +356,22 @@ module VBlank
         # the room it has (Runtime::Tiles#emit_sprites). No other game pays for that.
         def declares_past_sprite_table?(program)
           IR::SpriteRows.names_by_screen(program).any? { |names| names.size > Runtime::Tiles::MOST_SPRITES }
+        end
+
+        # A game whose lines of words had to be drawn a letter at a time (+drawn+ is +program+
+        # with them so) is told so, and of each row that then has more on it than the console draws.
+        def warn_of_unjoined_lines(program, drawn)
+          return if drawn.equal?(program)
+
+          unjoined = IR::TextLines.joined(program).length - IR::TextLines.joined(drawn).length
+          findings.concat(IR::Guardrails::Checks::ConsoleAnswers.new.rows_newly_crowded(program, drawn))
+          lines, them = unjoined == 1 ? ["1 line", "it"] : ["#{unjoined} lines", "them"]
+          findings << IR::Guardrails::Finding.new(
+            check: :text_drawn_by_the_letter, severity: :warning, node: :program,
+            message: "The pictures of #{lines} of words do not fit in the video memory of the Genesis. So the " \
+                     "build draws #{them} one sprite for each letter. To draw all words in wide sprites, use " \
+                     "fewer different words or smaller pictures."
+          )
         end
 
         # A Genesis cartridge keeps its save memory after the first 2 MB of its address space, so a game

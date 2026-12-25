@@ -122,6 +122,11 @@ module VBlank
       # What such a copy moves in one blank: 205 bytes a line, 38 lines.
       BLANK_DMA_BYTES = 205 * 38
 
+      # A tile (a cell of a plane) is 8 pixels square, and one entry of the sprite table draws up to
+      # four of them across and four down (the SEGA Genesis Software Manual, "Sprites").
+      CELL_PIXELS = 8
+      SPRITE_MOST_CELLS = 4
+
       MODE4_40_CELLS = 0x81 # 320 pixels across
       MODE3_HSCROLL_LINES = 0x03 # Each line of the screen scrolled sideways by its own entry of the table
       INCREMENT_WORD = 2

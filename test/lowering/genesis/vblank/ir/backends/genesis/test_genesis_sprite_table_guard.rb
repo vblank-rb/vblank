@@ -44,14 +44,18 @@ class TestGenesisSpriteTableGuard < Minitest::Test
       marks = Array.new(200, 7)
       passes = 0
       total = 0
-      draw_text "AAAAAAAAAAAAAAAAAAAA", 8, 8, :white
-      draw_text "BBBBBBBBBBBBBBBBBBBB", 8, 16, :white
-      draw_text "CCCCCCCCCCCCCCCCCCCC", 8, 24, :white
-      draw_text "DDDDDDDDDDDDDDDDDDDD", 8, 32, :white
-      draw_text "EEEEEEEEEEEEEEEEEEEE", 8, 40, :white
-      draw_text "FFFFFFFFFFFFFFFFFFFF", 8, 48, :white
-      draw_text "GGGGGGGGGGGGGGGGGGGG", 8, 56, :white
-      draw_text "HHHHHHHHHHHHHHHHHHHH", 8, 64, :white
+      # Each letter written on its own, so that each is a sprite.
+      20.times do |at|
+        column = 8 + (at * 6)
+        draw_text "A", column, 8, :white
+        draw_text "B", column, 16, :white
+        draw_text "C", column, 24, :white
+        draw_text "D", column, 32, :white
+        draw_text "E", column, 40, :white
+        draw_text "F", column, 48, :white
+        draw_text "G", column, 56, :white
+        draw_text "H", column, 64, :white
+      end
       game_loop do
         passes += 1
         marks[passes % 200] = 7

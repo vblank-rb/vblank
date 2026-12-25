@@ -25,6 +25,13 @@ module VBlank
         # > <most> on any one row and leaves the rest out of it. To fix this, move some of them to
         # > another row, or use fewer letters there.
         #
+        # A console that also draws only so many pixels of sprites on a row (the Sega Genesis) is
+        # told of both:
+        #
+        # > <count> sprites stand on row <row> of the screen at once, <pixels> pixels across. A
+        # > <console> draws <most> sprites and <most> pixels on any one row and leaves the rest out
+        # > of it. To fix this, move some of them to another row, or use fewer letters there.
+        #
         # It is given for sprites that never move, such as a line of tiled text, since those are
         # the ones the build can count. Sprites that one pass never shows together, such as two
         # messages in the arms of one `if`, count as the larger of them.
@@ -69,51 +76,203 @@ module VBlank
             refused + crowded_rows(program, nodes, console)
           end
 
+          # The rows +drawn+ has more on than the console draws where +program+ did not, one for
+          # each scene. A build that draws some of +program+'s words another way (IR::TextLines)
+          # adds these to what #detect found in +program+.
+          def rows_newly_crowded(program, drawn)
+            console = drawn.described_build
+            already = scene_rows(program, program.walk.to_a, console).flat_map do |of_scene|
+              of_scene.crowded.map { |crowded| [of_scene.scene, crowded.row, crowded.only_with_full_numbers] }
+            end.to_set
+            scene_rows(drawn, drawn.walk.to_a, console).filter_map do |of_scene|
+              new = of_scene.crowded.reject do |crowded|
+                already.include?([of_scene.scene, crowded.row, crowded.only_with_full_numbers])
+              end
+              crowded_finding(of_scene, row_to_warn_of(new), drawn, console) unless new.empty?
+            end
+          end
+
           private
+
+          # What one sprite takes of one row of the screen: how many of the console's sprite pieces,
+          # and how many pixels of sprite across.
+          Taken = Data.define(:pieces, :pixels)
+
+          NOTHING_TAKEN = Taken.new(pieces: 0, pixels: 0)
+
+          # A scene's sprites that never move (+objects+), the most they take of each row of the
+          # screen (+on_row+: row => { sprite's name => Taken }), and +crowded+, the rows of them
+          # with more than the console draws shown at once (CrowdedRow), highest first.
+          SceneRows = Data.define(:scene, :objects, :on_row, :crowded)
+
+          # A row with more shown at once than the console draws: its number, what it holds then
+          # (Taken), and whether it is over only when every live number fills all its places. A
+          # number that is shorter leaves its first places blank, and a blank place takes nothing.
+          CrowdedRow = Data.define(:row, :held, :only_with_full_numbers)
 
           # Rows of the screen where sprites that never move — their place and picture written in
           # the program — come to more than +console+ draws on one row in one scene, each row named
           # once. Only what one pass can show is counted (ShownTogether). A console whose rows the
           # build does not count (Console::Description#sprites_a_row) is told nothing.
           def crowded_rows(program, nodes, console)
-            most = console.sprites_a_row or return []
+            scene_rows(program, nodes, console).filter_map do |of_scene|
+              crowded = row_to_warn_of(of_scene.crowded)
+              crowded_finding(of_scene, crowded, program, console) if crowded
+            end
+          end
+
+          # The one of a scene's +rows+ a warning names: the highest that loses sprites whatever
+          # the numbers are, and else the highest.
+          def row_to_warn_of(rows) = rows.find { |crowded| !crowded.only_with_full_numbers } || rows.first
+
+          def scene_rows(program, nodes, console)
+            return [] unless console.sprites_a_row
+
             pictures = nodes.select { |node| node.kind == :bitmap }.to_h { |node| [node.name, node] }
             shown = ShownTogether.new(program)
-            nodes.select { |node| node.kind == :object && fixed?(node) }.group_by(&:scene).flat_map do |_, objects|
-              on_row = Hash.new { |rows, row| rows[row] = {} } # row => { sprite's name => its pieces on it }
+            places = {} # picture name => the entries a console that counts pixels cuts it into
+            nodes.select { |node| node.kind == :object && fixed?(node) }.group_by(&:scene).map do |scene, objects|
+              on_row = Hash.new { |rows, row| rows[row] = {} } # row => { sprite's name => what it takes of it }
+              unreached = {} # a digit's place a number need not reach => what it takes of each row until then
               objects.each do |obj|
-                picture = pictures[obj.poses.first]
-                next unless picture
+                next unless pictures[obj.poses.first]
 
-                top = obj.y.value
-                columns = (picture.width + 7) / 8
-                (top...(top + picture.height)).each { |row| on_row[row][obj.name] = columns }
+                take_rows(on_row, obj, pictures, console, places)
+                blank = unreached_poses(obj)
+                unreached[obj.name] = rows_taken(obj, blank, pictures, console, places) if blank
               end
-              row, count = first_crowded_row(on_row, shown, most, console.screen_height)
-              next [] unless row
-
-              blamed = objects.find { |obj| obj.y.value <= row } || :program
-              [Finding.new(check: NAME, severity: :warning, node: blamed.respond_to?(:source) ? blamed : program,
-                           message: "#{count} pieces of sprites stand on row #{row} of the screen at once. A " \
-                                    "#{console.title} draws #{most} on any one row and leaves the rest out of it. " \
-                                    "To fix this, move some of them to another row, or use fewer letters there.")]
+              SceneRows.new(scene: scene, objects: objects, on_row: on_row,
+                            crowded: each_crowded_row(on_row, unreached, shown, console))
             end
           end
 
-          # The highest row on the screen with more than +most+ pieces shown at once, and how many,
-          # or nil. A row whose sprites fit all together is not asked which of them show together.
-          def first_crowded_row(on_row, shown, most, height)
-            on_row.keys.select { |row| row.between?(0, height - 1) }.sort.each do |row|
-              pieces = on_row.fetch(row)
-              next if pieces.values.sum <= most
-
-              count = shown.largest(pieces.keys) { |name| pieces.fetch(name) }.sum { |name| pieces.fetch(name) }
-              return [row, count] if count > most
-            end
-            nil
+          def crowded_finding(of_scene, crowded, program, console)
+            Finding.new(check: NAME, severity: :warning,
+                        node: blamed_on_row(of_scene.objects, of_scene.on_row.fetch(crowded.row), program),
+                        message: crowded_words(crowded, console))
           end
 
-          def fixed?(obj) = [obj.x, obj.y, obj.pose].all? { |part| part.kind == :int }
+          # What a digit's place shows while its number is too short to reach it (the names of
+          # pictures, none where the place is hidden until then), or nil for a sprite that always
+          # shows what it shows.
+          def unreached_poses(obj) = (obj.words[1] if obj.words && obj.words.first.nil?)
+
+          # Adds to each row of +on_row+ that +obj+ covers the most it takes of it. A console that
+          # counts pixels of sprite on a row (the Genesis) takes one piece for each entry of its
+          # table a picture is cut into, and that entry's whole width; any other counts pieces
+          # eight pixels wide.
+          def take_rows(on_row, obj, pictures, console, places)
+            unless console.sprite_pixels_drawn_a_line
+              picture = pictures.fetch(obj.poses.first)
+              taken = Taken.new(pieces: (picture.width + 7) / 8, pixels: picture.width)
+              (obj.y.value...(obj.y.value + picture.height)).each { |row| on_row[row][obj.name] = taken }
+              return
+            end
+
+            rows_taken(obj, obj.poses, pictures, console, places).each { |row, taken| on_row[row][obj.name] = taken }
+          end
+
+          # The most of each row (row => Taken) that +obj+ takes showing any of +poses+, its pieces
+          # and its pixels each, since the picture with the most of one need not have the most of
+          # the other. An entry wholly to the side of the screen is never sent to a console that
+          # counts pixels, so it is not counted: a sprite that never moves in the program never
+          # moves on the screen.
+          def rows_taken(obj, poses, pictures, console, places)
+            poses.filter_map { |name| pictures[name] }.reduce({}) do |most, picture|
+              most.merge(rows_of_picture(obj, picture, console, places)) do |_, one, other|
+                Taken.new(pieces: [one.pieces, other.pieces].max, pixels: [one.pixels, other.pixels].max)
+              end
+            end
+          end
+
+          # What +obj+ takes of each row (row => Taken) on a console that counts pixels, showing
+          # +picture+.
+          def rows_of_picture(obj, picture, console, places)
+            entries = places[picture.name] ||= Backends::SpriteLines.picture_places(
+              Assets::Image.of(picture), piece_height: Backends::SpritePieces::SIZE, shape: console.sprite_piece_shape
+            )
+            entries.each_with_object({}) do |(across, down, width, height), rows|
+              left = obj.x.value + across
+              next if left + width <= 0 || left >= console.screen_width
+
+              top = obj.y.value + down
+              (top...(top + height)).each do |row|
+                before = rows.fetch(row, NOTHING_TAKEN)
+                rows[row] = Taken.new(pieces: before.pieces + 1, pixels: before.pixels + width)
+              end
+            end
+          end
+
+          # Each row on the screen with more than the console draws shown at once (CrowdedRow),
+          # highest first. A row whose sprites fit all together is not asked which of them show
+          # together.
+          def each_crowded_row(on_row, unreached, shown, console)
+            return enum_for(__method__, on_row, unreached, shown, console) unless block_given?
+
+            answers = {} # what a row holds => its answer, since rows holding the same answer the same
+            on_row.keys.select { |row| row.between?(0, console.screen_height - 1) }.sort.each do |row|
+              full = on_row.fetch(row)
+              short = full.to_h { |name, taken| [name, unreached[name]&.fetch(row, NOTHING_TAKEN) || taken] }
+              held, fits_short = answers.fetch([full, short]) do
+                over = held_past_row(full, shown, console)
+                answers[[full, short]] = [over, over && !held_past_row(short, shown, console)]
+              end
+              yield CrowdedRow.new(row: row, held: held, only_with_full_numbers: fits_short) if held
+            end
+          end
+
+          # What of +taken+ shows at once where that is more than a row holds, or nil.
+          def held_past_row(taken, shown, console)
+            return unless over_row?(sum_taken(taken.values), console)
+
+            pieces = shown.largest(taken.keys) { |name| taken.fetch(name).pieces }
+            held = sum_taken(taken.values_at(*pieces))
+            return held if over_row?(held, console)
+            return unless console.sprite_pixels_drawn_a_line
+
+            pixels = shown.largest(taken.keys) { |name| taken.fetch(name).pixels }
+            held = sum_taken(taken.values_at(*pixels))
+            held if over_row?(held, console)
+          end
+
+          def sum_taken(all) = Taken.new(pieces: all.sum(&:pieces), pixels: all.sum(&:pixels))
+
+          def over_row?(taken, console)
+            taken.pieces > console.sprites_a_row ||
+              (!console.sprite_pixels_drawn_a_line.nil? && taken.pixels > console.sprite_pixels_drawn_a_line)
+          end
+
+          def crowded_words(crowded, console)
+            row = crowded.row
+            taken = crowded.held
+            fix = "To fix this, move some of them to another row, or use fewer letters there."
+            unless console.sprite_pixels_drawn_a_line
+              return "#{taken.pieces} pieces of sprites stand on row #{row} of the screen at once. A " \
+                     "#{console.title} draws #{console.sprites_a_row} on any one row and leaves the rest out of it. #{fix}"
+            end
+
+            draws = "A #{console.title} draws #{console.sprites_a_row} sprites and " \
+                    "#{console.sprite_pixels_drawn_a_line} pixels on any one row and leaves the rest out of it."
+            if crowded.only_with_full_numbers
+              return "If every number fills all its places, row #{row} of the screen can hold #{taken.pieces} " \
+                     "sprites at once, #{taken.pixels} pixels across. #{draws} To fix this, give each number a " \
+                     "smaller `digits:`. If the numbers need all their places, move some of them to another row."
+            end
+
+            "#{taken.pieces} sprites stand on row #{row} of the screen at once, #{taken.pixels} pixels across. " \
+              "#{draws} #{fix}"
+          end
+
+          # The sprite a crowded row's finding names, the one furthest right of those on it, which
+          # is where the row runs out.
+          def blamed_on_row(objects, taken, program)
+            blamed = objects.select { |obj| taken.key?(obj.name) }.max_by { |obj| obj.x.value }
+            blamed.respond_to?(:source) ? blamed : program
+          end
+
+          def fixed?(obj)
+            [obj.x, obj.y].all? { |part| part.kind == :int } && (obj.pose.kind == :int || !obj.words.nil?)
+          end
         end
       end
     end

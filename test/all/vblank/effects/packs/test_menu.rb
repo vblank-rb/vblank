@@ -659,8 +659,7 @@ class TestMenu < Minitest::Test
     assert_match(/inside your game_loop/, error.message)
   end
 
-  # A long menu, for counting sprites with. 12 rows of 12 characters is past the
-  # console's 128; 8 rows of 10 is not.
+  # A long menu, for counting sprites with.
   private def long_menu(rows_of:, on: :tiled)
     build_program do
       screen on
@@ -677,28 +676,48 @@ class TestMenu < Minitest::Test
     program.walk.count { |node| node.kind == :object }
   end
 
-# The most sprites the run's console draws at once; a long menu is sized from it.
+  # The most sprites the run's console draws at once; a long menu is sized from it.
   private def sprite_limit = VBlank::Console.described(game_console).sprites
 
-# A row lights up by changing colour, not by being drawn twice, so it costs one
-# sprite per character and not two. That is the difference between a menu
-# fitting and not fitting, so it is worth pinning as a number.
-  def test_a_tiled_row_costs_one_sprite_per_character_not_two
-    rows = sprite_limit / 14
-    program = long_menu(rows_of: rows)
-    characters = (0...rows).sum { |i| "LONGOPTION#{i}".length } # the tenth row on is a letter longer
-    cursors = rows
-
-    assert_equal characters + cursors, sprites_in(program),
-                 "one sprite for each character, plus a cursor for each row"
+  # The sprites one row of #long_menu takes on the run's console: its words drawn once, and the
+  # cursor's one. The words are a sprite a letter, or three on a console that draws words in wider
+  # sprites. The "1" is narrow, so "LONGOPTION1" ends inside the second.
+  private def row_sprites(row)
+    words = if VBlank::Console.described(game_console).text_sprite_width
+              row == 1 ? 2 : 3
+            else
+              "LONGOPTION#{row}".length
+            end
+    words + 1
   end
 
-# A console draws only so many sprites at once, so a long enough menu runs out. That is the
-# one place the two screens really differ, so it gets a friendly error naming the
-# count rather than a bare failure from the lowering with anonymous sprites in it.
-  def test_a_tiled_menu_too_big_for_the_sprite_table_is_a_friendly_error
-    error = assert_raises(ArgumentError) { long_menu(rows_of: (sprite_limit / 10) + 1) }
+  # The longest #long_menu whose sprites the run's console draws at once.
+  private def rows_that_fit
+    taken = 0
+    (0..).find { |row| (taken += row_sprites(row)) > sprite_limit }
+  end
 
+  # A row lights up by changing colour, not by being drawn twice, so it costs its words once and
+  # not twice. That is the difference between a menu fitting and not fitting, so it is worth
+  # pinning as a number.
+  def test_a_tiled_row_costs_its_words_once_not_twice
+    rows = sprite_limit / 14
+
+    assert_equal (0...rows).sum { |row| row_sprites(row) }, sprites_in(long_menu(rows_of: rows)),
+                 "the sprites of each row's words drawn once, plus a cursor for each row"
+  end
+
+  # A console draws only so many sprites at once, so a long enough menu runs out. That is the
+  # one place the two screens really differ, so it gets a friendly error naming the
+  # count rather than a bare failure from the lowering with anonymous sprites in it.
+  def test_a_tiled_menu_too_big_for_the_sprite_table_is_a_friendly_error
+    rows = rows_that_fit
+    long_menu(rows_of: rows) # as long as fits, it builds
+
+    error = assert_raises(ArgumentError) { long_menu(rows_of: rows + 1) }
+
+    needed = (0..rows).sum { |row| row_sprites(row) }
+    assert_match(/needs #{needed} sprites/, error.message)
     assert_match(/at most #{sprite_limit} at once/, error.message)
     assert_match(/screen :bitmap/, error.message)
   end

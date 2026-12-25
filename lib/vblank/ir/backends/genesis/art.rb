@@ -600,7 +600,14 @@ module VBlank
           # Whether the tiles do not fit (#refuse_too_many_tiles!).
           def too_many_tiles? = !store_past_room.nil?
 
-          # The first list of tiles past the room, with its scene (nil for the tiles every screen shows), or nil.
+          # The scene of the first list of tiles past the room (nil for the shared one) and how
+          # many tiles too many it holds, or nil.
+          def tiles_past_room
+            scene, tiles = store_past_room
+            [scene, tiles.length - 1 - @most_tiles] if tiles
+          end
+
+          # The first list of tiles past the room, with its scene (nil for the shared one), or nil.
           def store_past_room = [[nil, @shared_tiles], *@scene_stores.to_a].find { |_, tiles| tiles.length - 1 > @most_tiles }
 
           # How many of the pictures that took the most tiles a refusal names.
