@@ -10148,6 +10148,24 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Each pick of one line takes its name from a line below, which is not read yet where the line is.
+  def test_two_names_picked_on_one_line_that_lines_below_write
+    agrees("two picks written below", reads: %i[shown], passes: 6) do
+      inks = %i[none none]
+      fonts = %i[none none]
+      t = shown = 0
+      game_loop do
+        t += 1
+        if inks[t % 2] != :none && fonts[t % 2] != :none
+          draw_text "12", 20, 20, inks[t % 2], font: fonts[t % 2]
+          shown += 1
+        end
+        inks[1] = :red
+        fonts[1] = :tiny
+      end
+    end
+  end
+
   def test_a_name_the_verb_refuses_that_a_line_below_the_read_writes
     stops("a refused name written below a read that holds no name the verb takes where it is built", "nope", passes: 6) do
       faces = %i[none none]

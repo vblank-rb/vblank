@@ -461,6 +461,50 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
     game_player.run(built_program(:compiled, &game), frames: 8)
   end
 
+  # Is a pixel of the corner where the next two games draw their number red, after eight frames?
+  private def red_number_drawn?(&game)
+    player = game_player
+    player.run(built_program(:compiled, &game), frames: 8)
+    red = VBlank::Graphics::Color.resolve(:red)
+    (16...40).any? { |x| (16...32).any? { |y| player.screen.pixel(x, y) == red } }
+  end
+
+  # Where the line is walked no color has been put in the Array: the line that does is not read yet.
+  def test_a_color_only_a_line_below_writes_is_drawn_in
+    drawn = red_number_drawn? do
+      screen :tiled
+      inks = %i[none none]
+      at = n = 0
+      game_loop do
+        n += 1
+        at = n % 2
+        draw_text "1", 20, 20, inks[at] if inks[at] != :none
+        inks[1] = :red
+      end
+    end
+
+    assert drawn
+  end
+
+  # The same of a line with two picks: the font's names are learnt though the line with them was
+  # taken back with the color that could not be painted.
+  def test_a_color_and_a_font_only_lines_below_write_are_drawn_in
+    drawn = red_number_drawn? do
+      screen :tiled
+      inks = %i[none none]
+      fonts = %i[none none]
+      n = 0
+      game_loop do
+        n += 1
+        draw_text "1", 20, 20, inks[n % 2], font: fonts[n % 2] if inks[n % 2] != :none && fonts[n % 2] != :none
+        inks[1] = :red
+        fonts[1] = :tiny
+      end
+    end
+
+    assert drawn
+  end
+
   def test_a_written_name_that_is_no_color_is_refused_at_its_line
     { "draw_text" => proc { draw_text "A", 0, 0, :boop },
       "draw_number" => proc { draw_number 1, 0, 0, :boop } }.each do |verb, line|

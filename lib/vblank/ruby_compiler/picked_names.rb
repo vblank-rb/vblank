@@ -332,7 +332,10 @@ module VBlank
         end
         # Under another pick of the same line, a line that takes no name is that pick's fault: its
         # name is the one refused.
-        raise line.refused_names.values.first if line.taken.empty? && !line.refused_names.empty? && @picked_arm_open
+        if line.taken.empty? && !line.refused_names.empty? && @picked_arm_open
+          @builder.record_nameless_pick(line, pick.handle.node)
+          raise line.refused_names.values.first
+        end
 
         line.refused.each_key { |each| stop_at_refused_name(line, each) unless line.unstopped.include?(each) }
         @builder.record_picked_line(line)
@@ -715,18 +718,28 @@ module VBlank
 
       def record_picked_line(line) = (@ruby_compiler_picked_lines ||= []) << line # :nodoc:
 
+      # A line under another pick that takes none of the names it was built with, which its raise
+      # takes back with that pick's arm. +read+ is where the line reads its name. A line below may
+      # write one it takes there, so #complete_picked_lines still learns what +read+ holds.
+      def record_nameless_pick(line, read) = (@ruby_compiler_nameless_picks ||= []) << [line, read] # :nodoc:
+
       # Did each line walked once for each name (PickedNameCalls#picked_value_call) have every name
       # its pick can be? One found late has the game built again, knowing it. Then a name the verb
       # does not take is judged as a sound verb's is.
       def complete_picked_lines # :nodoc:
-        lines = @ruby_compiler_picked_lines or return
-        @ruby_compiler_picked_lines = nil
+        return unless @ruby_compiler_picked_lines || @ruby_compiler_nameless_picks
+
+        lines = @ruby_compiler_picked_lines || []
+        nameless = @ruby_compiler_nameless_picks || []
+        @ruby_compiler_picked_lines = @ruby_compiler_nameless_picks = nil
         flow = state_flow
+        nameless.each { |line, read| note_names_read(line, read, flow) }
         writes = nil
         lines.select(&:kept?).each do |line|
           held = line.value_refusal ? numbers_held(line, flow) : names_held(line.handle, flow)
           late = (held || @ruby_compiler_states.keys).compact - line.built_for
           next late.each { |name| @ruby_compiler_places.note_picked_name(line.site, name) } unless late.empty?
+          next if built_again? # the next reading knows more of what is held, and judges the line
 
           # A verb that takes none of the names says why, as of a line with the name written out.
           # Where the names the pick can be are not known, each name it refused only stops the game.
@@ -744,6 +757,13 @@ module VBlank
       def names_verbs_cannot_take = @ruby_compiler_names_not_taken ||= [] # :nodoc:
 
       private
+
+      # Learns the names +read+ holds that +line+ was not built with.
+      def note_names_read(line, read, flow)
+        numbers = flow.numbers_of(read) or return
+        late = @ruby_compiler_states.invert.values_at(*numbers).compact - line.built_for
+        late.each { |name| @ruby_compiler_places.note_picked_name(line.site, name) }
+      end
 
       # A name tried before all the pick can be was known may be none of them: its test and the
       # line under it go, nil's aside. A line that takes none of the names it holds only stops the
