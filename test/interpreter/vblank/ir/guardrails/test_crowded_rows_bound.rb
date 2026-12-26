@@ -4,7 +4,8 @@ require "test_helper"
 require "compiled_program"
 
 # The check for crowded rows must not count less than a console draws. Random pictures and games:
-# what it takes a row to hold, held to the pieces the build makes.
+# what it takes a row to hold, held to the pieces the build makes, and what it reports, held to
+# what a play leaves out.
 class TestCrowdedRowsBound < Minitest::Test
   include CompiledProgram
 
@@ -40,6 +41,75 @@ class TestCrowdedRowsBound < Minitest::Test
       end
     end
     assert_operator outside_the_box, :>, 0, "no picture was cut outside its box, so nothing tried that"
+  end
+
+  def test_a_play_that_loses_pixels_is_reported_on_the_super_nintendo
+    assert_every_loss_reported(:snes, sides: [8, 16, 24, 32], counts: 6..24, row_holds: 272)
+  end
+
+  def test_a_play_that_loses_pixels_is_reported_on_the_color
+    assert_every_loss_reported(:gbc, sides: [8, 16, 24], counts: 3..14, row_holds: 80)
+  end
+
+  def test_a_play_that_loses_pixels_is_reported_on_the_genesis
+    assert_every_loss_reported(:genesis, sides: [8, 16, 24, 32], counts: 6..24, row_holds: 320)
+  end
+
+  GAME_SEEDS = 60
+
+  # Random still games: where a play of one leaves out a pixel that would be seen, the check must
+  # report something. +row_holds+ is how many pixels of sprites the console draws on a row. Half
+  # the games are rows of sprites placed anywhere; half are two rows that meet, their widths near
+  # what the row holds, which is where a count that is a little low misses.
+  private def assert_every_loss_reported(console, sides:, counts:, row_holds:)
+    lost = 0
+    (1..GAME_SEEDS).each do |seed|
+      random = Random.new(seed)
+      program = program_of(console) do
+        seed.even? ? rows_anywhere(random, sides, counts) : rows_that_meet(random, sides, row_holds)
+      end
+      next if VBlank::IR::Backends::Reference.new.run(program, frames: 3).crowded_row_messages.empty?
+
+      lost += 1
+      found = VBlank::IR::Guardrails::Checks::CrowdedSpriteRows.new.detect(program)
+      refute_empty found, "seed #{seed} on #{console} loses pixels in a play, and the check reports nothing"
+    end
+    assert_operator lost, :>=, GAME_SEEDS / 8, "too few of the games lose pixels to try the check"
+  end
+
+  private def rows_anywhere(random, sides, counts)
+    Array.new(random.rand(1..3)) do |i|
+      picture = [any_picture(random, sides: sides), banded_picture(random)].sample(random: random)
+      [picture, i, row_of_places(random, counts)]
+    end
+  end
+
+  # A row of pictures a count by widths might get wrong (bands, or pieces over each other), and a
+  # row of full blocks that just reaches it, the two filling a row of the screen by their widths.
+  private def rows_that_meet(random, sides, row_holds)
+    first = random.rand(2).zero? ? banded_picture(random) : overlapping_picture(random)
+    width = first.pieces ? first.pieces.map { |dx, _, own| dx + Integer.sqrt(own.size) }.max : first.width
+    height = first.pieces ? first.pieces.map { |_, dy, own| dy + Integer.sqrt(own.size) }.max : first.height
+    block_wide = sides.sample(random: random)
+    block_tall = sides.sample(random: random)
+    block = Picture.new(width: block_wide, height: block_tall, lit: [[0...block_wide, 0...block_tall]], pieces: nil)
+    count = random.rand(3..6)
+    blocks = [((row_holds - (count * ((width + 7) / 8 * 8))) / block_wide) + random.rand(-1..0), 1].max
+    top = 40 + random.rand((-block_tall - 6)..(height + 6))
+    [[first, 0, Array.new(count) { |i| [(i * 37) % 200, 40] }],
+     [block, 1, Array.new(blocks) { |i| [(i * 23) % 216, top] }]]
+  end
+
+  private def overlapping_picture(random)
+    pieces = Array.new(random.rand(3..4)) { [random.rand(0..2) * 4, random.rand(0..4) * 4, Array.new(256, random.rand(1..2))] }
+    Picture.new(width: 0, height: 0, lit: [], pieces: pieces)
+  end
+
+  private def row_of_places(random, counts)
+    left = random.rand(-12..40)
+    top = random.rand(-10..90)
+    step = random.rand(5..20)
+    Array.new(random.rand(counts)) { |i| [left + (i * step), top + [0, 0, 0, 3, 8].sample(random: random)] }
   end
 
   # A game whose block gives [picture, its number, the places of the sprites drawn with it] each.

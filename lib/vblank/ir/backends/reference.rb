@@ -203,21 +203,286 @@ module VBlank
 
         # The rows of the picture's sprites with more on them than the console draws, top row first
         # (CrowdedRows::Row), each sprite known by the author's words for it (:name, an Array's
-        # local, "the text"), with those that lose drawn pixels there. None on a console that
-        # counts no sprites on a row. A play asks it after any frame; it is worked out only then.
+        # local, "the text"), with those that lose pixels a player would see there, and the changes
+        # that would make the row whole. None on a console that counts no sprites on a row. A play
+        # asks it after any frame; it is worked out only then.
         def crowded_rows
           drawn, sprites = @line_sprites
-          return [] unless drawn
+          return [] if drawn.nil? || sprite_layer_off?
 
-          arrays = @program_played.array_names
-          names = IR::Guardrails::SpriteWords.sprite_names(@program_played)
-          rows = SpriteLines.crowded_rows(sprites, limit: SpriteLines::Limit.of(@console),
+          limit = SpriteLines::Limit.of(@console)
+          rows = SpriteLines.crowded_rows(sprites, limit: limit,
                                                    table_entries: @console.sprite_pieces_drawn_a_screen,
                                                    table_from: @console.sprite_table_filled_from, entry_reach: @sprite_entry_reach,
                                                    screen_width: @screen.width, screen_height: @screen.height) do |at, column, row|
             sprite_drawn_at?(drawn[at][:picture], column, row)
           end
-          rows.map { |row| row.named { |at| IR::Guardrails::SpriteWords.standing_words(drawn[at][:object], arrays, names) } }
+          return [] if rows.empty?
+
+          lossy = rows.reject { |row| row.losing.empty? }.map(&:line)
+          pictures = compared_pictures(cut_window(drawn, lossy), drawn) unless lossy.empty?
+          free = free_table_places(sprites)
+          rows.map do |row|
+            losing = row.losing.select { |at| seen_missing?(at, row.line, drawn, pictures) }
+            row_with_mends(row.with(losing: losing), limit, free)
+          end
+        end
+
+        # +row+ (its sprites by their places in the picture) told what makes it whole, its sprites
+        # by the block's words for them.
+        private def row_with_mends(row, limit, free)
+          drawn, sprites = @line_sprites
+          alike = drawn.map { |on| on[:picture] }.tally
+          choices = row.taken.to_h { |at, taken| [at, sprite_choices(drawn[at], sprites[at], taken, alike.fetch(drawn[at][:picture]))] }
+          row.with_mends(choices, limit, free).named { |at| sprite_words_of(drawn[at]) }
+        end
+
+        # What `vblank run` says of the picture shown, for a play to ask after a frame: a message
+        # for a full sprite table that loses pieces, then one for each crowd of a row
+        # (#crowded_rows) whose sprites lose pixels a player would see, the fullest first. None
+        # where the game's screen has `allow_crowded_rows: true`, and none on a console that counts
+        # no sprites on a row. The answer is kept while the picture and its sprites stay the same.
+        def crowded_row_messages
+          return [] if @line_sprites.nil? || @program_played.crowded_rows_allowed || sprite_layer_off?
+
+          shown = crowding_on_screen
+          return @crowd_messages if shown == @crowding_shown
+
+          @crowding_shown = shown
+          @crowd_messages = [*table_messages, *row_messages]
+        end
+
+        # A crowd not within one told already is the only one looked over, so a row that stays
+        # crowded costs one row of the picture, not one for each line it covers.
+        private def row_messages
+          drawn, sprites = @line_sprites
+          limit = SpriteLines::Limit.of(@console)
+          return [] unless limit
+
+          rows = rows_with_cuts(drawn, sprites)
+          return [] if rows.empty?
+
+          free = free_table_places(sprites)
+          comparison = RowComparison.new(rows.map(&:line)) { |lines| compared_pictures(cut_window(drawn, lines), drawn) }
+          held = SpriteLines.pieces_held(sprites, screen_width: @screen.width, screen_height: @screen.height,
+                                                  table_entries: @console.sprite_pieces_drawn_a_screen,
+                                                  table_from: @console.sprite_table_filled_from, entry_reach: @sprite_entry_reach)
+          told = CrowdedRows.untold(rows, [], most: rows.size) do |named|
+            row = CrowdedRows::Row.new(line: named.line, taken: SpriteLines.taken_on(named.line, held, @screen.width), losing: [])
+            next unless row.past(limit)
+
+            losing = row.taken.keys.sort.select do |at|
+              drawn[at][:left_out]&.key?(row.line) && seen_missing?(at, row.line, drawn, comparison.pictures_of(row.line))
+            end
+            row_with_mends(row.with(losing: losing), limit, free) unless losing.empty?
+          end
+          whole = IR::Guardrails::SpriteWords.whole_square_words(@program_played) unless told.empty?
+          told.map { |row| CrowdedRows.message(row, limit: limit, console_title: @console.title, whole_squares: whole) }
+        end
+
+        # The rows with something left out of a sprite, each only told what stands on it: its
+        # sprites by the block's words for them.
+        private def rows_with_cuts(drawn, sprites)
+          lines = drawn.flat_map { |on| on[:left_out]&.keys || [] }.uniq
+          return [] if lines.empty?
+
+          standing = lines.to_h { |line| [line, {}] }
+          SpriteLines.pieces_held(sprites, screen_width: @screen.width, screen_height: @screen.height,
+                                           table_entries: @console.sprite_pieces_drawn_a_screen,
+                                           table_from: @console.sprite_table_filled_from, entry_reach: @sprite_entry_reach)
+                     .each do |at, _, left, top, wide, tall|
+            # A piece wholly off the left edge stands on no row, as SpriteLines.taken_on counts.
+            next unless left > -wide
+
+            words = sprite_words_of(drawn[at])
+            (top...(top + tall)).each { |line| standing[line]&.[]=(words, true) }
+          end
+          standing.map { |line, on_line| CrowdedRows::Row.new(line: line, taken: on_line, losing: []) }
+        end
+
+        # The pictures of the rows compared (#compared_pictures). A few rows are asked alone, one
+        # for each crowd told, so each is painted alone; past that many, all are painted at once.
+        class RowComparison
+          ROWS_PAINTED_ALONE = 6
+
+          def initialize(lines, &paint)
+            @lines = lines
+            @paint = paint
+            @painted = {}
+          end
+
+          def pictures_of(line)
+            return @all if @all
+
+            @painted[line] ||= @painted.size < ROWS_PAINTED_ALONE ? @paint.call([line]) : (@all = @paint.call(@lines))
+          end
+        end
+
+        # The rectangle round every cell left out of the sprites of +drawn+ on +lines+.
+        private def cut_window(drawn, lines)
+          left = @screen.width
+          right = 0
+          drawn.each do |on|
+            next unless (cuts = on[:left_out])
+
+            lines.each do |line|
+              cuts[line]&.each do |across, wide, from|
+                left = [left, on[:x] + across + from].min
+                right = [right, on[:x] + across + wide].max
+              end
+            end
+          end
+          [left.clamp(0, @screen.width), lines.min, right.clamp(0, @screen.width), lines.max + 1]
+        end
+
+        # All that decides the answer of #crowded_row_messages: where each sprite stands and in
+        # what colours, and the picture.
+        private def crowding_on_screen
+          drawn, sprites = @line_sprites
+          what = drawn.map do |on|
+            colors = object_color_list(on[:object], on[:picture]) if @bitmaps.key?(on[:picture])
+            [on[:object].name, on[:picture], on[:x], on[:y], colors]
+          end
+          [what, sprites, screen.to_a, screen.effects]
+        end
+
+        # A message where the sprites take more places of the sprite table than it has and a
+        # player sees pixels missing for it.
+        private def table_messages
+          drawn, sprites = @line_sprites
+          entries = @console.sprite_pieces_drawn_a_screen or return []
+          taken = places_taken(sprites)
+          return [] if taken <= entries
+
+          dropped = SpriteLines.left_out(sprites, limit: nil, table_entries: entries, table_from: @console.sprite_table_filled_from,
+                                                  entry_reach: @sprite_entry_reach,
+                                                  screen_width: @screen.width, screen_height: @screen.height)
+          lines = dropped.flat_map { |cut| cut&.keys || [] }.uniq
+          return [] if lines.empty?
+
+          pictures = compared_pictures([0, lines.min, @screen.width, lines.max + 1], drawn)
+          losing = dropped.each_index.select do |at|
+            dropped[at]&.keys&.any? { |line| seen_missing?(at, line, drawn, pictures) }
+          end
+          return [] if losing.empty?
+
+          names = losing.map { |at| sprite_words_of(drawn[at]) }.uniq
+          [CrowdedRows.table_message(taken: taken, most: entries, losing: names, console_title: @console.title,
+                                     fewer_pieces: drawn.size <= entries)]
+        end
+
+        private def places_taken(sprites)
+          SpriteLines.pieces_taking(sprites, screen_width: @screen.width, screen_height: @screen.height,
+                                             entry_reach: @sprite_entry_reach).size
+        end
+
+        private def free_table_places(sprites)
+          entries = @console.sprite_pieces_drawn_a_screen
+          entries ? [entries - places_taken(sprites), 0].max : 0
+        end
+
+        private def sprite_words_of(on)
+          @sprite_naming ||= [@program_played.array_names, IR::Guardrails::SpriteWords.sprite_names(@program_played)]
+          (@sprite_words ||= {})[on[:object].name] ||= IR::Guardrails::SpriteWords.standing_words(on[:object], *@sprite_naming)
+        end
+
+        # What the sprite +on+, standing as +sprite+ ([x, y, places]) and taking +taken+ of a row,
+        # could be instead (CrowdedRows::Choices). +alike+ sprites are drawn with its picture.
+        private def sprite_choices(on, sprite, taken, alike)
+          @stay_put ||= IR::Movement.sprites_that_stay_put(@program_played)
+          picture = @bitmaps[on[:picture]]
+          x, y, places = sprite
+          stays = @stay_put.include?(on[:object].name) && (x % 8).zero? && (y % 8).zero?
+          CrowdedRows::Choices.of(taken, picture: on[:picture], alike: alike,
+                                         left: x, width: picture ? picture.width : 8, height: picture ? picture.height : 8,
+                                         places: places.size, sides_only: !picture.nil? && drawn_at_sides_only?(on[:picture]),
+                                         stays_put: stays, screen_width: @screen.width,
+                                         tallest: @console.sprite_piece_shape == :rectangles ? 32 : @sprite_piece_height)
+        end
+
+        # Does the picture +name+ draw in no column but its first and last eight?
+        private def drawn_at_sides_only?(name)
+          @drawn_at_sides_only ||= {}
+          return @drawn_at_sides_only[name] if @drawn_at_sides_only.key?(name)
+
+          picture = @bitmaps.fetch(name)
+          middle = 8...(picture.width - 8)
+          @drawn_at_sides_only[name] = (0...picture.height).none? { |row| middle.any? { |column| sprite_drawn_at?(name, column, row) } }
+        end
+
+        # Does the sprite at +at+ of +drawn+ (front-most first) miss a pixel of the screen row
+        # +line+ that a player would see: one it draws and the console leaves out, with none in
+        # front of it, where +pictures+ (#compared_pictures) show two colours? Under a full fade or
+        # tint, and outside a light that shows nothing, every colour shows as one.
+        private def seen_missing?(at, line, drawn, pictures)
+          on = drawn[at]
+          cuts = on[:left_out]
+          return false unless cuts && cuts[line]
+
+          with_cuts, whole = pictures
+          cuts[line].any? do |across, wide, from|
+            ((across + from)...(across + wide)).any? do |column|
+              x = on[:x] + column
+              next false unless x >= 0 && x < @screen.width && SpriteLines.left_out_at?(cuts, column, line) &&
+                                sprite_drawn_at?(on[:picture], column, line - on[:y])
+              next false if drawn.first(at).any? do |front|
+                @bitmaps.key?(front[:picture]) && sprite_drawn_at?(front[:picture], x - front[:x], line - front[:y])
+              end
+
+              cell = (line * @screen.width) + x
+              @screen.cell_shown?(x, line) && @screen.shown_as(with_cuts[cell], x, line) != @screen.shown_as(whole[cell], x, line)
+            end
+          end
+        end
+
+        # The picture as it is stored, and as it would be with nothing left out of a sprite, each
+        # built the same way from what is on screen now, as the colours of its cells. Only the
+        # cells inside +window+ ([left, top, right, bottom]) are built; the rest hold anything.
+        private def compared_pictures(window, drawn)
+          paint_owed_repaint
+          cut = drawn.any? { |on| on[:left_out] }
+          with_cuts = picture_with(@obj_layer, window)
+          [with_cuts, cut ? picture_with(@obj_layer.map { |obj| obj.merge(left_out: nil) }, window) : with_cuts]
+        end
+
+        private def picture_with(layer, window)
+          layer = layer.select { |obj| reaches_rows?(obj, window[1], window[3]) }
+          return painted_picture_with(layer, window) if @present_over_picture && painted_screen?
+
+          picture = framebuffer_like_screen(fill: @backdrop)
+          picture.paint_only(window)
+          kept_layer = @obj_layer
+          kept_places = @obj_prev.dup
+          begin
+            @obj_layer = layer
+            drawing_into(picture) { repaint_view }
+          ensure
+            @obj_layer = kept_layer
+            @obj_prev.replace(kept_places)
+          end
+          picture.to_a
+        end
+
+        # Can the sprite +obj+ draw on a row from +top+ up to +bottom+? A turned one draws in a box
+        # twice its height, half a picture out above and below.
+        private def reaches_rows?(obj, top, bottom)
+          tall = @bitmaps.key?(obj[:image]) ? @bitmaps[obj[:image]].height : @screen.height
+          over = obj[:transform] ? tall : 0
+          obj[:y] - over < bottom && obj[:y] + tall + over > top
+        end
+
+        # The same for sprites over a picture the game painted: they are a layer in front of it.
+        private def painted_picture_with(layer, window)
+          front = Framebuffer.new(width: @screen.width, height: @screen.height, fill: nil)
+          front.paint_only(window)
+          drawing_into(front) { layer.each { |obj| paint_snapshot_object(obj) } }
+          drawn = front.to_a
+          cells = @screen.painted_cells
+          left, top, right, bottom = window
+          (top...bottom).each do |y|
+            ((y * @screen.width) + left...(y * @screen.width) + right).each { |at| cells[at] = drawn[at] if drawn[at] }
+          end
+          cells
         end
 
         # Whether the cartridge's motor is running on the frame the screen shows now (`rumble`,
@@ -363,6 +628,7 @@ module VBlank
           @obj_prev = {}           # object name -> [x, y] it was last drawn at (to erase before redrawing)
           @drawn = []              # ...and what this frame put on screen: which picture, where, whose
           @line_sprites = nil      # ...and, on a console that counts them, the same as rows hold them (#crowded_rows)
+          @crowding_shown = @crowd_messages = @sprite_naming = @sprite_words = @stay_put = @drawn_at_sides_only = nil
           @sprites_hidden = false  # is the next frame drawn without its sprites? (see #exec_hide_sprites)
           @repaints = false        # must the whole view be rebuilt every frame? (decided in collect_definitions)
           @bg_scroll = {}          # background name -> [x, y] its window is currently offset to
@@ -2643,7 +2909,7 @@ module VBlank
           grid_h = IR::TileMap.grid(map)[1].to_i * bar.tile_h
           (top...@screen.height).each do |py|
             my = py - (py % tall) - top
-            next if my.negative? && grid_h.zero?
+            next if (my.negative? && grid_h.zero?) || !@screen.paints_row?(py)
 
             my %= grid_h if my.negative?
             next unless (row = map[my / bar.tile_h])
@@ -2720,6 +2986,8 @@ module VBlank
           width = @screen.width
 
           rows_shown_of(bg).times do |py|
+            next unless @screen.paints_row?(py)
+
             # A bending background sits somewhere different on every row: this row's own
             # sideways offset, on top of wherever the background is scrolled to.
             off_x = (base_x + bend_offset_at(bg.name, py)) % map_w # Ruby % wraps negatives into 0..map_w-1
@@ -2763,7 +3031,7 @@ module VBlank
 
           rows_shown_of(bg).times do |py|
             my = off_y + py - (py % tall)
-            next if my.negative? || my >= map_h
+            next if my.negative? || my >= map_h || !@screen.paints_row?(py)
 
             row = map[my / tile_h]
             ty = my % tile_h
@@ -2812,6 +3080,8 @@ module VBlank
           pa, pb, pc, pd = Affine.matrix(turn.angle, turn.size)
 
           rows_shown_of(bg).times do |py|
+            next unless @screen.paints_row?(py)
+
             dy = py - (py % tall) - pivot_y
             @screen.width.times do |px|
               dx = px - pivot_x
@@ -4574,6 +4844,8 @@ module VBlank
           width = bmp.width
 
           bmp.height.times do |row|
+            next unless @screen.paints_row?(y + row)
+
             width.times do |col|
               at = (row * width) + col
               i = at * 2

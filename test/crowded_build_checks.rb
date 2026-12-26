@@ -157,7 +157,7 @@ module CrowdedBuildChecks
       finding = only_finding(row_with_a_changing_sprite(what))
 
       assert_equal :warning, finding.severity, what
-      assert_match(/Row 40\b.*allow_crowded_rows: true/, finding.message)
+      assert_match(/Row 40\b.*can hold.*can lose pieces there.*allow_crowded_rows: true/, finding.message)
       refute_match(/never hide/, finding.message)
     end
   end
@@ -194,7 +194,7 @@ module CrowdedBuildChecks
 
     found = findings(game)
     assert_equal [:warning], found.map(&:severity)
-    assert_match(/Row 4\d\b.*the text.*use fewer letters/, found.first.message)
+    assert_match(/Row 4\d\b.*the text.*into a `canvas`.*put at most \d+ letters on this row/, found.first.message)
   end
 
   # Each scene is counted by its own sprites with those of no scene: two scenes' sprites never
@@ -339,8 +339,8 @@ module CrowdedBuildChecks
       end
       game_loop do
         case state
-        when 0 then one
-        when 1 then two
+        when 0 then call :one
+        when 1 then call :two
         end
       end
     end

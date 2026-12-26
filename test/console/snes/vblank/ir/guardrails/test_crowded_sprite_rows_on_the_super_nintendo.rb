@@ -50,10 +50,57 @@ class TestCrowdedSpriteRowsOnTheSuperNintendo < Minitest::Test
   # a pixel that would be seen.
   private def assert_left_out_and_refused(game, says)
     run = VBlank::IR::Backends::Reference.new.run(compiled(game), frames: 3)
-    refute_empty run.crowded_rows.reject { |row| row.losing.empty? }, "the play loses nothing"
+    refute_empty run.crowded_row_messages, "the play loses nothing"
 
     finding = only_finding(game)
     assert_equal :error, finding.severity
     assert_match says, finding.message
+  end
+
+  # The build offers the changes a play offers: a narrower picture makes this row whole.
+  def test_the_refusal_offers_the_changes_that_make_the_row_whole
+    test = self
+    game = proc do
+      screen :tiled
+      image(:man, "#" => :red) { test.lit(16, 16).join("\n") }
+      18.times { |i| sprite :"man#{i}", image: :man, at: [(i * 13) % 224, 40] }
+      game_loop {}
+    end
+
+    assert_match(/To fix this, try these changes\..*Make 2 of the wide sprites on this row narrower/, only_finding(game).message)
+  end
+
+  # A piece wholly off the left edge takes a place of the sprite table and nothing of a row. Two
+  # lines that differ by such a piece alone hold one crowd, told once.
+  def test_a_play_tells_one_crowd_once_beside_a_piece_off_the_screen
+    test = self
+    game = proc do
+      screen :tiled
+      image(:man, "#" => :red) { test.lit(16, 16).join("\n") }
+      image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
+      19.times { |i| sprite :"man#{i}", image: :man, at: [(i * 12) % 224, 40] }
+      sprite :above, image: :dot, at: [-8, 40]
+      sprite :below, image: :dot, at: [-8, 48]
+      game_loop {}
+    end
+
+    run = VBlank::IR::Backends::Reference.new.run(compiled(game), frames: 3)
+
+    assert_equal 1, run.crowded_row_messages.size, run.crowded_row_messages.join("\n")
+  end
+
+  # Ninety halves of 8x16 are 180 pieces, and the sprite table holds 128.
+  def test_sprites_past_the_sprite_table_stop_the_build
+    test = self
+    game = proc do
+      screen :tiled
+      image(:half, "#" => :red) { test.lit(8, 16).join("\n") }
+      90.times { |i| sprite :"half#{i}", image: :half, at: [(i % 15) * 16, (i / 15) * 32] }
+      game_loop {}
+    end
+
+    finding = only_finding(game)
+    assert_equal :error, finding.severity
+    assert_match(/take 180 places in the sprite table\. A Super Nintendo holds 128\./, finding.message)
   end
 end

@@ -32,6 +32,19 @@ module VBlank
           local ? "the Array #{local}" : "the pool :#{node.declared}"
         end
 
+        # The words for the sprites of +program+ whose pictures the build of its console kept whole,
+        # a see-through side and all, for want of rows in the sprite table.
+        def whole_square_words(program)
+          Backends::SpriteLines.pieces_built(program)
+          whole = program.pictures_with_whole_blank_sides(program.described_console.name)
+          return [] if whole.empty?
+
+          names = sprite_names(program)
+          arrays = program.array_names
+          kept = program.walk.select { |node| node.kind == :object && !(node.poses & whole).empty? }
+          kept.map { |node| standing_words(node, arrays, names) }.uniq
+        end
+
         # The name each sprite of +program+ was declared under, by the variable that keeps its
         # place across (Program#sprite_readings). Sprites that share a name are not in it.
         def sprite_names(program)

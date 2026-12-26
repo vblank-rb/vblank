@@ -45,7 +45,9 @@ module VBlank
         # What a console draws of the entries on one line (Console::Description says each): how many
         # entries, and of those how many slivers or how many pixels, nil where it counts no such thing.
         Limit = Data.define(:pieces, :slivers, :pixels) do
-          # The limit +console+ draws to, or nil where every backend draws every sprite on a line.
+          # The limit +console+ draws to, or nil where no count is made on a line. The Game Boy
+          # Advance has a limit of its own, in time per row (GBATEK, "OBJs per line"), which is not
+          # counted yet.
           def self.of(console)
             most = console.sprite_pieces_drawn_a_line or return nil
 
@@ -268,17 +270,43 @@ module VBlank
             .transform_values { |taken| taken.with(pieces: taken.strips) }
         end
 
+        # The pieces of +sprites+ (#left_out's) that take a row of the sprite table, in the table's
+        # order, each [the sprite's place, across in it, left, top, width, height].
+        def self.pieces_taking(sprites, screen_width:, screen_height:, entry_reach: nil)
+          pieces = sprites.each_with_index.flat_map do |(x, y, places), at|
+            places.map { |across, down, wide, tall| [at, across, x + across, y + down, wide, tall] }
+          end
+          pieces.select do |_, _, left, top, wide, tall|
+            left > -[wide, entry_reach || 0].max && left < screen_width && top > -[tall, entry_reach || 0].max && top < screen_height
+          end
+        end
+
+        # #pieces_taking's pieces that have a place of a sprite table of +table_entries+, filled as
+        # #left_out fills it, in the table's order: every piece where the table has no limit.
+        def self.pieces_held(sprites, screen_width:, screen_height:, table_entries:, table_from:, entry_reach: nil)
+          taking = pieces_taking(sprites, screen_width: screen_width, screen_height: screen_height, entry_reach: entry_reach)
+          return taking unless table_entries && taking.size > table_entries
+
+          table_from == :back ? taking.last(table_entries) : taking.first(table_entries)
+        end
+
+        # What the pieces of +held+ (#pieces_held) put on row +line+, by the sprite's place: a
+        # CrowdedRows::Taken for each, in the table's order.
+        def self.taken_on(line, held, screen_width)
+          held.each_with_object({}) do |(at, _, left, top, wide, tall), taken|
+            next unless line >= top && line < top + tall && left > -wide && top > -tall
+
+            piece = CrowdedRows::Taken.of_piece(left, wide, screen_width)
+            taken[at] = taken.key?(at) ? taken[at] + piece : piece
+          end
+        end
+
         # What each line of a frame holds: for each sprite, by each line a piece of it covers, the
         # slot of that piece ([across, width, from], +from+ the width until #limit_line says
         # otherwise), and for each line its slots in the table's order, each [left on the screen,
         # slot, the sprite's place]. A piece the full table leaves out is on no line.
         def self.slots_by_line(sprites, screen_width:, screen_height:, table_entries:, table_from:, entry_reach:)
-          pieces = sprites.each_with_index.flat_map do |(x, y, places), at|
-            places.map { |across, down, wide, tall| [at, across, x + across, y + down, wide, tall] }
-          end
-          taking = pieces.select do |_, _, left, top, wide, tall|
-            left > -[wide, entry_reach || 0].max && left < screen_width && top > -[tall, entry_reach || 0].max && top < screen_height
-          end
+          taking = pieces_taking(sprites, screen_width: screen_width, screen_height: screen_height, entry_reach: entry_reach)
           filled = table_from == :back ? taking.reverse : taking
           left_out_of_table = Set.new.compare_by_identity.merge(table_entries ? filled.drop(table_entries) : [])
           lines = Hash.new { |all, line| all[line] = [] }

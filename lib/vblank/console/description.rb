@@ -53,7 +53,9 @@ module VBlank
     # +sprite_pieces_drawn_a_screen+ is how many of those pieces its sprite table holds, or nil where
     # every backend draws every sprite: the table is filled with each piece on the screen from the end
     # +sprite_table_filled_from+ names (:front, front-most first, or :back), and a piece that finds it
-    # full is left out of every line (Backends::SpriteLines).
+    # full is left out of every line (Backends::SpriteLines). +lowering_warns_of_full_sprite_table+
+    # marks a console whose lowering warns as it builds that the table can fill (the Super
+    # Nintendo's), so the check before it tells only of a table that is sure to.
     # +backgrounds+ is how many tiled layers it stacks, +turning_backgrounds+ how many of
     # them can turn and resize, and +backgrounds_beside_turning+ how many still scroll on a screen
     # where one turns. +bar_is_a_background+ marks whether a status bar is one of those layers, or a
@@ -208,7 +210,7 @@ module VBlank
                               :glides_recordings, :sets_main_volume, :sprites, :sprite_places,
                               :sprites_a_row, :sprite_pieces_drawn_a_line, :sprite_slivers_drawn_a_line, :text_sprite_width,
                               :sprite_pixels_drawn_a_line, :sprite_piece_shape, :sprite_pieces_drawn_a_screen,
-                              :sprite_table_filled_from, :turning_sprites, :sprite_sizes, :tile_planes, :backgrounds, :turning_backgrounds,
+                              :sprite_table_filled_from, :lowering_warns_of_full_sprite_table, :turning_sprites, :sprite_sizes, :tile_planes, :backgrounds, :turning_backgrounds,
                               :backgrounds_beside_turning, :bar_is_a_background, :layer_for_held_rows, :bar_shares_display,
                               :changes_cells_while_drawing,
                               :blends, :fades_by_brightness, :mixes_by_half, :subtracts_behind, :list_colors, :color_bits, :painted_pages,
@@ -473,6 +475,7 @@ module VBlank
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
                      gives_up_rows: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front, text_sprite_width: nil,
+                     lowering_warns_of_full_sprite_table: false,
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, sprites_read_pool_order: false, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
                      cycles_a_line: nil, draws_solid_first_colour: false, save_snapshots_in_save_memory: false, mix_rates: nil,
@@ -855,6 +858,7 @@ module VBlank
                                      # so past them the pieces in front are not drawn (measured in
                                      # bsnes).
                                      sprite_pieces_drawn_a_screen: 128, sprite_table_filled_from: :back,
+                                     lowering_warns_of_full_sprite_table: true,
                                      turning_sprites: false,
                                      # Every sprite picture is cut into 8×8 pieces (Backends::SNES::Art).
                                      sprite_sizes: nil, tile_planes: 4,

@@ -241,7 +241,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       end
     end
 
-    assert_includes errors.string.gsub(/\s+/, " "), "Row 80 of the screen holds 28 sprite pieces"
+    assert_includes errors.string.gsub(/\s+/, " "), "Row 80 of the screen can hold 28 sprite pieces"
   end
 
   # One scene's own letters crowd a row, and so do the lines another scene has drawn by the letter,
@@ -269,8 +269,8 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
     end
     said = errors.string.gsub(/\s+/, " ")
 
-    assert_includes said, "Row 80 of the screen holds 21 sprite pieces."
-    assert_includes said, "Row 80 of the screen holds 24 sprite pieces."
+    assert_includes said, "Row 80 of the screen can hold 21 sprite pieces."
+    assert_includes said, "Row 80 of the screen can hold 24 sprite pieces."
   end
 
   def test_letters_past_the_sprites_a_game_keeps_are_refused_as_such
@@ -384,7 +384,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
     end
 
     assert_equal 9 + 3, read(built).sprites.size
-    refute_includes errors.string.gsub(/\s+/, " "), "of the screen holds"
+    refute_match(/of the screen (can )?hold/, errors.string.gsub(/\s+/, " "))
   end
 
   def test_a_gap_a_wide_sprite_would_pay_for_ends_the_sprite_before_it
@@ -407,7 +407,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { score += 0 }
     end
 
-    assert_includes said, "Row 8 of the screen holds 24 sprite pieces."
+    assert_includes said, "Row 8 of the screen can hold 24 sprite pieces."
     assert_includes said, "only if every number fills all its places"
     assert_includes said, "A smaller `digits:` on each number stops it."
   end
@@ -433,7 +433,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { clock += 0 }
     end
 
-    assert_includes said, "Row 8 of the screen holds 24 sprite pieces."
+    assert_includes said, "Row 8 of the screen can hold 24 sprite pieces."
     refute_includes said, "only if every number"
   end
 
@@ -446,7 +446,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "Row 8 of the screen holds 21 sprite pieces."
+    assert_includes said, "Row 8 of the screen can hold 21 sprite pieces."
     refute_includes said, "only if every number"
   end
 
@@ -491,7 +491,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "Row 8 of the screen holds 24 sprite pieces."
+    assert_includes said, "Row 8 of the screen can hold 24 sprite pieces."
     refute_includes said, "only if every number"
   end
 
@@ -507,7 +507,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { clock += 0 }
     end
 
-    assert_includes said, "holds 336 pixels"
+    assert_includes said, "can hold 336 pixels"
   end
 
   # Row 8 is over only with every place full, and row 40 whatever the numbers are.
@@ -537,7 +537,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
     end
 
     assert_includes said, "only if every number fills all its places"
-    assert_includes said, "Row 8 of the screen holds 44 sprite pieces."
+    assert_includes said, "Row 8 of the screen can hold 44 sprite pieces."
   end
 
   # A letter in one of two colours picks its picture as the game plays. The letters of a line
@@ -552,7 +552,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lit = 1 }
     end
 
-    assert_includes said, "Row 8 of the screen holds 21 sprite pieces."
+    assert_includes said, "Row 8 of the screen can hold 21 sprite pieces."
   end
 
   # Ten letters of 32 pixels fill the row, and one more stands at each side of the screen: a
@@ -560,8 +560,8 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
   def test_a_sprite_with_one_pixel_on_the_screen_counts_toward_its_row
     assert_includes warnings_with_one_more_at(-31), "Row 8 of the screen holds 352 pixels"
     assert_includes warnings_with_one_more_at(319), "Row 8 of the screen holds 352 pixels"
-    refute_includes warnings_with_one_more_at(-32), "of the screen holds"
-    refute_includes warnings_with_one_more_at(320), "of the screen holds"
+    refute_match(/of the screen (can )?hold/, warnings_with_one_more_at(-32))
+    refute_match(/of the screen (can )?hold/, warnings_with_one_more_at(320))
   end
 
   # "A  B" in one wide sprite is 24 pixels of the row, and its two letters are 16.
@@ -587,7 +587,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop {}
     end
 
-    refute_includes errors.string.gsub(/\s+/, " "), "of the screen holds"
+    refute_match(/of the screen (can )?hold/, errors.string.gsub(/\s+/, " "))
   end
 
   # Two halves of a row that never show together: the one with the most sprites fits, and the one
@@ -603,15 +603,15 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { halves.update }
     end
 
-    assert_includes errors.string.gsub(/\s+/, " "), "holds 328 pixels"
+    assert_includes errors.string.gsub(/\s+/, " "), "can hold 328 pixels"
   end
 
   # The console's two limits on a row, each at its edge: 20 sprites, and 320 pixels across, which
   # ten sprites of 32 pixels fill.
   def test_a_row_is_warned_of_one_sprite_past_either_limit_and_not_at_it
-    refute_includes warnings_for_row_of(middle: 20), "of the screen holds"
+    refute_match(/of the screen (can )?hold/, warnings_for_row_of(middle: 20))
     assert_includes warnings_for_row_of(thin: 21), "Row 8 of the screen holds 21 sprite pieces"
-    refute_includes warnings_for_row_of(wide: 10), "of the screen holds"
+    refute_match(/of the screen (can )?hold/, warnings_for_row_of(wide: 10))
     assert_includes warnings_for_row_of(wide: 11), "holds 352 pixels"
     assert_includes warnings_for_row_of(wide: 10, thin: 1), "holds 328 pixels"
   end

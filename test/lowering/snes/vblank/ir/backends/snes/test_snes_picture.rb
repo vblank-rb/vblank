@@ -711,7 +711,9 @@ class TestSNESPicture < Minitest::Test
   # never more than 100 up together.
   private def two_screens_game(ordered:, player_pieces: 20)
     proc do
-      screen :tiled
+      # Players of more than 20 pieces pass the table on purpose, and a build stops on that
+      # unless the game asks for it.
+      screen :tiled, allow_crowded_rows: player_pieces > 20
       image :banner, colors: %i[transparent red], pieces: Array.new(50) { |n| [n, 0, Array.new(64, 1)] }
       image :player, colors: %i[transparent green], pieces: Array.new(player_pieces) { |n| [n, 0, Array.new(64, 1)] }
       t = 0

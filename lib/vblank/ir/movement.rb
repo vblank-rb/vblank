@@ -112,18 +112,37 @@ module VBlank
         running.flat_map { |node| node.walk.flat_map { |inner| written_by(inner) } }.to_set
       end
 
-      # What each variable the setting up writes starts as, nil where it is written more than once
-      # or from anything but a number.
+      # The names of the sprites whose place no line that can run twice changes: those a game can
+      # draw into a background's tiles instead.
+      def sprites_that_stay_put(program)
+        frame = program.children.find { |node| node.kind == :loop }
+        moved = frame ? moved_names(program, frame) : Set.new
+        sprites = program.walk.select { |node| node.kind == :object && fixed?(node.x, moved) && fixed?(node.y, moved) }
+        sprites.map(&:name).to_set
+      end
+
+      # What each variable the setting up writes starts as, nil where it is written more than once,
+      # from anything but a number, or under a test, in a loop or in a routine.
       def start_values(program)
         at = program.children.index { |node| node.kind == :loop } || program.children.length
+        routines = program.children.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
         values = {}
         program.children.take(at).each do |statement|
           written_by(statement).each do |name|
             number = statement.kind == :set && statement.value.kind == :int && !values.key?(name)
             values[name] = number ? statement.value.value : nil
           end
+          written_below(statement, routines, Set.new) { |name| values[name] = nil }
         end
         values
+      end
+
+      def written_below(node, routines, entered, &block)
+        called = node.callees.filter_map { |name| routines[name] if entered.add?(name) }
+        (node.statement_bodies + called).each do |child|
+          written_by(child).each(&block)
+          written_below(child, routines, entered, &block)
+        end
       end
 
       def written_by(node)

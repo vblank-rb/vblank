@@ -282,6 +282,7 @@ def rg_mark_slices_left_out(placed)
     k += 1
   end
 
+  @rg_places_taken = taking
   heads = @rg_line_head
   tails = @rg_line_tail
   heads.fill(-1)
@@ -400,10 +401,11 @@ def rg_draw_placed(placed)
   end
 end
 
-# Rows with more sprites than the console draws are told to whoever plays the game live
-# (@rg_crowd_watch, handed the words). A pass in which nothing is left out costs one look at each
-# sprite. A crowd is looked over once for each set of names that lose pieces, so a row that stays
-# crowded costs nothing more.
+# Rows with more sprites than the console draws, and a sprite table with too few places for them,
+# are told to whoever plays the game live (@rg_crowd_watch, handed the words). A pass in which
+# nothing is left out costs one look at each sprite. A crowd is looked over once for each set of
+# names that lose pieces, so a row that stays crowded costs nothing more. Past the most crowds a
+# play tells, it says once that there are more.
 def rg_tell_crowded_rows(placed)
   names = 0
   at = 0
@@ -416,7 +418,7 @@ def rg_tell_crowded_rows(placed)
 
   @rg_crowd_pass = (@rg_crowd_pass || 0) + 1
   @rg_crowds_told ||= []
-  return if @rg_crowds_told.length >= RG_CROWDS_TOLD_AT_MOST
+  return if @rg_crowds_told.length > RG_CROWDS_TOLD_AT_MOST
 
   again = (@rg_crowd_look_again ||= {})[names]
   return if again && (again < 0 || @rg_crowd_pass < again)
@@ -424,45 +426,101 @@ def rg_tell_crowded_rows(placed)
   @rg_crowd_look_again[names] = rg_tell_new_crowds(placed) ? -1 : @rg_crowd_pass + RG_CROWD_LOOK_AGAIN_PASSES
 end
 
-# Tells each crowd of the pass that is not within one told already: the fullest first, so the rows
-# of one crowd that hold fewer of its things are not told again. Returns whether any row lost
-# something drawn.
+# Reference#crowded_row_messages: a message for a full sprite table that loses pieces, then one for
+# each crowd of the pass that is not within one told already, the fullest first, so the rows of one
+# crowd that hold fewer of its things are not told again. Returns whether anything was lost that a
+# player would see.
 def rg_tell_new_crowds(placed)
+  # The sprite layer is off while a painted screen is up in a game with screens drawn from tiles.
+  return false if rg_sprite_layer_hidden?
+
   limit = RgLineLimit.new(RG_SPRITE_PIECES_A_LINE, (RG_SPRITE_SLIVERS_A_LINE if RG_SPRITE_SLIVERS_A_LINE != 0),
                           (RG_SPRITE_PIXELS_A_LINE if RG_SPRITE_PIXELS_A_LINE != 0))
   lines = []
   placed.each { |sprite| 0.step((sprite.cuts&.length || 0) - 1, 3) { |at| lines << sprite.cuts[at] } }
-  rows = lines.uniq.sort.filter_map { |line| rg_crowded_row(line, limit) }
-  rows.sort_by { |row| [-row.taken.size, row.line] }.each do |row|
-    break if @rg_crowds_told.length >= RG_CROWDS_TOLD_AT_MOST
-    next if @rg_crowds_told.any? { |told| (row.taken.keys - told).empty? }
+  rows = RG_SPRITE_PIECES_A_LINE == 0 ? [] : lines.uniq.sort.filter_map { |line| rg_crowded_row(placed, line, limit) }
+  over = RG_SPRITE_PIECES_A_SCREEN != 0 && @rg_places_taken > RG_SPRITE_PIECES_A_SCREEN
+  return false if !over && rows.all? { |row| row.losing.empty? }
 
-    @rg_crowds_told << row.taken.keys
-    words = VBlank::IR::Backends::CrowdedRows.message(row, limit: limit, console_title: RG_CONSOLE_TITLE,
-                                                           whole_squares: RG_WHOLE_SQUARE_SPRITE_WORDS)
-    @rg_crowd_watch.crowded_row(words)
+  # Built only for a pixel that is left out with nothing in front of it (#rg_seen_missing?).
+  pictures = []
+  table_lost = over && rg_tell_full_table(placed, pictures)
+  free = RG_SPRITE_PIECES_A_SCREEN == 0 || over ? 0 : RG_SPRITE_PIECES_A_SCREEN - @rg_places_taken
+  lost = rows.filter_map do |row|
+    losing = row.losing.select { |at| rg_seen_missing?(placed, at, row.line, pictures) }
+    next if losing.empty?
+
+    choices = row.taken.to_h do |at, taken|
+      alike = placed.count { |one| one.image == placed[at].image }
+      [at, rg_sprite_choices(placed[at], taken, alike)]
+    end
+    row.with(losing: losing).with_mends(choices, limit, free).named { |at| RG_SPRITE_WORDS[RG_SPRITE_WORD_OF[placed[at].sprite]] }
   end
-  !rows.empty?
+  VBlank::IR::Backends::CrowdedRows.untold(lost, @rg_crowds_told, most: RG_CROWDS_TOLD_AT_MOST + 1).each do |row|
+    rg_tell_crowd(VBlank::IR::Backends::CrowdedRows.message(row, limit: limit, console_title: RG_CONSOLE_TITLE,
+                                                                 whole_squares: RG_WHOLE_SQUARE_SPRITE_WORDS))
+  end
+  table_lost || !lost.empty?
+end
+
+# Hands +words+ on, or past the most crowds a play tells, that there are more.
+def rg_tell_crowd(words)
+  @rg_crowds_shown = (@rg_crowds_shown || 0) + 1
+  return @rg_crowd_watch.crowded_row(words) if @rg_crowds_shown <= RG_CROWDS_TOLD_AT_MOST
+
+  @rg_crowd_watch.crowded_row("More rows of this game have too many sprites. The run tells only #{RG_CROWDS_TOLD_AT_MOST}.")
+end
+
+def rg_sprite_layer_hidden?
+  rg_painted_screen? && @rg_game_picture_sizes[RG_SIZE_SPRITES_OVER_PICTURE] == 0 &&
+    @rg_game_picture_sizes[RG_SIZE_SCREEN_KINDS_CHANGE] != 0
+end
+
+# Reference#table_messages. A set of names is told once.
+def rg_tell_full_table(placed, pictures)
+  taking = @rg_places_taken
+  held = RG_SPRITE_PIECES_A_SCREEN
+  dropped = RG_SPRITE_TABLE_FROM_BACK ? (0...(taking - held)) : (held...taking)
+  at_of = {}.compare_by_identity
+  placed.each_with_index { |sprite, at| at_of[sprite] = at }
+  losing = dropped.filter_map do |entry|
+    at = at_of[@rg_take_sprite[entry]]
+    top = @rg_take_numbers[(5 * entry) + 2]
+    height = @rg_take_numbers[(5 * entry) + 4]
+    lines = [top, 0].max...[top + height, RG_SCREEN_HEIGHT].min
+    at if lines.any? { |line| rg_seen_missing?(placed, at, line, pictures) }
+  end
+  return false if losing.empty?
+
+  names = losing.uniq.map { |at| RG_SPRITE_WORDS[RG_SPRITE_WORD_OF[placed[at].sprite]] }.uniq
+  unless @rg_full_table_told&.include?(names)
+    (@rg_full_table_told ||= []) << names
+    rg_tell_crowd(VBlank::IR::Backends::CrowdedRows.table_message(taken: taking, most: held, losing: names,
+                                                                  console_title: RG_CONSOLE_TITLE,
+                                                                  fewer_pieces: placed.length <= held))
+  end
+  true
 end
 
 # The row +line+ as #rg_mark_slices_left_out listed it (CrowdedRows::Row), its sprites by their
-# names, or nil where it is not past the console's limit or loses nothing drawn.
-def rg_crowded_row(line, limit)
+# places in +placed+ and those that lose drawn pixels there, or nil where it is not past the
+# console's limit.
+def rg_crowded_row(placed, line, limit)
+  at_of = {}.compare_by_identity
+  placed.each_with_index { |sprite, at| at_of[sprite] = at }
   taken = {}
   losing = []
   node = @rg_line_head[line]
   while node >= 0
     take = @rg_node_take[node]
     sprite = @rg_take_sprite[take]
-    name = RG_SPRITE_WORDS[RG_SPRITE_WORD_OF[sprite.sprite]]
+    at = at_of[sprite]
     left = @rg_take_numbers[(5 * take) + 1]
     piece = VBlank::IR::Backends::CrowdedRows::Taken.of_piece(left, @rg_take_numbers[(5 * take) + 3], RG_SCREEN_WIDTH)
-    taken[name] = taken.key?(name) ? taken[name] + piece : piece
-    losing << name if !losing.include?(name) && rg_loses_drawn_pixel?(sprite, line)
+    taken[at] = taken.key?(at) ? taken[at] + piece : piece
+    losing << at if !losing.include?(at) && rg_loses_drawn_pixel?(sprite, line)
     node = @rg_node_next[node]
   end
-  return if losing.empty?
-
   row = VBlank::IR::Backends::CrowdedRows::Row.new(line: line, taken: taken, losing: losing)
   row if row.past(limit)
 end
@@ -471,15 +529,129 @@ end
 def rg_loses_drawn_pixel?(placed, line)
   return false if !placed.cuts || placed.turned
 
-  art, start, width, height, colors = rg_picture_of(placed.image)
-  row = line - placed.y
-  return false if row < 0 || row >= height
-
+  width = rg_picture_of(placed.image)[2]
   width.times.any? do |col|
-    color = art[start + (row * width) + col]
-    color = art[colors + color] if colors && color != RG_NOT_DRAWN
-    color != RG_NOT_DRAWN && rg_on_screen?(placed.x + col, line) && rg_left_out_at?(placed, col, row, line)
+    rg_drawn_at?(placed, col, line - placed.y) && rg_on_screen?(placed.x + col, line) && rg_left_out_at?(placed, col, line - placed.y, line)
   end
+end
+
+# Is the picture of +placed+ drawn at (+col+, +row+) of it?
+def rg_drawn_at?(placed, col, row)
+  art, start, width, height, colors = rg_picture_of(placed.image)
+  return false unless col >= 0 && col < width && row >= 0 && row < height
+
+  color = art[start + (row * width) + col]
+  color = art[colors + color] if colors && color != RG_NOT_DRAWN
+  color != RG_NOT_DRAWN
+end
+
+# Reference#seen_missing?: does the sprite at +at+ of +placed+ miss a pixel of the screen row
+# +line+ that a player would see: one it draws and the console leaves out, with none in front of it
+# in the sprite table, where +pictures+ differ? They are built into +pictures+ when first asked.
+def rg_seen_missing?(placed, at, line, pictures)
+  sprite = placed[at]
+  return false if !sprite.cuts || sprite.turned
+
+  order = @rg_slice_order
+  front = []
+  k = 0
+  while order[k] != at
+    front << placed[order[k]]
+    k += 1
+  end
+  rg_picture_of(sprite.image)[2].times.any? do |col|
+    x = sprite.x + col
+    next false unless rg_on_screen?(x, line) && rg_drawn_at?(sprite, col, line - sprite.y) &&
+                      rg_left_out_at?(sprite, col, line - sprite.y, line)
+    next false if front.any? { |one| !one.turned && rg_drawn_at?(one, x - one.x, line - one.y) }
+
+    pictures.concat(rg_pictures_with_and_without_cuts(placed)) if pictures.empty?
+    cell = (line * RG_SCREEN_WIDTH) + x
+    rg_cell_shown?(x, line) && rg_shown_as(pictures[0][cell], x, line) != rg_shown_as(pictures[1][cell], x, line)
+  end
+end
+
+# Framebuffer#cell_shown?: a painted screen shown in blocks reads one cell of each.
+def rg_cell_shown?(x, y)
+  block = rg_painted_screen? ? rg_hook_block_size : 1
+  block == 1 || ((x % block).zero? && (y % block).zero?)
+end
+
+# Framebuffer#shown_as: what the screen shows at (x, y) where the cell it reads there holds +color+,
+# under the fade or tint and the light in force and at the console's colour depth. Unlike the
+# interpreter's, it answers as for a screen switched on: the run looks a crowd over before the
+# first frame is up.
+def rg_shown_as(color, x, y)
+  return 0 if y < RG_SHOWN_FIRST_ROW || y >= RG_SHOWN_PAST_ROW
+
+  [rg_hook_fade_filter, rg_hook_dim_filter].each do |filter|
+    color = filter.table[color] if filter && rg_filter_reaches?(filter, x, y)
+  end
+  RG_COLOR_BITS >= 5 ? color : rg_kept_color(color)
+end
+
+# Does a fade's or the light's +filter+ change the pixel at (x, y)?
+def rg_filter_reaches?(filter, x, y)
+  return true if filter.everywhere
+
+  from, to, inverted = filter.rows[y]
+  inverted != (x >= from && x < to)
+end
+
+# Reference#compared_pictures, of the sprites on screen now, built whole.
+def rg_pictures_with_and_without_cuts(placed)
+  whole = placed.map { |sprite| sprite.dup.tap { |one| one.cuts = nil } }
+  [rg_picture_with_sprites(placed), rg_picture_with_sprites(whole)]
+end
+
+# The picture built apart from the one being drawn, with +sprites+ for the sprites on it.
+def rg_picture_with_sprites(sprites)
+  return rg_painted_picture_with(sprites) if rg_painted_screen? && @rg_game_picture_sizes[RG_SIZE_SPRITES_OVER_PICTURE] != 0
+
+  # The painting of backgrounds writes to the picture drawn into, so both of its names are this one.
+  kept = [@rg_sprite_layer, @rg_target, @rg_area, @rg_repaints_painted, @rg_picture_touched, @rg_pixels, @rg_picture_mixes]
+  without_sprites = @rg_picture_without_sprites.dup if rg_sprites_seen_through?
+  picture = Array.new(RG_SCREEN_CELLS, 0)
+  @rg_sprite_layer = sprites
+  @rg_target = @rg_pixels = picture
+  @rg_picture_mixes = RgMixes.new
+  @rg_area = RgArea.new(false, 0, 0, 0, 0)
+  begin
+    rg_repaint_view
+  ensure
+    @rg_sprite_layer, @rg_target, @rg_area, @rg_repaints_painted, @rg_picture_touched, @rg_pixels, @rg_picture_mixes = kept
+    @rg_picture_without_sprites.replace(without_sprites) if without_sprites
+  end
+  picture
+end
+
+# The same for sprites over a picture the game painted: they are a layer in front of it.
+def rg_painted_picture_with(sprites)
+  layer = Array.new(RG_SCREEN_CELLS)
+  rg_paint_onto_plain_layer(layer)
+  begin
+    sprites.each { |placed| rg_draw_placed(placed) }
+  ensure
+    rg_paint_onto_plain_layer(nil)
+  end
+  layer.each_with_index.map { |color, at| color || @rg_pixels[at] }
+end
+
+# Reference#sprite_choices
+def rg_sprite_choices(placed, taken, alike)
+  width, height = rg_picture_of(placed.image)[2, 2]
+  places = rg_screen_image_pieces_list(placed.image)[rg_screen_image_pieces_start(placed.image)]
+  stays = RG_STILL_SPRITE_NUMBERS.include?(placed.sprite) && placed.x % 8 == 0 && placed.y % 8 == 0
+  VBlank::IR::Backends::CrowdedRows::Choices.of(taken, picture: placed.image, alike: alike,
+                                                       left: placed.x, width: width, height: height, places: places,
+                                                       sides_only: rg_drawn_at_sides_only?(placed), stays_put: stays,
+                                                       screen_width: RG_SCREEN_WIDTH, tallest: RG_TALLEST_SPRITE_PIECE)
+end
+
+# Does the picture of +placed+ draw in no column but its first and last eight?
+def rg_drawn_at_sides_only?(placed)
+  width, height = rg_picture_of(placed.image)[2, 2]
+  (0...height).none? { |row| (8...(width - 8)).any? { |col| rg_drawn_at?(placed, col, row) } }
 end
 
 # Reference#scene_framebuffer: the backdrop, and every background showing stamped over it

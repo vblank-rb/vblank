@@ -1141,7 +1141,7 @@ module VBlank
       def hud_glyph_object(poses:, pose:, x:, y:, shown_while: Build.int(1), words: nil, unreached_poses: nil)
         name = :"__hud#{@sprite_seq += 1}"
         # Where a console draws words in wider sprites, the check of a row's sprites asks which of
-        # them are glyphs, and what a number's place shows while the number is too short for it.
+        # them are glyphs.
         glyph = !@console.text_sprite_width.nil?
         # A HUD glyph is always shown, so active starts at 1 — and then picks up the two
         # things that can narrow it. gated_by_scene scopes it to when its scene is the live
@@ -1151,7 +1151,7 @@ module VBlank
         node = record(Build.object(name, poses: poses, pose: pose, x: place_node(x), y: place_node(y),
                                          active: gated_by_open_conditions(gated_by_scene(shown_while)),
                                          scene: declaring_scene, glyph: glyph, words: words,
-                                         unreached_poses: (unreached_poses if glyph)))
+                                         unreached_poses: unreached_poses))
         @hud_objects << name
         @word_line&.sprites&.push(WordLines::WordSprite.new(node: node, scene_test: (scene_up(@current_scene_gate) if @current_scene_gate)))
         name

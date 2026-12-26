@@ -42,14 +42,24 @@ module VBlank
             sprites = by_name(@program.walk, :object).each_value
             words = sprites.map { |node| Guardrails::SpriteWords.standing_words(node, arrays, declared) }
             names = words.uniq
-            SpriteLines.pieces_built(@program)
-            whole = @program.pictures_with_whole_blank_sides(@program.described_console.name)
-            kept = sprites.zip(words).filter_map { |node, word| word unless (node.poses & whole).empty? }.uniq
+            kept = Guardrails::SpriteWords.whole_square_words(@program)
             "RG_CONSOLE_TITLE = #{@program.described_console.title.inspect}.freeze\n" \
               "RG_CROWDED_ROWS_ALLOWED = #{@program.crowded_rows_allowed == true}\n" \
               "RG_SPRITE_WORDS = [#{names.map(&:inspect).join(', ')}].freeze\n" \
               "RG_SPRITE_WORD_OF = [#{words.map { |word| names.index(word) }.join(', ')}].freeze\n" \
-              "RG_WHOLE_SQUARE_SPRITE_WORDS = [#{kept.map(&:inspect).join(', ')}].freeze\n"
+              "RG_WHOLE_SQUARE_SPRITE_WORDS = [#{kept.map(&:inspect).join(', ')}].freeze\n" \
+              "#{crowd_mends_text(sprites.to_a)}"
+          end
+
+          # What a crowded row's advice asks of a sprite beyond its picture
+          # (CrowdedRows::Choices): which sprites never move, and how tall one piece can be.
+          def crowd_mends_text(sprites)
+            stay = IR::Movement.sprites_that_stay_put(@program)
+            numbers = sprites.each_index.select { |number| stay.include?(sprites[number].name) }
+            console = @program.described_console
+            piece = @program.sprite_piece_size_on(console.name)
+            tallest = console.sprite_piece_shape == :rectangles ? 32 : (piece ? piece.last : 8)
+            "RG_STILL_SPRITE_NUMBERS = [#{numbers.join(', ')}].freeze\nRG_TALLEST_SPRITE_PIECE = #{tallest}\n"
           end
 
           private

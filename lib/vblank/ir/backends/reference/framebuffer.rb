@@ -61,6 +61,7 @@ module VBlank
             @painting_sprite = false
             @blending = false
             @area = nil
+            @window = nil
             @block = 1
             @spans = nil
             @shade_steps = 0
@@ -102,6 +103,14 @@ module VBlank
           # put the roles back where they started, so two readings taken a whole number of
           # PAIRS of frames apart label the same picture the same way. With one page the two
           # are the same picture, and the reading has nothing to compare.
+          # Paint only inside +window+ ([left, top, right, bottom], the right and bottom one past
+          # the last cell) from now on, for a picture that is read nowhere else. It is apart from
+          # the game's area (#draw_inside): a background's rows are painted inside it too.
+          def paint_only(window) = @window = window
+
+          # Is anything painted on row +y+?
+          def paints_row?(y) = !@window || (y >= @window[1] && y < @window[3])
+
           def pages = [@pixels.dup, @shown_pixels.dup]
 
           # Show the page just drawn and hand the program the other one. Called at the
@@ -301,6 +310,28 @@ module VBlank
             displayed(lit?(x, y) ? color : outside_light(color, x, y))
           end
 
+          # What the screen shows at (x, y) where the cell it reads there holds +color+: under the
+          # fade or tint, the game's light and the console's colour depth, as #pixel. Where two
+          # colours give one answer, a player cannot tell them apart.
+          def shown_as(color, x, y)
+            return HELD_OFF if @held
+            return GIVEN_UP_ROW_COLOR unless row_shown?(y)
+
+            color = faded(color, fade_here: fade_reaches?(x, y))
+            displayed(lit?(x, y) ? color : outside_light(color, x, y))
+          end
+
+          # Is the cell at (x, y) one the screen reads? Not while a picture in blocks shows each
+          # block by one cell of it, and this is another.
+          def cell_shown?(x, y) = @block == 1 || block_corner(x, y) == [x, y]
+
+          # All that changes what is shown and leaves what is stored: equal answers, equal pictures
+          # from equal cells.
+          def effects
+            [@held, @camera_x, @camera_y, @fade_toward, @fade_steps, @fade_side, @fade_area&.dup, @tint_color, @tint_steps,
+             @tint_by_display, @block, @shade_steps, @spans&.dup, @shade_shuts_out, @light_off, @shown_rows, @backdrop]
+          end
+
           # The colour the screen shows wherever nothing is drawn, as the game has it now: what is
           # outside a light that shows nothing outside it. The display keeps that colour in its
           # table with the rest, so a fade or tint that walks the colours reaches it too.
@@ -314,6 +345,9 @@ module VBlank
           # picture, as the console does not put its sprites into blocks unless told to. A fade
           # reaches it as it reaches the picture.
           attr_writer :over_picture
+
+          # The cells of the page shown with no sprite painted over them (#over_picture=).
+          def painted_cells = @shown_pixels.dup
 
           # Darken the picture outside one span of each row, by +steps+ sixteenths, from now
           # on: +spans+ holds a [left, right] for every row, the columns from left up to but
@@ -446,6 +480,16 @@ module VBlank
           # so it skips the per-cell edge check set_pixel does. That check is most of
           # the cost when a whole scrolling scene is repainted every frame.
           def paint_row(x, y, colors, from:, count:)
+            if @window
+              return unless paints_row?(y)
+
+              before = [@window[0] - x, 0].max
+              count = [x + count, @window[2]].min - x - before
+              return if count <= 0
+
+              x += before
+              from += before
+            end
             base = (y * @width) + x
             scenery = @painting_sprite ? nil : @scenery
             # A cell painted solid over a mix is a mix no longer (see #shown_color).
@@ -494,6 +538,7 @@ module VBlank
           # part and no more.
           def clear(color)
             return fill_rect(@area[0], @area[1], @area[2] - @area[0], @area[3] - @area[1], color) if @area
+            return fill_rect(0, 0, @width, @height, color) if @window
 
             @scenery&.fill(apply_placed_fade(color))
             @mixed_tops&.fill(nil)
@@ -862,18 +907,25 @@ module VBlank
             right = right.clamp(0, @width)
             top = top.clamp(0, @height)
             bottom = bottom.clamp(0, @height)
+            left, top, right, bottom = within(@window, left, top, right, bottom) if @window
             return [left, top, right, bottom] unless @area
 
-            [[left, @area[0]].max, [top, @area[1]].max, [right, @area[2]].min, [bottom, @area[3]].min]
+            within(@area, left, top, right, bottom)
           end
 
           # Where a cell may be painted: on the screen, and inside the area drawing is held to.
           def paintable?(x, y)
             return false unless on_screen?(x, y)
-            return true unless @area
+            return false if @window && !holds?(@window, x, y)
 
-            x >= @area[0] && x < @area[2] && y >= @area[1] && y < @area[3]
+            !@area || holds?(@area, x, y)
           end
+
+          private def within(box, left, top, right, bottom)
+            [[left, box[0]].max, [top, box[1]].max, [right, box[2]].min, [bottom, box[3]].min]
+          end
+
+          private def holds?(box, x, y) = x >= box[0] && x < box[2] && y >= box[1] && y < box[3]
 
           # Where a cell may be READ: anywhere on the screen. An area holds where drawing lands
           # and nothing else — the display still shows the whole picture, and what is already

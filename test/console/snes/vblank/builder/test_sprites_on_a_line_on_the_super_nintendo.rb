@@ -102,7 +102,8 @@ class TestSpritesOnALineOnTheSuperNintendo < Minitest::Test
   # front of them all is not drawn.
   def test_past_a_full_table_the_sprite_in_front_is_left_out
     game = program do
-      screen :tiled
+      # Past the table on purpose, so the build's refusal of it is turned off.
+      screen :tiled, allow_crowded_rows: true
       image(:bar, "r" => :red) { (["r" * 16] * 8).join("\n") }
       65.times { |i| sprite :bar, at: [(i % 14) * 18, (i / 14) * 12] }
       game_loop {}
@@ -121,7 +122,8 @@ class TestSpritesOnALineOnTheSuperNintendo < Minitest::Test
     test = self
     [true, false].each do |dot|
       game = program do
-        screen :tiled
+        # Past the table on purpose, so the build's refusal of it is turned off.
+        screen :tiled, allow_crowded_rows: true
         image(:square, "g" => :green) { test.square_rows(:green) }
         image(:dot, "g" => :green) { GREEN_DOT_ROWS }
         image(:bar, "r" => :red) { RED_BAR_ROWS }

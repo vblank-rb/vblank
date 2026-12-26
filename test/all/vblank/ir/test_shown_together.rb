@@ -985,7 +985,7 @@ class TestShownTogether < Minitest::Test
 
     # The letters stand on row 8. Row 11 is the first where a letter that is left out has a pixel
     # that no letter in front covers.
-    assert_match(/Row 11 of the screen holds 40 sprite pieces/, warnings.join)
+    assert_match(/Row 11 of the screen can hold 40 sprite pieces/, warnings.join)
   end
 
   def test_lines_kept_apart_by_their_tests_count_as_the_largest_of_them
@@ -1075,7 +1075,7 @@ class TestShownTogether < Minitest::Test
     evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game),
                                                      options: answer_options(console: :snes))
     findings = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks)
-    findings.findings.map(&:message).grep(/^Row \d+ of the screen holds/)
+    findings.findings.map(&:message).grep(/^Row \d+ of the screen (can )?holds?/)
   end
 
   # A game that draws +lines+ one under the other and nothing else.

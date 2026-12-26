@@ -82,7 +82,8 @@ class TestSpritesOnALineOnTheGenesis < Minitest::Test
   # take 78, a bar in front takes the last two, and a dot in front of that finds none.
   def test_past_a_full_table_the_sprite_in_front_is_left_out
     game = program do
-      screen :tiled
+      # Past the table on purpose, so the build's refusal of it is turned off.
+      screen :tiled, allow_crowded_rows: true
       image(:bar, "r" => :red) { (["r" * 40] * 8).join("\n") }
       image(:dot, "g" => :green) { (["g" * 8] * 8).join("\n") }
       39.times { |i| sprite :bar, at: [(i % 7) * 44, (i / 7) * 10] }

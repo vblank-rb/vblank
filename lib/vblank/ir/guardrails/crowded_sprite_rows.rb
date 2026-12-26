@@ -6,7 +6,8 @@ module VBlank
       module Checks
         # A row of the screen with more sprites than the console draws, on a console that counts
         # them: the Game Boy Color, the Super Nintendo and the Sega Genesis. Some sprites on such a
-        # row lose pieces.
+        # row lose pieces. The Game Boy Advance has a limit of its own too, in time per row
+        # (GBATEK, "OBJs per line"). It is not counted yet, so it is not checked there.
         #
         # The build stops where it knows the picture is wrong: sprites that never hide and never
         # move lose a part that a player can see.
@@ -14,9 +15,15 @@ module VBlank
         # > Row <number> of the screen holds <number> sprite pieces.
         #
         # Where it cannot know that, it warns: a sprite on the row can hide or move, or a test on a
-        # line of text cannot be read, but they can all stand there at once. A Super Nintendo's row
-        # can also be past its limit of strips, and a Sega Genesis's past its pixels across, and the
-        # message then counts those.
+        # line of text cannot be read, but they can all stand there at once.
+        #
+        # > Row <number> of the screen can hold <number> sprite pieces.
+        #
+        # A Super Nintendo's row can also be past its limit of strips, and a Sega Genesis's past its
+        # pixels across, and the message then counts those. A console's sprite table has places for
+        # so many pieces in all, and past them a piece is not drawn:
+        #
+        # > The sprites on the screen take <number> places in the sprite table.
         #
         # A row that loses only see-through pixels, or pixels behind another sprite, is told
         # nothing. Arrays of Structs and places that the game works out are not counted here:
@@ -55,10 +62,16 @@ module VBlank
           # it, and +only_full_numbers+ where only numbers that fill all their places put it past.
           Crowd = Data.define(:scene, :standing, :row, :certain, :only_full_numbers)
 
+          # A sprite table with too few places for a scene's sprites: the sprites, how many places
+          # they take of +most+, the places in the Standing list of those that lose pixels, and
+          # +certain+ where the build stops for it.
+          FullTable = Data.define(:scene, :standing, :taken, :most, :losing, :certain)
+
           def detect(program)
             return [] unless program.kind == :program
 
-            findings(crowds(program), program)
+            analysis = analysis_of(program) or return []
+            (findings(analysis.crowds, program) + analysis.full_tables.map { |table| table_finding(table, program) }).uniq(&:message)
           end
 
           # The rows +drawn+ has that +program+ did not, one warning for each scene. A build that
@@ -82,12 +95,14 @@ module VBlank
             named.map { |crowd| finding(crowd, program) }.uniq(&:message)
           end
 
-          def crowds(program)
+          def crowds(program) = analysis_of(program)&.crowds || []
+
+          def analysis_of(program)
             console = program.described_build
             limit = Backends::SpriteLines::Limit.of(console)
-            return [] unless console.sprites_a_row && limit && !program.crowded_rows_allowed
+            return unless console.sprites_a_row && limit && !program.crowded_rows_allowed
 
-            Analysis.new(program, console, limit).crowds
+            Analysis.new(program, console, limit)
           end
 
           def finding(crowd, program)
@@ -96,8 +111,24 @@ module VBlank
             row = crowd.row.named { |at| SpriteWords.standing_words(crowd.standing[at].object, arrays, names) }
             console = program.described_build
             message = Backends::CrowdedRows.message(row, limit: Backends::SpriteLines::Limit.of(console),
-                                                         console_title: console.title, note: note_on(crowd))
-            blamed = crowd.standing[crowd.row.losing.first].object
+                                                         console_title: console.title, note: note_on(crowd),
+                                                         certain: crowd.certain)
+            report(crowd, crowd.row.losing, message, program)
+          end
+
+          def table_finding(table, program)
+            arrays = program.array_names
+            names = SpriteWords.sprite_names(program)
+            losing = table.losing.map { |at| SpriteWords.standing_words(table.standing[at].object, arrays, names) }.uniq
+            note = "These sprites never hide and never move, so they always lose pieces." if table.certain
+            message = Backends::CrowdedRows.table_message(taken: table.taken, most: table.most, losing: losing, note: note,
+                                                          console_title: program.described_build.title, certain: table.certain,
+                                                          fewer_pieces: table.standing.size <= table.most)
+            report(table, table.losing, message, program)
+          end
+
+          def report(crowd, losing, message, program)
+            blamed = crowd.standing[losing.first].object
             Finding.new(check: NAME, severity: crowd.certain ? :error : :warning,
                         node: blamed.respond_to?(:source) ? blamed : program, message: message)
           end
@@ -122,18 +153,74 @@ module VBlank
             end
 
             def crowds
-              standing = standing_sprites
-              return [] if standing.empty?
+              scene_groups.flat_map { |scene, sprites| crowds_of(scene, sprites) }
+            end
 
-              shown = ShownTogether.new(@program)
-              by_scene = standing.group_by { |sprite| sprite.object.scene }
-              everywhere = by_scene.fetch(nil, [])
-              scenes = by_scene.keys.compact
-              groups = scenes.empty? ? { nil => everywhere } : scenes.to_h { |scene| [scene, everywhere + by_scene.fetch(scene)] }
-              groups.flat_map { |scene, sprites| crowds_of(scene, front_first(sprites), shown) }
+            # The scenes whose sprites take more places of the sprite table than it has (FullTable).
+            # A console whose lowering warns of its own where it cannot be sure, counting the
+            # pictures as it cuts them, takes only a certain answer here.
+            def full_tables
+              entries = @console.sprite_pieces_drawn_a_screen or return []
+
+              scene_groups.filter_map do |scene, sprites|
+                table = table_of(scene, sprites, entries)
+                table if table && (table.certain || !@console.lowering_warns_of_full_sprite_table)
+              end
             end
 
             private
+
+            def console_kit = @console_kit ||= Console.for(@console.name)
+
+            def shown = @shown ||= ShownTogether.new(@program)
+
+            # The sprites that can show in each scene, or in the game where it has none, in the
+            # order of the sprite table.
+            def scene_groups
+              @scene_groups ||= begin
+                by_scene = standing_sprites.group_by { |sprite| sprite.object.scene }
+                everywhere = by_scene.fetch(nil, [])
+                scenes = by_scene.keys.compact
+                groups = scenes.empty? ? { nil => everywhere } : scenes.to_h { |scene| [scene, everywhere + by_scene.fetch(scene)] }
+                groups.reject { |_, sprites| sprites.empty? }.transform_values { |sprites| front_first(sprites) }
+              end
+            end
+
+            def table_of(scene, sprites, entries)
+              most = sprites.each_with_index.to_h { |sprite, at| [at, sprite.poses.map { |name| places_taken(sprite, name) }.max] }
+              place = sprites.each_index.to_h { |at| [sprites[at].object.name, at] }
+              together = shown.largest(place.keys) { |name| most.fetch(place.fetch(name)) }.map { |name| place.fetch(name) }.sort
+              taken = together.sum { |at| most.fetch(at) }
+              return if taken <= entries
+
+              sure = together.select { |at| sprites[at].certain }
+              fewest = sure.sum { |at| sprites[at].poses.map { |name| places_taken(sprites[at], name) }.min }
+              certain = fewest > entries && lost_however_posed?(sprites, sure) { |poses| table_losses(sprites, sure, poses, entries, sure: true) }
+              chosen = certain ? sure : together
+              losing = table_losses(sprites, chosen, poses_of_most_places(sprites, chosen), entries, sure: certain)
+              return if losing.empty?
+
+              FullTable.new(scene: scene, standing: sprites, taken: chosen.sum { |at| most.fetch(at) }, most: entries,
+                            losing: losing, certain: certain)
+            end
+
+            def places_taken(sprite, name)
+              Backends::SpriteLines.pieces_taking([[sprite.x, sprite.y, places(name)]], screen_width: @console.screen_width,
+                                                                                        screen_height: @console.screen_height,
+                                                                                        entry_reach: entry_reach).size
+            end
+
+            # Which sprites of +chosen+ showing +poses+ lose a pixel that would be seen because the
+            # sprite table has no place for a piece of them.
+            def table_losses(sprites, chosen, poses, entries, sure:)
+              placed = chosen.zip(poses).map { |at, pose| [sprites[at].x, sprites[at].y, places(pose)] }
+              cuts = Backends::SpriteLines.left_out(placed, limit: nil, table_entries: entries,
+                                                            table_from: @console.sprite_table_filled_from, entry_reach: entry_reach,
+                                                            screen_width: @console.screen_width, screen_height: @console.screen_height)
+              (0...placed.size).select do |index|
+                cuts[index]&.keys&.any? { |line| seen_missing?(line, index, placed, poses, cuts, sure) }
+              end.map { |index| chosen[index] }
+            end
 
             # The sprites that stand at a place written in the program as the game starts: a line of
             # text, a number, or a declared sprite that is shown from the start.
@@ -171,19 +258,7 @@ module VBlank
               end
             end
 
-            # What each variable the setting up writes starts as, nil where it is written more than
-            # once or from anything but a number.
-            def setup_values
-              values = {}
-              @program.children.take(frame_at).each do |statement|
-                written = Movement.written_by(statement)
-                written.each do |name|
-                  number = statement.kind == :set && statement.value.kind == :int && !values.key?(name)
-                  values[name] = number ? statement.value.value : nil
-                end
-              end
-              values
-            end
+            def setup_values = @setup_values ||= Movement.start_values(@program)
 
             def frame_at = @frame_at ||= @program.children.index { |node| node.kind == :loop } || @program.children.length
 
@@ -204,7 +279,8 @@ module VBlank
               return false if covered_or_recolored?
 
               shown = own_visibility(node) or return false
-              return false unless factors(shown).all? { |factor| always_on?(factor) }
+              return false unless factors(shown).all? { |factor| always_on?(factor) || words_on_every_pass?(factor, node) }
+              return false if node.scene && !scene_exits.shown_until_button?(node.scene)
               return false unless [node.x, node.y, node.angle, node.scale].all? { |part| Movement.fixed?(part, moved) }
 
               node.angle.kind == :int && node.angle.value.zero? && node.scale.kind == :int && node.scale.value == 65_536 &&
@@ -219,6 +295,24 @@ module VBlank
               else false
               end
             end
+
+            # A line of text written straight in the game loop, or in its scene, has a flag that
+            # says whether that pass wrote it (__words_shown_N). Is it written on every pass that
+            # could show the line, and not only until the player presses a button?
+            def words_on_every_pass?(factor, node)
+              return false unless factor.kind == :var_ref && factor.name.start_with?("__words_shown_")
+              return false if scene_exits.halts_without_button?
+
+              writes = @program.walk.select { |statement| Movement.written_by(statement).include?(factor.name) }
+              return false unless writes.all? { |write| write.kind == :set && write.value.kind == :int }
+
+              bodies = [@program.children[frame_at], funcs[node.scene]].compact
+              bodies.any? { |body| body.children.any? { |one| writes.include?(one) && one.value.value == 1 } }
+            end
+
+            def funcs = @funcs ||= @program.children.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+
+            def scene_exits = @scene_exits ||= SceneExits.new(@program)
 
             def covered_or_recolored?
               return @covered unless @covered.nil?
@@ -238,8 +332,8 @@ module VBlank
               sprites.each_with_index.sort_by { |sprite, index| [at.fetch(sprite.object.name, index), index] }.reverse.map(&:first)
             end
 
-            def crowds_of(scene, sprites, shown)
-              rows_possibly_over_limit(sprites, shown).filter_map do |line, together|
+            def crowds_of(scene, sprites)
+              rows_possibly_over_limit(sprites).filter_map do |line, together|
                 chosen = together.sort
                 full = fullest_poses(line, sprites, chosen)
                 row = lost_on(line, sprites, chosen, full, sure: false) or next
@@ -247,27 +341,54 @@ module VBlank
                 sure = chosen.select { |at| sprites[at].certain }
                 certain = !sure.empty? && lost_however_shown?(line, sprites, sure)
                 row = lost_on(line, sprites, sure, fullest_poses(line, sprites, sure), sure: true) if certain
-                Crowd.new(scene: scene, standing: sprites, row: row, certain: certain,
+                Crowd.new(scene: scene, standing: sprites, row: with_mends(row, sprites), certain: certain,
                           only_full_numbers: !certain && blank_places_save?(line, sprites, chosen))
               end
             end
 
-            def console_kit = @console_kit ||= Console.for(@console.name)
+            # +row+ told the changes that make it whole, as a play tells it.
+            def with_mends(row, sprites)
+              line = row.line
+              entries = @console.sprite_pieces_drawn_a_screen
+              taken = sprites.sum { |sprite| sprite.poses.map { |name| places_taken(sprite, name) }.max }
+              choices = row.taken.to_h { |at, amount| [at, choices_of(line, sprites, at, amount)] }
+              row.with_mends(choices, @limit, entries ? [entries - taken, 0].max : 0)
+            end
+
+            def choices_of(line, sprites, at, amount)
+              sprite = sprites[at]
+              name = fullest_poses(line, sprites, [at]).first
+              node = @pictures.fetch(name)
+              alike = sprites.count { |other| other.poses == sprite.poses }
+              stays = [sprite.object.x, sprite.object.y].all? { |part| Movement.fixed?(part, moved) } &&
+                      (sprite.x % 8).zero? && (sprite.y % 8).zero?
+              Backends::CrowdedRows::Choices.of(amount, picture: name, alike: alike, left: sprite.x, width: node.width,
+                                                        height: node.height, places: places(name).size,
+                                                        sides_only: drawn_at_sides_only?(name), stays_put: stays,
+                                                        screen_width: @console.screen_width,
+                                                        tallest: @console.sprite_piece_shape == :rectangles ? 32 : piece_height)
+            end
+
+            # Does the picture +name+ draw in no column but its first and last eight?
+            def drawn_at_sides_only?(name)
+              image = image_of(name)
+              (8...(image.width - 8)).none? { |column| (0...image.height).any? { |row| color_at(name, column, row) } }
+            end
 
             # The rows where the sprites one pass shows together are past the limit, each with the
             # most of them. A console whose build cuts pictures its own way is asked for its pieces
             # only where the pictures alone leave a row possible.
-            def rows_possibly_over_limit(sprites, shown)
-              if console_kit.build_cuts_sprite_pictures? && rows_past_limit(most_by_line(sprites), sprites, shown).first.nil?
+            def rows_possibly_over_limit(sprites)
+              if console_kit.build_cuts_sprite_pictures? && rows_past_limit(most_by_line(sprites), sprites).first.nil?
                 return []
               end
 
-              rows_past_limit(takes_by_line(sprites), sprites, shown).to_a
+              rows_past_limit(takes_by_line(sprites), sprites).to_a
             end
 
-            def rows_past_limit(rows, sprites, shown)
+            def rows_past_limit(rows, sprites)
               rows.lazy.filter_map do |line, on_row|
-                together = shown_together(on_row, sprites, shown)
+                together = shown_together(on_row, sprites)
                 [line, together] if together
               end
             end
@@ -317,7 +438,7 @@ module VBlank
             # Of +on_row+ (a sprite's place => what it takes of a row), the sprites that one pass
             # shows together where they are past the limit, or nil. Rows holding the same answer
             # the same, by name: a sprite has a place of its own in each scene's list.
-            def shown_together(on_row, sprites, shown)
+            def shown_together(on_row, sprites)
               @together ||= {}
               key = on_row.map { |at, taken| [sprites[at].object.name, taken] }
               place = on_row.keys.to_h { |at| [sprites[at].object.name, at] }
@@ -344,6 +465,11 @@ module VBlank
                   [taken.strips, taken.pixels, taken.pieces, places(name).sum { |_, _, wide, _| wide }]
                 end
               end
+            end
+
+            # Each sprite of +chosen+ in the picture that takes the most places of the sprite table.
+            def poses_of_most_places(sprites, chosen)
+              chosen.map { |at| sprites[at].poses.max_by { |name| places_taken(sprites[at], name) } }
             end
 
             # The row +line+ with the sprites of +chosen+ showing +poses+, where the console leaves
@@ -373,10 +499,19 @@ module VBlank
             end
 
             def lost_however_shown?(line, sprites, chosen)
-              choices = chosen.map { |at| sprites[at].poses.uniq }
-              return false if choices.reduce(1) { |all, one| all * one.size } > MOST_POSE_CHOICES
+              lost_however_posed?(sprites, chosen) { |poses| lost_on(line, sprites, chosen, poses, sure: true) }
+            end
 
-              choices.first.product(*choices.drop(1)).all? { |poses| lost_on(line, sprites, chosen, poses, sure: true) }
+            # Does the block answer yes (and not nothing) for every way the sprites of +chosen+ can
+            # show their pictures?
+            def lost_however_posed?(sprites, chosen)
+              choices = chosen.map { |at| sprites[at].poses.uniq }
+              return false if choices.empty? || choices.reduce(1) { |all, one| all * one.size } > MOST_POSE_CHOICES
+
+              choices.first.product(*choices.drop(1)).all? do |poses|
+                answer = yield(poses)
+                answer && !(answer.respond_to?(:empty?) && answer.empty?)
+              end
             end
 
             # Is the row past the limit only by places that a number need not fill? Such a place

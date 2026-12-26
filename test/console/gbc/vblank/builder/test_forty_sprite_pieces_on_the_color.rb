@@ -23,7 +23,8 @@ class TestFortySpritePiecesOnTheColor < Minitest::Test
   # green bars of two pieces each, five to a band of eight lines: ten pieces on a line at most.
   private def square_behind_bars(bars)
     program do
-      screen :tiled
+      # The forty-first piece is the point, so the build's refusal of it is turned off.
+      screen :tiled, allow_crowded_rows: true
       image(:red_square, "r" => :red) { (["r" * 8] * 8).join("\n") }
       image(:green_bar, "g" => :green) { (["g" * 16] * 8).join("\n") }
       sprite :red_square, at: [140, 130]
