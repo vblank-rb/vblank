@@ -47,12 +47,22 @@ class TestMeasuredPlacement < Minitest::Test
       .build_rom(out: StringIO.new, err: StringIO.new, profile: profile).built.placement
   end
 
+  # Did the measuring find that a frame spends enough in +name+ for it to be worth the room? A
+  # measured build keeps a routine it did not find busy too, where there is room to spare, so what
+  # is kept does not say this. The game is built and played as the build's own measuring does it.
+  private def measured_busy?(game, name)
+    first = game.build_rom(out: StringIO.new, err: StringIO.new, profile: false)
+    survey = VBlank::Diagnostics::Profiler.survey_scenes(first)
+    VBlank::Diagnostics::RoutineProfile.from_survey(survey).worth_quick_memory?(name)
+  end
+
   def test_a_measured_build_keeps_the_routine_the_game_really_spends_its_frames_in
     placement = placement_for(true)
 
     assert_equal :measurement, placement.chosen_from
-    assert_includes placement.funcs, :the_hot_one,
-                    "the work is in a scene the game never boots into, and measuring finds it anyway"
+    assert_includes placement.funcs, :the_hot_one
+    assert measured_busy?(game_with_work_in_a_later_scene, :the_hot_one),
+           "the work is in a scene the game never boots into, and measuring finds it anyway"
   end
 
   def test_without_measuring_the_choice_is_made_from_the_shape_and_says_so
@@ -298,7 +308,8 @@ class TestMeasuredPlacement < Minitest::Test
     placement = game.build_rom(out: StringIO.new, err: StringIO.new, profile: true).built.placement
     step = VBlank::Messages::MadeNames.make(:save_record, record: :file, piece: :step)
 
-    assert_includes placement.funcs, step, "the save's writing is kept, measured, with nothing insisted on"
+    assert_includes placement.funcs, step
+    assert measured_busy?(game, step), "the save's writing is measured busy, with nothing insisted on"
   end
 
   # --- what a scene is measured doing ---
@@ -325,14 +336,18 @@ class TestMeasuredPlacement < Minitest::Test
     placement = game_that_fights_while_b_is_held({}).build_rom(out: StringIO.new, err: StringIO.new).built.placement
 
     assert_equal :measurement, placement.chosen_from
-    refute_includes placement.funcs, :fighting, "nobody holds B while the scene is measured"
+    refute measured_busy?(game_that_fights_while_b_is_held({}), :fighting),
+           "nobody holds B while the scene is measured"
+    assert_includes placement.funcs, :fighting, "and it takes room that nothing else wants"
   end
 
   def test_measure_holding_puts_the_routine_the_held_button_runs_in_quick_memory
-    placement = game_that_fights_while_b_is_held({ measure_holding: %i[b] })
+    held = { measure_holding: %i[b] }
+    placement = game_that_fights_while_b_is_held(held)
                 .build_rom(out: StringIO.new, err: StringIO.new).built.placement
 
-    assert_includes placement.funcs, :fighting, "the scene was measured holding B"
+    assert measured_busy?(game_that_fights_while_b_is_held(held), :fighting), "the scene was measured holding B"
+    assert_includes placement.funcs, :fighting
   end
 
   def test_the_report_says_what_a_scene_was_measured_holding
@@ -373,7 +388,8 @@ class TestMeasuredPlacement < Minitest::Test
     out = StringIO.new
     VBlank::Diagnostics::BuildReport.render(rom, out: out)
 
-    assert_includes rom.built.placement.funcs, :fighting, "B went down thirty times in the measured frames"
+    assert_includes rom.built.placement.funcs, :fighting
+    assert measured_busy?(game, :fighting), "B went down thirty times in the measured frames"
     assert_match(/:playing.*measured playing a tape of 2 frames/, out.string)
   end
 

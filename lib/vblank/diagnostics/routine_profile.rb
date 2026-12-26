@@ -156,6 +156,11 @@ module VBlank
 
       def measured?(name) = work.key?(name)
 
+      # The most instructions a frame of any one scene ran in +name+, or what it was measured at
+      # where no scene counted it (a game with no scenes keeps no counts for one). nil for a routine
+      # never seen.
+      def peak_work_of(name) = scenes.values.filter_map { |counts| counts[name] }.max || work[name]
+
       # What part of the busiest scene's work +name+ did (see Busiest). A share is the wrong
       # thing to rank by (see #work) and the right thing to say, since "a tenth of a frame's
       # work" means something to an author where a count of instructions does not.
@@ -192,9 +197,10 @@ module VBlank
       # instructions where a plain one is a single branch, so moving a routine costs about three
       # instructions at every call site, every frame. It gives back a bit over half of what the
       # routine itself runs. So a routine running a couple of dozen instructions a frame is about
-      # breaking even, and below that it is paying for room it does not need. It also keeps an
-      # idle game — one asleep nine tenths of every frame — from filling the quick memory with
-      # the handful of instructions that are all it runs.
+      # breaking even, and below that it saves nothing worth having. So a routine under the floor
+      # is not ranked as busy: it goes in only where nothing else wants the room
+      # (Placement#ranked_by_measured_playing), as in an idle game, one asleep nine tenths of
+      # every frame, where a handful of instructions is all that any routine runs.
       WORTH_MOVING = 24
 
       def worth_quick_memory?(name) = work.fetch(name, 0) >= WORTH_MOVING

@@ -1195,14 +1195,21 @@ module VBlank
             end
             every_frame = every_frame_routines
             optional = wanted - asked
+            # What the plan fills the room with after everything a playing found busy, and after the
+            # lists. The game loop and the routines placed with it keep their rank whatever they
+            # measured.
+            with_frame = [FRAME_ROUTINE, *routines_placed_with_frame]
+            filler = @routine_profile ? optional.reject { |name| with_frame.include?(name) || busy_in_playing?(name, sizes) } : []
             optional_claims = optional.each_with_index.map do |name, index|
               # Name each routine the build may pick as it is handed over, in the words an author
               # would use. It is the one place a build names the routines it is deciding between,
               # and that is worth seeing.
               @progress.report_count(index + 1, optional.length, Messages::PlainWords.routine(name))
+              busy = !filler.include?(name)
               QuickMemoryPlan::Claim.new(name: name, bytes: sizes[name], scene: only_scene.call(name),
-                                         every_frame: every_frame.include?(name), scene_work: scene_work_of(name),
-                                         work: @routine_profile&.work_of(name),
+                                         every_frame: every_frame.include?(name), filler: !busy,
+                                         scene_work: (scene_work_of(name) if busy),
+                                         work: (@routine_profile&.work_of(name) if busy),
                                          calls: @crossing_targets[name], call_charge: @call_charges.fetch(name, 0))
             end
             insisted_claims + optional_claims
@@ -1286,13 +1293,17 @@ module VBlank
           # on every frame, as the code is, and with nothing to show how often, a busy one keeps the
           # place it always had. One no frame touches is waited on by nobody, and it holds room a
           # routine a frame runs would use.
+          #
+          # Filler (QuickMemoryPlan::Claim#filler) goes after every other claim, the collections
+          # included: it only fills room left over.
           def claims_in_planning_order(claims, worth)
             insisted, rest = claims.partition(&:insisted)
             lists, routines = rest.partition { |claim| list_claim?(claim.name) }
-            return insisted + merge_lists_into_routines(lists, routines, worth) if worth
+            filler, routines = routines.partition(&:filler)
+            return insisted + merge_lists_into_routines(lists, routines, worth) + filler if worth
 
             touched, untouched = lists.partition(&:every_frame)
-            insisted + touched + routines + untouched
+            insisted + touched + routines + untouched + filler
           end
 
           def merge_lists_into_routines(lists, routines, worth)
@@ -1358,8 +1369,8 @@ module VBlank
           # or not (#frame_among). A frame that mostly skips a big loop body gains nothing from its room, and the
           # frame cost of every example, breakout's among them, was checked not to grow.
           #
-          # From a measurement where there is one, and from the shape of the program where
-          # there is not. Nothing here estimates what a routine costs.
+          # From a measurement where there is one (#ranked_by_measured_playing), and from the shape
+          # of the program where there is not. Nothing here estimates what a routine costs.
           #
           # A measured profile is the right answer and the only one that can be checked: the
           # game was run, and this is what its frames were really spent on. It survives a
@@ -1374,12 +1385,46 @@ module VBlank
             @progress.step(choosing_phase_name)
             names = placeable_names(program, sizes)
             ranked = if @routine_profile
-                       ranked_by_measured_density(program, @routine_profile.order_by_work(names).select { |name| @routine_profile.worth_quick_memory?(name) }, names, sizes)
+                       ranked_by_measured_playing(program, names, sizes)
                      else
                        reachable_first(program, names, sizes)
                      end
             beside_frame_routine(ranked, sizes, room)
           end
+
+          # The order of a measured build. First what the playing ran enough of
+          # (#busy_in_playing?). Then what no playing reached and the loop's calls lead to, in the
+          # order a build with nothing measured takes it. Then what the playing ran and found doing
+          # next to nothing for its size, and last what no playing reached and no call from the
+          # loop leads to. Every routine is in the list, so room left over is filled: a game that
+          # waits at a menu never reaches its busy part, and the playing says nothing about that
+          # part.
+          #
+          # What was not found busy is filler, but for the game loop and the routines placed with
+          # it. Filler takes only the room the stack, the lists and the busy routines leave
+          # (QuickMemoryPlan::Planner#choose). It costs a longer copy into the quick memory, at
+          # power-on and, in a game that holds a set for each scene, at each change to a scene
+          # whose set holds some of it.
+          def ranked_by_measured_playing(program, names, sizes)
+            busy, rest = @routine_profile.order_by_work(names).partition { |name| busy_in_playing?(name, sizes) }
+            unreached = reachable_first(program, names, sizes).reject { |name| @routine_profile.measured?(name) }
+            ranked_by_measured_density(program, busy, names, sizes) | unreached | rest
+          end
+
+          # A measured routine that did enough work to be worth the room, in code a frame does not
+          # mostly skip.
+          def busy_in_playing?(name, sizes)
+            @routine_profile.worth_quick_memory?(name) &&
+              @routine_profile.peak_work_of(name) >= sizes[name].to_i * SPARSE_WORK_PER_BYTE
+          end
+
+          # A routine a frame ran fewer than one instruction in eight of, an instruction being four
+          # bytes. Most of it is code a frame skips, so it saves little for the room it takes. The
+          # bar is a share of the routine's own code and not of the game loop's: a loop that waits
+          # at a menu runs little of its own code too, and would set a bar too low to catch
+          # anything. Each scene's frame is judged by its own count (the busiest one), as the counts
+          # added up over scenes are scaled down for a scene with time to spare.
+          SPARSE_WORK_PER_BYTE = 1.0 / 32
 
           # A measured build puts a routine ahead of the game loop when the work a frame was measured to spend in it
           # for each byte is clearly more than the loop's own, by MEASURED_DENSITY_MARGIN. What keeping code in the

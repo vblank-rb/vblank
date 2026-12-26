@@ -69,6 +69,17 @@ class TestRoutineProfile < Minitest::Test
     assert_in_delta 97.5, share.percent
   end
 
+  # How much a frame of one scene runs a routine, however the counts added up over scenes scaled it:
+  # the placement judges how much of its own code a frame runs by this.
+  def test_a_routines_peak_work_is_the_most_any_one_scenes_frame_ran_in_it
+    profile = RoutineProfile.new(work: { draw: 90, tune: 7 },
+                                 scenes: { title: { draw: 400 }, playing: { draw: 60 } })
+
+    assert_equal 400, profile.peak_work_of(:draw)
+    assert_equal 7, profile.peak_work_of(:tune), "no scene counted it, so the sum is all there is"
+    assert_nil profile.peak_work_of(:added_since)
+  end
+
   def test_the_busiest_scene_is_kept_when_the_profile_is_saved
     Dir.mktmpdir do |dir|
       path = profile_of(one_heavy_scene_among_menus).write(File.join(dir, "game.profile.json"))

@@ -32,9 +32,13 @@ class TestSceneSpriteWrites < Minitest::Test
   # A game of two screens: play, with a hero the game moves, and a file screen with +markers+
   # that slide down. The game walks between them on its own, so both backends see the same
   # frames with no buttons: play until frame 6, the file screen until frame 12, play again.
-  private def two_screens(markers:)
+  private def two_screens(markers:, crowd: nil)
     built do
       screen :tiled
+      if crowd
+        hoard = list :hoard, capacity: crowd, width: :byte, fast: true
+        hoard.push 0
+      end
       image :hero, width: 16, height: 16, data: Array.new(256, RED)
       image :marker, width: 16, height: 16, data: Array.new(256, GREEN)
       t = 0
@@ -73,13 +77,19 @@ class TestSceneSpriteWrites < Minitest::Test
     assert_includes placement_of(two_screens(markers: 4)).funcs, PLAYING_SPRITES
   end
 
-  # With a measured run saying the file screen is cheap, its sprite writes stay in the
-  # cartridge and play keeps its place — which is the whole point.
+  # With a measured run saying the file screen is cheap, its sprite writes go in only where there
+  # is room to spare, and play keeps its place — which is the whole point. The list takes the room
+  # the file screen's two routines would fill.
   def test_a_cheap_scenes_sprite_writes_stay_in_the_cartridge
     work = { FRAME => 400, _scene_playing: 900, PLAYING_SPRITES => 300,
              _scene_files: 2, FILES_SPRITES => 2 }
     profile = VBlank::Diagnostics::RoutineProfile.new(work: work)
-    funcs = placement_of(two_screens(markers: 4), routine_profile: profile).funcs
+    spare = placement_of(two_screens(markers: 4), routine_profile: profile)
+
+    assert_includes spare.funcs, FILES_SPRITES, "there is room to spare"
+
+    crowd = spare.free_bytes + spare.sizes.fetch(FILES_SPRITES) + spare.sizes.fetch(:_scene_files)
+    funcs = placement_of(two_screens(markers: 4, crowd: crowd), routine_profile: profile).funcs
 
     assert_includes funcs, PLAYING_SPRITES
     refute_includes funcs, FILES_SPRITES

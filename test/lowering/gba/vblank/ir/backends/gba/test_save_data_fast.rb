@@ -26,8 +26,8 @@ class TestSaveDataFast < Minitest::Test
   # and :reset. +saves+ is false for a game that only ever loads. +work+ is how many steps
   # of other work it does on every pass, for a game that uses most of each frame. +words+
   # are for the cartridge (`save_memory: 64`), and +save_vars+ is how many numbers it also
-  # keeps with `save_var`.
-  private def saving_game(fast: nil, asks: [], saves: true, work: 0, save_vars: 0, **words)
+  # keeps with `save_var`. +crowd+ is the bytes of a list that crowds the quick memory (#crowd_for).
+  private def saving_game(fast: nil, asks: [], saves: true, work: 0, save_vars: 0, crowd: nil, **words)
     said = fast.nil? ? {} : { fast: fast }
     VBlank.game("SAVEFAST", consoles: %i[gba], **words) do
       screen :bitmap
@@ -36,6 +36,10 @@ class TestSaveDataFast < Minitest::Test
       written = 0
       best = Array.new(save_vars) { |n| save_var :"best#{n}", 0 }
       bag = list :bag, capacity: 1000, width: :byte, fast: false
+      if crowd
+        hoard = list :hoard, capacity: crowd, width: :byte
+        hoard.push 1
+      end
       files = save_data(:file, copies: 2, **said) { keep hearts, bag }
       game_loop do
         files[0].save if saves && pressed(:a)
@@ -46,7 +50,7 @@ class TestSaveDataFast < Minitest::Test
         written += 1 if files.finished?
         best.each { |one| one += 1 if pressed(:start) }
         repeat(work) { spin += 1 } if work.positive?
-        hearts += 1
+        hearts += hoard ? hoard[0] : 1
       end
     end
   end
@@ -61,11 +65,32 @@ class TestSaveDataFast < Minitest::Test
     game.build_rom(out: StringIO.new, err: StringIO.new, profile: profile).built.placement.funcs
   end
 
-  # The premise: measured, and saying nothing, the routines that save stay in the cartridge.
-  def test_a_measured_build_leaves_the_routines_that_save_in_the_cartridge
+  # A measured build fills the room its busy code leaves with code its playing did not reach. A list
+  # that takes that room crowds it out, so that what a game keeps is what it asks for and what its
+  # playing found busy. This is the list's size: the bytes +report+ left free, and those of each
+  # routine it kept that is to go: all but the game loop's, the interrupt's and +stays+.
+  private def crowd_for(report, stays: [])
+    report.free_bytes + (report.funcs - %i[__frame __interrupt] - stays).sum { |name| report.sizes.fetch(name) }
+  end
+
+  private def placement(game) = game.build_rom(out: StringIO.new, err: StringIO.new, profile: true).built.placement
+
+  # What a game of #saving_game keeps with no room to fill.
+  private def kept_in_a_crowded_game(stays: [], **words)
+    crowd = crowd_for(placement(saving_game(**words)), stays: stays)
+    kept_in_quick_memory(saving_game(**words, crowd: crowd), profile: true)
+  end
+
+  # The premise: measured, saying nothing and with no room to spare, the routines that save stay in
+  # the cartridge.
+  def test_a_measured_build_with_no_room_leaves_the_routines_that_save_in_the_cartridge
+    assert_empty kept_in_a_crowded_game & routines(:save, :step, :scan, :load)
+  end
+
+  def test_a_measured_build_with_room_to_spare_keeps_the_routines_that_save
     kept = kept_in_quick_memory(saving_game, profile: true)
 
-    assert_empty kept & routines(:save, :step, :scan, :load)
+    assert_empty routines(:save, :step, :scan, :load) - kept
   end
 
   # The word keeps what every pass of a save runs: the routine that writes a piece of it, the
@@ -82,39 +107,55 @@ class TestSaveDataFast < Minitest::Test
   # on the pass that asks for it, and is a small part of that pass, so it is left to the build
   # like any other routine. Kept, they came to more than twice what a save's passes need.
   def test_the_jobs_a_game_asks_for_are_left_to_the_build
-    kept = kept_in_quick_memory(saving_game(fast: true, asks: %i[erase copy reset]), profile: true)
+    asked = { fast: true, asks: %i[erase copy reset] }
+    crowded = kept_in_a_crowded_game(**asked, stays: routines(:step, :scan) + QUEUE)
 
-    assert_empty kept & routines(:save, :load, :erase, :copy, :reset)
+    assert_empty crowded & routines(:save, :load, :erase, :copy, :reset), "with no room, the word keeps none"
+    assert_empty routines(:step, :scan) - crowded, "and still keeps what a save's passes run"
+    assert_empty routines(:save, :load, :erase, :copy, :reset) - kept_in_quick_memory(saving_game(**asked), profile: true),
+                 "with room to spare, the build keeps them"
   end
 
-  # A game that only loads writes nothing, so nothing of what a write goes through is kept:
+  # A game that only loads writes nothing, so the word insists on nothing a write goes through:
   # not the routine that writes a piece, not the one that looks a copy over, not the queue.
   def test_a_record_that_is_only_loaded_keeps_nothing_a_write_uses
-    kept = kept_in_quick_memory(saving_game(fast: true, saves: false), profile: true)
+    built = placement(saving_game(fast: true, saves: false))
 
-    assert_empty kept & (routines(:save, :step, :scan, :load) + QUEUE)
+    assert_empty built.insisted.to_a & (routines(:save, :step, :scan, :load) + QUEUE)
+    assert_includes built.funcs, routine(:load), "with room to spare, the build keeps the load"
   end
 
-  # One record's word is about that record. A second record that says nothing is left to the
-  # measurement, which here leaves its routines in the cartridge.
-  def test_one_records_word_does_not_keep_another_records_routines
-    game = VBlank.game("SAVETWO", consoles: %i[gba]) do
+  # A game of two records, the first of which says it is wanted fast. +crowd+ is as in #saving_game.
+  private def two_records(crowd: nil)
+    VBlank.game("SAVETWO", consoles: %i[gba]) do
       screen :bitmap
       hearts = 3
       volume = 5
+      if crowd
+        hoard = list :hoard, capacity: crowd, width: :byte
+        hoard.push 1
+      end
       files = save_data(:file, fast: true) { keep hearts }
       settings = save_data(:settings) { keep volume }
       game_loop do
-        hearts += 1 if pressed(:a) # a write, so that hearts is a number the game keeps
+        hearts += hoard ? hoard[0] : 1 if pressed(:a) # a write, so that hearts is a number the game keeps
         volume += 1 if pressed(:a) # a write, so that volume is a number the game keeps
         files[0].save if pressed(:a)
         settings[0].save if pressed(:b)
       end
     end
-    kept = kept_in_quick_memory(game, profile: true)
+  end
+
+  # One record's word is about that record. A second record that says nothing is left to the
+  # measurement, which keeps its routines only where there is room to spare.
+  def test_one_records_word_does_not_keep_another_records_routines
+    other = %i[save step scan].map { |piece| routine(piece, record: :settings) }
+    crowd = crowd_for(placement(two_records), stays: routines(:step, :scan) + QUEUE)
+    kept = kept_in_quick_memory(two_records(crowd: crowd), profile: true)
 
     assert_includes kept, routine(:step)
-    assert_empty kept & %i[save step scan].map { |piece| routine(piece, record: :settings) }
+    assert_empty kept & other
+    assert_empty other - kept_in_quick_memory(two_records, profile: true), "with room to spare, they are kept"
   end
 
   # Without measuring, the routines that save are kept by what the frame can reach. A game
@@ -174,15 +215,24 @@ class TestSaveDataFast < Minitest::Test
     [lost, reader.var(:written)]
   end
 
-  # The save costs a frame from the cartridge and none from the quick memory. The same game,
-  # built the measuring way both times; the one thing that differs is the word.
-  def test_a_save_loses_a_frame_without_the_word_and_none_with_it
-    lost_without, written_without = frames_lost_to_a_save(saving_game(work: MOST_OF_A_FRAME))
-    lost_with, written_with = frames_lost_to_a_save(saving_game(work: MOST_OF_A_FRAME, fast: true))
+  # With no room to spare the save can cost a frame from the cartridge, and it costs none from the
+  # quick memory. The same game, built the measuring way both times; the one thing that differs is
+  # the word.
+  def test_a_save_with_no_room_can_lose_a_frame_without_the_word_and_none_with_it
+    crowd = crowd_for(placement(saving_game(work: MOST_OF_A_FRAME)))
+    lost_without, written_without = frames_lost_to_a_save(saving_game(work: MOST_OF_A_FRAME, crowd: crowd))
+    lost_with, written_with = frames_lost_to_a_save(saving_game(work: MOST_OF_A_FRAME, crowd: crowd, fast: true))
 
     assert_equal [1, 1], [written_without, written_with], "both wrote the save in the frames watched"
     refute_empty lost_without, "measured and saying nothing, the save runs from the cartridge and a pass runs over"
     assert_empty lost_with
+  end
+
+  def test_a_save_with_room_to_spare_loses_no_frame_without_the_word
+    lost, written = frames_lost_to_a_save(saving_game(work: MOST_OF_A_FRAME))
+
+    assert_equal 1, written
+    assert_empty lost
   end
 
   def test_the_game_keeps_up_when_it_is_not_saving_with_the_word_or_without

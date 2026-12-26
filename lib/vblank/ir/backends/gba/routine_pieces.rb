@@ -46,8 +46,8 @@ module VBlank
         # The names are the places, so they survive a rebuild: a measurement saved from one build is
         # read by routine name (Diagnostics::RoutineProfile), and a piece named by where it is in
         # its routine is the same piece in the next build of the same game. A build cut where the
-        # one measured was not finds its pieces unmeasured, and they go after every measured
-        # routine, as a routine new since the measuring does. A game changed since its measurement
+        # one measured was not finds its pieces unmeasured, and they go where a routine no playing
+        # reached goes (Placement#ranked_by_measured_playing). A game changed since its measurement
         # can move a piece to another place, and then the measurement credits the piece now there;
         # measuring again puts it right, as it does for any routine that changed.
         module RoutinePieces

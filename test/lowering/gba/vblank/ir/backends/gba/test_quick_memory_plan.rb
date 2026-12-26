@@ -268,4 +268,39 @@ class TestQuickMemoryPlan < Minitest::Test
     assert plan.kept?(:__frame)
     refute plan.kept?(:warm_one)
   end
+
+  # A routine that only fills room left over takes no place from another claim, and the scenes are
+  # not split to fit it: a split costs a little on every frame, and nothing says such a routine will
+  # ever run.
+  def test_the_scenes_are_not_split_to_hold_filler_alone
+    plan = Plan.choose([claim(:__frame, 400, every_frame: true), claim(:helper, 600),
+                        claim(:think, 400, scene: :_scene_play, filler: true)],
+                       room: 1000, dispatch: FILES_AND_PLAY)
+
+    assert plan.kept?(:helper)
+    refute plan.kept?(:think)
+    assert_empty plan.sets
+  end
+
+  # ...nor where a claim that is not filler fits nowhere, one set or split.
+  def test_the_scenes_are_not_split_for_filler_beside_a_routine_that_fits_nowhere
+    plan = Plan.choose([claim(:__frame, 400, every_frame: true), claim(:too_big, 4600),
+                        claim(:shop, 400, scene: :_scene_play, filler: true)],
+                       room: 2000, dispatch: FILES_AND_PLAY)
+
+    assert plan.kept?(:shop)
+    refute plan.kept?(:too_big)
+    assert_empty plan.sets
+  end
+
+  # Filler waits until nothing else will go in. +:step+ is turned away while the routine it calls is
+  # not in yet, and fits once it is (1000 less four calls of 50): the filler must not have the room.
+  def test_filler_takes_no_room_from_a_routine_that_fits_once_the_routine_it_calls_is_in
+    plan = Plan.choose([claim(:step, 1000, calls: %i[helper helper helper helper], call_charge: 50),
+                        claim(:helper, 100), claim(:shop, 200, filler: true)], room: 950)
+
+    assert plan.kept?(:helper)
+    assert plan.kept?(:step)
+    refute plan.kept?(:shop)
+  end
 end

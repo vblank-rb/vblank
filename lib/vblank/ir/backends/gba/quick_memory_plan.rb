@@ -48,9 +48,14 @@ module VBlank
           # +work+ is what the measurement added up for it over every scene, in instructions a frame, or
           # nil where it was never measured. It decides between two ways of filling the room
           # (Planner#fill_one_set).
-          Claim = Data.define(:name, :bytes, :scene, :insisted, :calls, :call_charge, :every_frame, :scene_work, :work) do
+          #
+          # +filler+ marks a routine that only fills room left over: one a measuring never saw
+          # run, or saw doing next to nothing (Placement#ranked_by_measured_playing). It goes in
+          # after every claim that is not, and takes no place from one (Planner#choose).
+          Claim = Data.define(:name, :bytes, :scene, :insisted, :calls, :call_charge, :every_frame, :scene_work, :work,
+                              :filler) do
             def initialize(scene: nil, insisted: nil, calls: [], call_charge: 0, every_frame: false, scene_work: nil,
-                           work: nil, **rest) = super
+                           work: nil, filler: false, **rest) = super
           end
 
           # The game's scene dispatch: the scene routines it names, in its order, and how many
@@ -91,6 +96,19 @@ module VBlank
 
             def choose
               insisted, optional = @claims.partition(&:insisted)
+              layout = choose_layout(insisted, optional.reject(&:filler))
+              # Filler goes in last, into whichever layout that chose, once nothing else will go
+              # in: it takes no room from another claim, not even from one that fits only after a
+              # routine it calls is in, and it has no say in whether the scenes are split.
+              layout.fill(optional)
+              layout.plan
+            end
+
+            private
+
+            # How the game is held, with +insisted+ and +optional+ in it: one set for the whole
+            # game, or a set for each scene as well.
+            def choose_layout(insisted, optional)
               begin
                 one = fill_one_set(insisted, optional)
               rescue QuickMemoryFull
@@ -99,14 +117,12 @@ module VBlank
                 # What the author insisted on does not fit in one set for the whole game, so a set
                 # per scene is the only way to build the game at all — and where it does not fit
                 # there either, the build stops naming the scene.
-                return split_better_than(nil, insisted, optional).plan
+                return split_better_than(nil, insisted, optional)
               end
-              return one.plan if one.missed.empty? || @dispatch.nil?
+              return one if one.missed.empty? || @dispatch.nil?
 
-              (split_better_than(one.plan, insisted, optional) || one).plan
+              split_better_than(one.plan, insisted, optional) || one
             end
-
-            private
 
             # The one set for the whole game, filled in the order the build ranked the claims and, where the
             # work was measured, in the order of work for each byte; the one that keeps more measured work is
