@@ -5,6 +5,7 @@ require "guide_pages"
 
 require "net/http"
 require "open3"
+require "pathname"
 require "rbconfig"
 require "socket"
 require "tmpdir"
@@ -130,12 +131,20 @@ class TestGuideCommands < Minitest::Test
     "#{command} --pictures 5 --settings-file '#{File.join(reader.top, 'settings.txt')}'"
   end
 
-  # The files shown that +words+ run: the one a command names, a film by its name, and every test
-  # by `rake test`.
+  # The files shown that +words+ run: the one a command names, a film by its name, and by
+  # `rake test` every test and each file that a test shown requires.
   private def mark_run(reader, words)
+    tests = words.include?("rake") ? reader.unrun.select { |file| file.start_with?("test/") } : []
+    run = tests + tests.flat_map { |test| required_files(reader, test) }
     reader.unrun.reject! do |file|
-      words.include?(file) || (words.include?("film") && file == "films/#{words.last}.rb") ||
-        (words.include?("rake") && file.start_with?("test/"))
+      words.include?(file) || (words.include?("film") && file == "films/#{words.last}.rb") || run.include?(file)
+    end
+  end
+
+  # The files that +file+ takes in with `require_relative`, as paths from the reader's folder.
+  private def required_files(reader, file)
+    File.read(File.join(reader.folder, file)).scan(/^require_relative "(.+)"/).map do |(path)|
+      "#{File.join(File.dirname(file), path).then { |joined| Pathname.new(joined).cleanpath }}.rb"
     end
   end
 

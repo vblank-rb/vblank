@@ -25,7 +25,7 @@ class TestPlayPicturesInARun < Minitest::Test
   end
 
   def setup
-    @project = Dir.mktmpdir
+    @project = File.realpath(Dir.mktmpdir) # macOS keeps its temporary folder behind a link
     write("game_test.rb", <<~RUBY)
       require "vblank/testing"
       require "play_picture_game"
