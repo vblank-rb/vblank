@@ -16,6 +16,7 @@ require_relative "builder/randomness"
 require_relative "builder/sound"
 require_relative "builder/music"
 require_relative "builder/text"
+require_relative "builder/word_lines"  # What a line of words showed, kept until its owner runs again
 require_relative "builder/picture_fonts"
 require_relative "builder/images"
 require_relative "builder/color_lists"
@@ -96,6 +97,7 @@ module VBlank
     include Sound      # define_sound, beep
     include Music      # song, play_song, stop_music
     include Text       # draw_text, draw_number
+    include WordLines  # what a line of words showed, kept until its owner runs again
     include PictureFonts # font pictures: / strip:, and text drawn in the game's own pictures
     include Images     # image, blit, rgb, rgb8, color
     include SharedColors # shares_colors_with: (a background that changes colours with another)
@@ -860,6 +862,7 @@ module VBlank
       refuse_numbers_followed_with_no_variable!
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
       refuse_setup_changes_to_shared_numbers! # ...and every line that changes a number setup handed on
+      finalize_word_lines # before the passes below, which read the program for who reads a number
       drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
       drop_unneeded_field_copies # ...and every timer's handler and bend that could change a field's number
 

@@ -70,7 +70,7 @@ module VBlank
       # pool's things, a `draw_in_order`), working out the digits of a number that changed, and
       # copying the tiles painted since, which a walk of the loop's own statements sees only as a
       # call. They go by the kind of name the builder makes for each (Messages::MadeNames).
-      BOUNDARY_ROUTINES = %i[pool_stacking draw_order painted_copies number_digits].freeze
+      BOUNDARY_ROUTINES = %i[pool_stacking draw_order painted_copies number_digits words_scene_check].freeze
 
       # Is +statement+ one of the boundary's writes for the display (PLACED_AT_BOUNDARY,
       # BOUNDARY_ROUTINES)? One that waits for a frame holds the writes of that wait, and is a
@@ -82,6 +82,11 @@ module VBlank
           PLACED_AT_BOUNDARY.include?(node.kind) || (node.kind == :set && Nodes::Background.at_wait_var?(node.var)) ||
             (node.kind == :call && BOUNDARY_ROUTINES.include?(Messages::MadeNames.read(node.target)&.first))
         end
+      end
+
+      # Is +statement+ the call of a routine that checks which scene is picked, for its words?
+      def self.words_scene_check?(statement)
+        statement.kind == :call && Messages::MadeNames.read(statement.target)&.first == :words_scene_check
       end
 
       # Where the gap after each game loop's wait ends, as the statement it ends after: the last of
@@ -128,6 +133,10 @@ module VBlank
       # A scene handed over deeper in the loop, inside an `if`, has its number noted as the pass
       # starts instead, since nothing can be put in beside it.
       #
+      # The words' check of which scene is picked (Builder::WordLines) goes ahead of that: it asks
+      # for the number as the pass left it, so it takes down the words of the scene picked next,
+      # and those of the scene that ran stay for this frame.
+      #
       # A wait the game writes partway down its loop splits the pass there: what comes before it is
       # the pass that shows after it, so the boundary's writes go in just before it. A wait written
       # deeper than the loop's own statements, in a scene or an `if`, stays as written, and what it
@@ -160,7 +169,8 @@ module VBlank
         restored = scene_numbers.map { |number| Build.set(number, Build.var_ref(held.call(number))) }
         deeper_numbers = deeper.map(&:var).uniq
         last_run, at_start = deeper_numbers.partition { |number| set_only_beside_dispatch?(statements, number) }
-        pass_end = [*last_run.map(&note), *put_back, *placed, *restored]
+        scene_checks, writes = placed.partition { |node| words_scene_check?(node) }
+        pass_end = [*last_run.map(&note), *scene_checks, *put_back, *writes, *restored]
         variables = scene_numbers.flat_map { |number| [read.call(number), held.call(number)] }
         noted_at_start = at_start.map(&note)
         if wait_at.zero?

@@ -9,6 +9,40 @@ module TiledTextGames
 
   Fonts = VBlank::Graphics::Fonts
 
+  # A game block built as a game is, on the compiler.
+  private def plain_ruby_program(&game)
+    VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game)).program
+  end
+
+  # A fixed B beside a count its scene draws and then steps, the scene left out for passes 4 to 8
+  # as by a pause.
+  private def paused_count_program
+    plain_ruby_program do
+      screen :tiled
+      n = 0
+      t = 0
+      paused = false
+      mode = :count
+      scene(:count) do
+        draw_text "B", 140, 20, :white
+        draw_number n, 100, 20, :white, digits: 1
+        n = (n + 1) % 9
+      end
+      game_loop do
+        t += 1
+        paused = !paused if t == 4 || t == 9
+        call mode unless paused
+      end
+    end
+  end
+
+  # The count the last run of paused_count_program's scene drew, as pass +pass+ ends: it runs on
+  # passes 1 to 3 and from pass 9 on.
+  private def paused_count(pass)
+    runs = pass.clamp(0, 3) + [pass - 8, 0].max
+    ((runs - 1) % 9).to_s
+  end
+
   # Build a tiled program that declares some HUD text once, then loops one frame and
   # halts (long enough for the sprites to be composited).
   private def hud_program(&declare)
@@ -71,6 +105,19 @@ end
 # The `var` lines in this file stay: `draw_number :score` reads a number by its name, and a
 # plain number that no loop writes is not one the game keeps.
 class TestTiledText < Minitest::Test
+  # A scene written as a class, with a fixed word beside the count it draws and steps.
+  class CountingScene < VBlank::Scene
+    def initialize
+      @n = 0
+    end
+
+    def update
+      draw_text "B", 140, 20, :white
+      draw_number @n, 100, 20, :white, digits: 1
+      @n = (@n + 1) % 9
+    end
+  end
+
   include VBlank::Console::Hardware
   include TiledTextGames
 
@@ -329,20 +376,16 @@ class TestTiledText < Minitest::Test
     text.each_char.with_index { |char, at| assert_glyph(screen, char, x + (at * Fonts.get(:default).cell_w), y, WHITE) }
   end
 
-  # A game block built as a game is, on the compiler.
-  private def plain_ruby_program(&game)
-    VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game)).program
-  end
-
   # --- text declared under a condition: a blinking prompt ---
   #
   # A tiled glyph is not painted where the call sits — it is a sprite the console
   # redraws every frame from a list settled at build time — so an `if` around the
   # call has to reach the glyph itself, or a prompt written to blink stands still.
 
-  # The first frame shows `blink` as 1 where the text is drawn from the pass before, and as 0
-  # where it is drawn from the pass just ended (Testing#framework_drawing_lag).
-  private def frames_on_and_off = framework_drawing_lag == 1 ? [1, 2] : [2, 1]
+  # The words show what `blink` was on their own line: 1 on the first pass and 0 on the second,
+  # since the game loop changes it after the scene. A console that draws a pass's picture a frame
+  # later shows the first pass on the second frame (Testing#framework_drawing_lag).
+  private def frames_on_and_off = framework_drawing_lag == 1 ? [2, 3] : [1, 2]
 
   def test_text_under_a_condition_is_shown_only_while_it_holds
     on_frames, off_frames = frames_on_and_off
@@ -391,6 +434,260 @@ class TestTiledText < Minitest::Test
     refute_glyph(first, "B", 140, 20, WHITE)
     refute_glyph(second, "A", 100, 20, WHITE)
     assert_glyph(second, "B", 140, 20, WHITE)
+  end
+
+  # --- coming back into a scene ---
+
+  # The frame after `frames` frames shows the pass `frames - framework_drawing_lag`. The list is up
+  # on passes 1 to 3, the other scene on passes 4 to 8, and the list again from pass 9. `n`
+  # changes while the other scene is up.
+  LAST_FRAME = 12
+
+  def test_words_do_not_show_the_last_visit_as_their_scene_comes_back
+    program = plain_ruby_program do
+      screen :tiled
+      n = 3
+      turn = 0
+      mode = :list
+      scene(:list) do
+        a = n
+        draw_text "A", 100, 20, :white if a == 3
+        a = 0
+      end
+      scene(:other) { a = 0 }
+      game_loop do
+        turn += 1
+        mode = :other if turn == 4
+        n = 4 if turn == 6
+        call mode
+        mode = :list if turn == 8
+      end
+    end
+
+    assert_shows(program) { |pass| "A" if (1..3).cover?(pass) }
+  end
+
+  def test_a_number_does_not_show_the_last_visit_as_its_scene_comes_back
+    program = plain_ruby_program do
+      screen :tiled
+      n = 3
+      turn = 0
+      mode = :list
+      scene(:list) do
+        a = n
+        draw_number a, 100, 20, :white, digits: 1
+        a = 0
+      end
+      scene(:other) { a = 0 }
+      game_loop do
+        turn += 1
+        mode = :other if turn == 4
+        n = 4 if turn == 6
+        call mode
+        mode = :list if turn == 8
+      end
+    end
+
+    assert_shows(program) do |pass|
+      next "3" if (1..3).cover?(pass)
+
+      "4" if pass >= 9
+    end
+  end
+
+  # --- a pass that does not run the scene ---
+  #
+  # A fixed word of a scene stays up where the scene is not run, and so does its number, as the
+  # last run of the line saw it.
+
+  def test_a_number_stays_up_while_a_test_skips_the_call_of_its_scene
+    assert_beside_fixed_word(paused_count_program, frames: 2..14) { |pass| paused_count(pass) }
+  end
+
+  def test_a_number_stays_up_while_next_skips_the_call_of_its_scene
+    program = plain_ruby_program do
+      screen :tiled
+      n = 0
+      t = 0
+      paused = false
+      mode = :count
+      scene(:count) do
+        draw_text "B", 140, 20, :white
+        draw_number n, 100, 20, :white, digits: 1
+        n = (n + 1) % 9
+        mode = :count
+      end
+      game_loop do
+        t += 1
+        paused = !paused if t == 4 || t == 9
+        next if paused
+
+        call mode
+      end
+    end
+
+    assert_beside_fixed_word(program, frames: 2..14) { |pass| paused_count(pass) }
+  end
+
+  def test_a_number_stays_up_while_a_test_skips_the_update_of_its_scene
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      paused = false
+      counter = scene CountingScene
+      game_loop do
+        t += 1
+        paused = !paused if t == 4 || t == 9
+        counter.update unless paused
+      end
+    end
+
+    assert_beside_fixed_word(program, frames: 2..14) { |pass| paused_count(pass) }
+  end
+
+  def test_a_number_stands_still_where_its_scene_runs_on_every_other_pass
+    program = plain_ruby_program do
+      screen :tiled
+      n = 0
+      t = 0
+      mode = :count
+      scene(:count) do
+        draw_text "B", 140, 20, :white
+        draw_number n, 100, 20, :white, digits: 1
+        n = (n + 1) % 9
+      end
+      game_loop do
+        t += 1
+        call mode if t.even?
+      end
+    end
+
+    assert_beside_fixed_word(program, frames: 3..14) { |pass| ((pass / 2) - 1).to_s }
+  end
+
+  # The other scene is up for one pass, chosen by the game loop before the call, so the count's
+  # words, its fixed one too, are not shown until the count's scene has run again.
+  def test_a_number_does_not_show_the_last_visit_where_its_scene_comes_back_at_once
+    program = plain_ruby_program do
+      screen :tiled
+      n = 0
+      t = 0
+      mode = :count
+      scene(:count) do
+        draw_text "B", 140, 20, :white
+        draw_number n, 100, 20, :white, digits: 1
+        n = (n + 1) % 9
+      end
+      scene(:flash) { mode = :count }
+      game_loop do
+        t += 1
+        mode = :flash if t == 4
+        call mode
+      end
+    end
+
+    (2..9).each do |frames|
+      pass = frames - framework_drawing_lag
+      number = if pass < 4 then (pass - 1).to_s
+               elsif pass > 4 then (pass - 2).to_s
+               end
+      word = "B" unless pass == 4
+      assert_characters(program, frames, number, word)
+    end
+  end
+
+  # The variable that picks the scene changes after the dispatch, to a value that runs no scene
+  # and back. So the sprites of the pass after it comes back are placed before the scene has run.
+  def test_a_number_does_not_show_the_last_visit_where_no_scene_ran_between
+    program = plain_ruby_program do
+      screen :tiled
+      n = 0
+      t = 0
+      state = 0
+      scene(:count) do
+        draw_text "B", 140, 20, :white
+        draw_number n, 100, 20, :white, digits: 1
+        n = (n + 1) % 9
+      end
+      game_loop do
+        t += 1
+        case state
+        when 0 then call :count
+        end
+        state = 1 if t == 3
+        state = 0 if t == 6
+      end
+    end
+
+    # The state changes after the dispatch, at the end of passes 3 and 6. A console that places a
+    # pass's sprites before its wait shows the change from the pass after.
+    later = framework_drawing_lag.zero? ? 1 : 0
+    (2..11).each do |frames|
+      pass = frames - framework_drawing_lag
+      number = if pass < 3 + later then (pass - 1).to_s
+               elsif pass > 6 then (pass - 4).to_s
+               end
+      word = "B" if pass < 3 + later || pass > 6
+      assert_characters(program, frames, number, word)
+    end
+  end
+
+  # A scene that puts the game's part back after its line, so the number it shows stands through a
+  # pause as the line saw it, not as the variable now is.
+  def test_a_number_stays_up_through_a_pause_after_its_scene_starts_over
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      paused = false
+      mode = :count
+      part :play
+      n = 3
+      scene(:count) do
+        draw_text "B", 140, 20, :white
+        draw_number n, 100, 20, :white, digits: 1
+        n += 1
+        start_over :play if n == 6
+      end
+      game_loop do
+        t += 1
+        paused = !paused if t == 6 || t == 9
+        call mode unless paused
+      end
+    end
+
+    assert_beside_fixed_word(program, frames: 2..11) { |pass| "34534444534"[pass - 1] }
+  end
+
+  # Every frame of +frames+ shows the B at (140, 20), and at (100, 20) the character the block
+  # gives for the pass the frame shows.
+  private def assert_beside_fixed_word(program, frames:)
+    frames.each { |frame| assert_characters(program, frame, yield(frame - framework_drawing_lag), "B") }
+  end
+
+  # The frame after +frames+ frames shows +number+ at (100, 20) and +word+ at (140, 20), nothing
+  # where one is nil.
+  private def assert_characters(program, frames, number, word)
+    screen = game_player.run(program, frames: frames).screen
+    { 100 => number, 140 => word }.each do |x, character|
+      lit = (0...8).to_a.product((0...8).to_a).select { |dx, dy| screen.pixel(x + dx, 20 + dy) == WHITE }
+      wanted = character ? Fonts.get(:default).enum_for(:each_pixel, character).to_a : []
+
+      assert_equal wanted.sort, lit.sort, "frame #{frames}: #{character.inspect} at column #{x}"
+    end
+  end
+
+  # Every frame of +frames+ shows at (100, 20) the character the block gives for the pass the
+  # frame shows, or nothing where it gives none.
+  private def assert_shows(program, frames: 1..LAST_FRAME)
+    frames.each do |frames|
+      pass = frames - framework_drawing_lag
+      expected = yield(pass)
+      screen = game_player.run(program, frames: frames).screen
+      lit = (0...8).to_a.product((0...8).to_a).select { |dx, dy| screen.pixel(100 + dx, 20 + dy) == WHITE }
+      wanted = expected ? Fonts.get(:default).enum_for(:each_pixel, expected).to_a : []
+
+      assert_equal wanted.sort, lit.sort, "frame #{frames} shows pass #{pass}, where #{expected.inspect} is drawn"
+    end
   end
 
   # No lit pixel of +char+'s glyph is painted in +color+ at (gx, gy) — the negative of

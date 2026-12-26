@@ -217,6 +217,14 @@ module VBlank
         if TILE_HARDWARE_MODES.include?(@screen_mode)
           stop_walk_declaring_sprites(words: true, given: [text, x, y, color, within, showing, from, length])
         end
+        recording_word_line do
+          draw_one_text(text, x, y, color, font: font, within: within, showing: showing, from: from, length: length,
+                                           digits: digits)
+        end
+      end
+
+      # `draw_text`, once a walk around it has been asked for the line.
+      private def draw_one_text(text, x, y, color, font:, within:, showing:, from:, length:, digits:)
         (color.is_a?(Array) ? color : [color]).each { |each| refuse_unknown_color!(each) unless each.nil? }
         x = DSL::Value.whole(x)
         y = DSL::Value.whole(y)
@@ -305,6 +313,13 @@ module VBlank
         if TILE_HARDWARE_MODES.include?(@screen_mode)
           stop_walk_declaring_sprites(words: true, given: [value, x, y, color, within])
         end
+        recording_word_line do
+          draw_one_number(value, x, y, color, digits: digits, font: font, within: within, leading_zeros: leading_zeros)
+        end
+      end
+
+      # `draw_number`, once a walk around it has been asked for the line.
+      private def draw_one_number(value, x, y, color, digits:, font:, within:, leading_zeros:)
         unless DSL::Whole.positive?(digits)
           raise ArgumentError, "draw_number needs a positive number of digits, written in the program. " \
                                "You gave #{Messages::PlainWords.words_for_given(digits)}."
@@ -762,11 +777,15 @@ module VBlank
         # A space, or a character the font lacks, has nothing to draw.
         f.each_glyph_x(text) { |ch, dx| letters << [ch, dx] unless f.glyph_pixels(ch).zero? }
         cuts = wide_text_cuts(text, font, f, letters, x) if @console.text_sprite_width
-        return draw_text_in_wide_sprites(cuts, letters, x, y, colors, font, pose) if cuts
-
-        letters.each do |ch, dx|
-          hud_glyph_object(poses: colors.map { |c| glyph_image(font, ch, c) }, pose: pose.copy,
-                           x: x + dx, y: y)
+        if cuts
+          draw_text_in_wide_sprites(cuts, letters, x, y, colors, font, pose)
+          note_word_color(pose, cuts.size)
+        else
+          letters.each do |ch, dx|
+            hud_glyph_object(poses: colors.map { |c| glyph_image(font, ch, c) }, pose: pose.copy,
+                             x: x + dx, y: y)
+          end
+          note_word_color(pose, letters.size)
         end
         nil
       end
@@ -887,7 +906,7 @@ module VBlank
                                     x: x + i * cell, y: y, unreached_poses: ([blank_glyph_image] unless shows))
           TiledDigit.new(sprite: sprite, at_nought: shows ? 1 : 0)
         end
-        note_tiled_number(source, leading_zeros ? :spaced_zeros : :spaced, sprites)
+        note_live_number(value, source, leading_zeros ? :spaced_zeros : :spaced, sprites)
         nil
       end
 
@@ -922,6 +941,13 @@ module VBlank
         reached = Build.if_(Build.binop(:>=, read_of_source(source), Build.int(place)), work)
         reached.else = Build.else_(Build.set(variable, Build.int(0))) if form == :spaced
         reached
+      end
+
+      # Notes a tiled number that follows the game, and the number its line shows. A Symbol names a
+      # variable to follow, so its line keeps no copy of it.
+      def note_live_number(value, source, form, sprites)
+        note_tiled_number(source, form, sprites)
+        note_word_number(read_of_source(source), form, sprites.size, tiled_at: @tiled_numbers.size - 1)
       end
 
       # Keeps each tiled number's digits in variables, and writes one routine, run before every
@@ -1101,11 +1127,12 @@ module VBlank
         # one, so a scene's HUD comes and goes with the scene. gated_by_open_conditions carries the
         # tests it was written under, so `draw_text ... if blink == 1` blinks
         # instead of standing still. Neither needs anything toggled by hand.
-        record(Build.object(name, poses: poses, pose: pose, x: Build.int(x), y: Build.int(y),
-                                  active: gated_by_open_conditions(gated_by_scene(shown_while)),
-                                  scene: declaring_scene, glyph: glyph, words: words,
-                                  unreached_poses: (unreached_poses if glyph)))
+        node = record(Build.object(name, poses: poses, pose: pose, x: Build.int(x), y: Build.int(y),
+                                         active: gated_by_open_conditions(gated_by_scene(shown_while)),
+                                         scene: declaring_scene, glyph: glyph, words: words,
+                                         unreached_poses: (unreached_poses if glyph)))
         @hud_objects << name
+        @word_line&.sprites&.push(WordLines::WordSprite.new(node: node, scene_test: (scene_up(@current_scene_gate) if @current_scene_gate)))
         name
       end
 

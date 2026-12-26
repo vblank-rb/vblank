@@ -62,6 +62,37 @@ class TestLocalView < Minitest::Test
     Array.new(8) { |dy| Array.new(8) { |dx| machine.screen.pixel(left + dx, top + dy) } }.flatten.any? { |pixel| !pixel.zero? }
   end
 
+  # A line of words keeps a record of what it showed, in variables, and a record of a line one
+  # machine draws would differ between machines. So a view's words keep none.
+  def test_words_under_the_player_number_in_a_scene_keep_every_machine_alike
+    words_of_player_one = proc do
+      screen :tiled
+      score = 5
+      passes = 0
+      state = 0
+      scene :hud do
+        drawing_for_local_player do |me|
+          if me == 1
+            draw_text "A", 8, 8, :white
+            draw_number score, 8, 24, :white, digits: 1
+          end
+        end
+      end
+      game_loop do
+        state = 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :hud }, number: state)
+        passes += 1
+        score += 1 if score < 8
+      end
+    end
+    first = seen_by(1, frames: 10, &words_of_player_one)
+    second = seen_by(2, frames: 10, &words_of_player_one)
+
+    assert_equal first.vars, second.vars
+    assert_equal [true, false], [first, second].map { |machine| painted_at?(machine, 8, 8) }
+    assert_equal [true, false], [first, second].map { |machine| painted_at?(machine, 8, 24) }
+  end
+
   def test_on_a_cartridge_the_player_is_the_first
     interpreter = Reference.new
     interpreter.run(game(&two_markers).program, frames: 3)

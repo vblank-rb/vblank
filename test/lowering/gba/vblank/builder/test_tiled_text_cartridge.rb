@@ -8,19 +8,39 @@ require "all/vblank/builder/test_tiled_text"
 class TestTiledTextCartridge < Minitest::Test
   include TiledTextGames
 
-  # ...and the console does the same thing with it. The emulator runs one boot frame
-  # before the loop a tiled program's first present happens in, so the console is a
-  # frame ahead of the interpreter's count (see Differential::BOOT_FRAMES).
+  # ...and the console does the same thing with it. The words show once their line has run, on
+  # the frames TiledTextGames#frames_on_and_off names for the interpreter. The console boots one
+  # frame before the loop's first wait, so it shows each of them one frame later (see
+  # Differential::BOOT_FRAMES).
   def test_a_blinking_prompt_blinks_on_the_console
     prog = blinking_prompt_program
     rom = ROM.assemble(GBA.new.lower(prog), title: "BLINK", code: "BBLI", maker: "01")
-    on = assert_emulator_loads_rom(rom, frames: 2)
-    off = assert_emulator_loads_rom(rom, frames: 3)
+    on = assert_emulator_loads_rom(rom, frames: 3)
+    off = assert_emulator_loads_rom(rom, frames: 4)
 
     assert lit_pixels(on, "A", 100, 20).all? { |x, y| on.white?(x, y) }, "the plain label shows"
     assert lit_pixels(on, "B", 140, 20).all? { |x, y| on.white?(x, y) }, "the prompt shows while blink is 1"
     assert lit_pixels(off, "A", 100, 20).all? { |x, y| off.white?(x, y) }, "the plain label still shows"
     refute lit_pixels(off, "B", 140, 20).any? { |x, y| off.white?(x, y) }, "the prompt is gone while blink is 0"
+  end
+
+  # A scene that a pause leaves out keeps its number up, beside its fixed word.
+  def test_a_number_stays_up_through_a_pause_on_the_console
+    program = paused_count_program
+    assert_console_shows(program, frames: 3..15) { |frame| paused_count(frame - 2) }
+    assert_console_shows(program, frames: 3..15, column: 140) { "B" }
+  end
+
+  # Every frame of +frames+ shows at (+column+, 20) the character the block gives for it.
+  private def assert_console_shows(program, frames:, column: 100)
+    rom = ROM.assemble(GBA.new.lower(program), title: "FRAMES", code: "BFRM", maker: "01")
+    frames.each do |frame|
+      shown = assert_emulator_loads_rom(rom, frames: frame)
+      lit = (0...8).to_a.product((0...8).to_a).select { |dx, dy| shown.white?(column + dx, 20 + dy) }
+      wanted = Fonts.get(:default).enum_for(:each_pixel, yield(frame)).to_a
+
+      assert_equal wanted.sort, lit.sort, "frame #{frame} of the console"
+    end
   end
 
   # The screen coordinates of every lit pixel of +char+'s glyph drawn at (gx, gy).

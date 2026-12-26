@@ -845,10 +845,10 @@ class TestReadingVerbs < Minitest::Test
     answer = proc do
       screen :tiled
       counts = [0, 0]
-      scene(:title) do
-        draw_number counts[1], 8, 8, :white
-        counts[1] += 1
-      end
+      # Drawn above game_loop, as setup: a scene class draws in `initialize`, and setup words follow
+      # the game. A line of a `scene` block shows what was so on that line, so it is not the answer.
+      draw_number counts[1], 8, 8, :white
+      scene(:title) { counts[1] += 1 }
       mode = :title
       game_loop { call mode }
     end
@@ -1105,10 +1105,10 @@ class TestReadingVerbs < Minitest::Test
       screen :tiled
       tick = 0
       count = 0
-      scene(:title) do
-        draw_number count, 8, 8, :white
-        count += 1
-      end
+      # Drawn above game_loop, as setup: a scene class draws in `initialize`, and setup words follow
+      # the game. A line of a `scene` block shows what was so on that line, so it is not the answer.
+      draw_number count, 8, 8, :white
+      scene(:title) { count += 1 }
       mode = :title
       game_loop do
         tick += 1
@@ -1136,10 +1136,10 @@ class TestReadingVerbs < Minitest::Test
       tick = 0
       count = 0
       kept = 0
-      scene(:title) do
-        draw_number count, 8, 8, :white
-        count += 1
-      end
+      # Drawn above game_loop, as setup: a scene class draws in `initialize`, and setup words follow
+      # the game. A line of a `scene` block shows what was so on that line, so it is not the answer.
+      draw_number count, 8, 8, :white
+      scene(:title) { count += 1 }
       mode = :title
       game_loop do
         tick += 1
@@ -1272,8 +1272,9 @@ class TestReadingVerbs < Minitest::Test
     shows_the_clock(AnswerGuardedScene)
   end
 
-  # +game+ shows what +answer+ shows, the same HUD declared in a `scene` block, and it changes. From
-  # the third pass: a scene class shows its HUD one pass after a `scene` block does.
+  # +game+ shows what +answer+ shows, the same HUD declared in a `scene` block or above
+  # game_loop, and it changes. From the third pass: a scene class shows its HUD one pass after
+  # a `scene` block does.
   private def shows_as_a_scene_block_does(area, answer, game)
     expected = pictures(:compiled, area, &answer).drop(2)
     assert_operator expected.uniq.size, :>, 1, "the answer must change as the game plays"
@@ -1315,10 +1316,10 @@ class TestReadingVerbs < Minitest::Test
     answer = proc do
       screen :tiled
       tick = 0
-      scene(:title) do
-        draw_number tick, 8, 8, :white
-        tick += 1
-      end
+      # Drawn above game_loop, as setup: a scene class draws in `initialize`, and setup words follow
+      # the game. A line of a `scene` block shows what was so on that line, so it is not the answer.
+      draw_number tick, 8, 8, :white
+      scene(:title) { tick += 1 }
       mode = :title
       game_loop { call mode }
     end

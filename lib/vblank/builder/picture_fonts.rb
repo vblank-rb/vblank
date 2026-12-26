@@ -260,15 +260,18 @@ module VBlank
         pose = glyph_color_pose(showing)
         tiled = Text::TILE_HARDWARE_MODES.include?(@screen_mode)
         require_hud_declared_once!("draw_text") if tiled
+        letters = 0
         metrics.each_glyph_x(text) do |char, dx|
           pair = fonts.map { |each_font| each_font.picture(char) }
           if tiled
+            letters += 1
             hud_glyph_object(poses: pair, pose: pose.copy, x: x + dx, y: y)
           else
             record(Build.blit_pose(pair, pose.copy, Build.int(x + dx), Build.int(y),
                                    written_as: @verb_owns_text || :draw_text))
           end
         end
+        note_word_color(pose, letters)
         nil
       end
 
@@ -477,7 +480,7 @@ module VBlank
             Text::TiledDigit.new(sprite: sprite, at_nought: 0)
           end
         end
-        note_tiled_number(source, column_form(blank, leading_zeros), sprites)
+        note_live_number(value, source, column_form(blank, leading_zeros), sprites)
         nil
       end
 

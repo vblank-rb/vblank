@@ -9064,6 +9064,188 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Words show what was so on their line, whatever the pass writes after it.
+  def test_words_keep_the_test_their_line_saw
+    shows("words whose test reads a local set again after them") do
+      screen :tiled
+      n = 0
+      mode = :list
+      scene(:list) do
+        a = n + 1
+        draw_text "A", 0, 0, :white if a == 4
+        a = n * 5
+      end
+      game_loop do
+        n = 3
+        call mode
+      end
+    end
+  end
+
+  def test_words_in_an_else_keep_the_test_their_line_saw
+    shows("words in an else whose test reads a local set again after them") do
+      screen :tiled
+      n = 0
+      mode = :list
+      scene(:list) do
+        a = n
+        if a == 3
+          draw_text "A", 0, 0, :white
+        else
+          draw_text "B", 16, 0, :white
+        end
+        a = 3
+      end
+      game_loop do
+        n = 1
+        call mode
+      end
+    end
+  end
+
+  def test_a_number_keeps_what_its_line_saw
+    shows("a number whose local is set again after it") do
+      screen :tiled
+      n = 0
+      mode = :list
+      scene(:list) do
+        a = n + 1
+        draw_number a, 64, 0, :white
+        a = 5
+      end
+      game_loop do
+        n = 3
+        call mode
+      end
+    end
+  end
+
+  def test_a_number_in_a_string_keeps_what_its_line_saw
+    shows("a number inside a String whose local is set again after it") do
+      screen :tiled
+      n = 0
+      mode = :list
+      scene(:list) do
+        a = n + 1
+        draw_text "#{a}", 0, 0, :white, digits: 1
+        a = 5
+      end
+      game_loop do
+        n = 3
+        call mode
+      end
+    end
+  end
+
+  def test_words_keep_what_their_line_saw_where_a_routine_called_after_changes_it
+    shows("a number and words before a call that changes what they read") do
+      screen :tiled
+      n = 0
+      mode = :list
+      func(:bump) { n += 10 }
+      scene(:list) do
+        draw_number n, 64, 0, :white
+        draw_text "A", 0, 0, :white if n == 3
+        call :bump
+      end
+      game_loop do
+        n = 3
+        call mode
+      end
+    end
+  end
+
+  def test_words_go_when_a_later_pass_does_not_draw_them
+    shows("words a later pass does not draw", passes: 6) do
+      screen :tiled
+      n = 0
+      mode = :list
+      scene(:list) do
+        a = n + 1
+        draw_text "A", 0, 0, :white if a == 4
+        draw_text "B", 16, 0, :white
+        a = 0
+      end
+      game_loop do
+        n += 1 if n < 4
+        call mode
+      end
+    end
+  end
+
+  # A number named by a Symbol is read on its line, as one given by its value is. Plain Ruby
+  # draws the name itself, so the number the line reads is given.
+  def test_a_number_named_by_a_symbol_shows_what_its_line_read
+    shows("a number named by a Symbol in a scene", drawn: [[:number, 0, 64, 0]]) do
+      screen :tiled
+      score = var :score, 0
+      mode = :list
+      scene(:list) do
+        draw_number :score, 64, 0, :white
+        score = 7
+      end
+      game_loop do
+        score = 0
+        call mode
+      end
+    end
+  end
+
+  # A line above the game loop runs in no pass, and its words follow the game (text.md).
+  def test_words_keep_what_their_line_saw_where_a_later_round_changes_it
+    shows("words in a round of a loop that a later round changes what they read") do
+      screen :tiled
+      n = 0
+      mode = :list
+      scene(:list) do
+        a = n
+        3.times do
+          a += 1
+          draw_text "A", 0, 0, :white if a == 4
+        end
+      end
+      game_loop do
+        n = 3
+        call mode
+      end
+    end
+  end
+
+  def test_words_of_a_method_go_when_a_later_pass_does_not_call_it
+    shows("words of a method that a later pass does not call", passes: 6) do
+      screen :tiled
+      n = 0
+      mode = :list
+      def say(x)
+        a = x
+        draw_text "A", 0, 0, :white if a > 0
+        a = 0
+        t = 0
+        45.times { |i| t = t + x + i }
+        t
+      end
+      sum = 0
+      scene(:list) do
+        sum = say(n) if n < 3
+        sum += say(n + 1) if n < 2
+        draw_text "B", 16, 0, :white
+      end
+      game_loop do
+        n += 1 if n < 4
+        call mode
+      end
+    end
+  end
+
+  def test_words_declared_above_the_loop_follow_the_game
+    shows("a number declared above the game loop", drawn: [[:number, 7, 64, 0]]) do
+      screen :tiled
+      n = 3
+      draw_number n, 64, 0, :white
+      game_loop { n = 7 }
+    end
+  end
+
   def test_a_number_on_the_local_of_a_walks_round
     shows("a number drawn from the local of a walk's round") do
       screen :tiled

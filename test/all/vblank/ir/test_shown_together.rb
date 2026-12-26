@@ -341,6 +341,104 @@ class ShownTogetherPlace
   def initialize = @n = 0
 end
 
+# The same messages, each arm moving on to the next once it has drawn. Each line then keeps the
+# answer of its test, since the number it read is written after it.
+class ShownTogetherArmsThatMoveOn < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @ticks = 0
+    @message = :one
+  end
+
+  def update
+    @ticks += 1
+    case @message
+    when :one
+      apart "A", 20, 8
+      @message = :two if @ticks == 4
+    when :two
+      apart "B", 20, 8
+      @message = :three if @ticks == 8
+    when :three
+      apart "C", 20, 8
+      @message = :four if @ticks == 12
+    when :four
+      apart "D", 20, 8
+      @message = :five if @ticks == 16
+    when :five
+      apart "E", 20, 8
+      @message = :one if @ticks == 20
+    end
+  end
+end
+
+# Five tests of one variable, and the variable written after the last.
+class ShownTogetherIfsThenMoveOn < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @ticks = 0
+    @message = :one
+  end
+
+  def update
+    @ticks += 1
+    apart "A", 20, 8 if @message == :one
+    apart "B", 20, 8 if @message == :two
+    apart "C", 20, 8 if @message == :three
+    apart "D", 20, 8 if @message == :four
+    apart "E", 20, 8 if @message == :five
+    @message = :two if @ticks == 4
+    @message = :three if @ticks == 8
+    @message = :four if @ticks == 12
+    @message = :five if @ticks == 16
+  end
+end
+
+# An `if` and its `else`, the variable written after both.
+class ShownTogetherElseThenMoveOn < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @ticks = 0
+    @message = :one
+  end
+
+  def update
+    @ticks += 1
+    if @message == :one
+      apart "A", 45, 8
+    else
+      apart "B", 45, 8
+    end
+    @message = :two if @ticks == 4
+  end
+end
+
+# Both arms of one `if` run in one pass, a round of the loop each.
+class ShownTogetherArmsInRounds < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @round = 0
+    @rounds = 0
+  end
+
+  def update
+    @rounds = 2 if @rounds < 2
+    @round = 0
+    while @round < @rounds
+      if @round == 0
+        apart "A", 45, 8
+      else
+        apart "B", 45, 16
+      end
+      @round += 1
+    end
+  end
+end
+
 # The same two scenes with lines short enough for every console.
 class ShownTogetherShortTitle < VBlank::Scene
   def initialize(where)
@@ -479,6 +577,120 @@ class TestShownTogether < Minitest::Test
 
     assert_match(/can show 110 sprites at once/, message)
     assert_match(/places for 80/, message)
+  end
+
+  def test_arms_that_change_what_their_test_read_after_drawing_count_one
+    assert_nil(refusal do
+      screen :tiled
+      messages = scene ShownTogetherArmsThatMoveOn
+      game_loop { messages.update }
+    end)
+  end
+
+  def test_tests_whose_variable_is_written_after_the_last_count_one
+    assert_nil(refusal do
+      screen :tiled
+      messages = scene ShownTogetherIfsThenMoveOn
+      game_loop { messages.update }
+    end)
+  end
+
+  def test_an_if_and_its_else_whose_variable_is_written_after_them_count_one
+    assert_nil(refusal do
+      screen :tiled
+      messages = scene ShownTogetherElseThenMoveOn
+      game_loop { messages.update }
+    end)
+  end
+
+  # The words of a run that waits part way stand until their lines are settled, so at the wait the
+  # line below it still shows what the last run drew.
+  def test_the_words_of_two_tests_either_side_of_a_wait_count_both
+    message = refusal(:gbc) do
+      screen :tiled
+      t = 0
+      s = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        s = t % 2
+        if s == 0
+          draw_text "AAAAAAAA", 0, 0, :white
+          draw_text "BBBBBBBB", 0, 8, :white
+          draw_text "CCCCCCCC", 0, 16, :white
+        end
+        2.times { wait_vblank } if t > 0
+        if s == 1
+          draw_text "DDDDDDDD", 0, 24, :white
+          draw_text "EEEEEEEE", 0, 32, :white
+          draw_text "FFFFFFFF", 0, 40, :white
+        end
+      end
+      game_loop { call mode }
+    end
+
+    assert_match(/can show 48 sprites at once/, message)
+  end
+
+  def test_a_tested_arm_that_waits_counts_apart_from_the_arm_of_another_value
+    message = refusal(:gbc) do
+      screen :tiled
+      t = 0
+      s = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        s = t % 2
+        if s == 0
+          draw_text "AAAAAAAA", 0, 0, :white
+          draw_text "BBBBBBBB", 0, 8, :white
+          draw_text "CCCCCCCC", 0, 16, :white
+          2.times { wait_vblank }
+        end
+        if s == 1
+          draw_text "DDDDDDDD", 0, 24, :white
+          draw_text "EEEEEEEE", 0, 32, :white
+          draw_text "FFFFFFFF", 0, 40, :white
+        end
+      end
+      game_loop { call mode }
+    end
+
+    assert_match(/can show 48 sprites at once/, message)
+  end
+
+  # A menu's rows follow the game while the words of the other arm show by the line that ran.
+  def test_words_in_one_arm_and_a_menu_in_the_other_count_both
+    message = refusal(:gbc) do
+      screen :tiled
+      s = 0
+      mode = :play
+      scene(:play) do
+        if s == 0
+          draw_text "AAAAAAAA", 0, 0, :white
+          draw_text "BBBBBBBB", 0, 8, :white
+          draw_text "CCCCCCCC", 0, 16, :white
+          draw_text "DDDDDDDD", 0, 24, :white
+        else
+          menu :pick, at: [12, 40], spacing: 8 do |m|
+            m.item("EEEEEEEE") {}
+            m.item("FFFFFFFF") {}
+          end
+        end
+        s = 1 - s
+      end
+      game_loop { call mode }
+    end
+
+    assert_match(/sprites at once/, message)
+  end
+
+  def test_arms_that_two_rounds_of_a_loop_both_draw_count_both
+    assert_match(/can show 90 sprites at once/, refusal do
+      screen :tiled
+      messages = scene ShownTogetherArmsInRounds
+      game_loop { messages.update }
+    end)
   end
 
   def test_a_change_between_two_tests_counts_both

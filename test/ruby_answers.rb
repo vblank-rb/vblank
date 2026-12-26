@@ -498,9 +498,10 @@ module RubyAnswers
 
   # The case named +name+ shows what plain Ruby draws in its pass +passes+: the picture is held to
   # a game that draws exactly those words and numbers, as literals. The interpreter builds a game
-  # as the consoles do, so a picture wrong for both is wrong against this one alone.
-  private def shows(name, passes: 2, &game)
-    drawn = run_as_ruby(Stage.new(passes), &game).drawn
+  # as the consoles do, so a picture wrong for both is wrong against this one alone. +drawn+
+  # names the words and numbers where Ruby's pass is not the answer.
+  private def shows(name, passes: 2, drawn: nil, &game)
+    drawn ||= run_as_ruby(Stage.new(passes), &game).drawn
     refute_empty drawn, "#{name}: plain Ruby draws nothing, so the case holds nothing"
     program = built_program(&game)
     assert picture_of(program, passes) == picture_of(game_drawing(drawn), passes), "#{name}: the game shows other than Ruby draws"

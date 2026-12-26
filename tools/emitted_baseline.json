@@ -86,7 +86,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 59056,
+      "code": 59240,
       "data": 0
     },
     "everywhere": {
@@ -194,11 +194,11 @@
       "data": 555
     },
     "hero": {
-      "code": 83192,
+      "code": 78616,
       "data": 0
     },
     "hero@snes": {
-      "code": 51108,
+      "code": 46856,
       "data": 13831
     },
     "jukebox": {
@@ -262,7 +262,7 @@
       "data": 3322
     },
     "meadow": {
-      "code": 34968,
+      "code": 35096,
       "data": 0
     },
     "pacman": {
@@ -354,16 +354,16 @@
       "data": 555
     },
     "pong": {
-      "code": 47712,
+      "code": 47928,
       "data": 0
     },
     "pong_gbc": {
-      "code": 47056,
+      "code": 47268,
       "data": 0
     },
     "pong_gbc@gbc": {
       "code": 15910,
-      "data": 25893
+      "data": 26365
     },
     "raycaster": {
       "code": 6216,
@@ -430,7 +430,7 @@
       "data": 3977
     },
     "shmup": {
-      "code": 37156,
+      "code": 37240,
       "data": 0
     },
     "snake": {

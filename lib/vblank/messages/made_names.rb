@@ -208,6 +208,10 @@ module VBlank
                                        parts: { form: "spaced|spaced_zeros|bare|bare_zeros", count: "\\d+", part: PLAIN }, words: nil),
         number_digits_part: Kind.new(spelling: "__number_digits_%{number}__%{part}",
                                      parts: { number: "\\d+", part: PLAIN }, words: nil),
+        words_scene_check: Kind.new(spelling: "__words_scene_check_%{number}", parts: { number: "\\d+" },
+                                    words: ->(_) { "taking down the words of a scene that was left" }),
+        words_part: Kind.new(spelling: "__words_%{part}_%{number}",
+                             parts: { part: "shown|held|ran|copy|scene_held|scene_picked", number: "\\d+(?:_\\d+)?" }, words: nil),
         pool_stacking: Kind.new(spelling: "__stacking_pool_%{pool}", parts: { pool: ANY },
                                 words: ->(parts) { "putting the sprites of pool :#{parts[:pool]} oldest in front" }),
         # A pool's field is a list, and so is much of what the pool keeps for itself. The two

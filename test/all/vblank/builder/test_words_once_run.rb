@@ -1,0 +1,441 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Small games of words on a tiled screen, their words read back a row at a time, for the tests of
+# which words show on which frame. A row is 8 pixels high and a letter 6 wide from column 0.
+module WordsOnScreen
+  GLYPHS = ((" ".."Z").to_a + ("a".."z").to_a).filter_map do |char|
+    pixels = VBlank::Graphics::Fonts.get(:default).enum_for(:each_pixel, char).to_a.sort
+    [pixels, char.downcase] unless pixels.empty?
+  end.to_h.freeze
+
+  private def plain_ruby_program(&game)
+    VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game)).program
+  end
+
+  # What the screen shows after each of the first +frames+ frames, each as { row => "text" } in
+  # small letters. A hook runs as its frame starts, so one frame more is run and the first left out.
+  private def rows_each_frame(program, frames)
+    shown = []
+    player = game_player
+    player.each_vblank { shown << rows_of(player.screen) }
+    player.run(program, frames: frames + 1)
+    shown.drop(1)
+  end
+
+  private def rows_of(screen)
+    (0...18).each_with_object({}) do |row, rows|
+      text = (0...26).map { |column| char_at(screen, column * 6, row * 8) }.join.rstrip
+      rows[row] = text unless text.empty?
+    end
+  end
+
+  private def char_at(screen, left, top)
+    lit = (0...6).to_a.product((0...8).to_a).select { |dx, dy| screen.pixel(left + dx, top + dy) == VBlank::Graphics::Color.rgb(31, 31, 31) }
+    lit.empty? ? " " : GLYPHS.fetch(lit, "?")
+  end
+
+  # Each frame from +from+ shows the rows the block gives for the pass the frame shows.
+  private def assert_rows(program, frames:, from: 2)
+    rows_each_frame(program, frames).each.with_index(1) do |rows, frame|
+      next if frame < from
+
+      pass = frame - framework_drawing_lag
+      assert_equal yield(pass), rows, "frame #{frame}, which shows pass #{pass}"
+    end
+  end
+end
+
+class TestWordsOnceRun < Minitest::Test
+  include WordsOnScreen
+
+  def test_words_stay_as_the_number_that_picks_their_scene_changes_to_another_of_its_numbers
+    program = plain_ruby_program do
+      screen :tiled
+      lives = 3
+      t = 0
+      scene(:over) { draw_text "OVER", 0, 16, :white }
+      scene(:play) do
+        t += 1
+        draw_text "LIVES", 0, 0, :white
+        draw_number lives, 36, 0, :white, digits: 1
+        lives -= 1 if t % 2 == 0
+      end
+      game_loop do
+        case lives
+        when 0 then call :over
+        when 1, 2, 3 then call :play
+        end
+      end
+    end
+
+    assert_rows(program, frames: 6, from: 3) { |pass| { 0 => "lives #{3 - ((pass - 1) / 2)}" } }
+  end
+
+  def test_two_arms_of_an_if_show_one_at_a_time_where_one_is_under_every
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :play
+      scene(:play) do
+        if t.odd?
+          draw_text "PRESSSTART", 0, 0, :white
+          draw_text "GAMEOVERXX", 0, 8, :white
+          draw_text "LEVELCLEAR", 0, 16, :white
+        else
+          every(1) do
+            draw_text "TRYAGAINXX", 0, 24, :white
+            draw_text "HIGHSCOREX", 0, 32, :white
+            draw_text "WELLDONEXX", 0, 40, :white
+          end
+        end
+        t += 1
+      end
+      game_loop { call mode }
+    end
+
+    odd = { 0 => "pressstart", 1 => "gameoverxx", 2 => "levelclear" }
+    even = { 3 => "tryagainxx", 4 => "highscorex", 5 => "welldonexx" }
+    rows_each_frame(program, 8).drop(1).each.with_index(2) do |rows, frame|
+      assert_includes [odd, even], rows, "frame #{frame}"
+    end
+  end
+
+  def test_a_case_shows_one_message_while_its_pass_waits
+    messages = %w[PRESSSTART GAMEOVERXX LEVELCLEAR TRYAGAINXX HIGHSCOREX WELLDONEXX]
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        case t % 6
+        when 0 then draw_text "PRESSSTART", 0, 0, :white
+        when 1 then draw_text "GAMEOVERXX", 0, 8, :white
+        when 2 then draw_text "LEVELCLEAR", 0, 16, :white
+        when 3 then draw_text "TRYAGAINXX", 0, 24, :white
+        when 4 then draw_text "HIGHSCOREX", 0, 32, :white
+        else draw_text "WELLDONEXX", 0, 40, :white
+        end
+        3.times { wait_vblank } if t > 0
+      end
+      game_loop { call mode }
+    end
+
+    rows_each_frame(program, 20).drop(2).each.with_index(3) do |rows, frame|
+      assert_equal 1, rows.size, "frame #{frame} shows #{rows}"
+      row, text = rows.first
+      assert_equal messages[row].downcase, text, "frame #{frame}"
+    end
+  end
+
+  # The scene of words and the painted scene are picked by one variable.
+  def test_words_of_a_scene_leave_for_a_painted_scene_and_come_back
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :play
+      scene(:title) do
+        screen :bitmap
+        clear_screen :black
+        mode = :play if t == 6
+      end
+      scene(:play) do
+        screen :tiled
+        draw_text "PLAY", 0, 0, :white
+        mode = :title if t == 3
+      end
+      game_loop do
+        t += 1
+        call mode
+      end
+    end
+
+    seen = rows_each_frame(program, 10).drop(1)
+
+    assert_equal [{}, { 0 => "play" }], seen.uniq.sort_by(&:size), "the frames show #{seen}"
+    assert_equal({ 0 => "play" }, seen.last)
+  end
+
+  # The frames in turn, frames the same as the one before left out, and the blank ones before any
+  # word.
+  private def screens_in_turn(program, frames)
+    rows_each_frame(program, frames).chunk_while(&:==).map(&:first).drop_while(&:empty?)
+  end
+
+  def test_a_wait_takes_down_the_words_of_a_line_passed_by
+    program = plain_ruby_program do
+      screen :tiled
+      step = 0
+      mode = :intro
+      scene(:intro) do
+        draw_text "READY", 0, 0, :white if step == 0
+        draw_text "GO", 0, 8, :white if step == 1
+        4.times { wait_vblank } if step < 2
+        step += 1
+      end
+      game_loop { call mode }
+    end
+
+    assert_equal [{ 0 => "ready" }, { 1 => "go" }, {}], screens_in_turn(program, 16)
+  end
+
+  def test_a_wait_in_each_arm_shows_the_arm_that_runs
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        if t.odd?
+          draw_text "HIT", 0, 0, :white
+          wait_vblank
+          wait_vblank
+        else
+          draw_text "MISS", 0, 8, :white
+          wait_vblank
+          wait_vblank
+        end
+      end
+      game_loop { call mode }
+    end
+
+    hit = { 0 => "hit" }
+    miss = { 1 => "miss" }
+    assert_equal [hit, miss, hit, miss], screens_in_turn(program, 16).first(4)
+    rows_each_frame(program, 16).drop(3).each { |rows| assert_includes [hit, miss], rows }
+  end
+
+  def test_a_line_below_a_wait_stands_as_the_last_run_left_it
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        draw_text "TOP", 0, 0, :white if t.odd?
+        2.times { wait_vblank } if t > 0
+        draw_text "LOW", 0, 8, :white if t.odd?
+      end
+      game_loop { call mode }
+    end
+
+    top = { 0 => "top" }
+    low = { 1 => "low" }
+    both = top.merge(low)
+    assert_equal [top, both, low, {}, top, both, low], screens_in_turn(program, 16).first(7)
+  end
+
+  def test_a_line_every_run_reaches_below_a_wait_does_not_show_before_it_runs
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        draw_text "ONE", 0, 0, :white
+        2.times { wait_vblank } if t < 3
+        draw_text "TWO", 0, 8, :white
+      end
+      game_loop { call mode }
+    end
+
+    assert_equal [{ 0 => "one" }, { 0 => "one", 1 => "two" }], screens_in_turn(program, 10)
+  end
+
+  # Two tests of one variable are exclusive within a run, and not across one: at the wait the line
+  # below still shows what the last run drew.
+  def test_the_words_of_two_tests_either_side_of_a_wait_show_together
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      s = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        s = t % 2
+        if s == 0
+          draw_text "ABCDEFGH", 0, 0, :white
+          draw_text "IJKLMNOP", 0, 8, :white
+        end
+        2.times { wait_vblank } if t > 0
+        if s == 1
+          draw_text "QRSTUVWX", 0, 16, :white
+          draw_text "YZABCDEF", 0, 24, :white
+        end
+      end
+      game_loop { call mode }
+    end
+
+    first = { 0 => "abcdefgh", 1 => "ijklmnop" }
+    second = { 2 => "qrstuvwx", 3 => "yzabcdef" }
+    assert_equal [second, first.merge(second), first, {}, second, first.merge(second)], screens_in_turn(program, 16).first(6)
+  end
+
+  # 48 letters in two ifs that one run shows one of: the Color has room for 40 at once.
+  def test_the_words_of_two_tests_with_the_wait_after_both_count_as_one
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      s = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        s = t % 2
+        if s == 0
+          draw_text "ABCDEFGH", 0, 0, :white
+          draw_text "IJKLMNOP", 0, 8, :white
+          draw_text "QRSTUVWX", 0, 16, :white
+        end
+        if s == 1
+          draw_text "ABCDEFGH", 0, 24, :white
+          draw_text "IJKLMNOP", 0, 32, :white
+          draw_text "QRSTUVWX", 0, 40, :white
+        end
+        2.times { wait_vblank } if t > 0
+      end
+      game_loop { call mode }
+    end
+
+    first = { 0 => "abcdefgh", 1 => "ijklmnop", 2 => "qrstuvwx" }
+    second = { 3 => "abcdefgh", 4 => "ijklmnop", 5 => "qrstuvwx" }
+    assert_equal [second, first, second, first], screens_in_turn(program, 14).first(4)
+  end
+
+  # A menu's rows follow the game, so they show by the test as the sprites are placed, and the
+  # words beside them by the line that ran. One `if` can then show both arms.
+  def test_the_words_of_an_arm_and_the_menu_of_the_other_can_show_together
+    program = plain_ruby_program do
+      screen :tiled
+      s = 1
+      mode = :play
+      scene(:play) do
+        s = 1 - s
+        if s == 0
+          draw_text "ABCDEFGH", 0, 0, :white
+          draw_text "IJKLMNOP", 0, 8, :white
+        else
+          menu :pick, at: [12, 32], spacing: 8, color: :white do |m|
+            m.item("QRSTUVWX") {}
+            m.item("YZABCDEF") {}
+          end
+        end
+        s = 1 - s if s == 0
+      end
+      game_loop { call mode }
+    end
+
+    rows_each_frame(program, 8).drop(2).each { |rows| assert_equal [0, 1, 4, 5], rows.keys, rows.to_s }
+  end
+
+  def test_fixed_words_and_numbers_of_a_scene_show_together
+    program = plain_ruby_program do
+      screen :tiled
+      n = 0
+      mode = :title
+      scene(:title) do
+        draw_text "TITLE", 0, 0, :white
+        mode = :play if n == 3
+      end
+      scene(:play) do
+        draw_text "SCORE", 0, 16, :white
+        draw_number n, 36, 16, :white, digits: 2
+      end
+      game_loop do
+        n += 1
+        call mode
+      end
+    end
+
+    rows_each_frame(program, 8).each.with_index(1) do |rows, frame|
+      text = rows[2] or next
+
+      assert_match(/\Ascore +\d+\z/, text, "frame #{frame}")
+    end
+  end
+
+  def test_a_scene_picked_as_a_pause_starts_keeps_its_words_through_the_pause
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      paused = 0
+      mode = :play
+      scene(:play) { draw_text "PLAY", 0, 0, :white }
+      scene(:over) { draw_text "OVER", 0, 16, :white }
+      game_loop do
+        t += 1
+        mode = :over if t == 4
+        call mode if paused == 0
+        paused = 1 if t == 4
+        paused = 0 if t == 8
+      end
+    end
+
+    assert_equal [{ 0 => "play" }, { 2 => "over" }], screens_in_turn(program, 14)
+  end
+
+  def test_the_words_of_a_scene_left_stay_until_the_next_scene_shows_its_own
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      paused = 0
+      mode = :play
+      scene(:play) { draw_text "PLAY", 0, 0, :white }
+      scene(:over) { draw_text "OVER", 0, 16, :white }
+      game_loop do
+        t += 1
+        paused = 1 if t == 100
+        mode = :over if t == 4
+        mode = :play if t == 8
+        call mode if paused == 0
+      end
+    end
+
+    assert_equal [{ 0 => "play" }, { 2 => "over" }, { 0 => "play" }], screens_in_turn(program, 14)
+  end
+
+  def test_a_scene_picked_again_while_nothing_runs_it_shows_nothing_from_the_time_before
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      paused = 0
+      mode = :play
+      scene(:play) { draw_text "PLAY", 0, 0, :white }
+      scene(:over) { draw_text "OVER", 0, 16, :white }
+      game_loop do
+        t += 1
+        mode = :over if t == 3
+        mode = :play if t == 5
+        paused = 1 if t == 6
+        mode = :over if t == 7
+        call mode if paused == 0
+      end
+    end
+
+    assert_equal [{ 0 => "play" }, { 2 => "over" }, { 0 => "play" }, {}], screens_in_turn(program, 14)
+  end
+
+  def test_a_line_passed_by_is_taken_down_at_the_waits_of_a_while_below_it
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      k = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        draw_text "ODD", 0, 0, :white if t.odd?
+        k = 0
+        while k < 3
+          k += 1
+          wait_vblank
+        end
+      end
+      game_loop { call mode }
+    end
+
+    turns = rows_each_frame(program, 22).chunk_while(&:==).map { |same| [same.first, same.size] }
+    # A pass takes four frames, so an odd one's words and an even one's blank are four each.
+    assert_equal [[{}, 4], [{ 0 => "odd" }, 4], [{}, 4]], turns.drop_while { |rows, _| rows.empty? }.drop(1).first(3)
+  end
+end
