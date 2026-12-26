@@ -45,7 +45,9 @@ module VBlank
         @open_reads = {}
         @met = []
         @refused = Set.new
-        @met_by_error = {}.compare_by_identity
+        # An error is found again only while something still holds it, so one the build has
+        # dropped goes with its backtrace. Keys are told apart as objects.
+        @met_by_error = ObjectSpace::WeakKeyMap.new
         @variables_lent = Hash.new(0)
       end
 
@@ -103,7 +105,7 @@ module VBlank
       attr_reader :refused
 
       # The sites of the reads whose answers the line that +error+ stopped was given.
-      def met_by(error) = @met_by_error.fetch(error, []).flat_map { |met| met.is_a?(Array) ? [met] : sites_of(met) }
+      def met_by(error) = (@met_by_error[error] || []).flat_map { |met| met.is_a?(Array) ? [met] : sites_of(met) }
 
       # +value+ was put in +target+: a variable's handle, or the name of a list.
       def flow(value, target)

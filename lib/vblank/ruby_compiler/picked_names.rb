@@ -230,7 +230,7 @@ module VBlank
         number = @builder.hidden_variable(:picked_value, like: (given unless flag))
         number.write_value(flag ? DSL::Value.new(@builder, given.node) : given)
         line = PickedNames::Line.new(verb: name, receiver: receiver, handle: number, site: value_site(node, at, part), place: place(node))
-        line.value_refusal = refusal
+        line.value_refusal = refusal && with_raising_line_alone(refusal)
         line.flag = flag
         line.fraction_bits = given.fraction_bits if !flag && given.fraction?
         line.value_node = given.node unless flag
@@ -423,7 +423,19 @@ module VBlank
         return line.taken[name] = if_node unless refusal
 
         @builder.undo_to(mark)
-        line.refused[name] = refusal
+        line.refused[name] = with_raising_line_alone(refusal)
+      end
+
+      # +error+ and what caused it, each with the line that raised it alone. One kept for its words
+      # would else keep the whole stack of the walk, for each name and each thing of a line.
+      private def with_raising_line_alone(error)
+        each = error
+        while each
+          locations = each.backtrace_locations
+          each.set_backtrace(locations.first(1)) if locations
+          each = each.cause
+        end
+        error
       end
 
       # What the block gives, a line built with +name+, one of the names of +line+.
