@@ -25,6 +25,17 @@ module PlayConsoleGames
     end
   end
 
+  # A square that moves a pixel a pass, or three in the slice that sets its step.
+  SLICED = VBlank.game("SLICED", consoles: %i[gba gbc], slices: { quick: { settings: { step: 3 } } }) do
+    step = setting :step, 1
+    x = 20
+    game_loop do
+      x += step if held(:right)
+      clear_screen :black
+      fill_rect x, 40, 8, 8, :green
+    end
+  end
+
   # A game that reads a second controller, which the Color does not have.
   TWO_PLAYERS = VBlank.game("TWOPLAY", consoles: %i[gba gbc]) do
     x = 20

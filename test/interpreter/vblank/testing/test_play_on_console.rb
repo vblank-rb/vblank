@@ -75,6 +75,30 @@ class TestPlayOnConsole < Minitest::Test
     assert_includes failure.message, "--console gbc"
   end
 
+  def test_a_slice_is_checked_on_a_cartridge_of_the_slice
+    play PlayConsoleGames::SLICED.slice(:quick) do
+      hold :right, frames: 5
+      wait frames: 2
+      assert_equal 35, game[:x]
+    end
+
+    assert_equal 1, console_plays_checked
+  end
+
+  def test_a_slice_wrong_on_the_console_fails_with_its_setting_in_the_command
+    @player_class = self.class.player_building(PlayConsoleGames::SLICED) # the whole game, not the slice
+    failure = assert_raises(Minitest::Assertion) do
+      play PlayConsoleGames::SLICED.slice(:quick) do
+        hold :right, frames: 3
+        wait frames: 2
+      end
+    end
+
+    assert_includes failure.message, "step 1, hold right for 3 frames"
+    assert_includes failure.message, "--set step=3"
+    assert_includes failure.message, "--console gbc"
+  end
+
   def test_the_advance_is_not_checked
     @console = :gba
     skipped = assert_raises(Minitest::Skip) do
