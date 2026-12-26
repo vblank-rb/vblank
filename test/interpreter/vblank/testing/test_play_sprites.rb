@@ -9,7 +9,7 @@ class TestPlaySprites < Minitest::Test
   include VBlank::Testing::Play
 
   def teardown
-    FileUtils.rm_rf(Dir.glob(File.join("build", "test", "TestPlaySprites-*")))
+    FileUtils.rm_rf(Dir.glob(File.join("build", "test", "TestPlaySprites-#{name}*")))
   end
 
   def test_a_shown_sprite_is_found_by_name_place_and_picture

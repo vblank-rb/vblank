@@ -9,7 +9,7 @@ class TestPlayText < Minitest::Test
   include VBlank::Testing::Play
 
   def teardown
-    FileUtils.rm_rf(Dir[VBlank.root.join("build/test/TestPlayText-*").to_s])
+    FileUtils.rm_rf(Dir[VBlank.root.join("build/test/TestPlayText-#{name}*").to_s])
   end
 
   def test_painted_words_and_a_number_beside_its_label_are_found
