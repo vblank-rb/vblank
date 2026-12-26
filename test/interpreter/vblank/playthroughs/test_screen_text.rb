@@ -39,6 +39,15 @@ class TestScreenText < Minitest::Test
     assert_equal [["START", 100, 40]], read(pixels).read
   end
 
+  def test_two_fonts_that_draw_the_same_letters_list_a_word_once
+    pixels = picture { false }
+    stamp(pixels, "START", 100, 40)
+    screen = read(pixels, copies: 2)
+
+    assert_equal [["START", 100, 40]], screen.read
+    refute_nil screen.line(["START"])
+  end
+
   def test_one_changed_pixel_is_partly_there_and_another_letter_is_another_word
     pixels = picture { false }
     stamp(pixels, "PAUSED", 40, 40)
@@ -143,8 +152,8 @@ class TestScreenText < Minitest::Test
     pixels.each_index { |at| pixels[at] = INK if (at % WIDTH % every).zero? && (at / WIDTH % every).zero? }
   end
 
-  private def read(pixels)
-    fonts = VBlank::Graphics::Fonts.names.map do |name|
+  private def read(pixels, copies: 1)
+    fonts = (VBlank::Graphics::Fonts.names * copies).map do |name|
       VBlank::Playthroughs::ScreenAlphabet.of_font(name, VBlank::Graphics::Fonts.get(name))
     end
     VBlank::Playthroughs::ScreenText.new(pixels, WIDTH, HEIGHT, fonts)
