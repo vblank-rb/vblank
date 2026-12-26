@@ -153,6 +153,7 @@ module VBlank
         RubyCompiler::BuildPlace.note_reading(@readings += 1)
         Builder::Session.building(make) do |builder|
           @builder = builder
+          @builder.allow_unshaped_program!
           # `debug_halt` throws rather than returns, because it stops the game's block where it
           # stands and there is no other way out of somebody else's code. Catching it here is
           # what makes a truncated build a build like any other: everything above the call is
@@ -164,7 +165,7 @@ module VBlank
           @builder.check_settings_were_asked! unless @builder.debug_halted?
           # Finalizing the tree is also what paces it: `game_loop` runs once per frame and the
           # builder writes that wait itself, so nothing downstream has to think about it.
-          @builder.finalize_program(may_put_off_shaping: true)
+          @builder.finalize_program
         ensure
           RubyCompiler.put_back_once_fields(builder)
         end

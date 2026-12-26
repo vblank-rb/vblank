@@ -436,7 +436,7 @@ module VBlank
     def next_build(block, builder)
       return nil unless block.is_a?(GameBlock) && compiling?(builder)
 
-      settle_shaping_a_kept_program(block, builder)
+      next_block_shaping_kept_program(block, builder)
     rescue Refused => e
       raise unless block.stops_kept
 
@@ -454,7 +454,7 @@ module VBlank
     # #settle, for a build whose program may still be unshaped (Builder#shaping_put_off?). Where
     # the build is to be kept after all, or a check of #settle's refuses it, the program is shaped
     # and asked again: the checks read it, and only a shaped program is ever kept.
-    def settle_shaping_a_kept_program(block, builder)
+    def next_block_shaping_kept_program(block, builder)
       again = begin
         settle(block, builder)
       rescue Refused

@@ -823,11 +823,7 @@ module VBlank
     # Build the IR node for every deferred function body, then check that every
     # call and case target names a function that exists. Called automatically by
     # VBlank.build after the DSL block.
-    #
-    # A caller that hands a build of a game to RubyCompiler.next_build says so with
-    # +may_put_off_shaping:+, and a build likely to be thrown away is then left unshaped
-    # (#shape_program) until it is known to be kept.
-    def finalize_program(may_put_off_shaping: false)
+    def finalize_program
       refuse_library_tests_taken_as_true!
       resolve_hash_dispatches! # a Hash given to `call` is a scene dispatch or a call by number
       convert_scene_name_dispatches # `call mode` over scene names is a scene dispatch over them
@@ -931,9 +927,14 @@ module VBlank
       emit_boot_inits
       return if built_again? # what follows shapes the finished program, and this one is thrown away
 
-      @shaping_put_off = may_put_off_shaping && thrown_away_expected?
+      @shaping_put_off = @unshaped_program_allowed && thrown_away_expected?
       shape_program unless shaping_put_off?
     end
+
+    # For a caller that hands this build of a game to RubyCompiler.next_build: #finalize_program
+    # may then leave a build likely to be thrown away unshaped (#shape_program), and next_build
+    # shapes it should it be kept.
+    def allow_unshaped_program! = @unshaped_program_allowed = true
 
     # The last steps of #finalize_program, which shape the finished program: they leave out what it
     # does not need, place what it keeps and weigh what it holds. No step before them reads what
