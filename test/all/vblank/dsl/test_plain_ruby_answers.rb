@@ -5551,6 +5551,54 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_refusal_names_what_is_written_and_what_to_write_instead
+    refused("for @v in", /`for @v in`, which gives each item to something other than a local name/) do
+      game_loop { for @v in [1, 2] do end }
+    end
+    refused("for q.x in", /`for q\.x in`.*write `things\.each do \|item\|` and `q\.x = item` in it/m) do
+      q = AnswerDot.new(0, 0)
+      game_loop { for q.x in [1, 2] do end }
+    end
+    refused("for xs[2] in", /`for xs\[2\] in`/) do
+      xs = [0, 0, 0]
+      game_loop { for xs[2] in [1, 2] do end }
+    end
+    refused("an Array of numbers the game works out, given to a block", /write `yield x, y`/) do
+      def self.give(x) = yield([x, x + 1])
+      m = 0
+      game_loop do
+        m += 1
+        give(m) { |a, b| m += a + b }
+      end
+    end
+    refused("begin ... end while with a jump", /write `loop do`.*`break unless m < 3`/m) do
+      m = 0
+      game_loop do
+        begin
+          m += 1
+          break if m > 1
+        end while m < 3
+      end
+    end
+    refused("begin ... end until with a jump", /write `loop do`.*`break if m > 3`/m) do
+      m = 0
+      game_loop do
+        begin
+          m += 1
+          break if m > 1
+        end until m > 3
+      end
+    end
+    refused("keywords given to yield", /give the values by place/) do
+      def self.give(x) = yield(a: x)
+      m = 0
+      game_loop do
+        m += 1
+        give(m) { |a:| m += a }
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5

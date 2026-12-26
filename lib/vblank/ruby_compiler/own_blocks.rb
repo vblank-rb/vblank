@@ -487,10 +487,22 @@ module VBlank
       def yield_block(node)
         refuse_not_built!(node, "`yield` outside a method") if @own_block.equal?(NO_METHOD)
         arguments, keywords = arguments(node)
-        refuse_not_built!(node, "Keywords given to `yield`") unless keywords.empty?
+        unless keywords.empty?
+          refuse_not_built_with_fix!(node, "Keywords given to `yield`", why: "A block is handed its values by place.",
+                                     fix: "To fix this, give the values by place: `yield x, y`, and take them as `|x, y|`.")
+        end
         return @builder.stop_here!("#{place(node)}: no block given (yield) (LocalJumpError)") if @own_block.nil?
 
         run_block(node, @own_block, arguments)
+      end
+
+      # +given+, which a block cannot be handed.
+      def refuse_block_given!(node, given)
+        refuse_not_built!(node, "A value of this kind given to a block") unless given.is_a?(Walk::PlayedArray)
+
+        refuse_not_built_with_fix!(node, "An Array of numbers the game works out, given to a block,",
+                                   why: "A block is handed each value of its own.",
+                                   fix: "To fix this, give the values by themselves: write `yield x, y` for `yield [x, y]`.")
       end
 
       # `block_given?` at +node+.
@@ -508,7 +520,8 @@ module VBlank
         return walk_proc(node, block, arguments, keywords) if block.is_a?(Proc)
 
         # A thing of an Array drawn as sprites is handed on as a walk of the Array hands it: its slot.
-        refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) || pool_thing?(given) || made?(given) }
+        refused = arguments.find { |given| !(plain_given?(given) || pool_thing?(given) || made?(given)) }
+        refuse_block_given!(node, refused) if refused
         kept = @builder.kept_error_count
         answer = block.walk.walk_own_block(block, self, arguments, node, wanted: !unused?(node), keywords: keywords)
         # VBlank's own code stops at the first error in the block it runs: what follows is a result

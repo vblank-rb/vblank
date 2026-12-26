@@ -506,7 +506,7 @@ module VBlank
 
       def while_loop(node, stops_when:)
         if node.begin_modifier?
-          refuse_not_built!(node, "`begin ... end #{stops_when ? 'until' : 'while'}` with a jump in it") if jumps_in?(node.statements)
+          refuse_begin_loop_with_jump!(node, stops_when) if jumps_in?(node.statements)
 
           # The body runs once before the test is asked, then as the rounds of a `while`: written
           # out twice.
@@ -517,6 +517,13 @@ module VBlank
         written = -> { known_while(node, stops_when, most: nil, otherwise: counted) }
         known_while(node, stops_when, most: MOST_ROUNDS_WRITTEN_OUT,
                                       otherwise: -> { write_out_where_needed(node, nil, counted, written) })
+      end
+
+      def refuse_begin_loop_with_jump!(node, stops_when)
+        refuse_not_built_with_fix!(node, "`begin ... end #{stops_when ? 'until' : 'while'}` with a jump in it",
+                                   why: "Its first round runs before the test, written apart from the others, where `break` and `next` have no loop to leave.",
+                                   fix: "To fix this, write `loop do`, the lines, then `break #{stops_when ? 'if' : 'unless'} #{node.predicate.slice}`. " \
+                                        "Where a line uses `next`, put the lines after it inside an `if` in its place.")
       end
 
       # The rounds of a `while` gone round while building, as Ruby goes round them. +otherwise+ is
@@ -2140,6 +2147,15 @@ module VBlank
         Rounds.new(count: room.size, values: ->(at) { [room.read(at)] })
       end
 
+      def refuse_for_target!(node, target)
+        refuse_not_built_with_fix!(node, "`for` over more than one name", why: "A `for` loop here gives each item to one local name.",
+                                   fix: "To fix this, use `each`: write `things.each do |a, b|`.") if target.is_a?(Prism::MultiTargetNode)
+        written = target.slice
+        refuse_not_built_with_fix!(node, "`for #{written} in`, which gives each item to something other than a local name,",
+                                   why: "A `for` loop here gives each item to a local name.",
+                                   fix: "To fix this, write `things.each do |item|` and `#{written} = item` in it.")
+      end
+
       # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.
       # Where the game's loop goes round no times, a local it made, its index too, is Ruby's nil
       # after it. Where it goes round, a local made after a `break` or `next` is nil after it too,
@@ -2147,7 +2163,7 @@ module VBlank
       # among them, is set.
       def for_loop(node)
         target = node.index
-        refuse_not_built!(node, "`for` over more than one name") unless target.is_a?(Prism::LocalVariableTargetNode)
+        refuse_for_target!(node, target) unless target.is_a?(Prism::LocalVariableTargetNode)
         collection = value(node.collection)
         rounds = collection.is_a?(ArrayRoom) ? room_rounds(collection) : counted_walk(node, :each, collection, [])
         unless rounds
