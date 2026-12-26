@@ -307,8 +307,17 @@ module VBlank
         self
       end
 
-      # Would a reading of this block start with all that a reading of +other+ started with?
-      def read_as?(other) = reading_inputs == other.reading_inputs
+      # Takes on what the reading of +block+, and every reading of the build before it, started
+      # with, as this one is asked for after them.
+      def after_reading_of(block)
+        @inputs_read = [*block.inputs_read, block.reading_inputs]
+        self
+      end
+
+      # Would a reading of this block start with all that an earlier one started with?
+      def read_already? = inputs_read.include?(reading_inputs)
+
+      protected def inputs_read = @inputs_read || []
 
       protected def reading_inputs = [settings, known, played_onces, changing_sites, room_classes, watched_locals, stops_kept, tried]
 
@@ -466,13 +475,13 @@ module VBlank
 
     # The block to read the game again with after the reading of +block+, for which
     # #build_onces_known gave +again+, or nil where that reading is kept. A reading that starts with
-    # all the last one started with can only give what it gave, and so for ever, so the build stops
-    # there, with the refusal that asked for it.
+    # all an earlier one started with can only give what that one gave, and lead back here for ever,
+    # so the build stops there, with the refusal that asked for it.
     def next_reading(block, builder, again)
-      following = again || next_build(block, builder)
-      return following unless following&.read_as?(block)
+      following = again || next_build(block, builder) or return
+      return following unless following.after_reading_of(block).read_already?
 
-      raise following.refusal || IR::InvariantError.new("the game would be read again just as it was read")
+      raise following.refusal || IR::InvariantError.new("the game would be read again as it was read before")
     end
 
     # #settle, for a build whose program may still be unshaped (Builder#shaping_put_off?). Where

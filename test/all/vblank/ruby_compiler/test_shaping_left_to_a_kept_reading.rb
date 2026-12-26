@@ -135,4 +135,18 @@ class TestShapingLeftToAKeptReading < Minitest::Test
 
     assert_match(/`fast: false` on `b`, beside `fast: true` on `a`/, error.message)
   end
+
+  # Two readings that ask for each other in turn: the one that would be the third is the first
+  # again, though not the one just made.
+  def test_a_build_stops_before_a_reading_it_made_before
+    first = VBlank::RubyCompiler.game_block(proc {}, VBlank::RubyCompiler::Settings.new)
+    second = first.rebuilt_with(known: Set[:found].freeze)
+
+    assert_same second, VBlank::RubyCompiler.next_reading(first, nil, second)
+    assert_raises(VBlank::IR::InvariantError) { VBlank::RubyCompiler.next_reading(second, nil, first.rebuilt_with) }
+
+    refused = first.rebuilt_with.after_refusal(ArgumentError.new("the refusal held"))
+    error = assert_raises(ArgumentError) { VBlank::RubyCompiler.next_reading(second, nil, refused) }
+    assert_equal "the refusal held", error.message
+  end
 end
