@@ -1357,3 +1357,10 @@ class AnswerSpots
     @total = (@total + @log + @last + @places[1] + @spots[0].x + @spots[1].y) % 1009
   end
 end
+
+# A method that hands its block on to another, whether it was given one or not.
+class AnswerRelay
+  def outer(x, &blk) = inner(x, &blk)
+  def unnamed(x, &) = inner(x, &)
+  def inner(x) = block_given? ? yield(x) : 40
+end

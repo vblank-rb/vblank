@@ -225,13 +225,16 @@ module VBlank
       def pack_method_with_block(node, block)
         method = method_of(@builder, node.name)
         arguments, keywords = arguments(node)
+        # `&blk` of a method given no block hands on none, as Ruby does.
+        return walk_method(node, @builder, method, arguments, keywords) unless block
+
         ready_locals_of!(node, block)
         catch(block.broken) { walk_method(node, @builder, method, arguments, keywords, block: block) }
       rescue ArgumentError
         # A verb that refused what it was handed (a row's `showing:` given a number setup left, not
         # the number the game changes) never ran the block's rows, and nothing else would show the
         # build that the number changes.
-        note_block_writes_played(node, block.node)
+        note_block_writes_played(node, block.node) if block
         raise
       end
 

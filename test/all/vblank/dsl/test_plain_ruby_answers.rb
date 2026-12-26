@@ -5814,6 +5814,29 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_block_handed_on_where_none_was_given
+    agrees("methods of the game's block, with a block and without", reads: %i[m n], passes: 4) do
+      def self.outer(x, &blk) = inner(x, &blk)
+      def self.unnamed(x, &) = inner(x, &)
+      def self.inner(x) = block_given? ? yield(x) : 40
+      m = n = k = 0
+      game_loop do
+        k += 1
+        m = outer(k) + unnamed(k + 1)
+        n = outer(k) { |v| v + 2 } + unnamed(k) { |v| v * 3 }
+      end
+    end
+    agrees("methods of an object, with a block and without", reads: %i[m n], passes: 4) do
+      relay = AnswerRelay.new
+      m = n = k = 0
+      game_loop do
+        k += 1
+        m = relay.outer(k) + relay.unnamed(k + 1)
+        n = relay.outer(k) { |v| v + 2 } + relay.unnamed(k) { |v| v * 3 }
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5
