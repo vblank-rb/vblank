@@ -164,7 +164,7 @@ module VBlank
           @builder.check_settings_were_asked! unless @builder.debug_halted?
           # Finalizing the tree is also what paces it: `game_loop` runs once per frame and the
           # builder writes that wait itself, so nothing downstream has to think about it.
-          @builder.finalize_program
+          @builder.finalize_program(may_put_off_shaping: true)
         ensure
           RubyCompiler.put_back_once_fields(builder)
         end

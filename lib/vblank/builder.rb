@@ -823,7 +823,11 @@ module VBlank
     # Build the IR node for every deferred function body, then check that every
     # call and case target names a function that exists. Called automatically by
     # VBlank.build after the DSL block.
-    def finalize_program
+    #
+    # A caller that hands a build of a game to RubyCompiler.next_build says so with
+    # +may_put_off_shaping:+, and a build likely to be thrown away is then left unshaped
+    # (#shape_program) until it is known to be kept.
+    def finalize_program(may_put_off_shaping: false)
       refuse_library_tests_taken_as_true!
       resolve_hash_dispatches! # a Hash given to `call` is a scene dispatch or a call by number
       convert_scene_name_dispatches # `call mode` over scene names is a scene dispatch over them
@@ -927,6 +931,15 @@ module VBlank
       emit_boot_inits
       return if built_again? # what follows shapes the finished program, and this one is thrown away
 
+      @shaping_put_off = may_put_off_shaping && thrown_away_expected?
+      shape_program unless shaping_put_off?
+    end
+
+    # The last steps of #finalize_program, which shape the finished program: they leave out what it
+    # does not need, place what it keeps and weigh what it holds. No step before them reads what
+    # they make, and the next reading of a game learns nothing from them.
+    def shape_program
+      @shaping_put_off = false
       # Every room and row is in the program by now.
       RubyCompiler::ArrayMemory.set_memory_of_lists(self) if RubyCompiler.compiling?(self)
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
@@ -957,6 +970,13 @@ module VBlank
       @program.fixed_width_lists = @fixed_width_lists.dup.freeze
       @program.given_setting_kinds = @given_setting_kinds.transform_values { |kinds| kinds.to_a.freeze }.freeze
     end
+
+    # Is this build of a game likely to be thrown away, though it found nothing new? The plain
+    # Ruby compiler says.
+    def thrown_away_expected? = false
+
+    # Is the finished program still to be shaped (#shape_program)?
+    def shaping_put_off? = @shaping_put_off == true
 
     # The numbers setup gives a list go in a table in the cartridge, copied in as a block (IR::StartTables).
     private def fold_start_numbers

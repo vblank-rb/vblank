@@ -2976,6 +2976,12 @@ module VBlank
       # had every pass. An error that a pass left out would raise comes from a later build.
       def built_again? = @ruby_compiler_places.found_new?
 
+      # Has this build refused a line, which stops it (RubyCompiler.build_onces_known), or are
+      # there reads that the next build tries as nil (RubyCompiler.settle)?
+      def thrown_away_expected?
+        !@ruby_compiler_kept_errors.empty? || !@ruby_compiler_places.nil_answers_to_try(nil_answers.unproven).empty?
+      end
+
       # Takes out the start of each variable of the build's own that was declared in a walk taken
       # back (#undo_to), where nothing the game does names the variable: the walk in its place made
       # another, and the start would take code and the variable memory for nothing.
