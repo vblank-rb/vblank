@@ -336,7 +336,7 @@ module VBlank
         # see-through layer whose amounts the graphics chip cannot mix (#see_through_refusals). Each
         # background is drawn by its own layer's way whichever screen is up
         # (Backends::PS1::Lowering::Picture#plane_mix_word).
-        def self.refusals(nodes, console)
+        def self.refusals(nodes, console, **)
           nodes = nodes.to_a
           super.reject do |refusal|
             question = Questions.question_for(refusal.node, console)

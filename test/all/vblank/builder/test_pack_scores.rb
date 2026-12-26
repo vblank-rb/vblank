@@ -376,8 +376,9 @@ class TestPackScores < Minitest::Test
 
   def test_a_recorded_part_shaded_between_the_speakers_from_the_pack_plays_as_written_by_hand
     Dir.mktmpdir do |folder|
-      # The Color, which has no instruments, refuses the song.
-      unless VBlank::Console.for(game_console).answers.answer(:instrument).works?
+      # The Color's cartridge build does not make instruments yet, and refuses the song. A
+      # computer's build plays them.
+      unless VBlank::Console.for(game_console).answers.answer(:instrument).works? || computer_run?
         next assert_raises(VBlank::IR::Guardrails::ValidationError) { game_player.run(shaded_game(shaded_original(folder)), frames: 1) }
       end
 

@@ -253,7 +253,11 @@ module VBlank
       # see-through layer of a game with more than one, since the screens take turns (Builder's
       # finalize_layer_blend), but numbers never change: each console sets a screen's own mix as the
       # screen comes up, so such a step asks nothing of it that the layer itself does not.
-      def refusals(nodes, console)
+      #
+      # With +leaves_unmade+, what only the console's build does not make yet is left out, and a
+      # written verb so left out stands for nothing: the lines it is made of are asked in their own
+      # right, so what the console cannot do of them is still refused.
+      def refusals(nodes, console, leaves_unmade: false)
         nodes = nodes.to_a
         fixed = nodes.select { |node| node.kind == :layers }.flat_map(&:see_through)
                      .select { |layer| IR::SeeThrough.fixed?(layer) }.map(&:name)
@@ -264,14 +268,16 @@ module VBlank
             [question.verb, refusal]
           end
         end
+        written = written.reject { |_, refusal| refusal.because == :not_made } if leaves_unmade
         stood_in_for = written.filter_map { |verb, _| Questions.made_of(verb) }
         bars = {}.compare_by_identity
-        written.map(&:last) + nodes.filter_map do |node|
+        found = written.map(&:last) + nodes.filter_map do |node|
           question = Questions.question_for(node, console, bars) or next
           next if stood_in_for.include?(question.verb)
 
           refusal_of(node, question, console)
         end
+        leaves_unmade ? found.reject { |refusal| refusal.because == :not_made } : found
       end
 
       # The Refusal of +node+, which asks +question+ of +console+, or nil where the console plays

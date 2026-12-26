@@ -263,7 +263,7 @@ module VBlank
         UNMADE_VERBS = %i[fade].freeze
 
         # Answers#refusals, less the lines whose verb is one of UNMADE_VERBS.
-        def self.refusals(nodes, console)
+        def self.refusals(nodes, console, **)
           super.reject do |refusal|
             question = Questions.question_for(refusal.node, console)
             UNMADE_VERBS.include?(question&.verb)

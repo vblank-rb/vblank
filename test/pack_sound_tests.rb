@@ -144,7 +144,9 @@ module PackSoundTests
 
   def test_an_instruments_rate_and_hold_read_from_the_pack_sound_as_the_same_numbers_given
     Dir.mktmpdir do |folder|
-      return assert_console_refuses(instrument_settings_game(folder, from_pack: true)) unless console_plays_instruments?
+      unless console_plays_instruments? || computer_run?
+        return assert_console_refuses(instrument_settings_game(folder, from_pack: true))
+      end
 
       wanted = game_player.hold(:a).run(instrument_settings_game(folder, from_pack: false), frames: 20).mixed_sound
       heard = game_player.hold(:a).run(instrument_settings_game(folder, from_pack: true), frames: 20).mixed_sound

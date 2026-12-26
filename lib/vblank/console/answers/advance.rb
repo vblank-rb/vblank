@@ -179,7 +179,7 @@ module VBlank
 
         # Answers#refusals, and each see-through layer that holds a background and a sprite on one
         # screen (#background_and_sprite_refusals).
-        def self.refusals(nodes, console)
+        def self.refusals(nodes, console, **)
           nodes = nodes.to_a
           super + background_and_sprite_refusals(nodes.find { |node| node.kind == :program })
         end

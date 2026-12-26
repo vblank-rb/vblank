@@ -66,6 +66,24 @@ class TestCheckedPlayer < Minitest::Test
     assert_raises(VBlank::IR::Guardrails::ValidationError) { BuildChecks.refuse_unbuildable!(turned_sprite(:gbc), computer: true) }
   end
 
+  # A verb a game writes that is not made yet is left to the computer, and the lines it is made of
+  # are then asked in their own right: what the console cannot do of them still stops the game.
+  def test_a_computers_player_is_stopped_by_hardware_under_a_verb_that_is_not_made_yet
+    error = assert_raises(VBlank::IR::Guardrails::ValidationError) do
+      BuildChecks.refuse_unbuildable!(shaped_instrument(:gbc), computer: true)
+    end
+
+    assert_includes error.message, "`envelope:`"
+  end
+
+  private def shaped_instrument(console)
+    VBlank.game("SHAPED", consoles: [console]) do
+      screen :bitmap
+      piano = instrument :piano, pcm: [40, -40] * 200, rate: 8000, note: :C4, envelope: { release: 0.1 }
+      game_loop { piano.play(:C4) if pressed(:a) }
+    end.program(console: console)
+  end
+
   private def sprite_in_front(console)
     VBlank.game("IN FRONT", consoles: [console]) do
       screen :tiled
