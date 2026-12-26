@@ -25,6 +25,58 @@ class TestSNESVerifier < Minitest::Test
     end
   end
 
+  # 128 sprites moved on every pass, too many to place in one frame, so that a frame ends with a
+  # pass part way through placing them. Each is as far right of its column as the others: the
+  # pass count, from 0 to 7.
+  private def late_rom
+    VBlank.build("LATE", console: :snes, out: StringIO.new, err: StringIO.new) do
+      screen :tiled
+      image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
+      dots = Array.new(128) { |n| sprite :"dot#{n}", image: :dot, at: [(n % 16) * 14, 8 + ((n / 16) * 14)] }
+      t = 0
+      game_loop do
+        t += 1
+        t = 0 if t == 8
+        dots.each_with_index { |d, n| d.x = ((n % 16) * 14) + t }
+      end
+    end
+  end
+
+  # How far right of its column each sprite read is.
+  private def offsets(sprites) = sprites.map { |sprite| sprite.x % 14 }
+
+  def test_a_read_part_way_through_a_pass_says_it_is_not_complete
+    reader = Verifier.new(late_rom, frames: 8)
+    reads = Array.new(24) do
+      reader.step
+      [reader.sprites_complete?, offsets(reader.sprites)]
+    end
+    complete, partial = reads.partition(&:first)
+
+    refute_empty complete
+    refute_empty partial
+    complete.each { |_, seen| assert_equal [128, 1], [seen.length, seen.uniq.length] }
+    # Part way through, what has been placed so far: fewer than all, and all of the one pass.
+    partial.each do |_, seen|
+      assert_operator seen.length, :<, 128
+      assert_operator seen.uniq.length, :<=, 1
+    end
+  end
+
+  def test_watched_sprites_are_complete_passes_however_late
+    built = late_rom
+    reader = Verifier.new(built, frames: 0).watch_sprites
+    reader.step(40)
+    kept = reader.sprites_by_frame
+
+    assert_operator kept.length, :>=, 10
+    kept.each do |shown|
+      wanted = VBlank::IR::Backends::Reference.new.run(built.source_program, frames: shown.frame).sprites
+      assert_equal wanted.map { |s| [s.name, s.x, s.y] }.sort, shown.sprites.map { |s| [s.name, s.x, s.y] }.sort,
+                   "pass #{shown.frame}"
+    end
+  end
+
   # A game that keeps a number in save memory and counts it up each pass.
   private def saving_rom
     VBlank.build("SAVER", console: :snes, out: StringIO.new, err: StringIO.new) do

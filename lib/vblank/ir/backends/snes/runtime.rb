@@ -73,7 +73,8 @@ module VBlank
                                     bends: c.bends, scene_bends: c.scene_bends,
                                     tile_runs: c.tile_runs, held_runs: c.held_runs, math_turns: c.math_turns,
                                     bar_covers: c.bar_covers, tile_sizes: c.tile_sizes, scene_tiles: c.scene_tiles,
-                                    scene_background_tiles: c.scene_background_tiles, third_layer: c.third_layer, boxes: c.boxes)
+                                    scene_background_tiles: c.scene_background_tiles, third_layer: c.third_layer, boxes: c.boxes,
+                                    sprites: c.sprites)
             BackgroundBox.reserve(memory) if c.boxes
             Tint.reserve(memory, changing_colors: c.changing_colors, dims: c.dims, channel_fades: c.channel_fades)
             Chip.reserve(memory, extra_buttons: c.extra_buttons, controllers: c.controllers) if c.chip?
@@ -132,7 +133,8 @@ module VBlank
                                       changing_colors: c.changing_colors,
                                       math_turns: c.math_turns, scene_bars: lowered[:scene_bars], third_layer: c.third_layer,
                                       cells_dropped: lowered[:cells_dropped],
-                                      held_hides_sprites: c.held_hides_sprites, sprites_over_picture: c.sprites_over_picture)
+                                      held_hides_sprites: c.held_hides_sprites, sprites_over_picture: c.sprites_over_picture,
+                                      sprites: c.sprites)
             BackgroundBox.emit(asm, memory, s.picture) if c.boxes
             if c.doubled
               PaintDoubled.emit(asm, memory, s.paint, band: c.shown_band, columns: lowering.paints_columns?)

@@ -61,7 +61,8 @@ module VBlank
           # +sound_calls+ sends a request to the sound unit where the game asks (`now: true`).
           # +driver_habits+ are the sound driver's habits that put the effects on its wakes, or nil
           # (DriverWakes::Habits). +sound_program+ plays the songs on the sound unit (SoundProgram), and
-          # +songs+ is then false: the console carries no player of its own.
+          # +songs+ is then false: the console carries no player of its own. +sprites+ is the most a pass
+          # of the game can place, none for a game that shows none.
           Carries = Data.define(:collides,:board, :painted, :saves, :sound, :songs, :follows_level, :effects, :samples, :recording_voices,
                                 :holds_music, :wobbles, :steps_shapes, :swells, :slides, :sides, :status_bar, :row_held,
                                 :alone_flag_in_line_table, :held_hides_sprites, :bends, :scene_bends, :tile_runs, :straight_tile_runs, :held_runs, :changing_colors,
@@ -71,7 +72,7 @@ module VBlank
                                 :doubled, :boxes, :sprites_over_picture, :effect_clock_step, :effect_tempo_step,
                                 :effects_cut_notes, :note_fades, :effect_count_at_song_start, :tune_tempo_steps,
                                 :driver_habits, :sound_program, :sound_timer, :keeps_last, :sound_rows, :sound_calls,
-                                :watches_picture) do
+                                :watches_picture, :sprites) do
             # What +program+ needs on +board+. The rest are what the build chose: +screen_colors+ and
             # +sprite_colors+ bring colours in by scene, +sprite_tiles+ and +background_tiles+ tiles.
             # +handover+ is what each of its scenes hands the next (SceneHandover) and +stacking+ how
@@ -129,7 +130,20 @@ module VBlank
                   sound_rows: (IR::Tunes.row_request_count(program).nonzero? if sound_program),
                   sound_calls: sound_program && program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call },
                   watches_picture: board.name != :super_fx && !Lowering::Paint.doubled?(program) &&
-                                   program.walk.any? { |node| node.kind == :if && node.sprite_repaint })
+                                   program.walk.any? { |node| node.kind == :if && node.sprite_repaint },
+                  sprites: most_sprites_placed(program))
+            end
+
+            # The most sprites a pass of +program+ can place: each sprite its frames name, up to the
+            # table's 128 entries, or 128 for a game with a draw order's list written by hand, which
+            # can name one more than once.
+            def self.most_sprites_placed(program)
+              frames = program.walk.select { |node| node.kind == :present_objects }
+              names = frames.flat_map(&:names).uniq
+              return 0 if names.empty?
+              return Picture::MOST_SPRITES if frames.any? { |node| node.orders.any? { |order| !order.permutation } }
+
+              [names.length, Picture::MOST_SPRITES].min
             end
 
             # A Super FX on the board (Chip).

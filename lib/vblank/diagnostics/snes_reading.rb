@@ -172,6 +172,9 @@ module VBlank
       # from the list the runtime keeps of what it placed, which the checked run compares with the
       # interpreter after every pass. See ColorReading#sprites.
       #
+      # A frame can end while the game is part way through placing them, which happens to passes
+      # that run late. These are then the ones placed so far, and #sprites_complete? is false.
+      #
       # @param name [Symbol, nil] keep only this declared sprite's rows; nil for every row
       # @return [Array<DrawnSprite>]
       def sprites(name = nil)
@@ -180,6 +183,16 @@ module VBlank
         @drawn ||= IR::Backends::SpriteNames.new(@rom.source_program)
         rows = @rom.built.drawn_sprite_rows(@drawn) { |address| mem16(address) }
         name ? @drawn.rows_named(rows, name) : rows
+      end
+
+      # Whether #sprites gives a whole pass's sprites as the console stands: false while the
+      # cartridge is part way through placing one. Step a frame and ask again to read a whole one.
+      #
+      # @return [Boolean]
+      def sprites_complete?
+        refuse_missing_build_record!("which of its sprites is which")
+        ensure_rendered!
+        @rom.built.drawn_sprites_complete? { |address| mem16(address) }
       end
 
       # Which song is playing now, by its name, or nil for none (Reference#music_playing): the two

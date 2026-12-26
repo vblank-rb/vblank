@@ -105,7 +105,37 @@ module VBlank
             SHADOW_OAM = "rt shadow oam"
             DRAWN = "rt drawn"
             DRAWN_END = "rt drawn end"   # Where the next sprite's record goes, in bytes
-            DRAWN_BYTES = 8
+            # A record: after the count, DRAWN_BYTES a sprite. A reader reads whose, the picture and
+            # the place; the rest is what a later pass compares with.
+            DRAWN_BYTES = 16
+            NOTE_WHOSE = 2
+            NOTE_PICTURE = 4
+            NOTE_X = 6
+            NOTE_Y = 8
+            NOTE_END = 10      # Where its call left NEXT_ENTRY_AT
+            NOTE_PRIORITY = 12 # The bits flipped for its priority, in a game with sprites behind
+            NOTED_FAR = 0x8000 # The picture's top bit, on a place no later call may match
+            NOTES_OPEN = 0x8000 # The count's top bit, while a pass is writing its notes
+            COMPARING = 0x8000 # DRAWN_END's top bit, in a comparing pass
+            TALLYING = 0x4000  # Its next bit, in a writing pass that counts the sprites standing
+            CURSOR_OFFSET = TALLYING - 1 # DRAWN_END without them
+            WRITING_PASSES_A_TALLY = 4 # One writing pass in this many counts them: a power of two
+            LEAST_STILL_TALLIES = 2 # Tallies running with sprites standing before a pass compares
+            MOST_STILL_BACKOFF = 30 # The most further tallies asked after comparing did not pay
+            PAID_SPELL_PASSES = 3   # Comparing passes with sprites standing that pay for a spell
+            COMPARE_END = "rt compare end"     # The notes a comparing pass trusts end here
+            # This pass's sprites at the place noted in a tallying pass, and away from it in a
+            # comparing one, so that neither's usual call counts.
+            PLACE_TALLY = "rt place tally"
+            # This comparing pass's sprites written though they stand where they stood.
+            REWRITTEN_TALLY = "rt rewritten tally"
+            WRITING_PASSES = "rt writing passes" # Counted round, to pick the ones that tally
+            STILL_PASSES = "rt still passes"   # Tallies running with at least half of them so
+            STILL_BACKOFF = "rt still backoff" # Further tallies asked before comparing again
+            # This spell's comparing passes with them standing, up to PAID_SPELL_PASSES; one past it
+            # after a pass that wrote most of them where they stood.
+            SPELL_PASSES = "rt spell passes"
+            ENTRY_BITS = "rt entry bits"       # Each entry's upper bits, in a comparing pass
             MOST_SPRITES = 128
             # Where the lowest entry written starts in the table, four bytes an entry. Entries are
             # handed out counting down: the back-most sprite is placed first, in the last entry,
@@ -292,7 +322,7 @@ module VBlank
 
             def reserve(memory, bar: false, row_held: false, alone_flag_in_line_table: false, bends: false, scene_bends: false, tile_runs: [], math_turns: false, bar_covers: false,
                         tile_sizes: false, scene_tiles: false, scene_background_tiles: false, held_runs: {}, third_layer: false,
-                        boxes: false)
+                        boxes: false, sprites: MOST_SPRITES)
               memory.reserve(ROW_HELD, 2) if row_held
               memory.reserve(ROW_HELD_ALONE, 2) if alone_flag_in_line_table
               memory.reserve(SCENE_TILES, SCENE_TILES_BYTES) if scene_tiles
@@ -314,13 +344,24 @@ module VBlank
                 end
               end
               memory.reserve_far(SHADOW_OAM, 545) # a byte past the table, for the word read at its last
-              memory.reserve_far(DRAWN, 2 + (MOST_SPRITES * DRAWN_BYTES))
+              memory.reserve_far(DRAWN, 2 + (sprites * DRAWN_BYTES))
               memory.reserve(NEXT_ENTRY_AT, 2)
               memory.reserve(LAST_ENTRY_AT, 2)
               memory.reserve(DRAWN_END, 2)
+              reserve_left_standing(memory) if sprites.positive?
               memory.reserve(LAYERS, layer_maps(third_layer).length * LAYER_STATE_BYTES)
               memory.reserve(CELLS, 2)
               memory.reserve_table(CELL_ENTRIES, MOST_CELLS * 4)
+            end
+
+            # What leaving a sprite that has not changed works with (#emit_sprites).
+            def reserve_left_standing(memory)
+              tallies = [PLACE_TALLY, REWRITTEN_TALLY]
+              spells = [WRITING_PASSES, STILL_PASSES, STILL_BACKOFF, SPELL_PASSES]
+              [COMPARE_END, *tallies, *spells].each do |name|
+                memory.reserve(name, 2)
+              end
+              memory.reserve_far(ENTRY_BITS, MOST_SPRITES * 4) # by the entry's offset in the table
             end
 
             # +work+ is four words of the direct page the routines use. +bar+ for a game with a
@@ -340,13 +381,14 @@ module VBlank
                      see_through: nil, sprite_depths: false, big_tiles: 0, sprite_squares: false, mostly_square: false,
                      changing_colors: false,
                      math_turns: false, scene_bars: false, held_runs: {}, third_layer: false, held_hides_sprites: false,
-                     sprites_over_picture: false, cells_dropped: false)
+                     sprites_over_picture: false, cells_dropped: false, sprites: MOST_SPRITES)
               emit_start(asm, memory, painted, see_through, big_tiles, changing_colors, math_turns, third_layer,
                          sprites_over_picture: sprites_over_picture)
               emit_see_through_math(asm, memory) if math_turns
               emit_scene_tiles_noted(asm, memory) if memory.reserved?(SCENE_TILES)
               emit_scene_background_tiles_noted(asm, memory) if memory.reserved?(SCENE_BACKGROUND_TILES)
-              emit_sprites(asm, memory, work, sprite_depths, sprite_squares, mostly_square)
+              emit_sprites(asm, memory, work, sprites: sprites, depths: sprite_depths, squares: sprite_squares,
+                                              mostly_square: mostly_square)
               emit_backgrounds(asm, memory, work, third_layer, cells_dropped)
               emit_bar(asm, memory, scene_bars: scene_bars) if bar
               emit_bends_prepare(asm, memory, work, bent, banded) unless bent.empty?
@@ -692,6 +734,46 @@ module VBlank
             # in all four places of a byte, and a table in the cartridge picks the entry's own place
             # out of them with nothing shifted.
             #
+            # +sprites+ is the most a pass can place (Carries#sprites), which the notes hold.
+            #
+            # ### Leaving a sprite that has not changed
+            #
+            # A sprite that stands still is in the table already, so writing it again is work for
+            # nothing. What a pass notes of each call for a reader — whose, which picture, where —
+            # is also what a later pass can compare with. A call whose picture, place and priority
+            # are those of the same call a pass ago, with the table standing where that call found
+            # it, would write the very entries that are there: nothing is written, and the next
+            # entry becomes the one where that call ended. So each note holds where its call ended,
+            # and once a call ends somewhere else, every call after it writes as usual.
+            #
+            # Comparing is work of its own, which a pass whose sprites all move would pay for
+            # nothing. So a pass compares only once the sprites have stood for a while, and a
+            # writing pass costs about what it would with no comparing at all: one in
+            # WRITING_PASSES_A_TALLY is a tallying pass, which counts the sprites at the place noted
+            # by the pass before, and the rest only note. After LEAST_STILL_TALLIES tallies running
+            # with at least half of the sprites standing, passes compare, until one finds fewer.
+            #
+            # A sprite can stand and be written all the same: it shows another picture, a call
+            # before it ended somewhere else, or it is left of the screen, where no place is left
+            # alone. A comparing pass counts those too (REWRITTEN_TALLY), and one that wrote at
+            # least half of its sprites saved too little. A spell that had not paid ends there, as
+            # for sprites that moved. One that had goes on through one such pass, and ends at a
+            # second running: pictures that all change together now and then cost that one pass.
+            #
+            # Sprites that all step together every few passes would set comparing off again and
+            # again, for too few passes to make up for the dear ones at each end. So a spell of
+            # comparing shorter than PAID_SPELL_PASSES asks for more tallies before the next, twice
+            # as many each time, to a limit; a longer one asks for the first number again. The
+            # cursor in the notes (DRAWN_END) has its top bit set in a comparing pass and the next
+            # in a tallying one. Either is past the notes' end as a number with no sign, so the one
+            # test a call makes for room in them also sends it to its own code, and a writing pass
+            # that only notes pays nothing.
+            #
+            # A comparing pass cannot start the upper table over, since it leaves entries as they
+            # are. So it keeps each entry's two bits apart too (ENTRY_BITS), and an entry whose
+            # bits differ flips the difference in the table. The first comparing pass after a
+            # writing one starts both over, and writes every sprite, having no note it can trust.
+            #
             # ### Which entries are hidden
             #
             # Entries are handed out counting down from the last, so a pass writes the ones from
@@ -699,33 +781,172 @@ module VBlank
             # already, so a pass hides only what the last one wrote and it did not: nothing where
             # the same sprites stay. At power-on work RAM is clear (Boot), so the first pass hides
             # every entry it does not write.
-            def emit_sprites(asm, memory, work, depths = false, squares = false, mostly_square = false)
+            def emit_sprites(asm, memory, work, sprites:, depths: false, squares: false, mostly_square: false)
+              return emit_no_sprites(asm, memory, work) if sprites.zero?
+
               emit_sprites_begin(asm, memory, mostly_square)
               emit_sprites_end(asm, memory, work)
-              emit_sprite_place(asm, memory, work, depths, squares)
+              emit_sprite_place(asm, memory, work, sprites, depths, squares)
+            end
+
+            # A game that shows no sprite: every entry of the table hidden once, at the start.
+            def emit_no_sprites(asm, memory, work)
+              asm.label("rt_sprites_begin")
+              emit_upper_started(asm, memory, false)
+              asm.lda(MOST_SPRITES * 4)
+              asm.sta(asm.abs(memory[NEXT_ENTRY_AT]))
+              asm.rtl
+              asm.label("rt_sprites_end")
+              emit_hide_unwritten(asm, memory, work)
             end
 
             def emit_sprites_begin(asm, memory, mostly_square)
-              oam = memory[SHADOW_OAM]
+              count = memory[DRAWN]
+              cursor = memory[DRAWN_END]
+              bits = memory[ENTRY_BITS]
+
               asm.label("rt_sprites_begin")
-              asm.lda(mostly_square ? ALL_SIZE_BITS * 0x101 : 0)
-              16.times { |word| asm.sta(asm.long(oam + SPRITE_UPPER_BITS + (word * 2))) }
-              asm.stz(asm.abs(memory[DRAWN_END]))
+              asm.lda(asm.abs(memory[STILL_PASSES]))
+              asm.sec
+              asm.sbc(LEAST_STILL_TALLIES)
+              asm.bcc("rt_sprites_begin_written")
+              asm.cmp(asm.abs(memory[STILL_BACKOFF]))
+              asm.bcs("rt_sprites_begin_compared")
+              asm.label("rt_sprites_begin_written")
+              emit_upper_started(asm, memory, mostly_square)
+              asm.stz(asm.abs(cursor))
+              asm.lda(asm.abs(memory[WRITING_PASSES]))
+              asm.inc
+              asm.and_a(WRITING_PASSES_A_TALLY - 1)
+              asm.sta(asm.abs(memory[WRITING_PASSES]))
+              asm.bne("rt_sprites_begin_ready")
+              asm.lda(TALLYING)
+              asm.sta(asm.abs(cursor))
+              asm.bra("rt_sprites_begin_ready")
+              asm.label("rt_sprites_begin_compared")
+              # Notes are trusted as far as the last pass's cursor, when that pass compared too.
+              asm.lda(asm.abs(cursor))
+              asm.bmi("rt_sprites_begin_trusted")
+              emit_upper_started(asm, memory, mostly_square)
+              asm.lda(0)
+              asm.ldx((MOST_SPRITES * 4) - 4)
+              asm.label("rt_sprites_begin_bits")
+              asm.sta(asm.long_x(bits))
+              4.times { asm.dex }
+              asm.bpl("rt_sprites_begin_bits")
+              asm.label("rt_sprites_begin_trusted")
+              asm.sta(asm.abs(memory[COMPARE_END]))
+              asm.stz(asm.abs(memory[REWRITTEN_TALLY]))
+              asm.lda(COMPARING)
+              asm.sta(asm.abs(cursor))
+              asm.label("rt_sprites_begin_ready")
+              # A frame can end while the notes are part this pass's and part the last's: a reader
+              # is told, and reads as far as this pass has got (PictureRows).
+              asm.lda(asm.long(count))
+              asm.ora(NOTES_OPEN)
+              asm.sta(asm.long(count))
+              asm.stz(asm.abs(memory[PLACE_TALLY]))
               asm.lda(MOST_SPRITES * 4)
               asm.sta(asm.abs(memory[NEXT_ENTRY_AT]))
               asm.rtl
             end
 
-            # The count of sprites noted for a reader, and the entries hidden that the last pass
-            # wrote and this one did not.
-            def emit_sprites_end(asm, memory, work)
+            # Every byte of the upper table as most entries will want it.
+            def emit_upper_started(asm, memory, mostly_square)
               oam = memory[SHADOW_OAM]
-              stop = work
+              asm.lda(mostly_square ? ALL_SIZE_BITS * 0x101 : 0)
+              16.times { |word| asm.sta(asm.long(oam + SPRITE_UPPER_BITS + (word * 2))) }
+            end
+
+            # The count of sprites noted for a reader, whether the next pass compares, and the
+            # entries hidden that the last pass wrote and this one did not.
+            def emit_sprites_end(asm, memory, work)
+              count = memory[DRAWN]
 
               asm.label("rt_sprites_end")
               asm.lda(asm.abs(memory[DRAWN_END]))
-              3.times { asm.lsr } # eight bytes a sprite
-              asm.sta(asm.long(memory[DRAWN]))
+              asm.tax
+              asm.and_a(CURSOR_OFFSET)
+              4.times { asm.lsr } # sixteen bytes a sprite
+              asm.sta(asm.long(count))
+              asm.cpx(TALLYING)
+              asm.bcc("rt_sprites_end_counted") # a writing pass that counted nothing
+              emit_stillness_counted(asm, memory)
+              asm.label("rt_sprites_end_counted")
+              emit_hide_unwritten(asm, memory, work)
+            end
+
+            # After a tallying or a comparing pass, its cursor in X: at least as many sprites still
+            # as not count toward comparing, and fewer put it off, further where the comparing that
+            # ends here did not pay.
+            def emit_stillness_counted(asm, memory)
+              count = memory[DRAWN]
+              still = memory[STILL_PASSES]
+              backoff = memory[STILL_BACKOFF]
+              spell = memory[SPELL_PASSES]
+
+              asm.lda(asm.abs(memory[PLACE_TALLY]))
+              asm.asl
+              asm.cpx(COMPARING)
+              asm.bcs("rt_sprites_end_compared")
+              asm.cmp(asm.long(count))
+              asm.bcc("rt_sprites_end_moved")
+              asm.inc(asm.abs(still))
+              asm.bra("rt_sprites_end_counted")
+              asm.label("rt_sprites_end_compared") # the tally is of the moved
+              asm.cmp(asm.long(count))
+              asm.beq("rt_sprites_end_few_moved")
+              asm.bcs("rt_sprites_end_spell_over")
+              asm.label("rt_sprites_end_few_moved")
+              asm.lda(asm.abs(memory[REWRITTEN_TALLY]))
+              asm.beq("rt_sprites_end_stood")
+              asm.clc
+              asm.adc(asm.abs(memory[PLACE_TALLY]))
+              asm.asl
+              asm.cmp(asm.long(count))
+              asm.beq("rt_sprites_end_stood")
+              asm.bcc("rt_sprites_end_stood")
+              # Most were written, moved or not: a spell that has just paid goes through one such
+              # pass, marked a count past paid. Any other ends here: unpaid, or the second running.
+              asm.lda(asm.abs(spell))
+              asm.cmp(PAID_SPELL_PASSES)
+              asm.bne("rt_sprites_end_spell_over")
+              asm.inc(asm.abs(spell))
+              asm.bra("rt_sprites_end_counted")
+              asm.label("rt_sprites_end_stood")
+              asm.lda(asm.abs(spell))
+              asm.cmp(PAID_SPELL_PASSES)
+              asm.bcc("rt_sprites_end_paying")
+              asm.lda(PAID_SPELL_PASSES - 1) # paid, with no mark
+              asm.label("rt_sprites_end_paying")
+              asm.inc
+              asm.sta(asm.abs(spell))
+              asm.bra("rt_sprites_end_counted")
+              asm.label("rt_sprites_end_spell_over")
+              asm.lda(asm.abs(spell))
+              asm.cmp(PAID_SPELL_PASSES)
+              asm.bcs("rt_sprites_end_paid")
+              asm.lda(asm.abs(backoff))
+              asm.asl
+              asm.adc(LEAST_STILL_TALLIES) # the carry is clear: the number is small
+              asm.cmp(MOST_STILL_BACKOFF + 1)
+              asm.bcc("rt_sprites_end_put_off")
+              asm.lda(MOST_STILL_BACKOFF)
+              asm.label("rt_sprites_end_put_off")
+              asm.sta(asm.abs(backoff))
+              asm.bra("rt_sprites_end_moved")
+              asm.label("rt_sprites_end_paid")
+              asm.stz(asm.abs(backoff))
+              asm.label("rt_sprites_end_moved")
+              asm.stz(asm.abs(still))
+              asm.stz(asm.abs(spell))
+            end
+
+            # Every entry from where the last pass stopped to where this one did, hidden.
+            def emit_hide_unwritten(asm, memory, work)
+              oam = memory[SHADOW_OAM]
+              stop = work
+
               asm.lda(asm.abs(memory[NEXT_ENTRY_AT]))
               asm.sta(asm.direct(stop))
               asm.ldx(asm.abs(memory[LAST_ENTRY_AT]))
@@ -742,19 +963,15 @@ module VBlank
               asm.rtl
             end
 
-            def emit_sprite_place(asm, memory, work, depths, squares)
-              reach = piece_reach(squares)
-              stride = piece_bytes(squares)
+            # The direct page rt_sprite_place works in, +work+'s four words: the picture's pieces
+            # (three bytes and a spare), a word for the upper table's flip, and a piece's down.
+            PlaceScratch = Data.define(:pointer, :spare, :piece_y)
+
+            def emit_sprite_place(asm, memory, work, sprites, depths, squares)
+              scratch = PlaceScratch.new(pointer: work, spare: work + 4, piece_y: work + 6)
               r = ->(n) { Memory.register(n) }
-              # Where the picture's pieces end: R5, or R6 where R5 is the sixth number, the priority
-              # bits flipped in each piece's attributes (in front of every background, 3, made 2 or
-              # 1).
-              stop = depths ? r.call(6) : r.call(5)
-              oam = memory[SHADOW_OAM]
+              cursor = memory[DRAWN_END]
               drawn = memory[DRAWN]
-              pointer = work # the picture's pieces, three bytes and a spare
-              spare = work + 4
-              piece_y = work + 6
 
               asm.label("rt_sprite_place")
               # The pose: in the table, or no sprite.
@@ -772,27 +989,194 @@ module VBlank
               asm.lda(asm.ind_long_y(r.call(0))) # the picture's number
               asm.sta(asm.direct(r.call(1)))
               # What a reader is told: whose, which picture, where.
-              asm.ldx(asm.abs(memory[DRAWN_END]))
-              asm.cpx(MOST_SPRITES * DRAWN_BYTES)
-              asm.bcs("rt_sprite_place_noted")
-              asm.sta(asm.long_x(drawn, 4))
-              [4, 2, 3].zip([2, 6, 8]) do |number, at|
+              asm.ldx(asm.abs(cursor))
+              asm.cpx(sprites * DRAWN_BYTES)
+              asm.branch_long(:bcs, "rt_sprite_place_other")
+              asm.sta(asm.long_x(drawn, NOTE_PICTURE))
+              [[4, NOTE_WHOSE], [2, NOTE_X], [3, NOTE_Y]].each do |number, at|
                 asm.lda(asm.direct(r.call(number)))
                 asm.sta(asm.long_x(drawn, at))
               end
               asm.txa
               asm.adc(DRAWN_BYTES) # the carry is clear, from the bound
-              asm.sta(asm.abs(memory[DRAWN_END]))
+              asm.sta(asm.abs(cursor))
               asm.label("rt_sprite_place_noted")
-              # A place from 0 to 32767 each way goes straight on; any other is looked at whole.
+              emit_far_place_test(asm, "rt_sprite_place")
+              emit_sprite_pieces(asm, memory, scratch, sprites, depths, squares, comparing: false)
+
+              emit_tallied_note(asm, memory, sprites)
+              emit_compared_note(asm, memory, depths, sprites)
+              emit_sprite_pieces(asm, memory, scratch, sprites, depths, squares, comparing: true)
+              emit_trust_ended(asm, memory)
+
+              # For each entry, by its place in the table: its two bits' place in its byte of the
+              # upper table, and which byte that is.
+              asm.label("rt_sprite_upper")
+              asm.data_words(*(0...MOST_SPRITES).flat_map { |entry| [3 << ((entry & 3) * 2), entry >> 2] })
+              return if squares
+
+              asm.label("rt_sprite_row_bits")
+              4.times { |row| asm.data_bytes(*(0..3).map { |bits| bits << (row * 2) }) }
+            end
+
+            # A call whose cursor, in X, is not in the notes: a comparing pass's, a tallying one's,
+            # or one past what the notes hold. A tallying pass notes its call as any writing pass
+            # does, its notes indexed from TALLYING bytes before where they start, and counts a
+            # place noted there already.
+            def emit_tallied_note(asm, memory, sprites)
+              r = ->(n) { Memory.register(n) }
+              drawn = memory[DRAWN] - TALLYING
+
+              asm.label("rt_sprite_place_other")
+              asm.cpx(COMPARING)
+              asm.branch_long(:bcs, "rt_sprite_place_compared")
+              asm.cpx(TALLYING)
+              asm.branch_long(:bcc, "rt_sprite_place_noted")
+              asm.cpx(TALLYING + (sprites * DRAWN_BYTES))
+              asm.branch_long(:bcs, "rt_sprite_place_noted")
+              asm.sta(asm.long_x(drawn, NOTE_PICTURE))
+              asm.lda(asm.direct(r.call(4)))
+              asm.sta(asm.long_x(drawn, NOTE_WHOSE))
+              emit_place_noted(asm, memory, drawn, "rt_sprite_place_tallied")
+              asm.txa
+              asm.clc
+              asm.adc(DRAWN_BYTES)
+              asm.sta(asm.abs(memory[DRAWN_END]))
+              asm.brl("rt_sprite_place_noted")
+            end
+
+            # A sprite's place noted at X in +drawn+, and counted where it is the place noted there
+            # already: then it falls through with A equal to what was compared, and the carry set.
+            def emit_place_noted(asm, memory, drawn, name)
+              r = ->(n) { Memory.register(n) }
+              asm.lda(asm.direct(r.call(2)))
+              asm.cmp(asm.long_x(drawn, NOTE_X))
+              asm.bne("#{name}_moved_across")
+              asm.lda(asm.direct(r.call(3)))
+              asm.cmp(asm.long_x(drawn, NOTE_Y))
+              asm.bne("#{name}_moved_down")
+              asm.inc(asm.abs(memory[PLACE_TALLY]))
+              asm.bra("#{name}_placed_as_noted")
+              asm.label("#{name}_moved_across")
+              asm.sta(asm.long_x(drawn, NOTE_X))
+              asm.lda(asm.direct(r.call(3)))
+              asm.label("#{name}_moved_down")
+              asm.sta(asm.long_x(drawn, NOTE_Y))
+              asm.label("#{name}_placed_as_noted")
+            end
+
+            # A place from 0 to 32767 each way falls through; any other goes to +name+'s far test,
+            # to be looked at whole.
+            def emit_far_place_test(asm, name)
+              r = ->(n) { Memory.register(n) }
               asm.lda(asm.direct(r.call(2)))
               asm.ora(asm.direct(r.call(3)))
-              asm.bmi("rt_sprite_place_far")
+              asm.branch_long(:bmi, "#{name}_far")
               asm.lda(asm.direct(r.call(2) + 2))
               asm.ora(asm.direct(r.call(3) + 2))
-              asm.bne("rt_sprite_place_far")
-              # The picture's pieces.
-              asm.label("rt_sprite_place_near")
+              asm.branch_long(:bne, "#{name}_far")
+            end
+
+            # A comparing pass's note, at the cursor X, whose top bit is set — so the notes are
+            # indexed from COMPARING bytes before where they start. A call that is as noted, up to
+            # where the notes are trusted, ends here; any other goes on to write its pieces.
+            #
+            # A place left of the screen, above it or past sixteen bits is noted with its picture
+            # marked, which no call compares as. So a call whose place matches a note with its
+            # picture is one from 0 to 32767 each way, and needs no test of that beyond the top
+            # halves.
+            def emit_compared_note(asm, memory, depths, sprites)
+              r = ->(n) { Memory.register(n) }
+              drawn = memory[DRAWN] - COMPARING
+              name = "rt_sprite_place_compared"
+
+              asm.label(name)
+              asm.cpx(COMPARING | (sprites * DRAWN_BYTES))
+              asm.branch_long(:bcs, "#{name}_unnoted_place")
+              asm.lda(asm.direct(r.call(4)))
+              asm.sta(asm.long_x(drawn, NOTE_WHOSE))
+              asm.lda(asm.direct(r.call(2) + 2))
+              asm.ora(asm.direct(r.call(3) + 2))
+              asm.bne("#{name}_wide")
+              asm.lda(asm.direct(r.call(2)))
+              asm.cmp(asm.long_x(drawn, NOTE_X))
+              asm.bne("#{name}_moved_across")
+              asm.lda(asm.direct(r.call(3)))
+              asm.cmp(asm.long_x(drawn, NOTE_Y))
+              asm.bne("#{name}_moved_down")
+              asm.cpx(asm.abs(memory[COMPARE_END]))
+              asm.bcs("#{name}_changed")
+              asm.lda(asm.direct(r.call(1)))
+              asm.cmp(asm.long_x(drawn, NOTE_PICTURE))
+              asm.bne("#{name}_rewritten")
+              if depths
+                asm.lda(asm.direct(r.call(5)))
+                asm.cmp(asm.long_x(drawn, NOTE_PRIORITY))
+                asm.bne("#{name}_rewritten")
+              end
+              # As noted: its entries are in the table.
+              asm.lda(asm.long_x(drawn, NOTE_END))
+              asm.sta(asm.abs(memory[NEXT_ENTRY_AT]))
+              asm.txa
+              asm.adc(DRAWN_BYTES - 1) # and the carry, set by the last that matched
+              asm.sta(asm.abs(memory[DRAWN_END]))
+              asm.rtl
+              # A top half that is not nought: left of the screen, above it, or far off it.
+              asm.label("#{name}_wide")
+              asm.lda(asm.direct(r.call(2)))
+              asm.cmp(asm.long_x(drawn, NOTE_X))
+              asm.bne("#{name}_moved_across")
+              asm.lda(asm.direct(r.call(3)))
+              asm.cmp(asm.long_x(drawn, NOTE_Y))
+              asm.bne("#{name}_moved_down")
+              # Written though it stands where it stood.
+              asm.label("#{name}_rewritten")
+              asm.inc(asm.abs(memory[REWRITTEN_TALLY]))
+              asm.bra("#{name}_changed")
+              asm.label("#{name}_moved_across")
+              asm.sta(asm.long_x(drawn, NOTE_X))
+              asm.lda(asm.direct(r.call(3)))
+              asm.label("#{name}_moved_down")
+              asm.sta(asm.long_x(drawn, NOTE_Y))
+              asm.inc(asm.abs(memory[PLACE_TALLY]))
+              asm.label("#{name}_changed")
+              if depths
+                asm.lda(asm.direct(r.call(5)))
+                asm.sta(asm.long_x(drawn, NOTE_PRIORITY))
+              end
+              asm.lda(asm.direct(r.call(2)))
+              asm.ora(asm.direct(r.call(3)))
+              asm.bmi("#{name}_marked")
+              asm.lda(asm.direct(r.call(2) + 2))
+              asm.ora(asm.direct(r.call(3) + 2))
+              asm.bne("#{name}_marked")
+              asm.lda(asm.direct(r.call(1)))
+              asm.sta(asm.long_x(drawn, NOTE_PICTURE))
+              asm.brl("#{name}_near")
+              asm.label("#{name}_marked")
+              asm.lda(asm.direct(r.call(1)))
+              asm.ora(NOTED_FAR)
+              asm.sta(asm.long_x(drawn, NOTE_PICTURE))
+              asm.label("#{name}_unnoted_place")
+              emit_far_place_test(asm, name)
+              asm.brl("#{name}_near")
+            end
+
+            # A picture's pieces written from the entry after NEXT_ENTRY_AT down, then where they
+            # ended. +comparing+ for a comparing pass's copy, which keeps each entry's upper bits
+            # apart and notes where it ended.
+            def emit_sprite_pieces(asm, memory, scratch, sprites, depths, squares, comparing:)
+              reach = piece_reach(squares)
+              r = ->(n) { Memory.register(n) }
+              name = comparing ? "rt_sprite_place_compared" : "rt_sprite_place"
+              # Where the picture's pieces end: R5, or R6 where R5 is the sixth number, the priority
+              # bits flipped in each piece's attributes (in front of every background, 3, made 2 or
+              # 1).
+              stop = depths ? r.call(6) : r.call(5)
+              oam = memory[SHADOW_OAM]
+              pointer = scratch.pointer
+
+              asm.label("#{name}_near")
               asm.lda(asm.direct(r.call(1)))
               asm.asl
               asm.adc(asm.direct(r.call(1))) # × 3: a 24-bit place each
@@ -803,20 +1187,21 @@ module VBlank
               asm.sta(asm.direct(pointer + 1))
               asm.lda(asm.ind_long(pointer)) # where its pieces end
               asm.cmp(2)
-              asm.beq("rt_sprite_place_none")
+              asm.branch_long(:beq, "#{name}_off")
               asm.sta(asm.direct(stop))
               asm.ldx(asm.abs(memory[NEXT_ENTRY_AT])) # where the last entry written starts
               asm.ldy(2)
               # Down. A piece's places come with the reach added, so one test with no sign tells
               # that it is on the screen: from its reach above to 223.
-              asm.label("rt_sprite_place_piece")
+              asm.label("#{name}_piece")
               asm.lda(asm.ind_long_y(pointer))
               asm.clc
               asm.adc(asm.direct(r.call(3)))
               asm.cmp(SCREEN_HEIGHT + reach)
-              asm.bcs("rt_sprite_place_off_down")
+              # The comparing copy's loop is longer, past what a short branch reaches.
+              comparing ? asm.branch_long(:bcs, "#{name}_off_down") : asm.bcs("#{name}_off_down")
               asm.sbc(reach - 1) # with the borrow of the clear carry, less the reach
-              asm.sta(asm.direct(piece_y))
+              asm.sta(asm.direct(scratch.piece_y))
               # Across: from the piece's reach left of the screen to 255.
               asm.iny
               asm.iny
@@ -824,78 +1209,160 @@ module VBlank
               asm.clc
               asm.adc(asm.direct(r.call(2)))
               asm.cmp(SCREEN_WIDTH + reach)
-              asm.bcs("rt_sprite_place_off_across")
+              comparing ? asm.branch_long(:bcs, "#{name}_off_across") : asm.bcs("#{name}_off_across")
               # The entry: the next free, counting down, or none with the table full.
               4.times { asm.dex }
-              asm.bmi("rt_sprite_place_full")
+              comparing ? asm.branch_long(:bmi, "#{name}_full") : asm.bmi("#{name}_full")
               asm.sbc(reach - 1)
-              asm.bmi("rt_sprite_place_left") # across's ninth bit set, in the upper table
-              emit_sprite_entry(asm, oam, pointer, piece_y, r.call(5), depths)
+              # Across's ninth bit set, in the upper table.
+              comparing ? asm.branch_long(:bmi, "#{name}_left") : asm.bmi("#{name}_left")
+              emit_sprite_entry(asm, oam, pointer, scratch.piece_y, r.call(5), depths)
               if squares
                 asm.iny
                 asm.iny
-                asm.lda(asm.ind_long_y(pointer)) # the size bits it differs in
-                asm.branch_long(:bne, "rt_sprite_place_upper")
               end
-              asm.label("rt_sprite_place_next")
+              if comparing
+                emit_upper_difference(asm, memory, scratch, squares, left: false, name: name)
+              elsif squares
+                asm.lda(asm.ind_long_y(pointer)) # the size bits it differs in
+                asm.branch_long(:bne, "#{name}_upper")
+              end
+              asm.label("#{name}_next")
               asm.iny
               asm.iny
               asm.cpy(asm.direct(stop))
-              asm.branch_long(:bne, "rt_sprite_place_piece")
-              asm.label("rt_sprite_place_done")
+              asm.branch_long(:bne, "#{name}_piece")
+              asm.label("#{name}_done")
               asm.stx(asm.abs(memory[NEXT_ENTRY_AT]))
-              asm.rtl
+              comparing ? emit_compared_end(asm, memory, name, sprites) : asm.rtl
               # A place that does not fit sixteen bits is off the screen whatever the piece: its top
               # half is then more than the sign of its low half.
-              asm.label("rt_sprite_place_far")
+              asm.label("#{name}_far")
               [r.call(2), r.call(3)].each do |at|
                 asm.lda(asm.direct(at))
                 asm.asl
                 asm.lda(asm.direct(at + 2))
                 asm.adc(0)
-                asm.branch_long(:bne, "rt_sprite_place_off")
+                asm.branch_long(:bne, "#{name}_off")
               end
-              asm.brl("rt_sprite_place_near")
-              asm.label("rt_sprite_place_off")
-              asm.rtl
-              asm.label("rt_sprite_place_off_down")
+              asm.brl("#{name}_near")
+              asm.label("#{name}_off")
+              if comparing
+                asm.ldx(asm.abs(memory[NEXT_ENTRY_AT]))
+                asm.brl("#{name}_done")
+              else
+                asm.rtl
+              end
+              asm.label("#{name}_off_down")
               asm.iny
               asm.iny
-              asm.label("rt_sprite_place_off_across")
+              asm.label("#{name}_off_across")
               (squares ? 2 : 1).times do
                 asm.iny
                 asm.iny
               end
-              asm.brl("rt_sprite_place_next")
-              asm.label("rt_sprite_place_full")
+              asm.brl("#{name}_next")
+              asm.label("#{name}_full")
               asm.ldx(0)
-              asm.bra("rt_sprite_place_done")
-              asm.label("rt_sprite_place_left")
-              emit_sprite_entry(asm, oam, pointer, piece_y, r.call(5), depths)
+              asm.brl("#{name}_done")
+              asm.label("#{name}_left")
+              emit_sprite_entry(asm, oam, pointer, scratch.piece_y, r.call(5), depths)
               if squares
                 asm.iny
                 asm.iny
-                asm.lda(asm.ind_long_y(pointer))
-                asm.ora(ALL_ACROSS_BITS)
-              else
-                asm.lda(1)
               end
-              asm.label("rt_sprite_place_upper")
+              if comparing
+                emit_upper_difference(asm, memory, scratch, squares, left: true, name: name)
+                asm.brl("#{name}_next")
+                emit_difference_flipped(asm, memory, scratch, name)
+              else
+                if squares
+                  asm.lda(asm.ind_long_y(pointer))
+                  asm.ora(ALL_ACROSS_BITS)
+                else
+                  asm.lda(1)
+                end
+                asm.label("#{name}_upper")
+                if squares
+                  emit_sprite_upper_flip(asm, oam, scratch.spare)
+                else
+                  emit_sprite_upper_bits(asm, oam, scratch.spare)
+                end
+                asm.brl("#{name}_next")
+              end
+            end
+
+            # A comparing pass's entry at X given its two bits: where they differ from what it has,
+            # to +name+'s flip with the difference in A. +left+ for an entry with across's ninth bit
+            # set. With +squares+, Y is at the piece's size.
+            def emit_upper_difference(asm, memory, scratch, squares, left:, name:)
+              bits = memory[ENTRY_BITS]
               if squares
-                emit_sprite_upper_flip(asm, oam, spare)
-              else
-                emit_sprite_upper_bits(asm, oam, spare)
+                asm.lda(asm.ind_long_y(scratch.pointer))
+                asm.ora(ALL_ACROSS_BITS) if left
+              elsif left
+                asm.lda(ALL_ACROSS_BITS)
               end
-              asm.brl("rt_sprite_place_next")
-              if squares
-                # For each entry, by its place in the table: its two bits' place in its byte of the
-                # upper table, and which byte that is.
-                asm.label("rt_sprite_upper")
-                asm.data_words(*(0...MOST_SPRITES).flat_map { |entry| [3 << ((entry & 3) * 2), entry >> 2] })
+              if squares || left
+                asm.and_a(asm.long_x("rt_sprite_upper"))
+                asm.eor(asm.long_x(bits))
               else
-                asm.label("rt_sprite_row_bits")
-                4.times { |row| asm.data_bytes(*(0..3).map { |bits| bits << (row * 2) }) }
+                asm.lda(asm.long_x(bits)) # a small piece wants neither
               end
+              asm.branch_long(:bne, "#{name}_flip")
+            end
+
+            # The difference in A flipped into the entry at X, in ENTRY_BITS and the upper table.
+            def emit_difference_flipped(asm, memory, scratch, name)
+              bits = memory[ENTRY_BITS]
+              asm.label("#{name}_flip")
+              asm.sta(asm.direct(scratch.piece_y))
+              asm.eor(asm.long_x(bits))
+              asm.sta(asm.long_x(bits))
+              asm.lda(asm.direct(scratch.piece_y))
+              emit_sprite_upper_flip(asm, memory[SHADOW_OAM], scratch.spare)
+              asm.brl("#{name}_next")
+            end
+
+            # Where a comparing pass's call ended, noted beside it: where that is not where it
+            # ended before, every call after writes.
+            def emit_compared_end(asm, memory, name, sprites)
+              drawn = memory[DRAWN] - COMPARING
+              asm.txa
+              asm.ldx(asm.abs(memory[DRAWN_END]))
+              asm.cpx(COMPARING | (sprites * DRAWN_BYTES))
+              asm.bcs("#{name}_unnoted")
+              asm.cmp(asm.long_x(drawn, NOTE_END))
+              asm.beq("#{name}_ended_as_before")
+              asm.sta(asm.long_x(drawn, NOTE_END))
+              asm.jsr(asm.abs("rt_sprite_place_trust_ended"))
+              asm.label("#{name}_ended_as_before")
+              asm.txa
+              asm.clc
+              asm.adc(DRAWN_BYTES)
+              asm.sta(asm.abs(memory[DRAWN_END]))
+              asm.label("#{name}_unnoted")
+              asm.rtl
+            end
+
+            # No call after this one trusts its note, and the ones that would have are written, so
+            # they are counted. The cursor is this call's still. Out of line: in line, it would push
+            # the comparing piece loop's branches over it out of a short branch's reach.
+            def emit_trust_ended(asm, memory)
+              asm.label("rt_sprite_place_trust_ended")
+              asm.lda(asm.abs(memory[COMPARE_END]))
+              asm.stz(asm.abs(memory[COMPARE_END]))
+              asm.sec
+              asm.sbc(asm.abs(memory[DRAWN_END]))
+              asm.bcc("rt_sprite_place_trust_ended_done") # none was: this call is past them already
+              asm.beq("rt_sprite_place_trust_ended_done")
+              4.times { asm.lsr } # sixteen bytes a sprite, this call's among them
+              asm.dec
+              asm.clc
+              asm.adc(asm.abs(memory[REWRITTEN_TALLY]))
+              asm.sta(asm.abs(memory[REWRITTEN_TALLY]))
+              asm.label("rt_sprite_place_trust_ended_done")
+              asm.rts
             end
 
             # A piece's entry at X: across, whose sixteen bits put a byte over down's place, then

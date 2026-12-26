@@ -50,6 +50,20 @@ class TestSNESRuntimeCarries < Minitest::Test
     refute silent.songs
   end
 
+  # What keeps the sprites is sized by how many a pass can place.
+  def test_a_game_carries_places_for_the_sprites_it_can_show
+    two = carries do
+      screen :tiled
+      image(:dot, "r" => :red) { (["r" * 8] * 8).join("\n") }
+      sprite :one, image: :dot, at: [0, 0]
+      sprite :other, image: :dot, at: [8, 0]
+      game_loop {}
+    end
+
+    assert_equal 0, carries { game_loop { nil } }.sprites
+    assert_equal 2, two.sprites
+  end
+
   def test_every_fact_has_to_be_said
     assert_raises(ArgumentError) { SNES::Runtime::Carries.new(board: VBlank::Cartridge::SNESROM::PLAIN) }
   end

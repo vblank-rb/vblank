@@ -111,13 +111,26 @@ module VBlank
           # +drawn+ is the program's SpriteNames; the block reads a word of the running cartridge's
           # memory, given its address. A picture copied in other colours is named as the picture
           # it copies.
+          # While a pass is part way through noting them, the rows are those it has noted so far
+          # (#drawn_sprites_complete?).
           def drawn_sprite_rows(drawn)
             at = runtime.fetch(Runtime::Picture::DRAWN)
             signed = ->(value) { value >= 0x8000 ? value - 0x10000 : value }
-            Array.new(yield(at)) do |i|
+            count = yield(at)
+            if count.anybits?(Runtime::Picture::NOTES_OPEN)
+              cursor = yield(runtime.fetch(Runtime::Picture::DRAWN_END))
+              count = (cursor & Runtime::Picture::CURSOR_OFFSET) / Runtime::Picture::DRAWN_BYTES
+            end
+            Array.new(count) do |i|
               whose, picture, x, y = Array.new(4) { |word| yield(at + 2 + (i * Runtime::Picture::DRAWN_BYTES) + (word * 2)) }
+              picture &= ~Runtime::Picture::NOTED_FAR
               drawn.row(signed.call(whose), sprite_picture_names.fetch(picture, picture), signed.call(x), signed.call(y))
             end
+          end
+
+          # Whether the notes are of a whole pass, read as #drawn_sprite_rows reads them.
+          def drawn_sprites_complete?
+            yield(runtime.fetch(Runtime::Picture::DRAWN)).nobits?(Runtime::Picture::NOTES_OPEN)
           end
         end
 
