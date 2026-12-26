@@ -993,13 +993,15 @@ module VBlank
         # take the first items.
         rest = node.rest.is_a?(Prism::SplatNode) ? node.rest : nil
         targets = [*node.lefts, *node.rights]
-        receivers = targets.map { |target| target_receiver(target) }
+        receivers = node.lefts.map { |target| target_receiver(target) }
+        rest_receiver = target_receiver(rest.expression) if rest&.expression
+        receivers += node.rights.map { |target| target_receiver(target) }
         array = node.value.is_a?(Prism::ArrayNode) ? written_out_array(node) : value(node.value)
         left_items, rest_items, right_items = split_items(node, array)
         node.lefts.zip(left_items, receivers) do |target, given, receiver|
           write_target(target, settled(given, target), receiver) unless given.equal?(UNREAD_ITEM)
         end
-        write_target(rest.expression, rest_items, nil) if rest&.expression
+        write_target(rest.expression, rest_items, rest_receiver) if rest&.expression
         node.rights.zip(right_items, receivers.drop(node.lefts.size)) do |target, given, receiver|
           write_target(target, settled(given, target), receiver)
         end
@@ -1007,13 +1009,14 @@ module VBlank
       end
 
       # What a target of a multiple assignment is written through, worked out before the right side
-      # as Ruby does: a call target's receiver, a slot target's receiver and index, and nil for the
-      # rest.
+      # as Ruby does: a call target's receiver, a slot target's receiver and index, those of each
+      # target inside `(a, b)`, and nil for the rest.
       def target_receiver(target)
         case target
         when Prism::CallTargetNode then taken(value(target.receiver))
         when Prism::IndexTargetNode
           [taken(value(target.receiver)), (target.arguments&.arguments || []).map { |index| taken(value(index)) }]
+        when Prism::MultiTargetNode then target.lefts.map { |inner| target_receiver(inner) }
         end
       end
 
@@ -1123,8 +1126,8 @@ module VBlank
         refuse_not_built!(node, "`#{node.slice}`")
       end
 
-      # +given+ written into +target+, one target of a multiple assignment; +receiver+ is a call
-      # target's receiver, Taken.
+      # +given+ written into +target+, one target of a multiple assignment; +receiver+ is what
+      # #target_receiver gave for it.
       def write_target(target, given, receiver)
         case target
         when Prism::LocalVariableTargetNode then write_local(target, target.name, target.depth, given)
@@ -1133,7 +1136,7 @@ module VBlank
           apply(target, settled(receiver, target), target.name, [given], {})
         when Prism::IndexTargetNode
           apply(target, settled(receiver.first, target), :[]=, [*receiver.last.map { |index| settled(index, target) }, given], {})
-        when Prism::MultiTargetNode then write_nested_targets(target, given)
+        when Prism::MultiTargetNode then write_nested_targets(target, given, receiver)
         when Prism::ClassVariableTargetNode then refuse_class_variable!(target)
         else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
         end
@@ -1141,11 +1144,11 @@ module VBlank
 
       # +given+, an Array known while building, taken apart into the targets of `(a, b)` inside a
       # multiple assignment (`(a, b), c = pair, 3`); an item it lacks is nil, as in Ruby.
-      def write_nested_targets(target, given)
+      def write_nested_targets(target, given, receivers)
         refuse_not_built!(target, "`#{target.slice}` in a multiple assignment") unless target.rest.nil? && target.rights.empty?
 
         items = items_of_array(target, given)
-        target.lefts.each_with_index { |left, at| write_target(left, settled(items[at], left), nil) }
+        target.lefts.each_with_index { |left, at| write_target(left, settled(items[at], left), receivers[at]) }
         given
       end
 

@@ -5519,6 +5519,38 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_or_and_and_assign_on_a_hash_holding_nil
+    agrees("h[:a] ||= and &&= over nil and a number", reads: %i[m n], passes: 4) do
+      m = n = s = 0
+      game_loop do
+        s += 1
+        h = { a: nil, b: s }
+        h[:a] ||= 5
+        h[:b] ||= 9
+        m = h[:a] + h[:b]
+        g = { a: nil, b: s }
+        g[:a] &&= 7
+        g[:b] &&= 7
+        n = g[:b] + (g[:a] || 1)
+      end
+    end
+  end
+
+  def test_a_nested_target_written_through_a_receiver
+    agrees("(xs[1], a), b and (ps[0].x, a), b", reads: %i[m n a b], passes: 4) do
+      xs = [3, 1, 4]
+      ps = [AnswerDot.new(2, 1), AnswerDot.new(4, 0)]
+      a = b = m = n = k = 0
+      game_loop do
+        k += 1
+        (xs[1], a), b = [k, k + 1], 2
+        m = xs[1] + (a * 10) + (b * 100)
+        (ps[0].x, a), b = [k + 2, 3], 4
+        n = ps[0].x + (a * 10) + (b * 100)
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5

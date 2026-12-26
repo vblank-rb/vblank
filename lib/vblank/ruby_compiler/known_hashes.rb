@@ -185,7 +185,7 @@ module VBlank
           item = @places.write_field(hash, key, place(node))
           if dies
             item.note_set_each_pass
-          else
+          elsif item.handle # An item that has held nil alone has no variable yet.
             @builder.note_made_variable_source(item.handle.name, place(node).to_s)
           end
         end
