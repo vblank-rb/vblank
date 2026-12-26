@@ -299,6 +299,19 @@ module VBlank
       # nil; and the reads it has tried.
       attr_reader :stops_kept, :tried
 
+      # The refusal of the reading before, which this one was asked for after, or nil.
+      attr_reader :refusal
+
+      def after_refusal(error)
+        @refusal = error
+        self
+      end
+
+      # Would a reading of this block start with all that a reading of +other+ started with?
+      def read_as?(other) = reading_inputs == other.reading_inputs
+
+      protected def reading_inputs = [settings, known, played_onces, changing_sites, room_classes, watched_locals, stops_kept, tried]
+
       # This game, knowing all it knows, with the shortcut +name+ off (Shortcuts).
       def without_shortcut(name)
         settings = @settings.with(shortcuts: Shortcuts.without(*@settings.shortcuts.off, name))
@@ -356,7 +369,7 @@ module VBlank
         round = block
         # A build of its own, which may come after the game's: its files are asked of once (Source.checking_files_once).
         again = build_onces_known(block) { Source.checking_files_once { built = yield(block) } }
-        block = again || next_build(block, block.builder)
+        block = next_reading(block, block.builder, again)
         # The builder is let go once its round is over (GameBlock#release_builder), or this Ractor's
         # table of builds keeps every unpacking built in the process, with its programs.
         round.release_builder
@@ -448,7 +461,18 @@ module VBlank
     # no line names one.
     def stop_again(block, builder, error)
       stops = (builder.nil_answers.refused | builder.nil_answers.met_by(error)).to_set { |site| Places::NilStopSite.new(site: site) }
-      block.stopping_again(stops - block.known)
+      block.stopping_again(stops - block.known).after_refusal(builder.kept_error || error)
+    end
+
+    # The block to read the game again with after the reading of +block+, for which
+    # #build_onces_known gave +again+, or nil where that reading is kept. A reading that starts with
+    # all the last one started with can only give what it gave, and so for ever, so the build stops
+    # there, with the refusal that asked for it.
+    def next_reading(block, builder, again)
+      following = again || next_build(block, builder)
+      return following unless following&.read_as?(block)
+
+      raise following.refusal || IR::InvariantError.new("the game would be read again just as it was read")
     end
 
     # #settle, for a build whose program may still be unshaped (Builder#shaping_put_off?). Where

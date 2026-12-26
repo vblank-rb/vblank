@@ -136,7 +136,7 @@ module VBlank
         while block
           round = @block = block
           again = RubyCompiler.build_onces_known(round) { run_block(round, make) }
-          block = again || RubyCompiler.next_build(round, @builder)
+          block = RubyCompiler.next_reading(round, @builder, again)
           yield round if block_given? && (block.nil? || first_try?(block, round))
           round.release_builder if round.is_a?(RubyCompiler::GameBlock)
         end

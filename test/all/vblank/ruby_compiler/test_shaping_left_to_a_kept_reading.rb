@@ -12,6 +12,8 @@ class TestShapingLeftToAKeptReading < Minitest::Test
   # Counts calls in the whole process.
   runs_on_the_main_ractor!
 
+  Dot = Struct.new(:x, :y)
+
   # A method that calls itself, for a game whose refusal is made as the program is shaped.
   class SelfCaller
     def fib(number) = number < 2 ? number : fib(number - 1) + fib(number - 2)
@@ -109,5 +111,28 @@ class TestShapingLeftToAKeptReading < Minitest::Test
     end
 
     assert_match(/`fib` calls itself, and a timer's `on_tick` runs it/, error.message)
+  end
+
+  # The refusal is made only as the program is shaped, so the reading that tries the read of `xs`
+  # meets it first. Every read then stops the game, and the game read so again is refused the same.
+  def test_a_game_refused_as_it_is_shaped_by_a_reading_that_tries_reads_stops_building
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      compiled_program do
+        screen :tiled
+        xs = [1, 2, 3]
+        a = Array.new(4, fast: true) { |i| Dot.new(i, i) }
+        b = Array.new(4, fast: false) { |i| Dot.new(i, 9) }
+        t = 0
+        game_loop do
+          t += 1
+          a[t % 4] = Dot.new(t & 63, 1)
+          b[t % 4] = Dot.new(t & 31, 9)
+          q = xs[t % 4]
+          (0..q).each { |n| t += n }
+        end
+      end
+    end
+
+    assert_match(/`fast: false` on `b`, beside `fast: true` on `a`/, error.message)
   end
 end
