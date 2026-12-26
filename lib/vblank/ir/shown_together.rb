@@ -13,8 +13,13 @@ module VBlank
     #
     # - The arms of one `if` (and so of an `elsif` chain, and of a `case` written as one) never
     #   both show, so they count as the largest arm.
-    # - Tests of one variable against different fixed values count as the largest value's, when
-    #   no line between them writes the variable.
+    # - The tests of a block's lines say what values each variable can have where each line shows
+    #   (AllowedValues): `==` and `!=` a fixed value, `true` or `false`, and these joined with
+    #   `&&`, `||` and `!`. Two lines whose values of one variable do not meet never show together,
+    #   when no line between them writes that variable.
+    # - A local set to such a test says what the test does, where it is set on every pass and
+    #   nothing it reads is written before the line reads it: between the two for a line of words,
+    #   and at any point after the local for a sprite asked as it is placed.
     # - Everything else adds. When unsure, count both.
     #
     # A routine that one call alone runs is read where it is called, so a method that draws a
@@ -53,12 +58,25 @@ module VBlank
       WORD_FLAGS = %w[shown held gated gated_held].freeze
       WAITING_WORD_FLAGS = %w[held gated_held].freeze
 
+      # Lines of one block that show only where a test holds: what the test says of its variables
+      # (AllowedValues, by [variable, how often it had been written, how the sprites are held]), and
+      # the sprites they draw.
+      Tested = Data.define(:allowed, :names)
+
+      # A local set to a test: the test, the statement that set it, and how often each variable it
+      # reads, and the local, had been written once it was set.
+      Definition = Data.define(:test, :statement, :writes)
+
+      # How many choices of a value one block's tests are tried with, before the rest just add.
+      MOST_CHOICES = 1000
+
       def initialize(program)
         @program = program
         @reach_noted_for = reach_noted_for_flags
         @routines = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
         @read_at_call = routines_one_call_runs
         @rounds = 0 # how deep in statements that can run more than once a pass
+        @scenes = @routines.slice(*Movement.scene_dispatch_tests(program).keys) # the routines a pick of a scene runs
         @written = {}.compare_by_identity # by statement, the variables it can write
         @written_in_routine = {}
         @waiting_routines = {}
@@ -70,50 +88,53 @@ module VBlank
         @wanted = names.to_h { |name| [name, true] }
         @met = {}
         @weight = weight
-        shown = of_block(@program.children)
+        @writes = Hash.new(0) # by variable, the writes of it walked past
+        @waits = 0            # the statements that can wait for a frame, walked past
+        @definitions = {}     # by local, the Definition it was last set to
+        @choices = MOST_CHOICES
+        shown = of_block(@program.children, every_pass: true)
         shown + names.reject { |name| @met.key?(name) }
       end
 
       private
 
-      # What the statements of one block can show: each adds, but for tests of one variable.
-      def of_block(statements)
+      # What the statements of one block can show: each adds, but for lines whose tests cannot
+      # hold together. +every_pass+ is whether the block runs on every pass, so that a local it
+      # sets is what a line reading it later finds.
+      def of_block(statements, every_pass:)
         shown = []
-        tests = {} # by variable and how its sprites are held, what the tests of each value show
+        tested = []
         statements.each do |statement|
           next if statement.kind == :func && @read_at_call.key?(statement.name)
 
           written = written_by(statement)
           waits = waits?(statement)
-          ended = tests.keys.select { |name, held| written.include?(name) || (waits && held == :waiting_flag) }
-          ended.each { |key| shown.concat(heaviest(tests.delete(key).values)) }
-          name, value, held = value_test(statement)
-          if name && !written.include?(name) && !(waits && held == :waiting_flag)
-            by_value = (tests[[name, held]] ||= {})
-            by_value[value] = by_value.fetch(value, []) + of_statement(statement)
-          else
-            shown.concat(of_statement(statement))
-          end
+          @waits += 1 if waits
+          allowed = allowed_by(statement, written, waits)
+          names = of_statement(statement, every_pass: every_pass)
+          allowed.empty? ? shown.concat(names) : tested << Tested.new(allowed: allowed, names: names)
+          note_definition(statement) if every_pass
+          written.each_key { |name| @writes[name] += 1 }
         end
-        tests.each_value { |by_value| shown.concat(heaviest(by_value.values)) }
-        shown
+        shown + of_tested(tested)
       end
 
-      def of_statement(statement)
+      def of_statement(statement, every_pass:)
         case statement.kind
         when :object then of_object(statement)
         when :if then of_arms(statement)
-        when :repeat then in_rounds { of_block(statement.children) }
-        when :loop then of_loop(statement)
-        else of_block(statements_in(statement))
+        when :repeat then in_rounds { of_block(statement.children, every_pass: false) }
+        when :loop then of_loop(statement, every_pass)
+        when :func then keeping_definitions { of_block(statement.children, every_pass: runs_every_pass?(statement, every_pass)) }
+        else of_block(statements_in(statement), every_pass: runs_every_pass?(statement, every_pass))
         end
       end
 
       # The game loop's run is one pass, and a loop inside it can run its statements many times.
-      def of_loop(loop)
-        return of_block(loop.children) if loop.parent.equal?(@program)
+      def of_loop(loop, every_pass)
+        return of_block(loop.children, every_pass: every_pass) if loop.parent.equal?(@program)
 
-        in_rounds { of_block(loop.children) }
+        in_rounds { of_block(loop.children, every_pass: every_pass) }
       end
 
       def in_rounds
@@ -123,13 +144,33 @@ module VBlank
         @rounds -= 1
       end
 
+      # The block, what it sets locals to forgotten after it: a routine walked on its own, a
+      # scene's, sets them on its own scene's passes alone.
+      def keeping_definitions
+        around = @definitions.dup
+        yield
+      ensure
+        @definitions = around
+      end
+
+      # Does the block of +statement+ run on every pass its sprites can show? The loop of the game
+      # does, and a routine one call alone runs where the call does. A scene's routine does on every
+      # pass of its scene, and its sprites show on no other.
+      def runs_every_pass?(statement, around)
+        case statement.kind
+        when :loop, :call then around
+        when :func then @scenes.key?(statement.name)
+        else false
+        end
+      end
+
       def of_object(node)
         @met[node.name] = true
         @wanted.key?(node.name) ? [node.name] : []
       end
 
       def of_arms(test)
-        arms = [of_block(test.children), test.else ? of_block(test.else.children) : []]
+        arms = [of_block(test.children, every_pass: false), test.else ? of_block(test.else.children, every_pass: false) : []]
         one_arm_shows?(test) ? heaviest(arms) : arms.first + arms.last
       end
 
@@ -217,19 +258,135 @@ module VBlank
         parts[:part] == "ran" || flags.include?(parts[:part]) ? [parts[:number]] : []
       end
 
-      # The variable and value of a test such as `if @message == :one` with no `else`, whose
-      # sprites show only while it holds, and how they are held: :test, :flag, or :waiting_flag for
-      # the lines of a run that can wait part way. Nil for any other statement.
-      def value_test(statement)
-        return unless statement.kind == :if && (statement.else.nil? || statement.else.children.empty?)
+      # What the test of +statement+ says, for an `if` that draws in one arm alone (an `if` with
+      # no `else`, or an `unless`), whose sprites show only while its arm would run. Empty for any
+      # other statement, and for the variables +written+ in it.
+      #
+      # Each variable is named with how often it had been written, and with how the sprites are held
+      # to the arm, :test or :flag: lines held one way are only told apart from lines held the same
+      # way. A line whose run can wait part way shows what the last run drew until its flag is set
+      # again, so it is named with the waits passed too, and says nothing where it can wait itself.
+      def allowed_by(statement, written, waits)
+        return {} unless statement.kind == :if
+
+        drawing, other = [statement.children, statement.else&.children || []]
+        negated = drawing.empty?
+        drawing, other = [other, drawing] if negated
+        return {} unless other.empty?
 
         cond = statement.cond
-        return unless cond.kind == :binop && cond.op == :== && cond.lhs.kind == :var_ref && cond.rhs.kind == :int
-        ways = ways_held(statement.children, flags: WORD_FLAGS) { |factor| factor.same_shape?(cond) }
-        return if ways.empty?
+        ways = ways_held(drawing, flags: WORD_FLAGS) do |factor|
+          negated ? negation?(factor, cond) : factor.same_shape?(cond)
+        end
+        return {} if ways.empty?
 
-        held = ways.first == :flag && waiting_words?(statement.children) ? :waiting_flag : ways.first
-        [cond.lhs.name, cond.rhs.value, held]
+        held = ways.first == :flag && waiting_words?(drawing) ? [:flag, @waits] : ways.first
+        return {} if held.is_a?(Array) && waits
+
+        said = AllowedValues.of(cond, negated: negated) { |name| definition(name, read_on_line: held != :test) }
+        said.reject { |name, _| written.key?(name) }.transform_keys { |name| [name, @writes[name], held] }
+      end
+
+      # Keeps what the local +statement+ sets was set to, where that is a test.
+      def note_definition(statement)
+        return unless statement.kind == :set
+
+        test = statement.value
+        return unless test.kind == :binop && %i[== != and or].include?(test.op)
+
+        reads = test.walk.filter_map { |node| node.name if node.kind == :var_ref }
+        return if reads.include?(statement.var)
+
+        writes = reads.to_h { |name| [name, @writes[name]] }.merge(statement.var => @writes[statement.var] + 1)
+        @definitions[statement.var] = Definition.new(test: test, statement: statement, writes: writes)
+      end
+
+      # The test the local +name+ was last set to, or nil where it can no longer say what the local
+      # holds. A line of words shows what was so where the line ran (+read_on_line+), so nothing can
+      # be written between the two; the variable of a local no later line reads can hold another
+      # local after that. A sprite held by its test is asked as it is placed, after the pass, so
+      # nothing can be written after the local at all.
+      def definition(name, read_on_line:)
+        kept = @definitions[name] or return
+
+        current = kept.writes.all? do |read, count|
+          read_on_line ? @writes[read] == count : last_write(read) <= position(kept.statement)
+        end
+        kept.test if current
+      end
+
+      # Where each statement that runs stands in the order they run, and the last of those that
+      # writes each variable.
+      def run_order
+        @run_order ||= begin
+          positions = {}.compare_by_identity
+          written = {}
+          in_run_order(@program.children) do |statement|
+            here = positions[statement] = positions.length
+            Movement.written_by(statement).each { |name| written[name] = here }
+            next if statement.kind == :call && @read_at_call.key?(statement.target)
+
+            Reach.routines_named([statement]).each { |name| written_in_routine(name).each_key { |var| written[var] = here } }
+          end
+          [positions, written]
+        end
+      end
+
+      # The statements of +statements+ and inside them, each where it runs: a routine where it is
+      # called, a scene's where its scene is picked.
+      def in_run_order(statements, &block)
+        statements.each do |statement|
+          next if statement.kind == :func
+
+          yield statement
+          in_run_order(run_inside(statement), &block)
+        end
+      end
+
+      def run_inside(statement)
+        case statement.kind
+        when :if then [*statement.children, *statement.else&.children]
+        when :case then statement.clauses.flat_map { |_, target| @scenes[target]&.children || [] }
+        else statements_in(statement)
+        end
+      end
+
+      def position(statement) = run_order.first.fetch(statement)
+      def last_write(name) = run_order.last.fetch(name, -1)
+
+      # The largest of what the lines of +tested+ can show at once: those that say nothing of a
+      # variable add, those that share none are apart, and the rest are tried with each value of
+      # the variable most of them name.
+      def of_tested(tested)
+        free, named = tested.partition { |line| line.allowed.empty? }
+        free.flat_map(&:names) + sharing(named).flat_map { |group| of_sharing(group) }
+      end
+
+      # +tested+ in groups that name no variable of one another's.
+      def sharing(tested)
+        tested.reduce([]) do |groups, line|
+          joined, apart = groups.partition { |group| group.any? { |other| other.allowed.keys.intersect?(line.allowed.keys) } }
+          apart << (joined.flatten(1) << line)
+        end
+      end
+
+      def of_sharing(group)
+        return group.first.names if group.length == 1
+
+        key = group.flat_map { |line| line.allowed.keys }.tally.max_by(&:last).first
+        choices = choices_of(group, key)
+        @choices -= choices.length
+        return group.flat_map(&:names) if @choices.negative?
+
+        heaviest(choices.map { |there| of_tested(there.map { |line| line.with(allowed: line.allowed.except(key)) }) })
+      end
+
+      # For each value +key+ can have that changes which lines of +group+ show, those lines.
+      def choices_of(group, key)
+        sets = group.filter_map { |line| line.allowed[key] }
+        values = sets.flat_map(&:values).uniq
+        choices = values.map { |value| group.select { |line| line.allowed[key]&.allows?(value) != false } }
+        (choices << group.select { |line| line.allowed[key]&.allows_other? != false }).uniq
       end
 
       # Is every sprite under +statements+ shown by the flag of a line whose run can wait part way?
@@ -238,6 +395,7 @@ module VBlank
         sprites_hold?(statements) { |factor| flag_of?(factor, ran, WAITING_WORD_FLAGS) }
       end
 
+      # Does the visibility of every sprite under +statements+ hold a test the block accepts?
       def sprites_hold?(statements, &test)
         statements.all? do |statement|
           statement.walk.all? do |node|

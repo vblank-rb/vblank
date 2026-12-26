@@ -466,6 +466,125 @@ class ShownTogetherShortMatch < VBlank::Scene
   end
 end
 
+# Lines of status text at one place, each kept to its own moment by its test: a state, a local set
+# to one of two states, a true or false read both ways, and two of these at once. No pass shows
+# more than one of them on row 8, with one line under it at the end.
+class ShownTogetherStatus < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @ticks = 0
+    @state = :pick
+    @forced = false
+    @who = 0
+  end
+
+  def update
+    @ticks += 1
+    @forced = true if @ticks == 2
+    @state = :wait if @ticks == 4
+    @state = :ask if @ticks == 8
+    @state = :end if @ticks == 12
+    @who = 1 if @ticks == 12
+    mine = @state == :pick || @state == :hold
+    apart "A", 20, 8 if mine && !@forced
+    apart "B", 20, 8 if mine && @forced
+    apart "C", 20, 8 if @state == :wait
+    apart "D", 20, 8 if @state == :ask
+    done = @state == :end
+    apart "E", 20, 8 if done && @who == 1
+    apart "F", 20, 8 if done && @who == 2
+    apart "G", 20, 8 if done && @who == 0
+    apart "H", 20, 16 if done
+  end
+end
+
+class ShownTogetherNot < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @state = 0
+    @forced = false
+  end
+
+  def update
+    @state = 1 if pressed(:a)
+    @forced = true if pressed(:b)
+    apart "A", 5, 8 unless @forced
+    apart "B", 5, 8 if @forced && @state == 1
+    apart "C", 5, 8 if @forced && @state != 1
+  end
+end
+
+class ShownTogetherLevels < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @level = 1
+  end
+
+  def update
+    @level = 2 if pressed(:a)
+    [1, 2, 3].each do |number|
+      apart "A", 5, 8 if @level == number
+    end
+  end
+end
+
+# The local is set before the state changes, and keeps its answer.
+class ShownTogetherStale < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @ticks = 0
+    @state = 1
+  end
+
+  def update
+    @ticks += 1
+    mine = @state == 1 || @state == 3
+    @state = 2 if @ticks == 3
+    apart "A", 5, 8 if mine
+    apart "C", 5, 16 if @state == 2
+  end
+end
+
+class ShownTogetherStaleUnderEvery < VBlank::Scene
+  def initialize
+    @ticks = 0
+    @state = 1
+  end
+
+  def update
+    @ticks += 1
+    mine = @state == 1 || @state == 3
+    every(1) do
+      5.times { |at| draw_text "A", 8 + (at * 6), 8, :white if mine }
+      5.times { |at| draw_text "C", 8 + (at * 6), 16, :white if @state == 2 }
+    end
+    @state = 2 if @ticks == 3
+  end
+end
+
+class ShownTogetherUnread < VBlank::Scene
+  include LettersApart
+
+  def initialize
+    @first = 0
+    @second = 0
+  end
+
+  def update
+    @first = 1 if pressed(:a)
+    @second = 1 if pressed(:b)
+    either = @first == 1 || @second == 1
+    apart "A", 5, 8 if either
+    apart "B", 5, 8 if @first == 2
+    apart "C", 5, 16 if @first > 2
+    apart "D", 5, 16 if @first < 1
+  end
+end
+
 # What has to fit a console's table of sprites is what one pass can show: the arms of one `if` or
 # `case` count as the largest, and so do tests of one variable against different values with no
 # write of it between them. Everything else adds.
@@ -864,6 +983,79 @@ class TestShownTogether < Minitest::Test
     end
 
     assert_match(/40 pieces of sprites stand on row 8/, warnings.join)
+  end
+
+  def test_lines_kept_apart_by_their_tests_count_as_the_largest_of_them
+    game = proc do
+      screen :tiled
+      status = scene ShownTogetherStatus
+      game_loop { status.update }
+    end
+
+    assert_equal 40, shown_at_once(&game)
+    assert_nil refusal(&game)
+    assert_empty row_warnings(&game)
+  end
+
+  def test_unless_and_not_equal_keep_lines_apart
+    assert_equal 5, shown_at_once {
+      screen :tiled
+      lines = scene ShownTogetherNot
+      game_loop { lines.update }
+    }
+  end
+
+  def test_one_name_of_a_list_shows_for_its_level
+    assert_equal 5, shown_at_once {
+      screen :tiled
+      lines = scene ShownTogetherLevels
+      game_loop { lines.update }
+    }
+  end
+
+  # A local keeps the answer it was set to, so once the state is written after it, a line reading
+  # the local and a line reading the state show together for a pass.
+  def test_a_local_read_after_its_variable_changes_counts_both
+    game = proc do
+      screen :tiled
+      lines = scene ShownTogetherStale
+      game_loop { lines.update }
+    end
+    program = built_program(&game)
+
+    assert_equal 10, shown_at_once(&game)
+    assert_includes((1..6).map { |frames| Reference.new.run(program, frames: frames).sprites.length }, 10)
+  end
+
+  # A line under `every` keeps what it drew where it ran, so a write after the lines changes nothing
+  # of what that pass shows.
+  def test_a_local_under_every_counts_one_line_though_its_variable_changes_after
+    game = proc do
+      screen :tiled
+      lines = scene ShownTogetherStaleUnderEvery
+      game_loop { lines.update }
+    end
+    program = built_program(&game)
+
+    assert_equal 5, shown_at_once(&game)
+    assert_equal 5, (1..6).map { |frames| Reference.new.run(program, frames: frames).sprites.length }.max
+  end
+
+  # `either` says nothing of one variable alone, so it shows with a line on `first`, and tests of
+  # order say nothing.
+  def test_a_test_that_cannot_be_read_counts_both
+    assert_equal 20, shown_at_once {
+      screen :tiled
+      lines = scene ShownTogetherUnread
+      game_loop { lines.update }
+    }
+  end
+
+  # How many of +game+'s sprites one pass can show.
+  private def shown_at_once(&game)
+    program = built_program(&game)
+    names = VBlank::IR::Stacking.objects_in_draw_order(program).map(&:name)
+    VBlank::IR::ShownTogether.new(program).largest(names) { 1 }.length
   end
 
   # What `game` is refused with when it is built for +console+, or nil when it builds.
