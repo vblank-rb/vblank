@@ -36,6 +36,8 @@ In a play:
   variable of the game with `game[:name]`.
 - Do not count frames to know where the game is. Use `wait_until` with words that
   say what you wait for.
+- To check a saved game, end a play when the game shows that it saved. Then give
+  its save to the next one: `play GAME, save: first.save`.
 - Give a number a name, such as `CENTER_SQUARE = 4`, or check something that a
   person can see.
 - When a check fails, read all of the message. It gives the steps, the buttons, a

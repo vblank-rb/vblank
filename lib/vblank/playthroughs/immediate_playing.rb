@@ -7,7 +7,7 @@ module VBlank
     # (Playthrough::Script), and the steps are played as a script's are (Playthrough::Playing), so
     # a step does the same in a test as in a script.
     #
-    # It plays on the interpreter, from power-on.
+    # It plays on the interpreter, from power-on, with a save where it is given one.
     class ImmediatePlaying
       # One step as it was written, and the frames it played, counted from 1. A step that played no
       # frame (a moment) has a +last_frame+ before its +first_frame+. +written_at+ is the backtrace
@@ -21,13 +21,14 @@ module VBlank
       def last_button_step = @last_button_step && [@last_button_step + 1, @steps[@last_button_step]]
 
       # +cartridge+ is an UnbuiltGame, and +title+ the game's, which the errors of a step name.
-      def initialize(title, cartridge)
+      # +save+ is the save memory it powers on with (an IR::SaveImage), or nil for none.
+      def initialize(title, cartridge, save: nil)
         where = "in this play of #{title.inspect}"
         @cartridge = cartridge
         @script = Playthrough::Script.new(title, where: where)
-        started = Playthrough.power_on_and_lead_in(cartridge, on: "interpreter")
+        started = Playthrough.power_on_and_lead_in(cartridge, save: save, on: "interpreter")
         @game = started.game
-        @playing = Playthrough::Playing.new(title, cartridge, @game, nil, save: nil, folder: nil,
+        @playing = Playthrough::Playing.new(title, cartridge, @game, nil, save: save, folder: nil,
                                                                           stepper: started.stepper, where: where,
                                                                           keeps_picture_of_giving_up: false)
         @steps = []
@@ -78,6 +79,9 @@ module VBlank
 
       # Did the game itself stop with +error+, as it played a frame?
       def game_stopped_by?(error) = @game.stopped_by.equal?(error)
+
+      # The records, by name, still to be written into save memory.
+      def unwritten_records = @game.unwritten_records
 
       # How many frames have been played.
       def frames_played = @playing.frames_played

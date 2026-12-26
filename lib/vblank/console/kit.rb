@@ -562,7 +562,9 @@ module VBlank
       def frames_sound_settles_after_load = 2
       def screen_questions = Diagnostics::ScreenQuestions
       def save_file_extension = ".srm"
-      def save_file_of(cartridge) = reading.save_file_of(cartridge.buffer)
+      # A game with no cartridge built (Playthroughs::UnbuiltGame) has no board to read, so its save
+      # file is taken to be the plain board's.
+      def save_file_of(cartridge) = cartridge.respond_to?(:buffer) ? reading.save_file_of(cartridge.buffer) : reading::SAVE_FILE
       def compared_side_by_side? = true
       # The game sets them in OBSEL, which bsnes hands over (SNESReading#sprite_boxes).
       def sprite_sizes_set_by_game? = true

@@ -69,6 +69,7 @@ module VBlank
           refuse_flags_beside_logic!(on)
           refuse_in_passes_beside_tape!
           refuse_unusable_seed!(on)
+          refuse_unusable_save_file!
           playing = tape_or_playthrough(lead_in_flag: :lead_in)
           refuse_export_of_frames!(playing)
           lead_in = lead_in_named(options[:lead_in])
@@ -80,6 +81,8 @@ module VBlank
             counted = in_passes_asked || (true if exporting? && !options[:tape])
             settings[:in_passes] = counted if counted
             settings[:seed] = options[:seed] if options[:seed]
+            # The game takes a copy of the save: the file is read and never written.
+            settings[:save] = options[:save] if options[:save]
             playing.play(game, **settings).tap do |played|
               say_frames_and_moments(played, playing, game)
               write_tapes(played, export_cartridge)
@@ -93,7 +96,7 @@ module VBlank
 
       # Everything a playing with nobody at the controls is told on the command line, and so
       # nothing a person playing needs: each is refused without --tape or --script.
-      PLAYING_FLAGS = %i[playthrough lead_in pictures_in write_tape write_mgba_script write_bk2 in_passes seed].freeze
+      PLAYING_FLAGS = %i[playthrough lead_in pictures_in write_tape write_mgba_script write_bk2 in_passes seed save].freeze
 
       # Compare the cartridges at the two paths and say where they drift, or that they agree.
       # Hands back what the comparison found: a Comparison's result, or with --sound a
@@ -483,8 +486,8 @@ module VBlank
       # On the command line each is the flag of the same name.
       SETTINGS_WITH_FLAGS = (Comparison.settings + %i[lead_in pictures_in]).freeze
 
-      # ...and the ones `vblank run` has a flag for, which are fewer: it starts no game from a save.
-      RUN_SETTINGS_WITH_FLAGS = %i[lead_in pictures_in in_passes seed].freeze
+      # ...and the ones `vblank run` has a flag for, which are fewer.
+      RUN_SETTINGS_WITH_FLAGS = %i[lead_in pictures_in in_passes seed save].freeze
 
       # What a playing or a comparison stops with that is the caller's to fix: a setting that
       # makes no sense, a game that would not build (the checks stopped it, or its console's
@@ -514,6 +517,18 @@ module VBlank
       def in_passes_asked
         said = options[:in_passes] or return nil
         said == Tape::COUNTS_PASSES ? true : said.to_sym
+      end
+
+      # --save names a save file to start from. It is asked for before the game is built, and a run
+      # written out for an emulator starts its cartridge with empty save memory.
+      def refuse_unusable_save_file!
+        path = options[:save] or return
+        said = %i[write_mgba_script write_bk2].find { |flag| options[flag] }
+        if said
+          raise Refused, "--save cannot go with #{flag_of(said)}. That writes a run which starts with empty save " \
+                         "memory. To fix this, remove --save or remove #{flag_of(said)}."
+        end
+        raise Refused, "There is no save file at #{path}. Give --save the path of a save file." unless File.file?(path)
       end
 
       # A tape of frames made here is a pass a frame, which is not how the cartridge plays it.
@@ -605,14 +620,9 @@ module VBlank
       # A tape records what it was recorded from, and the same presses from anywhere else are a
       # different game. What it needs is asked for by its flag, before anything is built.
       def refuse_tape_missing_start!(tape, lead_in_flag)
-        if tape.recorded_from_save? && lead_in_flag == :lead_in
-          raise Refused, "The tape #{options[:tape]} was recorded on a cartridge that started from a save. vblank run " \
-                         "starts every game from power-on, so it does not play this tape. To play it, start the " \
-                         "cartridge from that save in Ruby: `tape.play(cartridge, save: \"game.sav\")`."
-        end
         if tape.recorded_from_save? && !options[:save] && !Array(options[:saves]).then { it.size == 2 && it.none?("-") }
-          raise Refused, "The tape #{options[:tape]} was recorded from a save. Give that save with --save, or a save " \
-                         "for each cartridge with --saves."
+          each_cartridge = ", or a save for each cartridge with --saves" unless lead_in_flag == :lead_in
+          raise Refused, "The tape #{options[:tape]} was recorded from a save. Give that save with --save#{each_cartridge}."
         end
         return unless tape.recorded_after_lead_in? && !options[lead_in_flag]
 

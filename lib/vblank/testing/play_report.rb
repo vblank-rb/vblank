@@ -8,13 +8,15 @@ require_relative "replay_command"
 module VBlank
   module Testing
     # What a failed play (Testing::Play) adds to its failure, and the folder it writes: a picture of
-    # the screen, the presses so far as a tape, and the whole state of the game.
+    # the screen, the presses so far as a tape, the whole state of the game, and the save it powered
+    # on with where it had one.
     class PlayReport
       FOLDER = "build/test"
       SCREEN_FILE = "screen.png"
       TAPE_FILE = "play.tape"
       STATE_FILE = "state.txt"
-      FILES = [SCREEN_FILE, TAPE_FILE, STATE_FILE].freeze
+      START_SAVE_FILE = "start.sav"
+      FILES = [SCREEN_FILE, TAPE_FILE, STATE_FILE, START_SAVE_FILE].freeze
 
       # How many of the last steps and how many variables a failure shows. All are in the folder.
       STEPS_SHOWN = 30
@@ -67,9 +69,10 @@ module VBlank
       # +error+ with the report under its words, or nil where the report cannot be put into it:
       # the report is then printed beside it, and the caller raises +error+ as it came. Nothing
       # that goes wrong here takes the place of the test's own error. +playing+ is the
-      # ImmediatePlaying it stopped, of +game+.
-      def failure_of(error, playing, game)
-        report = report_of(error, playing, game)
+      # ImmediatePlaying it stopped, of +game+, and +start+ the save it powered on with
+      # (PlaySaves::Start), nil for none.
+      def failure_of(error, playing, game, start = nil)
+        report = report_of(error, playing, game, start)
         failure = error.exception("#{error.message.chomp}\n#{report}")
         failure.message.include?(report) ? failure : print_beside(report)
       rescue StandardError => e
@@ -99,24 +102,28 @@ module VBlank
 
       # The steps and the state need no folder, so they are in the report even where the folder
       # cannot be written.
-      def report_of(error, playing, game)
+      def report_of(error, playing, game, start)
         state = playing.game.game_state
-        unwritten = write_files(playing, state)
+        unwritten = write_files(playing, state, start)
         shown = variables_shown(playing.game, state)
+        saved = "#{folder}/#{START_SAVE_FILE}" if start && !unwritten
         files = if unwritten
                   ["State   #{shown}".rstrip,
+                   *(PlaySaves.report_lines(start, nil) if start),
                    "Files   The screen, the tape and the state could not be written: #{unwritten}"]
                 else
                   ["State   #{shown}(all of it: #{folder}/#{STATE_FILE})",
                    "Screen  #{folder}/#{SCREEN_FILE}",
-                   ReplayCommand.new(game, "#{folder}/#{TAPE_FILE}", playing.program).to_s]
+                   *(PlaySaves.report_lines(start, saved) if start),
+                   ReplayCommand.new(game, "#{folder}/#{TAPE_FILE}", playing.program, save: saved).to_s]
                 end
         ["at #{place_of(error, playing)}", "", *step_lines(playing.steps), *files].join("\n")
       end
 
       # Writes the play's files, and gives nil, or why they could not be written.
-      def write_files(playing, state)
+      def write_files(playing, state, start)
         FileUtils.mkdir_p(folder)
+        start&.image&.write_sav("#{folder}/#{START_SAVE_FILE}")
         playing.game.screenshot("#{folder}/#{SCREEN_FILE}")
         playing.played.tape.write("#{folder}/#{TAPE_FILE}")
         File.write("#{folder}/#{STATE_FILE}", state_as_text(state))

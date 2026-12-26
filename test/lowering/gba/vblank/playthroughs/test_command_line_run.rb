@@ -311,8 +311,8 @@ class TestCommandLineRun < Minitest::Test
     end
   end
 
-  # A tape that starts from a save is not played by this command, which starts every game from
-  # power-on, and the words say how it is played, with no flag the command does not have.
+  # A tape that starts from a save is played from that save, given with --save. Without it the
+  # words ask for it, and name no flag the command does not have.
   def test_a_tape_from_a_save_says_how_it_is_played
     with_game_and_scripts do |dir|
       File.write(File.join(dir, "saved.tape"), FROM_A_SAVE)
@@ -320,10 +320,8 @@ class TestCommandLineRun < Minitest::Test
       out, status = cli("run", "walker.rb", "--tape", "saved.tape", dir: dir)
 
       refute status.success?, out
-      assert_match(/from a save/, out)
-      assert_match(/power-on/, out)
-      assert_match(/save:/, out)
-      refute_match(/with --save/, out)
+      assert_match(/was recorded from a save\. Give that save with --save\./, out)
+      refute_match(/--saves/, out)
     end
   end
 
@@ -481,16 +479,15 @@ class TestCommandLineRun < Minitest::Test
     end
   end
 
-  # The command does not play a cartridge: not a cartridge file, not the emulator, not a save.
-  # Each is refused with the way a console is reached from here, a tape written out for an
-  # emulator somebody already uses.
-  def test_a_cartridge_the_emulator_and_a_save_are_refused_naming_the_export
+  # The command does not play a cartridge: not a cartridge file, not the emulator, and it writes
+  # no save. Each is refused with the way a console is reached from here, a tape written out for
+  # an emulator somebody already uses.
+  def test_a_cartridge_the_emulator_and_a_save_to_write_are_refused_naming_the_export
     with_game_and_scripts do |dir|
       File.binwrite(File.join(dir, "walker.gba"), "")
       [
         ["walker.gba", "--tape", "walk.tape"],
         ["walker.rb", "--script", "walk.rb", "--on", "emulator"],
-        ["walker.rb", "--script", "walk.rb", "--save", "walked.sav"],
         ["walker.rb", "--script", "walk.rb", "--write-save", "walked.sav"],
       ].each do |args|
         out, status = cli("run", *args, dir: dir)
@@ -500,6 +497,13 @@ class TestCommandLineRun < Minitest::Test
         assert_match(/--write-bk2/, out, args.inspect)
         refute_match(/\.rb:\d+:in/, out, "should not leak a backtrace")
       end
+
+      # A save to start from goes with the presses of a tape or a script, not with a person.
+      out, status = cli("run", "walker.rb", "--save", "walked.sav", dir: dir)
+
+      refute status.success?, out
+      assert_match(/--save goes with --tape or --script, which hold the buttons/, out)
+      refute_match(/\.rb:\d+:in/, out, "should not leak a backtrace")
     end
   end
 

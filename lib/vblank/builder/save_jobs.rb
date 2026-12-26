@@ -97,6 +97,21 @@ module VBlank
         end
       end
 
+      # The records of a built +program+ with something still to be written into save memory, by
+      # name: that of the running job, that of the job that waits behind it, and the one that keeps
+      # the save_var numbers where a change to them is not yet asked for (SaveVarRecord), which
+      # comes last. The block gives what a variable holds, 0 for one the program does not have.
+      def self.unwritten_records(program)
+        numbers = record_numbers(program)
+        in_hand = %i[run_rec wait_rec].filter_map do |piece|
+          numbers.key(yield(Messages::MadeNames.make(:save_jobs, piece: piece)))
+        end
+        kept_numbers = SaveVarRecord::SAVE_VAR_RECORD
+        changed = yield(Messages::MadeNames.make(:save_record, record: kept_numbers, piece: :changed))
+        in_hand << kept_numbers unless changed.zero?
+        in_hand.uniq.partition { |name| name != kept_numbers }.flatten
+      end
+
       # A save of copy 0 of the record numbered +number+, running: each variable of the queue's
       # running job by name, with what it holds the pass after the game asks for that save with
       # nothing else in hand (see #save_jobs_queue). Writing these starts the save from outside the

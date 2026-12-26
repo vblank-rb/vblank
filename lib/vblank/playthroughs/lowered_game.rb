@@ -62,11 +62,16 @@ module VBlank
       # Ruby plays with YJIT (Ruby::HeadlessRun#play_with_yjit); nil is as the Ruby running this has
       # it.
       # +names_from+ is what tells where the game keeps its author's names (UnbuiltGame), asked
-      # only where a name is read.
-      def initialize(program, way, speaker: false, match: nil, seed: nil, yjit: nil, names_from: nil)
+      # only where a name is read. +save+ is the save memory the game powers on with (an
+      # IR::SaveImage), left as it is since the run takes a copy; nil is a new cartridge's.
+      def initialize(program, way, speaker: false, match: nil, seed: nil, yjit: nil, names_from: nil, save: nil)
         @console = program.described_console
         @names_from = names_from
-        @run = LoweredGame.run_for(way).new
+        @way = way
+        @program = program
+        @keeps_save = IR::SaveLayout.named_by?(program)
+        run = LoweredGame.run_for(way)
+        @run = save ? run.new(save: save.dup) : run.new
         @run.play_as_match(seed: match.seed, players: match.players) if match
         @run.mix_seed_after_setup(seed) if seed
         @run.play_with_yjit(yjit) if !yjit.nil? && @run.respond_to?(:play_with_yjit)
@@ -170,8 +175,15 @@ module VBlank
       def last_frame_samples = @speaker ? @run.last_frame_samples : []
       def sound_rate = (IR::Backends::Native::HeadlessRun::SOUND_RATE if @speaker)
 
-      # These runs keep no save memory a playthrough can take away.
-      def save_bytes = nil
+      # The save memory as it stands now, a copy (IR::SaveImage), or nil for a game that keeps
+      # nothing in it. The interpreter alone holds it as the game plays: the other ways give it
+      # back only when their program ends, which a playthrough does not wait for, so nil.
+      def save_memory = (@run.save.dup if @way == "interpreter" && @keeps_save)
+
+      # The records, by name, with a save, an erase or a copy still to be written into save memory.
+      def unwritten_records
+        Builder::SaveJobs.unwritten_records(@program) { |name| @run.var?(name) ? @run.raw_var(name) : 0 }
+      end
 
       # A playing that has finished, the run stopped where it stands.
       def finish

@@ -357,11 +357,20 @@ module VBlank
         end
         program = cartridge.source_program or
           raise ArgumentError, "A cartridge file plays on the emulator alone. To play on #{on}, give the game file."
-        raise ArgumentError, "A save plays on the emulator alone. To play on #{on}, leave the save out." if save
+        refuse_save_without_memory!(program, cartridge.header_title) if save
 
         yjit = cartridge.yjit if cartridge.is_a?(UnbuiltGame)
         names_from = cartridge if cartridge.is_a?(UnbuiltGame)
-        LoweredGame.new(program, on, speaker: speaker, match: match, seed: seed, yjit: yjit, names_from: names_from)
+        LoweredGame.new(program, on, speaker: speaker, match: match, seed: seed, yjit: yjit, names_from: names_from,
+                                     save: save)
+      end
+
+      # A save handed to a game with no save memory would be dropped without a word.
+      def self.refuse_save_without_memory!(program, title)
+        return if IR::SaveLayout.named_by?(program)
+
+        raise ArgumentError, "`save:` was given, and #{title} keeps nothing in save memory. To fix this, remove " \
+                             "`save:`, or keep something with `save_var` or `save_data`."
       end
 
       # What a playing can count in passes. The same buttons on the same pass give the same game only
@@ -772,6 +781,8 @@ module VBlank
         # bytes carried beside it, so a playthrough started from it finds the clock as this one
         # left it (Playthrough.save_in).
         def save_left
+          return @game.save_memory if @game.respond_to?(:save_memory)
+
           bytes = @game.save_bytes or return nil
           save = Playthrough.save_in(@cartridge, bytes, from: "The save this playthrough left")
           save unless save.to_sav.empty?

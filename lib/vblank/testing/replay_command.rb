@@ -159,11 +159,13 @@ module VBlank
         def from_here(folder) = Pathname(folder).relative_path_from(Dir.pwd).to_s
       end
 
-      # +program+ is the one the play played.
-      def initialize(game, tape, program)
+      # +program+ is the one the play played, and +save+ the file of the save it started from,
+      # nil for none.
+      def initialize(game, tape, program, save: nil)
         @game = game
         @tape = tape
         @program = program
+        @save = save
       end
 
       # The line, or the lines where no command can be told.
@@ -178,9 +180,12 @@ module VBlank
 
       def bundle = ("bundle exec " if defined?(Bundler)).to_s
 
+      # The words that play the presses again: the tape, and the save they started from.
+      def press_words = ["--tape", quoted(@tape), *(["--save", quoted(@save)] if @save)]
+
       def unmade
         "Replay  The command line cannot make this build of the game, so there is no command. The presses are in\n" \
-          "        #{@tape}"
+          "        #{@tape}#{"\n        and the save they started from is in #{@save}" if @save}"
       end
 
       # A build with features, starts or parts of its own: `--slice` makes it where it is a slice
@@ -194,7 +199,7 @@ module VBlank
         return unmade if set.nil? || (options.features_built.nil? && options.left_out.empty?)
 
         "Replay  This is a smaller build of the game. Run `#{bundle}vblank run` on its file\n" \
-          "        with the --slice that makes this build, and #{['--tape', quoted(@tape), *set].join(' ')}"
+          "        with the --slice that makes this build, and #{[*press_words, *set].join(' ')}"
       end
 
       # The names that `--slice` takes to make this build, or nil.
@@ -221,7 +226,7 @@ module VBlank
         shown = file.delete_prefix("#{Dir.pwd}/")
         return untold(words) if shown.match?(UNQUOTABLE)
 
-        tail = ["run", quoted(shown), "--tape", quoted(@tape), *words].join(" ")
+        tail = ["run", quoted(shown), *press_words, *words].join(" ")
         folders = loaded.load_folders
         return "Replay  #{bundle}vblank #{tail}" if folders.empty?
 
@@ -232,7 +237,7 @@ module VBlank
 
       def untold(words)
         "Replay  Run `#{bundle}vblank run` on the file that declares #{@game.title} alone, with:\n" \
-          "        #{['--tape', quoted(@tape), *words].join(' ')}"
+          "        #{[*press_words, *words].join(' ')}"
       end
 
       # What the game's own file says, where `vblank run` on it can play this game: it declares

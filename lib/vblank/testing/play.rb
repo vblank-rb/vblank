@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "play_report"
+require_relative "play_saves"
 require_relative "play_sounds"
 require_relative "play_sprites"
 require_relative "sound_names"
@@ -26,6 +27,10 @@ module VBlank
     # The steps are a playthrough's (Playthroughs::Playthrough): +press+, +hold+, +wait+,
     # +wait_until+, +hold_until+, +steer+, +repeat_until+ and +moment+. Inside the block +game+ is
     # the running game. The game plays on the interpreter, from power-on, and no cartridge is built.
+    #
+    # The end of a play's block is the console switched off. What `play` gives back has +save+, what
+    # the save memory held at that moment (an IR::SaveImage, nil for a game that keeps nothing), and
+    # `play GAME, save: first.save` powers on with it (PlaySaves).
     #
     # `assert_text "YOU WIN"` and `refute_text` check the words on the screen (PlayText), and
     # `assert_shown :hero` and `refute_shown` check a sprite (PlaySprites). `assert_played :coin`
@@ -59,8 +64,10 @@ module VBlank
       end
 
       # Plays +game+ (what `VBlank.game` gives back) with the steps in the block, and gives back
-      # what a playthrough gives (a Playthroughs::Playthrough::Played).
-      def play(game)
+      # what a playthrough gives (a Playthroughs::Playthrough::Played). +save+ is the save memory
+      # the game powers on with: the +save+ of an earlier play, or the path of a save file. Left
+      # out, the cartridge is new.
+      def play(game, save: PlaySaves::NONE_GIVEN)
         raise ArgumentError, "`play` needs a block of steps, like `play GAME do press :a end`." unless block_given?
 
         unless game.is_a?(Cartridge::Game)
@@ -73,19 +80,24 @@ module VBlank
                                "again, write it after the first `play` ends."
         end
 
+        read = Play.read_once(game)
+        image = PlaySaves.image_of(game, read, save)
         extend(RunningGame)
         @plays_started = (@plays_started || 0) + 1
         report = PlayReport.new(test_class: self.class.name, test_name: name, place: @plays_started)
         report.remove_earlier_reports if @plays_started == 1
-        playing = Playthroughs::ImmediatePlaying.new(game.title, Play.read_once(game))
+        playing = Playthroughs::ImmediatePlaying.new(game.title, read, save: image)
+        start = start_of_play(playing, image, save) if image
         begin
           @running_play = playing
           yield
-          playing.played
+          finished = playing.played
+          unwritten_records_by_save[finished.save] = playing.unwritten_records if finished.save
+          finished
         rescue Minitest::Skip
           raise
         rescue Minitest::Assertion, StandardError => e
-          failure = report.failure_of(e, playing, game)
+          failure = report.failure_of(e, playing, game, start)
           raise unless failure
 
           raise failure, cause: e.cause
@@ -128,6 +140,15 @@ module VBlank
       def game = running_play(:game).game
 
       private
+
+      # For the save of each of this test's plays, the records not yet written when it ended.
+      def unwritten_records_by_save = @unwritten_records_by_save ||= {}.compare_by_identity
+
+      # +given+ is what `save:` was, and +image+ the save memory made of it.
+      def start_of_play(playing, image, given)
+        PlaySaves::Start.new(image: image, found: PlaySaves.found_in(playing.program, playing.game, image),
+                             unwritten: unwritten_records_by_save.fetch(given, []))
+      end
 
       # Raises a wait that gave up as a WaitFailed, its backtrace starting at the test's line.
       # +watched+ is the variable the step waited on, to say what it reads.

@@ -113,9 +113,11 @@ module VBlank
       raise Thor::Error, "#{said} Run vblank run --help to see how."
     end
 
-    # A word of a `vblank play` line that is about a cartridge: a cartridge file, a save, or the emulator.
+    # A word of a `vblank play` line that is about a cartridge: a cartridge file, a save to write,
+    # or the emulator.
     def self.cartridge_word?(word)
-      return true if %w[--save --write-save emulator --on=emulator].include?(word) || word.start_with?("--save=", "--write-save=")
+      return true if %w[--write-save emulator --on=emulator].include?(word)
+      return true if word.start_with?("--write-save=")
 
       VBlank::Console.kits.any? { |kit| ends_in?(word, kit.description.extension) }
     end
@@ -127,9 +129,9 @@ module VBlank
     # Why `vblank run` takes no cartridge, and how a console is reached instead.
     NO_CARTRIDGE = <<~TEXT.chomp
       vblank run runs the game file itself, as Ruby unless --on says another way.
-      It does not play a cartridge. So it takes no cartridge file, no save, and
-      no --on emulator. To play a tape on a console, write the tape for an
-      emulator, then open that file in the emulator:
+      It does not play a cartridge. So it takes no cartridge file and no --on
+      emulator, and it does not write a save file. To play a tape on a console,
+      write the tape for an emulator, then open that file in the emulator:
         vblank run game.rb --tape t.tape --write-mgba-script t.lua   for mGBA
         vblank run game.rb --tape t.tape --write-bk2 t.bk2           for BizHawk
     TEXT
@@ -1117,6 +1119,8 @@ module VBlank
         vblank run game.rb --script walk.rb      a script holds the buttons
         vblank run game.rb --tape walk.tape --no-window --pictures-in build/shots
                                                  a tape, as fast as it can go
+        vblank run game.rb --tape walk.tape --save door.sav
+                                                 a tape that started from a save
         vblank run game.rb --script walk.rb --on native
                                                  the game built as C
         vblank run game.rb --host                host a match of two players
@@ -1240,6 +1244,10 @@ module VBlank
                                  window, the menu, pause and fast forward work.
                                  The keyboard and gamepads do not reach the
                                  game. Close the window to stop.
+        --save PATH              Start from this save file, as the console
+                                 would with that save in the cartridge. The
+                                 file is read and is not written. A tape that
+                                 started from a save needs it.
         --lead-in NAME           Play this playthrough first, and do not count
                                  it: a way past logos and a title screen. Needs
                                  --script, even with --tape.
@@ -1289,6 +1297,7 @@ module VBlank
     option :script, banner: "PATH"
     option :playthrough, banner: "NAME"
     option :tape, banner: "PATH"
+    option :save, banner: "PATH"
     option :lead_in, banner: "NAME"
     option :in_passes, banner: "COUNT"
     option :seed, type: :numeric, banner: "N"
