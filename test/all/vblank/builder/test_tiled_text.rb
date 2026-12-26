@@ -182,6 +182,153 @@ class TestTiledText < Minitest::Test
     assert_glyph(s, "4", 120, 20, WHITE)
   end
 
+  # A number's digits are worked out again only as it changes, so one that changed while it was not
+  # on screen is worked out as it comes back.
+  def test_a_live_number_that_changed_while_hidden_comes_back_showing_it
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      score = 12
+      shown = 1
+      passes = 0
+      state = 0
+      scene :hud do
+        draw_number score, 100, 20, :white, digits: 2 if shown == 1
+      end
+      game_loop do
+        state = 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+        call({ 0 => :hud }, number: state)
+        passes += 1
+        shown = 0 if passes == 2
+        score = 34 if passes == 4
+        shown = 1 if passes == 6
+      end
+    end
+    b.finalize_program
+    prog = b.program
+    s = game_player.run(prog, frames: 10).screen
+    assert_glyph(s, "3", 100, 20, WHITE)
+    assert_glyph(s, "4", 100 + Fonts.get(:default).cell_w, 20, WHITE)
+  end
+
+  # Two numbers of one digit count, changing apart: each shows its own digits.
+  def test_two_numbers_of_one_digit_count_each_show_their_own
+    program = plain_ruby_program do
+      screen :tiled
+      score = 1234
+      lives = 9
+      passes = 0
+      draw_number score, 100, 20, :white, digits: 4
+      draw_number lives, 100, 40, :white, digits: 4
+      game_loop do
+        passes += 1
+        score = 5678 if passes == 3
+        lives = 42 if passes == 5
+      end
+    end
+
+    assert_reads(program, "5678", 100, 20, frames: 10)
+    assert_reads(program, "42", 100 + (2 * Fonts.get(:default).cell_w), 40, frames: 10)
+  end
+
+  # A column a number has not reached is not worked out, and it shows the space again once the
+  # number has shrunk, though the other number of its kind fills the column.
+  def test_a_number_that_shrinks_blanks_the_columns_it_no_longer_reaches
+    program = plain_ruby_program do
+      screen :tiled
+      big = 9876
+      small = 1234
+      passes = 0
+      draw_number big, 100, 20, :white, digits: 4
+      draw_number small, 100, 40, :white, digits: 4
+      game_loop do
+        passes += 1
+        small = 7 if passes == 3
+        big += 1 if passes == 3
+      end
+    end
+
+    screen = game_player.run(program, frames: 8).screen
+    cell = Fonts.get(:default).cell_w
+    assert_reads(program, "7", 100 + (3 * cell), 40, frames: 8)
+    blank = (0...(3 * cell)).flat_map { |dx| (0...8).map { |dy| screen.pixel(100 + dx, 40 + dy) } }
+    refute_includes blank, WHITE, "the three columns 7 does not reach are blank"
+  end
+
+  # A further number of a digit count already drawn works its digits out where the others do,
+  # rather than carrying the divisions of its own.
+  def test_numbers_of_one_digit_count_share_their_working_out
+    divisions = [2, 4].map do |count|
+      program = plain_ruby_program do
+        screen :tiled
+        score = 0
+        count.times { |at| draw_number score, 8, 8 + (at * 8), :white, digits: 4 }
+        game_loop { score += 1 }
+      end
+      program.walk.count { |node| node.kind == :binop && %i[/ %].include?(node.op) }
+    end
+
+    assert_equal divisions.first, divisions.last
+  end
+
+  def test_a_live_number_follows_an_item_of_a_list_of_bytes_and_one_of_halves
+    program = plain_ruby_program do
+      screen :tiled
+      bytes = list :bytes, capacity: 1, width: :byte
+      halves = list :halves, capacity: 1, width: :half
+      bytes.push 5
+      halves.push 300
+      passes = 0
+      draw_number bytes[0], 100, 20, :white, digits: 3
+      draw_number halves[0], 100, 40, :white, digits: 4
+      game_loop do
+        passes += 1
+        if passes == 3
+          bytes[0] = 117
+          halves[0] = 1234
+        end
+      end
+    end
+
+    assert_reads(program, "117", 100, 20, frames: 8)
+    assert_reads(program, "1234", 100, 40, frames: 8)
+  end
+
+  def test_a_number_named_by_a_symbol_is_worked_out_again_as_it_changes
+    program = plain_ruby_program do
+      screen :tiled
+      score = 3
+      passes = 0
+      draw_number :score, 100, 20, :white, digits: 1
+      game_loop do
+        passes += 1
+        score = 8 if passes == 3
+      end
+    end
+
+    assert_reads(program, "8", 100, 20, frames: 8)
+  end
+
+  # A saved number is loaded as the game boots, and its digits are worked out from what was loaded.
+  def test_a_saved_number_shows_after_a_power_cycle
+    program = plain_ruby_program do
+      screen :tiled
+      high = save_var :high_score, 0
+      draw_number high, 100, 20, :white, digits: 2
+      game_loop { high = 42 if held(:a) }
+    end
+    store = SaveImage.new
+    game_player(save: store).hold(:a).run(program, frames: 4)
+
+    assert_reads(program, "42", 100, 20, frames: 3, player: game_player(save: store))
+  end
+
+  # The characters of +text+ stand from (+x+, +y+) in the default font, one cell apart.
+  private def assert_reads(program, text, x, y, frames:, player: game_player)
+    screen = player.run(program, frames: frames).screen
+    text.each_char.with_index { |char, at| assert_glyph(screen, char, x + (at * Fonts.get(:default).cell_w), y, WHITE) }
+  end
+
   # A game block built as a game is, on the compiler.
   private def plain_ruby_program(&game)
     VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game)).program

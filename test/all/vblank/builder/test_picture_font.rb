@@ -183,6 +183,46 @@ class TestPictureFont < Minitest::Test
 
   # --- a tiled screen: each character is a sprite showing its picture ---
 
+  # Two numbers drawn alike share the code that works their digits out, and a column a number has
+  # not reached is not worked out. So one that grows, then shrinks, shows its own digits and no
+  # other's, in a font with a space and in one with none.
+  def test_on_a_tiled_screen_numbers_that_grow_and_shrink_show_their_own_digits
+    [false, true].each do |space|
+      b = Builder.new
+      b.instance_eval do
+        screen :tiled
+        TestPictureFont.declare_numerals(self, space: space)
+        a = 9876
+        small = 5
+        passes = 0
+        draw_number a, 20, 30, digits: 4, font: :numerals
+        draw_number small, 20, 40, digits: 4, font: :numerals
+        game_loop do
+          passes += 1
+          small = 1234 if passes == 3
+          small = 7 if passes == 6
+        end
+      end
+      b.finalize_program
+
+      assert_field(game_player.run(b.program, frames: 2).screen, "   5", 40)
+      assert_field(game_player.run(b.program, frames: 5).screen, "1234", 40)
+      s = game_player.run(b.program, frames: 9).screen
+      assert_field(s, "   7", 40)
+      assert_field(s, "9876", 30)
+    end
+  end
+
+  # The four columns from (20, +y+) show +digits+, a space being a column with no numeral.
+  private def assert_field(screen, digits, y)
+    digits.each_char.with_index do |char, at|
+      x = 20 + (at * NUMERAL_W)
+      next assert_numeral(screen, char, x, y) unless char == " "
+
+      refute_includes (0...NUMERAL_W).map { |dx| screen.pixel(x + dx, y) }, RED, "no numeral in column #{at}"
+    end
+  end
+
   def test_on_a_tiled_screen_a_live_number_shows_its_numerals
     b = Builder.new
     b.instance_eval do

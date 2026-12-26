@@ -183,6 +183,12 @@ module VBlank
 
       def view_line(node) = node.source ? "the line at #{node.source}" : "a line in the block"
 
+      # The names of the sprites the views draw. A view calls no routine
+      # (#refuse_writes_outside_drawing!), so each is written under one of its statements.
+      def sprite_names_in_views
+        @view_statements.flat_map { |statement| statement.walk.select { |node| node.kind == :object } }.map(&:name)
+      end
+
       # Raises when the player number is used anywhere but in a view: once the whole game is built,
       # since a number kept in a Ruby variable can be used a long way from the block that made it.
       def refuse_local_player_outside_views!

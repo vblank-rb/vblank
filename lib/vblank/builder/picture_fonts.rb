@@ -454,28 +454,38 @@ module VBlank
         Build.binop(:+, Build.int(blank), Build.binop(:*, reached, Build.binop(:-, digit_at(source, place), Build.int(blank))))
       end
 
-      # A live number on a tiled screen: a sprite for each column, read from its variable every
-      # frame. With the space, its pose is the space or one of the ten digits (see
+      # A live number on a tiled screen: a sprite for each column, its pose worked out again as the
+      # number changes. With the space, its pose is the space or one of the ten digits (see
       # #hud_digit_pose). Without, its pose is the digit and a leading nought hides the sprite:
       # a picture of nothing would have to share the numerals' colours, which a picture from a
       # data pack has only as the game runs.
       def draw_live_number_in_sprites(value, x, y, cell, numerals, blank, digits, leading_zeros)
         source = hud_number_source(value)
-        digits.times do |i|
+        sprites = Array.new(digits) do |i|
           place = 10**(digits - 1 - i)
           at = x + (i * cell)
           if blank
             space = [blank] unless place == 1
-            hud_glyph_object(poses: [blank] + numerals, pose: hud_digit_pose(source, place), x: at, y: y,
-                             unreached_poses: space)
+            sprite = hud_glyph_object(poses: [blank] + numerals, pose: hud_digit_pose(source, place), x: at, y: y,
+                                      unreached_poses: space)
+            Text::TiledDigit.new(sprite: sprite, at_nought: place == 1 ? 1 : 0)
           else
             always = place == 1 || leading_zeros
             reached = always ? Build.int(1) : Build.binop(:>=, read_of_source(source), Build.int(place))
-            hud_glyph_object(poses: numerals, pose: digit_at(source, place), x: at, y: y, shown_while: reached,
-                             unreached_poses: ([] unless always))
+            sprite = hud_glyph_object(poses: numerals, pose: digit_at(source, place), x: at, y: y, shown_while: reached,
+                                      unreached_poses: ([] unless always))
+            Text::TiledDigit.new(sprite: sprite, at_nought: 0)
           end
         end
+        note_tiled_number(source, column_form(blank, leading_zeros), sprites)
         nil
+      end
+
+      # How the columns of a live number in pictures are drawn (#column_statement).
+      def column_form(blank, leading_zeros)
+        return :spaced if blank
+
+        leading_zeros ? :bare_zeros : :bare
       end
 
       # A number can show any digit, and shows each in the same column, so a picture font draws

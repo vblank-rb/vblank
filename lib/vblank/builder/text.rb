@@ -866,8 +866,9 @@ module VBlank
 
       # Draw a number as glyph sprites. A fixed number is just its right-aligned
       # digits (like draw_text). A live number gets one sprite per digit column, each
-      # showing the matching glyph for its place in the value — recomputed every frame
-      # from the variable, with leading zeros left blank so it reads naturally.
+      # showing the matching glyph for its place in the value, worked out again as the
+      # number changes (#finalize_number_digits), with leading zeros left blank so it
+      # reads naturally.
       def draw_number_tiled(value, x, y, color, digits, font, leading_zeros)
         cell = font_table.get(font).cell_w
         fixed = DSL::Value.fixed_number(value)
@@ -879,13 +880,152 @@ module VBlank
 
         source = hud_number_source(value)
         poses = [blank_glyph_image] + ("0".."9").map { |d| glyph_image(font, d, color) }
-        digits.times do |i|
+        sprites = Array.new(digits) do |i|
           place = 10**(digits - 1 - i)
-          blank = [blank_glyph_image] unless place == 1 || leading_zeros
-          hud_glyph_object(poses: poses, pose: hud_digit_pose(source, place, leading_zeros: leading_zeros),
-                           x: x + i * cell, y: y, unreached_poses: blank)
+          shows = place == 1 || leading_zeros
+          sprite = hud_glyph_object(poses: poses, pose: hud_digit_pose(source, place, leading_zeros: leading_zeros),
+                                    x: x + i * cell, y: y, unreached_poses: ([blank_glyph_image] unless shows))
+          TiledDigit.new(sprite: sprite, at_nought: shows ? 1 : 0)
         end
+        note_tiled_number(source, leading_zeros ? :spaced_zeros : :spaced, sprites)
         nil
+      end
+
+      # A tiled number that follows the game: a read of the number it shows, how its columns are
+      # drawn (#digit_pose), and its digits, the front one first.
+      TiledNumber = Data.define(:read, :form, :digits)  # :nodoc:
+
+      # A column of a tiled number: its sprite's name, and the pose it shows while the number is
+      # nought.
+      TiledDigit = Data.define(:sprite, :at_nought)  # :nodoc:
+
+      # A routine that works out the digits of one number of its kind: the variable it reads the
+      # number from, and those it leaves the poses in.
+      DigitRoutine = Data.define(:routine, :value, :outputs)  # :nodoc:
+
+      def note_tiled_number(source, form, digits)
+        @tiled_numbers << TiledNumber.new(read: read_of_source(source), form: form, digits: digits)
+      end
+
+      # The statement that works out the pose of the column at +place+ of a number of +form+, read
+      # from +source+, into +variable+. A column the number has not reached costs a compare and no
+      # divide: it shows the space (+:spaced+), or, in a font with no space, its sprite is off and
+      # the variable is left as it is (+:bare+). With every nought shown (+:spaced_zeros+,
+      # +:bare_zeros+) each column is worked out. The pose of a font with a space is one more than
+      # its digit, the space being pose 0.
+      def column_statement(variable, source, place, form)
+        digit = digit_at(source, place)
+        digit = Build.binop(:+, digit, Build.int(1)) if %i[spaced spaced_zeros].include?(form)
+        work = Build.set(variable, digit)
+        return work if place == 1 || %i[spaced_zeros bare_zeros].include?(form)
+
+        reached = Build.if_(Build.binop(:>=, read_of_source(source), Build.int(place)), work)
+        reached.else = Build.else_(Build.set(variable, Build.int(0))) if form == :spaced
+        reached
+      end
+
+      # Keeps each tiled number's digits in variables, and writes one routine, run before every
+      # frame's sprites are placed, that works them out again where the number is another than the
+      # one they were worked out from. Working a digit out divides, which most consoles do in
+      # software, so a number that stands still costs one compare a pass. Numbers drawn alike
+      # share the code that divides. This is done at the end of the build, so that everything that
+      # reads the game before then sees each sprite's pose as the sum it was declared with.
+      #
+      # A number a `drawing_for_local_player` block draws is left as declared: its digits would
+      # differ from machine to machine, and a match compares every variable.
+      def finalize_number_digits
+        sprites = @program.walk.select { |node| node.kind == :object }.to_h { |node| [node.name, node] }
+        in_views = sprite_names_in_views
+        numbers = @tiled_numbers.select do |number|
+          name = number.digits.last.sprite
+          sprites.key?(name) && !in_views.include?(name)
+        end
+        return if numbers.empty?
+
+        shared = numbers.group_by { |number| [number.form, number.digits.size] }
+                        .select { |_kind, alike| alike.size > 1 }
+                        .to_h { |(form, count), _alike| [[form, count], build_digit_routine(form, count)] }
+        routine = Messages::MadeNames.make(:number_digits)
+        @functions[routine] = proc {}
+        push_container(Build.func(routine)) do
+          numbers.each_with_index do |number, index|
+            record(digits_update_node(number, index + 1, sprites, shared[[number.form, number.digits.size]]))
+          end
+        end
+        @present_nodes.each { |present| insert_before(present, Build.call(routine)) }
+      end
+
+      # The routine numbers of +count+ columns drawn as +form+ share: it works out the pose of each
+      # column from the number in its variable.
+      def build_digit_routine(form, count)
+        routine = Messages::MadeNames.make(:number_digits_of, form: form, count: count)
+        value = declare_shared_digit_variable(form, count, :value)
+        outputs = Array.new(count) { |at| declare_shared_digit_variable(form, count, at) }
+        @functions[routine] = proc {}
+        push_container(Build.func(routine)) do
+          outputs.each_with_index do |output, at|
+            record(column_statement(output, value, 10**(count - 1 - at), form))
+          end
+        end
+        DigitRoutine.new(routine: routine, value: value, outputs: outputs)
+      end
+
+      def declare_shared_digit_variable(form, count, part)
+        name = Messages::MadeNames.make(:number_digits_shared, form: form, count: count, part: part)
+        ensure_var(name)
+        keep_digit_narrow(name) unless part == :value
+        name
+      end
+
+      # The line that works +number+'s digits out where it changed, while its sprites are up: a
+      # number drawn under a test can name an item there is none of while the test does not hold.
+      # A variable can be read at any time, so for one the compare comes first and the test of
+      # whether it shows runs only for a number that changed. +shared+ is the routine that works
+      # the digits out, or nil for a number with no other like it.
+      def digits_update_node(number, id, sprites, shared)
+        seen = declare_digit_variable(id, :seen, 0)
+        count = number.digits.size
+        splits = number.digits.map.with_index do |digit, at|
+          sprite = sprites.fetch(digit.sprite)
+          shown = declare_digit_variable(id, at, digit.at_nought)
+          sprite.pose = Build.var_ref(shown)
+          place = 10**(count - 1 - at)
+          next column_statement(shown, seen, place, number.form) unless shared
+
+          copy = Build.set(shown, Build.var_ref(shared.outputs[at]))
+          place > 1 && number.form == :bare ? Build.if_(Build.binop(:>=, Build.var_ref(seen), Build.int(place)), copy) : copy
+        end
+        if shared
+          splits.unshift(Build.set(shared.value, Build.var_ref(seen)), Build.call(shared.routine))
+        end
+        active = sprites.fetch(number.digits.last.sprite).active
+        changed = Build.binop(:!=, Build.var_ref(seen), number.read.copy)
+        splits.unshift(Build.set(seen, number.read.copy))
+        return Build.if_(changed, *splits) if active.kind == :int
+        return Build.if_(changed, Build.if_(active.copy, *splits)) if number.read.kind == :var_ref
+
+        Build.if_(active.copy, Build.if_(changed, *splits))
+      end
+
+      # A variable of tiled number +id+, set to +start+ as the game boots. Returns its name.
+      def declare_digit_variable(id, part, start)
+        name = Messages::MadeNames.make(:number_digits_part, number: id, part: part)
+        ensure_var(name)
+        keep_digit_narrow(name) unless part == :seen
+        at_boot(Build.set(name, Build.int(start)))
+        name
+      end
+
+      # A digit's pose is 0 to 10, so a byte holds it.
+      def keep_digit_narrow(name)
+        keep_narrow(name, :byte, 0) if @console.kept_digits_in_bytes
+      end
+
+      def insert_before(statement, added)
+        container = statement.parent or return
+
+        container.children.insert(container.children.index(statement), added)
+        added.parent = container
       end
 
       # What a live tiled number follows: a variable's name, or the read of an item of a list (a

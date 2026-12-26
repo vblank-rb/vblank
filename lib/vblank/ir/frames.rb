@@ -67,10 +67,10 @@ module VBlank
       # (Nodes::Background.at_wait_var?)...
       #
       # ...and the routines that do such a write for it: putting the frame's sprites in order (a
-      # pool's things, a `draw_in_order`) and copying the tiles painted since, which a walk of the
-      # loop's own statements sees only as a call. They go by the kind of name the builder makes for
-      # each (Messages::MadeNames).
-      BOUNDARY_ROUTINES = %i[pool_stacking draw_order painted_copies].freeze
+      # pool's things, a `draw_in_order`), working out the digits of a number that changed, and
+      # copying the tiles painted since, which a walk of the loop's own statements sees only as a
+      # call. They go by the kind of name the builder makes for each (Messages::MadeNames).
+      BOUNDARY_ROUTINES = %i[pool_stacking draw_order painted_copies number_digits].freeze
 
       # Is +statement+ one of the boundary's writes for the display (PLACED_AT_BOUNDARY,
       # BOUNDARY_ROUTINES)?

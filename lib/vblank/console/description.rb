@@ -233,7 +233,7 @@ module VBlank
                               :sound_player_steps_slides, :background_lines_hidden_while_painted,
                               :loop_draws_for_own_screen_only, :loses_painting_on_tiles,
                               :drops_backgrounds_across_turning_screen,
-                              :start_number_statement_bytes, :start_table_copy_bytes) do
+                              :start_number_statement_bytes, :start_table_copy_bytes, :kept_digits_in_bytes) do
       # +start_number_statement_bytes+ is the bytes a statement that pushes one number takes in the
       # console's build, and +start_table_copy_bytes+ the bytes a copy from a table takes beside
       # the table. The numbers a list starts with go in a table where that is fewer bytes
@@ -421,6 +421,10 @@ module VBlank
       # fewest bytes its slots need (RubyCompiler::ObjectArrayRoom#item_width). Where it is false such a list is
       # whole numbers, which cost less code there.
       #
+      # +kept_digits_in_bytes+ marks a console where the variables a tiled number keeps its
+      # digits in (Builder::Text#finalize_number_digits) are cheaper to copy at a byte each.
+      # Elsewhere a byte costs more code than a whole number.
+      #
       # +pool_layouts+ is the ways the console's build can keep a pool in memory (Backends::PoolLayout):
       # :lists, a list for each field, which every console has; :tables, the fields side by side, each
       # read with one index; :records, a record for each thing. A game may name one
@@ -483,7 +487,7 @@ module VBlank
                      sound_player_steps_slides: false, background_lines_hidden_while_painted: :none, loop_draws_for_own_screen_only: false,
                      loses_painting_on_tiles: false, drops_backgrounds_across_turning_screen: false,
                      start_number_statement_bytes: 20, start_table_copy_bytes: 114,
-                     sound_phase_read: nil, unused_voice_db: nil,
+                     sound_phase_read: nil, unused_voice_db: nil, kept_digits_in_bytes: false,
                      **rest) = super
 
       # What one wake of this console's sound program adds to its count of the frames of a note's
@@ -723,6 +727,7 @@ module VBlank
     # background, nothing that turns, lists of four colours, and a clock that counts days. What
     # each verb does on it is Console::Answers::Color's to say.
     COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144, narrow_list_slots: true,
+                            kept_digits_in_bytes: true,
                             sound_phase_read: :color,
                             # The pop of the Color's chip as a voice's sound is switched on,
                             # measured in libmgba beside the power-on settling on a voice the game

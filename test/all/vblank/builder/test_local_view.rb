@@ -41,6 +41,27 @@ class TestLocalView < Minitest::Test
     assert_equal [0, BLUE], [first.screen.pixel(6, 6), second.screen.pixel(6, 6)]
   end
 
+  # A match compares every variable of its machines, so a tiled number one machine shows and
+  # another does not must keep nothing that differs between them.
+  def test_a_tiled_number_under_the_player_number_keeps_every_machine_alike
+    number_of_player_one = proc do
+      screen :tiled
+      score = 5
+      drawing_for_local_player { |me| draw_number score, 8, 8, :white, digits: 1 if me == 1 }
+      game_loop { score += 1 if score < 8 }
+    end
+    first = seen_by(1, frames: 10, &number_of_player_one)
+    second = seen_by(2, frames: 10, &number_of_player_one)
+
+    assert_equal first.vars, second.vars
+    assert_equal [true, false], [first, second].map { |machine| painted_at?(machine, 8, 8) }
+  end
+
+  # Does the 8x8 square whose top left is (+left+, +top+) hold anything but black?
+  private def painted_at?(machine, left, top)
+    Array.new(8) { |dy| Array.new(8) { |dx| machine.screen.pixel(left + dx, top + dy) } }.flatten.any? { |pixel| !pixel.zero? }
+  end
+
   def test_on_a_cartridge_the_player_is_the_first
     interpreter = Reference.new
     interpreter.run(game(&two_markers).program, frames: 3)

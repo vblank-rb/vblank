@@ -269,6 +269,7 @@ module VBlank
       @hw_sprites = []         # live hardware sprites, drawn (into the sprite table) after every wait_vblank
       @sprite_objects = []     # every sprite and pool slot object, in the order the game declared them
       @hud_objects = []        # tiled-mode text/number glyph sprites, drawn on top after every wait_vblank
+      @tiled_numbers = []      # each tiled number that follows the game (TiledNumber)
       @camera_fixed_objects = [] # names of sprites declared `fixed: true`, which the tiled camera leaves where they are
       @glyph_images = {}       # [font, char, color] → a cached glyph image name (one 8x8 sprite tile per glyph)
       @wide_text_images = {}   # [width, pixels, color] → the picture of a sprite of a line of words
@@ -867,6 +868,7 @@ module VBlank
       finalize_sprite_repaints
       finalize_sprite_clears
       finalize_animation_steps
+      finalize_number_digits
       finalize_present_lists
       finalize_pool_stacking
       finalize_draw_orders # after the pools: a pool's numbers are copied with its things

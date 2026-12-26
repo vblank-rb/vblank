@@ -194,11 +194,11 @@
       "data": 555
     },
     "hero": {
-      "code": 83140,
+      "code": 83192,
       "data": 0
     },
     "hero@snes": {
-      "code": 52600,
+      "code": 51108,
       "data": 13831
     },
     "jukebox": {
@@ -266,23 +266,23 @@
       "data": 0
     },
     "pacman": {
-      "code": 14324,
+      "code": 14340,
       "data": 0
     },
     "pacman@gbc": {
-      "code": 8333,
-      "data": 13792
+      "code": 8358,
+      "data": 14000
     },
     "pacman@genesis": {
-      "code": 9828,
+      "code": 9794,
       "data": 4682
     },
     "pacman@ps1": {
-      "code": 17700,
+      "code": 17784,
       "data": 15420
     },
     "pacman@snes": {
-      "code": 16977,
+      "code": 17022,
       "data": 7330
     },
     "panorama": {
@@ -430,7 +430,7 @@
       "data": 3977
     },
     "shmup": {
-      "code": 36924,
+      "code": 37156,
       "data": 0
     },
     "snake": {
