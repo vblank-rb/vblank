@@ -3013,23 +3013,21 @@ module VBlank
             # frame's sprites are: a sprite whose place in the order is the same begins where it began
             # in the table, and one whose place changed does not, so is placed afresh. This holds
             # because the order's list holds each of its sprites' numbers once, every pass (the
-            # framework sorts it; the game never writes it), so each sprite is placed every pass and
-            # what it keeps of its last placing is still what the table holds. A run whose list is
-            # walked as the interpreter reads it keeps nothing (#kept_sprites).
+            # framework sorts it; the game never writes it), so each sprite that shows is placed
+            # every pass and what it keeps of its last placing is still what the table holds; one
+            # passed over while hidden is placed afresh (#passed_over_while_hidden?). A run whose
+            # list is walked as the interpreter reads it keeps nothing (#kept_sprites).
             def emit_present_objects(node)
-              object = ->(name) { @objects.fetch(name) { raise LoweringError, "present of undeclared object #{name.inspect}" } }
-              changing = node.names.map(&object).select { |obj| Stacking.levels_of(@stacking.depths, obj).uniq.length > 1 }
-              return emit_layer_changing_sprites(node, node.names.map(&object)) unless changing.empty?
+              return emit_layer_changing_sprites(node, presented_objects(node)) if layer_changing?(node)
 
-              items = IR::Stacking.items_in_draw_order(node).map { |item| item.is_a?(Build::DrawOrder) ? item : object.call(item) }
-              front_first = items.each_with_index.sort_by { |item, at| [item_level(item, object), at] }.map(&:first).reverse
               placings = {}
               found_showing = []
               emit_groups_wanted
               emit_refuse_groups_not_together
               @asm.call("rt_sprites_begin")
               emit_unless_sprites_hidden do
-                front_first.each do |item|
+                placed_in_order(node).each do |item|
+                  next emit_flag_run(item) if item.is_a?(ShownRun)
                   next emit_placing_unless_unchanged(item) unless item.is_a?(Build::DrawOrder)
 
                   item.objects.each { |name| placings[name] ||= fresh("place_sprite") }
@@ -3044,9 +3042,47 @@ module VBlank
               @asm.jump(past)
               placings.each do |name, label|
                 @asm.label(label)
-                emit_placing_unless_unchanged(object.call(name), shown_known: found_showing.include?(name))
+                emit_placing_unless_unchanged(@objects.fetch(name), shown_known: found_showing.include?(name))
                 @asm.ret
               end
+              @asm.label(past)
+            end
+
+            # The sprites +node+ presents, in its order.
+            def presented_objects(node)
+              node.names.map { |name| presented_object(name) }
+            end
+
+            def presented_object(name)
+              @objects.fetch(name) { raise LoweringError, "present of undeclared object #{name.inspect}" }
+            end
+
+            def layer_changing?(node)
+              presented_objects(node).any? { |obj| Stacking.levels_of(@stacking.depths, obj).uniq.length > 1 }
+            end
+
+            # What a frame whose sprites keep their layers places, front-most first: its sprites
+            # and draw orders, and in place of sprites side by side that show by one flag a ShownRun
+            # of them.
+            def placed_in_order(node)
+              items = IR::Stacking.items_in_draw_order(node).map do |item|
+                item.is_a?(Build::DrawOrder) ? item : presented_object(item)
+              end
+              object = ->(name) { presented_object(name) }
+              front_first = items.each_with_index.sort_by { |item, at| [item_level(item, object), at] }
+                                 .map(&:first).reverse
+              ShownWhen.flag_runs(front_first) { |obj| ShownWhen.of(obj.active.copy) { |part| folded(part) } }
+            end
+
+            # Sprites that show by one flag (ShownWhen.flag_runs): a line of words, asked once
+            # before its letters, so a hidden line leaves before any letter asks whether it is as
+            # it was placed. Passed over, a letter keeps its last placing, which the write that hid
+            # the line marked changed, its place too (#passed_over_while_hidden?): so it is placed
+            # afresh when the line shows again.
+            def emit_flag_run(run)
+              past = fresh("flag_run_off")
+              run.tests.each { |test| jump_unless(test, past) }
+              run.members.each { |obj, _| emit_placing_unless_unchanged(obj) }
               @asm.label(past)
             end
 
@@ -3465,32 +3501,33 @@ module VBlank
                 obj = @objects.fetch(sprite)
                 names = ->(*numbers) { numbers.compact.map { |number| any_variable_named(value_node(number)) } }
                 bits = []
-                bits << Runtime::KeptSprites::PLACE_AS_PLACED if names.call(obj.x, obj.y).include?(name)
                 showing = names.call(*showing_numbers(obj)).include?(name)
+                if names.call(obj.x, obj.y).include?(name) || (showing && passed_over_while_hidden?(sprite))
+                  bits << Runtime::KeptSprites::PLACE_AS_PLACED
+                end
                 bits << Runtime::KeptSprites::NUMBERS_AS_PLACED if showing || names.call(obj.recolor).include?(name)
                 bits << Runtime::KeptSprites::POSE_AS_PLACED if names.call(obj.pose).include?(name)
                 @asm.load(:hl, sprite_kept_at(obj) + Runtime::KeptSprites::PLACED)
                 bits.each { |bit| @asm.res(bit, [:hl]) }
-                emit_forget_same_piece(obj) if showing && passed_over_while_hidden?(sprite)
               end
             end
 
-            # A sprite that is not showing can be passed over with no placing at all (ShownSort's
-            # walk stops before it), and another sprite's entry goes where its own was. So a write
-            # of whether such a sprite shows also takes back that it can be changed where it is
-            # (Runtime::KeptSprites::SAME_PIECE): it is placed afresh, its place written with the
-            # rest.
-            def emit_forget_same_piece(obj)
-              @asm.load(:hl, sprite_kept_at(obj) + Runtime::KeptSprites::SAME_PIECE)
-              @asm.load([:hl], 0)
-            end
-
-            # Whether a walk of the sprites can pass the sprite +name+ over while it is not showing.
+            # Whether a walk of the sprites can pass the sprite +name+ over while it is not showing:
+            # ShownSort's walk stops before it, or a ShownRun whose flag is down is left whole. It
+            # is then not placed, and another sprite's entry goes where its own was. So a write of
+            # whether it shows takes down its place mark too (#emit_sprites_changed), and it is
+            # placed afresh when it shows again, its place written with the rest, where a sprite of
+            # one piece would otherwise have only its picture written over that entry.
             def passed_over_while_hidden?(name)
               @sprites_passed_over ||= @reachable.select { |node| node.kind == :present_objects }.flat_map do |node|
-                (node.orders || []).flat_map { |run| found_showing_by_sort(run) }
+                sorted = (node.orders || []).flat_map { |run| found_showing_by_sort(run) }
+                sorted + (layer_changing?(node) ? [] : sprites_in_flag_runs(node))
               end.to_set
               @sprites_passed_over.include?(name)
+            end
+
+            def sprites_in_flag_runs(node)
+              placed_in_order(node).grep(ShownRun).flat_map { |run| run.members.map { |obj, _| obj.name } }
             end
 
             # Where sprite +obj+ keeps what it was last placed with (Runtime::KeptSprites).

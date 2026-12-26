@@ -198,7 +198,7 @@
       "data": 0
     },
     "hero@snes": {
-      "code": 46856,
+      "code": 46704,
       "data": 13831
     },
     "jukebox": {
@@ -363,7 +363,7 @@
     },
     "pong_gbc@gbc": {
       "code": 15910,
-      "data": 26365
+      "data": 26524
     },
     "raycaster": {
       "code": 6216,

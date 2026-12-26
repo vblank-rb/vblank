@@ -23,8 +23,9 @@ class TestSNESSpriteCountCost < Minitest::Test
   FRAME_CLOCKS = LINES * 1364
 
   # Sprites a scene owns cost a scene that is up one test for all of them, nothing a sprite: the
-  # scene's test is asked once for its run of sprites (Backends::ShownWhen.scene_runs), as a console's
-  # own games walk a list of the objects they have made rather than every object they could make.
+  # scene's test is asked once for its run of sprites (Backends::ShownWhen.shown_runs), as a
+  # console's own games walk a list of the objects they have made rather than every object they
+  # could make.
   # Four sprites of a scene not up cost the test of the scene, a load, a compare and a branch, about a
   # sixth of what four cost while each asked its own product. Past a few sprites the jump over them is
   # a long one, a few cycles more, and sixteen more beyond that cost nothing.

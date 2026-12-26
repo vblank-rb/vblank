@@ -29,23 +29,49 @@ module VBlank
           new(tests: tests, flag: flags.first)
         end
 
-        # +items+, the frame's placing in order, with each stretch of two or more sprites side by side
-        # that belong to one scene and share tests put together as a SceneRun; every other item is
-        # left as it is. The block gives a sprite's ShownWhen, or nil where it cannot be asked as
-        # tests, which keeps that sprite out of any run.
+        # +items+, the frame's placing in order, with sprites that share tests asked once for them
+        # together: each stretch of two or more side by side that one scene owns becomes a ShownRun
+        # of the tests they share, and inside it or outside it, each stretch that shows by one flag
+        # a ShownRun of that flag (.flag_runs). Every other item is left as it is. The block gives
+        # a sprite's ShownWhen, or nil where it cannot be asked as tests, which keeps that sprite
+        # out of any run.
         #
         # A sprite a scene owns is held to "is this scene up" (Builder#gated_by_scene), which every
         # sprite of that scene shares. Asked once for the stretch, a scene that is not up costs one
         # test however many sprites it owns, as a console's own games keep only the objects of what
         # is on screen in the list they walk each frame.
-        def self.scene_runs(items, &shown_of)
+        def self.shown_runs(items, &shown_of)
           items.chunk_while { |one, next_one| scene_owned?(one) && scene_owned?(next_one) && one.scene == next_one.scene }
-               .flat_map { |stretch| Array(scene_run_of(stretch, &shown_of) || stretch) }
+               .flat_map { |stretch| scene_run_of(stretch, &shown_of) || flag_runs(stretch, &shown_of) }
         end
 
-        def self.scene_owned?(item) = item.is_a?(Node) && item.kind == :object && !item.scene.nil?
+        # +items+ with each stretch of two or more sprites side by side that show by one flag put
+        # into a ShownRun that asks the flag once. The letters of a line of words show by the flag
+        # the line's record sets (Builder::WordLines), so a hidden line costs one test however many
+        # letters it has.
+        def self.flag_runs(items, &shown_of)
+          pairs = items.map { |item| [item, (shown_of.call(item) if sprite?(item))] }
+          grouped_by_flag(pairs) { |item, _| item }
+        end
 
-        # The SceneRun +stretch+ makes, or nil where it is one sprite, or shares no test.
+        # +pairs+ of a sprite and its ShownWhen, each stretch of one flag made a ShownRun, and every
+        # other pair what the block makes of it.
+        def self.grouped_by_flag(pairs)
+          pairs.chunk_while { |(_, one), (_, next_one)| same_flag?(one, next_one) }.flat_map do |stretch|
+            next stretch.map { |item, shown| yield(item, shown) } if stretch.length < 2
+
+            flag = Build.binop(:==, stretch.first.last.flag.copy, Build.int(1))
+            ShownRun.new(tests: [flag], members: stretch.map { |item, shown| [item, shown.with(flag: nil)] })
+          end
+        end
+
+        def self.same_flag?(one, other) = !!(one&.flag && other&.flag && one.flag.same_shape?(other.flag))
+
+        def self.sprite?(item) = item.is_a?(Node) && item.kind == :object
+
+        def self.scene_owned?(item) = sprite?(item) && !item.scene.nil?
+
+        # The ShownRun +stretch+ makes, or nil where it is one sprite, or shares no test.
         def self.scene_run_of(stretch, &shown_of)
           return nil unless stretch.length >= 2 && scene_owned?(stretch.first)
 
@@ -56,9 +82,9 @@ module VBlank
           return nil if shared.empty?
 
           own = each_shown.map { |shown| shown.with(tests: shown.tests.reject { |test| shared.any? { |one| one.same_shape?(test) } }) }
-          SceneRun.new(tests: shared, members: stretch.zip(own))
+          ShownRun.new(tests: shared, members: grouped_by_flag(stretch.zip(own)) { |item, shown| [item, shown] })
         end
-        private_class_method :scene_owned?, :scene_run_of
+        private_class_method :grouped_by_flag, :same_flag?, :sprite?, :scene_owned?, :scene_run_of
 
         # Whether one of this sprite's tests reads the same as +test+.
         def holds_test?(test) = tests.any? { |own| own.same_shape?(test) }
@@ -72,10 +98,10 @@ module VBlank
         COMPARISON_OPERATORS = %i[< <= > >= == !=].freeze
       end
 
-      # Sprites placed one after another that one scene owns (ShownWhen.scene_runs): +tests+ every
-      # one of them is held to, asked once before the first, and +members+ each sprite with its
-      # ShownWhen less those tests.
-      SceneRun = Data.define(:tests, :members)
+      # Sprites placed one after another that share tests (ShownWhen.shown_runs): +tests+ every one
+      # of them is held to, asked once before the first, and +members+ each sprite with its
+      # ShownWhen less those tests, as a pair, or a ShownRun of some of them.
+      ShownRun = Data.define(:tests, :members)
     end
   end
 end

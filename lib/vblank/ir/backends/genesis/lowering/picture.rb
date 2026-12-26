@@ -1644,10 +1644,10 @@ module VBlank
               @asm.bra(done)
               @asm.label(placing)
               items = IR::Stacking.items_in_draw_order(node).map { |item| item.is_a?(Build::DrawOrder) ? item : object_named(item) }
-              ShownWhen.scene_runs(items) { |obj| shown_when(obj.active) }.each do |item|
+              ShownWhen.shown_runs(items) { |obj| shown_when(obj.active) }.each do |item|
                 case item
                 when Build::DrawOrder then emit_ordered_run(item)
-                when SceneRun then emit_scene_run(item)
+                when ShownRun then emit_shown_run(item)
                 else emit_sprite_placing(item)
                 end
               end
@@ -1657,13 +1657,16 @@ module VBlank
 
             def object_named(name) = @objects.fetch(name) { raise LoweringError, "present of undeclared object #{name.inspect}" }
 
-            # Sprites one scene owns, placed one after another (ShownWhen.scene_runs): the tests they
-            # share, "is this scene up", asked once for all of them, so a scene that is not up costs
-            # the frame one test however many sprites it owns. Each sprite then asks only its own.
-            def emit_scene_run(run)
-              past = fresh("scene_sprites_off")
+            # Sprites placed one after another that share tests (ShownWhen.shown_runs), such as "is
+            # this scene up" or the flag of a line of words, asked once for all of them, so what is
+            # not shown costs the frame one test however many sprites it has. Each sprite then asks
+            # only its own.
+            def emit_shown_run(run)
+              past = fresh("shown_run_off")
               run.tests.each { |test| jump_unless(test, past) }
-              run.members.each { |obj, shown| emit_sprite_placing(obj, shown: shown) }
+              run.members.each do |member|
+                member.is_a?(ShownRun) ? emit_shown_run(member) : emit_sprite_placing(member.first, shown: member.last)
+              end
               @asm.label(past)
             end
 
@@ -1681,7 +1684,7 @@ module VBlank
             #
             # +shown_known+ for a sprite already found showing on this pass (#emit_ordered_run): it is
             # placed without being asked. +shown+, a ShownWhen, for one whose scene's test its run has
-            # asked already (#emit_scene_run): only its own tests are asked.
+            # asked already (#emit_shown_run): only its own tests are asked.
             def emit_sprite_placing(obj, returns: false, shown_known: false, shown: nil)
               skip = fresh("sprite_off")
               numbers = [obj.pose, obj.x, obj.y]

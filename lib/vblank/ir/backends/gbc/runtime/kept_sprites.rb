@@ -22,7 +22,9 @@ module VBlank
           # (DRAWN_BEFORE, DRAWN_AFTER); the round of the table they were written in (ROUND_PLACED,
           # from ROUND: a pass that hides the sprites moves every entry, and starts a new round); two
           # marks, both set while it is placed as its numbers set (PLACED): one its place, one the
-          # rest, each made nought by a write of a number it is about; in a game whose sprites borrow
+          # rest, each made nought by a write of a number it is about (and the place's also by a
+          # write of whether it shows, for a sprite a walk can pass over: Lowering::Picture
+          # #passed_over_while_hidden?); in a game whose sprites borrow
           # the eight lists, the list it wears, one up, and which of the eight its entries name
           # (LENT_LIST, LENT_GROUP); and whether it was last drawn from one piece in one place
           # (SAME_PIECE).

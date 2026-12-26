@@ -832,6 +832,28 @@ class TestTiledText < Minitest::Test
     assert_match(/takes a left edge written in the program/, err.message)
   end
 
+  # The letters of a hidden line are passed over as one. Those beside it move up in the sprite
+  # table, and the hidden ones are placed afresh when the line shows again.
+  def test_a_line_hidden_and_shown_again_beside_another_shows_as_the_game_says
+    program = plain_ruby_program do
+      screen :tiled
+      passes = 0
+      mode = :play
+      scene(:play) do
+        passes += 1
+        draw_text "ABC", 100, 20, :white if passes < 3 || passes > 5
+        draw_text "DE", 100, 40, :white if passes < 9
+      end
+      game_loop { call mode }
+    end
+
+    { 2 => [true, true], 5 => [false, true], 8 => [true, true], 12 => [true, false] }.each do |frames, (first, second)|
+      screen = game_player.run(program, frames: frames).screen
+      first ? assert_glyph(screen, "C", 112, 20, WHITE) : refute_glyph(screen, "C", 112, 20, WHITE)
+      second ? assert_glyph(screen, "E", 106, 40, WHITE) : refute_glyph(screen, "E", 106, 40, WHITE)
+    end
+  end
+
   def test_tiled_text_under_every_is_a_friendly_error
     err = assert_raises(ArgumentError) do
       plain_ruby_program do
