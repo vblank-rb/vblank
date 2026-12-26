@@ -223,6 +223,8 @@ be removed while that program runs),
 `pixelate_above_row_tests.rb` (those, with backgrounds in blocks under one held above a row, played by each console that holds one and shows blocks: the Super Nintendo and DOS),
 `ruby_answers.rb` (plain Ruby game code run as plain Ruby and as the game, its names compared, for
 `test_plain_ruby_answers.rb`) and `ruby_answers_parts.rb` (that suite's Structs and parts, a game file),
+`random_walker.rb` (random plain Ruby games of methods and loops left part way, a seed a game, for the test
+that holds each to Ruby's own answer),
 `first_pass_presses.rb` (presses counted from a game's first pass, for a game that sets up save
 records first),
 `power_on_frame_games.rb` (a screen held to a reading of `frames_since_power_on`, built with and without
