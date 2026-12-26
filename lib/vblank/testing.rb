@@ -345,6 +345,16 @@ module VBlank
       def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(MissingFeature)
     end
 
+    # A test with a picture that no person has approved yet (PlayPictures), marked as
+    # MissingFeature is. Such a skip does not fail a run, and the run ends by reporting the
+    # pictures that wait (PicturesWaiting).
+    module WaitingForPerson
+      def self.exception(message) = Minitest::Skip.new(message).tap { |skip| skip.skip_mark = WaitingForPerson }
+
+      # Whether +failure+ is one.
+      def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(WaitingForPerson)
+    end
+
     # What this machine lacks, marked as MissingFeature is. `skip_for_machine "why"` raises one.
     module MachineSkip
       def self.exception(message) = Minitest::Skip.new(message).tap { |skip| skip.skip_mark = MachineSkip }
@@ -356,6 +366,7 @@ module VBlank
 end
 
 require_relative "testing/skips_by_reason"
+require_relative "testing/pictures_waiting"
 
 # On a CI machine, whose log shows a line only once it ends, a line every hundred tests.
 require_relative "testing/progress_lines"
@@ -396,9 +407,17 @@ end
 
 module Minitest
   class Skip
-    # Which kind of skip this is, Testing::MissingFeature or Testing::MachineSkip; nil for
-    # any other. An instance variable, because it must outlive the copy a Ractor makes.
+    # Which kind of skip this is, Testing::MissingFeature, Testing::MachineSkip or
+    # Testing::WaitingForPerson; nil for any other. An instance variable, because it must
+    # outlive the copy a Ractor makes.
     attr_accessor :skip_mark
+
+    # The pictures a Testing::WaitingForPerson skip waits for, as "gba/title".
+    attr_accessor :waiting_pictures
+
+    # The project's folder that such a skip's pictures are approved in, where the command run
+    # from the tests' folder would not find it; else nil.
+    attr_accessor :approve_folder
   end
 end
 

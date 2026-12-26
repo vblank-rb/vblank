@@ -65,6 +65,38 @@ class TestGameSuite < Minitest::Test
     refute_match(/test:lowering:gbc/, rake("-T").first)
   end
 
+  # A test of a picture that no person has approved yet passes, so a run that played several
+  # lowerings ends by saying that the picture waits.
+  def test_a_whole_run_ends_by_reporting_pictures_that_wait
+    Dir.mktmpdir do |folder|
+      game = File.join(folder, "game")
+      FileUtils.cp_r(GAME, game)
+      File.write(File.join(game, "test/picture_test.rb"), <<~TEST)
+        require "vblank/testing"
+
+        PICTURED = VBlank.game("PICTURED", consoles: %i[gba]) do
+          game_loop { clear_screen :black }
+        end
+
+        class PictureTest < Minitest::Test
+          include VBlank::Testing::Play
+
+          def test_title
+            play PICTURED do
+              wait frames: 2
+              assert_looks_like :title
+            end
+          end
+        end
+      TEST
+
+      out, passed = rake("test", env: { "TEST" => "test/picture_test.rb", "CI" => nil }, game: game)
+
+      assert passed, out
+      assert_match(/^GBA lowering\s+passed.*^1 picture waits for a person: gba\/title\./m, out)
+    end
+  end
+
   # A copy of the game with a golden path of one file.
   private def game_with_a_golden_path
     Dir.mktmpdir do |folder|

@@ -9,7 +9,8 @@ module VBlank
   module Testing
     # What a failed play (Testing::Play) adds to its failure, and the folder it writes: a picture of
     # the screen, the presses so far as a tape, the whole state of the game, and the save it powered
-    # on with where it had one.
+    # on with where it had one. A play that takes a picture no person has approved leaves it in the
+    # same folder (WaitingPicture).
     class PlayReport
       FOLDER = "build/test"
       SCREEN_FILE = "screen.png"
@@ -53,17 +54,23 @@ module VBlank
       # for each play after the first.
       def folder = @place == 1 ? test_folder : "#{test_folder}/play-#{@place}"
 
-      # Removes what an earlier run of this test left, in the folders of every play of it, so that
-      # a report there is always of the last run. Only this test's own folder is looked at, and a
-      # folder holding anything else is kept.
-      def remove_earlier_reports
-        return unless File.directory?(test_folder)
-
-        later = Dir.children(test_folder).grep(/\Aplay-\d+\z/).map { |child| "#{test_folder}/#{child}" }
-        [*later, test_folder].each do |earlier|
-          FILES.each { |file| FileUtils.rm_f(File.join(earlier, file)) }
-          Dir.rmdir(earlier) if File.directory?(earlier) && Dir.empty?(earlier)
+      # The pictures that an earlier run of this test left waiting, each path with its bytes,
+      # read before they are removed.
+      def waiting_pictures_left(project = "")
+        folders = [test_folder, "#{project}#{test_folder}"].uniq
+        paths = folders.flat_map do |folder|
+          patterns = ["*#{WaitingPicture::PICTURE_ENDING}", "play-*/*#{WaitingPicture::PICTURE_ENDING}"]
+          Dir.glob(patterns, base: folder).map { |file| "#{folder}/#{file}" }
         end
+        paths.select { |path| File.file?(path) }.to_h { |path| [path, File.binread(path)] }
+      end
+
+      # Removes what an earlier run of this test left, in the folders of every play of it, so that
+      # a report or a waiting picture there is always of the last run. Only this test's own folder
+      # is looked at, and a folder holding anything else is kept. +project+ is where the run
+      # leaves its waiting pictures, "" for the folder the tests run in.
+      def remove_earlier_reports(project = "")
+        [test_folder, "#{project}#{test_folder}"].uniq.each { |folder| remove_reports_in(folder) }
       end
 
       # +error+ with the report under its words, or nil where the report cannot be put into it:
@@ -80,6 +87,17 @@ module VBlank
       end
 
       private
+
+      def remove_reports_in(own)
+        return unless File.directory?(own)
+
+        later = Dir.children(own).grep(/\Aplay-\d+\z/).map { |child| "#{own}/#{child}" }
+        [*later, own].each do |earlier|
+          FILES.each { |file| FileUtils.rm_f(File.join(earlier, file)) }
+          Dir.glob(WaitingPicture::FILE_PATTERNS, base: earlier).each { |file| FileUtils.rm_f(File.join(earlier, file)) }
+          Dir.rmdir(earlier) if File.directory?(earlier) && Dir.empty?(earlier)
+        end
+      end
 
       def print_beside(report)
         $stderr.puts "The report of the failed play:", report

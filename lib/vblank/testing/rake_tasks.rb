@@ -9,6 +9,7 @@ require_relative "lowering"
 require_relative "run_progress"
 require_relative "suite_groups"
 require_relative "test_task"
+require_relative "waiting_picture"
 require_relative "whole_folder"
 
 module VBlank
@@ -266,7 +267,16 @@ module VBlank
           puts format("%-*s %s%s", labels.map(&:length).max, name, OUTCOMES.fetch(outcome),
                       %i[not_played passed_earlier].include?(outcome) ? "" : format(" in %ds", seconds))
         end
+        report_waiting_pictures
         abort "rake test: a lowering's run failed" if results.any? { |_, outcome| outcome == :failed }
+      end
+
+      # A run with only pictures that wait for a person does not fail, so the lines a whole run
+      # ends with report them.
+      def report_waiting_pictures
+        pictures = WaitingPicture.all_under(Dir.pwd).map { |one| "#{one.console}/#{one.name}" }.uniq
+        message = WaitingPicture.end_of_run_message(pictures)
+        puts message if message
       end
 
       # The end-to-end tests this run loads, played as the run plays a file TEST names. The run's

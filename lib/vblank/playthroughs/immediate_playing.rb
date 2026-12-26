@@ -66,6 +66,9 @@ module VBlank
 
       def moment(name) = play_step("moment #{name}") { @script.moment(name) }
 
+      # The name of the console it is played as, such as :gba.
+      def console = @cartridge.console
+
       # The program that is played.
       def program = @cartridge.source_program
 

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "play_pictures"
 require_relative "play_report"
 require_relative "play_saves"
 require_relative "play_sounds"
@@ -34,7 +35,8 @@ module VBlank
     #
     # `assert_text "YOU WIN"` and `refute_text` check the words on the screen (PlayText), and
     # `assert_shown :hero` and `refute_shown` check a sprite (PlaySprites). `assert_played :coin`
-    # and `refute_played` check a sound or a song (PlaySounds).
+    # and `refute_played` check a sound or a song (PlaySounds). `assert_looks_like :title` holds
+    # the whole screen to a picture a person approved (PlayPictures).
     #
     # A test reads the game's state by the names the game's author gave it: `game[:score]` for the
     # local or the `@score` of the game block, and `game[:play].pointer.square` for a field of the
@@ -53,9 +55,17 @@ module VBlank
     # Where a whole suite includes this module in Minitest::Test, Minitest refuses `let(:game)`,
     # since `game` is a method here. To fix this, give the `let` another name.
     module Play
-      include PlayText    # assert_text and refute_text
-      include PlaySprites # assert_shown and refute_shown
-      include PlaySounds  # assert_played and refute_played
+      include PlayText     # assert_text and refute_text
+      include PlaySprites  # assert_shown and refute_shown
+      include PlaySounds   # assert_played and refute_played
+      include PlayPictures # assert_looks_like
+
+      # A test class that takes this module also has a waiting picture end its test after an
+      # `after_teardown` of its own that calls no `super` (PlayPictures::AtEndOfRun).
+      def self.included(base)
+        super
+        base.prepend(PlayPictures::AtEndOfRun)
+      end
 
       # A wait of a play that gave up (+wait_until+, +hold_until+, +steer+, +repeat_until+): a
       # failure of the test, as an assertion that does not hold is. It is raised by the step, so a
@@ -85,7 +95,12 @@ module VBlank
         extend(RunningGame)
         @plays_started = (@plays_started || 0) + 1
         report = PlayReport.new(test_class: self.class.name, test_name: name, place: @plays_started)
-        report.remove_earlier_reports if @plays_started == 1
+        @pictures_project = project_prefix(caller_locations)
+        if @plays_started == 1
+          @pictures_left = report.waiting_pictures_left(@pictures_project)
+          report.remove_earlier_reports(@pictures_project)
+        end
+        @play_folder = report.folder
         playing = Playthroughs::ImmediatePlaying.new(game.title, read, save: image)
         start = start_of_play(playing, image, save) if image
         begin
