@@ -117,9 +117,12 @@ module VBlank
 
         # +also_whole+ is variables written outside any statement of +program+, which nothing here
         # can bound. +readings_whole+ keeps whole the variables the program's readings name
-        # (READING_FIELDS), for a lowering that cannot yet keep one of them narrow.
-        def initialize(program, also_whole: [], readings_whole: false, starts_from_first_sets: false)
+        # (READING_FIELDS), for a lowering that cannot yet keep one of them narrow. +masked_lists+
+        # is lists of whole words that statements written after this read cut to 0..65535
+        # (`width: :unsigned_half`), each taken as a slot of those numbers.
+        def initialize(program, also_whole: [], readings_whole: false, starts_from_first_sets: false, masked_lists: [])
           @readings_whole = readings_whole
+          @masked_lists = masked_lists
           @first_sets = starts_from_first_sets ? first_set_numbers(program) : {}
           @tables = program.walk.select { |node| node.kind == :table }.to_h { |node| [node.name, node] }
           @lists = lists_declared_once(program)
@@ -687,6 +690,8 @@ module VBlank
 
         # A slot keeps its low bits and reads back with their sign (Reference::ListValue).
         def slot_range(name)
+          return UNSIGNED_HALF if @masked_lists.include?(name)
+
           list = @lists[name] or return nil
           bytes = LoweringPlan::SLOT_BYTES.fetch(list.width)
           return nil if bytes == 4

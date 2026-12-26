@@ -3290,8 +3290,10 @@ module VBlank
                              prove: ->(&proof) { shortcuts.proved?(:sizes_in_flow, &proof) },
                              prove_floors: ->(&proof) { shortcuts.proved?(:floors_of_nonnegatives, &proof) },
                              prove_run: ->(&proof) { shortcuts.proved?(:ends_in_order_over_the_run, &proof) },
+                             kept_widths: @kept_widths, unsigned_half_lists: unsigned_half_lists,
                              run_ranges: lambda {
                                IR::Backends::NumberRanges.new(@program, also_whole: @kept_widths.to_a.map(&:first),
+                                                                         masked_lists: unsigned_half_lists,
                                                                          starts_from_first_sets: true)
                              })
       end

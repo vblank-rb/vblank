@@ -35,7 +35,11 @@ module VBlank
       # fraction (whose scale this does not know).
       # +prove+ is asked, with the test as a block, before a check is left out: it answers the block's answer, or false.
       # +prove_floors+ is asked the same way before a rounded-down divide is written as a plain one, or is nil for none.
-      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists, :prove_floors, :run_ranges, :prove_run)
+      # +variable_slots+ and +list_slots+ are the variables and lists that keep only what fits
+      # their slot, by name, each with the first and last number it holds. A number given to one
+      # that does not fit is not what a read finds.
+      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists, :prove_floors, :run_ranges,
+                            :prove_run, :variable_slots, :list_slots)
 
       # What a statement writes: variables and lists, by name.
       Effects = Data.define(:variables, :lists)
@@ -87,8 +91,10 @@ module VBlank
 
       # Leave out each checked `if ... stop` of +program+ that cannot fail, and answer how many. +outside+ is the names
       # outside the main flow (UnneededCopies.names_outside_main_flow), or nil where there is no telling, which leaves all.
-      # +fraction_var+ answers whether a variable holds a fraction. +prove+ is asked for each check, with the
-      # proof that it cannot fail as a block, and gives the block's answer where the caller allows the shortcut.
+      # +fraction_var+ answers whether a variable holds a fraction. +kept_widths+ ({name => width})
+      # is the variables kept narrow and +unsigned_half_lists+ the lists of
+      # `width: :unsigned_half`: each is cut to its slot by statements written after this pass.
+      # +prove+ is asked for each check, with the proof that it cannot fail as a block, and gives the block's answer where the caller allows the shortcut.
       #
       # The same ranges also let a divide that Ruby rounds down, which a game writes as the number less its remainder, divided
       # exactly (`(n - n % d) / d`), be written as the plain divide where +prove_floors+ allows it: a number of 0 or more
@@ -99,14 +105,18 @@ module VBlank
       # each variable stays in through the whole run), asked at most once. A game's own check of two
       # ends in order, which stops the game where they are not, is left out where those ranges rule
       # its test out, such as a ceiling that only ever holds numbers from the floor up.
-      def drop!(program, outside, fraction_var:, prove:, prove_floors: nil, run_ranges: nil, prove_run: nil)
+      def drop!(program, outside, fraction_var:, prove:, prove_floors: nil, run_ranges: nil, prove_run: nil,
+                kept_widths: {}, unsigned_half_lists: [])
         return 0 if outside.nil?
 
-        # A list of bytes or halves keeps the low bits of what is put in it (and an unsigned half is masked after this pass),
-        # so what a line put in one is not what a read finds.
+        # A list of bytes or halves keeps the low bits of what is put in it, so what a line put in
+        # one is not what a read finds.
         narrow = program.walk.select { |node| node.kind == :list_new && ![nil, :word].include?(node.width) }.map(&:name)
-        context = Context.new(outside: outside, fraction_var: fraction_var, prove: prove, narrow_lists: narrow, prove_floors: prove_floors,
-                                  run_ranges: run_ranges && Memo.new(run_ranges), prove_run: prove_run)
+        variable_slots = kept_widths.to_h { |name, width| [name, [KeptWidths.lowest(width), KeptWidths.highest(width)]] }
+        list_slots = unsigned_half_lists.to_h { |name| [name, [0, 0xFFFF]] }
+        context = Context.new(outside: outside, fraction_var: fraction_var, prove: prove, narrow_lists: narrow,
+                              prove_floors: prove_floors, run_ranges: run_ranges && Memo.new(run_ranges),
+                              prove_run: prove_run, variable_slots: variable_slots, list_slots: list_slots)
         program.children.dup.sum do |routine|
           %i[func loop].include?(routine.kind) ? Pass.new(context).run(routine.children) : 0
         end
@@ -215,8 +225,11 @@ module VBlank
           known.forget(Effects.new(variables: [name], lists: []))
           return unless tracked?(name) && !@context.fraction_var.call(name)
 
-          known.variables[name] = range if range
+          known.variables[name] = range if range && fits?(range, @context.variable_slots[name])
         end
+
+        # Does a slot holding +slot+'s numbers, nil for a whole word, keep every number of +range+?
+        def fits?(range, slot) = slot.nil? || (range.first >= slot.first && range.last <= slot.last)
 
         def list_set_line(statement, known)
           list = statement.name
@@ -226,7 +239,7 @@ module VBlank
           if place.kind == :int
             known.cells.delete([list, place.value])
             range = range_of(statement.value, known) unless @context.narrow_lists.include?(list)
-            known.cells[[list, place.value]] = range if range
+            known.cells[[list, place.value]] = range if range && fits?(range, @context.list_slots[list])
           else
             reach = range_of(place, known)
             known.cells.reject! { |(name, at), _| name == list && (at.is_a?(Integer) && (reach.nil? || at.between?(*reach))) }
