@@ -1937,6 +1937,18 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A floored `/` takes the remainder away before it divides, and that subtraction wraps for a
+  # number within one divisor of the end of the range.
+  def test_a_number_at_the_end_of_the_range_is_divided
+    known_gap("(-2147483648 + s) / 3", gap: "the limit .claude/dsl/variables.md states", reads: %i[m], passes: 1) do
+      m = s = 0
+      game_loop do
+        s += 1
+        m = (-2_147_483_648 + s) / 3
+      end
+    end
+  end
+
   # --- a number the build cannot know, asked a question Ruby has no hook for ---
 
   def test_a_case_on_a_counted_number_above_the_loop_is_refused
