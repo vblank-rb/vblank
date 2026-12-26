@@ -109,6 +109,22 @@ class TestIRModes < Minitest::Test
     assert_equal :buffered, Modes.resolve(prog).mode_of(:never_called) # falls back to boot
   end
 
+  # A lowering asks this for every painted statement, so it is worked out as the program is
+  # resolved, not at each asking.
+  def test_whether_display_systems_are_crossed_is_worked_out_once
+    one = Modes.resolve(game(title: nil, play: :buffered))
+    two = Modes.resolve(program(screen(:bitmap), scene(:_scene_play, nil), screen(:tiled), loop_(wait_vblank)))
+    worked_out = 0
+    answers = nil
+
+    TracePoint.new(:call) { worked_out += 1 }.enable(target: Modes.instance_method(:display_system)) do
+      answers = Array.new(3) { [one.crosses_display_systems?, two.crosses_display_systems?] }
+    end
+
+    assert_equal [[false, true]] * 3, answers
+    assert_equal 0, worked_out
+  end
+
   def test_strip_scene_prefix
     assert_equal "play", Modes.strip_scene_prefix(:_scene_play)
     assert_equal "paint", Modes.strip_scene_prefix(:paint) # a plain func is unchanged

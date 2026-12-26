@@ -103,9 +103,9 @@ module VBlank
       # between any two of them is what the console has to switch the whole display
       # for (the mode register plus the VRAM/OAM layout), not just flip a page. A
       # program that stays on one system is left on its existing path.
-      def crosses_display_systems?
-        modes_reached.map { |mode| display_system(mode) }.uniq.size > 1
-      end
+      #
+      # Worked out as the program is resolved: a lowering asks it for every painted statement.
+      def crosses_display_systems? = @crosses_display_systems
 
       # Do the screens the scenes and the boot run on cross a display system? Not asked of the
       # `screen` lines the setting up runs through on its way to the game loop.
@@ -227,6 +227,7 @@ module VBlank
         assign_main_body_call_modes!
         @func_mode.freeze
         @scene_funcs.freeze
+        @crosses_display_systems = modes_reached.map { |mode| display_system(mode) }.uniq.size > 1
       end
 
       # +first_wins+ leaves a routine that already has a mode as it is, rather than stopping the
