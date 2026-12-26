@@ -16,12 +16,12 @@ module VBlank
     # go with them, so they are read once before those passes; and again after the last pass that
     # adds lines.
     #
-    # A variable the build makes for itself is named by its number, and a bound that leaves one
-    # check out of the next build gives every variable after it another number. So such a variable
-    # is known from build to build by where it was made (#name_across_builds). A walk that is taken
-    # back takes back how many it made there too (#forget_variables_made_since): the right side of
-    # an `||` is walked once or twice by what the build knows, and a count that kept both would
-    # give one variable's bound to another.
+    # A variable the build makes for itself is named by its number, and a build that knows more
+    # makes more of them or fewer, which gives every variable after them another number. So such a
+    # variable is known from build to build by where it was made (#name_across_builds): the game's
+    # line and calls, and the line of the compiler that made it. The variables made alike share that
+    # name, and a bound of it holds for each of them. No count tells them apart, since a count of
+    # variables depends on what a build knows, and a bound would go to another variable.
     #
     # Method: interval analysis (Cousot and Cousot, 1977), kept to what one line shows, where
     # IR::Backends::NumberRanges proves more and can take its place.
@@ -45,25 +45,28 @@ module VBlank
         @ruby_compiler_making_at = before
       end
 
-      # A variable of the build's own, noted by where it is made: what it is for, the line and the
-      # call of the game being walked, the calls the walk is in, and which of those alike it is.
-      def hidden_variable(why, like: nil) # :nodoc:
-        super.tap do |made|
-          site = [why, @walked_source, @ruby_compiler_making_at, @ruby_compiler_calls]
-          @ruby_compiler_hidden_sites ||= {}
-          @ruby_compiler_hidden_made ||= Hash.new(0)
-          @ruby_compiler_hidden_sites[made.name] = [*site, @ruby_compiler_hidden_made[site] += 1].freeze
-          (@ruby_compiler_hidden_sites_in_order ||= []) << site
-        end
+      # Runs the block with the variables it makes noted as the ones of +thing+: a local's or a
+      # parameter's name, a field, or which round of a loop. One line of the compiler makes a
+      # variable for each of several such things, and one with no bound would otherwise take the
+      # bound from all of them. It is never a count of the variables made, which changes with what
+      # the build knows.
+      def making_variables_for(thing) # :nodoc:
+        before = @ruby_compiler_making_for
+        @ruby_compiler_making_for = before ? [*before, thing].freeze : [thing].freeze
+        yield
+      ensure
+        @ruby_compiler_making_for = before
       end
 
-      # How many variables of its own the build has made, for #forget_variables_made_since.
-      def hidden_variables_made = @ruby_compiler_hidden_sites_in_order&.size || 0 # :nodoc:
-
-      # Takes back the count of the variables made since there were +count+ of them. The walk that
-      # made them is taken back, and the walk in its place makes them again by the same names.
-      def forget_variables_made_since(count) # :nodoc:
-        @ruby_compiler_hidden_sites_in_order&.slice!(count..)&.each { |site| @ruby_compiler_hidden_made[site] -= 1 }
+      # A variable of the build's own, noted by where it is made: what it is for, the line and the
+      # call of the game being walked, the calls the walk is in, the line of the compiler that
+      # made it and what that line made it of (#making_variables_for).
+      def hidden_variable(why, like: nil) # :nodoc:
+        maker = caller_locations(1, 1).first
+        super.tap do |made|
+          site = [why, @walked_source, @ruby_compiler_making_at, @ruby_compiler_calls, maker.path, maker.lineno, @ruby_compiler_making_for]
+          (@ruby_compiler_hidden_sites ||= {})[made.name] = site.freeze
+        end
       end
 
       # What the variable +name+ is known by from one build of the game to the next.

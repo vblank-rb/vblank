@@ -456,8 +456,10 @@ module VBlank
         mark = @builder.undo_mark
         saved = @scopes.map(&:dup)
         @loops.push(frame)
+        rounds = 0
         begin
-          yield(->(&body) { round_of(frame, &body) })
+          # Each round makes its variables again, and each keeps a bound of its own.
+          yield(->(&body) { @builder.making_variables_for(rounds += 1) { round_of(frame, &body) } })
           return finished.call(frame.answer)
         rescue PlayedJump => e
           raise unless e.frame.equal?(frame)

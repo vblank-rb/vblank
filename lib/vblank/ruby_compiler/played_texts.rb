@@ -294,7 +294,7 @@ module VBlank
       # past 32 bits wraps, as every number of the game does.
       def text_to_i(text)
         list = text.room.list
-        v = Array.new(8) { @builder.hidden_variable(:copy) }
+        v = Array.new(8) { |part| @builder.making_variables_for(part) { @builder.hidden_variable(:copy) } }
         state, now, result, sign, letter, digit, is_digit, used = v
         [state, result, used].each { |each| each.write_value(0) }
         sign.write_value(1)

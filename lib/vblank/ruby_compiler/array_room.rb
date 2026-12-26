@@ -428,7 +428,7 @@ module VBlank
       # Variables that hold the numbers of one item, for an answer that is worked out where the item
       # may not be (a read past the end gives nil), each 0 until set.
       def slot_holders
-        Array.new(slot_count) { @builder.hidden_variable(:copy).tap { |kept| kept.write_value(0) } }
+        Array.new(slot_count) { |slot| @builder.making_variables_for(slot) { @builder.hidden_variable(:copy) }.tap { |kept| kept.write_value(0) } }
       end
 
       # The numbers of the item at +at+, those of its Template if it holds one.
@@ -613,7 +613,11 @@ module VBlank
       end
 
       # The numbers of a Template the item at +at+ holds, copied out so a move keeps them.
-      def hold_slots(at) = @slot_lists.map { |list| @builder.hidden_variable(:copy).tap { |kept| kept.write_value(list[at]) } }
+      def hold_slots(at)
+        @slot_lists.each_with_index.map do |list, slot|
+          @builder.making_variables_for(slot) { @builder.hidden_variable(:copy) }.tap { |kept| kept.write_value(list[at]) }
+        end
+      end
 
       # +held+ (#hold_slots) put at +at+.
       def put_slots(at, held) = held.each_with_index { |number, index| @slot_lists[index][at] = number }

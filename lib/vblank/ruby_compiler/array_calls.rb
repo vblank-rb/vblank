@@ -902,7 +902,7 @@ module VBlank
       def number_or_nil(node, room, given, past_end:)
         refuse_place_kind!(node, given)
         value = @builder.hidden_variable(:read_item, like: room.kind == :fraction ? 0.0 : nil)
-        absent, at = Array.new(2) { @builder.hidden_variable(:copy) }
+        absent, at = %i[absent at].map { |part| @builder.making_variables_for(part) { @builder.hidden_variable(:copy) } }
         absent.write_value(0)
         at.write_value(given)
         if @builder.place_below(given)
@@ -938,7 +938,7 @@ module VBlank
       # The item at +at+ of +room+'s Array, which mixes kinds, where +inside+ holds, and nil where
       # it does not: nil is one more kind that its byte may say.
       def mixed_item_or_nil(room, inside, at)
-        number, tag = Array.new(2) { @builder.hidden_variable(:read_item) }
+        number, tag = %i[number tag].map { |part| @builder.making_variables_for(part) { @builder.hidden_variable(:read_item) } }
         number.write_value(0)
         tag.write_value(Kinds::Mixed::NIL)
         slots = room.mixed_words? ? room.slot_holders : []
@@ -1298,29 +1298,32 @@ module VBlank
       def concat_array_items(node, room, given)
         adds = given.each_with_index.map do |each, at|
           other = changing_array_room(each, node) || (each if each.is_a?(ArrayRoom))
-          next [other, (size_copy(other) if at.positive? && other.list_names.intersect?(room.list_names))] if other
+          next [other, (size_copy(other, at) if at.positive? && other.list_names.intersect?(room.list_names))] if other
 
           refuse_not_built!(node, "`concat` given #{Kinds::Variable.class_words(each)}") unless each.instance_of?(Array) || each.is_a?(Walk::PlayedArray)
           items = each.is_a?(Walk::PlayedArray) ? each.items.map { |item| settled(item, node) } : each
           [nil, items.each_with_index.map { |item, index| at.zero? && index.zero? ? item : read_before_change(node, item, room.list_names) }]
         end
-        adds.each do |other, found|
-          other ? concat_kept_array(node, room, other, found) : found.each { |item| push_array_item(node, room, item) }
+        adds.each_with_index do |(other, found), at|
+          other ? concat_kept_array(node, room, other, found, at) : found.each { |item| push_array_item(node, room, item) }
         end
         room
       end
 
-      # A copy of the number of items +array+ holds now.
-      def size_copy(array) = @builder.hidden_variable(:copy).tap { |count| count.write_value(array.size) }
+      # A copy of the number of items +array+, the argument +at+ of `concat`, holds now.
+      def size_copy(array, at)
+        count = @builder.making_variables_for(at) { @builder.hidden_variable(:copy) }
+        count.tap { count.write_value(array.size) }
+      end
 
       # The items +other+, an Array the game changes, holds now, put on the end of +room+ one after
       # another as `<<` does. Its size is read first, +count+ where that was before an earlier
       # argument's items went on, so `room.concat(room)` doubles the items and stops there.
-      def concat_kept_array(node, room, other, count)
+      def concat_kept_array(node, room, other, count, at)
         refuse_not_built!(node, "`concat` of an Array of objects,") if room.is_a?(ObjectArrayRoom) || other.is_a?(ObjectArrayRoom)
         return if other.empty_for_good?
 
-        count ||= size_copy(other)
+        count ||= size_copy(other, at)
         @builder.repeat(count) do |at|
           item = other.read(at)
           push_array_item(node, room, item)
@@ -1426,13 +1429,15 @@ module VBlank
       # +item+, a Mixed read of an Array's item, copied into variables of its own with the byte beside it,
       # so that what the Array does to its items next leaves it as it was.
       def copy_mixed_item(item)
-        kept = @builder.hidden_variable(:taken)
+        kept = @builder.making_variables_for(:number) { @builder.hidden_variable(:taken) }
         kept.write_value(item.handle)
-        tag = @builder.hidden_variable(:taken)
+        tag = @builder.making_variables_for(:tag) { @builder.hidden_variable(:taken) }
         tag.write_value(item.tag)
         # The numbers inside words made of numbers are list reads at the item's place, which the
         # drop moves on.
-        slots = item.slots.map { |number| @builder.hidden_variable(:taken).tap { |held| held.write_value(number) } }
+        slots = item.slots.each_with_index.map do |number, slot|
+          @builder.making_variables_for(slot) { @builder.hidden_variable(:taken) }.tap { |held| held.write_value(number) }
+        end
         Kinds::Mixed.new(@builder, kept, tag, nilable: item.nilable?, words: item.words, source: item.source,
                                               symbol: item.symbol?, fraction: item.fraction?, slots: slots.freeze)
       end

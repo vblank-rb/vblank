@@ -2483,7 +2483,7 @@ module VBlank
       # field held, as another is written there), one for each +role+ in the whole game: no step of
       # a room's holds another, and nothing that could stop one part way uses a room
       # (#refuse_rooms_between_lines!).
-      def object_step_variable(role) = @ruby_compiler_object_steps[role] ||= hidden_variable(:copy)
+      def object_step_variable(role) = @ruby_compiler_object_steps[role] ||= making_variables_for(role) { hidden_variable(:copy) }
 
       # Declares +name+, a routine of a full room's (RoomSearch), with the body the block records,
       # once.
@@ -2882,7 +2882,7 @@ module VBlank
 
       # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, what
       # is known not to be nil, and how many errors of lines left out are kept.
-      UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted, :recorded, :hidden_variables,
+      UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted, :recorded,
                              :starts, :free_locals, :call_locals, :sprites)
 
       # How many tests from one line can wait unused before the build stops. Setup is Ruby, which
@@ -2897,7 +2897,7 @@ module VBlank
 
       def undo_mark = UndoMark.new(statement_mark, expression_log_lengths, @pending_conditions.dup, @ruby_compiler_present.dup,
                                    @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size,
-                                   @ruby_compiler_statements_recorded, hidden_variables_made, @boot_inits.size,
+                                   @ruby_compiler_statements_recorded, @boot_inits.size,
                                    @ruby_compiler_free_locals.transform_values(&:dup),
                                    @ruby_compiler_call_locals.map(&:size), @declared_sprites&.size.to_i)
 
@@ -2915,7 +2915,6 @@ module VBlank
       def undo_to(mark)
         @ruby_compiler_kept_errors.slice!(mark.kept_errors..)
         @ruby_compiler_statements_recorded = mark.recorded
-        forget_variables_made_since(mark.hidden_variables)
         (@ruby_compiler_starts_taken_back ||= []).concat(@boot_inits.drop(mark.starts))
         give_back_locals_lent_since(mark)
         taken_back = take_round_since(mark.statements)

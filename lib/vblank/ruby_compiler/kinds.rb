@@ -781,7 +781,10 @@ module VBlank
         # +lasting+ is for a place that keeps its value from pass to pass, as a field of an object a
         # `once` keeps does: its variables have names of their own, which a save can keep.
         def self.made(builder, name, value, place, lasting: false)
-          site = builder.variable_site(name, place)
+          builder.making_variables_for(name) { made_at(builder, name, value, place, builder.variable_site(name, place), lasting) }
+        end
+
+        def self.made_at(builder, name, value, place, site, lasting)
           return ArrayReference.made(builder, name, value, place, site) if array_reference?(builder, value, site)
           return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
           return HeldList.new(builder, value) if value.is_a?(DSL::List)

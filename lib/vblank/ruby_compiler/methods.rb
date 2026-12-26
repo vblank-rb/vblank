@@ -1040,7 +1040,7 @@ module VBlank
         # given from can change (IR::UnneededCopies). A true or false is kept as the 1 or 0 its test
         # works out, which its reads test again, so it is left out the same way: a method called
         # thousands of times with one would otherwise keep a variable for each call.
-        copy = @builder.parameter_copy_variable(like: given.is_a?(DSL::Value) ? given : nil)
+        copy = @builder.making_variables_for(name) { @builder.parameter_copy_variable(like: given.is_a?(DSL::Value) ? given : nil) }
         single = library_walk? && !parameter_written?(name, block: false)
         @builder.note_even_copy(copy.name) if given.is_a?(DSL::Value) && IR::Parity.even?(given.node) &&
                                               !parameter_written?(name, block: block)

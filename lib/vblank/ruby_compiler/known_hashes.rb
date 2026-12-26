@@ -968,9 +968,14 @@ module VBlank
         at.is_a?(Integer) ? false : at != slots.keys.size
       end
 
-      # What the block gives, where the walk knows +at+ is 0 or more and below +count+.
+      # What the block gives, where the walk knows +at+ is 0 or more and below +count+. A bound a
+      # build before found of +at+ can be higher: a slot holds +count+ itself for a key the Hash
+      # does not hold, which is ruled out here.
       def counted_below(at, count, &)
-        return yield unless at.handle? && @builder.place_below(at).nil?
+        return yield unless at.handle?
+
+        below = @builder.place_below(at)
+        return yield if below && below <= count
 
         @builder.counting_below(at.name, count, &)
       end

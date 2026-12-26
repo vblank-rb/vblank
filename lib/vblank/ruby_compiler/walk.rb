@@ -560,7 +560,9 @@ module VBlank
         names.each_with_index.each_with_object({}) do |(name, at), locals|
           taken_apart(node, name, given[at]).each do |each_name, held|
             note_handed_name_written(node, each_name, held) if changed.include?(each_name)
-            locals[each_name] = as_local(held, node, changed: changed.include?(each_name), read_where_used: read_where_used)
+            locals[each_name] = @builder.making_variables_for(each_name) do
+              as_local(held, node, changed: changed.include?(each_name), read_where_used: read_where_used)
+            end
           end
         end
       end
