@@ -69,7 +69,12 @@ class TestSharedReads < Minitest::Test
     assert_equal runs_of_one_read(game), SharedReadGames.runs(@run)
   end
 
+  # A Ractor cannot load a console's build, and a run with no Ractors of its own loads none until
+  # it is asked for, so a test that reads the Color in a Ractor loads that build first.
+  private def load_color_build = VBlank::IR::Backends.console_build(:GBC, title: "Game Boy Color")
+
   def test_builds_that_differ_are_each_read
+    load_color_build
     game = SharedReadGames::GAME.with_settings(run: @run)
     builds = [
       [game, {}], [game.with_settings(speed: 2), {}], [game.starting_with(x: 9), {}], [game, { console: :gbc }],
@@ -243,6 +248,7 @@ class TestSharedReads < Minitest::Test
   end
 
   def test_a_refusal_lifted_for_one_check_still_stops_the_next
+    load_color_build
     game = SharedReadGames::PIXELATED.with_settings(run: @run)
 
     said = in_ractor(game) do |each|
