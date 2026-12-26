@@ -379,12 +379,12 @@ module VBlank
       # them reads, the program compiled for it and VBlank's cache of those, is no input of a
       # build (Live::BuildInputs).
       def play_fastest(frames:, stuck_after:, &block)
-        return played(frames, stuck_after, &block) unless defined?(Live::BuildInputs)
+        return play_on_fastest_runner(frames, stuck_after, &block) unless defined?(Live::BuildInputs)
 
-        Live::BuildInputs.unrecorded { played(frames, stuck_after, &block) }
+        Live::BuildInputs.unrecorded { play_on_fastest_runner(frames, stuck_after, &block) }
       end
 
-      def played(frames, stuck_after)
+      def play_on_fastest_runner(frames, stuck_after)
         if IR::Backends::Native::Zig.installed?
           begin
             return yield
