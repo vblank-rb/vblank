@@ -34,6 +34,34 @@ module VBlank
         progress.step("Checking for mistakes")
         Guardrails::Validator.new(checks: checks, progress: progress).run(program, autofix: false)
       end
+
+      # What a caller that builds a console's cartridge next is told before that build: the
+      # guardrails' Report, and the checks left for after it.
+      BeforeBuild = Data.define(:report, :waiting)
+
+      # As #findings_for!, before a build of a console's cartridge. A check that needs what that
+      # build makes of the game (one that answers #waits_for_build? yes) is left for after it, so
+      # the game is not lowered twice to answer it. Where the other checks stop the build, no build
+      # comes, and it runs now.
+      def findings_before_build!(program, checks:, progress: Messages::Progress.silent)
+        refuse_malformed!(program, progress: progress)
+        waiting = checks.select { |check| check.respond_to?(:waits_for_build?) && check.waits_for_build?(program) }
+        progress.step("Checking for mistakes")
+        report = Guardrails::Validator.new(checks: checks - waiting, progress: progress).run(program, autofix: false)
+        return BeforeBuild.new(report: report, waiting: waiting) if report.errors.empty?
+
+        BeforeBuild.new(report: with_waiting_findings(report, waiting, program, at: report.findings.size), waiting: [])
+      end
+
+      # +report+ with what the checks of +waiting+ find in +program+, put in at the place +at+: after
+      # what the checks before the build found, and before what the build added. What one of them
+      # refuses is told by it alone: the build's own word of the same thing is dropped.
+      def with_waiting_findings(report, waiting, program, at:)
+        found = waiting.flat_map { |check| check.detect(program) }
+        refused = found.select(&:error?).filter_map(&:subject)
+        kept = report.findings.reject { |finding| refused.include?(finding.subject) }
+        report.with(findings: kept.insert(at, *found))
+      end
     end
   end
 end

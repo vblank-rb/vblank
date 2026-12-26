@@ -287,7 +287,8 @@ module VBlank
       def sprite_pieces_built(_program) = nil
 
       # Whether its build cuts sprite pictures in ways the console's rule cannot see
-      # (#sprite_pieces_built).
+      # (#sprite_pieces_built), so a check that needs the cuts runs after the build rather than
+      # build the game to learn them (IR::ProgramChecks.findings_before_build!).
       def build_cuts_sprite_pictures? = false
 
       # The rows, [top, bottom] from +image+'s top, that the pieces of it can stand on: the whole

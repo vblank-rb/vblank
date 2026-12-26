@@ -235,6 +235,37 @@ module VBlank
           end
         end
 
+        # The pieces of +sprites+ (#left_out's) that take a row of the sprite table, in the table's
+        # order, each [the sprite's place, across in it, left, top, width, height].
+        def self.pieces_taking(sprites, screen_width:, screen_height:, entry_reach: nil)
+          pieces = sprites.each_with_index.flat_map do |(x, y, places), at|
+            places.map { |across, down, wide, tall| [at, across, x + across, y + down, wide, tall] }
+          end
+          pieces.select do |_, _, left, top, wide, tall|
+            left > -[wide, entry_reach || 0].max && left < screen_width && top > -[tall, entry_reach || 0].max && top < screen_height
+          end
+        end
+
+        # #pieces_taking's pieces that have a place of a sprite table of +table_entries+, filled as
+        # #left_out fills it, in the table's order: every piece where the table has no limit.
+        def self.pieces_held(sprites, screen_width:, screen_height:, table_entries:, table_from:, entry_reach: nil)
+          taking = pieces_taking(sprites, screen_width: screen_width, screen_height: screen_height, entry_reach: entry_reach)
+          return taking unless table_entries && taking.size > table_entries
+
+          table_from == :back ? taking.last(table_entries) : taking.first(table_entries)
+        end
+
+        # What the pieces of +held+ (#pieces_held) put on row +line+, by the sprite's place: a
+        # CrowdedRows::Taken for each, in the table's order.
+        def self.taken_on(line, held, screen_width)
+          held.each_with_object({}) do |(at, _, left, top, wide, tall), taken|
+            next unless line >= top && line < top + tall && left > -wide && top > -tall
+
+            piece = CrowdedRows::Taken.of_piece(left, wide, screen_width)
+            taken[at] = taken.key?(at) ? taken[at] + piece : piece
+          end
+        end
+
         # What one sprite at +x+, +y+ with +places+ (#picture_places) puts on each row of the
         # screen: line => CrowdedRows::Taken, as #taken_on counts a row.
         def self.taken_by_line(places, x, y, screen_width:, screen_height:)
@@ -268,37 +299,6 @@ module VBlank
                   end
           taken_by_line(areas, x, y, screen_width: screen_width, screen_height: screen_height)
             .transform_values { |taken| taken.with(pieces: taken.strips) }
-        end
-
-        # The pieces of +sprites+ (#left_out's) that take a row of the sprite table, in the table's
-        # order, each [the sprite's place, across in it, left, top, width, height].
-        def self.pieces_taking(sprites, screen_width:, screen_height:, entry_reach: nil)
-          pieces = sprites.each_with_index.flat_map do |(x, y, places), at|
-            places.map { |across, down, wide, tall| [at, across, x + across, y + down, wide, tall] }
-          end
-          pieces.select do |_, _, left, top, wide, tall|
-            left > -[wide, entry_reach || 0].max && left < screen_width && top > -[tall, entry_reach || 0].max && top < screen_height
-          end
-        end
-
-        # #pieces_taking's pieces that have a place of a sprite table of +table_entries+, filled as
-        # #left_out fills it, in the table's order: every piece where the table has no limit.
-        def self.pieces_held(sprites, screen_width:, screen_height:, table_entries:, table_from:, entry_reach: nil)
-          taking = pieces_taking(sprites, screen_width: screen_width, screen_height: screen_height, entry_reach: entry_reach)
-          return taking unless table_entries && taking.size > table_entries
-
-          table_from == :back ? taking.last(table_entries) : taking.first(table_entries)
-        end
-
-        # What the pieces of +held+ (#pieces_held) put on row +line+, by the sprite's place: a
-        # CrowdedRows::Taken for each, in the table's order.
-        def self.taken_on(line, held, screen_width)
-          held.each_with_object({}) do |(at, _, left, top, wide, tall), taken|
-            next unless line >= top && line < top + tall && left > -wide && top > -tall
-
-            piece = CrowdedRows::Taken.of_piece(left, wide, screen_width)
-            taken[at] = taken.key?(at) ? taken[at] + piece : piece
-          end
         end
 
         # What each line of a frame holds: for each sprite, by each line a piece of it covers, the

@@ -241,10 +241,18 @@ module VBlank
     # leftover Conditions (a native-`if` slip leaves no trace there), covered
     # `wait_vblank` calls, and the software sprites, whose layer lives on the handle.
     # All are just checks in the list, so the Validator treats them alike.
+    waiting = [] # the checks left for after the console's build (IR::ProgramChecks.findings_before_build!)
     if evaluated.debug_halted?
       IR::ProgramChecks.refuse_malformed!(program, progress: progress, cut_short: true)
     else
-      findings = IR::ProgramChecks.findings_for!(program, checks: evaluated.checks(cartridge: cartridge), progress: progress)
+      checks = evaluated.checks(cartridge: cartridge)
+      if cartridge
+        before = IR::ProgramChecks.findings_before_build!(program, checks: checks, progress: progress)
+        findings = before.report
+        waiting = before.waiting
+      else
+        findings = IR::ProgramChecks.findings_for!(program, checks: checks, progress: progress)
+      end
       if findings.errors.any?
         stopped_by_checks = true
         full = findings.errors.all? { |finding| finding.check == IR::Guardrails::Checks::IwramBudget::NAME }
@@ -260,7 +268,27 @@ module VBlank
     request = Cartridge::BuildRequest.new(program: program, evaluated: evaluated, findings: findings, title: title,
                                           code: code, maker: maker, validate: validate, options: options,
                                           profile: profile, progress: progress, out: out, err: err)
-    kit.builder.build(request).tap do |rom|
+    # The checks left for after the build: what they find joins the rest, and a problem stops the
+    # build as one found before it does. A build that stops on its way is told what they find too,
+    # which would have stopped it before it got so far.
+    checked = findings&.findings&.size
+    add_waiting = lambda do
+      next if waiting.empty?
+
+      request.findings = IR::ProgramChecks.with_waiting_findings(request.findings, waiting, program, at: checked)
+      next if request.findings.errors.empty?
+
+      stopped_by_checks = true
+      raise StoppedByChecks, Messages::BuildStopped.fix_findings_line(request.findings.errors.size)
+    end
+    rom = begin
+      kit.builder.build(request)
+    rescue BuildError
+      add_waiting.call
+      raise
+    end
+    add_waiting.call
+    rom.tap do
       rom.hidden_variables = evaluated.hidden_variable_notes if rom.respond_to?(:hidden_variables=)
       rom.instance_variable_numbers = evaluated.instance_variable_numbers if rom.respond_to?(:instance_variable_numbers=)
     end

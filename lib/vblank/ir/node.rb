@@ -373,6 +373,11 @@ module VBlank
       # everywhere as soon as its kind answers it.
       def callees = []
 
+      # The nodes held directly in this node's operands — a value it reads, an `.else` — for a
+      # walk that has to carry something down to them or bring something up from them, which #walk
+      # cannot (ShownTogether#facts).
+      def operand_nodes = node_fields.flat_map { |field| Array(operand_named(field)).flatten.grep(Node) }
+
       # Attach a nested statement, wiring its parent back-reference so the tree
       # is navigable in both directions.
       # @return [Node] the child (so calls can chain)
@@ -572,10 +577,6 @@ module VBlank
       # a pass looking for where a name is used, which then never reads a game's data. Settled
       # as each operand is written, the way a walk's route is.
       def named_operands = name_fields.map { |field| [field, operand_named(field)] }
-
-      # The nodes held directly in this node's operands — a value it reads, an `.else` — for a
-      # walk that has to carry something down to them, which #walk cannot.
-      def operand_nodes = node_fields.flat_map { |field| Array(operand_named(field)).flatten.grep(Node) }
 
       # Put +fresh+ in the operand of this node that holds +old+ itself, and return whether there
       # was one. A node held in a flat list (the numbers a stop reads) is such an operand too. A

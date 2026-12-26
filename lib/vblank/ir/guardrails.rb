@@ -33,8 +33,10 @@ module VBlank
       #              one check with no node (an unused Condition never records one)
       #              still names the author's line.
       #   fix      — an optional Fix the pass may apply; nil if there's no safe one
-      Finding = Data.define(:check, :severity, :message, :node, :fix) do
-        def initialize(check:, severity:, message:, node:, fix: nil)
+      #   subject  — what the finding is about, where a check and a console's build can each tell
+      #              of one thing (a screen's sprite table); nil for the rest
+      Finding = Data.define(:check, :severity, :message, :node, :fix, :subject) do
+        def initialize(check:, severity:, message:, node:, fix: nil, subject: nil)
           # `equal?`, not `==`: a Value answers `==` with a comparison to be branched on
           # later, which is truthy, so asking it that question both gets the wrong answer
           # and leaves a stray comparison behind for another guardrail to trip over.

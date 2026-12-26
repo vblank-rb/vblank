@@ -74,6 +74,17 @@ module VBlank
             (findings(analysis.crowds, program) + analysis.full_tables.map { |table| table_finding(table, program) }).uniq(&:message)
           end
 
+          # Must the console's build of +program+ come before this check? A console whose build cuts
+          # the sprite pictures in ways of its own (Console::Kit#build_cuts_sprite_pictures?) has to
+          # be asked for the cuts, and lowering the game here to learn them would lower it twice. So
+          # the check waits where something can be past a limit at all.
+          def waits_for_build?(program)
+            return false unless program.kind == :program
+
+            analysis = analysis_of(program) or return false
+            analysis.build_cuts_pictures? && analysis.can_pass_limit?
+          end
+
           # The rows +drawn+ has that +program+ did not, one warning for each scene. A build that
           # draws some of +program+'s words another way (IR::TextLines) adds these to what #detect
           # found in +program+. They are warnings, since the build chose the drawing and not the
@@ -116,6 +127,9 @@ module VBlank
             report(crowd, crowd.row.losing, message, program)
           end
 
+          # What a finding about the sprite table of the screen the +scenes+ show is about.
+          def self.table_subject(scenes) = [:sprite_table, scenes]
+
           def table_finding(table, program)
             arrays = program.array_names
             names = SpriteWords.sprite_names(program)
@@ -124,7 +138,7 @@ module VBlank
             message = Backends::CrowdedRows.table_message(taken: table.taken, most: table.most, losing: losing, note: note,
                                                           console_title: program.described_build.title, certain: table.certain,
                                                           fewer_pieces: table.standing.size <= table.most)
-            report(table, table.losing, message, program)
+            report(table, table.losing, message, program).with(subject: self.class.table_subject([table.scene].compact))
           end
 
           def report(crowd, losing, message, program)
@@ -163,16 +177,43 @@ module VBlank
               entries = @console.sprite_pieces_drawn_a_screen or return []
 
               scene_groups.filter_map do |scene, sprites|
+                next unless table_can_fill?(sprites, entries)
+
                 table = table_of(scene, sprites, entries)
                 table if table && (table.certain || !@console.lowering_warns_of_full_sprite_table)
               end
             end
+
+            # Can a row, or the sprite table, be past what the console draws? Asked of the pictures
+            # alone (#most_by_line), so that no build is made to answer it.
+            def can_pass_limit?
+              entries = @console.sprite_pieces_drawn_a_screen
+              scene_groups.any? do |_, sprites|
+                (entries && table_can_fill?(sprites, entries)) || rows_past_limit(most_by_line(sprites), sprites).any?
+              end
+            end
+
+            def build_cuts_pictures? = console_kit.build_cuts_sprite_pictures?
 
             private
 
             def console_kit = @console_kit ||= Console.for(@console.name)
 
             def shown = @shown ||= ShownTogether.new(@program)
+
+            # Can +sprites+ take more places than the table's +entries+? A picture takes no more
+            # places than its squares of 8×8, or four for each piece the game made it of. Where
+            # the console's lowering warns of its own of a table that can fill, only sprites that
+            # never hide or move are reported here, so only theirs are counted.
+            def table_can_fill?(sprites, entries)
+              counted = @console.lowering_warns_of_full_sprite_table ? sprites.select(&:certain) : sprites
+              counted.sum { |sprite| sprite.poses.map { |name| most_places(name) }.max } > entries
+            end
+
+            def most_places(name)
+              image = image_of(name)
+              image.pieces ? image.pieces.size * 4 : ((image.width + 7) / 8) * ((image.height + 7) / 8)
+            end
 
             # The sprites that can show in each scene, or in the game where it has none, in the
             # order of the sprite table.
@@ -303,11 +344,19 @@ module VBlank
               return false unless factor.kind == :var_ref && factor.name.start_with?("__words_shown_")
               return false if scene_exits.halts_without_button?
 
-              writes = @program.walk.select { |statement| Movement.written_by(statement).include?(factor.name) }
+              writes = writes_of(factor.name)
               return false unless writes.all? { |write| write.kind == :set && write.value.kind == :int }
 
               bodies = [@program.children[frame_at], funcs[node.scene]].compact
               bodies.any? { |body| body.children.any? { |one| writes.include?(one) && one.value.value == 1 } }
+            end
+
+            # The statements that write the variable +name+. The program is read once for them all.
+            def writes_of(name)
+              @writes ||= @program.walk.each_with_object({}) do |statement, writes|
+                Movement.written_by(statement).each { |written| (writes[written] ||= []) << statement }
+              end
+              @writes.fetch(name, [])
             end
 
             def funcs = @funcs ||= @program.children.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
@@ -327,9 +376,13 @@ module VBlank
             # The order of the sprite table, the sprite in front first: the one the game declared
             # last is in front.
             def front_first(sprites)
-              order = @program.walk.find { |node| node.kind == :present_objects }&.names || []
-              at = order.each_with_index.to_h
-              sprites.each_with_index.sort_by { |sprite, index| [at.fetch(sprite.object.name, index), index] }.reverse.map(&:first)
+              sprites.each_with_index.sort_by { |sprite, index| [table_places.fetch(sprite.object.name, index), index] }
+                     .reverse.map(&:first)
+            end
+
+            # Each sprite's place in the order the program fills the sprite table, by its name.
+            def table_places
+              @table_places ||= (@program.walk.find { |node| node.kind == :present_objects }&.names || []).each_with_index.to_h
             end
 
             def crowds_of(scene, sprites)
@@ -379,9 +432,7 @@ module VBlank
             # most of them. A console whose build cuts pictures its own way is asked for its pieces
             # only where the pictures alone leave a row possible.
             def rows_possibly_over_limit(sprites)
-              if console_kit.build_cuts_sprite_pictures? && rows_past_limit(most_by_line(sprites), sprites).first.nil?
-                return []
-              end
+              return [] if build_cuts_pictures? && rows_past_limit(most_by_line(sprites), sprites).first.nil?
 
               rows_past_limit(takes_by_line(sprites), sprites).to_a
             end
@@ -402,7 +453,7 @@ module VBlank
             # The same before the console's build has cut anything: no cut takes more
             # (SpriteLines.most_taken_by_line).
             def most_by_line(sprites)
-              return takes_by_line(sprites) unless console_kit.build_cuts_sprite_pictures?
+              return takes_by_line(sprites) unless build_cuts_pictures?
 
               by_line(sprites) do |sprite, name|
                 Backends::SpriteLines.most_taken_by_line(image_of(name), sprite.x, sprite.y,

@@ -53,6 +53,12 @@ module VBlank
     #
     # Method: dynamic programming over the statement tree, the largest of parts that cannot show
     # together and the sum of the rest. Ours.
+    #
+    # A build asks several times over (a question for each crowded row), so what a statement answers
+    # by itself is kept from one question to the next (Facts). Each node is read once, its answer
+    # made from those of the nodes under it.
+    #
+    # Must not be asked again after the program's tree changes: make another.
     class ShownTogether
       # The kinds of flag that show the words of a line, and those of a run that can wait part way.
       WORD_FLAGS = %w[shown held gated gated_held].freeze
@@ -67,6 +73,15 @@ module VBlank
       # reads, and the local, had been written once it was set.
       Definition = Data.define(:test, :statement, :writes)
 
+      # What a node can do, in it and under it, and in the routines it calls: the variables it can
+      # write, whether it can wait for a frame, the sprites it draws, whether it sets a local to a
+      # test, and the lines of words and reached blocks it notes, as [which note, its number].
+      # The sprites, the tests and the notes of a routine count for a call only where that call
+      # alone runs it.
+      Facts = Data.define(:written, :waits, :objects, :sets_test, :words)
+
+      NOTHING = Facts.new(written: {}.freeze, waits: false, objects: [].freeze, sets_test: false, words: [].freeze)
+
       # How many choices of a value one block's tests are tried with, before the rest just add.
       MOST_CHOICES = 1000
 
@@ -77,9 +92,11 @@ module VBlank
         @read_at_call = routines_one_call_runs
         @rounds = 0 # how deep in statements that can run more than once a pass
         @scenes = @routines.slice(*Movement.scene_dispatch_tests(program).keys) # the routines a pick of a scene runs
-        @written = {}.compare_by_identity # by statement, the variables it can write
-        @written_in_routine = {}
-        @waiting_routines = {}
+        @facts = {}.compare_by_identity          # by node
+        @routine_facts = {}                      # by routine name
+        @held_by = {}.compare_by_identity        # by sprite, the parts of its visibility
+        @made_names = {}                         # by variable, what MadeNames reads in its name
+        @choices_taken = {}.compare_by_identity  # by a statement nothing shows from, what walking it took of MOST_CHOICES
       end
 
       # The names of the sprites of +names+ that the pass showing the most of them shows, by the
@@ -107,16 +124,85 @@ module VBlank
         statements.each do |statement|
           next if statement.kind == :func && @read_at_call.key?(statement.name)
 
-          written = written_by(statement)
-          waits = waits?(statement)
-          @waits += 1 if waits
-          allowed = allowed_by(statement, written, waits)
-          names = of_statement(statement, every_pass: every_pass)
+          found = facts(statement)
+          @waits += 1 if found.waits
+          allowed = allowed_by(statement, found.written, found.waits)
+          names = if found.objects.empty? && !found.sets_test
+                    walk_once(statement, every_pass: every_pass)
+                  else
+                    of_statement(statement, every_pass: every_pass)
+                  end
           allowed.empty? ? shown.concat(names) : tested << Tested.new(allowed: allowed, names: names)
           note_definition(statement) if every_pass
-          written.each_key { |name| @writes[name] += 1 }
+          found.written.each_key { |name| @writes[name] += 1 }
         end
         shown + of_tested(tested)
+      end
+
+      def facts(node)
+        @facts[node] ||= begin
+          found = [own_facts(node)]
+          node.children.each { |child| found << facts(child) }
+          node.operand_nodes.each { |operand| found << facts(operand) }
+          merge_facts(found)
+        end
+      end
+
+      # What +node+ does of itself, and by the routines it calls.
+      def own_facts(node)
+        writes = Movement.written_by(node)
+        names = node.callees
+        return NOTHING if writes.empty? && names.empty? && !%i[wait_vblank object set].include?(node.kind)
+
+        written = writes.to_h { |name| [name, true] }
+        called = names.map { |name| [name, routine_facts(name)] }
+        called.each { |_, routine| written.merge!(routine.written) }
+        read_here = called.select { |name, _| node.kind == :call && @read_at_call.key?(name) }.map(&:last)
+        waits = node.kind == :wait_vblank || called.any? { |_, routine| routine.waits }
+        objects = node.kind == :object ? [node] : read_here.flat_map(&:objects)
+        sets_test = (node.kind == :set && test?(node.value)) || read_here.any?(&:sets_test)
+        words = read_here.flat_map(&:words)
+        note = node.kind == :set && word_note(node)
+        words += [note] if note
+        return NOTHING if written.empty? && !waits && objects.empty? && !sets_test && words.empty?
+
+        Facts.new(written: written, waits: waits, objects: objects, sets_test: sets_test, words: words)
+      end
+
+      def merge_facts(found)
+        found = found.reject { |facts| facts.equal?(NOTHING) }
+        return found.first || NOTHING if found.size < 2
+
+        Facts.new(written: found.each_with_object({}) { |facts, written| written.merge!(facts.written) },
+                  waits: found.any?(&:waits), objects: found.flat_map(&:objects),
+                  sets_test: found.any?(&:sets_test), words: found.flat_map(&:words))
+      end
+
+      # A routine that calls itself adds nothing the second time.
+      def routine_facts(name)
+        @routine_facts.fetch(name) do
+          @routine_facts[name] = NOTHING
+          routine = @routines[name]
+          @routine_facts[name] = routine ? facts(routine) : NOTHING
+        end
+      end
+
+      def test?(value) = value.kind == :binop && %i[== != and or].include?(value.op)
+
+      # Walks +statement+, which draws no sprite and sets no local to a test, on the first question
+      # alone: after that, all it leaves behind is what it took of the choices a block's tests are
+      # tried with. The writes and the waits inside it are counted by the block it is in, once for
+      # the whole statement.
+      def walk_once(statement, every_pass:)
+        if (taken = @choices_taken[statement])
+          @choices -= taken
+          return []
+        end
+
+        before = @choices
+        names = of_statement(statement, every_pass: every_pass)
+        @choices_taken[statement] = before - @choices unless @choices.negative?
+        names
       end
 
       def of_statement(statement, every_pass:)
@@ -215,14 +301,14 @@ module VBlank
       def flag_of?(factor, ran, flags)
         return false unless factor.kind == :var_ref
 
-        kind, parts = Messages::MadeNames.read(factor.name)
+        kind, parts = made_name(factor.name)
         return false unless kind == :words_part && flags.include?(parts[:part])
 
         ran.include?(parts[:number]) || ran.include?(@reach_noted_for[factor.name])
       end
 
       # For each flag that shows a line only where its `every` or `after` was reached, the note of
-      # reaching it, as #words_ran_by names it.
+      # reaching it, as #words_ran_under names it.
       def reach_noted_for_flags
         @program.walk.each_with_object({}) do |node, noted|
           next unless node.kind == :set && node.value.kind == :binop && node.value.lhs.kind == :var_ref
@@ -238,24 +324,21 @@ module VBlank
         return [] if @rounds.positive?
 
         statements.flat_map do |statement|
-          statement.walk.flat_map do |node|
-            case node.kind
-            when :set then words_ran_by(node, flags)
-            when :call then words_ran_under(@read_at_call[node.target]&.children || [], flags)
-            else []
-            end
+          facts(statement).words.filter_map do |part, number|
+            next "reached #{number}" if part == "reached"
+
+            number if part == "ran" || flags.include?(part)
           end
         end
       end
 
-      # The number of the line of words +set+ marks as run, or the block it notes as reached, or
-      # none.
-      def words_ran_by(set, flags)
-        kind, parts = Messages::MadeNames.read(set.var)
-        return [] unless kind == :words_part && set.value.kind == :int && set.value.value == 1
-        return ["reached #{parts[:number]}"] if parts[:part] == "reached"
+      def made_name(name) = @made_names[name] ||= Messages::MadeNames.read(name)
 
-        parts[:part] == "ran" || flags.include?(parts[:part]) ? [parts[:number]] : []
+      # What +set+ notes of a line of words as it runs, or of a block as it is reached: [which note,
+      # its number], or nil.
+      def word_note(set)
+        kind, parts = made_name(set.var)
+        [parts[:part], parts[:number]] if kind == :words_part && set.value.kind == :int && set.value.value == 1
       end
 
       # What the test of +statement+ says, for an `if` that draws in one arm alone (an `if` with
@@ -292,7 +375,7 @@ module VBlank
         return unless statement.kind == :set
 
         test = statement.value
-        return unless test.kind == :binop && %i[== != and or].include?(test.op)
+        return unless test?(test)
 
         reads = test.walk.filter_map { |node| node.name if node.kind == :var_ref }
         return if reads.include?(statement.var)
@@ -326,7 +409,7 @@ module VBlank
             Movement.written_by(statement).each { |name| written[name] = here }
             next if statement.kind == :call && @read_at_call.key?(statement.target)
 
-            Reach.routines_named([statement]).each { |name| written_in_routine(name).each_key { |var| written[var] = here } }
+            Reach.routines_named([statement]).each { |name| routine_facts(name).written.each_key { |var| written[var] = here } }
           end
           [positions, written]
         end
@@ -398,13 +481,7 @@ module VBlank
       # Does the visibility of every sprite under +statements+ hold a test the block accepts?
       def sprites_hold?(statements, &test)
         statements.all? do |statement|
-          statement.walk.all? do |node|
-            case node.kind
-            when :object then ShownTogether.factors(node.active).any?(&test)
-            when :call then sprites_hold?(@read_at_call[node.target]&.children || [], &test)
-            else true
-            end
-          end
+          facts(statement).objects.all? { |node| (@held_by[node] ||= ShownTogether.factors(node.active)).any?(&test) }
         end
       end
 
@@ -416,37 +493,6 @@ module VBlank
       # A random draw answers differently each time it is asked. These do not.
       def same_answer_twice?(cond)
         Unchanging.value?(cond) { |part| part.kind == :list_get && Unchanging.value?(part.index) }
-      end
-
-      # Every variable +statement+ can write, in it or in a routine it calls.
-      def written_by(statement)
-        @written[statement] ||= statement.walk.each_with_object({}) do |node, written|
-          Movement.written_by(node).each { |name| written[name] = true }
-          Reach.routines_named([node]).each { |name| written.merge!(written_in_routine(name)) }
-        end
-      end
-
-      # Can +statement+ wait for a frame, in it or in a routine it calls?
-      def waits?(statement)
-        statement.walk.any? do |node|
-          node.kind == :wait_vblank || Reach.routines_named([node]).any? { |name| routine_waits?(name) }
-        end
-      end
-
-      def routine_waits?(name)
-        @waiting_routines.fetch(name) do
-          @waiting_routines[name] = false # a routine that calls itself adds nothing the second time
-          routine = @routines[name]
-          @waiting_routines[name] = !routine.nil? && waits?(routine)
-        end
-      end
-
-      def written_in_routine(name)
-        @written_in_routine.fetch(name) do
-          @written_in_routine[name] = {} # a routine that calls itself adds nothing the second time
-          routine = @routines[name]
-          @written_in_routine[name] = routine ? written_by(routine) : {}
-        end
       end
 
       # The parts of a sprite's visibility, all of which must hold for it to show: what is

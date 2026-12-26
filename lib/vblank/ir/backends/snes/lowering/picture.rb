@@ -192,7 +192,8 @@ module VBlank
               return [] if screen.nil? || screen.count <= Runtime::Picture::MOST_SPRITES
 
               [Guardrails::Finding.new(check: :snes_sprite_table, severity: :warning, node: :program,
-                                       message: sprite_table_message(screen))]
+                                       message: sprite_table_message(screen),
+                                       subject: Guardrails::Checks::CrowdedSpriteRows.table_subject(screen.scenes))]
             end
 
             def sprite_table_message(screen)
