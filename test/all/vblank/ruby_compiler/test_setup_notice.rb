@@ -55,9 +55,11 @@ class TestSetupNotice < Minitest::Test
     Dir.mktmpdir do |folder|
       # The helper reads no setting for the time between notices, so the game's file sets one.
       # Setup only declares the funcs: the time goes into reading them, when no line of the game is
-      # on the stack.
-      funcs = Array.new(100) { |i| "  func(:step_#{i}) { 12.times { |n| x += #{i} + n if x > n } }\n" }.join
-      calls = Array.new(100) { |i| "    call :step_#{i}\n" }.join
+      # on the stack. There are enough of them that the build takes several of Ruby's thread turns
+      # (a tenth of a second each): the thread that gives the notice needs two, one to start and
+      # one when its sleep ends.
+      funcs = Array.new(400) { |i| "  func(:step_#{i}) { 12.times { |n| x += #{i} + n if x > n } }\n" }.join
+      calls = Array.new(400) { |i| "    call :step_#{i}\n" }.join
       game = written(folder, "dots.rb", <<~GAME)
         Ractor.current[:vblank_setup_notice_seconds] = 0.02
         VBlank.game("DOTS", consoles: %i[gba]) do
