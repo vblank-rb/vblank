@@ -31,7 +31,24 @@ module VBlank
           # runtimes' (Computer::ConsoleNumbers), with true and false kept as Ruby's own.
           def console_text
             Computer::ConsoleNumbers.values(@program.described_console).map { |name, value| "#{name} = #{value}\n" }.join +
-              Computer::StateFile.ruby_text(@program)
+              Computer::StateFile.ruby_text(@program) + crowd_names_text
+          end
+
+          # The words a crowded row is told in (CrowdedRows): the console's title, the names of
+          # the game's sprites, and which of them each sprite, by its number, goes by.
+          def crowd_names_text
+            arrays = @program.array_names
+            declared = Guardrails::SpriteWords.sprite_names(@program)
+            sprites = by_name(@program.walk, :object).each_value
+            words = sprites.map { |node| Guardrails::SpriteWords.standing_words(node, arrays, declared) }
+            names = words.uniq
+            SpriteLines.pieces_built(@program)
+            whole = @program.pictures_with_whole_blank_sides(@program.described_console.name)
+            kept = sprites.zip(words).filter_map { |node, word| word unless (node.poses & whole).empty? }.uniq
+            "RG_CONSOLE_TITLE = #{@program.described_console.title.inspect}.freeze\n" \
+              "RG_SPRITE_WORDS = [#{names.map(&:inspect).join(', ')}].freeze\n" \
+              "RG_SPRITE_WORD_OF = [#{words.map { |word| names.index(word) }.join(', ')}].freeze\n" \
+              "RG_WHOLE_SQUARE_SPRITE_WORDS = [#{kept.map(&:inspect).join(', ')}].freeze\n"
           end
 
           private

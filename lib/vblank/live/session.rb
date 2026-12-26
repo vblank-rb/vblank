@@ -80,11 +80,13 @@ module VBlank
       # how a game written out as one Ruby file (Ruby#script) plays with no builder to hand.
       # +collect_garbage+ runs one full collection once the game has set itself up
       # (#collect_garbage_after_setup); vblank run and a script turn it on, and uncapped it does nothing.
+      # +err+ is where the play warns of what the console will not show (#crowded_row).
       # +keep_last_picture+ false ends the play as soon as the game stops itself, for a game a shell
       # plays before another (Live::Shell), rather than keeping its picture up until the device stops.
       def initialize(program = nil, game: nil, uncapped: false, stop_after_passes: nil, network: nil, collect_garbage: false,
-                     keep_last_picture: true)
+                     keep_last_picture: true, err: $stderr)
         refuse_match_for_one_player!(program) if network && program
+        @err = err
         @game = game || IR::Backends::Ruby.new.live_game(program)
         @keep_last_picture = keep_last_picture
         @network = network
@@ -158,6 +160,10 @@ module VBlank
       # A device is always shown the picture and handed the sound, so the game is asked for both.
       def picture_wanted? = true
       def sound_wanted? = true
+
+      # A row of the screen has more sprites on it than the console draws, in +words+ for the
+      # person who runs the game (CrowdedRows).
+      def crowded_row(words) = @err.puts("warning: #{words}")
 
       def buttons_after(pixels, left, right = left)
         speed = @uncapped ? 1 : @device.fast_forward_speed(@passes + 1)

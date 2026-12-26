@@ -22,12 +22,20 @@ module VBlank
 
         # +node+'s words in the middle of a sentence, for what stands on a row of the screen:
         # ":ship", "the Array `guards`", "the pool :guard", or "the text" for a letter or a digit.
-        def standing_words(node, arrays)
+        # +names+ (#sprite_names) is the name each sprite was declared under, which for a sprite
+        # given `image:` is not its picture's.
+        def standing_words(node, arrays, names = {})
           return "the text" unless node.declared
-          return ":#{node.declared}" unless pool?(node)
+          return ":#{(node.x.kind == :var_ref && names[node.x.name]) || node.declared}" unless pool?(node)
 
           local = array_local(node, arrays)
           local ? "the Array #{local}" : "the pool :#{node.declared}"
+        end
+
+        # The name each sprite of +program+ was declared under, by the variable that keeps its
+        # place across (Program#sprite_readings). Sprites that share a name are not in it.
+        def sprite_names(program)
+          (program.sprite_readings || []).grep(IR::SpriteReading).to_h { |reading| [reading.x, reading.name] }
         end
 
         # What one of them is called: a pool's or an Array's is a thing, any other is a sprite.

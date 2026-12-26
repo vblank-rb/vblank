@@ -259,6 +259,9 @@ module VBlank
 
             def split_squares_out_of_tiles? = @art&.split_squares_out_of_tiles?
 
+            # The pictures with a square that kept its blank side (Art#joined_blank_sides).
+            def pictures_with_whole_blank_sides = @art ? @art.joined_blank_sides.keys : []
+
             # Stops the try where the sprites one screen can show at once take more rows of the
             # sprite table than it has, and one of their pictures had a square split at a blank
             # side (Art::SpriteTableShort), for SNES#build. Every sprite counts here, a pool's and

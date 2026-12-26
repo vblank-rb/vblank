@@ -83,8 +83,9 @@ module VBlank
 
         # The words for +row+ (a Row whose sprites are known by words) on the console titled
         # +console_title+, which draws to +limit+: the row, how much of how much, what stands there,
-        # what loses pieces, and what to do.
-        def self.message(row, limit:, console_title:)
+        # what loses pieces, and what to do. +whole_squares+ are the words for the sprites whose
+        # pictures kept a see-through side in a square of 16, for want of rows in the sprite table.
+        def self.message(row, limit:, console_title:, whole_squares: [])
           unit = row.past(limit)
           most = { pieces: limit.pieces, strips: limit.slivers, pixels: limit.pixels }.fetch(unit)
           here = row.taken.sort_by { |name, taken| [-taken.count(unit), name] }
@@ -93,14 +94,33 @@ module VBlank
           "Row #{row.line} of the screen holds #{row.total.count(unit)} #{WHAT_A_ROW_HOLDS.fetch(unit)}.#{strip} " \
             "A #{console_title} draws #{most} #{UNITS.fetch(unit)} on one row. On this row: #{listed(stand)}. " \
             "So #{listed(row.losing)} #{row.losing.size == 1 ? 'loses' : 'lose'} pieces there. To fix this, try these " \
-            "changes. Put fewer sprites on this row. Make a picture narrower, for example two small points at its sides " \
-            "in place of a wide outline. Draw what does not move into the tiles of a background, where it stands on " \
-            "the 8-pixel grid."
+            "changes. Put fewer sprites on this row. #{narrower(unit)} Draw what does not move into the tiles of a " \
+            "background, where it stands on the 8-pixel grid.#{kept_squares(unit, row.taken.keys & whole_squares)}"
+        end
+
+        # A square of 16 is two strips on each of its rows, a see-through half too, and two
+        # sprites 8 wide are one strip each.
+        def self.kept_squares(unit, held)
+          return "" unless unit == :strips && !held.empty?
+
+          " The sprite table of this game can be full. So the build kept each square of #{listed(held)} whole, " \
+            "with its see-through half. If the middle of the picture is see-through, use two sprites, each 8 " \
+            "pixels wide, one for each end of #{listed(held)}."
+        end
+
+        # What making a picture smaller does for a row past its +unit+. A count of pieces drops
+        # only where a picture takes fewer of them; strips and pixels drop with the see-through
+        # middle of a picture, where the build leaves whole columns of 8 out.
+        def self.narrower(unit)
+          return "Make a wide picture narrower, because it can use more than one piece on a row." if unit == :pieces
+
+          "Make a picture narrower, for example two small points at its sides in place of a wide outline. Keep 8 or " \
+            "more see-through pixels between them, on the picture's 8-pixel grid."
         end
 
         # "a", "a and b", "a, b and c".
         def self.listed(words) = words.size < 2 ? words.join : "#{words[0...-1].join(', ')} and #{words.last}"
-        private_class_method :listed
+        private_class_method :listed, :narrower, :kept_squares
       end
     end
   end

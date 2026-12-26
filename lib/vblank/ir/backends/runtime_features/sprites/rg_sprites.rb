@@ -29,6 +29,12 @@ end
 RgPlaced = Struct.new(:sprite, :image, :x, :y, :level, :see_through, :fade_place, :turned, :angle, :size, :resizes, :cuts)
 
 RG_NO_PLACE = -1
+# The most crowds of sprites one play tells of, and the passes before the sprites of a crowded
+# row that lost nothing drawn are looked at again (#rg_tell_crowded_rows).
+RG_CROWDS_TOLD_AT_MOST = 5
+RG_CROWD_LOOK_AGAIN_PASSES = 30
+# What a console draws on one row, as CrowdedRows asks it.
+RgLineLimit = Struct.new(:pieces, :slivers, :pixels)
 # The display counts the rows of a turned sprite's box in this many lines that come round.
 RG_TURNED_BOX_LINES = 256
 
@@ -394,6 +400,88 @@ def rg_draw_placed(placed)
   end
 end
 
+# Rows with more sprites than the console draws are told to whoever plays the game live
+# (@rg_crowd_watch, handed the words). A pass in which nothing is left out costs one look at each
+# sprite. A crowd is looked over once for each set of names that lose pieces, so a row that stays
+# crowded costs nothing more.
+def rg_tell_crowded_rows(placed)
+  names = 0
+  at = 0
+  while at < placed.length
+    sprite = placed[at]
+    names |= 1 << RG_SPRITE_WORD_OF[sprite.sprite] if sprite.cuts
+    at += 1
+  end
+  return if names == 0
+
+  @rg_crowd_pass = (@rg_crowd_pass || 0) + 1
+  @rg_crowds_told ||= []
+  return if @rg_crowds_told.length >= RG_CROWDS_TOLD_AT_MOST
+
+  again = (@rg_crowd_look_again ||= {})[names]
+  return if again && (again < 0 || @rg_crowd_pass < again)
+
+  @rg_crowd_look_again[names] = rg_tell_new_crowds(placed) ? -1 : @rg_crowd_pass + RG_CROWD_LOOK_AGAIN_PASSES
+end
+
+# Tells each crowd of the pass that is not within one told already: the fullest first, so the rows
+# of one crowd that hold fewer of its things are not told again. Returns whether any row lost
+# something drawn.
+def rg_tell_new_crowds(placed)
+  limit = RgLineLimit.new(RG_SPRITE_PIECES_A_LINE, (RG_SPRITE_SLIVERS_A_LINE if RG_SPRITE_SLIVERS_A_LINE != 0),
+                          (RG_SPRITE_PIXELS_A_LINE if RG_SPRITE_PIXELS_A_LINE != 0))
+  lines = []
+  placed.each { |sprite| 0.step((sprite.cuts&.length || 0) - 1, 3) { |at| lines << sprite.cuts[at] } }
+  rows = lines.uniq.sort.filter_map { |line| rg_crowded_row(line, limit) }
+  rows.sort_by { |row| [-row.taken.size, row.line] }.each do |row|
+    break if @rg_crowds_told.length >= RG_CROWDS_TOLD_AT_MOST
+    next if @rg_crowds_told.any? { |told| (row.taken.keys - told).empty? }
+
+    @rg_crowds_told << row.taken.keys
+    words = VBlank::IR::Backends::CrowdedRows.message(row, limit: limit, console_title: RG_CONSOLE_TITLE,
+                                                           whole_squares: RG_WHOLE_SQUARE_SPRITE_WORDS)
+    @rg_crowd_watch.crowded_row(words)
+  end
+  !rows.empty?
+end
+
+# The row +line+ as #rg_mark_slices_left_out listed it (CrowdedRows::Row), its sprites by their
+# names, or nil where it is not past the console's limit or loses nothing drawn.
+def rg_crowded_row(line, limit)
+  taken = {}
+  losing = []
+  node = @rg_line_head[line]
+  while node >= 0
+    take = @rg_node_take[node]
+    sprite = @rg_take_sprite[take]
+    name = RG_SPRITE_WORDS[RG_SPRITE_WORD_OF[sprite.sprite]]
+    left = @rg_take_numbers[(5 * take) + 1]
+    piece = VBlank::IR::Backends::CrowdedRows::Taken.of_piece(left, @rg_take_numbers[(5 * take) + 3], RG_SCREEN_WIDTH)
+    taken[name] = taken.key?(name) ? taken[name] + piece : piece
+    losing << name if !losing.include?(name) && rg_loses_drawn_pixel?(sprite, line)
+    node = @rg_node_next[node]
+  end
+  return if losing.empty?
+
+  row = VBlank::IR::Backends::CrowdedRows::Row.new(line: line, taken: taken, losing: losing)
+  row if row.past(limit)
+end
+
+# Is a drawn pixel of +placed+ on the screen row +line+ one of those left out?
+def rg_loses_drawn_pixel?(placed, line)
+  return false if !placed.cuts || placed.turned
+
+  art, start, width, height, colors = rg_picture_of(placed.image)
+  row = line - placed.y
+  return false if row < 0 || row >= height
+
+  width.times.any? do |col|
+    color = art[start + (row * width) + col]
+    color = art[colors + color] if colors && color != RG_NOT_DRAWN
+    color != RG_NOT_DRAWN && rg_on_screen?(placed.x + col, line) && rg_left_out_at?(placed, col, row, line)
+  end
+end
+
 # Reference#scene_framebuffer: the backdrop, and every background showing stamped over it
 # (rg_hook_stamp_scenery). It is a picture of its own, so an area the game's drawing is held to
 # does not hold this.
@@ -516,6 +604,7 @@ end
 # scene taking over later in this pass builds the picture again from it.
 def rg_objects_end
   rg_mark_slices_left_out(@rg_drawing)
+  rg_tell_crowded_rows(@rg_drawing) if @rg_crowd_watch
   kept = @rg_sprite_layer
   @rg_sprite_layer = @rg_drawing.dup
   # Reference#show_objects_over_picture: in the layer in front of a painted picture, never into it.

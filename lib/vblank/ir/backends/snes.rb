@@ -157,7 +157,7 @@ module VBlank
 
         # A try that fit: the cartridge, the settings and lowering it was made with, what the
         # lowering's findings, and the sprite pieces it made of each picture.
-        Fit = Data.define(:cartridge, :settings, :lowering, :findings, :sprite_pieces)
+        Fit = Data.define(:cartridge, :settings, :lowering, :findings, :sprite_pieces, :whole_blank_sides)
 
         # What the build found to say about what it decided (Cartridge::LoweredBuild).
         def findings = (@findings ||= [])
@@ -245,7 +245,7 @@ module VBlank
           findings << small_pieces_finding unless fit.settings.sprite_squares
           findings.concat(fit.findings)
           findings.concat(slow_wake_findings(program, fit.lowering))
-          program.record_sprite_pieces_built(Lowering::CONSOLE.name, fit.sprite_pieces)
+          program.record_sprite_pieces_built(Lowering::CONSOLE.name, fit.sprite_pieces, whole_blank_sides: fit.whole_blank_sides)
           fit.cartridge
         end
 
@@ -411,7 +411,8 @@ module VBlank
           cartridge = Cartridge::SNESROM.new(linked.banks, title: title, vectors: vectors.transform_values { |at| at & 0xFFFF },
                                                            built: built, board: board,
                                                            save_bytes: carries.saves || 0)
-          Fit.new(cartridge: cartridge, settings: settings, lowering: lowering, findings: try_findings, sprite_pieces: sprite_pieces)
+          Fit.new(cartridge: cartridge, settings: settings, lowering: lowering, findings: try_findings, sprite_pieces: sprite_pieces,
+                  whole_blank_sides: lowering.pictures_with_whole_blank_sides)
         end
 
         # The settings of the try after +try+, which +error+ stopped (BuildTries), an Attempt, or nil

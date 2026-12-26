@@ -21,6 +21,7 @@ def rg_live_main(player, match_seed = nil, local_player = nil)
   @rg_live = player
   @rg_match_seed = match_seed
   @rg_local_player = local_player
+  @rg_crowd_watch = (player if player.respond_to?(:crowded_row))
   stopped_by = catch(:rg_live_stop) do
     rg_play_frames
     nil

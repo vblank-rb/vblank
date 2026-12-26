@@ -210,13 +210,14 @@ module VBlank
           return [] unless drawn
 
           arrays = @program_played.array_names
+          names = IR::Guardrails::SpriteWords.sprite_names(@program_played)
           rows = SpriteLines.crowded_rows(sprites, limit: SpriteLines::Limit.of(@console),
                                                    table_entries: @console.sprite_pieces_drawn_a_screen,
                                                    table_from: @console.sprite_table_filled_from, entry_reach: @sprite_entry_reach,
                                                    screen_width: @screen.width, screen_height: @screen.height) do |at, column, row|
             sprite_drawn_at?(drawn[at][:picture], column, row)
           end
-          rows.map { |row| row.named { |at| IR::Guardrails::SpriteWords.standing_words(drawn[at][:object], arrays) } }
+          rows.map { |row| row.named { |at| IR::Guardrails::SpriteWords.standing_words(drawn[at][:object], arrays, names) } }
         end
 
         # Whether the cartridge's motor is running on the frame the screen shows now (`rumble`,

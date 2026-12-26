@@ -2211,11 +2211,17 @@ module VBlank
 
         # +pieces+ are the sprite pieces +console+'s build made of each picture, which a build that
         # has just made them records so nothing builds the game again to find them.
-        def record_sprite_pieces_built(console, pieces)
+        # +whole_blank_sides+ names the pictures that kept a square with a see-through side whole,
+        # for want of rows in the console's sprite table (#pictures_with_whole_blank_sides).
+        def record_sprite_pieces_built(console, pieces, whole_blank_sides: [])
           return if frozen?
 
           (@sprite_pieces_built ||= {})[console] = pieces
+          (@whole_blank_sides ||= {})[console] = whole_blank_sides
         end
+
+        # The pictures +console+'s build recorded as keeping a see-through side in a square.
+        def pictures_with_whole_blank_sides(console) = (@whole_blank_sides || {})[console] || []
       end
 
       # A font the program declared, the same way a declared picture is a node: it draws
