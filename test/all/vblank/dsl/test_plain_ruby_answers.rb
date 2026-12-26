@@ -10113,6 +10113,22 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_name_the_verb_refuses_that_a_line_below_the_read_writes
+    stops("a refused name written below a read that holds no name the verb takes where it is built", "nope", passes: 6) do
+      faces = %i[none none]
+      good = bad = :default
+      n = a = 0
+      game_loop do
+        n += 1
+        good = :tiny if n == 1
+        bad = :nope if n == 1
+        a = text_width("1234", font: faces[n % 2]) if faces[n % 2] != :none
+        faces[0] = bad if n == 3
+        faces[1] = good if n == 2
+      end
+    end
+  end
+
   def test_a_name_read_from_a_table_that_is_also_set_elsewhere
     agrees("a local read from a table and set to another name below the read", reads: %i[a b], passes: 6) do
       faces = %i[default default]

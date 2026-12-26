@@ -323,14 +323,18 @@ module VBlank
           names.each(&arm)
           # A line below may write a name the verb takes, so where it takes none read so far,
           # each other name of the game is tried too: a value the verb gives back must come from
-          # a name it takes.
-          (@builder.all_state_names - names).each(&arm) if line.taken.empty?
+          # a name it takes. One of those it refuses gets no stop here, since no line read so far
+          # puts it there. Where a line below does, the game is built again, knowing it, and that
+          # build stops for it (#complete_picked_lines).
+          others = line.taken.empty? ? @builder.all_state_names - names : []
+          others.each(&arm)
+          line.unstopped = others & line.refused.keys
         end
         # Under another pick of the same line, a line that takes no name is that pick's fault: its
         # name is the one refused.
         raise line.refused_names.values.first if line.taken.empty? && !line.refused_names.empty? && @picked_arm_open
 
-        line.refused.each_key { |each| stop_at_refused_name(line, each) }
+        line.refused.each_key { |each| stop_at_refused_name(line, each) unless line.unstopped.include?(each) }
         @builder.record_picked_line(line)
         # `color` gives back a name as the color's number, which a verb that paints takes only
         # written in the program. The pick itself is a color wherever one is taken.
@@ -544,6 +548,9 @@ module VBlank
         # the verb said of the value as it was, the value's node, whether the pick is a flag, and
         # the bits of its fraction where it is one.
         attr_accessor :value_refusal, :value_node, :flag, :fraction_bits
+        # The names the verb refused that the line has no stop for, as no line read before it
+        # could put one there (PickedNameCalls#picked_value_call).
+        attr_accessor :unstopped
 
         # +value+ of the pick as a game writes it: a flag's 1 and 0 are true and false.
         def written(value)
@@ -560,9 +567,13 @@ module VBlank
           @place = place
           @taken = {}
           @refused = {}
+          @unstopped = []
         end
 
         def tried = taken.keys | refused.keys
+
+        # The names the line has its answer for: a test and the verb's line, or a stop.
+        def built_for = tried - unstopped
 
         # The names the verb did not take, nil aside: nil never refuses a build.
         def refused_names = refused.except(nil)
@@ -714,7 +725,7 @@ module VBlank
         writes = nil
         lines.select(&:kept?).each do |line|
           held = line.value_refusal ? numbers_held(line, flow) : names_held(line.handle, flow)
-          late = (held || @ruby_compiler_states.keys).compact - line.tried
+          late = (held || @ruby_compiler_states.keys).compact - line.built_for
           next late.each { |name| @ruby_compiler_places.note_picked_name(line.site, name) } unless late.empty?
 
           # A verb that takes none of the names says why, as of a line with the name written out.
@@ -724,6 +735,7 @@ module VBlank
           refused = held ? line.refused.slice(*held.compact) : {}
           refused[nil] = line.refused[nil] if line.refused.key?(nil)
           judge_refused_names(line, refused, writes ||= NameWrites.new(@program)) unless refused.empty?
+          drop_tests_of_unheld_names(line, held) if held && !line.value_refusal
         end
       end
 
@@ -732,6 +744,17 @@ module VBlank
       def names_verbs_cannot_take = @ruby_compiler_names_not_taken ||= [] # :nodoc:
 
       private
+
+      # A name tried before all the pick can be was known may be none of them: its test and the
+      # line under it go, nil's aside. A line that takes none of the names it holds only stops the
+      # game, and keeps its tests, as the value it gives back is read from one of them.
+      def drop_tests_of_unheld_names(line, held)
+        return unless held.any? { |name| line.taken.key?(name) }
+
+        line.taken.except(nil, *held).each_value do |test|
+          test.parent&.children&.reject! { |child| child.equal?(test) }
+        end
+      end
 
       # The names +read+ can be, followed back through the program built so far, or every name the
       # game has where it cannot be followed or no write of it is built yet. Kept for each line and
