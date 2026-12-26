@@ -7,8 +7,8 @@ module VBlank
     #   assert_text "YOU WIN"
     #   refute_text "PAUSED"
     #
-    # Both read the picture a player sees now (Playthroughs::ScreenText), with each of the game's
-    # fonts. An ask is whole words on one row, in order.
+    # Both read the picture a player sees now (Playthroughs::ScreenText), with each font the game
+    # writes words with. An ask is whole words on one row, in order.
     module PlayText
       # How many rows of words a failure lists.
       ROWS_LISTED = 12
@@ -86,14 +86,19 @@ module VBlank
                              "To fix this, ask for more words, such as a label beside it."
       end
 
-      # The letters of every font the game played can draw with, made once for each game.
+      # The letters of every font the game played writes words with, made once for each game.
       def screen_alphabets
         program = @running_play.program
         @screen_alphabets ||= {}.compare_by_identity
         @screen_alphabets[program] ||= begin
           fonts = IR::FontTable.of(program)
           bitmaps = program.walk.select { |node| node.kind == :bitmap }.to_h { |node| [node.name, node] }
-          glyphs = fonts.names.uniq.map { |name| Playthroughs::ScreenAlphabet.of_font(name, fonts.get(name)) }
+          # A game that writes no words is read with the built-in font, so its pictures are read.
+          names = @running_play.font_names || fonts.names
+          names = [:default] if names.empty?
+          glyphs = names.uniq.map do |name|
+            Playthroughs::ScreenAlphabet.of_font(name, fonts.get(name))
+          end
           pictures = @running_play.picture_fonts.filter_map do |name, font|
             Playthroughs::ScreenAlphabet.of_pictures(name, font, bitmaps)
           end

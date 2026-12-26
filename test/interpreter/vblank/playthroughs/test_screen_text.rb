@@ -126,6 +126,34 @@ class TestScreenText < Minitest::Test
   end
 
   # Every word the built-in letters can spell, a letter at a time: what is stamped is read back.
+  # A game of the built-in font alone is read with every font here, as a game that also draws
+  # small letters is.
+  def test_no_number_is_read_in_words
+    pixels = picture { false }
+    font = VBlank::Graphics::Fonts.get(:default)
+    ["PRESS START", "GAME OVER", "HELLO WORLD", "NEW GAME"].each_with_index do |line, row|
+      stamp(pixels, line, (WIDTH - font.text_width(line)) / 2, 20 + (row * 12))
+    end
+    screen = read(pixels)
+
+    found = (100..999).select { |number| screen.line([number.to_s], partly: true) }
+
+    assert_empty found
+  end
+
+  def test_no_other_score_is_read_in_a_score
+    [0, 120, 888].each do |shown|
+      pixels = picture { false }
+      stamp(pixels, "SCORE #{shown}", 8, 8)
+      screen = read(pixels)
+
+      others = (0..999).reject { |score| score == shown }
+      found = others.select { |score| screen.line(["SCORE", score.to_s], partly: true) }
+
+      assert_empty found, "where the score is #{shown}"
+    end
+  end
+
   def test_every_letter_is_read_back
     pixels = picture { false }
     words = %w[ABCDEFGHIJKLM NOPQRSTUVWXYZ 0123456789 HI: YES! NO?]

@@ -976,6 +976,10 @@ module VBlank
     # program has only the pictures each letter is drawn as.
     def declared_picture_fonts = @picture_fonts.dup
 
+    # The name of each font the game wrote or measured words with, for the same play: it looks for
+    # no other on the screen.
+    def used_font_names = font_table.names_given
+
     # The name of every sprite the game declared => the names of the program's objects that draw
     # it, none for a sprite painted into the picture. The program names an object by its picture
     # where the game gave `image:`, so only this gives the author's name for it.

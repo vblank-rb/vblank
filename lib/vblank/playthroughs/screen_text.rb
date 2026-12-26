@@ -64,6 +64,10 @@ module VBlank
       LETTERS_TO_READ_COVERED = 3
       PIXELS_TO_READ_COVERED = 30
 
+      # Where more than this share of a word's pixels are drawn by other letters that stand whole,
+      # the word is not there: it lies over parts of them.
+      SHARE_OF_OTHER_LETTERS_TO_DROP = 0.1
+
       def initialize(pixels, width, height, alphabets)
         @width = width
         @height = height
@@ -343,9 +347,12 @@ module VBlank
         return nil unless damage.wrong * 2 <= damage.pixels
         return nil unless damage.wrong * 10 <= damage.pixels || (whole.size > 1 && whole.size * 3 >= letters.size)
 
-        background = background_at(shape, x, y, colors.values)
+        backgrounds = backgrounds_of(letters, starts, shape, x, y, whole, colors.values)
         damaged = (0...letters.size).reject { |at| whole.key?(at) }
-        return nil unless damaged.all? { |at| covered_letter?(alphabet, letters[at], x + starts[at], y, colors, background) }
+        covered = damaged.all? do |at|
+          covered_letter?(alphabet, letters[at], x + starts[at], y, colors, backgrounds)
+        end
+        return nil unless covered
 
         found_partly(alphabet, shape, x, y, colors, damage)
       end
@@ -390,13 +397,24 @@ module VBlank
         (around - colors).tally.max_by(&:last)&.first
       end
 
+      # The colors that are behind a word: what shows most in its gaps and around it, and what
+      # shows in the gaps of its whole letters. Art behind words, such as a checkerboard, has more
+      # than one.
+      def backgrounds_of(letters, starts, shape, x, y, whole, colors)
+        in_gaps = whole.keys.flat_map do |at|
+          letters[at].gaps.map { |dx, dy| shown_at(x + starts[at] + dx, y + dy) }
+        end
+        [background_at(shape, x, y, colors), *in_gaps].uniq - colors
+      end
+
       # Is a letter that is not whole still there, under something? A letter with nothing but the
       # background where its pixels go was never drawn or is erased, and a place that shows another
       # letter is another word.
-      def covered_letter?(alphabet, letter, x, y, colors, background)
+      def covered_letter?(alphabet, letter, x, y, colors, backgrounds)
         return false if alphabet.letters_drawn.any? { |_, other| (read = colors_of(other.cell, x, y)) && read.intersect?(colors.values) }
 
-        letter.inks.values.sum([]).any? { |dx, dy| shown_at(x + dx, y + dy) != background } ||
+        lit = letter.inks.values.sum([])
+        lit.any? { |dx, dy| !backgrounds.include?(shown_at(x + dx, y + dy)) } ||
           (!alphabet.pictures && letter.gaps.any? { |dx, dy| shown_at(x + dx, y + dy) == colors[:lit] })
       end
 
@@ -479,7 +497,9 @@ module VBlank
         background = background_at(shape, x, y, [color])
         missing = lit.count { |offset| @pixels[from + offset] == background }
         return nil if missing > lit.size * SHARE_MISSING_TO_READ
+        return nil if (other + around) * 2 > shape.pixel_count
         return nil if colors_of(shape, x, y) || letter_beside?(alphabet, word, x, y, shape.width, [color])
+        return nil if drawn_by_other_letters?(alphabet, word, lit, from, x, y)
         return nil unless letters_under_cover?(alphabet, word, shape, x, y, color)
 
         damage = Damage.new(wrong: other + around, pixels: shape.pixel_count, off_edge: false, mixed_colors: false)
@@ -498,6 +518,40 @@ module VBlank
           return nil if other > allowed
         end
         other
+      end
+
+      # Are many of the word's pixels in the box of a letter that stands whole on the screen and is
+      # not the word's own, where the word puts it? Its lit pixels and the background inside it are
+      # that letter's, whichever color the word would be.
+      def drawn_by_other_letters?(alphabet, word, lit, from, x, y)
+        letters, starts = alphabet.laid_out(word)
+        own = letters.zip(starts).map { |letter, start| [letter.inks.fetch(:lit), x + start, y] }
+        owners = whole_letter_pixels
+        drawn = lit.count do |offset|
+          at = from + offset
+          owners.key?(at) && !owners[at].intersect?(own)
+        end
+        drawn > lit.size * SHARE_OF_OTHER_LETTERS_TO_DROP
+      end
+
+      # Each pixel in the box of a whole letter of a word that stands on the screen, in any font =>
+      # the letters whose box holds it, each as [its lit pixels, x, y]. A shape a drawing can make,
+      # such as a bar or a corner, counts only in a word with a letter a drawing does not make.
+      def whole_letter_pixels
+        @whole_letter_pixels ||= @alphabets.each_with_object({}) do |alphabet, owners|
+          next if alphabet.pictures
+
+          letter_runs(alphabet).each do |run|
+            next unless read_word(alphabet, run)
+
+            run.flatten(1).each do |_, x, y, _, char|
+              letter = alphabet.letter(char)
+              lit = letter.inks.fetch(:lit)
+              box = lit + letter.gaps
+              box.each { |dx, dy| (owners[at(x + dx, y + dy)] ||= []) << [lit, x, y] }
+            end
+          end
+        end
       end
 
       # Is every letter of +word+ there, whole or under something, with no other letter in its
@@ -542,15 +596,19 @@ module VBlank
 
       # The words of one font: its letters where they are, joined where one stands where the font
       # would put the next, in one colour.
-      def words_in(alphabet)
+      def words_in(alphabet) = letter_runs(alphabet).filter_map { |run| read_word(alphabet, run) }
+
+      # The whole letters of one font, in runs where each stands where the font would put the one
+      # after. A run is a list of places, and a place is the hits there.
+      def letter_runs(alphabet)
         hits = alphabet.letters_drawn.flat_map do |char, letter|
           shape = alphabet.shape(char)
           scan(shape).map { |x, y, colors| [alphabet.pictures ? y : [y, colors], x, y, letter.width, char] }
         end
-        hits.group_by(&:first).values.flat_map { |row| words_on_row(alphabet, row) }
+        hits.group_by(&:first).values.flat_map { |row| runs_on_row(alphabet, row) }
       end
 
-      def words_on_row(alphabet, row)
+      def runs_on_row(alphabet, row)
         places = row.group_by { |hit| hit[1] }.sort.map(&:last)
         runs = []
         places.each do |same|
@@ -563,7 +621,7 @@ module VBlank
             runs << [same]
           end
         end
-        runs.filter_map { |run| read_word(alphabet, run) }
+        runs
       end
 
       # The word of +run+, or nil where nothing in it is surely a letter. Where two letters have one

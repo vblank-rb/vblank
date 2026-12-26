@@ -279,9 +279,11 @@ module VBlank
       # What one build of a game gives a play of it: the +program+, +named_state+, which gives the
       # table of where that same build keeps each of its author's names (IR::NamedState),
       # +picture_fonts+, which gives its fonts made of its own pictures (name => Graphics::PictureFont),
-      # and +sprite_objects+, which gives each sprite it declared and the objects that draw it
-      # (Builder#declared_sprite_objects).
-      PlayedParts = Data.define(:program, :named_state, :picture_fonts, :sprite_objects)
+      # +sprite_objects+, which gives each sprite it declared and the objects that draw it
+      # (Builder#declared_sprite_objects), and +font_names+, which gives the fonts it wrote words
+      # with (Builder#used_font_names).
+      PlayedParts = Data.define(:program, :named_state, :picture_fonts, :sprite_objects,
+                                :font_names)
 
       # What a play of this game is made from (Playthroughs::UnbuiltGame): the program
       # #checked_program makes, and the names' table of the build that made it. Another build
@@ -301,14 +303,17 @@ module VBlank
         unless key
           return PlayedParts.new(program: checked.call(err), named_state: -> { built.named_state_table },
                                  picture_fonts: -> { built.declared_picture_fonts },
-                                 sprite_objects: -> { built.declared_sprite_objects })
+                                 sprite_objects: -> { built.declared_sprite_objects },
+                                 font_names: -> { built.used_font_names })
         end
 
-        program, table, fonts, sprites = fetch_shared_build(key, err) do |words_to|
-          [checked.call(words_to), table_or_error(built), built.declared_picture_fonts, built.declared_sprite_objects]
+        program, table, fonts, sprites, names = fetch_shared_build(key, err) do |words_to|
+          [checked.call(words_to), table_or_error(built), built.declared_picture_fonts,
+           built.declared_sprite_objects, built.used_font_names]
         end
         PlayedParts.new(program: program, named_state: -> { table.is_a?(Exception) ? raise(table) : table },
-                        picture_fonts: -> { fonts }, sprite_objects: -> { sprites })
+                        picture_fonts: -> { fonts }, sprite_objects: -> { sprites },
+                        font_names: -> { names })
       end
 
       # What a shell is built from: the game's +program+ with its pack left out, its +data_pack+

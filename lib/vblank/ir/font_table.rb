@@ -26,6 +26,7 @@ module VBlank
 
       def initialize(node)
         @declared = declared_in(root_of(node))
+        @given = {}
       end
 
       # Did this program declare a font of its own under +name+?
@@ -36,10 +37,17 @@ module VBlank
       # font is nearly always a typo.
       def get(name)
         found = @declared[name] || Graphics::Fonts.find(name)
-        return found if found
+        if found
+          # A table shared between Ractors is frozen, and keeps no record.
+          @given[name] = true unless frozen?
+          return found
+        end
 
         raise ArgumentError, "unknown font #{name.inspect} — the fonts are #{names.join(', ')}"
       end
+
+      # The names #get has given a font for: each font this table's holder wrote or measured with.
+      def names_given = @given.keys
 
       # Note a font declared after this table was made, by the builder that put its node in the
       # tree.

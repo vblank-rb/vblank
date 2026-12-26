@@ -2,6 +2,9 @@
 
 require "test_helper"
 require "play_text_game"
+require VBlank.root.join("examples", "pong.rb").to_s
+require VBlank.root.join("examples", "snake.rb").to_s
+require VBlank.root.join("examples", "shmup.rb").to_s
 require "fileutils"
 
 # `assert_text` and `refute_text`: the words on the screen, read from the picture a player sees.
@@ -258,6 +261,32 @@ class TestPlayText < Minitest::Test
       assert_text "SCORE 7"
       refute_text "SCORE 8"
       refute_text "PAUSED"
+    end
+  end
+
+  def test_a_drawing_in_the_letters_of_a_font_the_game_does_not_write_with_is_not_read
+    play PlayTextGame::DOTTED do
+      wait frames: 2
+
+      assert_text "HI"
+      refute_text "42"
+    end
+  end
+
+  def test_words_the_examples_do_not_show_are_not_found
+    play PongGame::GAME do
+      wait frames: 90
+      assert_text "DIFFICULTY"
+      ["ILL", "ONE", "HP:"].each { |word| refute_text word }
+    end
+    [Snake::GAME, Shmup::GAME].each do |game|
+      play game do
+        wait frames: 2
+        press :start
+        wait frames: 10
+        assert_text "SCORE 0"
+        refute_text "SCORE 800"
+      end
     end
   end
 

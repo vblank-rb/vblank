@@ -200,6 +200,9 @@ module VBlank
       # The game's fonts made of its own pictures (Builder#declared_picture_fonts).
       def declared_picture_fonts = @builder.declared_picture_fonts
 
+      # The fonts the game wrote words with (Builder#used_font_names).
+      def used_font_names = @builder.used_font_names
+
       def declared_sprite_objects = @builder.declared_sprite_objects
 
       # Did the block stop early at a `debug_halt`? A truncated tree is deliberate, so the

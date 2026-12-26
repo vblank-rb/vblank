@@ -236,6 +236,15 @@ module PlayTextGame
     end
   end
 
+  # A word, and dots painted in the shape of small letters, a font the game does not write with.
+  DOTTED = VBlank.game("DOTTED", consoles: %i[gba]) do
+    screen :bitmap
+    draw_text "HI", 8, 8, :white
+    small = VBlank::Graphics::Fonts.get(:tiny)
+    small.each_pixel("42") { |x, y| fill_rect 40 + x, 40 + y, 1, 1, :white }
+    game_loop {}
+  end
+
   # Words over a status bar.
   BAR = VBlank.game("BARGAME", consoles: %i[gba]) do
     screen :tiled, backdrop: :black
