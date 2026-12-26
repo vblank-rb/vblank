@@ -256,6 +256,26 @@ class TestUnneededCopies < Minitest::Test
     assert_equal 2, game_player.run(looped)[:y]
   end
 
+  # Where a `break` or a `next` can leave before the later set, that set does not run on the way
+  # out, and the first set's number is what the lines after the jump read.
+  def test_a_set_a_jump_can_leave_before_it_is_given_another_number_is_kept
+    [break_repeat, next_repeat].each do |jump|
+      tree = program(repeat(int(2), :i, set(:v, int(2)), if_(binop(:==, var_ref(:i), int(1)), jump), set(:v, int(3))),
+                     set(:y, var_ref(:v)), halt)
+
+      assert_equal 0, VBlank::IR::UnneededCopies.drop_overwritten!(tree, [:v]), "v = 2, left by #{jump.kind}, was left out"
+      assert_equal 2, game_player.run(tree)[:y]
+    end
+  end
+
+  # A jump of a loop between the two sets goes round inside that loop, and the later set still runs.
+  def test_a_set_past_a_loop_with_a_jump_of_its_own_is_left_out
+    tree = program(set(:v, int(2)), repeat(int(2), :i, break_repeat), set(:v, int(3)), set(:y, var_ref(:v)), halt)
+
+    assert_equal 1, VBlank::IR::UnneededCopies.drop_overwritten!(tree, [:v]), "v = 2, given 3 past a loop, was kept"
+    assert_equal 3, game_player.run(tree)[:y]
+  end
+
   # A copy handed to a routine that one line calls is read there, after the line, before anything changes what it
   # copied: the routine's lines are the lines that follow, so the copy is not needed.
   def test_a_copy_read_in_the_one_routine_that_one_line_calls_is_left_out

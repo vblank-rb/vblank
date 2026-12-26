@@ -31,6 +31,10 @@ class TestPlainRubyAnswersRandomMethods < Minitest::Test
   # Ruby the compiler refuses.
   OTHER_EMPTY_ARM_SEEDS = [1, 2, 4, 5, 6, 7, 8, 9].freeze
 
+  # Seeds of the games with jumps (RandomWalker's `jumps:`) that a build once played wrong: a local
+  # set before a `break` or a `next` and set again after it kept only the second set.
+  JUMP_SEEDS_ONCE_WRONG = [14, 16, 21].freeze
+
   def test_the_seeds_once_played_wrong
     SEEDS_ONCE_WRONG.each { |seed| check_seed(seed) }
   end
@@ -43,12 +47,16 @@ class TestPlainRubyAnswersRandomMethods < Minitest::Test
     (EMPTY_ARM_SEEDS_ONCE_WRONG + OTHER_EMPTY_ARM_SEEDS).each { |seed| check_seed(seed, empty_arms: true) }
   end
 
+  def test_the_seeds_of_jumps
+    JUMP_SEEDS_ONCE_WRONG.each { |seed| check_seed(seed, jumps: true) }
+  end
+
   # The game's file is written where a failure can be read, and left there if it fails.
-  private def check_seed(seed, empty_arms: false)
-    name = RandomWalker.module_name(seed, empty_arms: empty_arms)
+  private def check_seed(seed, empty_arms: false, jumps: false)
+    name = RandomWalker.module_name(seed, empty_arms: empty_arms, jumps: jumps)
     folder = Dir.mktmpdir(name)
     path = File.join(folder, "random_walk_#{seed}.rb")
-    File.write(path, RandomWalker.source(seed, empty_arms: empty_arms))
+    File.write(path, RandomWalker.source(seed, empty_arms: empty_arms, jumps: jumps))
     load path
     agrees("seed #{seed}, the game in #{path}", reads: %i[out], passes: PASSES, &Object.const_get(name).game)
     FileUtils.rm_rf(folder)

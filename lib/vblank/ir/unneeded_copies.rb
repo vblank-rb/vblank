@@ -329,11 +329,16 @@ module VBlank
         end
       end
 
-      # Does a `set` of +name+ in +lines+ give it a number before any line reads it or may change it?
+      # Does a `set` of +name+ in +lines+ give it a number on every way on from before them, before
+      # any way reads it? That is when an earlier set is dead (live variable analysis). Only the way
+      # straight down is proven: a line passed neither names nor may change the variable, and
+      # control goes on from it to the next one. A `break` or a `next` in it is another way on,
+      # which the later set is not on.
       def overwritten_after?(lines, name)
         lines.each do |line|
           return !line.value.walk.any? { |node| read_of?(node, name) } if line.kind == :set && line.var == name
-          return false unless Unchanging.left_alone_by?(line, [name]) && line.walk.none? { |node| names_in(node).include?(name) }
+          return false if LoopJumps.escapes?(line) || !Unchanging.left_alone_by?(line, [name])
+          return false if line.walk.any? { |node| names_in(node).include?(name) }
         end
         false
       end

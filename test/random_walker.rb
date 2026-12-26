@@ -12,6 +12,10 @@
 # With `empty_arms:` a seed makes another game, with more tests of several shapes that have a side
 # with nothing in it, a write at the start of each other side, and objects picked by numbers the
 # game keeps as fields, an object's own among them.
+#
+# With `jumps:` a seed makes a game with empty sides where, besides, a local is set, set again in
+# a loop that can be left or gone round between two sets, and read after it, and sides of tests
+# write locals made above them.
 class RandomWalker
   # The names a method has to read, by what each holds.
   Names = Struct.new(:plies, :nums, :flags, :fracs) do
@@ -26,13 +30,17 @@ class RandomWalker
   MOST_DEPTH = 4
 
   # The file of seed +seed+: a module of that name holding the class and the game.
-  def self.source(seed, empty_arms: false) = new(seed, empty_arms: empty_arms).source
+  def self.source(seed, empty_arms: false, jumps: false) = new(seed, empty_arms: empty_arms, jumps: jumps).source
 
-  def self.module_name(seed, empty_arms: false) = "#{empty_arms ? 'RandomArm' : 'RandomWalk'}#{seed}"
+  def self.module_name(seed, empty_arms: false, jumps: false)
+    kind = jumps ? "RandomJump" : (empty_arms && "RandomArm") || "RandomWalk"
+    "#{kind}#{seed}"
+  end
 
-  def initialize(seed, empty_arms: false)
+  def initialize(seed, empty_arms: false, jumps: false)
     @seed = seed
-    @empty_arms = empty_arms
+    @jumps = jumps
+    @empty_arms = empty_arms || jumps
     @random = Random.new(seed)
     @names_made = 0
     @methods = []
@@ -46,7 +54,7 @@ class RandomWalker
 
   def source
     <<~RUBY
-      module #{self.class.module_name(@seed, empty_arms: @empty_arms)}
+      module #{self.class.module_name(@seed, empty_arms: @empty_arms, jumps: @jumps)}
         Ply = Struct.new(:way)
 
         class Walker
@@ -149,6 +157,10 @@ class RandomWalker
   def fraction_expression(names) = pick([*names.fracs, *names.fracs, "@fx", "@fx"])
 
   def write_statement(names)
+    if @jumps
+      own = names.nums.grep(/\A[nv]\d/)
+      return "#{pick(own)} = #{number_expression(names)}" if own.any? && one_in(4)
+    end
     return "@sel = (@sel + #{1 + @random.rand(3)}) & 3" if @empty_arms && one_in(6)
 
     case @random.rand(9)
@@ -219,6 +231,7 @@ class RandomWalker
 
   def statement(names, depth, methods, returns, loops)
     @budget -= 1
+    return jump_statement(names, depth, methods, returns) if @jumps && !@budget.negative? && depth < MOST_DEPTH && one_in(5)
     return empty_arm_statement(names, depth, methods, returns, loops) if @empty_arms && !@budget.negative? && depth <= MOST_DEPTH && one_in(4)
 
     kind = @budget.negative? || depth > MOST_DEPTH ? @random.rand(6) : @random.rand(22)
@@ -294,6 +307,27 @@ class RandomWalker
       first, second = Array.new(2) { "(#{write_statement(names)})" }
       ["(#{flag}) ? #{pick([["nil", second], [first, "nil"], [first, second]]).join(' : ')}"]
     end
+  end
+
+  # A local set before a loop, set again in it before and after a way out of the turn, and noted
+  # after. The way out is a `break` or a `next`, or in a method sometimes a `return` that hands
+  # the local back.
+  def jump_statement(names, depth, methods, returns)
+    local = new_name("v")
+    turn = new_name("i")
+    before = "#{local} = #{number_expression(names)}"
+    inner = names.copy
+    inner.nums.push(local, turn)
+    leave = returns && one_in(4) ? "return #{local}" : pick(["break", "next"])
+    lines = [*(one_in(2) ? ["note(#{local})"] : []),
+             "#{local} = #{number_expression(inner)}",
+             *(one_in(2) ? body(inner.copy, depth + 1, methods, returns: returns, loops: true) : []),
+             "#{leave} if #{flag_expression(inner)}",
+             "#{local} = #{number_expression(names)}",
+             *(one_in(3) ? ["note(#{local})"] : [])]
+    header = one_in(3) ? "@nums.each do |#{turn}|" : "#{2 + @random.rand(2)}.times do |#{turn}|"
+    names.nums << local
+    [before, header, *indented(lines), "end", "note(#{local})"]
   end
 
   # A `while` or `until` that moves toward its end by itself.
