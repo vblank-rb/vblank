@@ -281,7 +281,7 @@ module VBlank
       def emit_scene_object_run(scene, place)
         emit_scene_ran_check(place)
         emit_scene_object_pick(scene)
-        emit_scene_cases_of([scene])
+        emit_scene_cases_of([scene], up: IR::Build.int(scene_object_number(scene)))
       end
 
       # The stop for a second scene run in one pass, at +place+ (#emit_scene_object_run).
@@ -292,17 +292,19 @@ module VBlank
         close_branch
       end
 
-      # Marks +scene+ as the one that runs in this pass and the one up.
+      # Marks +scene+ as the one that runs in this pass.
       def emit_scene_object_pick(scene)
-        number = scene_object_number(scene)
-        record(IR::Build.set(@ruby_compiler_scene_ran.node.name, IR::Build.int(number)))
-        record(IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.int(number)))
+        record(IR::Build.set(@ruby_compiler_scene_ran.node.name, IR::Build.int(scene_object_number(scene))))
       end
 
       # One scene dispatch running whichever of +scenes+ is up: the same `case` a `call` of a name
       # the game keeps builds, so a lowering that works out each scene's own pictures and colours
-      # sees one dispatch however many scenes pick.
-      def emit_scene_cases_of(scenes)
+      # sees one dispatch however many scenes pick. The scene that runs, +up+, is marked as the one
+      # up on the line before it, even where the pick is in the arms of an `if`: a game loop in the
+      # console's order shows the scene of the same pass only where the number is set right there
+      # (IR::Frames.set_only_beside_dispatch?).
+      def emit_scene_cases_of(scenes, up: IR::Build.var_ref(@ruby_compiler_scene_ran.node.name))
+        record(IR::Build.set(@ruby_compiler_scene_up.node.name, up))
         emit_scene_case(@ruby_compiler_scene_up, scenes.map { |scene| [[scene_object_number(scene)], scene_objects.fetch(scene)] })
       end
 
