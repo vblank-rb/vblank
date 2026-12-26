@@ -5599,6 +5599,221 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_jumps_out_of_values_and_blocks_in_loops
+    agrees("break inside the right side of ||=", reads: %i[m n], passes: 6) do
+      m = n = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        c = 0
+        a = 1
+        while c < 8
+          c += 1
+          a = nil if c.odd?
+          a ||= (break if c > s + 2; c)
+          n += a
+        end
+        m += c
+        m += a if a
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("next in a block in a while, then next in the while", reads: %i[m n], passes: 6) do
+      m = n = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        i = 0
+        t = 0
+        while i < 4
+          i += 1
+          t = i
+          3.times do |j|
+            t += 1
+            next if j == s
+
+            t += 10
+          end
+          next if i == s
+
+          t += 100
+          n += t
+        end
+        m += t
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("a local made in loop do with ||=", reads: %i[m n], passes: 6) do
+      m = n = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        t = 0
+        loop do
+          x ||= s
+          x += 1
+          t += 1
+          n += x
+          break if t == 3
+        end
+        m += t
+        n %= 1009
+      end
+    end
+    agrees("if as a value whose sides break and next", reads: %i[m n], passes: 6) do
+      m = n = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        t = 0
+        a = nil
+        while t < 6
+          t += 1
+          a = if t == s + 1 then break
+              elsif t.even? then t * 2
+              else next
+              end
+          n += a
+        end
+        m += t
+        m += a || 0
+        m %= 1009
+        n %= 1009
+      end
+    end
+  end
+
+  def test_a_name_written_again_while_it_is_read
+    agrees("a for name written in the body", reads: %i[m n], passes: 6) do
+      m = n = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        for i in 0..3
+          n += i
+          i += 2 if i == s
+          n += i * 10
+        end
+        m += i
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("a case subject changed by its tests", reads: %i[m n], passes: 6) do
+      m = n = k = 0
+      game_loop do
+        k += 1
+        t = k % 5
+        case t
+        when (t += 1; 9) then m += 100
+        when (t += 1; 2) then m += t
+        when 3 then m += t * 2
+        end
+        n += t
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("one local as three arguments, changed between them", reads: %i[m n], passes: 6) do
+      def self.three(a, b, c) = (a * 100) + (b * 10) + c
+      m = n = k = 0
+      game_loop do
+        k += 1
+        t = k % 5
+        m += three(t, t += 1, t)
+        n += three((t -= 1), t, (t = 0))
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("a receiver written again by the right side of +=", reads: %i[m], passes: 6) do
+      ps = [AnswerDot.new(2, 1), AnswerDot.new(4, 0)]
+      m = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = ps[0]
+        q.x += (q = ps[1]; s)
+        q.x += (q.x = 9; 1)
+        m += q.x
+        m %= 1009
+        ps.each { |each| each.x %= 50 }
+      end
+    end
+    agrees("an object from an Array at a place that moves", reads: %i[m], passes: 6) do
+      ps = [AnswerDot.new(2, 1), AnswerDot.new(4, 0), AnswerDot.new(6, 1)]
+      m = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        i = s % 3
+        q = ps[i]
+        2.times do |j|
+          i = (i + 1) % 3
+          q.x += i
+          next if j == s
+
+          q = ps[i]
+          q.y += 1
+        end
+        m += q.x + i
+        m %= 1009
+        ps.each { |each| each.x %= 50 }
+      end
+    end
+    agrees("a field and an item changed by the call on the right side", reads: %i[m], passes: 6) do
+      def self.hits(q)
+        q.x += 5
+        1
+      end
+      ps = [AnswerDot.new(2, 1), AnswerDot.new(4, 0), AnswerDot.new(6, 1)]
+      xs = [3, 1, 4]
+      m = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = ps[s % 3]
+        q.x += hits(q)
+        xs[1] += (xs[1] = 4; hits(q))
+        m += q.x + xs[1]
+        m %= 1009
+        ps.each { |each| each.x %= 50 }
+      end
+    end
+    agrees("targets written through methods, in Ruby's order", reads: %i[total], passes: 6) do
+      spots = AnswerSpots.new
+      total = k = 0
+      game_loop do
+        k += 1
+        spots.step(k % 5)
+        total = spots.total
+      end
+    end
+    agrees("a block parameter written again in the block", reads: %i[m n], passes: 6) do
+      ps = [AnswerDot.new(2, 1), AnswerDot.new(4, 0), AnswerDot.new(6, 1)]
+      m = n = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        ps.each_with_index do |q, i|
+          q = ps[s % 3] if i == 1
+          q.x += 1
+          next if i == s
+
+          q.y += i
+        end
+        n += 1
+        ps.each do |each|
+          each.x %= 50
+          each.y %= 50
+          m = ((m * 3) + each.x + each.y) % 1009
+        end
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5

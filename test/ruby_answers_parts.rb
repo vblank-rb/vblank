@@ -1326,3 +1326,34 @@ class AnswerEdgeBySplit
   def top = 0
   def bottom = 8
 end
+
+# Numbers written through objects and places that methods give, each method noting when it ran.
+class AnswerSpots
+  attr_reader :total
+
+  def initialize
+    @spots = [AnswerPoint.new(2, 1, 0), AnswerPoint.new(4, 0, 0)]
+    @places = [3, 1, 4, 1, 5]
+    @log = 0
+    @last = 0
+    @total = 0
+  end
+
+  def spot(at)
+    @log = ((@log * 3) + at) % 997
+    @spots[at]
+  end
+
+  def number(given)
+    @log = ((@log * 5) + given) % 997
+    given
+  end
+
+  def step(seed)
+    @log = seed
+    spot(0).x, spot(1).y = number(2), number(seed)
+    @total += @log
+    @places[number(1)], @last = number(3), number(4)
+    @total = (@total + @log + @last + @places[1] + @spots[0].x + @spots[1].y) % 1009
+  end
+end
