@@ -174,11 +174,12 @@ module VBlank
             def emit_sum_with_kept_variable(node)
               return false unless WrittenNumbers::LOW_SUM_OPS.include?(node.op)
 
+              # The two sides are told apart by place: `x + x` can be one node twice.
               sides = [node.lhs, node.rhs]
-              kept = node.op == :- ? node.rhs : (sides.find { |side| positive_kept_variable(side) })
-              name = kept && positive_kept_variable(kept) or return false
+              at = node.op == :- ? 1 : sides.index { |side| positive_kept_variable(side) }
+              name = at && positive_kept_variable(sides[at]) or return false
 
-              value(sides.find { |side| !side.equal?(kept) })
+              value(sides[1 - at])
               @asm.load(:hl, kept_place_of(name))
               width = kept_bytes(name)
               BCDE_LOW_FIRST.each_with_index do |register, i|
