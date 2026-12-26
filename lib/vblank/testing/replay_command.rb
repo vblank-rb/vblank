@@ -99,6 +99,7 @@ module VBlank
         def initialize(file, found, roots)
           @roots = roots
           @seen = {}
+          @ruby_files = {}
           @load_folders = []
           @later_game = false
           walk(file, found, later: false, after: found.games.first.offset)
@@ -138,13 +139,21 @@ module VBlank
           return [] if name == "vblank" || name.start_with?("vblank/")
 
           tail = "#{name.delete_suffix('.rb')}.rb"
-          paths = @roots.flat_map { |root| Dir.glob("**/#{tail}", base: root).map { File.join(root, _1) } }
+          paths = @roots.flat_map { |root| files_ending(root, tail).map { File.join(root, _1) } }
                         .uniq.reject { |path| path.include?("/vendor/") }
           return [] if paths.empty?
 
           folders = paths.map { |path| path.delete_suffix("/#{tail}") }.uniq
           @load_folders |= [(folders.one? ? from_here(folders.first) : nil)]
           paths
+        end
+
+        # The Ruby files under +root+ whose path ends in +tail+. The tree is listed once: a game's
+        # file and those it requires ask for many names, and a walk for each takes seconds, which
+        # a test's writer waits for at every failure.
+        def files_ending(root, tail)
+          listed = (@ruby_files[root] ||= Dir.glob("**/*.rb", base: root))
+          listed.select { |path| path == tail || path.end_with?("/#{tail}") }
         end
 
         def from_here(folder) = Pathname(folder).relative_path_from(Dir.pwd).to_s
