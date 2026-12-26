@@ -3466,11 +3466,31 @@ module VBlank
                 names = ->(*numbers) { numbers.compact.map { |number| any_variable_named(value_node(number)) } }
                 bits = []
                 bits << Runtime::KeptSprites::PLACE_AS_PLACED if names.call(obj.x, obj.y).include?(name)
-                bits << Runtime::KeptSprites::NUMBERS_AS_PLACED if names.call(*showing_numbers(obj), obj.recolor).include?(name)
+                showing = names.call(*showing_numbers(obj)).include?(name)
+                bits << Runtime::KeptSprites::NUMBERS_AS_PLACED if showing || names.call(obj.recolor).include?(name)
                 bits << Runtime::KeptSprites::POSE_AS_PLACED if names.call(obj.pose).include?(name)
                 @asm.load(:hl, sprite_kept_at(obj) + Runtime::KeptSprites::PLACED)
                 bits.each { |bit| @asm.res(bit, [:hl]) }
+                emit_forget_same_piece(obj) if showing && passed_over_while_hidden?(sprite)
               end
+            end
+
+            # A sprite that is not showing can be passed over with no placing at all (ShownSort's
+            # walk stops before it), and another sprite's entry goes where its own was. So a write
+            # of whether such a sprite shows also takes back that it can be changed where it is
+            # (Runtime::KeptSprites::SAME_PIECE): it is placed afresh, its place written with the
+            # rest.
+            def emit_forget_same_piece(obj)
+              @asm.load(:hl, sprite_kept_at(obj) + Runtime::KeptSprites::SAME_PIECE)
+              @asm.load([:hl], 0)
+            end
+
+            # Whether a walk of the sprites can pass the sprite +name+ over while it is not showing.
+            def passed_over_while_hidden?(name)
+              @sprites_passed_over ||= @reachable.select { |node| node.kind == :present_objects }.flat_map do |node|
+                (node.orders || []).flat_map { |run| found_showing_by_sort(run) }
+              end.to_set
+              @sprites_passed_over.include?(name)
             end
 
             # Where sprite +obj+ keeps what it was last placed with (Runtime::KeptSprites).
