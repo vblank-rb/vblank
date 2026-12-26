@@ -1012,16 +1012,16 @@ module VBlank
         end
       end
 
-      # Is +name+ a read of +hash+ by a key that Ruby answers where the key is nil: one
-      # with something to give where the Hash holds no such key, or a test of it? `fetch`
-      # with no fallback raises there, so the game stops as it does for any nil, and a
-      # write adds the key.
+      # Is +name+ a read of +hash+ by a key that may be nil, which the read can take as it
+      # takes a key the Hash lacks? `fetch` with no fallback stops there as Ruby raises, only
+      # where the line runs, so one behind `key?` never does. A write adds the key, so it is
+      # not one.
       def reads_by_key?(hash, name, arguments)
         return false unless hash.instance_of?(Hash) && !hash.default_proc && known_hash?(hash) && !hash.key?(nil)
 
         case name
         when :[], :key?, :has_key?, :include?, :member? then arguments.size == 1
-        when :fetch then arguments.size == 2 && !or_nil?(arguments.last)
+        when :fetch then arguments.size == 1 || (arguments.size == 2 && !or_nil?(arguments.last))
         else false
         end
       end

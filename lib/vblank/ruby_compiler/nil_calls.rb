@@ -413,7 +413,7 @@ module VBlank
       def takes_nil?(receiver, name)
         return true if (name == :new && game_class?(receiver)) || proc_call?(receiver, name)
         return game_pack_method?(name) if receiver.equal?(@builder) # a `def` outside every class, among others
-        return false if played?(receiver) || !(made?(receiver) || Kinds::MadeVariable.keepable?(receiver))
+        return false if played?(receiver) || !(made?(receiver) || receiver.is_a?(Module) || Kinds::MadeVariable.keepable?(receiver))
 
         method = method_of(receiver, name) or return false
         game_source?(method) || attribute?(method) || member?(receiver, method) || method.owner.equal?(Comparable)
