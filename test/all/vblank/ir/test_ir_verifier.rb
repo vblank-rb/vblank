@@ -257,9 +257,9 @@ class TestIRVerifier < Minitest::Test
     assert_raises(IR::InvariantError) { Verifier.verify!(bad) }
   end
 
-  # ---- a number VBlank made is set somewhere ----
+  # ---- a value VBlank keeps for a later line is set somewhere ----
 
-  def test_a_number_vblank_made_that_nothing_sets_is_refused
+  def test_a_kept_value_nothing_sets_is_refused
     bad = program(set(:answer, var_ref(:__kept_2)))
 
     err = assert_raises(IR::InvariantError) { IR::ProgramChecks.refuse_malformed!(bad) }
@@ -267,16 +267,26 @@ class TestIRVerifier < Minitest::Test
     assert_match(/VBlank/, err.message)
   end
 
-  def test_a_number_vblank_made_that_is_set_passes
+  # A routine nothing calls is made by no build, so what it reads is never read: VBlank writes one
+  # for copying a save, and a game that never copies leaves it uncalled.
+  def test_a_read_in_a_routine_nothing_calls_passes
+    uncalled = program(func(:copy, set(:answer, var_ref(:__kept_2))))
+    called = program(call(:copy), func(:copy, set(:answer, var_ref(:__kept_2))))
+
+    assert_same uncalled, IR::ProgramChecks.refuse_malformed!(uncalled)
+    assert_raises(IR::InvariantError) { IR::ProgramChecks.refuse_malformed!(called) }
+  end
+
+  def test_a_kept_value_that_is_set_passes
     good = program(set(:__kept_2, int(3)), set(:answer, var_ref(:__kept_2)))
 
     assert_same good, IR::ProgramChecks.refuse_malformed!(good)
   end
 
-  # A game's own number reads as 0 until it is set, and a tree cut short by `debug_halt` can have
-  # lost the line that sets one of VBlank's.
-  def test_a_games_own_number_and_a_tree_cut_short_pass
-    own = program(set(:answer, var_ref(:score)))
+  # A game's own number reads as 0 until it is set, as some of the save machinery's do, and a tree
+  # cut short by `debug_halt` can have lost the line that sets a kept value.
+  def test_other_numbers_never_set_and_a_tree_cut_short_pass
+    own = program(set(:answer, var_ref(:score)), set(:other, var_ref(:__save__jobs_wait_copy)))
     cut = program(set(:answer, var_ref(:__kept_2)))
 
     assert_same own, IR::ProgramChecks.refuse_malformed!(own)
