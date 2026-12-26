@@ -267,7 +267,7 @@ module VBlank
       # where the build keeps none for it.
       def line_of(node)
         node = node.parent while node && node.source.nil?
-        node ? "#{File.basename(node.source)}: " : ""
+        node ? "#{Messages::AuthorSource.file_and_line(node.source)}: " : ""
       end
 
       def waiting_method_message(name)
