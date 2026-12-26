@@ -40,6 +40,108 @@ module VBlank
           end
         end
 
+        # A picture's two sides cut at rows of their own (#staggered_cut): its squares of 8×8, a
+        # Hash of [across, down] => the square's numbers as #cut gives them, and the squares of
+        # 16×16 over them, [across, down] each.
+        Staggered = Data.define(:cells, :squares)
+
+        # A picture's left side cut to end on its last lit row and its right side to start on its
+        # first, or nil where the grid's cut (+grid+, [across, down] => numbers) is to stand. The
+        # block gives the number at x, y inside the picture, 0 where nothing is drawn, as #cut's
+        # does.
+        #
+        # ### Why the sides are cut apart
+        #
+        # A console draws only so many 8×8 strips on a line of the screen, a blank one like any
+        # other (fullsnes, "SNES PPU Sprites (OBJs)"), and a picture lit on rows that do not fill
+        # whole rows of the grid takes blank strips above and below what it draws. Cut from both
+        # ends, only the lit rows carry every strip. The rows above carry the left side's alone, and
+        # the rows below the right side's alone, up to 7 of each. So two rows of such pictures close
+        # together hold fewer strips where one row's blank rows cross the other.
+        #
+        # ### Where it is taken
+        #
+        # Only where no line of any crowd of the same picture can hold more strips than the grid's
+        # cut holds on its busiest: the grid draws every square of its block (so every line of the
+        # block holds the same strips), and the picture has two sides to cut. The pieces must also
+        # take no more table entries, tiles or entries on one line than the grid's.
+        #
+        # ### What it costs
+        #
+        # A side can stand up to 7 lines above or below the picture's box, and a sprite of another
+        # picture there now shares those lines with up to half the picture's strips. So a game that
+        # loses nothing on the grid's cut can lose strips on this one: where a nearly full row of
+        # one picture stands just above or below a row of another. Two such rows of pictures 24
+        # wide reach that at about 9 abreast (7 against the side of two columns), and of pictures 32
+        # wide at about 6. A picture given as pieces: keeps the cut its author gave it.
+        def self.staggered_cut(grid, width, height, &place)
+          columns = grid.keys.map(&:first).uniq.sort
+          rows = grid.keys.map(&:last).uniq.sort
+          return nil unless columns.length > 1 && solid_block?(grid, columns, rows)
+
+          lit = grid.flat_map { |(_, down), numbers| numbers.each_index.reject { |i| numbers[i].zero? }.map { |i| down + (i / SIZE) } }
+          first, last = lit.minmax
+          tall = (last - first + SIZE) / SIZE * SIZE
+          left = columns.first([2 * ((columns.length + 3) / 4), columns.length - 1].min)
+          sides = [[left, last + 1 - tall], [columns - left, first]]
+          return nil if tall == rows.length * SIZE && sides.all? { |_, top| top == rows.first }
+
+          staggered = cut_sides(sides, tall, width, height, &place)
+          as_cheap?(staggered, grid, width, height) ? staggered : nil
+        end
+
+        # Is every square of a block of +columns+ by +rows+ drawn in +grid+?
+        def self.solid_block?(grid, columns, rows)
+          grid.length == columns.length * rows.length && columns.last - columns.first == (columns.length - 1) * SIZE &&
+            rows.last - rows.first == (rows.length - 1) * SIZE
+        end
+
+        # Each of +sides+ ([columns, top]) cut +tall+ rows down from its top: the squares of 8×8
+        # with something drawn, and over them squares of 16×16 from the side's top left, each with
+        # BIG_LEAST_SQUARES or more.
+        def self.cut_sides(sides, tall, width, height, &place)
+          cells = {}
+          squares = []
+          sides.each do |columns, top|
+            columns.product((0...tall).step(SIZE).map { |down| top + down }).each do |across, down|
+              numbers = square_at(width, height, across, down, SIZE, &place)
+              cells[[across, down]] = numbers unless numbers.all?(&:zero?)
+            end
+            columns.each_slice(2).select { |pair| pair.length == 2 }.each do |across, _|
+              (0..(tall - BIG)).step(BIG) do |down|
+                quarters = big_square_quarters(across, top + down)
+                squares << [across, top + down] if quarters.count { |quarter| cells.key?(quarter) } >= BIG_LEAST_SQUARES
+              end
+            end
+          end
+          Staggered.new(cells: cells.sort_by { |(across, down), _| [down, across] }.to_h,
+                        squares: squares.sort_by { |across, down| [down, across] })
+        end
+
+        # Does +staggered+ take no more table entries, no more tiles and no more entries on one line
+        # than +grid+ cut with its own squares of 16×16?
+        def self.as_cheap?(staggered, grid, width, height)
+          squares = big_squares(grid.keys, width, height, least: BIG_LEAST_SQUARES)
+          entries, tiles, line = sprite_table_cost(staggered.cells, staggered.squares)
+          grid_entries, grid_tiles, grid_line = sprite_table_cost(grid, squares)
+          entries <= grid_entries && tiles <= grid_tiles && line <= grid_line
+        end
+
+        # What +cells+ with +squares+ over them take: [table entries, sprite tiles, the most
+        # entries on one line]. Squares alike share their four tiles, and pieces of 8×8 alike their
+        # one.
+        def self.sprite_table_cost(cells, squares)
+          quarters = squares.map { |across, down| big_square_quarters(across, down) }
+          small = cells.keys - quarters.flatten(1)
+          lines = Hash.new(0)
+          squares.each { |_, down| (down...(down + BIG)).each { |line| lines[line] += 1 } }
+          small.each { |_, down| (down...(down + SIZE)).each { |line| lines[line] += 1 } }
+          tiles = (quarters.map { |places| places.map { |place| cells[place] } }.uniq.length * 4) +
+                  small.map { |place| cells[place] }.uniq.length
+          [squares.length + small.length, tiles, lines.values.max.to_i]
+        end
+        private_class_method :solid_block?, :cut_sides, :as_cheap?, :sprite_table_cost
+
         # A picture the game made of 8×8 PIECES, as a console drawing pieces +piece_height+ tall
         # draws them: [across, down, numbers] each, as they are where pieces are 8×8. Where they are
         # 8×16, a piece with the one the game put right under it (or over it) is one tall piece, in
@@ -197,13 +299,13 @@ module VBlank
           rectangles.reject { |_, _, _, _, squares| squares.all? { |own| own.bytes.all?(&:zero?) } }
         end
 
-        # The square of +SIZE+ across and +tall+ down whose top left is +across+, +down+ in the picture, its
-        # numbers row after row: the block's, or 0 past the picture's edge.
+        # The square of +SIZE+ across and +tall+ down whose top left is +across+, +down+ in the
+        # picture, its numbers row after row: the block's, or 0 past the picture's edge or above it.
         def self.square_at(width, height, across, down, tall)
           Array.new(SIZE * tall) do |i|
             x = across + (i % SIZE)
             y = down + (i / SIZE)
-            x >= width || y >= height ? 0 : yield(x, y)
+            x >= width || y >= height || y.negative? ? 0 : yield(x, y)
           end
         end
         private_class_method :square_at

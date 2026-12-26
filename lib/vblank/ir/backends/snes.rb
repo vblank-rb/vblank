@@ -146,13 +146,13 @@ module VBlank
         Tried = Data.define(:sprite_squares, :screen_colors, :sprite_colors, :sprite_tiles, :background_tiles,
                             :lean_square_scenes, :small_sprite_scenes, :one_sprite_tile_set, :scene_recordings,
                             :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart, :console_player,
-                            :squares_on_grid) do
+                            :squares_on_grid, :staggered_columns) do
           # Everything the simple way: a game that fits so builds the bytes it always has.
           def self.first = new(sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                                background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [],
                                one_sprite_tile_set: false, scene_recordings: false, shared_held_lists: false,
                                far_tables: false, shared_pose_tiles: false, notes_apart: false, console_player: false,
-                               squares_on_grid: false)
+                               squares_on_grid: false, staggered_columns: true)
         end
 
         # A try that fit: the cartridge, the settings and lowering it was made with, what the
@@ -327,7 +327,8 @@ module VBlank
                                                       shared_held_lists: settings.shared_held_lists,
                                                       shared_pose_tiles: settings.shared_pose_tiles == true,
                                                       console_player: settings.console_player,
-                                                      squares_on_grid: settings.squares_on_grid, cache: cache)
+                                                      squares_on_grid: settings.squares_on_grid,
+                                                      staggered_columns: settings.staggered_columns, cache: cache)
           begin
             game = lowering.sections + lowering.art_sections
           rescue LoweringError => e
@@ -377,7 +378,9 @@ module VBlank
         def settings_after(error, try)
           settings = try.settings
           lowering = try.made
-          # Squares off their grid are the first thing given up where the sprites' tiles run out.
+          # Pictures cut with their sides apart are the first thing given up where the sprites'
+          # tiles run out, and then squares off their grid.
+          return settings.with(staggered_columns: false) if error.is_a?(Art::TooMuch) && lowering.staggered_columns_out_of_tiles?
           return settings.with(squares_on_grid: true) if error.is_a?(Art::TooMuch) && lowering.moved_squares_out_of_tiles?
 
           case error

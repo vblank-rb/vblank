@@ -257,6 +257,8 @@ module VBlank
 
             def moved_squares_out_of_tiles? = @art&.moved_squares_out_of_tiles?
 
+            def staggered_columns_out_of_tiles? = @art&.staggered_columns_out_of_tiles?
+
             # Stops the try where a screen's sprites did not fit, once every screen is made
             # (Art#refuse_crowded_scenes!), for SNES#build.
             public def refuse_crowded_scenes! = @art&.refuse_crowded_scenes!
@@ -295,6 +297,7 @@ module VBlank
               over_picture = Lowering::Paint.sprites_over_picture?(@program)
               @art = Art.new(backdrop: @cache.handover.game_backdrop, sprite_squares: @sprite_squares && !over_picture,
                              painted_screen_room: over_picture, squares_on_grid: @squares_on_grid,
+                             staggered_columns: @staggered_columns,
                              screen_colors: @screen_colors, sprite_colors: @sprite_colors, scene_tiles: @sprite_tiles,
                              background_tiles: @scene_background_tiles, lean_square_scenes: @lean_square_scenes,
                              small_sprite_scenes: @small_sprite_scenes,

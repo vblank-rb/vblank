@@ -63,7 +63,9 @@ module VBlank
         # :squares, the Super Nintendo's (SNES::Art): a picture made of pieces is those, 8×8 and
         # 16×16 alike, blank ones left out; any other is cut into squares of 8×8, and squares of
         # 16×16, each with two or more of them drawn, go where the picture takes the fewest entries
-        # with no row of it wider than on the grid of 16 (SpritePieces.big_squares). Its pieces go
+        # with no row of it wider than on the grid of 16 (SpritePieces.big_squares). A picture whose
+        # lit rows leave blank rows of pieces above or below may have its two sides cut at rows of
+        # their own (SpritePieces.staggered_cut). Its pieces go
         # into the table from its last row up, so the last of them is in front. Where the build has
         # no room for its tiles that way it puts the squares on the grid, and where it has none for
         # a square's tiles it keeps the four apart, which this cannot know: #pieces_built says so.
@@ -139,9 +141,15 @@ module VBlank
             return given.map { |dx, dy, own| side = Assets::Image.side(own); [dx, dy, side, side] }
           end
 
-          drawn = SpritePieces.cut(image.width, image.height) { |x, y| image.drawn_at?((y * image.width) + x) ? 1 : 0 }
-                              .map { |dx, dy, _| [dx, dy] }
-          squares = SpritePieces.big_squares(drawn, image.width, image.height, least: SpritePieces::BIG_LEAST_SQUARES)
+          # Each pixel's colour, so squares alike are alike here as the console's tiles are.
+          color = lambda do |x, y|
+            at = (y * image.width) + x
+            image.drawn_at?(at) ? (image.color_at(at) & 0x7FFF) + 1 : 0
+          end
+          cells = SpritePieces.cut(image.width, image.height, &color).to_h { |dx, dy, numbers| [[dx, dy], numbers] }
+          staggered = SpritePieces.staggered_cut(cells, image.width, image.height, &color)
+          drawn = (staggered ? staggered.cells : cells).keys
+          squares = staggered ? staggered.squares : SpritePieces.big_squares(drawn, image.width, image.height, least: SpritePieces::BIG_LEAST_SQUARES)
           inside = squares.flat_map { |across, down| SpritePieces.big_square_quarters(across, down) }
           big = SpritePieces::BIG
           (squares.map { |across, down| [across, down, big, big] } +

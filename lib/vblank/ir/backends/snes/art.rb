@@ -245,6 +245,11 @@ module VBlank
           # alike less often, and share fewer tiles, so a game whose tiles do not fit that way puts
           # every square on the grid of 16 from the picture's corner (+squares_on_grid+).
           #
+          # A picture whose lit rows leave blank rows of pieces above or below has its two sides cut
+          # at rows of their own, so those rows hold half the strips (SpritePieces.staggered_cut,
+          # +staggered_columns+). Such pieces share fewer tiles with other pictures, so a game whose
+          # tiles do not fit with one cut so is built with every picture on the grid's cut.
+          #
           # A crowded screen's sprites (+lean_square_scenes+, +small_sprite_scenes+). The console takes
           # squares of 16×16 and pieces of 8×8 on one screen, a size bit on each row of its sprite
           # table, so a screen whose pictures do not all fit as squares need not give up every square.
@@ -268,7 +273,7 @@ module VBlank
           def initialize(backdrop: nil, sprite_squares: true, screen_colors: false, sprite_colors: false, scene_tiles: false,
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], third_layer: false,
                          shared_held_lists: false, tile_memo: TileMemo.new, painted_screen_room: false,
-                         squares_on_grid: false)
+                         squares_on_grid: false, staggered_columns: true)
             @tile_memo = tile_memo
             @banked_pictures = []
             @shared_held_lists = shared_held_lists
@@ -282,7 +287,9 @@ module VBlank
             @bar_open_slots = {}.compare_by_identity
             @sprite_squares = sprite_squares
             @squares_on_grid = squares_on_grid
+            @staggered_columns = staggered_columns
             @squares_off_grid = false # a picture made so far put a square somewhere the grid has none
+            @columns_staggered = false # a picture made so far had its two sides cut apart
             @sprite_tiles_ran_out = false
             @spare_sprite_tiles = lean_square_scenes.dup # scene => the tiles its squares may still waste
             @small_sprite_scenes = small_sprite_scenes
@@ -1172,12 +1179,12 @@ module VBlank
           # +cut+ and given back as pieces. What is left of +cut+ stays 8×8, and so does a square
           # the tiles do not take (#sprite_square_number). Where a square has been moved off the
           # grid, that raises instead, and the game is built again on the grid (SNES#build).
-          def square_pieces(cut, image, palette)
-            squares_of(cut.keys, image).filter_map do |across, down|
+          def square_pieces(cut, squares, palette)
+            squares.filter_map do |across, down|
               parts = SpritePieces.big_square_quarters(across, down)
               tile = sprite_square_number(parts.map { |part| cut[part] ? TileBytes.of(cut[part]) : blank_tile })
               unless tile
-                refuse_square_without_tiles! if @squares_off_grid
+                refuse_square_without_tiles! if @squares_off_grid || @columns_staggered
                 count_rows_added(parts.count { |part| cut[part] })
                 next
               end
@@ -1186,6 +1193,21 @@ module VBlank
               Piece.new(dx: across, dy: down, tile: tile, palette: palette, big: true)
             end
           end
+
+          # +image+'s squares of 8×8 (+cells+) with its two sides cut at rows of their own
+          # (SpritePieces.staggered_cut), or nil where they stay on the grid. The block gives the
+          # number at x, y, as SpritePieces.cut's does.
+          def staggered_pieces(cells, image, &place)
+            return nil unless @staggered_columns && !@squares_on_grid
+
+            staggered = SpritePieces.staggered_cut(cells, image.width, image.height, &place)
+            @columns_staggered = true if staggered
+            staggered
+          end
+
+          # Whether the sprites' tiles ran out with a picture's sides cut apart, which the same game
+          # with every picture on the grid's cut may have room for (SNES#build).
+          public def staggered_columns_out_of_tiles? = @sprite_tiles_ran_out && @columns_staggered
 
           # Where +image+'s squares of 16×16 go, over its squares of 8×8 at +drawn+.
           def squares_of(drawn, image)
@@ -1306,15 +1328,20 @@ module VBlank
             return pieced_sprite_picture(name, image, mixed, held, scenes, number) if image.pieces
 
             palettes, palette = sprite_picture_palette(image, mixed, held, scenes)
-            cut = SpritePieces.cut(image.width, image.height) do |x, y|
+            number_at = lambda do |x, y|
               i = (y * image.width) + x
               if !image.drawn_at?(i) then 0
               elsif held then place_in_list(image, i)
               else palettes[palette].index(image.color_at(i)) + 1
               end
             end
-            squares = cut.to_h { |across, down, places| [[across, down], places] }
-            pieces = squares_here? ? square_pieces(squares, image, palette) : []
+            squares = SpritePieces.cut(image.width, image.height, &number_at).to_h { |across, down, places| [[across, down], places] }
+            pieces = []
+            if squares_here?
+              staggered = staggered_pieces(squares, image, &number_at)
+              squares = staggered.cells if staggered
+              pieces = square_pieces(squares, staggered ? staggered.squares : squares_of(squares.keys, image), palette)
+            end
             pieces += squares.map do |(across, down), places|
               Piece.new(dx: across, dy: down, tile: sprite_tile_number(TileBytes.of(places)), palette: palette)
             end

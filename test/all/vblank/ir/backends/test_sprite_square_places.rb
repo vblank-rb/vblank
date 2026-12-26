@@ -84,6 +84,75 @@ class TestSpriteSquarePlaces < Minitest::Test
     end
   end
 
+  # Lit rows 10 to 22 across three columns: the left sixteen pixels end on the last lit row and
+  # the right eight start on the first, so only the lit rows carry all three strips.
+  def test_the_two_sides_of_a_picture_are_cut_from_the_two_ends_of_its_lit_rows
+    staggered = staggered_cut(24, 24) { |_, y| y.between?(10, 22) }
+
+    assert_equal [[0, 7]], staggered.squares
+    assert_equal [[0, 7], [0, 15], [8, 7], [8, 15], [16, 10], [16, 18]], staggered.cells.keys.sort
+  end
+
+  # Lit to near its top, a picture takes three rows of pieces, and its top piece starts above it.
+  def test_a_tall_picture_may_start_a_side_above_itself
+    staggered = staggered_cut(24, 24) { |_, y| y.between?(2, 22) }
+
+    assert_equal [[0, -1]], staggered.squares
+    assert_equal [-1, 7, 15], staggered.cells.keys.select { |across, _| across == 0 }.map(&:last).sort
+    assert_equal [2, 10, 18], staggered.cells.keys.select { |across, _| across == 16 }.map(&:last).sort
+  end
+
+  # Where the cut would take more entries, or some row of the picture holds fewer strips than
+  # another so a line could get worse, or nothing changes, the grid's cut stands.
+  def test_the_grid_cut_stands_where_cutting_the_sides_apart_would_not_help
+    assert_nil staggered_cut(16, 16) { |_, y| y.between?(3, 11) }, "16 wide would take four entries where one does"
+    assert_nil staggered_cut(8, 24) { |_, y| y.between?(3, 11) }, "one column has no two sides"
+    assert_nil staggered_cut(24, 24) { |_, y| y.between?(8, 23) }, "lit rows already on the grid"
+    assert_nil staggered_cut(24, 24) { |x, y| !x.between?(8, 15) || !y.between?(8, 15) }, "a ring with a blank middle"
+    assert_nil staggered_cut(24, 24) { |x, y| x < 8 || y >= 17 }, "an L"
+    assert_nil staggered_cut(24, 24) { |x, y| x == 0 && y == 0 }, "one pixel in a corner"
+  end
+
+  # Copies of a picture at any heights never put more strips on a line than the busiest line of
+  # the same copies cut on the grid.
+  def test_no_line_of_a_crowd_of_copies_holds_more_strips_than_on_the_grid
+    [[24, 24], [32, 24]].each do |width, height|
+      (0...height).to_a.combination(2).to_a.push(*(0...height).map { |y| [y, y] }).each do |first, last|
+        lit = ->(_, y) { y.between?(first, last) }
+        staggered = staggered_cut(width, height, &lit) or next
+        grid = grid_cut(width, height, &lit)
+        apart = strips_a_line(staggered.cells, staggered.squares)
+        flat = strips_a_line(grid, Pieces.big_squares(grid.keys, width, height, least: 2))
+        (0..(height + 8)).each do |spacing|
+          [[1, 1], [6, 4], [4, 6]].each do |above, below|
+            assert_operator busiest(apart, spacing, above, below), :<=, busiest(flat, spacing, above, below),
+                            "#{width} by #{height} lit on rows #{first} to #{last}, #{above} and #{below} copies #{spacing} apart"
+          end
+        end
+      end
+    end
+  end
+
+  private def grid_cut(width, height, &lit)
+    Pieces.cut(width, height) { |x, y| lit.call(x, y) ? 1 : 0 }.to_h { |x, y, places| [[x, y], places] }
+  end
+
+  private def staggered_cut(width, height, &lit)
+    Pieces.staggered_cut(grid_cut(width, height, &lit), width, height) { |x, y| lit.call(x, y) ? 1 : 0 }
+  end
+
+  # The 8×8 strips each line of the picture holds, by the line, as the console counts them: every
+  # piece's whole width.
+  private def strips_a_line(cells, squares)
+    covered = squares.flat_map { |across, down| Pieces.big_square_quarters(across, down) }
+    pieces = squares.map { |_, down| [down, 16, 2] } + (cells.keys - covered).map { |_, down| [down, 8, 1] }
+    pieces.each_with_object(Hash.new(0)) { |(down, tall, wide), lines| (down...(down + tall)).each { |line| lines[line] += wide } }
+  end
+
+  private def busiest(lines, spacing, above, below)
+    (-16..72).map { |line| (above * lines.fetch(line, 0)) + (below * lines.fetch(line - spacing, 0)) }.max
+  end
+
   private def cells_of(width, height)
     0.step(width - 1, 8).to_a.product(0.step(height - 1, 8).to_a)
   end

@@ -283,11 +283,13 @@ module VBlank
           # into the sound unit (Runtime::Sound, "Each scene's recordings"). +shared_held_lists+ has the
           # short lists one background changes share a set of colours (Art). +lean_square_scenes+ and
           # +small_sprite_scenes+ are the crowded scenes whose sprites give up squares (Art), and
-          # +squares_on_grid+ puts every square on its picture's grid of 16.
+          # +squares_on_grid+ puts every square on its picture's grid of 16. +staggered_columns+ cuts a
+          # picture's two sides at rows of their own where that saves strips on a line.
           def initialize(program, memory:, sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], one_sprite_tile_set: false,
                          chip: false, scene_recordings: false, shared_held_lists: false, shared_pose_tiles: false,
-                         console_player: false, squares_on_grid: false, cache: BuildCache.for(SNES, program))
+                         console_player: false, squares_on_grid: false, staggered_columns: true,
+                         cache: BuildCache.for(SNES, program))
             @program = program
             @chip = chip
             @console_player = console_player
@@ -302,6 +304,7 @@ module VBlank
             @memory = memory
             @sprite_squares = sprite_squares
             @squares_on_grid = squares_on_grid
+            @staggered_columns = staggered_columns
             @screen_colors = screen_colors
             @sprite_colors = sprite_colors
             @sprite_tiles = sprite_tiles
