@@ -18,7 +18,7 @@ class TestCLIHelp < Minitest::Test
   RUBY = RbConfig.ruby.freeze
   BIN = VBlank.root.join("bin/vblank").to_s
 
-  COMMANDS = %w[build profile run compare film preview inspect memory new].freeze
+  COMMANDS = %w[build profile run compare film preview inspect memory new approve].freeze
   HELP_FLAGS = %w[--help -h].freeze
   WIDTH = 80
 

@@ -349,6 +349,8 @@ module VBlank
         vblank compare FIRST SECOND  Play two games on the same presses and say
                                        where their screens differ.
         vblank inspect ROM_FILE      Print a .gba's header and first instructions.
+        vblank approve               See each new or changed picture of your
+                                       tests, and approve it.
 
       Run vblank COMMAND --help to see a command's options.
     TEXT
@@ -1582,6 +1584,25 @@ module VBlank
 
       NewProject.write(files, folder, force: options[:force])
       say project.next_steps(folder, single_file: options[:single_file])
+    end
+
+    desc "approve [FOLDER]", "See each new or changed picture of your tests, and approve it"
+    help_page "approve", <<~TEXT
+      Usage: vblank approve [FOLDER]
+
+      A test that says `assert_looks_like :title` holds the screen to a picture that
+      a person approved. Run the tests, then run this in the project's folder. It
+      shows each new or changed picture, and asks yes or no for each one. Yes keeps
+      the picture in test/pictures/, which you commit with the game.
+
+      A person runs it, at a terminal. It has no option that answers for you, and it
+      does not run in the shell of an AI tool.
+
+      FOLDER is the project's folder. Default: this folder.
+    TEXT
+    def approve(folder = ".")
+      require_relative "cli/approve"
+      Approve.new(root: folder).run
     end
 
     refuse_undocumented_options!
