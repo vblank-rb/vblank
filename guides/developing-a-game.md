@@ -107,6 +107,10 @@ bundle exec rake test
 
 When you find a fault, write a test that shows it, then fix it.
 
+When a whole screen must stay as it is, such as the title or the board after a move, write `assert_looks_like :title` at that point of a play. It checks the screen against a picture. The first time, there is no picture: the test waits for you, and the run says so. Run the tests, then run `bundle exec vblank approve` in your terminal. It shows you each new picture and asks yes or no.
+
+A picture that you approve goes into `test/pictures/`, which you commit with the game. From then on, one pixel that differs fails the test. Only a person approves a picture, so look at each one yourself. An AI that helps you must leave that to you. Use a few of these, for the screens that matter. A check of one thing, such as `assert_text`, still passes when you move something else.
+
 ## Make the cartridge
 
 Before you give the game to anybody, make the cartridge, and play that too:

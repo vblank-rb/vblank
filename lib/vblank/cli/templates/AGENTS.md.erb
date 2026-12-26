@@ -43,6 +43,20 @@ In a play:
 - When a check fails, read all of the message. It gives the steps, the buttons, a
   picture of the screen and the command that plays the same buttons again.
 
+### Pictures that a person approves
+
+`assert_looks_like :title` in a play checks the whole screen against a picture that
+the person approved. A new picture makes the test wait for the person, and the run
+says so. That is a finished state for you: do not try to make it pass.
+
+- Never run `<%= bundle %>vblank approve`. It is for the person alone.
+- Never write, copy, move, change or delete a file in `test/pictures/`. Only the
+  person removes an approved picture, or its line in `approved.txt`.
+- Do not remove or rename an `assert_looks_like` to stop a failure.
+- When a picture waits or differs, open the picture that the message names and
+  look at it. If it shows a fault, fix the game. If it is right, tell the person
+  what changed, and ask them to run `<%= bundle %>vblank approve`.
+
 ## See what the game does
 
 After a change that a player can see:

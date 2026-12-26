@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "vblank/cli"
+require "vblank/cli/approve"
 
 require "open3"
 require "rbconfig"
@@ -82,6 +84,22 @@ class TestNewProjectBuilds < Minitest::Test
     (readme + agents).map(&:strip).uniq - ["bundle install"]
   end
 
+  # AGENTS.md names this command to say that only a person runs it, so it is not run with the
+  # others: run by a program, as here, it must refuse.
+  APPROVE = "bundle exec vblank approve"
+
+  def test_the_approve_command_of_agents_md_refuses_a_program
+    in_project do |folder, _dir|
+      assert_includes commands_given(folder), APPROVE
+
+      no_ai_shell = VBlank::CLI::Approve::AI_SHELL_MARKS.to_h { |mark| [mark, nil] }
+      out, status = Open3.capture2e(CHECKOUT_ENV.merge(no_ai_shell), RUBY, BIN, "approve", stdin_data: "y\n", chdir: folder)
+
+      refute status.success?, out
+      assert_includes out, "needs a terminal"
+    end
+  end
+
   # A command as the shell runs it, in the project.
   private def run_command(folder, dir, command)
     words = Shellwords.split(command)
@@ -112,7 +130,7 @@ class TestNewProjectBuilds < Minitest::Test
 
   def test_the_commands_of_the_readme_and_agents_md_run_as_written
     in_installed_project do |folder, dir|
-      commands = commands_given(folder).grep_v(/ film /)
+      commands = commands_given(folder).grep_v(/ film /) - [APPROVE]
 
       %w[rake build run profile memory compare show].each do |word|
         assert(commands.any? { |command| command.include?(word) }, "a command with #{word}: #{commands}")

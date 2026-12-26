@@ -9,6 +9,7 @@ verb here; the entries after it tell each one in full.
 - `assert_text "YOU WIN"` / `refute_text` — in a play, the words a player can see on the screen.
 - `assert_shown :hero` / `refute_shown` — in a play, a sprite on the screen: by name, `at:` a place, `picture:` which one.
 - `assert_played :coin` / `refute_played` — in a play, a sound or a song that started, by name.
+- `assert_looks_like :title` / `vblank approve` — in a play, the whole screen against a picture that a person approved.
 - `VBlank.playthrough "name" do … end` — scripted presses on a cartridge; `vblank compare`.
 - `assert_heard_alike ours, original, tape, ...` — two cartridges' heard sound held alike; `game.last_frame_sound`.
 - `assert_sounds_like ours, "reference.wav", tape, ...` — a cartridge's sound held to a recording, as a person hears it: loudness, tone, noise floor, muffling.
@@ -94,6 +95,24 @@ verb here; the entries after it tell each one in full.
   - **A sound counts when a note of it is heard.** A sound effect that a more important one keeps the voice from does not count, nor the first of two beeps at once, nor a beep that a note of a tune or an effect takes the voice from at once, nor a recording when all the voices are busy or that the game stops at once, nor a song at music volume 0, nor a `beep`, `noise` or `wave` at volume 0 or `:mute`. A recording of silence still counts. A song faded in from volume 0 counts only from the next note it strikes after the volume comes up. A song that another sound keeps silent at its start counts once one of its notes is heard.
   - A key that two lists have is refused, as is a name the game does not have, also by `refute_played`. Ask by the full name, `:"sfx.coin"`. The list's name, `:sfx`, asks for any sound of it.
   - A failure lists the sounds heard so far, with their frames, and the names of the game's sounds.
+- **`assert_looks_like :title` checks the whole screen against a picture that a person approved.** The name is yours: a Symbol of small letters, digits and `_`.
+
+  ```ruby
+  wait_until("the title is up") { game[:screen] == :title }
+  wait frames: 2                  # the screen is a frame behind the game's numbers
+  assert_looks_like :title
+  ```
+
+  - **A new picture waits for a person.** No one has seen it, so the test does not fail and does not pass: it is a skip, and the run ends with `1 picture waits for a person`. The other checks of the test run as usual. **On CI it is a failure.** CI is a run with the environment variable `CI` set to anything but `0` or `false`. To run the tests as CI does, write `CI=1` before the command: `CI=1 bundle exec rake test`.
+  - **A person approves it with `vblank approve`**, in the project's folder, after the tests. It shows each new or changed picture in your picture viewer, says which test took it and after which steps, and asks yes or no for each. It needs a terminal where a person answers. It does not run in the shell of an AI tool, and no option answers for you.
+  - **After that the check is exact.** One pixel that differs fails the test. The failure says how many pixels differ and where, and writes one picture of the approved screen, the new screen and the difference, side by side. If the change is right, run `vblank approve` again.
+  - **Commit `test/pictures/`.** It holds a PNG for each picture, in a folder for the console (`test/pictures/gba/title.png`), and `approved.txt`, with the checksum, the name and the day of each. The screens that wait are in `build/`, which you do not commit.
+  - **The pictures belong to the project of the test's file:** the nearest folder above it with `test/pictures/`, a Gemfile or a Rakefile. A name with no picture there and one in a folder further up fails, and says where that one is. Run from outside the project, the tests print the command with the folder: `vblank approve games/pong`.
+  - **Only a person removes an approved picture and its line in `approved.txt`.** Git shows each change there: look at it before you commit. A picture that was written or changed without `vblank approve` fails.
+  - **The same presses make the same screen**, so a clock or a score on the screen is no problem: a play starts at power-on and has no real clock. The exception is a game whose setup uses Ruby's own chance, such as `shuffle`, `sample` or `Random.rand`: each run then draws another picture, and no approval ends that. Give it a seed: `shuffle(random: Random.new(1))`. Take the picture after a `wait_until`, not after a count of frames. A change to the game that moves things in time changes the picture, and then a person approves it again. No part of the screen can be left out of the check.
+  - **Each picture needs a name of its own.** Two tests with one name and one screen share the picture. With two screens, `vblank approve` shows both, and one of the tests fails until you give it another name. The failure names the test that the approved picture is from. Two games in one project share the names too.
+  - **The picture is of the first console that the game names**, the one a play runs as. It says nothing of the other consoles' screens. A name with a picture for one console and none for the console of the play fails: if you put another console first in `consoles:`, a person approves the picture for that console.
+  - When you rename or remove a check, its picture stays. `vblank approve` lists the approved pictures that no test file names, and you delete them.
 - **The end of a play is the console switched off**, and `play GAME, save: first.save do … end` switches it on again with the save kept. What `play` gives back has `save`: the bytes that the cartridge's save memory held at that moment, not the game's variables.
 
   ```ruby
