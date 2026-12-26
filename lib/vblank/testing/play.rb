@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "play_report"
+require_relative "play_sprites"
 require_relative "play_text"
 
 module VBlank
@@ -24,7 +25,8 @@ module VBlank
     # +wait_until+, +hold_until+, +steer+, +repeat_until+ and +moment+. Inside the block +game+ is
     # the running game. The game plays on the interpreter, from power-on, and no cartridge is built.
     #
-    # `assert_text "YOU WIN"` and `refute_text` check the words on the screen (PlayText).
+    # `assert_text "YOU WIN"` and `refute_text` check the words on the screen (PlayText), and
+    # `assert_shown :hero` and `refute_shown` check a sprite (PlaySprites).
     #
     # A test reads the game's state by the names the game's author gave it: `game[:score]` for the
     # local or the `@score` of the game block, and `game[:play].pointer.square` for a field of the
@@ -43,7 +45,8 @@ module VBlank
     # Where a whole suite includes this module in Minitest::Test, Minitest refuses `let(:game)`,
     # since `game` is a method here. To fix this, give the `let` another name.
     module Play
-      include PlayText # assert_text and refute_text
+      include PlayText    # assert_text and refute_text
+      include PlaySprites # assert_shown and refute_shown
 
       # A wait of a play that gave up (+wait_until+, +hold_until+, +steer+, +repeat_until+): a
       # failure of the test, as an assertion that does not hold is. It is raised by the step, so a

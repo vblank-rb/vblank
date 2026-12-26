@@ -277,9 +277,11 @@ module VBlank
       end
 
       # What one build of a game gives a play of it: the +program+, +named_state+, which gives the
-      # table of where that same build keeps each of its author's names (IR::NamedState), and
-      # +picture_fonts+, which gives its fonts made of its own pictures (name => Graphics::PictureFont).
-      PlayedParts = Data.define(:program, :named_state, :picture_fonts)
+      # table of where that same build keeps each of its author's names (IR::NamedState),
+      # +picture_fonts+, which gives its fonts made of its own pictures (name => Graphics::PictureFont),
+      # and +sprite_objects+, which gives each sprite it declared and the objects that draw it
+      # (Builder#declared_sprite_objects).
+      PlayedParts = Data.define(:program, :named_state, :picture_fonts, :sprite_objects)
 
       # What a play of this game is made from (Playthroughs::UnbuiltGame): the program
       # #checked_program makes, and the names' table of the build that made it. Another build
@@ -298,14 +300,15 @@ module VBlank
         key = first_shared_ask_key(:played, settings, console, true)
         unless key
           return PlayedParts.new(program: checked.call(err), named_state: -> { built.named_state_table },
-                                 picture_fonts: -> { built.declared_picture_fonts })
+                                 picture_fonts: -> { built.declared_picture_fonts },
+                                 sprite_objects: -> { built.declared_sprite_objects })
         end
 
-        program, table, fonts = fetch_shared_build(key, err) do |words_to|
-          [checked.call(words_to), table_or_error(built), built.declared_picture_fonts]
+        program, table, fonts, sprites = fetch_shared_build(key, err) do |words_to|
+          [checked.call(words_to), table_or_error(built), built.declared_picture_fonts, built.declared_sprite_objects]
         end
         PlayedParts.new(program: program, named_state: -> { table.is_a?(Exception) ? raise(table) : table },
-                        picture_fonts: -> { fonts })
+                        picture_fonts: -> { fonts }, sprite_objects: -> { sprites })
       end
 
       # What a shell is built from: the game's +program+ with its pack left out, its +data_pack+

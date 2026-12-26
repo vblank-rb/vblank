@@ -21,12 +21,14 @@ module VBlank
       # title, and +source+ what it was built from (the game file's text, its settings), for the
       # checksum a tape writes in its heading for a person. +yjit+ is whether the game plays with
       # YJIT where it plays as Ruby; nil is as the Ruby running this has it. +named_state+ gives the
-      # table of where the build of +program+ keeps each of its author's names, and +picture_fonts+
-      # that build's fonts made of its own pictures, each when first asked.
-      def initialize(program, title:, source:, yjit: nil, named_state: nil, picture_fonts: nil)
+      # table of where the build of +program+ keeps each of its author's names, +picture_fonts+
+      # that build's fonts made of its own pictures and +sprite_objects+ each sprite it declared and
+      # the objects that draw it, each when first asked.
+      def initialize(program, title:, source:, yjit: nil, named_state: nil, picture_fonts: nil, sprite_objects: nil)
         @source_program = program
         @make_named_state = named_state
         @make_picture_fonts = picture_fonts
+        @make_sprite_objects = sprite_objects
         @yjit = yjit
         @title = title.to_s
         @checksum = Zlib.crc32(source.to_s)
@@ -40,7 +42,7 @@ module VBlank
       def self.of(game, settings: {}, console: game.consoles.first, err: $stderr, progress: Messages::Progress.silent)
         parts = game.played_parts(settings: settings, console: console, err: err, progress: progress)
         new(parts.program, title: game.title, source: [game.title, settings, console], named_state: parts.named_state,
-                           picture_fonts: parts.picture_fonts)
+                           picture_fonts: parts.picture_fonts, sprite_objects: parts.sprite_objects)
       end
 
       # Where the game keeps the value of each of its author's names (IR::NamedState), made when
@@ -53,6 +55,10 @@ module VBlank
       # The game's fonts made of its own pictures, name => Graphics::PictureFont; none where no
       # build of it was asked for them.
       def picture_fonts = @picture_fonts ||= @make_picture_fonts&.call || {}
+
+      # Each sprite the game declared => the names of the objects that draw it
+      # (Builder#declared_sprite_objects); none where no build of it was asked for them.
+      def sprite_objects = @sprite_objects ||= @make_sprite_objects&.call || {}
 
       def console = @source_program.console
       def header_title = @title

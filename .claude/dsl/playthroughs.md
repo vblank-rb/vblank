@@ -7,6 +7,7 @@ verb here; the entries after it tell each one in full.
 
 - `play GAME do … end` — a game's own test plays it step by step, with assertions between the steps.
 - `assert_text "YOU WIN"` / `refute_text` — in a play, the words a player can see on the screen.
+- `assert_shown :hero` / `refute_shown` — in a play, a sprite on the screen: by name, `at:` a place, `picture:` which one.
 - `VBlank.playthrough "name" do … end` — scripted presses on a cartridge; `vblank compare`.
 - `assert_heard_alike ours, original, tape, ...` — two cartridges' heard sound held alike; `game.last_frame_sound`.
 - `assert_sounds_like ours, "reference.wav", tape, ...` — a cartridge's sound held to a recording, as a person hears it: loudness, tone, noise floor, muffling.
@@ -68,6 +69,18 @@ verb here; the entries after it tell each one in full.
   - **Words that are partly there do not count, and `refute_text` fails on them too.** A sprite or a line over a letter, a changed pixel, or words that run off the screen are partly there: a player can still read some of them. The failure says where they are and how many pixels differ. Words with one letter removed or changed to another letter are other words. A line along or through a word, a bar over part of it and dots behind it leave it partly there too. For a word of one or two letters, or a font of pictures, at least one letter must also show whole, so `refute_text` does not find such a word when something covers every letter. The letters of a word must all be one color, except in a font of pictures.
   - **An ask that art can make is refused**: no letter or number, or a single character that is one or two straight lines, such as `"-"` or `"L"`. Ask for it with the label beside it. A character that no font of the game has is refused too, since the screen can never show it.
   - **What is not read**: letters that are turned or stretched (`rotate`, `scale`, a turning background), letters in blocks (`pixelate`, where `refute_text` fails), letters that the game draws as tiles or pictures of its own and not as a font, and letters placed farther apart than the font places them. A failure lists the words that can be read, a row at a time. It leaves out a single letter and anything that can be art.
+- **`assert_shown :hero` checks that a sprite is on the screen**, and `refute_shown` checks that it is not. The name is the one the game gave: `sprite :hero` is `:hero`. For things an Array draws (`drawn_as`), the name is the Array's, and any one of them answers.
+
+  ```ruby
+  assert_shown :mark
+  assert_shown :hero, at: [120, 80], picture: :hero_left
+  refute_shown :mark
+  ```
+
+  - **Shown means that a player can see at least one pixel of its picture on the screen.** A hidden sprite is not shown, nor is one past the edge, one whose part on the screen is all see-through, or any sprite while a painted screen is up in a game of tiles. A sprite behind a background, under another sprite or under a fade is still shown. A sprite is not shown where a shut iris or the full dark of a light leaves nothing to see, nor under a layer that hides sprites: a status bar with `covers_sprites`, or a background with `alone: :without_sprites`.
+  - `at:` is where on the screen the top left of its picture is, as a screenshot has it. With `camera`, this is not the sprite's `x` and `y`. `picture:` is the name of one of the pictures the sprite can show. A picture that `mirror` or `upside_down` turns is named after the one it came from, such as `:hero_mirrored`. Pictures cut from a file (`facing_from:`, `from_aseprite:`) have no names, so `picture:` cannot name them.
+  - A name that the game does not have, or a picture that the sprite cannot show, is refused, also by `refute_shown`. A sprite painted into a `screen :bitmap` picture is refused too: no test can tell where it is.
+  - A failure says where the sprite is, or which sprites are on the screen.
 - **A failure says where it was** and how to see it again. With `assert_equal 120` in the test above, where x is 100, the report is:
 
   ```text

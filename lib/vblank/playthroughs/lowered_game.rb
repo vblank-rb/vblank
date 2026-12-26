@@ -145,6 +145,11 @@ module VBlank
       # Is the picture shown in blocks (`pixelate`) now? The interpreter tells.
       def picture_in_blocks? = @run.picture_in_blocks?
 
+      # Every sprite placed and whether it can be seen, and whether the screen up shows none
+      # (Reference#placed_sprites).
+      def placed_sprites = @run.placed_sprites
+      def sprite_layer_off? = @run.sprite_layer_off?
+
       # The picture on screen written as a PNG at +path+, which is handed back, as the emulator's reader
       # writes one (Diagnostics::Verifier#screenshot): a film is made of these.
       def screenshot(path)

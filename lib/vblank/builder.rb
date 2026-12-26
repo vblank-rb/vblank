@@ -976,6 +976,15 @@ module VBlank
     # program has only the pictures each letter is drawn as.
     def declared_picture_fonts = @picture_fonts.dup
 
+    # The name of every sprite the game declared => the names of the program's objects that draw
+    # it, none for a sprite painted into the picture. The program names an object by its picture
+    # where the game gave `image:`, so only this gives the author's name for it.
+    def declared_sprite_objects
+      declared_sprites.group_by(&:name).transform_values do |sprites|
+        sprites.filter_map { |sprite| sprite.handle.object_node.name if sprite.handle.is_a?(DSL::HardwareSprite) }
+      end
+    end
+
     # Build every routine body not built yet (+emitted+ holds which are), each into a func
     # node of its own — but, +holding_back+, not the ones #build_last named.
     def emit_bodies(emitted, default_screen_mode, holding_back: false)

@@ -62,6 +62,14 @@ module VBlank
     # neither type will quietly answer a question the other one can.
     DrawnSprite = Data.define(:name, :x, :y, :picture)
 
+    # A sprite the interpreter placed for the frame shown, and whether any of it can be seen
+    # there: +seen+ is true where a pixel of its picture that is not see-through is on the screen,
+    # and nothing hides it: the dark a light leaves nothing to see in, or a layer that hides
+    # sprites. +covered+ is true where those hide every pixel it has on the screen. +object+ is
+    # the program's own name for it
+    # (Reference#placed_sprites).
+    PlacedSprite = Data.define(:name, :x, :y, :picture, :seen, :covered, :object)
+
     # The sprites a running cartridge showed from one frame's pass, as DrawnSprites, the way the
     # interpreter's `sprites` gives them on that frame (see Verifier#sprites_by_frame).
     SpritesFrame = Data.define(:frame, :sprites)

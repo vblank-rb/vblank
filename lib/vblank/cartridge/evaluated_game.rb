@@ -200,6 +200,8 @@ module VBlank
       # The game's fonts made of its own pictures (Builder#declared_picture_fonts).
       def declared_picture_fonts = @builder.declared_picture_fonts
 
+      def declared_sprite_objects = @builder.declared_sprite_objects
+
       # Did the block stop early at a `debug_halt`? A truncated tree is deliberate, so the
       # guardrails and the ROM validation are skipped for one — they would report on a
       # program the author already knows is half a program.

@@ -335,6 +335,10 @@ module VBlank
             @shade_shuts_out = shuts_out
           end
 
+          # Whether the game's light leaves nothing to be seen at (x, y): outside its span, where it
+          # shows nothing, or darkens all the way, as a shut iris does.
+          def shut_out?(x, y) = !lit?(x, y) && (@shade_shuts_out || @shade_steps >= FADE_STEPS)
+
           # Whether the scene that just ran has the game's light switched off: then nothing is
           # darkened, whatever the light was last worked out to be.
           attr_writer :light_off

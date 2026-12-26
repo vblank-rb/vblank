@@ -65,6 +65,8 @@ module VBlank
       # Its fonts made of its own pictures (UnbuiltGame#picture_fonts).
       def picture_fonts = @cartridge.picture_fonts
 
+      def sprite_objects = @cartridge.sprite_objects
+
       # Did the game itself stop with +error+, as it played a frame?
       def game_stopped_by?(error) = @game.stopped_by.equal?(error)
 

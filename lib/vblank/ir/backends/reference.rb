@@ -177,6 +177,22 @@ module VBlank
           rows.select { |row| row.name == name }
         end
 
+        # Every sprite placed for the frame shown, each a Diagnostics::PlacedSprite, which says too
+        # whether a player can see any of it. A test asks it what is on the screen.
+        def placed_sprites
+          layer_off = sprite_layer_off?
+          @drawn.map do |on|
+            pixels = layer_off ? [] : pixels_painted_by(on)
+            seen = pixels.any? { |x, y| !pixel_hides_sprite?(x, y, on[:object]) }
+            VBlank::Diagnostics::PlacedSprite.new(name: on[:name], x: on[:x], y: on[:y], picture: on[:picture],
+                                                  seen: seen, covered: !seen && pixels.any?, object: on[:object].name)
+          end
+        end
+
+        # Is a painted screen up that shows none of the sprites placed, as in a game that has tiled
+        # screens too and no sprite over a painted picture (#exec_present_objects)?
+        def sprite_layer_off? = painted_beside_tiles? && !@present_over_picture
+
         # The sprites drawn, back-most layer first and in drawing order inside each. A console's sprite
         # table has to hold them this way round (Lowering::Picture#emit_layer_changing_sprites), where
         # #sprites keeps a run the game orders together whichever layer each of its sprites is in now.
@@ -3802,6 +3818,43 @@ module VBlank
           end
           @screen.set_paint_see_through(nil)
         end
+
+        # Where on the screen the sprite +on+ paints a pixel that is not see-through, as [x, y].
+        def pixels_painted_by(on)
+          layer = Framebuffer.new(width: @screen.width, height: @screen.height, fill: nil)
+          screen = @screen
+          drawing_into(layer) do
+            object = on[:object]
+            if object_transformed?(object)
+              blit_image_transformed(on[:picture], on[:x], on[:y], *object_transform(object), scales: object_scales?(object))
+            else
+              blit_image(on[:picture], on[:x], on[:y], left_out: on[:left_out])
+            end
+          end
+          layer.to_a.each_with_index.filter_map do |color, at|
+            y, x = at.divmod(layer.width)
+            [x, y] if color && screen.row_shown?(y)
+          end
+        end
+
+        # Is what the sprite +object+ paints at (x, y) hidden: by the game's light, which leaves
+        # nothing to be seen there, or by a layer painted over the sprites? A sprite `in_front` is
+        # painted after every layer.
+        def pixel_hides_sprite?(x, y, object)
+          @screen.shut_out?(x, y) || (!object.in_front && row_hides_sprites?(y))
+        end
+
+        # Is every sprite hidden on screen row +y+ by a layer painted over them: a status bar that
+        # hides sprites, from its top down, or a background shown alone without sprites, above its
+        # row?
+        def row_hides_sprites?(y)
+          bar = bar_showing
+          return true if bar && @bar_covers[bar.name] && y >= bar_top_shown(bar)
+
+          held = scenery_up.find(&:hides_sprites)
+          !held.nil? && y < rows_shown_of(held)
+        end
+        private :pixels_painted_by, :pixel_hides_sprite?, :row_hides_sprites?
 
         # The colours an object is drawn in this frame, when it is told to draw with another
         # list: each place of the picture's own list shows the colour at the same place of
