@@ -278,6 +278,8 @@ module VBlank
         return extremes_of_objects(node, receiver) if name == :minmax && ordered_objects?(receiver, arguments, keywords)
         return walk_written_out(node, receiver, arguments) if %i[min max].include?(name) && ordered_objects?(receiver, arguments, keywords)
         return played_array_call(node, Walk::PlayedArray.new(items: receiver.map { |item| taken(item) }.freeze), name, arguments) if whole_array_of_played_asked?(receiver, name, arguments, keywords)
+        # Ruby sorts written numbers while building, and the new Array is like any the game writes.
+        return make_array(node, receiver.sort.map { |item| taken(item) }) if sort_of_numbers?(receiver, name, arguments)
         return known_array_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) } unless receiver.is_a?(ArrayRoom)
 
         refuse_array_call!(node, name, receiver) unless keywords.empty?
@@ -1362,6 +1364,10 @@ module VBlank
         refuse_not_built_with_fix!(node, "`fill` on an Array made as the game plays, or on a place that holds one of several Arrays,",
                                    why: "`fill` here sets an Array the game keeps.",
                                    fix: "To fix this, set each item: write `#{written}.each_index { |i| #{written}[i] = 9 }`.")
+      end
+
+      def sort_of_numbers?(receiver, name, arguments)
+        name == :sort && arguments.empty? && receiver.instance_of?(Array) && receiver.all?(Numeric)
       end
 
       def push_array_item(node, room, value)

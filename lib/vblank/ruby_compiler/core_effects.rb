@@ -25,7 +25,8 @@ module VBlank
       # The pure methods, by the class they are asked of.
       PURE = {
         Integer => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *SAMENESS, *ROUNDING, :&, :|, :^, :<<, :>>, :~, :even?, :odd?, :anybits?, :allbits?, :nobits?,
-                    :succ, :pred, :gcd, :lcm, :pow, :bit_length, :to_s, :ord, :chr, :size, :inspect].freeze,
+                    :succ, :pred, :gcd, :lcm, :pow, :bit_length, :to_s, :ord, :chr, :size, :inspect,
+                    :digits, :nonzero?, :ceildiv].freeze,
         Float => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *ROUNDING, :nan?, :finite?, :infinite?].freeze,
         Symbol => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :to_s, :to_sym, :size, :length, :inspect].freeze,
         String => [*KIND_QUESTIONS, :==, :!=, :size, :length, :+, :*, :upcase, :downcase, :reverse, :include?, :start_with?, :end_with?, :empty?,
@@ -55,6 +56,9 @@ module VBlank
       # The pure methods of an Array whose items are all numbers or nil. Of any other Array they may call
       # a game's own `<=>` or `==`, which is per-frame code.
       ARRAY_OF_NUMBERS = %i[max min minmax sum size length first last include? count index].freeze
+
+      # The operators `reduce` and `inject` may join numbers with by name, each Ruby's own.
+      JOINING_OPERATORS = %i[+ - * / % ** & | ^ << >> gcd lcm].freeze
 
       # The pure methods of an Array made of words (#words?): its items' own `==`, `hash` and `<=>` are Ruby's.
       ARRAY_OF_WORDS = %i[== != eql? include? index count first last dig join & | - difference intersection union intersect? uniq tally].freeze
@@ -103,7 +107,9 @@ module VBlank
           return true if ARRAY_OF_WORDS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) }
           return true if ARRAY_PATTERN_QUESTIONS.include?(name) && words?(receiver) && arguments.one? && rubys_class?(arguments.first)
 
-          return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name)
+          return pure_of_numbers?(receiver, name, arguments) if receiver.all? { |item| item.nil? || item.is_a?(Numeric) }
+
+          return false
         end
 
         return COLOR_FUNCTIONS.include?(name) && arguments.all? { |given| written_out?(given) } if receiver.equal?(Graphics::Color)
@@ -114,6 +120,7 @@ module VBlank
         return FACTS_READS.include?(name) if receiver.instance_of?(Original::Facts)
         return LABELS_READS.include?(name) && arguments.all? { |given| written_out?(given) } if labels?(receiver)
 
+        return arguments.one? && arguments.first.is_a?(Integer) if receiver.equal?(Integer) && name == :sqrt
         return class_sameness?(receiver, name, arguments) if receiver.instance_of?(Class) || receiver.instance_of?(Module)
 
         # The bit of a number, `number[bit]`; a length or a Range given is left to the walk.
@@ -122,6 +129,21 @@ module VBlank
         kept = PURE[receiver.class] || LIBRARY_READERS[receiver.class] or return false
 
         name == :! || kept.include?(name)
+      end
+
+      # Can Ruby answer +name+ of +numbers+, an Array of numbers and nil, while building?
+      def pure_of_numbers?(numbers, name, arguments)
+        case name
+        when :reduce, :inject then joining_named?(arguments)
+        when :<=> then arguments.one? && arguments.first.instance_of?(Array) && arguments.first.all?(Numeric)
+        else ARRAY_OF_NUMBERS.include?(name)
+        end
+      end
+
+      # Are +arguments+ a `reduce` by an operator's name, with a number to start from or none?
+      def joining_named?(arguments)
+        *start, operator = arguments
+        start.size <= 1 && start.all?(Numeric) && JOINING_OPERATORS.include?(operator)
       end
 
       # Is one of CLASS_QUESTIONS asked of +receiver+, a class or a module, given another, and left
@@ -210,7 +232,8 @@ module VBlank
         return true if KIND_QUESTIONS.include?(name) || name == :!
         return false unless ends.all? { |each_end| each_end.nil? || each_end.is_a?(Integer) }
 
-        RANGE_ENDS.include?(name) || (RANGE_COUNTS.include?(name) && ends.none?(&:nil?))
+        counted = RANGE_COUNTS.include?(name) || %i[reduce inject].include?(name)
+        RANGE_ENDS.include?(name) || (counted && ends.none?(&:nil?))
       end
     end
   end

@@ -5916,6 +5916,39 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_calls_on_numbers_written_in_the_game_that_ruby_answers
+    agrees("digits, nonzero?, ceildiv and Integer.sqrt of written numbers", reads: %i[m n], passes: 4) do
+      m = n = k = 0
+      game_loop do
+        k += 1
+        d = 1234.digits
+        m = d[0] + (d.size * 10) + d[k % 4]
+        n = (5.nonzero? || 2) + ((0.nonzero? || 3) * 10) + (7.ceildiv(2) * 100) + Integer.sqrt(50 + 0) + k
+      end
+    end
+    agrees("reduce, inject and <=> of written Arrays and Ranges", reads: %i[m n], passes: 4) do
+      q = [3, 1, 4]
+      m = n = k = 0
+      game_loop do
+        k += 1
+        m = q.reduce(:+) + (q.inject(:*) * 10) + (q.reduce(100, :-) * 1000)
+        n = (1..4).reduce(:*) + (((1...9).inject(3, :+)) * 100) + (([1, 2] <=> [1, 3]) * 10_000) + ((q <=> [3, 1]) * 100_000) + k
+      end
+    end
+    agrees("sort of a written Array, and the copy changed", reads: %i[m n], passes: 4) do
+      q = [3, 1, 4]
+      m = n = k = 0
+      game_loop do
+        k += 1
+        a = q.sort
+        a << k
+        a[0] += k
+        m = a[0] + (a[2] * 10) + (a[3] * 100) + a.size
+        n = [9, 2, 7].sort[k % 3] + (q[0] * 10)
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5
