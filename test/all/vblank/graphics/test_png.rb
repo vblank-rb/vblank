@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "tmpdir"
+require "zlib"
 require "png_reading"
 
 # Writing a picture to a file. The framework reads art out of PNG files; this is the other
@@ -124,5 +125,67 @@ class TestPNG < Minitest::Test
 
     assert_match(/3 pixels/, err.message)
     assert_match(/4/, err.message, "and it says how many a 2 by 2 picture has")
+  end
+
+  # --- reading back what was written ---
+
+  def test_a_written_picture_decodes_to_the_same_size_and_colours
+    pixels = [RED, GREEN, BLUE, WHITE, 0, 0x1234] # three across, two down
+
+    picture = PNG.decode(PNG.encode(width: 3, height: 2, pixels: pixels))
+
+    assert_equal [3, 2], [picture.width, picture.height]
+    assert_equal pixels, picture.pixels
+  end
+
+  def test_every_colour_the_console_has_decodes_as_it_was
+    pixels = (0...0x8000).to_a
+
+    assert_equal pixels, PNG.decode(PNG.encode(width: 256, height: 128, pixels: pixels)).pixels
+  end
+
+  def test_bytes_that_are_not_a_whole_png_are_refused
+    whole = PNG.encode(width: 2, height: 1, pixels: [RED, GREEN])
+    changed = whole.dup.tap { |bytes| bytes.setbyte(bytes.bytesize - 20, bytes.getbyte(bytes.bytesize - 20) ^ 1) }
+
+    ["", "not a picture", whole.byteslice(0, 40), changed].each do |bytes|
+      assert_raises(PNG::Unreadable, bytes.inspect) { PNG.decode(bytes) }
+    end
+  end
+
+  # A picture with see-through parts is refused rather than read wrongly.
+  def test_a_picture_stored_another_way_is_refused
+    cutout = PNG.encode(width: 1, height: 1, pixels: [RED], alpha: [0])
+
+    assert_raises(PNG::Unreadable) { PNG.decode(cutout) }
+  end
+
+  private def chunk_of(type, body) = [body.bytesize].pack("N") + type + body + [Zlib.crc32(type + body)].pack("N")
+
+  private def png_of(width, height, packed)
+    "\x89PNG\r\n\x1a\n".b + chunk_of("IHDR".b, [width, height, 8, 2, 0, 0, 0].pack("N2C5")) +
+      chunk_of("IDAT".b, packed) + chunk_of("IEND".b, "".b)
+  end
+
+  def test_a_chunk_that_says_it_is_longer_than_the_file_is_refused
+    [0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF].each do |length|
+      bytes = "\x89PNG\r\n\x1a\n".b + [length].pack("N") + "IHDR".b + ("\0".b * 32)
+
+      assert_raises(PNG::Unreadable, length.to_s) { PNG.decode(bytes) }
+    end
+  end
+
+  # A few thousand bytes can unpack to gigabytes. The unpacking stops at the size the header
+  # gives: here the stream is also cut short, so reading on to its end would report that instead.
+  def test_unpacking_stops_at_the_size_the_picture_says
+    packed = Zlib::Deflate.deflate("\0".b * 10_000_000)[0...-10]
+
+    error = assert_raises(PNG::Unreadable) { PNG.decode(png_of(4, 2, packed)) }
+    assert_includes error.message, "more than its size"
+  end
+
+  def test_a_picture_far_larger_than_any_screen_is_refused_before_unpacking
+    error = assert_raises(PNG::Unreadable) { PNG.decode(png_of(100_000, 100_000, Zlib::Deflate.deflate("".b))) }
+    assert_includes error.message, "too large"
   end
 end

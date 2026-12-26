@@ -25,6 +25,9 @@ module VBlank
     #
     # It uses no image tool: the compression is Ruby's own, so a picture can be written on a
     # machine that has nothing installed.
+    #
+    # It reads back the pictures it wrote (#decode), which is what a test needs to hold a screen
+    # to a picture a person approved. A picture another tool wrote is Graphics::Image's to read.
     module PNG
       SIGNATURE = Ractor.make_shareable([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A].pack("C*"))
 
@@ -35,7 +38,89 @@ module VBlank
       SOLID_PIXELS = Ractor.make_shareable([8, 2, 0, 0, 0].pack("C5"))
       PIXELS_WITH_ALPHA = Ractor.make_shareable([8, 6, 0, 0, 0].pack("C5"))
 
+      # A picture read back: its size, and the console's colours a row at a time from the top.
+      Decoded = Data.define(:width, :height, :pixels)
+
+      # The widest or tallest picture #decode reads, far past any screen: what a damaged header
+      # asks for is then not unpacked.
+      LARGEST_DECODED_SIDE = 4096
+
+      # Bytes that are not a picture #encode wrote with every pixel solid.
+      class Unreadable < StandardError
+      end
+
       module_function
+
+      # The picture in +bytes+, which #encode wrote with every pixel solid (a Decoded). Raises
+      # Unreadable for anything else, a damaged file included.
+      def decode(bytes)
+        header, data = read_chunks(bytes.b)
+        width, height = header.unpack("N2")
+        raise Unreadable, "The picture is too large to read." if [width, height].max > LARGEST_DECODED_SIDE
+
+        stride = 1 + (width * 3) # the byte that says how the row is stored, then the pixels
+        rows = inflate_up_to(data, stride * height)
+        raise Unreadable, "The picture's rows are not the size it says." unless rows.bytesize == stride * height
+
+        pixels = []
+        height.times do |y|
+          raise Unreadable, "A row of the picture is packed a way this does not read." unless rows.getbyte(y * stride).zero?
+
+          rows.byteslice((y * stride) + 1, width * 3).unpack("C*").each_slice(3) do |red, green, blue|
+            pixels << ((red >> 3) | ((green >> 3) << 5) | ((blue >> 3) << 10))
+          end
+        end
+        Decoded.new(width: width, height: height, pixels: pixels)
+      rescue Zlib::Error
+        raise Unreadable, "The picture's pixels cannot be unpacked."
+      end
+
+      # +data+ unpacked, stopped as soon as it passes +size+ bytes: a few thousand bytes can
+      # unpack to gigabytes.
+      def inflate_up_to(data, size)
+        inflater = Zlib::Inflate.new
+        rows = (+"").b
+        collect = lambda do |part|
+          rows << part
+          raise Unreadable, "The picture holds more than its size says." if rows.bytesize > size
+        end
+        inflater.inflate(data, &collect)
+        inflater.finish(&collect)
+        rows
+      ensure
+        inflater&.reset
+        inflater&.close
+      end
+
+      # The header chunk and the packed pixels of +bytes+, every chunk checked on the way.
+      def read_chunks(bytes)
+        raise Unreadable, "This is not a PNG picture." unless bytes.start_with?(SIGNATURE)
+
+        header = nil
+        data = (+"").b
+        at = SIGNATURE.bytesize
+        while (size = bytes.byteslice(at, 4)&.unpack1("N"))
+          # A chunk is its length, its type, its body and its check, and a length from a damaged
+          # file can be past what a String can be cut at.
+          raise Unreadable, "The picture is cut off or damaged." if size > bytes.bytesize - at - 12
+
+          body = bytes.byteslice(at + 4, size + 4)
+          check = bytes.byteslice(at + size + 8, 4)
+          whole = body && body.bytesize == size + 4 && check && check.bytesize == 4
+          raise Unreadable, "The picture is cut off or damaged." unless whole && Zlib.crc32(body) == check.unpack1("N")
+
+          case body.byteslice(0, 4)
+          when "IHDR" then header = body.byteslice(4, size)
+          when "IDAT" then data << body.byteslice(4, size)
+          when "IEND"
+            raise Unreadable, "The picture is stored a way this does not read." unless header&.byteslice(8, 5) == SOLID_PIXELS
+
+            return [header, data]
+          end
+          at += size + 12
+        end
+        raise Unreadable, "The picture is cut off."
+      end
 
       # The bytes of a PNG picture +width+ across and +height+ down. +pixels+ are the console's
       # colours, a row at a time from the top.
@@ -107,7 +192,7 @@ module VBlank
               "An alpha: value of #{wrong} is not possible. Each value must be from 0 to 255. " \
               "0 is see-through and 255 is solid."
       end
-      private_class_method :chunk, :refuse_wrong_size!, :refuse_alpha_outside_byte!
+      private_class_method :inflate_up_to, :read_chunks, :chunk, :refuse_wrong_size!, :refuse_alpha_outside_byte!
     end
   end
 end
