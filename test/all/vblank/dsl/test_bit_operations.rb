@@ -410,7 +410,8 @@ class TestBitOperations < Minitest::Test
     end
 
     assert_match(/cannot go below 0/, err.message)
-    assert_match(/`<<`/, err.message)
+    assert_match(/write `<< 2`/, err.message)
+    refute_match(/every bit off/, err.message) # Ruby shifts the other way, and empties nothing
   end
 
   # ---------------------------------------------------------------------------

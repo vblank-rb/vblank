@@ -5860,6 +5860,62 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_prepend_of_an_array_is_unshift
+    agrees("prepend on an Array the game keeps", reads: %i[m n], passes: 4) do
+      xs = [1]
+      m = n = k = 0
+      game_loop do
+        k += 1
+        xs.prepend(k)
+        xs.pop while xs.size > 3
+        m = (xs[0] * 10) + xs[1]
+        n = xs.size
+      end
+    end
+  end
+
+  def test_fill_given_a_place_or_on_an_array_made_as_it_plays
+    agrees("what each fill refusal says to write", reads: %i[m n], passes: 4) do
+      xs = [3, 1, 4]
+      m = n = k = 0
+      game_loop do
+        k += 1
+        (1...3).each { |i| xs[i] = k }
+        m = xs[0] + (xs[1] * 10) + (xs[2] * 100)
+        made = [k, 1, 4]
+        made << 2
+        made.each_index { |i| made[i] = k + 1 }
+        n = (made[0] * 10) + made[3]
+      end
+    end
+    refused("fill with a start and a length", /`fill` with a place or a Range.*write `\(1\.\.\.3\)\.each \{ \|i\| xs\[i\] = 9 \}`/m) do
+      xs = [3, 1, 4]
+      m = 0
+      game_loop do
+        xs.fill(9, 1, 2)
+        m = xs[1]
+      end
+    end
+    refused("fill with a Range", /`fill` with a place or a Range/) do
+      xs = [3, 1, 4]
+      m = 0
+      game_loop do
+        xs.fill(9, 1..2)
+        m = xs[1]
+      end
+    end
+    refused("fill on an Array made as the game plays", /`fill` on an Array made as the game plays.*`xs\.each_index \{ \|i\| xs\[i\] = 9 \}`/m) do
+      m = 0
+      game_loop do
+        m += 1
+        xs = [m, 1, 4]
+        xs << 2
+        xs.fill(9)
+        m += xs[1]
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5

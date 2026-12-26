@@ -1337,6 +1337,7 @@ module VBlank
       def list_verb_on_items(node, room, name, arguments, keywords)
         return room if room.empty_for_good?
 
+        refuse_fill!(node, room, arguments) if name == :fill
         list = room.list_for_verb if room.instance_of?(ArrayRoom)
         refuse_not_built!(node, "`#{name}` on an Array that may hold nil, or that holds other than whole numbers,") unless list
         if name == :fill
@@ -1345,6 +1346,22 @@ module VBlank
           list.copy_from(*arguments, **keywords)
         end
         room
+      end
+
+      # `fill` in a shape the list's own `fill` does not take: Ruby's start and length or Range, and
+      # any `fill` of an Array that has no list of its own.
+      def refuse_fill!(node, room, arguments)
+        written = node.receiver&.slice
+        if arguments.size > 1
+          refuse_not_built_with_fix!(node, "`fill` with a place or a Range",
+                                     why: "`fill` here takes one value and sets every item the Array holds.",
+                                     fix: "To fix this, set each item: write `(1...3).each { |i| #{written}[i] = 9 }`.")
+        end
+        return if room.instance_of?(ArrayRoom)
+
+        refuse_not_built_with_fix!(node, "`fill` on an Array made as the game plays, or on a place that holds one of several Arrays,",
+                                   why: "`fill` here sets an Array the game keeps.",
+                                   fix: "To fix this, set each item: write `#{written}.each_index { |i| #{written}[i] = 9 }`.")
       end
 
       def push_array_item(node, room, value)

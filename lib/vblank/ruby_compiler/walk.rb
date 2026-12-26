@@ -1563,7 +1563,9 @@ module VBlank
         # number a line before set it to (KnownFields), as a loop's `stop_when:` is.
         keep_variable_settings_as_variables(node)
 
-        refuse_reflection!(node)
+        # `prepend` of an Array is Ruby's `unshift`, so it waits until the receiver is known.
+        prepend_of_something = node.name == :prepend && node.receiver && !node.block && !node.safe_navigation?
+        refuse_reflection!(node) unless prepend_of_something
         return kernel_rand_call(node) if kernel_rand?(node)
 
         if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
@@ -1584,6 +1586,7 @@ module VBlank
         return not_of(node) if node.name == :! && node.receiver
         note_held_against(node)
         receiver = node.receiver ? receiver_value(node, node.name) : @self
+        refuse_reflection!(node) if prepend_of_something && !@builder.made_arrays.array?(settled(receiver, node))
         # A changing word changes the variable, whatever its arguments did to the number.
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
         if drawn_as_pieces?(node)

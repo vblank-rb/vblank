@@ -1120,17 +1120,16 @@ module VBlank
         count = Value.fixed_number(places)
         return if count.nil? || IR::Int32.shift_count_in_range?(count)
 
-        advice =
-          if count.negative?
-            "A shift count cannot go below 0. To move the bits the other way, use " \
-              "`#{op == :<< ? '>>' : '<<'}`."
-          else
-            "Write a count from 0 to 31."
-          end
+        if count.negative?
+          raise ArgumentError,
+                "`#{op} #{count}` has a shift count below 0. Ruby then shifts the other way, but " \
+                "a shift count cannot go below 0 here. To fix this, write `#{op == :<< ? '>>' : '<<'} " \
+                "#{-count}`.#{at_dsl_line}"
+        end
         raise ArgumentError,
               "`#{op} #{count}` moves every bit off the end of the number. A whole " \
               "number here has 32 bits. So the answer is the same whatever the number " \
-              "holds. #{advice}#{at_dsl_line}"
+              "holds. Write a count from 0 to 31.#{at_dsl_line}"
       end
 
       # A zero written into the program as the number to divide by. Like the shift above it
