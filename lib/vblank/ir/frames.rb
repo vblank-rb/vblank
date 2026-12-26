@@ -231,7 +231,7 @@ module VBlank
       def self.dispatches_inside(statement)
         return [] if statement.kind == :loop
 
-        [(statement if scene_dispatch?(statement)), *statement.children.flat_map { |child| dispatches_inside(child) }].compact
+        [(statement if scene_dispatch?(statement)), *statement.statement_bodies.flat_map { |child| dispatches_inside(child) }].compact
       end
 
       # The statements a beat means — `every` and `after` (Reference#exec_every, #exec_after) —

@@ -47,6 +47,46 @@ module FramePairingGames
     end
   end
 
+  # A box's scene hands over to a dot's on the third pass, its scene picked straight in the
+  # game loop or under a test that always holds.
+  private def handover(how)
+    proc do
+      screen :tiled
+      image(:box, "#" => :red) { "########\n" * 8 }
+      image(:dot, "#" => :blue) { "########\n" * 8 }
+      t = 0
+      mode = :first
+      scene(:first) do
+        sprite :box, at: [8, 8]
+        mode = :second if t == 3
+      end
+      scene(:second) { sprite :dot, at: [40, 8] }
+      case how
+      when :straight
+        game_loop do
+          t += 1
+          call mode
+        end
+      when :unless
+        game_loop do
+          t += 1
+          unless t == 0
+            call mode
+          end
+        end
+      else
+        game_loop do
+          t += 1
+          if t == 0
+            t += 1
+          else
+            call mode
+          end
+        end
+      end
+    end
+  end
+
   # Which step along the row the marker is sitting on — the value it was drawn from.
   private def marker_column
     column = (0...240).step(STEP).find { |x| yield(x + 1, ROW + 1) }
@@ -95,7 +135,25 @@ class TestFramePairing < Minitest::Test
     end
   end
 
+  # A test that always holds changes nothing about which frame shows which scene, whichever of
+  # its arms the scene is picked in.
+  def test_a_scene_picked_under_unless_or_else_is_shown_as_one_picked_straight
+    straight = handover_frames(:straight)
+
+    assert_equal straight, handover_frames(:unless), "under `unless`"
+    assert_equal straight, handover_frames(:else), "in an `else`"
+  end
+
   private
+
+  # Each frame as whether the box and the dot are on it.
+  def handover_frames(how)
+    player = game_player
+    shown = []
+    player.each_vblank { shown << [12, 44].map { |x| player.screen.pixel(x, 12).to_i.positive? } }
+    player.run(tree_of(handover(how)), frames: FRAMES)
+    shown.drop(1)
+  end
 
   # Play the program and collect, at every frame boundary, what the variable holds and what
   # value the picture on screen was drawn from. The first boundary is left out: nothing has
