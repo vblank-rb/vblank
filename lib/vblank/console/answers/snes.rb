@@ -160,7 +160,10 @@ module VBlank
                       "pieces in front, on the whole screen. A sprite whose poses are drawn from " \
                       "different lists of colors shows each pose in the colors of its own list. It can " \
                       "draw all those lists with one other list (`draw_with({ hero: :white, cape: " \
-                      ":white })`). Four squares of 8×8 in a square are one piece of 16×16. The build " \
+                      ":white })`). Four squares of 8×8 in a square are one piece of 16×16. A square whose left or right half is see-through " \
+                      "stays as its pieces of 8×8. It then uses one strip less on each of its rows, and one piece " \
+                      "of the 128 more. Where the sprites of one screen, pools and text too, can pass 128, such a " \
+                      "square stays whole. The build " \
                       "puts those pieces where a picture takes the fewest, with no row of the picture " \
                       "wider than on the grid of 16 from its corner, so a screen of big sprites fits. " \
                       "If the tiles do not fit that way, it puts them on the grid. " \

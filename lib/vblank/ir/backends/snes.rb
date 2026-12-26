@@ -146,13 +146,13 @@ module VBlank
         Tried = Data.define(:sprite_squares, :screen_colors, :sprite_colors, :sprite_tiles, :background_tiles,
                             :lean_square_scenes, :small_sprite_scenes, :one_sprite_tile_set, :scene_recordings,
                             :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart, :console_player,
-                            :squares_on_grid, :staggered_columns) do
+                            :squares_on_grid, :staggered_columns, :joined_pictures) do
           # Everything the simple way: a game that fits so builds the bytes it always has.
           def self.first = new(sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                                background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [],
                                one_sprite_tile_set: false, scene_recordings: false, shared_held_lists: false,
                                far_tables: false, shared_pose_tiles: false, notes_apart: false, console_player: false,
-                               squares_on_grid: false, staggered_columns: true)
+                               squares_on_grid: false, staggered_columns: true, joined_pictures: [])
         end
 
         # A try that fit: the cartridge, the settings and lowering it was made with, what the
@@ -233,7 +233,11 @@ module VBlank
         # What every try works out from the program alone is worked out once, in +cache+
         # (BuildCache), made for this build and handed to each try.
         def build(program, title: "VBLANK", cache: BuildCache.for(SNES, program))
-          @build_tries = BuildTries.new(Lowering::CONSOLE.title, Tried.first)
+          first = Tried.first
+          # Squares with a blank side stay whole where no row can pass the console's limit: the
+          # pieces of 8×8 they would be split into take more of each frame.
+          first = first.with(joined_pictures: :all) unless row_can_crowd?(program)
+          @build_tries = BuildTries.new(Lowering::CONSOLE.title, first)
           fit = @build_tries.run(next_settings: ->(error, try) { settings_after(error, try) },
                                  better: ->(try, fitted) { spare_tiles_attempt(try.settings, fitted.lowering) }) do |try|
             build_try(program, title, try, cache)
@@ -243,6 +247,41 @@ module VBlank
           findings.concat(slow_wake_findings(program, fit.lowering))
           program.record_sprite_pieces_built(Lowering::CONSOLE.name, fit.sprite_pieces)
           fit.cartridge
+        end
+
+        # Could a row of the screen pass what the console draws on one, with every square whole?
+        # Each sprite counts a sprite piece and a strip for every 8 pixels of its widest picture,
+        # rounded up to whole squares for the strips. A sprite whose row is written as a number
+        # counts on the rows it stands on, and every other sprite on every row, so the answer errs
+        # only towards yes.
+        private def row_can_crowd?(program)
+          limit = SpriteLines::Limit.of(Lowering::CONSOLE)
+          pictures = program.walk.select { |node| node.kind == :bitmap }.to_h { |node| [node.name, node] }
+          frame = program.children.find { |node| node.kind == :loop }
+          moved = frame ? IR::Movement.moved_names(program, frame) : Set.new
+          starts = IR::Movement.start_values(program)
+          anywhere = [0, 0]
+          rows = Hash.new { |all, line| all[line] = [0, 0] }
+          program.walk.select { |node| node.kind == :object }.each do |node|
+            shown = node.poses.filter_map { |name| pictures[name] }
+            wide = shown.map(&:width).max || 8
+            tall = shown.map(&:height).max || 8
+            taken = [(wide + 7) / 8, 2 * ((wide + 15) / 16)]
+            taken[1] = 1 if wide <= 8
+            top = case node.y.kind
+                  when :int then node.y.value
+                  when :var_ref then starts[node.y.name] unless moved.include?(node.y.name)
+                  end
+            counts = top ? (top...(top + tall)).map { |line| rows[line] } : [anywhere]
+            counts.each do |count|
+              count[0] += taken[0]
+              count[1] += taken[1]
+            end
+          end
+          shared = rows.values.map { |count| [count[0] + anywhere[0], count[1] + anywhere[1]] }
+          [anywhere, *shared].any? do |pieces, strips|
+            pieces > limit.pieces || strips > limit.slivers
+          end
         end
 
         # A warning where the sound of a game on a driver's timer can fall behind: its dearest
@@ -328,7 +367,8 @@ module VBlank
                                                       shared_pose_tiles: settings.shared_pose_tiles == true,
                                                       console_player: settings.console_player,
                                                       squares_on_grid: settings.squares_on_grid,
-                                                      staggered_columns: settings.staggered_columns, cache: cache)
+                                                      staggered_columns: settings.staggered_columns,
+                                                      joined_pictures: settings.joined_pictures, cache: cache)
           begin
             game = lowering.sections + lowering.art_sections
           rescue LoweringError => e
@@ -343,6 +383,7 @@ module VBlank
           end
           lowering.refuse_handed_over!
           lowering.refuse_crowded_scenes!
+          lowering.refuse_split_past_sprite_table!
           runtime = Runtime.sections(memory, carries, lowering)
           try_findings = [*lowering.sprite_table_findings, *lowering.crowded_scene_findings, *lowering.scene_recording_findings]
           try_findings.concat(routines_without_their_chip(program)) unless carries.chip?
@@ -378,7 +419,10 @@ module VBlank
         def settings_after(error, try)
           settings = try.settings
           lowering = try.made
-          # Pictures cut with their sides apart are the first thing given up where the sprites'
+          # Squares split at a blank side go first where the sprites' tiles run out, so the steps
+          # after it are those of a game with none split.
+          return settings.with(joined_pictures: :all) if error.is_a?(Art::TooMuch) && lowering.split_squares_out_of_tiles?
+          # Pictures cut with their sides apart are the next thing given up where the sprites'
           # tiles run out, and then squares off their grid.
           return settings.with(staggered_columns: false) if error.is_a?(Art::TooMuch) && lowering.staggered_columns_out_of_tiles?
           return settings.with(squares_on_grid: true) if error.is_a?(Art::TooMuch) && lowering.moved_squares_out_of_tiles?
@@ -394,6 +438,7 @@ module VBlank
             return settings.with(console_player: true) if lowering.sound_program? && !lowering.timer_driver?
 
             settings.with(scene_recordings: true) unless settings.scene_recordings || !lowering.recordings_of_one_scene?
+          when Art::SpriteTableShort then settings.with(joined_pictures: settings.joined_pictures | error.pictures)
           when Art::TooManyHeldBackgroundLists then settings.with(shared_held_lists: true)
           when Art::ScreenSpritesFull
             shared_pose_tiles_attempt(settings, lowering) || one_sprite_tile_set_attempt(error, settings, lowering) ||

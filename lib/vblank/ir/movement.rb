@@ -112,6 +112,20 @@ module VBlank
         running.flat_map { |node| node.walk.flat_map { |inner| written_by(inner) } }.to_set
       end
 
+      # What each variable the setting up writes starts as, nil where it is written more than once
+      # or from anything but a number.
+      def start_values(program)
+        at = program.children.index { |node| node.kind == :loop } || program.children.length
+        values = {}
+        program.children.take(at).each do |statement|
+          written_by(statement).each do |name|
+            number = statement.kind == :set && statement.value.kind == :int && !values.key?(name)
+            values[name] = number ? statement.value.value : nil
+          end
+        end
+        values
+      end
+
       def written_by(node)
         spared = ONLY_READ.fetch(node.kind, [])
         node.class.tags.filter_map do |name, tag|

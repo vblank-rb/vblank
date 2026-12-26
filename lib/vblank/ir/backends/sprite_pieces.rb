@@ -74,7 +74,7 @@ module VBlank
         # one picture stands just above or below a row of another. Two such rows of pictures 24
         # wide reach that at about 9 abreast (7 against the side of two columns), and of pictures 32
         # wide at about 6. A picture given as pieces: keeps the cut its author gave it.
-        def self.staggered_cut(grid, width, height, &place)
+        def self.staggered_cut(grid, width, height, split_blank_sides: true, &place)
           columns = grid.keys.map(&:first).uniq.sort
           rows = grid.keys.map(&:last).uniq.sort
           return nil unless columns.length > 1 && solid_block?(grid, columns, rows)
@@ -87,7 +87,7 @@ module VBlank
           return nil if tall == rows.length * SIZE && sides.all? { |_, top| top == rows.first }
 
           staggered = cut_sides(sides, tall, width, height, &place)
-          as_cheap?(staggered, grid, width, height) ? staggered : nil
+          as_cheap?(staggered, grid, width, height, split_blank_sides) ? staggered : nil
         end
 
         # Is every square of a block of +columns+ by +rows+ drawn in +grid+?
@@ -119,10 +119,16 @@ module VBlank
         end
 
         # Does +staggered+ take no more table entries, no more tiles and no more entries on one line
-        # than +grid+ cut with its own squares of 16×16?
-        def self.as_cheap?(staggered, grid, width, height)
+        # than +grid+ cut with its own squares of 16×16, each with its blank sides split or each
+        # without (+split_blank_sides+)?
+        def self.as_cheap?(staggered, grid, width, height, split_blank_sides)
           squares = big_squares(grid.keys, width, height, least: BIG_LEAST_SQUARES)
-          entries, tiles, line = sprite_table_cost(staggered.cells, staggered.squares)
+          own = staggered.squares
+          if split_blank_sides
+            squares = squares_drawn_on_both_sides(squares, grid)
+            own = squares_drawn_on_both_sides(own, staggered.cells)
+          end
+          entries, tiles, line = sprite_table_cost(staggered.cells, own)
           grid_entries, grid_tiles, grid_line = sprite_table_cost(grid, squares)
           entries <= grid_entries && tiles <= grid_tiles && line <= grid_line
         end
@@ -239,6 +245,20 @@ module VBlank
           grid = grid_squares(drawn, width, height, least: least).map { |across, down| [across / SIZE, down / SIZE] }
           SquareCover.squares(rows, columns, least: least, grid: grid).map { |column, row| [column * SIZE, row * SIZE] }
                      .sort_by { |across, down| [down, across] }
+        end
+
+        # +squares+ ([across, down] each) less those whose left half or right half draws nothing,
+        # which are kept as their pieces of 8×8 (+drawn+ holds the places of those, [across, down]).
+        #
+        # A square is two strips on each of its lines, a blank half's too (fullsnes, "SNES PPU
+        # Sprites (OBJs)"), where the drawn half's two pieces of 8×8 are one strip, and one piece on
+        # each line as the square is. The price is one more row of the sprite table.
+        def self.squares_drawn_on_both_sides(squares, drawn)
+          squares.select do |across, down|
+            quarters = big_square_quarters(across, down)
+            left_top, right_top, left_bottom, right_bottom = quarters.map { |quarter| drawn.include?(quarter) }
+            (left_top || left_bottom) && (right_top || right_bottom)
+          end
         end
 
         # The squares of 16×16 on the grid from the picture's top left: each one inside the picture

@@ -65,7 +65,8 @@ module VBlank
         # 16×16, each with two or more of them drawn, go where the picture takes the fewest entries
         # with no row of it wider than on the grid of 16 (SpritePieces.big_squares). A picture whose
         # lit rows leave blank rows of pieces above or below may have its two sides cut at rows of
-        # their own (SpritePieces.staggered_cut). Its pieces go
+        # their own (SpritePieces.staggered_cut). A square whose left or right half draws nothing is
+        # kept as its pieces of 8×8 (SpritePieces.squares_drawn_on_both_sides). Its pieces go
         # into the table from its last row up, so the last of them is in front. Where the build has
         # no room for its tiles that way it puts the squares on the grid, and where it has none for
         # a square's tiles it keeps the four apart, which this cannot know: #pieces_built says so.
@@ -150,6 +151,7 @@ module VBlank
           staggered = SpritePieces.staggered_cut(cells, image.width, image.height, &color)
           drawn = (staggered ? staggered.cells : cells).keys
           squares = staggered ? staggered.squares : SpritePieces.big_squares(drawn, image.width, image.height, least: SpritePieces::BIG_LEAST_SQUARES)
+          squares = SpritePieces.squares_drawn_on_both_sides(squares, drawn)
           inside = squares.flat_map { |across, down| SpritePieces.big_square_quarters(across, down) }
           big = SpritePieces::BIG
           (squares.map { |across, down| [across, down, big, big] } +

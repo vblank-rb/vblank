@@ -288,7 +288,7 @@ module VBlank
           def initialize(program, memory:, sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], one_sprite_tile_set: false,
                          chip: false, scene_recordings: false, shared_held_lists: false, shared_pose_tiles: false,
-                         console_player: false, squares_on_grid: false, staggered_columns: true,
+                         console_player: false, squares_on_grid: false, staggered_columns: true, joined_pictures: [],
                          cache: BuildCache.for(SNES, program))
             @program = program
             @chip = chip
@@ -305,6 +305,7 @@ module VBlank
             @sprite_squares = sprite_squares
             @squares_on_grid = squares_on_grid
             @staggered_columns = staggered_columns
+            @joined_pictures = joined_pictures
             @screen_colors = screen_colors
             @sprite_colors = sprite_colors
             @sprite_tiles = sprite_tiles

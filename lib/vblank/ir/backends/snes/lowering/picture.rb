@@ -257,6 +257,28 @@ module VBlank
 
             def moved_squares_out_of_tiles? = @art&.moved_squares_out_of_tiles?
 
+            def split_squares_out_of_tiles? = @art&.split_squares_out_of_tiles?
+
+            # Stops the try where the sprites one screen can show at once take more rows of the
+            # sprite table than it has, and one of their pictures had a square split at a blank
+            # side (Art::SpriteTableShort), for SNES#build. Every sprite counts here, a pool's and
+            # letters of text too, each at its biggest picture, so a split is kept only where no
+            # pass can lose a sprite to it.
+            public def refuse_split_past_sprite_table!
+              return if @art.nil? || @art.split_pictures.empty?
+
+              screens = IR::SpriteRows.screens_shown_together(@program) { |node| most_rows_of(node) }
+              names = screens.select { |screen| screen.count > Runtime::Picture::MOST_SPRITES }.flat_map(&:names)
+              poses = names.flat_map { |name| @objects.fetch(name).poses }.uniq
+              pictures = poses.select { |pose| @art.split_pictures.key?(pose) }
+              raise Art::SpriteTableShort, pictures unless pictures.empty?
+            end
+
+            # The most rows of the table the sprite +node+ takes, at any of its pictures.
+            def most_rows_of(node)
+              @objects.fetch(node.name).poses.map { |pose| @art.sprite_pictures.fetch(pose).pieces.length }.max.to_i
+            end
+
             def staggered_columns_out_of_tiles? = @art&.staggered_columns_out_of_tiles?
 
             # Stops the try where a screen's sprites did not fit, once every screen is made
@@ -297,7 +319,7 @@ module VBlank
               over_picture = Lowering::Paint.sprites_over_picture?(@program)
               @art = Art.new(backdrop: @cache.handover.game_backdrop, sprite_squares: @sprite_squares && !over_picture,
                              painted_screen_room: over_picture, squares_on_grid: @squares_on_grid,
-                             staggered_columns: @staggered_columns,
+                             staggered_columns: @staggered_columns, joined_pictures: @joined_pictures,
                              screen_colors: @screen_colors, sprite_colors: @sprite_colors, scene_tiles: @sprite_tiles,
                              background_tiles: @scene_background_tiles, lean_square_scenes: @lean_square_scenes,
                              small_sprite_scenes: @small_sprite_scenes,
