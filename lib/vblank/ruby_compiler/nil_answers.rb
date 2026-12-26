@@ -46,7 +46,8 @@ module VBlank
         @met = []
         @refused = Set.new
         # An error is found again only while something still holds it, so one the build has
-        # dropped goes with its backtrace. Keys are told apart as objects.
+        # dropped goes with its backtrace. Keys are compared with `eql?`, as a Hash's are, so two
+        # errors of a game's own class that defines it can be taken for one.
         @met_by_error = ObjectSpace::WeakKeyMap.new
         @variables_lent = Hash.new(0)
       end

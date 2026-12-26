@@ -73,8 +73,9 @@ class TestNamesPickedFromATable < Minitest::Test
     end
   end
 
-  # Each name a line is built for is a test and the verb in the program, so the program's size is
-  # the work the names cost.
+  # Each name a line is built for is a test and the verb in the program, so the program's size
+  # counts those names. It does not count a name that was tried and then dropped, though trying
+  # it walked the verb too.
   private def size_of(read, others, faced: false) = built_program(:compiled, &board(read, others, faced: faced)).walk.count
 
   # The stops the program of a board built with +read+ has for a name `face` does not take.
