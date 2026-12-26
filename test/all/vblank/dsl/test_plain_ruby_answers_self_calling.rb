@@ -5,6 +5,9 @@ require "ruby_answers"
 
 require_relative "../../../ruby_answers_parts"
 
+# A point a method that calls itself hands on, a new one at each call.
+SelfCallDot = Struct.new(:x, :y)
+
 # Plain Ruby held to Ruby's own answers (see test_plain_ruby_answers.rb) where a routine can
 # call itself again before it has finished: a scene's call of a routine the game picks as it plays,
 # and a method that calls itself and changes something made outside it.
@@ -270,6 +273,204 @@ class TestPlainRubyAnswersSelfCalling < Minitest::Test
       game_loop do
         k += 1
         a = walked.start(k)
+      end
+    end
+  end
+
+  # A number is the one routine's whose walk made it, and only entering that routine again puts it
+  # back: what a lambda writes to it from another routine's calls stays.
+  def test_self_call_a_walker_that_calls_the_outer_method_through_a_lambda
+    agrees("a count of a tree, its walker calling itself", reads: %i[a k], passes: 5) do
+      def size(n)
+        return 1 if n <= 0
+
+        t = 1
+        each_kid(n, ->(c) { t += size(c) })
+        t
+      end
+
+      def each_kid(k, f)
+        return if k <= 0
+
+        f.call(k - 1)
+        each_kid(k - 1, f)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = size(k)
+      end
+    end
+
+    agrees("a longest path", reads: %i[a k], passes: 5) do
+      def longest(at, n)
+        return 0 if n <= 0
+
+        best = 0
+        each_step(at, n, ->(to) { found = longest(to, n - 1); best = found if found > best })
+        best + 1
+      end
+
+      def each_step(at, k, f)
+        return if k <= 0
+
+        f.call(at + k)
+        each_step(at, k - 1, f)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = longest(0, k)
+      end
+    end
+
+    agrees("the best score so far", reads: %i[a k], passes: 5) do
+      def each_move(at, f)
+        return if at > 5
+
+        f.call(at) if @cells[at].odd?
+        each_move(at + 1, f)
+      end
+
+      def score(depth, at)
+        return @cells[at] if depth <= 0
+
+        best = -99
+        each_move(at, ->(move) { worth = -score(depth - 1, move + 1); best = worth if worth > best })
+        best
+      end
+      @cells = [3, 1, 4, 1, 5, 9, 2, 6]
+      a = k = 0
+      game_loop do
+        k += 1
+        a = score(k % 3, 0)
+      end
+    end
+  end
+
+  # A loop's turn that a lambda reads in another routine's calls.
+  def test_self_call_a_loop_around_a_walker_that_calls_itself
+    agrees("times around a walker, in the game loop and in a method", reads: %i[a b k], passes: 5) do
+      def walk(k, f)
+        return if k <= 0
+
+        f.call(k)
+        walk(k - 1, f)
+      end
+
+      def sums(n)
+        t = 0
+        n.times { |i| walk(n, ->(v) { t += i + v }) }
+        3.times do |i|
+          break if i == 2
+
+          walk(n, ->(v) { t += i * v })
+        end
+        t
+      end
+      a = b = k = 0
+      game_loop do
+        k += 1
+        k.times { |i| walk(k, ->(v) { b += i }) }
+        a = sums(k) + b
+      end
+    end
+  end
+
+  def test_self_call_a_lambda_over_a_local_of_a_method_entered_again_by_another_road
+    agrees("a method, its walker, and the walker calling the method", reads: %i[a k], passes: 6) do
+      def total(n)
+        t = 0
+        add = ->(v) { t += v }
+        return 1 if n <= 0
+
+        add.call(total(n - 1))
+        t + spread(n, add)
+      end
+
+      def spread(k, f)
+        return 0 if k <= 0
+
+        f.call(k)
+        spread(k - 1, f) + total(k - 2)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        a = total(k)
+      end
+    end
+  end
+
+  # A number belongs to the routine that sets it, not to the one being walked when it was first
+  # made: a field copied for a walker's lambda to read is set by the method that made the lambda.
+  def test_self_call_a_field_a_walker_reads_through_a_lambda_after_an_inner_call
+    agrees("a field added up after the inner call", reads: %i[a k], passes: 5) do
+      def down(n, z)
+        return 0 if n <= 0
+
+        r = down(n - 1, SelfCallDot.new(n, n))
+        walk(n, ->(_v) { r += z.y })
+        r
+      end
+
+      def walk(k, f)
+        return if k <= 0
+
+        f.call(k)
+        walk(k - 1, f)
+      end
+      @point = SelfCallDot.new(2, 3)
+      a = k = 0
+      game_loop do
+        k += 1
+        a = down(k, @point)
+      end
+    end
+
+    agrees("the larger of the two", reads: %i[a k], passes: 5) do
+      def down(n, z)
+        return 0 if n <= 0
+
+        r = down(n - 1, SelfCallDot.new(n, n + 4))
+        walk(n, ->(_v) { r = [r, z.y].max })
+        r
+      end
+
+      def walk(k, f)
+        return if k <= 0
+
+        f.call(k)
+        walk(k - 1, f)
+      end
+      @point = SelfCallDot.new(2, 3)
+      a = k = 0
+      game_loop do
+        k += 1
+        a = down(k, @point)
+      end
+    end
+
+    agrees("the field and an inner call in one sum", reads: %i[a k], passes: 4) do
+      def down(n, z)
+        return 0 if n <= 0
+
+        t = 0
+        walk(n, ->(v) { t += z.y + down(v - 1, SelfCallDot.new(v, n)) })
+        t
+      end
+
+      def walk(k, f)
+        return if k <= 0
+
+        f.call(k)
+        walk(k - 1, f)
+      end
+      @point = SelfCallDot.new(2, 3)
+      a = k = 0
+      game_loop do
+        k += 1
+        a = down(k, @point)
       end
     end
   end

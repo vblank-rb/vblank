@@ -21,10 +21,11 @@ $LOAD_PATH.unshift(File.expand_path("../test", __dir__), File.expand_path("../li
 Minitest.singleton_class.define_method(:autorun) { nil }
 require "vblank/testing"
 require "ruby_answers"
-%w[objects arrays made_arrays choices object_arrays].each { |name| require_relative "compiler_random/#{name}" }
+%w[objects arrays made_arrays choices object_arrays self_calls].each { |name| require_relative "compiler_random/#{name}" }
 
 module CompilerRandom
-  KINDS = { "objects" => Objects, "arrays" => Arrays, "made_arrays" => MadeArrays, "choices" => Choices, "object_arrays" => ObjectArrays }.freeze
+  KINDS = { "objects" => Objects, "arrays" => Arrays, "made_arrays" => MadeArrays, "choices" => Choices, "object_arrays" => ObjectArrays,
+            "self_calls" => SelfCalls }.freeze
 
   # How long a failing program is made smaller for.
   SHRINK_SECONDS = 20
@@ -52,7 +53,8 @@ module CompilerRandom
         Timeout.timeout(PROGRAM_SECONDS) { agrees("program", reads: drawn.reads, passes: drawn.passes, on: COMPILER, rooms: drawn.rooms, &game) }
       end
       nil
-    rescue Minitest::Assertion, StandardError, SyntaxError => e
+    # A line taken out can leave a method that calls itself with no end.
+    rescue Minitest::Assertion, StandardError, SyntaxError, SystemStackError => e
       e
     end
 

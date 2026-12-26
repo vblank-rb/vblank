@@ -849,7 +849,6 @@ module VBlank
       emit_bodies(emitted, default_screen_mode, holding_back: true) # the saves' routines, which start_over reads
       emit_bodies(emitted, default_screen_mode)
       restore_pinned_declarations # every routine is built by now, so nothing more is taken back
-      note_walked_variables # and so is every variable a walk of the game makes
       finalize_array_pixel_lists # ...and every Array a run shows has the list it will have
       mark_checked_stops # ...and every kind byte that is written has been
       lay_effects_on_wakes_unless_count_named # every sound effect list is declared by now
@@ -2115,21 +2114,17 @@ module VBlank
     private def keep_numbers_across_self_calls
       IR::SelfCalls.new(@program, own: numbers_of_a_call, made: made_in_play, moved_out: routines_moved_out,
                                   new_variable: -> { hidden_variable(:copy).node.name }, each_call: variables_of_each_call, methods: routines_of_methods,
-                                  walked: variables_walked, made_in: variables_of_routines,
+                                  walk_order: routines_in_walk_order,
                                   subject: ->(name) { routine_words(name) }, error: BuildError).apply!
     end
 
-    # The variables there were once the walks of the game's code were done, and those the walk of
-    # each routine made, by its name (IR::SelfCalls). A game built by hand has walked none.
-    def variables_walked = []
-
-    def variables_of_routines = {}
+    # The routines the plain Ruby compiler walked, in the order their walks started
+    # (IR::SelfCalls). A game built by hand has walked none.
+    def routines_in_walk_order = []
 
     # The Arrays and Hashes that game code makes as it plays (IR::SelfCalls::MadeInPlay). A game
     # built by hand makes none.
     def made_in_play = []
-
-    def note_walked_variables = nil
 
     # The routines that hold part of the code of whatever calls them (RubyCompiler::PerFrameVerbs
     # #hoist_into_routine). A game built by hand has none.
@@ -2186,17 +2181,12 @@ module VBlank
       end
     end
 
-    # +names+ parted by the circles of routines that call each other whose walks made each. A
-    # circle's own numbers are saved around its calls and one lent to it is not (IR::SelfCalls), so
-    # two that differ in any circle are never given one variable.
+    # +names+ parted by the routines each belongs to, of those that can call themselves. A
+    # routine's numbers are saved where it is entered again (IR::SelfCalls), so two of different
+    # routines are never given one variable.
     private def sides_of_calls(names)
-      made_in = variables_of_routines
-      return [names] if made_in.empty?
-
-      circles = IR::SelfCalls.circles_of(@program).map do |circle|
-        circle.flat_map { |routine| made_in.fetch(routine, []).to_a }.to_set
-      end
-      names.group_by { |name| circles.map { |made| made.include?(name) } }.values
+      owners = IR::SelfCalls.owners(@program, walk_order: routines_in_walk_order, moved_out: routines_moved_out)
+      names.group_by { |name| owners.fetch(name, []) }.values
     end
 
     # The sets before the game starts of +names+, pass locals, taken out of the program.

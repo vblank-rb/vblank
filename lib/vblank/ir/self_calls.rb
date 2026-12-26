@@ -15,10 +15,11 @@ module VBlank
     # a number part way through a routine. A variable of the game is one number for the whole game,
     # as it is in Ruby, so a call sees what an inner call gave it.
     #
-    # The same holds for what was made outside the circle of routines that call each other and lent
-    # in: the fields of an object the caller made, a local that a handed lambda changes. The inner
-    # call is meant to change it, so no call saves it. A number is a call's own where a routine of
-    # the circle made it, or where no walk of the game did (a pass of the build).
+    # Each number belongs to one routine, as to an activation record. It is saved where that
+    # routine is entered again, and read back as that call leaves, whoever makes the call. A call
+    # of another routine of the circle saves none of it: what that routine writes to it, through a
+    # lambda it was handed or an object, is meant to stay. Which routine a number belongs to is
+    # read from the finished program (#owners_of).
     #
     # ### Loops and scenes
     #
@@ -30,8 +31,8 @@ module VBlank
     # Method: fixed places for every routine, and a stack only for those that can come back to
     # themselves, is the hybrid model of compilers for small processors (Microchip's XC8, SDCC). The
     # check of the depth before each such call is RPython's and cc65's. Saving only the numbers
-    # still needed after the call, a list for each number read at the depth, and telling a call's
-    # own numbers from lent ones by the walk that made them, are our own.
+    # still needed after the call, a list for each number read at the depth, and telling which
+    # routine a number belongs to by where it is set, are our own.
     class SelfCalls
       # The variable that counts how deep the calls are.
       DEPTH = :__call_depth
@@ -66,17 +67,18 @@ module VBlank
           "To fix this, move the call of #{subject} out of the block."
       end
 
-      # The circles of routines of +program+ that can call themselves, each as the names of the
-      # routines that call one another.
-      def self.circles_of(program) = new(program, own: [], new_variable: nil, subject: nil, error: nil).circles
+      # The routines, of those of +program+ that can call themselves, that each number set in it
+      # belongs to (#owners_of), by the number's name.
+      def self.owners(program, walk_order:, moved_out:)
+        new(program, own: [], new_variable: nil, walk_order: walk_order, moved_out: moved_out, subject: nil, error: nil).owners
+      end
 
-      # +walked+ are the variables a walk of the game made, and +made_in+ those the walk of each
-      # routine made, by its name.
+      # +walk_order+ are the routines walked from the game's code, in the order their walks
+      # started, and +moved_out+ those that hold part of the code of whatever calls them.
       def initialize(program, own:, new_variable:, subject:, error:, made: [], moved_out: [], each_call: [], methods: [],
-                     walked: [], made_in: {})
+                     walk_order: [])
         @program = program
-        @walked = walked.to_set
-        @made_in = made_in
+        @walk_order = walk_order.each_with_index.to_h
         @methods = methods.to_set
         @own = own.to_set
         @each_call = each_call
@@ -99,19 +101,28 @@ module VBlank
         refuse_from_two_places!
         cycles.each { |name| refuse_wait!(name) }
         cycles.each { |name| write_loops_out(@funcs[name]) }
-        frames = frames_of_routines
+        owners = owners_by_name
+        frames = frames_of_routines(owners)
         made = made_by_routines
-        live = Live.new(@program, @funcs, [*frames.values.flatten, *made.flat_map(&:names), *@each_call].uniq, emptied(made),
-                        saved_at: calls_again(frames))
-        cycles.each { |name| refuse_number_saved_by_no_call!(@funcs[name], live) }
+        saved_at = calls_again(frames)
+        numbers = [*@own, *@each_call].uniq.select { |name| owners.key?(name) }
+        live = Live.new(@program, @funcs, [*numbers, *made.flat_map(&:names), *@each_call].uniq, emptied(made), saved_at: saved_at)
+        cycles.each { |name| refuse_number_saved_by_no_call!(@funcs[name], numbers, owners, saved_at, live) }
         cycles.each { |name| refuse_made_kept_across_call!(@funcs[name], made, live) }
-        cycles.each { |name| keep_around_calls(@funcs[name], frames.fetch(name), live) }
+        cycles.each { |name| keep_around_calls(@funcs[name], frames, live) }
         declare_saved
         cycles.each { |name| @funcs[name].reentrant = true }
         true
       end
 
-      def circles = come_back.map { |name| circle_of(name).sort }.uniq
+      # The routines each number belongs to (#owners_by_name), none where no routine can come back.
+      def owners
+        cycles = come_back
+        return {} if cycles.empty?
+
+        @cycles = cycles.to_set
+        owners_by_name
+      end
 
       private
 
@@ -119,6 +130,67 @@ module VBlank
       def come_back
         @reach = @funcs.keys.to_h { |name| [name, reached_from(name)] }
         @funcs.keys.select { |name| @reach[name].include?(name) }
+      end
+
+      # --- which routine a number belongs to ---
+
+      # The part of the program outside every routine, as one that sets numbers.
+      OUTSIDE = :__outside_routines
+
+      # For each number the program sets, the routines that can come back whose number it is.
+      def owners_by_name
+        setters.transform_values { |units| owners_of(units) }
+      end
+
+      # The routines that set each number, by its name, with OUTSIDE for the lines of no routine.
+      def setters
+        found = {}
+        @program.children.each do |child|
+          next if first_value?(child)
+
+          unit = child.kind == :func ? child.name : OUTSIDE
+          child.walk do |node|
+            written = node.own_variables_written
+            next if written.equal?(ANY)
+
+            written.each { |name| (found[name] ||= Set.new) << unit }
+          end
+        end
+        found
+      end
+
+      # Is +child+, a statement of the program itself, the value a number starts with? The build
+      # writes those before anything runs, for no line of the game, so they tell of no owner.
+      def first_value?(child) = child.kind == :set && child.source.nil?
+
+      # The routines that can come back whose number one set by +units+ is: at most one, but for a
+      # number that only parts of their callers set.
+      #
+      # A routine that holds part of its callers' code sets their numbers, so a number that only
+      # such parts set is each caller's. Otherwise a number set by one routine is that routine's.
+      # One set by several is a local that a lambda or a block writes from the routine it was
+      # handed to. That routine was walked for it from inside the walk of the local's own, so the
+      # local is the routine's whose walk started first. One also set outside every routine is no
+      # routine's.
+      def owners_of(units)
+        setting = units.reject { |unit| @moved_out.include?(unit) }
+        return units.flat_map { |part| callers_of_part(part) }.uniq.sort if setting.empty?
+
+        first = setting.min_by { |unit| unit == OUTSIDE ? -1 : @walk_order.fetch(unit, @walk_order.size) }
+        @cycles.include?(first) ? [first] : []
+      end
+
+      # The routines that can come back that call +part+, a part of its callers' code, directly or
+      # through another such part.
+      def callers_of_part(part, seen = Set.new)
+        @callers ||= @funcs.keys.each_with_object({}) { |from, found| callees_of(from).each { |to| (found[to] ||= []) << from } }
+        return [] unless seen.add?(part)
+
+        @callers.fetch(part, []).flat_map do |from|
+          if @moved_out.include?(from) then callers_of_part(from, seen)
+          else @cycles.include?(from) ? [from] : []
+          end
+        end
       end
 
       # The routines that call one another with +name+, itself among them.
@@ -145,13 +217,19 @@ module VBlank
       # Does +node+, in the routine +from+, call a routine again that a call of is still running?
       def calls_again?(from, node) = comes_back?(from, node.callees) && !node.callees.all? { |to| @moved_out.include?(to) }
 
-      # Each such call, with the names it saves, those of its routine in +frames+.
+      # Each such call, with the names it saves.
       def calls_again(frames)
         calls = @cycles.flat_map do |name|
           again = @funcs[name].walk.select { |node| node.callees.any? && calls_again?(name, node) }
-          again.map { |call| [call, frames.fetch(name)] }
+          again.map { |call| [call, saved_by(name, call, frames)] }
         end
         calls.to_h.compare_by_identity
+      end
+
+      # The numbers the call +call+, written in the routine +from+, saves: those of each routine it
+      # enters that may be entered already.
+      def saved_by(from, call, frames)
+        call.callees.select { |to| comes_back?(from, [to]) }.flat_map { |to| frames.fetch(to, []) }.uniq
       end
 
       # A timer's handler and a row bend can stop the game between any two lines. Where the game is
@@ -313,28 +391,11 @@ module VBlank
 
       # --- what a call keeps ---
 
-      # The numbers of a call that the routines that call themselves name.
-      # The numbers each routine that can come back saves, by its name: those its circle's lines
-      # name that are a call's own.
-      def frames_of_routines
-        @cycles.to_h do |name|
-          circle = circle_of(name)
-          held = names_in(circle.map { |each| @funcs[each] }) & @own
-          lent = (held & @walked) - circle.flat_map { |each| @made_in.fetch(each, []).to_a }
-          refuse_number_of_neither_side!(name, circle, lent)
-          [name, (held - lent).to_a]
-        end
-      end
-
-      # A number lent to a circle of routines is made and named somewhere outside it. One that no
-      # walk of the circle made and nothing outside it names can be placed on neither side, and
-      # saving it or not would each be a guess.
-      def refuse_number_of_neither_side!(name, circle, lent)
-        outside = @program.children.reject { |child| child.kind == :func && circle.include?(child.name) }
-        unplaced = lent - names_in(outside)
-        return if unplaced.empty?
-
-        raise InvariantError, "#{name} holds #{unplaced.first}, which no walk of its calls made and no line outside them names"
+      # The numbers of each routine that can come back, by its name: those a call has for itself
+      # that are the routine's in +owners+.
+      def frames_of_routines(owners)
+        named = names_in(@funcs.values).select { |name| @own.include?(name) }
+        @cycles.to_h { |routine| [routine, named.select { |name| owners.fetch(name, []).include?(routine) }] }
       end
 
       def names_in(nodes)
@@ -353,18 +414,19 @@ module VBlank
         made.select(&:emptied).flat_map { |each| each.made_by.map { |statement| [statement, each.names] } }.to_h.compare_by_identity
       end
 
-      # A number that each call has to have for itself, and that the saving misses, would be read as
-      # an inner call left it with nothing to say so: a fault of the compiler's.
-      def refuse_number_saved_by_no_call!(func, live)
-        written = func.walk.filter_map { |node| KeptWidths.written_by(node) }.to_set
-        missed = (@each_call.to_set & written) - @own
-        return if missed.empty?
-
+      # A number that each call has to have for itself, read after a call that enters its routine
+      # again, and not saved there, would be read as the inner call left it with nothing to say so:
+      # a fault of the compiler's. +numbers+ are those with an entry in +owners+, and +saved_at+
+      # what each call saves.
+      def refuse_number_saved_by_no_call!(func, numbers, owners, saved_at, live)
         func.walk do |node|
           next unless calls_again?(func.name, node)
 
-          lost = missed.find { |name| live.after?(node, name) } or next
-          raise InvariantError, "#{func.name} reads #{lost} after a call of itself, and no call saves it"
+          entered = node.callees.select { |to| comes_back?(func.name, [to]) }
+          lost = numbers.find do |name|
+            owners[name].intersect?(entered) && !saved_at.fetch(node).include?(name) && live.after?(node, name)
+          end
+          raise InvariantError, "#{func.name} reads #{lost} after a call that enters its routine again, and the call saves it nowhere" if lost
         end
       end
 
@@ -382,20 +444,20 @@ module VBlank
       end
 
       # Puts the saving around each call of +func+ that comes back to it.
-      def keep_around_calls(func, frame, live, holder = func)
+      def keep_around_calls(func, frames, live, holder = func)
         holder.children.dup.each do |node|
           if %i[call call_one_of case].include?(node.kind) && comes_back?(func.name, node.callees)
-            kept = calls_again?(func.name, node) ? kept_across(node, frame, live) : []
+            kept = calls_again?(func.name, node) ? kept_across(node, saved_by(func.name, node, frames), live) : []
             replace(holder, node, saved_around(func.name, node, kept))
           else
-            keep_around_calls(func, frame, live, node)
-            keep_around_calls(func, frame, live, node.else) if node.kind == :if && node.else
+            keep_around_calls(func, frames, live, node)
+            keep_around_calls(func, frames, live, node.else) if node.kind == :if && node.else
           end
         end
       end
 
-      # The numbers of +frame+ that a line reads after the call +call+.
-      def kept_across(call, frame, live) = frame.select { |name| live.after?(call, name) }
+      # The numbers of +saved+ that a line reads after the call +call+.
+      def kept_across(call, saved, live) = saved.select { |name| live.after?(call, name) }
 
       # +call+ with the numbers +kept+ put in their lists before it, at the place the depth says,
       # and read back after. A list of its own for each number, and not one for them all, lets a

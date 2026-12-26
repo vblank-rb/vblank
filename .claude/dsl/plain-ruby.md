@@ -33,6 +33,8 @@ A method of the game's, or of a class of its own, is compiled like any other lin
   game with a message that names the line. The picture holds still while such a search thinks. To split a long one
   over passes, keep in an Array what is left to do, and do a part of it on each pass of the game loop. What the caller
   hands in is the caller's, as in Ruby: a change an inner call makes to an object, or to a local of a lambda, stays.
+  A method that makes a new object in each call keeps one for each depth, so it can also need more room for them:
+  `rooms:` on `VBlank.game`.
 
 These do not build yet, and each is refused naming its line:
 
@@ -48,6 +50,7 @@ These do not build yet, and each is refused naming its line:
 | in a method that calls itself, an Array or a Hash the method makes and reads again after the inner call | make one Array above the game loop, with room for each depth: `@moves[(depth * 8) + n]` |
 | a method that calls itself and gives back an object, an Array or a Hash, one made before included | give back a number, such as the object's place in its Array, a name, true, false or nil |
 | a lambda or a proc that calls itself | a `def` that calls itself |
+| a block handed to a method that calls itself as the game plays | pass a lambda and hand it on, or keep the results in an Array |
 | a method that calls itself from inside the block of `once_a_frame`, `each_pass` or `inside` | make the call outside the block |
 | `wait_vblank` in a method that calls itself | keep in an Array what is left to do, and do a part on each pass |
 | a method that calls itself from both the game and a timer's `on_tick` | call it from one of them, and set a variable in the other |

@@ -1260,32 +1260,15 @@ module VBlank
 
       def routines_of_methods = self_calling_routines.names
 
-      def note_walked_variables
-        @ruby_compiler_walked_variables = @variables.to_a
+      # The routine +name+ is about to be walked: the order walks start in tells which routine a
+      # number set in several belongs to (IR::SelfCalls#owners_of). +name+ is nil for code of no
+      # routine.
+      def note_routine_walk(name)
+        routines_in_walk_order << name if name && !routines_in_walk_order.include?(name)
       end
 
-      def variables_walked = @ruby_compiler_walked_variables || []
-
-      def variables_of_routines = @ruby_compiler_variables_of_routines ||= {}
-
-      # Runs the block, which walks code of the routine +name+, and notes the variables it makes or
-      # takes for a local (#local_copy_for). +name+ is nil for code of no routine. A walk of another
-      # routine inside this one is noted to both, since a local of this one may be made a variable
-      # by the walk that writes it.
-      def noting_routine_variables(name)
-        return yield unless name
-
-        noted = (variables_of_routines[name] ||= Set.new)
-        taken = (@ruby_compiler_taken_locals ||= [])
-        taken.push(noted)
-        before = variables_named
-        begin
-          yield
-        ensure
-          noted.merge(@variables.to_a.drop(before))
-          taken.pop
-        end
-      end
+      # The routines the walks have walked, in the order their walks started.
+      def routines_in_walk_order = @ruby_compiler_routines_in_walk_order ||= []
 
       # Runs the block, which writes several variables for the line at +place+, so that each of
       # its statements reads what a variable held before the first of them: one that a statement
@@ -1481,7 +1464,6 @@ module VBlank
         free = @ruby_compiler_free_locals[key]
         handle = free&.any? ? value_handle_for(free.pop) : local_copy_variable(like: like)
         @nil_answers.note_variable_lent(handle.name)
-        @ruby_compiler_taken_locals&.each { |noted| noted << handle.name }
         frame << [key, handle.name]
         handle
       end
@@ -1633,7 +1615,7 @@ module VBlank
         true
       rescue StandardError => e
         raise unless e.is_a?(Refused) || verb_error?(e)
-        raise if passing && e.is_a?(passing)
+        raise if e.is_a?(Refused::EndsWalk) || (passing && e.is_a?(passing))
 
         @nil_answers.note_error_kept(e)
         e = rewriting.call(e) if rewriting
@@ -3911,9 +3893,8 @@ module VBlank
         proc do |*given|
           builder.keeping_walk_error do
             builder.add_rehearsed_declarations if routine
-            builder.noting_routine_variables(builder.recording_routine_name) do
-              builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
-            end
+            builder.note_routine_walk(builder.recording_routine_name)
+            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
           end
           nil
         end

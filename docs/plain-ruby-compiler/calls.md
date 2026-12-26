@@ -75,8 +75,12 @@ one more. Before any console sees the program, `IR::SelfCalls` goes over every r
 `func` of the game's too. A routine's numbers are at fixed places, so around each call that can come back it puts the
 numbers the routine still needs in lists, a list for each number read at the depth of the calls, and takes them back
 after. Only a call's own numbers are put away: a field or a game variable is one number for every call, as in Ruby.
-So is what was made outside the circle of routines and lent in, the fields of an object handed down or a local that a
-handed lambda changes: the build knows which variables each routine's walk made, and saves no other the walks made.
+Each local belongs to one routine and is put away only where that routine is entered again, whoever makes the call.
+So the fields of an object handed down, and a local that a handed lambda changes from another routine's calls, keep
+what was written to them. The finished program tells which routine that is: the one that sets the local, or, where
+several do, the one whose walk started first, since a lambda's routine is walked from inside the local's own.
+The variables a routine takes its arguments in are written by every call, so the routine copies from them what it
+reads, an object's number and each field of a small value included.
 A call that hands on what it took in another order (`go(w, q)` in `go(q, w)`) copies first what a write would lose.
 
 The depth is at most 64, on every console: a game must not stop on one and play on another. It is what the smallest

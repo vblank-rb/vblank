@@ -1069,6 +1069,57 @@ class TestSelfCalls < Minitest::Test
     end
   end
 
+  def test_a_block_handed_to_a_method_that_calls_itself_is_refused
+    words = /A block handed to `each_down`, which calls itself,.*To fix this, pass a lambda/m
+    refused "a block at the first call", words do
+      def each_down(n)
+        return if n <= 0
+
+        yield n
+        each_down(n - 1) { |v| yield v }
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        each_down(k) { |v| a += v }
+      end
+    end
+    refused "a block taken by name and handed on", words do
+      def each_down(n, &block)
+        return if n <= 0
+
+        block.call(n)
+        each_down(n - 1, &block)
+      end
+      a = k = 0
+      game_loop do
+        k += 1
+        each_down(k) { |v| a += v }
+      end
+    end
+  end
+
+  def test_an_object_given_back_is_the_one_line_refused
+    error = assert_raises(VBlank::BuildError) do
+      built_program(:compiled) do
+        def pick(point, n)
+          return point if n <= 0
+
+          pick(point, n - 1)
+        end
+        @points = [AnswerPlain.new(1, 2)]
+        a = k = 0
+        game_loop do
+          k += 1
+          a = pick(@points[0], k).x
+        end
+      end
+    end
+
+    assert_match(/`pick`, which calls itself and gives back an object/, error.message)
+    refute_match(/on Integer/, error.message)
+  end
+
   def test_a_method_handed_an_object_made_at_every_call
     agrees "wrapped, a new tile at every call", reads: %i[a k], passes: 4 do
       m = SelfCaller.new

@@ -182,13 +182,14 @@ module VBlank
         itself = CallsItself.new(file: file, line: line, name: name)
         raise Found.new(itself, @builder) unless @builder.self_calling_routines.calls_itself?(itself)
 
+        refuse_block_to_self_calling!(node, name, Refused::TooDeep) if node.is_a?(Prism::CallNode) && node.block
         raise Refused::TooDeep.not_built_yet(place(node), "`#{name}`, which calls itself, handed another object at every call,")
       end
 
       # A call at +node+ of +method+ on +receiver+, which calls itself (+itself+, a CallsItself):
       # the arguments set, the routine called and its answer taken.
       def call_self_calling(node, receiver, method, itself, arguments, keywords, block:)
-        refuse_not_built!(node, "A block given to a method that calls itself") if block
+        refuse_block_to_self_calling!(node, method.original_name) if block
         refuse_self_call_in_own_block!(node, method)
         given = [receiver, *arguments, *keywords.values].map { |each| carried(each) }
         passed = given.map { |each| passed_in_variable?(each) }
@@ -242,7 +243,8 @@ module VBlank
         built = false
         begin
           @builder.noting_self_calling_variables do
-            @builder.noting_routine_variables(routine.name) { walk_routine_body(node, receiver, method, routine, key, given, keywords, wanted) }
+            @builder.note_routine_walk(routine.name)
+            walk_routine_body(node, receiver, method, routine, key, given, keywords, wanted)
           end
           @builder.move_into_routine(mark, routine.name)
           built = true
@@ -281,9 +283,21 @@ module VBlank
       end
 
       def refuse_object_answer!(node, name)
-        refuse_not_built_with_fix!(node, "`#{name}`, which calls itself and gives back an object, an Array or a Hash,",
-                                   why: "A method that calls itself can give back a number, a name, true, false or nil.",
-                                   fix: "To fix this, give back one of those, such as the place of the object in its Array.")
+        file = node.equal?(@call_node) ? @caller_file : @found.file
+        raise Refused::EndsWalk.not_built_with_fix(place(node), "`#{name}`, which calls itself and gives back an object, an Array or a Hash,",
+                                                   why: "A method that calls itself can give back a number, a name, true, false or nil.",
+                                                   fix: "To fix this, give back one of those, such as the place of the object in its Array.")
+                               .pointed_at(node, file)
+      end
+
+      # Refuses a block handed to +name+, which calls itself, at +node+: +refusal+ is the class
+      # the refusal is (Refused::TooDeep where the walk has to stop there).
+      def refuse_block_to_self_calling!(node, name, refusal = Refused)
+        file = node.equal?(@call_node) ? @caller_file : @found.file
+        raise refusal.not_built_with_fix(place(node), "A block handed to `#{name}`, which calls itself,",
+                                         why: "A method that calls itself as the game plays cannot take a block.",
+                                         fix: "To fix this, pass a lambda and hand it on, or keep the results in an Array.")
+                     .pointed_at(node, file)
       end
 
       # Is +answer+ an object, an Array or a Hash? An object setup made is one too, though none is
@@ -344,7 +358,7 @@ module VBlank
 
       def walk_routine_body(node, receiver, method, routine, key, given, keywords, wanted)
         passed = key.fetch(3)
-        taken = routine.takes.map(&:read).each
+        taken = routine.takes.map { |variable| own_taken(variable.read, node) }.each
         values = given.zip(passed).map { |value, handed| handed ? taken.next : value }
         self_value = values.shift
         keyword_values = keywords.keys.zip(values.pop(keywords.size)).to_h
@@ -357,6 +371,35 @@ module VBlank
             routine.answer&.write(answer, place(node))
           end
         end
+      end
+
+      # +given+, what a routine was handed, as the routine holds it. The variables a routine takes
+      # its arguments in are written by every call, so what it reads of them goes into locals of
+      # its own, as a number it is handed does (#parameter): the number of an object's slot or of
+      # an Array's row, and each field of an object kept by value. A lambda or a block of the
+      # routine may read them after an inner call.
+      def own_value_taken(given, node)
+        case given
+        when PooledArray then given.with_base(own_number_taken(:row, given.start, node))
+        when Kinds::Made
+          return given.with_index(own_number_taken(:slot, given.slot_number, node)) if given.in_room?
+          return given unless given.value?
+
+          given.copied(given.fields.keys.to_h { |field| [field, own_value_taken(given.value_of(field), node)] })
+        when DSL::Value then own_number_taken(:field, given, node)
+        else given
+        end
+      end
+
+      # A local of the walk that holds +number+ as it is now.
+      def own_number_taken(name, number, node)
+        number.is_a?(DSL::Value) ? Kinds::Variable.made(@builder, name, number, place(node)).read : number
+      end
+
+      # A number handed in is copied where the method takes it (#parameter); an object or an Array
+      # is handed to the method as it is, so it is copied here.
+      def own_taken(given, node)
+        given.is_a?(Kinds::Made) || given.is_a?(PooledArray) ? own_value_taken(given, node) : given
       end
 
       def run_routine(node, routine)

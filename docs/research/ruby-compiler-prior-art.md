@@ -468,8 +468,9 @@ each such call. Ours differs in where a call's numbers go:
   the routine reads its fixed places, at full speed.
 - Each number has a list of its own, read at the depth, and not a place in a frame on one stack.
   Every console's build could read a list already, so none needed anything new.
-- Which numbers are a call's own is told by the walk that made each: one made outside the circle of
-  routines that call each other was lent in (an object's field, a lambda's local), and is never saved.
+- A number belongs to one routine, as a local belongs to one activation record: the one that sets
+  it, or the first walked of those that do. It is saved where that routine is entered again and
+  nowhere else, so what another routine writes to it (through a lambda or an object) stays.
 - A routine takes its arguments at fixed places, so a call that hands on its own in another order is
   the parallel copy of a compiler's moves between registers: each source that a write would lose is
   copied first.

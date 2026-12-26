@@ -314,6 +314,10 @@ module VBlank
       # class of its own for that: a fix is offered, and proved, for a plain Refused only.
       class MachineRead < Refused; end
 
+      # A refusal that is the error of the build, alone: the walk has no value to go on with past
+      # it, so what it would refuse after it would follow from it.
+      class EndsWalk < Refused; end
+
       # A method that calls itself, or calls too deep. A walk that takes back what another refusal stopped, and walks it
       # another way, lets this one through: tried twice at every depth, it would never end.
       class TooDeep < Refused; end
