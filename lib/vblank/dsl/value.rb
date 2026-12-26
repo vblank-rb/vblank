@@ -564,22 +564,39 @@ module VBlank
       # the game plays. Ruby's `sort`, `max_by` and `clamp` ask it, and so may any Ruby code, so
       # each would build with a wrong answer: refused instead, saying what to write.
       #--
-      # The one question answered is Range.new's: Ruby makes a Range by asking its two ends `<=>`
+      # The one question answered is the making of a Range: Ruby asks the two ends `<=>`
       # (`low..high`), and a Range is only a pair of ends, so it gets the 0 it needs, and what a
       # game does with the Range is answered where it is used. A Range of game numbers is written as
       # `Range.new`, since a Range written out is made with no frame to tell it by. A plain number
       # on the left hands the question on through its own `<=>`, so two frames are read.
+      #
+      # A walk or a search of the Range (`each`, `include?`, `===`) asks too, from a method of
+      # Range on the same line, and the 0 would make the two ends equal to it.
       #++
       def <=>(_other)
         frames = caller_locations(1, 2)
         return 0 if frames.any? { |frame| frame.label == "Range#initialize" }
 
         asker = frames.find { |frame| frame.label != "Integer#<=>" }
+        refuse_range_use! if asker && asks_from_game_range?(asker)
         return 0 if asker && RubyCompiler::Source.range_written_at?(asker.absolute_path, asker.lineno)
 
         raise RubyCompiler::Refused, "`<=>` compares two numbers while the game is built, and this number is worked out " \
                                       "as the game plays. To fix this, compare with `<`, `>` or `==`, or use `max` or " \
                                     "`min`.#{at_dsl_line}"
+      end
+
+      # Is +asker+ a method of Range that game code called? The library's own checks ask a Range
+      # about a game number too (`(0..31).cover?(value)` of a colour channel).
+      private def asks_from_game_range?(asker)
+        asker.label.to_s.start_with?("Range#") && !asker.absolute_path.to_s.start_with?(VBlank::LIBRARY_FOLDER)
+      end
+
+      private def refuse_range_use!
+        raise RubyCompiler::Refused, "A Range with an end that the game works out cannot be walked or searched above " \
+                                     "the game loop. That number has no value while the game is built. To fix this, " \
+                                     "move this line into `game_loop`. To count turns above the loop, use " \
+                                     "`repeat(n) { |i| }`.#{at_dsl_line}"
       end
 
       # `self <=> other` as a number the game works out as it plays: 1, 0 or -1, as Ruby's.
