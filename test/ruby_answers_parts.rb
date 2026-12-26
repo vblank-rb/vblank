@@ -1195,3 +1195,8 @@ class AnswerFrameClock
 
   def start = @running = true
 end
+
+# A sign that keeps a font's name, and gives it or one of a list's.
+AnswerSign = Struct.new(:font) do
+  def pick(faces, n) = n > 2 ? font : faces[n % 2]
+end

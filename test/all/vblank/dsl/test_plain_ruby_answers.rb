@@ -10039,4 +10039,121 @@ class TestPlainRubyAnswers < Minitest::Test
       game_loop {}
     end
   end
+
+  # A name read from a table or an Array and handed straight to a verb. The verb is built for the
+  # names that can be there, so each case holds one that could be missed: a fallback, a write
+  # below the line, a second place the variable is set, nil.
+  def test_a_name_read_from_a_table_and_handed_to_a_verb
+    agrees("a font read from an Array and from a Hash of setup", reads: %i[a b c], passes: 4) do
+      faces = %i[default tiny]
+      by_turn = { 0 => :tiny, 1 => :default }.freeze
+      n = a = b = c = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: faces[n % 2])
+        b = text_width("1234", font: by_turn[n % 2])
+        c = text_width("1234", font: by_turn.fetch((n + 1) % 2))
+      end
+    end
+    agrees("a fallback of fetch that no item of the Hash is", reads: %i[a], passes: 4) do
+      by_turn = { 0 => :default }.freeze
+      n = a = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: by_turn.fetch(n % 2, :tiny))
+      end
+    end
+    refused("a block given to fetch, whose answer the Hash does not hold", "block given to `fetch`") do
+      by_turn = { 0 => :default }.freeze
+      n = a = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: by_turn.fetch(n % 2) { :tiny })
+      end
+    end
+  end
+
+  def test_a_name_that_a_line_below_the_read_writes
+    agrees("an Array the game changes below the read", reads: %i[a], passes: 6) do
+      faces = %i[default default]
+      n = a = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: faces[n % 2])
+        faces[1] = :tiny if n > 2
+      end
+    end
+    agrees("a field of a thing in an Array, written below the read", reads: %i[a], passes: 6) do
+      signs = [AnswerSign.new(:default), AnswerSign.new(:default)]
+      n = a = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: signs[n % 2].font)
+        signs[1].font = :tiny if n > 2
+      end
+    end
+    agrees("a Hash the game changes below the read", reads: %i[a], passes: 6) do
+      by_turn = { 0 => :default, 1 => :default }
+      n = a = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: by_turn[n % 2])
+        by_turn[1] = :tiny if n > 2
+      end
+    end
+    agrees("an Array that holds no name the verb takes where the read is built", reads: %i[a], passes: 6) do
+      faces = %i[none none]
+      n = a = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: faces[n % 2]) if n > 2
+        faces[0] = :tiny if n == 2
+        faces[1] = :default if n == 2
+      end
+    end
+  end
+
+  def test_a_name_read_from_a_table_that_is_also_set_elsewhere
+    agrees("a local read from a table and set to another name below the read", reads: %i[a b], passes: 6) do
+      faces = %i[default default]
+      n = a = b = 0
+      face = :default
+      game_loop do
+        n += 1
+        a = text_width("1234", font: face)
+        face = faces[n % 2]
+        b = text_width("1234", font: face)
+        face = :tiny if n > 2
+      end
+    end
+    agrees("a method that gives a name from a table or another", reads: %i[a], passes: 6) do
+      sign = AnswerSign.new(:tiny)
+      faces = %i[default default]
+      n = a = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: sign.pick(faces, n))
+      end
+    end
+  end
+
+  def test_nil_read_from_a_table_of_names
+    agrees("a key the Hash lacks, tested before the verb", reads: %i[a], passes: 4) do
+      by_turn = { 0 => :tiny }.freeze
+      n = a = 0
+      game_loop do
+        n += 1
+        face = by_turn[n % 2]
+        a = face ? text_width("1234", font: face) : 7
+      end
+    end
+    stops("a key the Hash lacks, handed to the verb", "nil", passes: 4) do
+      by_turn = { 0 => :tiny }.freeze
+      n = a = 0
+      game_loop do
+        n += 1
+        a = text_width("1234", font: by_turn[n % 2])
+      end
+    end
+  end
 end

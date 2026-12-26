@@ -314,12 +314,17 @@ module VBlank
         line = PickedNames::Line.new(verb: name, receiver: receiver, handle: read.handle,
                                      site: [@found.file, node.location.start_offset, at].freeze, place: place(node))
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
-        names = @builder.picked_names(line.site, read.handle)
+        names = @builder.picked_names(line.site, read.handle, pick.handle.node)
         names += [nil] if read.nilable
         building_picked_lines(node, name, -> { picked_counts(node, receiver, name, arguments, keywords) }) do
-          names.each do |each|
+          arm = lambda do |each|
             picked_arm(node, line, each) { apply(node, receiver, name, *arguments_with(arguments, keywords, at, each)) }
           end
+          names.each(&arm)
+          # A line below may write a name the verb takes, so where it takes none read so far,
+          # each other name of the game is tried too: a value the verb gives back must come from
+          # a name it takes.
+          (@builder.all_state_names - names).each(&arm) if line.taken.empty?
         end
         # Under another pick of the same line, a line that takes no name is that pick's fault: its
         # name is the one refused.
@@ -353,7 +358,7 @@ module VBlank
       private def picked_names_of(node, at, given)
         handle = given.handle
         site = [@found.file, node.location.start_offset, at].freeze
-        handle.handle? ? @builder.picked_names(site, handle) : @builder.all_state_names
+        @builder.picked_names(site, handle, handle.node)
       end
 
       # The names of +names+ at +at+ that the line builds with, each other name of +named+ tried
@@ -659,11 +664,15 @@ module VBlank
 
       def all_state_names = @ruby_compiler_states.keys.compact # :nodoc:
 
-      # The names a pick held in +handle+, on the line known by +site+, can be, as far as the build
-      # has seen.
-      def picked_names(site, handle) # :nodoc:
-        found = @state_names.held_by(handle.name)&.to_a || @ruby_compiler_states.keys
-        (found | @ruby_compiler_places.picked_names_known(site)).compact
+      # The names a pick on the line known by +site+ can be, as far as the build has seen: +handle+
+      # holds its number, and +read+ is what the number was read from. Where no line of a variable
+      # says them (StateNames), +read+ is followed into its table, or into the writes of its Array
+      # as far as the program is built. A name that a later line writes has the game built again
+      # (#complete_picked_lines).
+      def picked_names(site, handle, read) # :nodoc:
+        held = @state_names.held_by(handle.name)&.to_a if handle.handle?
+        known = @ruby_compiler_places.picked_names_known(site)
+        ((held || names_written_so_far(site, read)) | known).compact
       end
 
       # The numbers the value +given+ can be, on the line known by +site+, or nil where the game
@@ -711,6 +720,20 @@ module VBlank
       def names_verbs_cannot_take = @ruby_compiler_names_not_taken ||= [] # :nodoc:
 
       private
+
+      # The names +read+ can be, followed back through the program built so far, or every name the
+      # game has where it cannot be followed or no write of it is built yet. Kept for each line and
+      # place read, since following an Array walks the program, and one line is met once for each
+      # thing it is called on.
+      def names_written_so_far(site, read)
+        return @ruby_compiler_states.keys unless %i[table_get list_get var_ref].include?(read.kind)
+
+        (@ruby_compiler_names_so_far ||= {})[[site, read.kind, read.name]] ||= begin
+          numbers = state_flow.numbers_of(read)
+          names = numbers ? @ruby_compiler_states.invert.values_at(*numbers).compact : []
+          names.empty? ? @ruby_compiler_states.keys : names
+        end
+      end
 
       # The Symbols each variable may hold, followed through the program as it is built so far, for
       # the names a picked name can be. A variable's start that no line reads is none of them.

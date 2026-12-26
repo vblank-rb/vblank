@@ -44,9 +44,7 @@ module VBlank
         @tested = tested
         @tables = tables
         @zero_filled = zero_filled
-        @variable_writes = Hash.new { |writes, name| writes[name] = [] }
-        @list_writes = Hash.new { |writes, name| writes[name] = [] }
-        statements.each { |statement| statement.walk.each { |node| file_writes(node) } }
+        @statements = statements
       end
 
       # Every number the value +node+ may be, or nil where it may be any. A sum worked out from
@@ -68,6 +66,24 @@ module VBlank
 
       private
 
+      # The writes of each variable, and of each Array, by its name. They are filed at the first
+      # question that follows a write: a number read from a table needs none of them.
+      def variable_writes
+        file_program unless @variable_writes
+        @variable_writes
+      end
+
+      def list_writes
+        file_program unless @list_writes
+        @list_writes
+      end
+
+      def file_program
+        @variable_writes = Hash.new { |writes, name| writes[name] = [] }
+        @list_writes = Hash.new { |writes, name| writes[name] = [] }
+        @statements.each { |statement| statement.walk.each { |node| file_writes(node) } }
+      end
+
       # +node+ under each variable and each Array it names and does not only read.
       def file_writes(node)
         return if node.kind == :var_ref || @unread.key?(node)
@@ -84,7 +100,7 @@ module VBlank
       def variable_numbers(name, seen, literals)
         return Set.new unless seen.add?([:variable, name])
 
-        writes = @variable_writes.fetch(name, [])
+        writes = variable_writes.fetch(name, [])
         return nil if writes.empty? || writes.any? { |node| node.kind != :set }
 
         # A local given again under a test of the game's, as `c = d.color if c == :none` is, holds
@@ -96,7 +112,7 @@ module VBlank
       def list_numbers(name, seen, literals)
         return Set.new unless seen.add?([:list, name])
 
-        union(@list_writes.fetch(name, []).map { |node| write_numbers(node, seen, literals) })
+        union(list_writes.fetch(name, []).map { |node| write_numbers(node, seen, literals) })
       end
 
       def write_numbers(node, seen, literals)

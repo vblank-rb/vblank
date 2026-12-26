@@ -169,6 +169,9 @@ module RubyAnswers
     def draw_number(value, x, y, *, **) = drawn << [:number, value, x, y]
     def draw_text(text, x, y, *, **) = drawn << [:text, text.to_s.dup, x, y]
 
+    # How wide the words are in pixels, in a font that ships.
+    def text_width(text, font: :default) = VBlank::Graphics::Fonts.get(font).text_width(text)
+
     # The words and numbers the pass played last drew, each with the place it was drawn at.
     def drawn = (@drawn ||= [])
     def var(_name, start, **) = start
