@@ -74,6 +74,7 @@ Such a test runs at once, so you can have many of them.
 **Then play the game, for a few things that only a play can show:** a button does what it says, the player sees the result, and the sound plays. The new project has tests of this kind in `test/test_pong.rb`. Each one reads like what a player does:
 
 ```ruby
+# in test/test_pong.rb
 require "vblank/testing"
 require_relative "../pong"
 
@@ -91,7 +92,6 @@ class PongTest < Minitest::Test
 
       wait frames: 2
       assert_text "HITS 1"
-      assert_shown :ball
     end
   end
 end
