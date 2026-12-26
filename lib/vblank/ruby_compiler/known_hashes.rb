@@ -647,9 +647,15 @@ module VBlank
       # which it is, and with nil on the side where it is none. Gives what the block gave, as a
       # branch of the game does.
       def at_worked_out_key(node, hash, key, wanted: true, growing: false, &arm)
+        if or_nil?(key)
+          return played_branch(node, key.present_test(@builder), [], wanted: wanted) do |present|
+            present ? at_worked_out_key(node, hash, key.held(@builder), wanted: wanted, growing: growing, &arm) : arm.call(nil)
+          end
+        end
+
         keys = possible_keys_for_worked_out_key(hash, key, growing: growing)
         return arm.call(nil) if keys.empty?
-        return at_flag_key(node, hash, key, keys, wanted, &arm) if Kinds.of(key) == :flag
+        return at_flag_key(node, hash, key, keys, wanted, &arm) if key_kind(key) == :flag
 
         number = stepped_place(key.is_a?(Kinds::State) ? key.handle : key)
         sides = lambda do |left|
@@ -899,8 +905,11 @@ module VBlank
       # Is +key+ one the game works out, of a kind looked up in +hash+? Each key of +hash+ is one a played key is
       # equal to as Ruby's `eql?` has it, or is of another kind and never is.
       def worked_out_key?(hash, key)
-        played?(key) && WORKED_OUT_KEYS.include?(Kinds.of(key)) && hash.each_key.all? { |each| looked_up_key?(each) }
+        played?(key) && WORKED_OUT_KEYS.include?(key_kind(key)) && hash.each_key.all? { |each| looked_up_key?(each) }
       end
+
+      # The kind of +key+. One that may be nil has the kind it is where it is not.
+      def key_kind(key) = or_nil?(key) ? key.kind : Kinds.of(key)
 
       def looked_up_key?(key) = [Symbol, TrueClass, FalseClass, NilClass].any? { |kind| key.instance_of?(kind) } || word?(key)
 
@@ -911,13 +920,13 @@ module VBlank
       def read_at_worked_out_key(node, hash, key, missing)
         return read_changed_at_worked_out_key(node, hash, key, missing) if hash_changed?(hash)
 
-        slots = key_slots(hash, Kinds.of(key))
+        slots = key_slots(hash, key_kind(key))
         return picked_hash_lists(node, slots, key) if missing.empty? && lists_only?(slots.items)
         return Walk::NOT_ANSWERED unless slots.items.none? { |item| played?(item) } && (data_items?(slots.items, missing) || table_items?([*slots.items, *missing]))
 
         return found_in_search(node, slots, key, missing.first) if searched_in_table?(slots, key) && missing.compact.one? && slots.items.none?(&:nil?)
 
-        at = key_slot(node, slots, key)
+        at = read_key_slot(node, slots, key)
         count = slots.keys.size
         return read_at_slot(node, slots.items, at, count, missing.first) unless missing.empty?
 
@@ -963,8 +972,8 @@ module VBlank
 
       # Does +hash+ hold +key+, a key the game works out?
       def worked_out_key_held(node, hash, key)
-        slots = key_slots(hash, Kinds.of(key))
-        at = key_slot(node, slots, key)
+        slots = key_slots(hash, key_kind(key))
+        at = read_key_slot(node, slots, key)
         at.is_a?(Integer) ? false : at != slots.keys.size
       end
 
@@ -1003,6 +1012,37 @@ module VBlank
         end
       end
 
+      # Is +name+ a read of +hash+ by a key that Ruby answers where the key is nil: one
+      # with something to give where the Hash holds no such key, or a test of it? `fetch`
+      # with no fallback raises there, so the game stops as it does for any nil, and a
+      # write adds the key.
+      def reads_by_key?(hash, name, arguments)
+        return false unless hash.instance_of?(Hash) && !hash.default_proc && known_hash?(hash) && !hash.key?(nil)
+
+        case name
+        when :[], :key?, :has_key?, :include?, :member? then arguments.size == 1
+        when :fetch then arguments.size == 2 && !or_nil?(arguments.last)
+        else false
+        end
+      end
+
+      # The slot a read looks +key+ up at. Where +key+ is nil it is the slot of no key.
+      def read_key_slot(node, slots, key)
+        return key_slot(node, slots, key) unless or_nil?(key) && !slots.keys.empty?
+
+        at = @builder.hidden_variable(:copy)
+        at.write_value(slots.keys.size)
+        where_key_present(key) { |number| at.write_value(key_slot(node, slots, number)) }
+        at
+      end
+
+      # Runs the block where +key+, which may be nil, is not, with the number it is there.
+      def where_key_present(key)
+        key.present_test(@builder).open_branch
+        yield key.held(@builder)
+        @builder.close_branch
+      end
+
       # The slot of +key+ in +slots+: its place among the keys, or their count where it is none of them. A key of
       # a kind the Hash holds none of is at slot 0 of none.
       def key_slot(node, slots, key)
@@ -1011,7 +1051,7 @@ module VBlank
           unused_until_asked(key.is_a?(Kinds::State) ? key.handle : key)
           return 0
         end
-        return flag_slot(keys, key) if Kinds.of(key) == :flag
+        return flag_slot(keys, key) if key_kind(key) == :flag
         return run_slot(keys, key) if key.is_a?(DSL::Value) && keys.last - keys.first == keys.size - 1
 
         searched_slot(node, keys, key)
@@ -1056,17 +1096,20 @@ module VBlank
       # Are the keys of +slots+ that +key+ is looked up among found by a search of a table?
       def searched_in_table?(slots, key)
         keys = slots.keys
-        keys.size > MOST_KEYS_TESTED && Kinds.of(key) != :flag && !(key.is_a?(DSL::Value) && keys.last - keys.first == keys.size - 1)
+        keys.size > MOST_KEYS_TESTED && key_kind(key) != :flag && !(key.is_a?(DSL::Value) && keys.last - keys.first == keys.size - 1)
       end
 
       # The item of +slots+ at +key+, or +otherwise+, read in the round of the search that finds the key: one
       # test a round, and the read where it holds, as a game of the console's own walks a table of pairs.
       def found_in_search(node, slots, key, otherwise)
-        number = stepped_place(key.is_a?(Kinds::State) ? key.handle : key)
         found = Kinds::Variable.made(@builder, :looked_up, otherwise, place(node))
-        search_table(node, slots.keys, number) do |each|
-          found.write(counted_below(each, slots.keys.size) { reading_by_key { known_array_call(node, slots.items, :[], [each], {}) } }, place(node))
+        search = lambda do |given|
+          number = stepped_place(given.is_a?(Kinds::State) ? given.handle : given)
+          search_table(node, slots.keys, number) do |each|
+            found.write(counted_below(each, slots.keys.size) { reading_by_key { known_array_call(node, slots.items, :[], [each], {}) } }, place(node))
+          end
         end
+        or_nil?(key) ? where_key_present(key, &search) : search.call(key)
         found.read
       end
 

@@ -367,6 +367,7 @@ module VBlank
 
         return apply(node, receiver, name, arguments.map { |given| given_or_stop(node, given, name) }, keywords.transform_values { |given| given_or_stop(node, given, name) }) if stops_given_nil?(receiver, name, arguments, keywords)
         return ArrayCalls::NOT_ANSWERED if array?(receiver) && takes_nil_item?(name, arguments)
+        return ArrayCalls::NOT_ANSWERED if keywords.empty? && reads_by_key?(receiver, name, arguments)
         if array?(receiver) && ITEM_AT_PLACE.include?(name) && or_nil?(other)
           return apply(node, receiver, name, [or_stop(other, "#{place(node)}: no implicit conversion from nil to integer (TypeError)"), *arguments.drop(1)], {})
         end
