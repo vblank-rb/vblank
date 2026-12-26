@@ -3281,11 +3281,24 @@ module VBlank
 
         index = :"__once_a_frame_#{boundary}"
         ensure_var(index)
-        calls = @per_frame_routines.map { |name| Build.call(name) }
+        calls = per_frame_routines_at(wait_node, boundary).map { |name| Build.call(name) }
+        next if calls.empty?
+
         node = Build.repeat(Build.var_ref(IR::Frames::STEP), index, *calls)
         container.children.insert(at + 1, node)
         node.parent = container
       end
+    end
+
+    # The routines to run at the wait +wait_node+, the +boundary+th made. A wait of the setting up
+    # made before a `once_a_frame` line does not run its block, as Ruby has no block to run yet. A
+    # wait in the game loop or in a routine runs each block, wherever it was declared.
+    private def per_frame_routines_at(wait_node, boundary)
+      node = wait_node
+      while (node = node.parent)
+        return @per_frame_routines if %i[loop func on_timer].include?(node.kind)
+      end
+      @per_frame_routines.select { |name| boundary >= (@per_frame_since&.[](name) || 0) }
     end
 
     # Routines called once a pass, straight after each frame boundary: work the framework spreads

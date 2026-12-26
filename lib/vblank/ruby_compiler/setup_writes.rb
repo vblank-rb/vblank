@@ -5,6 +5,15 @@ module VBlank
     # A number of the setting up that code above the loop writes on the console is, from that line
     # on, what the console leaves in it.
     #
+    # ### The rule
+    #
+    # 1. Once the console writes or reads a local, its variable holds the number. Each number a
+    #    line gave it earlier is stored where that line stood, and setup's own number is never
+    #    stored over a number the console worked out.
+    # 2. A wait with a live block is a call of that block: every local the block writes takes its
+    #    variable at the wait, as for a `func`. After it, `x += 1` and `x = 5` run on the console,
+    #    in order.
+    #
     # The setting up runs as Ruby while the game is built, but a `repeat`, a routine it calls or
     # a verb given a name (`roll :hearts, 1..6`) writes on the console, later. Ruby's local still
     # holds the number from before, so a later line would read the old one.
@@ -20,6 +29,7 @@ module VBlank
     # * A statement the setting up records is looked at as it is recorded (#hand_locals_written_by).
     # * A verb handed a name asks for the variable of that name (#ensure_var). Only a Symbol the game
     #   writes in its own files counts, so a name the library makes is left alone.
+    # * A wait runs each `once_a_frame` block declared by then (#note_written_at_wait).
     # * A routine is built after the setting up has run. What each routine called from there writes
     #   is noted for the next build (#note_setup_call_writes), where the `call` hands it over.
     #
@@ -27,8 +37,8 @@ module VBlank
     # is read, following `level` as the game changes it, where Ruby keeps the number. So the local
     # it is given to takes a variable too, set where the line is (#keep_number_worked_out).
     #
-    # Method: partial evaluation's split of values into static and dynamic. Ours turns a value
-    # dynamic part way down setup, since setup runs as Ruby.
+    # Method: partial evaluation's static and dynamic values, ours turning one dynamic part way down
+    # setup. What a call or a wait writes is a mod/ref summary (the research page, problem 7).
     module SetupWrites
       # Is +held+ a number, a Symbol, true, false or nil, as Ruby holds it?
       # A class is asked, never +held+: a game's object may have no `is_a?`.
@@ -91,6 +101,7 @@ module VBlank
         return unless @ruby_compiler_setup_calls
 
         routines = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+        note_frame_reads(routines)
         waiting = routines_setup_may_run.to_a
         reached = Set.new
         until waiting.empty?
@@ -179,25 +190,39 @@ module VBlank
         key = game_block_key(name)
         variable = @ruby_compiler_places.variable_of(key)
         return if variable&.handle.equal?(held)
+        # Code recorded since a line gave the local a number, such as a routine setup called, reads
+        # the local's variable. The local then takes a variable of its own, which starts at that
+        # number, whatever it is given here.
+        before = number_console_may_read(name)
         # A draw is the name's own number, unless the console writes the name's variable too.
         handed = [variable&.handle&.name, held.name].any? { |name| @ruby_compiler_handed&.key?(name) }
-        return if SetupWrites.draw?(held) && !handed
+        return if SetupWrites.draw?(held) && !handed && !before
         # A count or a clock moves on by itself. A name the game never changes is left reading it.
         # A worked-out number is worked out once. A variable's handle is that variable.
         worked_out = !held.handle? && !variables_read(held.node).empty?
-        return unless worked_out || reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
+        return unless before || worked_out || reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
 
         symbol = symbol_copied_from(held)
         keeping_numbers_from_writes do
-          # The variable starts at 0, of the number's kind, or at a Symbol the one copied may
-          # hold, and the line stores it where it stands.
+          # The variable starts at the number code may have read, or at the last number a line gave
+          # the local, or else at 0, of the number's kind, or at a Symbol the one copied may hold,
+          # and the line stores it where it stands.
           variable = @ruby_compiler_places.variable_of(key) || begin
-            binding.local_variable_set(name, symbol || (Kinds::Variable.fraction_value?(held) ? 0.0 : 0))
+            start = before || numbers_set_in_setup(name)&.last&.value || 0
+            binding.local_variable_set(name, symbol || (Kinds::Variable.fraction_value?(held) ? start.to_f : start))
             @ruby_compiler_places.write(key, binding, place)
           end
           variable.write(symbol ? Kinds::State.new(handle: held) : held, place)
           give_local_variable(binding, name, variable, place)
         end
+      end
+
+      # The whole number setup last gave the local +name+, where a statement was recorded since,
+      # which may read it. Nil where there is no such number.
+      private def number_console_may_read(name)
+        set = @ruby_compiler_setup_parts&.last_number_set_of(name) or return
+        now = statement_mark
+        set.value unless set.mark.container.equal?(now.container) && set.mark.last.equal?(now.last)
       end
 
       # A Symbol +held+ may hold, where it is the variable of a place that holds Symbols, or nil.
@@ -242,7 +267,7 @@ module VBlank
         if running_setup_line?
           # The copies come first, so no place holds the variable as the local is rebound.
           keep_numbers_held_before(node, mark) if node.leaf? && node.callees.any? && mark.container.equal?(@program)
-          hand_locals_written_by(node)
+          hand_locals_written_by(node, mark)
         end
         node
       end
@@ -637,7 +662,7 @@ module VBlank
             copy_worked_numbers_ahead_of(node, mark)
             keep_numbers_held_before(node, mark) if mark.container.equal?(@program)
           end
-          hand_locals_written_by(node)
+          hand_locals_written_by(node, mark)
         end
         answer
       end
@@ -725,7 +750,7 @@ module VBlank
       end
 
       # A routine's body, the game loop and a timer's handler are not run where they are written.
-      def hand_locals_written_by(node)
+      def hand_locals_written_by(node, mark)
         return if %i[func loop on_timer].include?(node.kind)
 
         routines = {}
@@ -743,6 +768,25 @@ module VBlank
         end
         # The write of a plain value a local was given (#write_plain_local) leaves it plain.
         note_written_on_console(node, routines) unless @ruby_compiler_writing_plain
+        note_written_at_wait(node, mark)
+      end
+
+      # The console runs each live `once_a_frame` block at a wait +node+ holds, after the waiting
+      # and before the next line. The block is put there when the build ends, so no statement
+      # recorded now calls it: the wait is noted here as a call of each block. What the blocks
+      # leave depends on how many frames passed, so no number they write is known.
+      private def note_written_at_wait(node, mark)
+        return if @per_frame_routines.empty? || node.walk.none? { |each| each.kind == :wait_vblank }
+
+        @per_frame_routines.each do |routine|
+          (@ruby_compiler_setup_calls ||= Set.new) << routine
+          routines = {}
+          gather_routines(routine, routines)
+          call = IR::Build.call(routine)
+          call.source = node.source
+          note_written_on_console(call, routines, at_wait: @per_frame_sources&.[](routine) || node.source)
+        end
+        note_values_used_at_wait(node, mark)
       end
 
       # Adds to +found+ what the last build found of +routine+ and of each routine it calls.
@@ -779,6 +823,7 @@ module VBlank
           note_scene_name_given(at, local)
         end
         @ruby_compiler_setup_parts.name_writing_lines { |variable_name| written_line_words(variable_name) }
+        @ruby_compiler_setup_parts.named_value_writes { |handle, given| write_named_value_after_wait(handle, given) }
         @ruby_compiler_setup_parts.before_rebinds do |at, held, line, item|
           # A block being recorded runs its lines more than once, where a copy would start again.
           keep_held_numbers(at, held, line, item) if statement_mark.container.equal?(@program)
@@ -834,8 +879,10 @@ module VBlank
 
       # The statement +node+ writes on the console, itself or by +routines+ it calls. A local of the
       # game block takes the value it is left with where the build knows it, and else its variable.
-      # Any other place is noted, to be read for a later use of it.
-      def note_written_on_console(node, routines)
+      # Any other place is noted, to be read for a later use of it. With +at_wait+ the statement
+      # runs a number of times the build cannot tell, so no value it leaves is known; it is the
+      # line of the block that runs at the wait, which a refusal names as the line that writes.
+      def note_written_on_console(node, routines, at_wait: nil)
         step = KnownWrites.step(node, written_values)
         slots = routines.values.reduce(slots_of([step])) { |found, noted| noted.slots.merge(found) }
         run = KnownWrites::Run.new(routine: ->(name) { routines[name]&.steps }, start: start_cells(slots))
@@ -845,11 +892,11 @@ module VBlank
         run.run([step])
         by_place = slots.group_by { |_, slot| slot.kept }
         written.filter_map { |name| slots[name]&.kept }.uniq.each do |kept|
-          next (@ruby_compiler_stale_places ||= []) << [kept, node.source] unless kept.is_a?(Symbol)
+          next (@ruby_compiler_stale_places ||= []) << [kept, node.source, at_wait || node.source] unless kept.is_a?(Symbol)
 
-          case (left = KnownWrites.value_left(run, by_place.fetch(kept)))
+          case (left = at_wait ? KnownWrites::UNKNOWN : KnownWrites.value_left(run, by_place.fetch(kept)))
           when KnownWrites::Known then give_local_plain_value(kept, left.value, node.source)
-          when KnownWrites::UNKNOWN then hand_local_its_variable(kept, node.source)
+          when KnownWrites::UNKNOWN then hand_local_its_variable(kept, at_wait || node.source)
           end
         end
       end
@@ -898,14 +945,15 @@ module VBlank
         return unless @ruby_compiler_stale_places
 
         setup = Source.tree_of(@ruby_compiler_setup)
-        @ruby_compiler_stale_places.each do |key, place|
+        @ruby_compiler_stale_places.each do |key, place, writer|
           line = Messages::AuthorSource.path_and_line(place).last or next
           next if key.is_a?(Places::Key) && key.file != setup.file
 
           use = StaleReads.use_after(setup, key, line) or next
           written = key.is_a?(Places::Key) ? key.name : @ruby_compiler_places.written_place([*key.path, key.name])
           raise Refused.at(Source.place(setup.file, use), "`#{written}` used above the loop after the console writes it",
-                           why: "Line #{line} writes it on the console, so Ruby still has the number from before.",
+                           why: "Line #{Messages::AuthorSource.path_and_line(writer).last} writes it on the console, " \
+                                "so Ruby still has the number from before.",
                            fix: "To fix this, use it in the `game_loop`, or keep the number in a local of the game block.")
         end
       end

@@ -60,6 +60,7 @@ require_relative "ruby_compiler/named_numbers"    # A verb handed a number of th
 require_relative "ruby_compiler/stale_reads"      # A use of a place the console has written
 require_relative "ruby_compiler/known_writes"     # What a statement the console runs leaves in a place
 require_relative "ruby_compiler/setup_writes"     # A number of the setting up written on the console
+require_relative "ruby_compiler/setup_wait_reads" # What a block reads at a wait of the setting up
 require_relative "ruby_compiler/setup_scene_calls" # `call mode` above the game loop
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
@@ -474,6 +475,7 @@ module VBlank
         return block.rebuilt_with unless builder.part_locals_to_watch.empty?
 
         builder.compiled_places.refuse_changed_unreached!
+        builder.refuse_changes_after_wait!
         builder.refuse_constant_arguments_now_played!
         builder.refuse_fixed_turn_numbers!
         builder.refuse_unplaced_parts!

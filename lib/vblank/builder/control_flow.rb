@@ -398,6 +398,8 @@ module VBlank
         name ||= :"__once_a_frame_body_#{@each_frame_seq}"
         declare_func(name, wrote: wrote, &block)
         @per_frame_routines << name
+        (@per_frame_sources ||= {})[name] = caller_source_location
+        (@per_frame_since ||= {})[name] = @frame_boundaries.size
         name
       end
 

@@ -570,6 +570,7 @@ module VBlank
       include FixedPicks::Building
       include PickedNames
       include SetupWrites
+      include SetupWaitReads
       include SetupSceneCalls
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
@@ -1100,7 +1101,9 @@ module VBlank
         ensure
           entry&.disable
           stop_setup_watches
+          stop_tracing_changes
         end
+        note_values_at_setup_end
         @ruby_compiler_places.store_numbers_setup_left(@ruby_compiler_setup_binding) if @ruby_compiler_setup_binding
         claim_kept_places!
         refuse_changed_shown_arguments!
@@ -2583,6 +2586,9 @@ module VBlank
       # Is +name+ a local of the game block itself, and no local of the code around it?
       # The numbers the game block's local +name+ was given on its lines (SetupParts#sets_of).
       def numbers_set_in_setup(name) = @ruby_compiler_setup_parts&.sets_of(name)
+
+      # The same for values of every plain kind (SetupParts#plain_sets_of).
+      def values_set_in_setup(name) = @ruby_compiler_setup_parts&.plain_sets_of(name)
 
       # Where in the recorded statements setup ended (SetupParts#end_mark), or nil.
       def setup_end_mark = @ruby_compiler_setup_parts&.end_mark

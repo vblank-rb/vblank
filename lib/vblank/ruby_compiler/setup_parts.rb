@@ -89,9 +89,11 @@ module VBlank
         found
       end
 
-      # A number a local of the game block held, and where in the statements setup had recorded when
-      # it was seen to hold it (Builder#statement_mark).
-      Assigned = Data.define(:number, :mark)
+      # A value a local of the game block held, and where in the statements setup had recorded when
+      # it was seen to hold it (Builder#statement_mark). The value is a number, a Symbol, true,
+      # false or nil, or NOT_PLAIN for any other: an object of the game's own is not held.
+      Assigned = Data.define(:value, :mark)
+      NOT_PLAIN = Object.new.freeze
 
       # The numbers the game block's local +name+ held as setup ran, in the order Ruby gave them:
       # each change of the local seen at a line of the game block, or between two statements of a
@@ -100,7 +102,28 @@ module VBlank
       # of the changes (Places#variable).
       def sets_of(name)
         found = @sets[name]
-        found if found && found.size > 1 && found.all? { |each| each.number.is_a?(Integer) }
+        found if found && found.size > 1 && found.all? { |each| Integer === each.value }
+      end
+
+      # The same for the values of every plain kind, or nil where one of them is not plain.
+      def plain_sets_of(name)
+        found = @sets[name]
+        found if found && found.size > 1 && found.none? { |each| NOT_PLAIN.equal?(each.value) }
+      end
+
+      # The last change of the local +name+ seen as setup ran, an Assigned, where that gave it a
+      # whole number. A value of the game's own given to it afterwards is not noted.
+      def last_number_set_of(name)
+        set = @sets[name]&.last
+        set if Integer === set&.value
+      end
+
+      # The local +name+ holds nil at +mark+, before a wait that runs a block which reads it. A
+      # local given nil on its first line is not noted by #observe_locals, which cannot tell it
+      # from a local Ruby has not reached.
+      def note_nil_at(name, mark)
+        sets = (@sets[name] ||= [])
+        sets << Assigned.new(value: nil, mark: mark) if sets.empty? || !nil.equal?(sets.last.value)
       end
 
       # Line watches for the game block +setup+: for each line `name = call { ... }` whose local is
@@ -297,7 +320,8 @@ module VBlank
       # The name or field that +node+ tests before it evaluates anything else, or nil: the test of
       # an `if`, `unless`, `while` or `until` (the body of `begin ... end while` runs first), the
       # left of `&&` or `||`, what `!` is given, and the same one step inside an assignment,
-      # parentheses or the first argument of a call with no receiver.
+      # parentheses, the first argument of a call with no receiver, or either side of a sum and the
+      # like (`10 + (b ? 7 : 2)`), where the left side changes nothing.
       private def first_tested_node(node)
         case node
         when Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode then first_tested_node(node.value)
@@ -313,7 +337,25 @@ module VBlank
         return tested_name(node.receiver) if node.name == :! && node.arguments.nil?
 
         first = node.arguments&.arguments&.first
-        first_tested_node(first) if node.receiver.nil? && first && !first.is_a?(Prism::KeywordHashNode)
+        return first && !first.is_a?(Prism::KeywordHashNode) ? first_tested_node(first) : nil if node.receiver.nil?
+
+        first_tested_node(node.receiver) || (first && quiet_value?(node.receiver) && first_tested_node(first)) || nil
+      end
+
+      # Operators that make a new number and change nothing.
+      ARITHMETIC = %i[+ - * / % ** & | ^ << >>].freeze
+      private_constant :ARITHMETIC
+
+      # Does working out +node+ change nothing: a number written out, the read of a name, or
+      # arithmetic on those?
+      private def quiet_value?(node)
+        case node
+        when Prism::IntegerNode, Prism::FloatNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then true
+        when Prism::ParenthesesNode then node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1 && quiet_value?(node.body.body.first)
+        when Prism::CallNode
+          ARITHMETIC.include?(node.name) && !node.receiver.nil? && [node.receiver, *node.arguments&.arguments].all? { |each| quiet_value?(each) }
+        else false
+        end
       end
 
       # +node+ as a test: the name or field it is, through `!` and the left of `&&` or `||`, or nil.
@@ -470,6 +512,10 @@ module VBlank
       # value takes instead, or nil.
       def before_rebinds(&block) = @before_rebind = block
 
+      # The block is run for a `var` a line gives anything but a number. It writes the variable and
+      # answers true, or answers false and the name is left as Ruby has it.
+      def named_value_writes(&block) = @write_named_value = block
+
       # Is what is recorded now no statement of a line of the setting up: a line's rebind being
       # stored into its variable, which the local holds again after it, or what the build stores
       # once the lines have run?
@@ -493,6 +539,8 @@ module VBlank
             variable.write(given, File.basename(@file))
           elsif given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
             held.write_value(given)
+          elsif @write_named_value&.call(held, given)
+            nil
           else
             next
           end
@@ -849,9 +897,8 @@ module VBlank
           next if nil.equal?(value) && seen.equal?(NOT_SEEN)
           next if DSL::Value === value # the game's own object may not respond to is_a?
 
-          # Only a whole number is kept: anything else says the local was given more than numbers,
-          # and the object is not held.
-          (@sets[name] ||= []) << Assigned.new(number: Integer === value ? value : nil, mark: mark)
+          # Anything but a plain value says the local was given an object, which is not held.
+          (@sets[name] ||= []) << Assigned.new(value: SetupWrites.plain?(value) ? value : NOT_PLAIN, mark: mark)
         end
       end
 

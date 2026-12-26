@@ -67,6 +67,26 @@ module VBlank
       # The name of each routine the last build noted.
       def setup_routine_names = known_of(SetupRoutineKey).map(&:routine)
 
+      # What a block that a wait of the setting up runs reads (SetupWaitReads): an item of the
+      # place of the kind (:local, :ivar) and name, :all for the whole; a field of an object; and
+      # an object read as a whole, by its path.
+      FrameUseKey = Data.define(:kind, :name, :item)
+      FrameFieldKey = Data.define(:field)
+      FrameWholeKey = Data.define(:path)
+
+      def note_frame_use(kind, name, item) = @written << FrameUseKey.new(kind: kind, name: name, item: item)
+
+      def note_frame_field(field) = @written << FrameFieldKey.new(field: field)
+
+      def note_frame_whole(path) = @written << FrameWholeKey.new(path: path)
+
+      # What the builds before found a block reads at a wait.
+      def frame_uses = known_of(FrameUseKey)
+
+      def frame_fields = known_of(FrameFieldKey).map(&:field)
+
+      def frame_wholes = known_of(FrameWholeKey).map(&:path)
+
       def note_setup_named_write(name) = @written << SetupNamedWriteKey.new(name: name)
 
       def setup_named_write?(name) = known_of(SetupNamedWriteKey).any? { |noted| noted.name == name }
@@ -369,7 +389,7 @@ module VBlank
 
       # The findings of a build that stand whatever it took a place for (Choices#found): those of choices, and which places
       # the game writes.
-      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey, NamedUseKey, SetupRoutineKey, SetupNamedWriteKey].freeze
+      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey, NamedUseKey, SetupRoutineKey, SetupNamedWriteKey, FrameUseKey, FrameFieldKey, FrameWholeKey].freeze
 
       # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
       # for them: each [name, its kind], the class of what it holds where that is an object. For a
@@ -3099,7 +3119,7 @@ module VBlank
         return @variables[key] if @variables.key?(key)
 
         sets = numbers_set_between_played_lines(key, start, place)
-        start = sets.first.number if sets
+        start = sets.first.value if sets
         start = number_before_block_set(key, start) unless sets
         drawn = SetupWrites.draw?(start)
         start = copy_of_draw(start) if drawn && shared_variable?(start)
@@ -3111,8 +3131,8 @@ module VBlank
           kept_start(@builder.noting_lasting_places { Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze) }, start, place, [key].freeze)
         end
         if sets
-          store_numbers_set_again(@variables[key], sets)
-          note_started_in_setup(key, sets.last.number, stored: @builder.numbers_set_in_setup(key.name).size)
+          store_numbers_set_again(@variables[key], sets, place)
+          note_started_in_setup(key, sets.last.value, stored: sets_to_store(key).size)
         else
           note_started_in_setup(key, start)
         end
@@ -3126,7 +3146,7 @@ module VBlank
         return start unless start.is_a?(Integer) && @builder.numbers_set_in_setup_own?(key)
 
         sets = @builder.numbers_set_in_setup(key.name)
-        sets && sets.last.number != start ? sets.first.number : start
+        sets && sets.last.value != start ? sets.first.value : start
       end
 
       # The variable of the game block's own local +key+ was made while setup still ran, holding
@@ -3135,7 +3155,9 @@ module VBlank
       # after that gives the local another number, which #store_numbers_setup_left stores where it
       # was given.
       private def note_started_in_setup(key, start, stored: 0)
-        return unless start.is_a?(Integer) && @builder.setup_end_mark.nil? && @builder.numbers_set_in_setup_own?(key)
+        # A local that a block reads at a wait may be given a value of any plain kind after it.
+        return unless start.is_a?(Integer) || (@builder.frame_read?(key.name) && SetupWrites.plain?(start))
+        return unless @builder.setup_end_mark.nil? && @builder.numbers_set_in_setup_own?(key)
 
         (@started_in_setup ||= {})[key] = [start, stored]
       end
@@ -3147,11 +3169,12 @@ module VBlank
         (@started_in_setup || {}).each do |key, (started, stored)|
           variable = @variables[key] or next
           final = binding.local_variable_get(key.name)
-          next unless final.is_a?(Integer)
-
-          steps = (@builder.numbers_set_in_setup(key.name) || []).drop(stored).map { |set| [set.mark, set.number] }
-          steps << [before_game_loop(@builder.setup_end_mark), final]
-          store_each_number_given(variable, started, steps)
+          steps = (sets_to_store(key) || []).drop(stored).map { |set| [set.mark, set.value] }
+          # A local that holds its variable by now has no last number of its own.
+          if final.is_a?(Integer) || (@builder.changed_after_wait?(key.name) && SetupWrites.plain?(final))
+            steps << [before_game_loop(@builder.setup_end_mark), final]
+          end
+          store_each_number_given(variable, started, steps, Messages::AuthorSource.file_and_line(key.file))
         end
       end
       public :store_numbers_setup_left
@@ -3166,13 +3189,27 @@ module VBlank
 
       # +steps+, each a mark and the number the local held from there on, stored in order after +before+, skipping a
       # number that is the one already held and keeping only the last of those at one mark.
-      private def store_each_number_given(variable, before, steps)
-        steps.chunk_while { |one, other| !marks_differ?(one.first, other.first) }.map(&:last).each do |mark, number|
-          next if number == before
+      private def store_each_number_given(variable, before, steps, place)
+        steps.chunk_while { |one, other| !marks_differ?(one.first, other.first) }.map(&:last).each do |mark, value|
+          next if value.eql?(before)
 
-          @builder.record_at(mark) { variable.handle.write_value(number) }
-          before = number
+          @builder.record_at(mark) { store_set_value(variable, value, place) }
+          before = value
         end
+      end
+
+      # A number goes into the variable as it is. A value of another kind is written as a line of
+      # game code writes it, which keeps what kind it is.
+      private def store_set_value(variable, value, place)
+        number = Integer === value && variable.instance_of?(Kinds::Variable) && !variable.or_nil? && !variable.mixed?
+        number ? variable.handle.write_value(value) : variable.write(value, place)
+      end
+
+      # The values setup gave the game block's own local +key+: its numbers, or where a wait ran a
+      # block that read another value than the last, its values of every plain kind.
+      private def sets_to_store(key)
+        @builder.numbers_set_in_setup(key.name) ||
+          (@builder.values_set_in_setup(key.name) if @builder.changed_after_wait?(key.name))
       end
 
       # The numbers the game block's local +key+ was given on its lines, where setup recorded a
@@ -3180,21 +3217,21 @@ module VBlank
       # statement with the earlier number, so the variable starts at the first and takes each later
       # one where its line is. Nil where nothing was recorded between them.
       def numbers_set_between_played_lines(key, start, place)
-        return nil unless start.is_a?(Integer) && @builder.numbers_set_in_setup_own?(key)
+        return nil unless @builder.numbers_set_in_setup_own?(key)
 
         # Two numbers set with nothing recorded between them are one: the later is what a statement
         # recorded after saw.
-        sets = @builder.numbers_set_in_setup(key.name)&.chunk_while { |before, after| !marks_differ?(before.mark, after.mark) }&.map(&:last)
+        sets = (sets_to_store(key) if SetupWrites.plain?(start))&.chunk_while { |before, after| !marks_differ?(before.mark, after.mark) }&.map(&:last)
         played = sets&.each_cons(2)&.any? { |before, after| marks_differ?(before.mark, after.mark) }
         return nil unless played
 
-        return sets if sets.last.number == start
+        return sets if sets.last.value.eql?(start)
 
         # A block setup ran set it again after its last line. With nothing played since then the
         # number the block left is that line's number: no played statement saw it between. Where a
         # statement was played, it saw the line's number, and the block's number is stored where
         # setup ends.
-        return [*sets[0...-1], sets.last.with(number: start)] unless played_after?(sets.last.mark)
+        return [*sets[0...-1], sets.last.with(value: start)] unless played_after?(sets.last.mark)
 
         # Where setup has not ended yet, the line that stores the number has no place to stand. No
         # game has reached this, so it is told to the author rather than guessed.
@@ -3230,11 +3267,11 @@ module VBlank
 
       # Stores each number of +sets+ after the first in +variable+ where its line was, unless
       # nothing was recorded since the line before.
-      def store_numbers_set_again(variable, sets)
+      def store_numbers_set_again(variable, sets, place)
         sets.each_cons(2) do |before, after|
           next unless marks_differ?(before.mark, after.mark)
 
-          @builder.record_at(after.mark) { variable.handle.write_value(after.number) }
+          @builder.record_at(after.mark) { store_set_value(variable, after.value, place) }
         end
       end
 

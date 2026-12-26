@@ -9827,4 +9827,18 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # A number a line gives a local between two `repeat`s the console runs is stored ahead of the
+  # one that writes it.
+  def test_a_number_set_before_a_repeat_that_writes_the_local_reaches_it
+    agrees("x set to 5 between a repeat that reads it and one that adds to it", reads: %i[x y out]) do
+      x = 1
+      y = 0
+      repeat(1) { y = x }
+      x = 5
+      repeat(1) { x += 3 }
+      out = x
+      game_loop {}
+    end
+  end
 end

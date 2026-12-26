@@ -66,6 +66,8 @@ module RubyAnswers
       @at_start = at_start
       @at_pass_end = at_pass_end
       @funcs = {}
+      @frame_blocks = []
+      @waits = 0
       # Each object made while a scene or a part is made, found by its `initialize` running.
       @created_into = nil
       @trace = TracePoint.new(:call, :c_call) do |point|
@@ -94,12 +96,27 @@ module RubyAnswers
     def play
       @at_start&.call(self)
       @passes.times do
+        run_frame_blocks
         @timer_reaches = Hash.new(0)
         drawn.clear
         @body.call
         @at_pass_end&.call(self)
       end
     end
+
+    # The frames the setting up waited for.
+    attr_reader :waits
+
+    # A `once_a_frame` block runs at each frame the game waits for: each wait of the setting up, and
+    # the one before each pass of the loop.
+    def once_a_frame(_name = nil, &block) = @frame_blocks << block
+
+    def wait_vblank
+      @waits += 1
+      run_frame_blocks
+    end
+
+    private def run_frame_blocks = @frame_blocks.each(&:call)
 
     # What +name+ holds now.
     def read(name)
@@ -428,12 +445,13 @@ module RubyAnswers
     names = KeptNamesAgreement.block_names(game) - wrong_by_name
     forms = []
     ruby = ruby_answers_by_pass(passes, reads, forms: forms, names: names, &game)
+    waits = @setup_waits
     start = ruby_answers(0, reads, &game)
     refusals = []
     built.each do |front_end, made|
       differences, by_name =
-        if by_play then differences_in_play(made, ruby, start, forms, refusals)
-        else [differences_by_pass(made.program, ruby, start), []]
+        if by_play then differences_in_play(made, ruby, start, forms, refusals, waits: waits)
+        else [differences_by_pass(made.program, ruby, start, waits: waits), []]
         end
       assert_empty differences, "#{name}: the game built #{front_end} does not answer as Ruby does"
       assert_empty by_name, "#{name}: a play reads by name other than Ruby holds"
@@ -454,12 +472,14 @@ module RubyAnswers
 
   # What one play of +unbuilt+ answers otherwise than Ruby, in words, as the first pass that differs
   # ends: its numbers and lists beside +ruby+ (#differences_by_pass), and what it reads by name
-  # beside +forms+. The names it was refused are put in +refusals+.
-  private def differences_in_play(unbuilt, ruby, start, forms, refusals)
+  # beside +forms+. The names it was refused are put in +refusals+. +waits+ are the frames the
+  # setting up waits for.
+  private def differences_in_play(unbuilt, ruby, start, forms, refusals, waits:)
     playing = VBlank::Playthroughs::ImmediatePlaying.new("CASE", unbuilt)
+    playing.wait(frames: waits) if waits.positive?
     ruby.each_with_index do |answers, at|
       playing.wait(frames: 1)
-      assert_equal at + 1, playing.game.passes
+      assert_equal waits + at + 1, playing.game.passes # a play counts frames, the setting up's waits among them
       found = differences(playing.game, answers, start, at)
       by_name = KeptNamesAgreement.differences(playing.game, forms, at, refusals).map { |each| "after pass #{at + 1}: #{each}" }
       return [found, by_name] unless found.empty? && by_name.empty?
@@ -510,17 +530,18 @@ module RubyAnswers
   end
 
   # What +program+ answers otherwise than +ruby+, a Hash of answers for each pass, in words, as the first pass that
-  # differs ends. +start+ are Ruby's answers before any pass.
-  private def differences_by_pass(program, ruby, start)
+  # differs ends. +start+ are Ruby's answers before any pass, and +waits+ the frames the setting up
+  # waits for.
+  private def differences_by_pass(program, ruby, start, waits: 0)
     player = game_player
     found = []
-    ended = -1 # the game waits for a vblank before each pass, the first too
+    ended = -1 - waits # the game waits for a vblank before each pass, the first too
     compare = ->(at) { found = differences(player, ruby[at], start, at) }
     player.each_vblank do
       compare.call(ended) if found.empty? && ended >= 0
       ended += 1
     end
-    player.run(program, frames: ruby.size)
+    player.run(program, frames: ruby.size + waits)
     compare.call(ruby.size - 1) if found.empty?
     found
   end
@@ -587,7 +608,9 @@ module RubyAnswers
         forms << ruby_forms(stage, names) if forms
       end
       at_start = ->(stage) { forms << ruby_forms(stage, names) } if forms
-      run_as_ruby(Stage.new(passes, features_built: @answer_features_built || [], at_start: at_start, &at_pass_end), &game)
+      stage = Stage.new(passes, features_built: @answer_features_built || [], at_start: at_start, &at_pass_end)
+      run_as_ruby(stage, &game)
+      @setup_waits = stage.waits
     end
   end
 

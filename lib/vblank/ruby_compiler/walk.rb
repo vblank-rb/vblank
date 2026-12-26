@@ -429,10 +429,13 @@ module VBlank
         when Prism::InstanceVariableOrWriteNode then make_once(node)
         when Prism::InstanceVariableAndWriteNode then logical_write_instance_variable(node)
         when Prism::CallOperatorWriteNode then change_by_call(node)
-        when Prism::IndexOperatorWriteNode then change_array_item(node)
+        when Prism::IndexOperatorWriteNode
+          @builder.note_item_access(node)
+          change_array_item(node)
         when Prism::CallOrWriteNode, Prism::CallAndWriteNode then logical_write_by_call(node)
-        when Prism::IndexOrWriteNode then make_once_item(node)
-        when Prism::IndexAndWriteNode then logical_write_item(node)
+        when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode
+          @builder.note_item_access(node)
+          node.is_a?(Prism::IndexOrWriteNode) ? make_once_item(node) : logical_write_item(node)
         when Prism::ReturnNode then return_from(node)
         when Prism::RangeNode then range(node)
         when Prism::LambdaNode then library_lambda(node)
@@ -770,6 +773,7 @@ module VBlank
         return pass_local(node.depth, node.name, node) if pass_local?(node.depth)
 
         @builder.note_walking_body(self)
+        @builder.note_routine_use(:local, node.name, place(node), node: node)
         variable = @places.read(place_key(node.depth, node.name), @binding, place(node))
         if variable && Kinds.unset_handle_for?(variable, self, place(node))
           # A place that held nil keeps which handle it holds from the next build on.
@@ -1545,6 +1549,7 @@ module VBlank
       # --- calls ---
 
       def call(node)
+        @builder.note_item_access(node) if node.name == :[] || node.name == :[]=
         return instance_exec_of_known_proc(node) if instance_exec_given_block_argument?(node)
 
         # A setting that names the variable the game goes on reading is handed the variable, not the
@@ -2880,6 +2885,7 @@ module VBlank
       # own code (`1 + part` asks part's `coerce`): that is run while building only where nothing it
       # reaches is played, and where it changes nothing.
       def core_call(node, receiver, name, arguments, keywords)
+        @builder.note_whole_read([receiver, *arguments, *keywords.values])
         asked = CoreEffects.asks_nothing?(name) ? [] : [*arguments, *keywords.values].select { |given| CoreEffects.answers_its_own_way?(given) }
         return pure_call(node, receiver, name, arguments, keywords) if asked.empty?
 

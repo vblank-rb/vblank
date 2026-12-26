@@ -155,6 +155,8 @@ class AnswerTicker
   def shown = @ticks * 10
   def tick = @ticks += 1
 
+  def reset = @ticks = 0
+
   attr_reader :size
 end
 
@@ -1164,4 +1166,32 @@ class AnswerWalked
     spread(n, depth, @spot, held)
     [pick(n - 2, low, n, @spot), low].min % 997
   end
+end
+
+# A thing whose place a frame block moves on.
+class AnswerFrameMover
+  attr_reader :at
+
+  def initialize = @at = 1
+  def move = @at += 1
+end
+
+# A ship whose x a frame block moves, and whose lives and speed the setting up sets.
+AnswerFrameShip = Struct.new(:x, :lives)
+
+# A thing whose frame block ticks one field, and whose setting up starts another.
+class AnswerFrameClock
+  attr_reader :ticks, :running, :lives
+
+  def initialize
+    @ticks = 0
+    @running = false
+    @lives = 3
+  end
+
+  def tick = @ticks += 1
+
+  def reset = @ticks = 0
+
+  def start = @running = true
 end

@@ -337,7 +337,8 @@ fifteen examples, so the safe path is not kept working.
 
 ### 7. What a call writes
 
-*Files: `known_writes.rb`, `game_tests_on_way.rb`, `ir/routine_flows.rb`, `ir/unchanging.rb`, and
+*Files: `known_writes.rb`, `game_tests_on_way.rb`, `setup_wait_reads.rb` (what a `once_a_frame`
+block reads at a wait of the setting up), `ir/routine_flows.rb`, `ir/unchanging.rb`, and
 the lists in shortlist 2.*
 
 **The method.** For each routine, one *summary*: the set it may write and the set it may read, with
