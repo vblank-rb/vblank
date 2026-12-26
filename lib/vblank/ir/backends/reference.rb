@@ -6,6 +6,7 @@ require_relative "reference/copy_watch"
 require_relative "reference/framebuffer"
 require_relative "reference/list_value"
 require_relative "reference/mixer"
+require_relative "reference/named_sounds"
 require_relative "reference/player"
 require_relative "reference/sound_program"
 require_relative "reference/reading_back"
@@ -207,6 +208,10 @@ module VBlank
         # Is the screen shown in blocks now (`pixelate`)? A test that reads words off it asks.
         def picture_in_blocks? = @block > 1
 
+        # Every sound and song that started, by the name the game gave it, and whether it was
+        # heard, in the order they started (NamedSounds).
+        def sounds_started = @named_sounds.starts
+
         # The sound program's timeline (IR::SoundTimeline) of the program played, nil before one is:
         # where each blank and wake falls, in the clock of the console the program was played as.
         attr_reader :sound_timeline
@@ -377,8 +382,9 @@ module VBlank
           # the tune walking its parts is {Player}'s — which holds the mixer, because a recorded
           # part's note sounds on one of its voices. Both write what happened into the one audio
           # log above, so everything a run made a noise about stays in order.
-          @mixer = Mixer.new(log: @sound_log)
-          @player = Player.new(mixer: @mixer, log: @sound_log)
+          @named_sounds = NamedSounds.new { @screen_frame }
+          @mixer = Mixer.new(log: @sound_log, named_sounds: @named_sounds)
+          @player = Player.new(mixer: @mixer, log: @sound_log, named_sounds: @named_sounds)
           @on_vblank = nil         # optional ->(frame) { } called each vblank, to watch a run frame by frame
         end
 
@@ -1484,19 +1490,22 @@ module VBlank
         # The game's own sound on a voice is played at its stamp, as the pass's end stamps it
         # (SoundProgram#deliver): what it is worked out from is read here, as the code reaches it.
         def exec_beep(node)
-          @sound.deliver(:own_sound, [[:beep, resolve_effect(node)], Player::BEEP_CHANNEL])
+          tone = resolve_effect(node)
+          name = node.tone if node.tone.is_a?(Symbol)
+          @sound.deliver(:own_sound, [[:beep, tone], Player::BEEP_CHANNEL, name, tone.frequency])
         end
 
         def exec_noise(node)
-          @sound.deliver(:own_sound, [[:noise, resolve_noise(node)], nil])
+          @sound.deliver(:own_sound, [[:noise, resolve_noise(node)], nil, node.preset, nil])
         end
 
         def exec_wave(node)
-          @sound.deliver(:own_sound, [[:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }], Player::WAVE_CHANNEL])
+          entry = [:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }]
+          @sound.deliver(:own_sound, [entry, Player::WAVE_CHANNEL, nil, node.frequency])
         end
 
         def exec_stop_wave(node)
-          @sound.deliver(:own_sound, [[:stop_wave], Player::WAVE_CHANNEL])
+          @sound.deliver(:own_sound, [[:stop_wave], Player::WAVE_CHANNEL, nil, nil])
         end
 
         # Names the tune; the sound program picks it up at the wake after its stamp (SoundProgram),

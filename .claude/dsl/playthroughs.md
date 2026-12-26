@@ -8,6 +8,7 @@ verb here; the entries after it tell each one in full.
 - `play GAME do … end` — a game's own test plays it step by step, with assertions between the steps.
 - `assert_text "YOU WIN"` / `refute_text` — in a play, the words a player can see on the screen.
 - `assert_shown :hero` / `refute_shown` — in a play, a sprite on the screen: by name, `at:` a place, `picture:` which one.
+- `assert_played :coin` / `refute_played` — in a play, a sound or a song that started, by name.
 - `VBlank.playthrough "name" do … end` — scripted presses on a cartridge; `vblank compare`.
 - `assert_heard_alike ours, original, tape, ...` — two cartridges' heard sound held alike; `game.last_frame_sound`.
 - `assert_sounds_like ours, "reference.wav", tape, ...` — a cartridge's sound held to a recording, as a person hears it: loudness, tone, noise floor, muffling.
@@ -81,6 +82,18 @@ verb here; the entries after it tell each one in full.
   - `at:` is where on the screen the top left of its picture is, as a screenshot has it. With `camera`, this is not the sprite's `x` and `y`. `picture:` is the name of one of the pictures the sprite can show. A picture that `mirror` or `upside_down` turns is named after the one it came from, such as `:hero_mirrored`. Pictures cut from a file (`facing_from:`, `from_aseprite:`) have no names, so `picture:` cannot name them.
   - A name that the game does not have, or a picture that the sprite cannot show, is refused, also by `refute_shown`. A sprite painted into a `screen :bitmap` picture is refused too: no test can tell where it is.
   - A failure says where the sprite is, or which sprites are on the screen.
+- **`assert_played :coin` checks that a sound or a song started**, and `refute_played` checks that it did not. The name is the one the game gave: a `define_sound`, a `beep` or `noise` preset, a `sample`, a `song`, or a key of `songs` or `sound_effects`.
+
+  ```ruby
+  press :a
+  assert_played :coin
+  refute_played :hurt
+  ```
+
+  - **It counts from the last step that pressed buttons** (`press`, `hold`, `hold_until`, `steer`, `repeat_until`), with the waits after it, or from the start of the game where no step pressed any. A song that was playing already did not start again.
+  - **A sound counts when a note of it is heard.** A sound effect that a more important one keeps the voice from does not count, nor the first of two beeps at once, nor a beep that a note of a tune or an effect takes the voice from at once, nor a recording when all the voices are busy or that the game stops at once, nor a song at music volume 0, nor a `beep`, `noise` or `wave` at volume 0 or `:mute`. A recording of silence still counts. A song faded in from volume 0 counts only from the next note it strikes after the volume comes up. A song that another sound keeps silent at its start counts once one of its notes is heard.
+  - A key that two lists have is refused, as is a name the game does not have, also by `refute_played`. Ask by the full name, `:"sfx.coin"`. The list's name, `:sfx`, asks for any sound of it.
+  - A failure lists the sounds heard so far, with their frames, and the names of the game's sounds.
 - **A failure says where it was** and how to see it again. With `assert_equal 120` in the test above, where x is 100, the report is:
 
   ```text

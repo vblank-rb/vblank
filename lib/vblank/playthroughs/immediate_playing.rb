@@ -17,6 +17,9 @@ module VBlank
       # The game as it runs (a LoweredGame), and the steps so far.
       attr_reader :game, :steps
 
+      # The last step that pressed buttons, as [its number from 1, the Step], or nil for none.
+      def last_button_step = @last_button_step && [@last_button_step + 1, @steps[@last_button_step]]
+
       # +cartridge+ is an UnbuiltGame, and +title+ the game's, which the errors of a step name.
       def initialize(title, cartridge)
         where = "in this play of #{title.inspect}"
@@ -31,10 +34,11 @@ module VBlank
         @step_running = false
       end
 
-      def press(*buttons) = play_step("press #{buttons.join(', ')}") { @script.press(*buttons) }
+      def press(*buttons) = play_step("press #{buttons.join(', ')}", buttons: true) { @script.press(*buttons) }
 
       def hold(*buttons, frames:)
-        play_step("hold #{buttons.join(', ')} for #{frames_in_words(frames)}") { @script.hold(*buttons, frames: frames) }
+        words = "hold #{buttons.join(', ')} for #{frames_in_words(frames)}"
+        play_step(words, buttons: true) { @script.hold(*buttons, frames: frames) }
       end
 
       def wait(frames:) = play_step("wait #{frames_in_words(frames)}") { @script.wait(frames: frames) }
@@ -44,17 +48,19 @@ module VBlank
       end
 
       def hold_until(words, *buttons, within: Playthrough::Script::LONGEST_WAIT, &condition)
-        play_step("hold_until #{words}, holding #{buttons.join(', ')}") do
+        play_step("hold_until #{words}, holding #{buttons.join(', ')}", buttons: true) do
           @script.hold_until(words, *buttons, within: within, &condition)
         end
       end
 
       def steer(words, within: Playthrough::Script::LONGEST_WAIT, &chooser)
-        play_step("steer #{words}") { @script.steer(words, within: within, &chooser) }
+        play_step("steer #{words}", buttons: true) { @script.steer(words, within: within, &chooser) }
       end
 
       def repeat_until(var, is:, within: Playthrough::Until::LONGEST, &presses)
-        play_step("repeat_until #{var} is #{is}") { @script.repeat_until(var, is: is, within: within, &presses) }
+        play_step("repeat_until #{var} is #{is}", buttons: true) do
+          @script.repeat_until(var, is: is, within: within, &presses)
+        end
       end
 
       def moment(name) = play_step("moment #{name}") { @script.moment(name) }
@@ -86,7 +92,7 @@ module VBlank
       # The block writes a step on the script, which checks it, and what it wrote is then played. A
       # step that stops part way, with a wait that gave up or an error in the game, is in #steps
       # with the frames it did play.
-      def play_step(words)
+      def play_step(words, buttons: false)
         if @step_running
           raise ArgumentError, "A step cannot run inside the block of another step, and #{words.inspect} did. " \
                                "The block of a step reads the game. To fix this, write the step after it."
@@ -94,7 +100,9 @@ module VBlank
         written = @script.steps.size
         yield
         at = @steps.size
+        earlier_button_step = @last_button_step
         @steps << Step.new(words: words, first_frame: frames_played + 1, last_frame: nil, written_at: caller)
+        @last_button_step = at if buttons
         @step_running = true
         begin
           @script.steps.drop(written).each { |step| step.play(@playing) }
@@ -106,6 +114,8 @@ module VBlank
         ensure
           @step_running = false
           @steps[at] = @steps[at].with(last_frame: frames_played)
+          # A step that played no frame pressed nothing, such as a `steer` done at once.
+          @last_button_step = earlier_button_step if frames_played < @steps[at].first_frame
         end
         self
       end

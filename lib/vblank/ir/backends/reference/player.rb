@@ -70,7 +70,11 @@ module VBlank
             end
           end
 
-          def initialize(mixer:, log:)
+          # The sounds started by name (NamedSounds), kept beside the log.
+          attr_reader :named_sounds
+
+          def initialize(mixer:, log:, named_sounds:)
+            @named_sounds = named_sounds
             @mixer = mixer
             @log = log
             @songs = {}         # name -> :song node
@@ -157,7 +161,11 @@ module VBlank
             group = group_of(name)
             current = group && @effects.find { |other| group_of(other) == group && effect_pending?(other) }
             if current
-              return if priority_of(name) < priority_of(current)
+              if priority_of(name) < priority_of(current)
+                @named_sounds.start(:effect, name) # asked for, and never heard
+                return
+              end
+
               @asked.delete(current)
               @waiting.delete(current)
               @stopping << current
@@ -473,6 +481,7 @@ module VBlank
               next @cursors[number] += 1 if [nil, false].include?(heard)
 
               @log << [:note, @playing, frequency]
+              @named_sounds.note_heard(@playing) if sounds && (level.nil? || level.positive?)
               log_fm_instrument(channel, part, event) if kind == :fm && sounds
               set_voice(channel, @playing, part, event) unless channel.nil?
               if channel && level
@@ -628,6 +637,7 @@ module VBlank
             if asked.include?(name)
               @running[name] = EffectRun.new(frame: 0, cursors: Array.new(song.voices.size, 0))
               @log << [:sound_effect, name]
+              @named_sounds.start(:effect, name)
             elsif @running.key?(name) && @running[name].frame >= song.total_frames
               finish_effect(name, rank)
             end
@@ -653,6 +663,7 @@ module VBlank
                                            chip_envelope: IR::Tunes.said_chip_envelope(part, event), fade_out: song.note_fade_out,
                                            pan: IR::Tunes.recorded_pan(part, event))
                 @log << [:note, name, frequency] if heard
+                @named_sounds.note_heard(name) if heard && sounds?(kind, part, event)
                 next
               end
               sounds = song.keeps_voices || sounds?(kind, part, event)
@@ -661,6 +672,7 @@ module VBlank
               @taken_from_song << channel if sounds && !@taken_from_song.include?(channel)
               @sounding.delete(channel) # the song's note there, if it had one, is gone
               @log << [:note, name, frequency]
+              @named_sounds.note_heard(name) if sounds?(kind, part, event)
               set_voice(channel, name, part, event)
               log_wave_or_noise(kind, part, event) unless kind == :square
             end
@@ -736,6 +748,7 @@ module VBlank
             @taken_from_song.clear
             silence_song if @playing
             @playing = @wanted
+            @named_sounds.start(:song, @playing) if @playing
             @frame = 0
             @song_end = @playing ? @songs[@playing].total_frames : 0
             @loop_fraction = IR::Tunes.exact_loop(@songs[@playing])&.first_fraction || 0 if @playing

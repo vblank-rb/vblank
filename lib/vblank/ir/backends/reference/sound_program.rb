@@ -432,6 +432,8 @@ module VBlank
           def time_logged(stamp, wake, entries = @log.take_untimed)
             sample = @timeline.sample(stamp.moment)
             entries.each do |entry|
+              # A note written on a voice, as a wake logs it: entry[1] is the voice.
+              @player.named_sounds.voice_written(entry[1], stamp.moment) if wake && entry.first == :voice
               @timed << PlacedSound.new(stamp: stamp, order: @timed.size,
                                         sound: TimedSound.new(moment: stamp.moment, wake: wake, sample: sample, entry: entry))
             end
@@ -481,11 +483,27 @@ module VBlank
             @timer_wakes_since = 0
           end
 
+          # Is the game's own sound, logged as +entry+, played at no volume?
+          def silent_entry?(entry)
+            case entry
+            in [:beep, tone] then tone.volume.zero?
+            in [:noise, hit] then hit[:volume].zero?
+            in [:wave, wave] then wave[:volume] == :mute
+            end
+          end
+
           # The game's own sound: +entry+ logged at +stamp+, and +channel+, the voice it takes, no
           # longer moved by a song's note (Player#game_sound_on).
-          def play_own_sound(entry, channel, stamp)
+          def play_own_sound(entry, channel, name, pitch, stamp)
             @log << entry
             @player.game_sound_on(channel) if channel
+            voice = channel || Player::NOISE_CHANNEL # a hiss names none, as it moves no song's note
+            if entry.first == :stop_wave
+              @player.named_sounds.voice_written(voice, stamp.moment)
+            else
+              @player.named_sounds.own_sound(entry.first, name, voice: voice, moment: stamp.moment, pitch: pitch,
+                                                                silent: silent_entry?(entry))
+            end
             time_logged(stamp, nil)
           end
         end

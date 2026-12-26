@@ -133,7 +133,9 @@ module VBlank
 
           # +log+ is the interpreter's own list of observable audio events, written into rather
           # than owned, so everything a run made a noise about stays in one place and in order.
-          def initialize(log:)
+          def initialize(log:, named_sounds:)
+            @named_sounds = named_sounds
+            @unmixed = [] # [place, voice, start] of each sound of the game's started since the last mix
             @log = log
             @slots = Array.new(Audio::Sound::MIXER_VOICES) # until the clock sets the console's own (#start_clock)
             @endings = {}   # a slot -> how its last note left it free (Place#ended)
@@ -246,7 +248,9 @@ module VBlank
           def start(node)
             info = sample_info(node.name)
             @log << [:sample, node.name]
-            free = @slots.index(nil) || quietest_releasing_slot or return record_drop
+            free = @slots.index(nil) || quietest_releasing_slot
+            started = @named_sounds.start(:sample, node.name, heard: !free.nil? && node.volume != :mute)
+            return record_drop unless free
 
             frequency = Audio::Music::NOTE_FREQUENCIES.fetch(node.pitch || info.note || :C4)
             back = node.loop ? (info.loop_length.positive? ? info.loop_length : info.length) : 0
@@ -256,10 +260,18 @@ module VBlank
                                                  LOUDNESS.fetch(node.volume, LOUDNESS[:full]), info.envelope))
             step_shape_at_start(voice) if voice.envelope
             @slots[free] = voice
+            @unmixed << [free, voice, started]
             @starts[free] += 1
             @on_voice_start&.call(free, voice)
             @places_by_entry[@log.size - 1] = free
             record_peak_voices
+          end
+
+          # A sound of the game's whose voice is stopped, or taken by a note, before any of it is
+          # mixed makes no sound.
+          def mark_unmixed_sounds_unheard
+            @unmixed.each { |place, voice, start| start.heard = false unless @slots[place].equal?(voice) }
+            @unmixed.clear
           end
 
           # The first step of a sound's shape, as the game plays it (see #start): the level its
@@ -302,6 +314,7 @@ module VBlank
           def mix
             return unless @clock
 
+            mark_unmixed_sounds_unheard
             totals = Array.new(@clock.samples_a_frame, 0)
             full_totals = (Array.new(@clock.samples_a_frame, 0) if @full_depth)
             @slots.each_with_index do |voice, slot|

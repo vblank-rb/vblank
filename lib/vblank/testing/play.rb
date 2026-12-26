@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require_relative "play_report"
+require_relative "play_sounds"
 require_relative "play_sprites"
+require_relative "sound_names"
 require_relative "play_text"
 
 module VBlank
@@ -26,7 +28,8 @@ module VBlank
     # the running game. The game plays on the interpreter, from power-on, and no cartridge is built.
     #
     # `assert_text "YOU WIN"` and `refute_text` check the words on the screen (PlayText), and
-    # `assert_shown :hero` and `refute_shown` check a sprite (PlaySprites).
+    # `assert_shown :hero` and `refute_shown` check a sprite (PlaySprites). `assert_played :coin`
+    # and `refute_played` check a sound or a song (PlaySounds).
     #
     # A test reads the game's state by the names the game's author gave it: `game[:score]` for the
     # local or the `@score` of the game block, and `game[:play].pointer.square` for a field of the
@@ -47,6 +50,7 @@ module VBlank
     module Play
       include PlayText    # assert_text and refute_text
       include PlaySprites # assert_shown and refute_shown
+      include PlaySounds  # assert_played and refute_played
 
       # A wait of a play that gave up (+wait_until+, +hold_until+, +steer+, +repeat_until+): a
       # failure of the test, as an assertion that does not hold is. It is raised by the step, so a

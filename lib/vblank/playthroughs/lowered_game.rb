@@ -148,6 +148,9 @@ module VBlank
       # Every sprite placed and whether it can be seen, and whether the screen up shows none
       # (Reference#placed_sprites).
       def placed_sprites = @run.placed_sprites
+
+      # The sounds and songs started by name (Reference#sounds_started).
+      def sounds_started = @run.sounds_started
       def sprite_layer_off? = @run.sprite_layer_off?
 
       # The picture on screen written as a PNG at +path+, which is handed back, as the emulator's reader
