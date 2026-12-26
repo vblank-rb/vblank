@@ -43,8 +43,12 @@ module VBlank
     # arms could show together, or neither.
     module WordLines # :nodoc:
       # A line of words: the sprites it declared (WordSprite), the numbers it shows (WordNumber),
-      # and the place in the game's file.
-      WordLine = Data.define(:sprites, :numbers, :source)
+      # the columns and rows it takes from the game (WordPlace), the messages to raise where it
+      # keeps no record, and the place in the game's file.
+      WordLine = Data.define(:sprites, :numbers, :places, :refusals, :source)
+
+      # A column or a row the game works out, and the variable the line copies it into.
+      WordPlace = Data.define(:name, :value)
 
       # One sprite of a line, and the test of whether its scene is up, or nil for none.
       WordSprite = Data.define(:node, :scene_test)
@@ -77,7 +81,8 @@ module VBlank
         return yield if @word_line || @verb_owns_text || @scene_setup || !Text::TILE_HARDWARE_MODES.include?(@screen_mode)
 
         begin
-          @word_line = WordLine.new(sprites: [], numbers: [], source: Messages::AuthorSource.author_source)
+          @word_line = WordLine.new(sprites: [], numbers: [], places: [], refusals: [],
+                                    source: Messages::AuthorSource.author_source)
           result = yield
           (@word_lines ||= []) << @word_line unless @word_line.sprites.empty?
           result
@@ -130,7 +135,8 @@ module VBlank
           [line, (word_line_owner(line.sprites.first.node, calls) unless viewed)]
         end.compare_by_identity
         arms = built.to_h { |line| [line, arms_around(line.sprites.first.node, calls)] }.compare_by_identity
-        follow_beside_unrecorded_arms(owners, arms)
+        causes = follow_beside_unrecorded_arms(owners, arms)
+        built.each { |line| refuse_unrecorded_line!(line, calls, causes) unless owners[line] }
         lines = built.filter_map { |line| [line, owners[line]] if owners[line] }
         return if lines.empty?
 
@@ -138,6 +144,94 @@ module VBlank
         records.group_by { |record| record.owner.object_id }.each_value { |owned| mark_owner_runs(owned) }
         settle_at_waits(records, calls)
         watch_scenes_left(records)
+      end
+
+      # The first of +lines+, those a walk written out drew, that a later round of the same line
+      # of code covers: a letter of one put where a letter of the other is, with another picture
+      # there. Nil where each round has a place of its own, as letters that appear one at a time
+      # have, or puts the same letters where they were, as a word that grows does. +statements+
+      # are the walk's.
+      private def covered_word_line(lines, statements)
+        lines.group_by(&:source).each_value do |rounds|
+          shown = {} # by place, the picture there and the line that put it
+          rounds.each do |line|
+            word_pictures(line, statements).each do |place, picture|
+              before, first = shown[place]
+              return first if before && before != picture
+
+              shown[place] = [picture, line]
+            end
+          end
+        end
+        nil
+      end
+
+      # Each place +line+ puts a letter or a digit, with what it shows there. A number's column
+      # shows what no other sprite does, since each round keeps the number it got. One sprite that
+      # holds several letters answers for each of them.
+      private def word_pictures(line, statements)
+        kept = line.places.to_h { |place| [place.name, place.value] }
+        numbered = line.numbers.flat_map { |number| number.sprites.map { |sprite| sprite.node.name } }
+        line.sprites.flat_map do |sprite|
+          node = sprite.node
+          letters = node.words ? node.words[1].to_a : [[node.x, node.poses]]
+          letters.map do |x, pictures|
+            column = x.is_a?(Integer) ? [nil, x] : word_place(x, kept, statements)
+            picture = numbered.include?(node.name) ? node.name : [pictures, node.pose.to_h]
+            [[column, word_place(node.y, kept, statements)], picture]
+          end
+        end
+      end
+
+      # A column or a row as two that can be compared: the number the game works out that it
+      # starts at, nil for none, and how far from there. A start that the walk changes is another
+      # place in each round, so it is like no other.
+      private def word_place(node, kept, statements)
+        return [nil, node.value] if node.kind == :int
+        return word_place(kept[node.name], kept, statements) if node.kind == :var_ref && kept[node.name]
+
+        if node.kind == :binop && node.op == :+ && node.rhs.kind == :int
+          start, from = word_place(node.lhs, kept, statements)
+          return [start, from + node.rhs.value]
+        end
+        moves = statements.any? { |statement| written_in_loop?(node.variables_read, statement) }
+        [moves ? Object.new : node.to_h, 0]
+      end
+
+      # A line that keeps no record cannot take a number or a place from the game as it runs.
+      private def refuse_unrecorded_line!(line, calls, causes)
+        return if line.refusals.empty?
+
+        where = line.source && "#{Messages::AuthorSource.file_and_line(line.source)}: "
+        raise ArgumentError, "#{where}#{why_line_follows(line, calls, causes)}#{line.refusals.first}"
+      end
+
+      # Why the words of +line+ follow the game, where something it is under makes them: its own
+      # place, or that of the line in the other arm of an `if` that started it.
+      private def why_line_follows(line, calls, causes)
+        under = verb_line_follows_under(line.sprites.first.node, calls)
+        return "This line is under #{under}. A line there follows the game, so it keeps nothing from the line. " if under
+
+        cause = causes[line] or return
+        cause = causes[cause] while causes[cause]
+        under = verb_line_follows_under(cause.sprites.first.node, calls) or return
+        "This line is in an `if`, and the other arm has a line under #{under}. A line there follows the game, " \
+          "so both arms do, and this line keeps nothing from the line. "
+      end
+
+      # What a line whose words follow the game is under, in the author's words, or nil.
+      private def verb_line_follows_under(node, calls)
+        while (up = node.parent)
+          case up.kind
+          when :every then return "`every`"
+          when :after then return "`after`"
+          when :repeat then return "a loop that waits for a frame" if waits_within?(up)
+          when :func then up = calls[up.name] unless scene_routine_name?(up.name)
+          end
+          return unless up
+
+          node = up
+        end
       end
 
       # The `if`s +node+ stands under, each with the arm it is in, out through the routines one call
@@ -160,17 +254,24 @@ module VBlank
       end
 
       # A line in the other arm of an `if` from one that keeps no record keeps none either: one
-      # would show what was so on its line, the other what is so after the pass.
+      # would show what was so on its line, the other what is so after the pass. Returns, for each
+      # line that lost its record so, the line that made it.
       private def follow_beside_unrecorded_arms(owners, arms)
+        causes = {}.compare_by_identity
         tests = arms.values.flat_map { |around| around.map(&:first) }.uniq(&:object_id)
         loop do
           changed = tests.count do |test|
             sides = lines_by_arm(owners.keys, arms, test)
-            next false unless unlike_arms?(sides, owners)
+            cause = unrecorded_beside_recorded(sides, owners) or next false
 
-            sides.values.flatten(1).each { |line| owners[line] = nil }
+            sides.values.flatten(1).each do |line|
+              next unless owners[line]
+
+              causes[line] = cause
+              owners[line] = nil
+            end
           end
-          break if changed.zero?
+          break causes if changed.zero?
         end
       end
 
@@ -181,10 +282,13 @@ module VBlank
         end
       end
 
-      private def unlike_arms?(sides, owners)
-        [%i[then else], %i[else then]].any? do |one, other|
-          sides.fetch(one, []).any? { |line| !owners[line] } && sides.fetch(other, []).any? { |line| owners[line] }
+      # A line with no record in one arm of +sides+, where the other arm has a line with one.
+      private def unrecorded_beside_recorded(sides, owners)
+        [%i[then else], %i[else then]].each do |one, other|
+          unrecorded = sides.fetch(one, []).find { |line| !owners[line] }
+          return unrecorded if unrecorded && sides.fetch(other, []).any? { |line| owners[line] }
         end
+        nil
       end
 
       private def record_word_lines(lines, arms, calls)
@@ -372,7 +476,8 @@ module VBlank
         ran = declare_word_variable(:ran, id) unless placed.shared
         copies = line.numbers.map.with_index { |number, at| copy_word_number(number, "#{id}_#{at + 1}") }
 
-        statements = copies.map { |number, name| Build.set(name, number.read.copy) }
+        statements = line.places.map { |place| Build.set(place.name, place.value.copy) }
+        statements.concat(copies.map { |number, name| Build.set(name, number.read.copy) })
         statements << Build.set(ran, Build.int(1)) if ran
         statements << Build.set(shown, Build.int(1)) if sets || (waits && ran)
         first = line.sprites.first.node

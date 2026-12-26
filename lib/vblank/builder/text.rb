@@ -259,7 +259,7 @@ module VBlank
           return draw_text_at_worked_out_column(text, x, y, colors.first, font)
         end
 
-        refuse_unwritten_row!(y, "draw_text")
+        y = row_for(y, "draw_text")
         x = column_for(x, chosen.text_width(text), within, "draw_text")
 
         # A tiled screen has no framebuffer to paint into, so text is drawn as little
@@ -350,7 +350,7 @@ module VBlank
           return draw_number_at_worked_out_column(value, x, y, color, digits, font, leading_zeros)
         end
 
-        refuse_unwritten_row!(y, "draw_number")
+        y = row_for(y, "draw_number")
         x = column_for(x, (digits * chosen.cell_w) - chosen.spacing, within, "draw_number")
 
         # On a tiled screen, a number is drawn as sprite glyphs, declared once and
@@ -505,12 +505,11 @@ module VBlank
       # how much room it is being placed in.
       def column_for(x, width, within, verb)
         return placed_column(x, width, within, verb) if ALIGNMENTS.include?(x)
-        if x.is_a?(DSL::Value) && TILE_HARDWARE_MODES.include?(@screen_mode)
-          raise ArgumentError,
-                "#{verb} on a tiled screen takes a left edge written in the program, or :left, :center or " \
-                ":right. The words are sprites, and the build places them. " \
-                "You gave #{Messages::PlainWords.words_for_given(x)}. " \
-                "To fix this, write the column, or draw on a bitmap screen."
+        if x.is_a?(DSL::Value) && TILE_HARDWARE_MODES.include?(@screen_mode) && !within
+          return place_from_game(x, "#{verb} on a tiled screen takes a left edge written in the program, or :left, " \
+                                    ":center or :right. The words are sprites, and the build places them. " \
+                                    "You gave #{Messages::PlainWords.words_for_given(x)}. " \
+                                    "To fix this, write the column, or draw on a bitmap screen.")
         end
         unless x.is_a?(Integer)
           raise ArgumentError,
@@ -524,15 +523,35 @@ module VBlank
               "the text goes. Put :center, :left or :right where the number is, or drop `within:`."
       end
 
-      # The row is settled while the game is built too: on a bitmap screen the words are painted
-      # at a fixed place, and on a tiled one the words are sprites placed once. So the top edge
-      # must be a number written in the program.
-      def refuse_unwritten_row!(y, verb)
-        return if y.is_a?(Integer)
+      # The row the line takes. On a bitmap screen the words are painted at a place settled while
+      # the game is built, so it must be a number written in the program. On a tiled one, a line
+      # that keeps a record can take a row the game works out.
+      def row_for(y, verb)
+        return y if y.is_a?(Integer)
 
-        raise ArgumentError,
-              "#{verb} takes a top edge as a number written in the program. " \
-              "You gave #{Messages::PlainWords.words_for_given(y)}. To fix this, write the row."
+        message = "#{verb} takes a top edge as a number written in the program. " \
+                  "You gave #{Messages::PlainWords.words_for_given(y)}. To fix this, write the row."
+        return place_from_game(y, message) if y.is_a?(DSL::Value) && TILE_HARDWARE_MODES.include?(@screen_mode)
+
+        raise ArgumentError, message
+      end
+
+      # A column or a row the game works out, as the record of the line keeps it: the sprites read
+      # the copy the line makes. Where the line keeps no record, +refusal+ is raised.
+      def place_from_game(value, refusal)
+        raise ArgumentError, refusal unless can_keep_words?
+
+        name = declare_word_variable(:place, @word_places = (@word_places || 0) + 1)
+        @word_line.places << WordLines::WordPlace.new(name: name, value: value.node)
+        @word_line.refusals << refusal
+        DSL::Value.new(self, Build.var_ref(name))
+      end
+
+      # Can the line being drawn keep a record? It is in the game loop or a scene. Whether it does
+      # is known once every body is built (WordLines), which raises its refusals where it does not.
+      def can_keep_words?
+        !@word_line.nil? && !@drawing_local_view &&
+          (!@building_scene.nil? || @container_stack.drop(1).any? { |block| keeps_words?(block) })
       end
 
       def placed_column(align, width, within, verb)
@@ -775,7 +794,7 @@ module VBlank
         letters = []
         # A space, or a character the font lacks, has nothing to draw.
         f.each_glyph_x(text) { |ch, dx| letters << [ch, dx] unless f.glyph_pixels(ch).zero? }
-        cuts = wide_text_cuts(text, font, f, letters, x) if @console.text_sprite_width
+        cuts = wide_text_cuts(text, font, f, letters, x) if @console.text_sprite_width && x.is_a?(Integer)
         if cuts
           draw_text_in_wide_sprites(cuts, letters, x, y, colors, font, pose)
           note_word_color(pose, cuts.size)
@@ -1091,11 +1110,14 @@ module VBlank
         return node if node.kind == :list_get && IR::Unchanging.variables_read(node.index)
 
         where = Messages::AuthorSource.author_file_and_line
-        raise ArgumentError,
-              "On a tiled screen, draw_number follows a variable or an item of an Array. It draws that " \
-              "number again each frame. The number #{where ? "at #{where} " : ''}is a working-out, like " \
-              "`hp - 1`. To fix this, keep the working-out in a name that the game loop changes, like " \
-              "`shown = hp - 1`. Then draw `shown`."
+        refusal = "On a tiled screen, draw_number follows a variable or an item of an Array. It draws that " \
+                  "number again each frame. The number #{where ? "at #{where} " : ''}is a working-out, like " \
+                  "`hp - 1`. To fix this, keep the working-out in a name that the game loop changes, like " \
+                  "`shown = hp - 1`. Then draw `shown`."
+        raise ArgumentError, refusal unless can_keep_words?
+
+        @word_line.refusals << refusal # a line that keeps a record copies the working-out
+        node
       end
 
       # The sprite pose that shows the digit of +source+ at +place+ (1, 10, 100, …).
@@ -1126,7 +1148,7 @@ module VBlank
         # one, so a scene's HUD comes and goes with the scene. gated_by_open_conditions carries the
         # tests it was written under, so `draw_text ... if blink == 1` blinks
         # instead of standing still. Neither needs anything toggled by hand.
-        node = record(Build.object(name, poses: poses, pose: pose, x: Build.int(x), y: Build.int(y),
+        node = record(Build.object(name, poses: poses, pose: pose, x: place_node(x), y: place_node(y),
                                          active: gated_by_open_conditions(gated_by_scene(shown_while)),
                                          scene: declaring_scene, glyph: glyph, words: words,
                                          unreached_poses: (unreached_poses if glyph)))
@@ -1134,6 +1156,8 @@ module VBlank
         @word_line&.sprites&.push(WordLines::WordSprite.new(node: node, scene_test: (scene_up(@current_scene_gate) if @current_scene_gate)))
         name
       end
+
+      def place_node(place) = place.is_a?(DSL::Value) ? place.node : Build.int(place)
 
       # The image name for one glyph of a font in a color — an 8x8 sprite tile with the
       # glyph's lit pixels in that color and everything else transparent. Cached, so a
@@ -1231,15 +1255,17 @@ module VBlank
 
         open = @container_stack.drop(1)
         return if open.all? { |block| CONDITION_CONTAINERS.include?(block.kind) }
-        return if !@drawing_local_view && open.all? { |block| CONDITION_CONTAINERS.include?(block.kind) || game_loop?(block) }
+        return if !@drawing_local_view && open.all? { |block| CONDITION_CONTAINERS.include?(block.kind) || keeps_words?(block) }
 
         raise ArgumentError, words_placed_message(verb)
       end
 
-      def game_loop?(block) = block.kind == :loop && block.parent.equal?(@program)
-
-      # Is +block+ a body whose lines keep what they showed: the game loop, or a scene's own?
-      def keeps_words?(block) = game_loop?(block) || (block.kind == :func && scene_routine_name?(block.name))
+      # Is +block+ a body whose lines keep what they showed: the game loop, or a scene's own? The
+      # compiler writes a line out again, once for each value of a column, inside the scene's
+      # routine with no scene set around it.
+      def keeps_words?(block)
+        (block.kind == :loop && block.parent.equal?(@program)) || (block.kind == :func && scene_routine_name?(block.name))
+      end
 
       def words_placed_message(verb)
         where = if @drawing_local_view

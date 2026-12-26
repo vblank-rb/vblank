@@ -761,6 +761,77 @@ class TestTiledText < Minitest::Test
     refute_glyph(game_player.run(program, frames: 8).screen, "A", 100, 20, WHITE)
   end
 
+  # A line that runs takes its column and row from the game, and keeps them for its sprites.
+  def test_words_at_a_column_and_a_row_the_game_works_out_show_where_the_line_put_them
+    program = plain_ruby_program do
+      screen :tiled
+      left = 100
+      top = 20
+      mode = :play
+      scene(:play) do
+        left += 8 if pressed(:a)
+        top += 8 if pressed(:b)
+        draw_text "AB", left, top, :white
+        draw_number 7, left, top + 16, :white, digits: 1
+        draw_number left + 1, left, top + 32, :white, digits: 3
+      end
+      game_loop { call mode }
+    end
+
+    screen = game_player.run(program, frames: 4).screen
+    assert_glyph(screen, "A", 100, 20, WHITE)
+    assert_glyph(screen, "7", 100, 36, WHITE)
+    assert_reads(program, "101", 100, 52, frames: 4)
+  end
+
+  # A column the game takes from a few values is written out, a line for each.
+  def test_words_at_a_column_of_a_few_values_in_a_scene_show_at_it
+    program = plain_ruby_program do
+      screen :tiled
+      left = 20
+      mode = :play
+      scene(:play) do
+        left = 100 if left == 20
+        draw_text "AB", left, 20, :white
+      end
+      game_loop { call mode }
+    end
+
+    assert_glyph(game_player.run(program, frames: 4).screen, "A", 100, 20, WHITE)
+  end
+
+  def test_a_number_worked_out_on_a_line_shows_what_it_was_there
+    program = plain_ruby_program do
+      screen :tiled
+      hp = 5
+      game_loop do
+        hp = 9
+        draw_number hp - 1, 100, 20, :white, digits: 1
+        hp = 3
+      end
+    end
+
+    assert_reads(program, "8", 100, 20, frames: 4)
+  end
+
+  # A line under `every` keeps no record, so its place is settled as the game is built.
+  def test_a_column_the_game_works_out_under_every_is_a_friendly_error
+    err = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        left = 20
+        mode = :play
+        scene(:play) do
+          left += 8 if pressed(:a)
+          every(2) { draw_text "AB", left, 20, :white }
+        end
+        game_loop { call mode }
+      end
+    end
+
+    assert_match(/takes a left edge written in the program/, err.message)
+  end
+
   def test_tiled_text_under_every_is_a_friendly_error
     err = assert_raises(ArgumentError) do
       plain_ruby_program do

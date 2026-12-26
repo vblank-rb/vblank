@@ -214,6 +214,23 @@ class TestPictureFont < Minitest::Test
   end
 
   # The four columns from (20, +y+) show +digits+, a space being a column with no numeral.
+  def test_a_working_out_at_a_column_the_game_works_out_shows_in_pictures
+    program = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(proc do
+      screen :tiled
+      TestPictureFont.declare_numerals(self)
+      left = 20
+      hp = 8
+      mode = :play
+      scene(:play) do
+        left += 8 if pressed(:a)
+        draw_number hp - 1, left, 30, font: :numerals, digits: 2
+      end
+      game_loop { call mode }
+    end)).program
+
+    assert_field(game_player.run(program, frames: 4).screen, " 7", 30)
+  end
+
   private def assert_field(screen, digits, y)
     digits.each_char.with_index do |char, at|
       x = 20 + (at * NUMERAL_W)

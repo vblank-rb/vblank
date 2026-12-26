@@ -445,6 +445,86 @@ class TestWordsOnceRun < Minitest::Test
     assert_match(/loop that waits/, error.message)
   end
 
+  def test_letters_appear_one_at_a_time_from_a_loop_written_out_that_waits
+    program = plain_ruby_program do
+      screen :tiled
+      mode = :intro
+      told = 0
+      scene(:intro) do
+        3.times do |i|
+          draw_text "ABC"[i], i * 6, 0, :white
+          3.times { wait_vblank } if told == 0
+        end
+        told = 1
+      end
+      game_loop { call mode }
+    end
+
+    assert_equal [{ 0 => "a" }, { 0 => "ab" }, { 0 => "abc" }], screens_in_turn(program, 16)
+  end
+
+  def test_a_word_that_grows_round_by_round_stays_in_one_place
+    program = plain_ruby_program do
+      screen :tiled
+      mode = :intro
+      told = 0
+      scene(:intro) do
+        3.times do |i|
+          draw_text "ABC"[0, i + 1], 0, 0, :white
+          3.times { wait_vblank } if told == 0
+        end
+        told = 1
+      end
+      game_loop { call mode }
+    end
+
+    assert_equal [{ 0 => "a" }, { 0 => "ab" }, { 0 => "abc" }], screens_in_turn(program, 16)
+  end
+
+  def test_letters_at_a_column_the_game_moves_on_each_round_appear_one_at_a_time
+    program = plain_ruby_program do
+      screen :tiled
+      mode = :intro
+      told = 0
+      column = 0
+      scene(:intro) do
+        column = 0
+        3.times do |i|
+          draw_text "ABC"[i], column, 0, :white
+          column += 6
+          3.times { wait_vblank } if told == 0
+        end
+        told = 1
+      end
+      game_loop { call mode }
+    end
+
+    assert_equal [{ 0 => "a" }, { 0 => "ab" }, { 0 => "abc" }], screens_in_turn(program, 16)
+  end
+
+  def test_rounds_that_wait_with_words_at_one_column_the_game_keeps_are_refused
+    error = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        mode = :intro
+        column = 12
+        scene(:intro) do
+          3.times do |i|
+            draw_number 3 - i, column, 0, :white, digits: 1
+            wait_vblank
+          end
+        end
+        game_loop do
+          column += 1
+          call mode
+        end
+      end
+    end
+
+    assert_match(/loop that waits/, error.message)
+    assert_match(/same place/, error.message)
+  end
+
   def test_a_scene_picked_as_a_pause_starts_keeps_its_words_through_the_pause
     program = plain_ruby_program do
       screen :tiled
@@ -527,5 +607,46 @@ class TestWordsOnceRun < Minitest::Test
     turns = rows_each_frame(program, 22).chunk_while(&:==).map { |same| [same.first, same.size] }
     # A pass takes four frames, so an odd one's words and an even one's blank are four each.
     assert_equal [[{}, 4], [{ 0 => "odd" }, 4], [{}, 4]], turns.drop_while { |rows, _| rows.empty? }.drop(1).first(3)
+  end
+
+  def test_a_refusal_under_every_names_every_and_the_file_as_other_messages_do
+    error = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        t = 0
+        mode = :play
+        scene(:play) { every(2) { draw_number t + 1, 0, 8, :white, digits: 1 } }
+        game_loop do
+          t += 1
+          call mode
+        end
+      end
+    end
+
+    assert_match(/under `every`/, error.message)
+    assert_match(/\Atest_words_once_run\.rb:\d+: /, error.message)
+  end
+
+  def test_a_refusal_beside_an_arm_under_every_names_every
+    error = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        t = 0
+        mode = :play
+        scene(:play) do
+          if t < 3
+            draw_number t - 1, 0, 0, :white, digits: 1
+          else
+            every(2) { draw_text "GO", 0, 8, :white }
+          end
+        end
+        game_loop do
+          t += 1
+          call mode
+        end
+      end
+    end
+
+    assert_match(/other arm.*under `every`/, error.message)
   end
 end

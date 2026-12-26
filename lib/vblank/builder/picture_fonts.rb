@@ -259,7 +259,10 @@ module VBlank
 
         pose = glyph_color_pose(showing)
         tiled = Text::TILE_HARDWARE_MODES.include?(@screen_mode)
-        require_hud_declared_once!("draw_text") if tiled
+        if tiled
+          y = row_for(y, "draw_text")
+          require_hud_declared_once!("draw_text")
+        end
         letters = 0
         metrics.each_glyph_x(text) do |char, dx|
           pair = fonts.map { |each_font| each_font.picture(char) }
@@ -328,7 +331,10 @@ module VBlank
       # tiled one, a sprite declared once and shown every frame, as any tiled text is.
       def draw_pictures_of(text, x, y, picture_font, verb: :draw_text)
         tiled = Text::TILE_HARDWARE_MODES.include?(@screen_mode)
-        require_hud_declared_once!(verb.to_s) if tiled
+        if tiled
+          y = row_for(y, verb.to_s)
+          require_hud_declared_once!(verb.to_s)
+        end
         picture_font.each_glyph_x(text) do |char, dx|
           picture = picture_font.picture(char)
           if tiled
@@ -358,6 +364,7 @@ module VBlank
         numerals = as_glyph_font ? ("0".."9").map { |digit| picture_font.picture(digit) } : refuse_unfit_numerals!(picture_font, font)
         blank = leading_zeros ? nil : space
         if Text::TILE_HARDWARE_MODES.include?(@screen_mode)
+          y = row_for(y, "draw_number")
           require_hud_declared_once!("draw_number")
           return draw_live_number_in_sprites(value, x, y, cell, numerals, blank, digits, leading_zeros)
         end
@@ -369,10 +376,9 @@ module VBlank
       end
 
       # The column a number in pictures starts at: one written in the program or named (:left, :center,
-      # :right) as any text is, or, on a bitmap screen, a number the game works out as it runs, which each
-      # digit is then drawn at as a picture is drawn at a worked-out column. A tiled screen places each
-      # digit's sprite when the game is built, so it keeps the refusal, and so does a column given with
-      # within:.
+      # :right) as any text is, or one the game works out as it runs. A bitmap screen draws each
+      # digit there, and a tiled one has the line copy the column for its sprites (Text#column_for).
+      # A column given with within: keeps the refusal.
       def number_column(x, width, within)
         return x if x.is_a?(DSL::Value) && !within && !Text::TILE_HARDWARE_MODES.include?(@screen_mode)
 

@@ -1747,21 +1747,22 @@ module VBlank
 
       # :nodoc:
       #
-      # Raises where the walk written out since +mark+ drew words in the game loop or a scene and
-      # waited for a frame. Each round declared sprites of its own, so the words of one round stay
-      # on screen under the next. Where a caller takes the walk back at a wait (#stopping_at_waits),
-      # it is the caller's to say what becomes of it.
+      # Raises where the walk written out since +mark+ waited for a frame and drew words in the game
+      # loop or a scene that one round puts over another's (Builder::WordLines#covered_word_line).
+      # Each round declared sprites of its own, so both stay on screen. Where a caller takes the
+      # walk back at a wait (#stopping_at_waits), it is the caller's to say what becomes of it.
       def refuse_words_in_waiting_walk!(mark)
-        line = @word_lines && @word_lines[mark.lines]
-        return unless line && @ruby_compiler_stops_at_waits.zero?
+        lines = @word_lines.to_a.drop(mark.lines)
+        return unless lines.any? && @ruby_compiler_stops_at_waits.zero?
         return unless @building_scene || @container_stack.any? { |block| keeps_words?(block) }
         return unless @waits_asked > mark.waits || calls_waiting_routine?(mark.statements)
 
+        line = covered_word_line(lines, recorded_after(mark.statements).to_a) or return
         raise ArgumentError, "#{Messages::AuthorSource.file_and_line(line.source)}: A loop that waits for a " \
-                             "frame draws words here. Each round of the loop makes words of its own, and the " \
-                             "words of one round stay on the screen under the next. To fix this, draw the " \
-                             "words outside the loop. To show a count, keep the number in a variable and " \
-                             "draw that variable."
+                             "frame draws words here. Two of its rounds put different words at the same place, " \
+                             "and the words of one round stay on the screen under the next. To fix this, give " \
+                             "each round a place of its own. To show a count, keep the number in a variable " \
+                             "and draw it outside the loop."
       end
 
       private def stop_walk_that_waits
