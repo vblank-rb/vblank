@@ -1911,6 +1911,23 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A nil from a read put in an Array: Ruby keeps it there and goes on, and the game stops at the
+  # read, since no Array is made to hold nil for a read that nothing asks about.
+  def test_a_read_past_the_end_put_in_an_array_goes_on_as_nil
+    known_gap("a read past the end, put in an Array", gap: "nil kept in an Array from a read nothing asks about",
+                                                      reads: %i[at], passes: 6) do
+      items = [1, 2, 3]
+      held = [0]
+      at = ready = 0
+      game_loop do
+        at += 1
+        value = items[at]
+        held[0] = value if ready == 1
+        ready = 1
+      end
+    end
+  end
+
   # A number a scene's or an object's initialize counts is not read back.
   def test_a_number_an_initialize_counts_is_read_after_it
     known_gap("@x counted in initialize", gap: "a number an initialize counts", reads: %i[seen]) do

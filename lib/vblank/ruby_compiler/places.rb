@@ -371,6 +371,13 @@ module VBlank
       # Known of a build that tries reads as nil (RubyCompiler::GameBlock#trying_nil_answers).
       NilsTried = Data.define
 
+      # A read of an Array tried as nil before the build settled: beside its NilAnswerSite, so that
+      # a build can give it its stop back.
+      NilTriedEarly = Data.define(:site)
+
+      # The facts that say the reads of +sites+ were tried early.
+      def self.tried_early(sites) = sites.flat_map { |site| [NilAnswerSite.new(site: site), NilTriedEarly.new(site: site)] }.to_set
+
       # A `repeat` whose number the build took as a place that needs no test (LoopPlaces), until a build found its block
       # writes what the proof rests on. +proof+ is :below (the number is 0 or more, and below the count) or :inside (it is
       # below the size of the Array the loop counts).

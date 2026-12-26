@@ -1027,6 +1027,10 @@ module VBlank
       # it before and after, since what follows an error in that block is a result of it.
       def kept_error_count = @ruby_compiler_kept_errors.size
 
+      # Has the walk itself refused a line? A verb's error may be of a place this build reads as
+      # setup left it (#noting_verb_error), and a later build may not have it.
+      def walk_refused_a_line? = !@ruby_compiler_kept_errors.grep(Refused).empty?
+
       # The first error kept after +count+ of them, or nil where there is none.
       def kept_error_after(count) = @ruby_compiler_kept_errors[count]
 
@@ -2357,9 +2361,10 @@ module VBlank
       # Has the build found a read that surely gives nil, and that it took as a number? It is noted
       # for the next.
       #
-      # What the game asks was all found before the first read was tried as nil. After that, a place
-      # that holds a tried nil keeps whether it is one, which counts as asking, and would make the
-      # reads of every Array it is given an item of give nil too.
+      # Not asked once the settled build tries reads: what the game asks was all found by then. A
+      # place that holds a tried nil keeps whether it is one, which counts as asking, and would make
+      # the reads of every Array it is given an item of give nil too. A read tried before the build
+      # settles can do that, and those reads give nil, as they do in Ruby.
       def nil_answers_found? = !@ruby_compiler_places.trying_nils? && @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_told)
 
       # May +value+ be what a read gives that this build takes as a number, and that the next gives

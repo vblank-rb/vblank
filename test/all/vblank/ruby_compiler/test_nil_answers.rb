@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
+require "early_try_games"
 
 # A part that reads an Array for the game.
 class NilAnswerKeeper
@@ -382,6 +383,120 @@ class TestNilAnswers < Minitest::Test
     end
 
     assert_equal [2, 2], [in_a_row, nested]
+  end
+
+  # A read found while the build still has something else to find gives nil from the next build on,
+  # which is built for that anyway, and is not left to a build of its own once all else is found.
+  def test_a_read_is_tried_in_the_build_after_the_one_that_meets_it
+    builds = built_times do
+      items = [10, 20, 30]
+      at = 0
+      game_loop do
+        at += 1
+        _unread = items[at % 4]
+      end
+    end
+
+    assert_equal 2, builds
+  end
+
+  # The same where the first build ends early, at a `case` over a state it has not yet seen change.
+  def test_a_read_met_by_a_build_that_ends_early_is_tried_in_the_next
+    builds = built_times do
+      items = [10, 20, 30]
+      at = 0
+      state = :title
+      scene :title do
+        at += 1
+        _unread = items[at % 4]
+        state = :over if at == 50
+      end
+      scene :over do
+        state = :title
+      end
+      game_loop do
+        case state
+        when :title then call :title
+        when :over then call :over
+        end
+      end
+    end
+
+    assert_equal 2, builds
+  end
+
+  # A place that keeps a tried nil is asked whether it is one, so what else is put there is read as
+  # Ruby reads it, also where that read's answer goes into an Array too.
+  def test_a_read_that_shares_a_place_with_a_tried_one_gives_nil_too
+    agrees("an item read put where a tried nil is, and in an Array", reads: %i[at], passes: 6) do
+      items = [1, 2, 3]
+      queue = [4, 5]
+      held = [0]
+      box = Struct.new(:last).new(0)
+      at = 0
+      game_loop do
+        at += 1
+        box.last = items[at]
+        value = queue[at]
+        held[0] = value
+        box.last = value
+      end
+    end
+  end
+
+  # A build refused at a line of its own tries no read after the reading that met the line, so it is
+  # refused as soon as with no tries: the build an author sees most while writing.
+  def test_a_game_refused_at_a_line_of_its_own_is_read_as_often_as_with_no_tries
+    game = proc do
+      screen :bitmap
+      items = [10, 20, 30]
+      xs = [3, 1, 2]
+      at = 0
+      game_loop do
+        at += 1
+        _unread = items[at % 4]
+        ys = xs.sort_by { |x| x * at }
+        draw_number ys[0], 0, 0, :white
+      end
+    end
+    early = readings_of_a_refused_game(&game)
+    Ractor.current[:ruby_compiler_early_tries] = false
+
+    assert_equal readings_of_a_refused_game(&game), early
+  ensure
+    Ractor.current[:ruby_compiler_early_tries] = nil
+  end
+
+  private def readings_of_a_refused_game(&game)
+    builds = RubyAnswers::Builds.new
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        builds << :built
+        instance_exec(&game)
+      end
+    end
+    assert_match(/sort_by/, error.message)
+    builds.count
+  end
+
+  # A read tried before the build settles that then has to stop the game leaves nothing behind it:
+  # what the build learnt while it was tried goes too (EarlyTryGames).
+  def test_a_refused_try_kept_in_a_local_stops_at_the_read
+    stops("a refused try kept in a local", /has no such item/, passes: 6, on: COMPILER, &EarlyTryGames.kept_in_a_local)
+  end
+
+  def test_a_refused_try_kept_in_a_member_stops_at_the_read
+    stops("a refused try kept in a member", /has no such item/, passes: 6, on: COMPILER, &EarlyTryGames.kept_in_a_member)
+  end
+
+  def test_a_try_refused_by_a_line_a_later_build_walks_is_taken_back
+    stops("a try refused on a line walked later", /has no such item/, passes: 6, on: COMPILER,
+          &EarlyTryGames.refused_on_a_line_walked_later)
+  end
+
+  def test_a_try_put_in_an_array_by_a_line_a_later_build_walks_is_taken_back
+    stops("a try put in an Array on a line walked later", /has no such item/, passes: 6, on: COMPILER,
+          &EarlyTryGames.put_in_an_array_on_a_line_walked_later)
   end
 
   # How many times the game is built: its setup notes each.

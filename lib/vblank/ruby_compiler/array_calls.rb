@@ -778,6 +778,7 @@ module VBlank
         return nil if room.empty_for_good?
 
         site = nil_answer_site(node, name)
+        @builder.nil_answers.note_named(site) if room.words? || room.handles?
         if (@builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?) && !sure_place?(room, given)
           answer = read_or_nil(node, room, given, past_end: PLACE_READS.include?(name) && !@ruby_compiler_key_read)
           return note_nil_answer(answer, site)

@@ -20,11 +20,20 @@ module VBlank
     #
     # ### The reads tried as nil
     #
-    # They are tried once the build has settled with each of them stopping the game. Some lines take
-    # no value that may be nil yet, such as the end of a Range. Where one refuses the game, the
-    # reads whose answers it was given (#met_by) stop the game again, and it is built once more
-    # (RubyCompiler.stop_again). So no game is refused for a try, and a read that keeps its stop
-    # stops in plain words where Ruby has nil. It never goes on with a wrong number.
+    # A build is read again for many things, so a read left unproven is tried as nil from the next
+    # reading on (Places::NilTriedEarly), and one first met once the build has settled is tried
+    # then. Some lines take no value that may be nil yet, such as the end of a Range. Where one
+    # refuses the game, the reads whose answers it was given (#met_by) stop the game again, and it
+    # is built once more (RubyCompiler.stop_again, .without_refused_tries). So no game is refused
+    # for a try, and a read that keeps its stop stops in plain words where Ruby has nil. It never
+    # goes on with a wrong number.
+    #
+    # A refused try costs the readings since it was first tried, and nothing of it stays. What was
+    # learnt in them may rest on a nil that is not there, so the build goes back to what it knew
+    # before, gives the read its stop, and learns the rest again (RubyCompiler::GameBlock#taking_back).
+    # A try whose answer a later reading puts in an Array is taken back the same way. Every reading
+    # walks the whole game with its tries, the kept one too, so a line that takes no nil is met even
+    # where earlier readings left it out.
     #
     # ### Where an answer goes
     #
@@ -45,6 +54,7 @@ module VBlank
         @open_reads = {}
         @met = []
         @refused = Set.new
+        @named = Set.new
         # An error is found again only while something still holds it, so one the build has
         # dropped goes with its backtrace. Keys are compared with `eql?`, as a Hash's are, so two
         # errors of a game's own class that defines it can be taken for one.
@@ -56,6 +66,13 @@ module VBlank
       # (PerFrameVerbs#local_copy_for): what goes into it from here has nothing to do with what went
       # into it before.
       def note_variable_lent(name) = @variables_lent[name] += 1
+
+      # The read known by +site+ gives a String or a handle, whose answers #note does not follow
+      # into an Array for a read that stops the game.
+      def note_named(site) = @named << site
+
+      # The sites of +sites+ whose answer, a number, is put in an Array.
+      def into_arrays(sites) = sites.select { |site| !@named.include?(site) && reaches_array?(site) }
 
       # +value+ is what the read known by +site+ gives.
       def note(value, site) = value.handle? ? @flows[site] << spot_of(value) : @sites[value] = site
