@@ -93,6 +93,21 @@ class TestLocalView < Minitest::Test
     assert_equal [true, false], [first, second].map { |machine| painted_at?(machine, 8, 24) }
   end
 
+  # A line in the game loop keeps a record of what it showed, which a view's line cannot.
+  def test_tiled_words_of_a_view_in_the_game_loop_are_refused
+    error = assert_raises(ArgumentError) do
+      game do
+        screen :tiled
+        game_loop do
+          drawing_for_local_player { |me| draw_text "A", 8, 8, :white if me == 1 }
+        end
+      end.checked_program(err: nil, console: :gba)
+    end
+
+    assert_match(/in drawing_for_local_player/i, error.message)
+    assert_match(/above your game_loop, or in a scene/, error.message)
+  end
+
   def test_on_a_cartridge_the_player_is_the_first
     interpreter = Reference.new
     interpreter.run(game(&two_markers).program, frames: 3)

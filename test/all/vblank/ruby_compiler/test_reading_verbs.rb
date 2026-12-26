@@ -2217,23 +2217,22 @@ class TestReadingVerbs < Minitest::Test
     end
   end
 
-  # The verb called by game code, not by setup: its own error, as today.
-  def test_a_number_drawn_in_game_loop_is_refused_as_today
-    %i[compiled].each do |front_end|
-      refused("draw_number in game_loop", /Call draw_number once, above your game_loop/, on: front_end) do
-        screen :tiled
-        score = 0
-        game_loop do
-          score += 1
-          draw_number score, 8, 8, :white
-        end
+  # The verb called by game code, not by setup: it shows what the number is on its line.
+  def test_a_number_drawn_in_game_loop_shows_it
+    shows("draw_number in game_loop", passes: 3) do
+      screen :tiled
+      score = 0
+      game_loop do
+        score += 1 if score < 2
+        draw_number score, 8, 8, :white
+        score += 0
       end
     end
   end
 
   # A once's block runs as setup code of the once's while building (Once#run_as_setup), and its rules hold.
   def test_a_number_a_once_draws_is_left_to_the_once
-    refused("once { draw_number 5 }", /Call draw_number once, above your game_loop/, on: :compiled) do
+    refused("once { draw_number 5 }", /A `once` or `\|\|=` draws text or a number on a tiled screen/, on: :compiled) do
       screen :tiled
       game_loop { once { draw_number 5, 8, 8, :white } }
     end

@@ -701,23 +701,80 @@ class TestTiledText < Minitest::Test
 
   # --- friendly guardrails ---
 
-  def test_declaring_tiled_text_inside_the_loop_is_a_friendly_error
+  # A line in the game loop is drawn on each pass, and shows what its test and its number were on
+  # that line: what a later line makes of them shows on no frame.
+  def test_a_line_in_the_game_loop_shows_what_was_so_on_the_line
+    program = plain_ruby_program do
+      screen :tiled
+      n = 3
+      on = 0
+      game_loop do
+        on = 1
+        draw_text "A", 100, 20, :white if on == 1
+        draw_number n, 120, 20, :white, digits: 1
+        draw_text "B", 140, 20, :white if on == 0
+        on = 0
+        n = (n == 3 ? 4 : 3)
+      end
+    end
+
+    screen = game_player.run(program, frames: 3).screen
+    assert_glyph(screen, "A", 100, 20, WHITE)
+    refute_glyph(screen, "B", 140, 20, WHITE)
+  end
+
+  def test_a_number_inside_words_in_the_game_loop_shows_what_was_so_on_the_line
+    in_loop = plain_ruby_program do
+      screen :tiled
+      n = 4
+      game_loop do
+        n = 3
+        draw_text "HP #{n}", 100, 20, :white
+        n = 4
+      end
+    end
+    in_setup = plain_ruby_program do
+      screen :tiled
+      n = 3
+      draw_text "HP #{n}", 100, 20, :white
+      game_loop { n = 3 }
+    end
+
+    drawn, expected = [in_loop, in_setup].map { |program| game_player.run(program, frames: 3).screen }
+    assert_equal((100...180).flat_map { |x| (20...28).map { |y| expected.pixel(x, y) } },
+                 (100...180).flat_map { |x| (20...28).map { |y| drawn.pixel(x, y) } })
+  end
+
+  def test_a_line_in_the_game_loop_goes_as_the_pass_stops_drawing_it
+    program = plain_ruby_program do
+      screen :tiled
+      passes = 0
+      game_loop do
+        passes += 1
+        next if passes > 3
+
+        draw_text "A", 100, 20, :white
+      end
+    end
+
+    assert_glyph(game_player.run(program, frames: 3).screen, "A", 100, 20, WHITE)
+    refute_glyph(game_player.run(program, frames: 8).screen, "A", 100, 20, WHITE)
+  end
+
+  def test_tiled_text_under_every_is_a_friendly_error
     err = assert_raises(ArgumentError) do
-      b = Builder.new
-      b.instance_eval do
+      plain_ruby_program do
         screen :tiled
-        game_loop do
-          wait_vblank
-          draw_text "HI", 10, 10, :white # wrong: inside the loop
-        end
+        game_loop { every(30) { draw_text "HI", 10, 10, :white } }
       end
     end
     assert_match(/once, above your game_loop/, err.message)
+    assert_match(/not in a loop, `every`/, err.message)
   end
 
   # A number written in the program in a font of pictures is drawn as its digits' pictures, by the
   # steps that draw text. The message names the verb the game wrote.
-  def test_a_fixed_number_in_a_font_of_pictures_inside_the_loop_is_named_as_draw_number
+  def test_a_fixed_number_in_a_font_of_pictures_under_every_is_named_as_draw_number
     err = assert_raises(ArgumentError) do
       b = Builder.new
       b.instance_eval do
@@ -725,7 +782,7 @@ class TestTiledText < Minitest::Test
         ("0".."9").each { |digit| image(:"digit_#{digit}", "#" => :red) { (["#" * 8] * 8).join("\n") } }
         font :numerals, pictures: ("0".."9").to_h { |digit| [digit, :"digit_#{digit}"] }
         game_loop do
-          draw_number 42, 10, 10, font: :numerals, digits: 2
+          every(2) { draw_number 42, 10, 10, font: :numerals, digits: 2 }
         end
       end
     end

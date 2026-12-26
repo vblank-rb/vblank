@@ -51,7 +51,7 @@ module VBlank
         me = DSL::Value.new(self, @for_computer ? Build.local_player : Build.int(1))
         container = @container_stack.last
         before = container.children.size
-        yield me
+        drawing_view { yield me }
         views = container.children.drop(before)
         views.each { |statement| refuse_writes_outside_drawing!(statement) }
         @view_statements.concat(views)
@@ -182,6 +182,15 @@ module VBlank
       def kept_number_copy?(statement) = statement.kind == :set && statement.var.start_with?(Build::KEPT_VARIABLE_PREFIX)
 
       def view_line(node) = node.source ? "the line at #{node.source}" : "a line in the block"
+
+      # Runs a view's block, so that a verb can tell it is being drawn for one machine.
+      private def drawing_view
+        outer = @drawing_local_view
+        @drawing_local_view = true
+        yield
+      ensure
+        @drawing_local_view = outer
+      end
 
       # The names of the sprites the views draw. A view calls no routine
       # (#refuse_writes_outside_drawing!), so each is written under one of its statements.

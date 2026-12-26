@@ -1738,6 +1738,32 @@ module VBlank
         @ruby_compiler_stops_at_waits -= 1
       end
 
+      # What there was as a walk written out started: how many lines of words, how many waits for
+      # a frame asked for, and where its statements start.
+      WalkMark = Data.define(:lines, :waits, :statements)
+
+      # :nodoc:
+      def walk_mark = WalkMark.new(lines: @word_lines&.size || 0, waits: @waits_asked, statements: statement_mark)
+
+      # :nodoc:
+      #
+      # Raises where the walk written out since +mark+ drew words in the game loop or a scene and
+      # waited for a frame. Each round declared sprites of its own, so the words of one round stay
+      # on screen under the next. Where a caller takes the walk back at a wait (#stopping_at_waits),
+      # it is the caller's to say what becomes of it.
+      def refuse_words_in_waiting_walk!(mark)
+        line = @word_lines && @word_lines[mark.lines]
+        return unless line && @ruby_compiler_stops_at_waits.zero?
+        return unless @building_scene || @container_stack.any? { |block| keeps_words?(block) }
+        return unless @waits_asked > mark.waits || calls_waiting_routine?(mark.statements)
+
+        raise ArgumentError, "#{Messages::AuthorSource.file_and_line(line.source)}: A loop that waits for a " \
+                             "frame draws words here. Each round of the loop makes words of its own, and the " \
+                             "words of one round stay on the screen under the next. To fix this, draw the " \
+                             "words outside the loop. To show a count, keep the number in a variable and " \
+                             "draw that variable."
+      end
+
       private def stop_walk_that_waits
         raise RubyCompiler::Loops::PlayedWait if @ruby_compiler_stops_at_waits.positive?
       end

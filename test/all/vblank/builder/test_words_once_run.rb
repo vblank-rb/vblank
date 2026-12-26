@@ -355,6 +355,96 @@ class TestWordsOnceRun < Minitest::Test
     end
   end
 
+  def test_fixed_words_in_the_game_loop_show_once_their_line_has_run
+    program = plain_ruby_program do
+      screen :tiled
+      mode = :splash
+      scene(:splash) { draw_text "SPLASH", 0, 0, :white }
+      scene(:play) { draw_text "PLAY", 0, 8, :white }
+      call mode
+      4.times { wait_vblank }
+      mode = :play
+      game_loop do
+        draw_text "SCORE", 0, 16, :white
+        call mode
+      end
+    end
+
+    rows_each_frame(program, 4).drop(1).each.with_index(2) { |rows, frame| assert_equal({ 0 => "splash" }, rows, "frame #{frame}") }
+  end
+
+  def test_fixed_words_after_a_wait_do_not_show_before_it
+    program = plain_ruby_program do
+      screen :tiled
+      go = 0
+      game_loop do
+        if go == 0
+          draw_text "READY", 0, 0, :white
+          2.times { wait_vblank }
+          draw_text "SET", 0, 8, :white
+          2.times { wait_vblank }
+          go = 1
+        end
+        draw_text "GO", 0, 16, :white
+      end
+    end
+
+    seen = rows_each_frame(program, 10)
+    first = seen.find { |rows| rows.value?("go") }
+    assert_equal({ 0 => "ready", 1 => "set", 2 => "go" }, first, "the first frame that shows GO")
+    assert_equal({ 2 => "go" }, seen.last) if seen.size > 1
+  end
+
+  def test_a_number_read_by_name_shows_what_its_line_read
+    program = plain_ruby_program do
+      screen :tiled
+      score = 3
+      game_loop do
+        score = 1
+        draw_number :score, 0, 0, :white, digits: 1
+        score = 5
+      end
+    end
+
+    assert_rows(program, frames: 5, from: 3) { { 0 => "1" } }
+  end
+
+  def test_words_in_a_loop_written_out_that_waits_are_refused_in_the_game_loop
+    error = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        game_loop do
+          3.times do |i|
+            draw_number 3 - i, 0, 0, :white, digits: 1
+            2.times { wait_vblank }
+          end
+        end
+      end
+    end
+
+    assert_match(/loop that waits/, error.message)
+  end
+
+  def test_words_in_a_loop_written_out_that_waits_are_refused_in_a_scene
+    error = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        t = 0
+        mode = :play
+        scene(:play) do
+          3.times do |i|
+            t += 1
+            draw_number t, 0, 0, :white, digits: 1
+            wait_vblank
+          end
+        end
+        game_loop { call mode }
+      end
+    end
+
+    assert_match(/loop that waits/, error.message)
+  end
+
   def test_a_scene_picked_as_a_pause_starts_keeps_its_words_through_the_pause
     program = plain_ruby_program do
       screen :tiled

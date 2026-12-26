@@ -185,6 +185,7 @@ module VBlank
       @progress = progress
       @has_paced_loop = false  # set once a game_loop is pacing the program
       @dropped_syncs = 0       # `wait_vblank` calls the game loop already covers
+      @waits_asked = 0         # `wait_vblank` and `hold_frame` calls, those left out included
       @variables = Set.new     # every variable's name, in the order the game first named it
       @free_name_numbers = {}  # name → the number #free_variable_name last found free for it
       @fraction_vars = {}      # name → fraction bits, for variables that hold a fraction (see Fraction)

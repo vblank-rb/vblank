@@ -263,8 +263,8 @@ module VBlank
         x = column_for(x, chosen.text_width(text), within, "draw_text")
 
         # A tiled screen has no framebuffer to paint into, so text is drawn as little
-        # sprite glyphs the console composites each frame — declared once, like a
-        # sprite (see #draw_text_tiled).
+        # sprite glyphs the console composites each frame, placed by the build one set
+        # for each line (see #draw_text_tiled).
         if TILE_HARDWARE_MODES.include?(@screen_mode)
           require_hud_declared_once!("draw_text")
           return draw_text_tiled(text, x, y, colors, font, showing)
@@ -743,10 +743,9 @@ module VBlank
       # A tiled screen draws from tiles and sprites, not a framebuffer, so there's
       # nowhere for the bitmap draw_text/draw_number to plot pixels. Instead each
       # character becomes a tiny hardware sprite — one 8x8 glyph — that the console
-      # composites over the game every frame. Because a sprite is drawn for you each
-      # frame, tiled text is declared once (before the game loop, like `sprite`) and
-      # then stays; a live number's sprite chooses which digit to show from its value
-      # each frame, so it updates itself with nothing to call in the loop.
+      # composites over the game every frame. A line is one set of sprites, however many
+      # times it runs. Above the game loop the line is setup and its number is read again
+      # each frame; in the loop or a scene it shows what its line saw (Builder::WordLines).
 
       # A glyph fits in one 8x8 sprite tile.
       HUD_GLYPH_PX = 8  # :nodoc:
@@ -1188,13 +1187,13 @@ module VBlank
       end
 
       # Text a verb draws for you, rather than text the author placed — a `menu`'s rows.
-      # While this is in force, the "declare it once, above the game_loop" rule below
-      # does not apply.
+      # While this is in force, the rule below about where a line can be written does
+      # not apply.
       #
       # That is not the rule being weakened, because the rule was never about this text.
-      # It is about an author's own call site: tiled text is declared once and redrawn
-      # for you every frame, and making the author write the call above the loop is what
-      # makes that visible. A verb that owns its drawing has no call site to misplace —
+      # It is about an author's own call site: a line of tiled text is one set of sprites,
+      # so it cannot be where it runs many times. A verb that owns its drawing has no
+      # call site to misplace —
       # the author wrote `menu`, and where a menu goes is decided by menu's own rule,
       # which is per-frame work and the same on both screens.
       #
@@ -1216,28 +1215,40 @@ module VBlank
       end
 
       # The containers that are a test rather than a per-frame body — an `if` and its
-      # `else`. Text declared under one of these is declared once, like text at the top
-      # level, and shown while the test holds.
+      # `else`. Text under one of these is placed as text at the top level is, and
+      # shown while the test holds.
       CONDITION_CONTAINERS = %i[if else].freeze  # :nodoc:
 
-      # Tiled text is declared once and redrawn for you every frame, so it belongs at
-      # the top level (before game_loop), not inside the loop — declared inside, it
-      # would be re-added every frame and never make it into the frame's sprite list.
-      # Point at the fix rather than let a HUD silently fail to appear.
+      # Tiled words are sprites that the build places, one set for each line of the game. A line
+      # above the game loop, in a scene, or straight in the game loop is one set, and `if` and
+      # `else` around it say when it shows. The lines of a scene and of the game loop keep what
+      # they showed (Builder::WordLines). Any other block runs its lines some passes and not
+      # others, or several times over, so a line there is refused. A view's line keeps no record,
+      # so it is not one the game loop can hold.
       def require_hud_declared_once!(verb)
         return if @verb_owns_text # a menu's rows: the verb owns them, not the call site
-        return if @container_stack.length == 1 # only the program itself is open
         return if @building_scene # a scene declares its own HUD in its body (built once, off the loop)
-        # A test around the call is still one declaration, not a per-frame one: the block
-        # runs once while the program is built, and the condition rides onto the glyph so
-        # it is shown while the test holds (see Builder#gated_by_open_conditions). That is how a
-        # prompt blinks, so it is allowed — what stays refused is a per-frame body.
-        return if @container_stack.drop(1).all? { |open| CONDITION_CONTAINERS.include?(open.kind) }
 
-        raise ArgumentError,
-              "Call #{verb} once, above your game_loop. Do not call it inside the loop. " \
-              "On a tiled screen, the console redraws the text every frame (like a sprite). " \
-              "You declare it once and it stays. If it shows a value that changes, pass the variable and it updates itself."
+        open = @container_stack.drop(1)
+        return if open.all? { |block| CONDITION_CONTAINERS.include?(block.kind) }
+        return if !@drawing_local_view && open.all? { |block| CONDITION_CONTAINERS.include?(block.kind) || game_loop?(block) }
+
+        raise ArgumentError, words_placed_message(verb)
+      end
+
+      def game_loop?(block) = block.kind == :loop && block.parent.equal?(@program)
+
+      # Is +block+ a body whose lines keep what they showed: the game loop, or a scene's own?
+      def keeps_words?(block) = game_loop?(block) || (block.kind == :func && scene_routine_name?(block.name))
+
+      def words_placed_message(verb)
+        where = if @drawing_local_view
+                  "In drawing_for_local_player, call #{verb} above your game_loop, or in a scene."
+                else
+                  "Call #{verb} once, above your game_loop, or write it straight in your game_loop or a scene. " \
+                    "Under `if` and `else` is fine, but not in a loop, `every`, `after`, `once` or a `func`."
+                end
+        "#{where} On a tiled screen, the words are sprites that the build places, one set for each line."
       end
     end
   end

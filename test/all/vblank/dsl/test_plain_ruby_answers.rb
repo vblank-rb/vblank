@@ -9237,6 +9237,22 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_words_in_the_game_loop_show_what_their_line_saw
+    shows("words straight in the game loop, whose test and number a later line changes", passes: 4) do
+      screen :tiled
+      n = 0
+      flag = 0
+      game_loop do
+        n += 1 if n < 3
+        flag = n % 2
+        draw_text "A", 0, 0, :white if flag == 1
+        draw_number n, 16, 0, :white
+        flag = 0
+        n += 0
+      end
+    end
+  end
+
   def test_words_declared_above_the_loop_follow_the_game
     shows("a number declared above the game loop", drawn: [[:number, 7, 64, 0]]) do
       screen :tiled
