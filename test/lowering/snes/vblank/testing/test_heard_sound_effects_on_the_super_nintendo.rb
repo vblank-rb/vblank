@@ -8,12 +8,22 @@ require "tmpdir"
 # The build's sound player puts each recorded note in whichever place is free or ranks lowest
 # (Runtime::Recordings), and each place sounds on a voice of its own, so an effect struck again
 # lands on another voice, and the tune's next notes take the voices between. No list of voices hears
-# the effect without some of the tune. `hearing: :sound_effects` follows the voices the effects hold,
-# frame by frame, read off the sound player as the cartridge runs.
+# the effect without some of the tune. `hearing: :sound_effects` follows the voices the effects
+# hold, frame by frame, read off the sound player as the cartridge runs.
 #
 # The game is a tune whose eight recorded parts take every voice in turn, under an effect of one
 # recorded note, ranked above it and struck four times. Its answer key is the same game with the
 # tune never started, where the effect is the only sound.
+#
+# ### Where each strike ends
+#
+# What is heard says where a strike starts, how loud it is and its pitch, and not where it ends. The
+# comparison leaves a voice out from the first sample of the frame the sound player gives it back on
+# (HeardComparison, its effects side), and the cartridge sounds the effect on into that frame, until
+# the wake. So an end heard beside the tune is the comparison's own, and the ends are not compared
+# as heard. The writes to the sound chip hold them. A voice keyed off dies away at one fixed rate (a
+# release is 8 a sample with no setting: fullsnes, the DSP's envelope), and a voice keyed on again
+# stops at once, so the write that does either decides the whole end.
 class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   include VBlank::Testing::HeardAlike
 
@@ -27,9 +37,10 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
 # last whole frame it is heard on is the frame before that, on the tape's count from nought.
   LAST_WHOLE_FRAME = 199
 
-  # +tune+ starts the tune on the second pass; +volume+ is the effect's note's, and +note_length+ how many
-  # frames it sounds.
-  private def game(tune: true, volume: 12, note_length: 10)
+  # +tune+ starts the tune on the second pass; +volume+ is the effect's note's, and +note_length+
+  # how many frames it sounds. +spare_numbers+ are numbers the game keeps and nothing reads, which
+  # only make it longer to start.
+  private def game(tune: true, volume: 12, note_length: 10, spare_numbers: 0)
     VBlank.build("EFFECTS", console: :snes, out: nil, err: nil) do
       instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
       parts = Array.new(8) do |k|
@@ -40,7 +51,9 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
                          parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: :G5, length: note_length, volume: volume)])])
       sfx = sound_effects :sfx, [strike]
       pass = 0
+      spare = [0] * spare_numbers if spare_numbers.positive?
       game_loop do
+        spare[pass % spare.size] += 3 if spare_numbers.positive?
         pass += 1
         music.play 0 if tune && pass == 2
         STRIKES.each { |at| sfx.play 0 if pass == at }
@@ -51,51 +64,82 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
   private def listen = VBlank.playthrough("listen") { wait frames: TAPE_FRAMES }
 
   # The same, stopping on the last whole frame the effect is heard on (LAST_WHOLE_FRAME): the frame
-  # after it is only part of one, and #assert_effect_ends_on_the_same_wake holds that one.
+  # after it is only part of one.
   private def listen_to_the_last_whole_frame = VBlank.playthrough("listen") { wait frames: LAST_WHOLE_FRAME + 1 }
 
   KEY_ON = 0x4C
   KEY_OFF = 0x5C
+  # The sound unit's first mailbox, as the game's processor writes it. Each turn the game sends the
+  # sound unit is a new number there: one for each byte uploaded as the game starts, then one for
+  # each wake of the sound program. So two builds that upload the same count one wake as the same
+  # turn.
+  TURN_PORT = VBlank::Console::SNESHardware::APUIO0
 
-  # The frames, counted from one as the reader steps, on which the voice the effects' last strike
-  # took stops sounding it, from the sound chip's own register writes: the first key-off of that
-  # voice, and the first key-on of it (by the tune's next note); and the frame the sound player
-  # gives the voice back on, the first the effects no longer hold it. The voice is the one the
-  # sound player says the effects hold when the strike starts.
-  EffectEnds = Data.define(:key_off, :key_on, :handed_back)
+  # One strike of the effect, by the turn of the wake: the one that +ended+ its voice, with a
+  # key-off or with the next key-on there (the tune's), and the one the sound player +handed_back+
+  # the voice on, the first after which the effects no longer hold it. Either is nil where it never
+  # was.
+  Strike = Data.define(:ended, :handed_back)
 
-  private def frames_the_last_strike_ends_on(cartridge)
+  # A key-on or key-off the chip was written, and the frame as the cartridge stood at its end.
+  VoiceKey = Data.define(:turn, :register, :voices)
+  HeardFrame = Data.define(:turns, :held, :keys_written)
+
+  # Each strike of +cartridge+'s effect, in the order struck. A strike's voice is the one the sound
+  # player says the effects hold on its first frame, and its key-on is the last written to that
+  # voice by then.
+  private def strikes_of(cartridge)
+    frames, keys = frames_and_keys_of(cartridge)
+    starts = (1...frames.size).select { |at| frames[at - 1].held.empty? && !frames[at].held.empty? }
+    starts.map do |start|
+      voice = frames[start].held.first
+      bit = 1 << VBlank::Diagnostics::SNESProbe::VOICE_NAMES.index(voice)
+      keyed_on = (0...frames[start].keys_written).reverse_each.find do |at|
+        keys[at].register == KEY_ON && keys[at].voices.anybits?(bit)
+      end
+      refute_nil keyed_on, "a strike's voice is not keyed on by the end of its first frame"
+      ended = keys.drop(keyed_on + 1).find { |key| key.voices.anybits?(bit) }
+      handed_back = frames.drop(start + 1).find { |frame| !frame.held.include?(voice) }
+      Strike.new(ended: ended&.turn, handed_back: handed_back&.turns)
+    end
+  end
+
+  # The frames of +cartridge+ over the tape, and every key-on and key-off written over them.
+  private def frames_and_keys_of(cartridge)
     reader = VBlank::Playthroughs::Playthrough.power_on(cartridge)
     reader.step(1).watch_sound
-    frames = Array.new(TAPE_FRAMES) do |at|
+    turns = 0
+    keys = []
+    frames = Array.new(TAPE_FRAMES) do
       step = reader.step(1)
-      [at + 1, step.sound_writes, step.sound_effect_voices]
+      step.sound_writes.sort_by(&:sample).each do |write|
+        turns += 1 if write.chip == :port && write.address == TURN_PORT
+        next unless write.chip == :dsp && [KEY_ON, KEY_OFF].include?(write.address)
+        next if write.value.zero?
+
+        keys << VoiceKey.new(turn: turns, register: write.address, voices: write.value)
+      end
+      HeardFrame.new(turns: turns, held: step.sound_effect_voices, keys_written: keys.size)
     end
-    strike, _, voices = frames.each_cons(2).select { |before, after| before.last.empty? && !after.last.empty? }.map(&:last).last
-    voice = voices.first
-    later = frames.select { |at, _, _| at > strike }
-    first_write = lambda do |register|
-      bit = 1 << VBlank::Diagnostics::SNESProbe::VOICE_NAMES.index(voice)
-      later.find { |_, writes, _| writes.any? { |w| w.chip == :dsp && w.address == register && w.value.anybits?(bit) } }&.first
-    end
-    EffectEnds.new(key_off: first_write.call(KEY_OFF), key_on: first_write.call(KEY_ON),
-                   handed_back: later.find { |_, _, held| !held.include?(voice) }&.first)
+    [frames, keys]
   ensure
     reader&.close
   end
 
-  # With sound on the console's own wakes, a wake lands part-way into a frame, a few samples to a
-  # few tens of them. The frame an effect ends on is therefore only partly the effect's, and the
-  # loudest sample of that frame measures where in the wave those samples fall and not the effect
-  # (one cartridge ends it with a key-off, the other with the tune's key-on a few samples later).
-  # So the whole frames are held alike by what is heard (above) and that frame by the register
-  # writes: both effects end on the same wake.
-  private def assert_effect_ends_on_the_same_wake(ours, original)
-    wanted = frames_the_last_strike_ends_on(original).key_off
-    ended = frames_the_last_strike_ends_on(ours)
+  private def assert_effects_end_on_the_same_wakes(ours, original)
+    assert_strikes_end_alike strikes_of(original), strikes_of(ours)
+  end
 
-    refute_nil wanted, "the effect's voice is never keyed off with no tune"
-    assert_equal [wanted, wanted], [ended.handed_back, ended.key_on], "the effect's voice ends on a different wake"
+  # Every strike ends on one wake in both: with no tune it is keyed off on the wake the player gives
+  # its voice back, and beside the tune it is ended on that wake and given back on it.
+  private def assert_strikes_end_alike(wanted, got)
+    assert_equal STRIKES.size, wanted.size, "every strike is followed"
+    wanted.each do |strike|
+      refute_nil strike.ended, "a strike with no tune is never ended"
+      assert_equal strike.ended, strike.handed_back,
+                   "a strike with no tune is not ended as its voice is given back"
+    end
+    assert_equal wanted, got, "a strike is ended, or its voice handed back, on another wake"
   end
 
   private def every_voice = VBlank::Diagnostics::SNESProbe::VOICE_NAMES.to_a
@@ -122,103 +166,88 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
     refute compared.alike?
   end
 
-  # The effects alone are heard on the voices they hold at the end of each frame, so the chosen
-  # voices change at a frame's boundary. An effect's voice is handed to the tune at a wake part way
-  # through the frame after the effect's last sound, so the effect heard alone stops at that
-  # boundary and the original's, which has no tune to take the voice, rings on to the wake: measured
-  # 386 samples of the console's 48,000 a second (8.042 ms, a little under half a frame) at each of
-  # the four strikes, the same at all four; from a snapshot, where bsnes's sound after a load is a
-  # few samples off the console's, 382 at each. Every other thing the comparison reads (every note's
-  # start, loudness, pitch and tone, and that no note is missing or extra) is held as for any two
-  # cartridges; the end to the wake is held by #assert_effect_ends_on_the_same_wake, from the chip's
-  # own writes. An end any other distance apart is a difference, early or late: an end is placed to
-  # a sample, so one sample either side of the measure is read alike and two are not.
-  MEASURED_END_LATE_SAMPLES = 386
-  MEASURED_END_LATE_SAMPLES_FROM_A_SNAPSHOT = 382
-  SNES_RATE = VBlank::Diagnostics::SoundRecording::CARTRIDGE_RATES.fetch(:snes)
-  MEASURED_END_LATE_SECONDS = MEASURED_END_LATE_SAMPLES.fdiv(SNES_RATE)
-  ONE_SAMPLE_SECONDS = 1.0 / SNES_RATE
-
-  # The differences that are not an end the measured distance after the first's.
-  private def differences_but_the_measured_end(differences, samples: MEASURED_END_LATE_SAMPLES)
-    differences.reject do |difference|
-      found = difference.found
-      found.kind == :offset && ((found.got - found.expected) - samples.fdiv(SNES_RATE)).abs <= ONE_SAMPLE_SECONDS
-    end
+  private def effects_alone_beside(original, ours: game, presses: listen, **settings)
+    VBlank::Playthroughs::HeardComparison.play(presses, ours, original,
+                                               hearing: [:sound_effects, every_voice], **settings)
   end
 
-  private def assert_alike_but_for_the_ends_within_a_wake(compared, strikes: STRIKES.size, samples: MEASURED_END_LATE_SAMPLES)
-    others = differences_but_the_measured_end(compared.differences, samples: samples)
+  # Every difference but where a note ends (see "Where each strike ends" above): every note's start,
+  # loudness, pitch and tone, and that none is missing or extra.
+  private def assert_alike_but_for_the_ends(compared, strikes: STRIKES.size)
+    others = compared.differences.reject { |difference| difference.found.kind == :offset }
 
-    assert_empty others.map { |difference| [difference.found.kind, difference.found.at.round(3)] }, VBlank::Testing::HeardAlike.difference_message(compared)
+    assert_empty others.map { |difference| [difference.found.kind, difference.found.at.round(3)] },
+                 VBlank::Testing::HeardAlike.difference_message(compared)
     assert_operator compared.mixed.notes, :>=, strikes, "every strike is heard"
   end
 
-  # Nearest wrong either way: an end 8.5 ms after the first's, or 7.5 ms, is a difference, as is
-  # one two samples off the measure.
-  [[0.0085, "after"], [0.0075, "before"], [MEASURED_END_LATE_SECONDS + (2 * ONE_SAMPLE_SECONDS), "two samples after"],
-   [MEASURED_END_LATE_SECONDS - (2 * ONE_SAMPLE_SECONDS), "two samples before"], [-MEASURED_END_LATE_SECONDS, "early by the measure"]].each do |apart, name|
-    define_method(:"test_an_effect_end_#{name.tr(' ', '_')}_the_measured_distance_is_a_difference") do
-      end_apart = VBlank::Playthroughs::HeardDifference.new(found: VBlank::Diagnostics::SoundMatch::Difference.new(at: 1.0, kind: :offset, expected: 1.0, got: 1.0 + apart))
+  def test_the_effects_alone_sound_as_the_effect_with_no_tune
+    assert_alike_but_for_the_ends effects_alone_beside(game(tune: false))
+  end
 
-      assert_equal [end_apart], differences_but_the_measured_end([end_apart])
+  # Nearest wrong: the same effect a little quieter.
+  def test_a_quieter_effect_does_not_sound_alike_with_the_ends_left_out
+    quieter = effects_alone_beside(game(tune: false, volume: 6))
+
+    assert_raises(Minitest::Assertion) { assert_alike_but_for_the_ends quieter }
+  end
+
+  def test_each_strike_ends_on_the_same_wake_as_with_no_tune
+    assert_effects_end_on_the_same_wakes game, game(tune: false)
+  end
+
+  # A build that takes a little longer to start, or a frame longer, sounds and ends its effects the
+  # same: how long a game takes to start decides neither.
+  [33, 65].each do |numbers|
+    define_method(:"test_a_build_keeping_#{numbers}_more_numbers_ends_its_effects_the_same") do
+      longer = game(spare_numbers: numbers)
+      original = game(tune: false, spare_numbers: numbers)
+
+      assert_alike_but_for_the_ends effects_alone_beside(original, ours: longer)
+      assert_effects_end_on_the_same_wakes longer, original
     end
   end
 
-  # Each way of playing has its own measured end, and the other's is a difference.
-  def test_an_end_from_a_snapshot_is_not_the_measured_end_from_power_on_and_the_other_way_round
-    from_a_snapshot = VBlank::Playthroughs::HeardDifference.new(found: VBlank::Diagnostics::SoundMatch::Difference.new(at: 1.0, kind: :offset, expected: 1.0, got: 1.0 + (MEASURED_END_LATE_SAMPLES_FROM_A_SNAPSHOT.fdiv(SNES_RATE))))
-
-    assert_equal [from_a_snapshot], differences_but_the_measured_end([from_a_snapshot])
-    assert_empty differences_but_the_measured_end([from_a_snapshot], samples: MEASURED_END_LATE_SAMPLES_FROM_A_SNAPSHOT)
+  # Nearest wrong: an effect a frame short is ended a wake early.
+  def test_an_effect_a_frame_short_ends_on_an_earlier_wake
+    assert_raises(Minitest::Assertion) do
+      assert_effects_end_on_the_same_wakes game(note_length: 9), game(tune: false)
+    end
   end
 
-  def test_an_effect_end_the_measured_distance_after_is_not_a_difference
-    measured = VBlank::Playthroughs::HeardDifference.new(found: VBlank::Diagnostics::SoundMatch::Difference.new(at: 1.0, kind: :offset, expected: 1.0, got: 1.0 + MEASURED_END_LATE_SECONDS))
-
-    assert_empty differences_but_the_measured_end([measured])
+  # Nearest wrong the other way: an effect a frame long is ended a wake late.
+  def test_an_effect_a_frame_long_ends_on_a_later_wake
+    assert_raises(Minitest::Assertion) do
+      assert_effects_end_on_the_same_wakes game(note_length: 11), game(tune: false)
+    end
   end
 
-  private def effects_alone_beside(original, ours: game, presses: listen, **settings)
-    VBlank::Playthroughs::HeardComparison.play(presses, ours, original, hearing: [:sound_effects, every_voice], **settings)
-  end
+  # Nearest wrong, one strike at a time and one thing at a time, against what the effect with no
+  # tune was written.
+  def test_any_one_strike_ended_apart_from_its_wake_is_a_difference
+    wanted = strikes_of(game(tune: false))
+    wrongs = [
+      ->(strike) { strike.with(ended: strike.ended - 1) },          # ended a wake early
+      ->(strike) { strike.with(ended: strike.ended + 1) },          # ended a wake late
+      ->(strike) { strike.with(ended: nil, handed_back: nil) },     # never ended
+      ->(strike) { strike.with(ended: nil) }                        # given back, never ended
+    ]
 
-  def test_the_effects_alone_sound_as_the_effect_with_no_tune
-    assert_alike_but_for_the_ends_within_a_wake effects_alone_beside(game(tune: false))
-  end
+    wrongs.product((0...STRIKES.size).to_a).each do |wrong, at|
+      got = wanted.each_with_index.map { |strike, index| index == at ? wrong.call(strike) : strike }
 
-  # Nearest wrong: an effect a frame short ends 16.6 ms apart, past the wake.
-  def test_an_effect_a_frame_short_ends_further_apart_than_a_wake
-    short = effects_alone_beside(game(tune: false), ours: game(note_length: 9))
-
-    assert_raises(Minitest::Assertion) { assert_alike_but_for_the_ends_within_a_wake short }
-  end
-
-  # Nearest wrong the other way: the first cartridge's effect rings on to the wake and the
-  # second's is handed back half a frame early. The measured state is one-sided (ours alone stops
-  # early), so an end half a frame LATE in ours is a difference, though it is the same distance.
-  def test_an_effect_ending_half_a_frame_late_is_a_difference
-    late = effects_alone_beside(game, ours: game(tune: false))
-
-    assert_raises(Minitest::Assertion) { assert_alike_but_for_the_ends_within_a_wake late }
+      assert_raises(Minitest::Assertion) { assert_strikes_end_alike wanted, got }
+    end
   end
 
   # Each frame is heard on the voices held at its end, read a frame ahead, so the effect alone is
   # first and last heard on the frames the effect with no tune is. Its level is a little under,
   # where the chip plays the first samples of a strike's last frame before the change reaches it.
-  #
-  # Held at its strictest where it can be: the same frames and the level within 5 percent on every
-  # whole frame, and the register writes for the frame the effect ends on. That frame is cut off
-  # at a wake part-way through it, so what its loudest sample says is sample phase (see
-  # #assert_effect_ends_on_the_same_wake).
-  def test_the_effects_alone_start_and_end_on_the_effects_own_frames
-    assert_alike_but_for_the_ends_within_a_wake effects_alone_beside(game(tune: false), presses: listen_to_the_last_whole_frame)
-    assert_effect_ends_on_the_same_wake game, game(tune: false)
-  end
+  # Stopped on the last whole frame, the part of a frame after it is not judged.
+  def test_the_effects_alone_sound_alike_on_every_whole_frame
+    whole = effects_alone_beside(game(tune: false), presses: listen_to_the_last_whole_frame)
 
-  # Nearest wrong: the tune takes the voice back a wake early, as an effect a frame short does.
-  def test_an_effect_handed_back_a_wake_early_ends_on_another_wake
-    assert_raises(Minitest::Assertion) { assert_effect_ends_on_the_same_wake game(note_length: 9), game(tune: false) }
+    assert_alike_but_for_the_ends whole
   end
 
   def test_a_wrong_effect_is_named
@@ -230,8 +259,9 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
     assert_match(/the loudness is -?[\d.]+ dB in the first/, failure.message)
   end
 
-  # From a snapshot of a frame between two strikes, the effects alone are heard as from power-on: the
-  # console a frame ahead opens from the same snapshot and plays each frame first, as it does there.
+  # From a snapshot of a frame between two strikes, the effects alone are heard as from power-on:
+  # the console a frame ahead opens from the same snapshot and plays each frame first, as it does
+  # there.
   def test_the_effects_alone_are_heard_from_a_snapshot_as_from_power_on
     ours = game
     original = game(tune: false)
@@ -246,8 +276,8 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
       warm = heard.call(snapshots: snapshots)
 
       struck_after_the_start = STRIKES.count { |at| at > 95 }
-      assert_alike_but_for_the_ends_within_a_wake cold, strikes: struck_after_the_start
-      assert_alike_but_for_the_ends_within_a_wake warm, strikes: struck_after_the_start, samples: MEASURED_END_LATE_SAMPLES_FROM_A_SNAPSHOT
+      assert_alike_but_for_the_ends cold, strikes: struck_after_the_start
+      assert_alike_but_for_the_ends warm, strikes: struck_after_the_start
       # bsnes's sound after a load is within a few thousandths of the console's
       # (SNESKit#frames_sound_settles_after_load), and the comparison holds each to the same
       # standard, so the two both pass and are the same length.
