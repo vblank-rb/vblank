@@ -8,6 +8,10 @@
 #
 # A seed makes one source file, the same every time: a case that fails is read there, and the seed
 # that found a fault stays in the test's list.
+#
+# With `empty_arms:` a seed makes another game, with more tests of several shapes that have a side
+# with nothing in it, a write at the start of each other side, and objects picked by numbers the
+# game keeps as fields, an object's own among them.
 class RandomWalker
   # The names a method has to read, by what each holds.
   Names = Struct.new(:plies, :nums, :flags, :fracs) do
@@ -22,12 +26,13 @@ class RandomWalker
   MOST_DEPTH = 4
 
   # The file of seed +seed+: a module of that name holding the class and the game.
-  def self.source(seed) = new(seed).source
+  def self.source(seed, empty_arms: false) = new(seed, empty_arms: empty_arms).source
 
-  def self.module_name(seed) = "RandomWalk#{seed}"
+  def self.module_name(seed, empty_arms: false) = "#{empty_arms ? 'RandomArm' : 'RandomWalk'}#{seed}"
 
-  def initialize(seed)
+  def initialize(seed, empty_arms: false)
     @seed = seed
+    @empty_arms = empty_arms
     @random = Random.new(seed)
     @names_made = 0
     @methods = []
@@ -41,7 +46,7 @@ class RandomWalker
 
   def source
     <<~RUBY
-      module #{self.class.module_name(@seed)}
+      module #{self.class.module_name(@seed, empty_arms: @empty_arms)}
         Ply = Struct.new(:way)
 
         class Walker
@@ -51,7 +56,7 @@ class RandomWalker
             @plies = Array.new(4) { |i| Ply.new(i & 1) }
             @nums = [2, 0, 3, 1]
             @at = 1
-            @k = 0
+      #{"      @sel = 2\n" if @empty_arms}      @k = 0
             @on = false
             @fx = 0.5
             @log = 0
@@ -75,7 +80,7 @@ class RandomWalker
             @plies.each { |each| note(each.way); each.way = 0 if each.way > 4 }
             @nums.each { |each| note(each) }
             note(@at)
-            note(@on ? 1 : 0)
+      #{"      note(@sel)\n" if @empty_arms}      note(@on ? 1 : 0)
             note(@fx > 1.0 ? 1 : 0)
           end
         end
@@ -125,11 +130,14 @@ class RandomWalker
 
   def ply_expression(names)
     return pick(names.plies) if names.plies.any? && !one_in(5)
+    return pick(["@plies[@sel]", "@plies[@plies[@at].way & 3]", "@plies[@at]"]) if @empty_arms && one_in(2)
 
     pick(["@plies[@at]", "@plies[@at]", "@plies[3 - @at]", "@plies[@nums[@at] & 3]"])
   end
 
   def number_expression(names)
+    return pick(["@sel", "@nums[@sel]", "@at"]) if @empty_arms && one_in(5)
+
     pick([*names.nums, *names.nums, "@at", "@nums[@at]", "#{ply_expression(names)}.way", "@k", @random.rand(4).to_s])
   end
 
@@ -141,6 +149,8 @@ class RandomWalker
   def fraction_expression(names) = pick([*names.fracs, *names.fracs, "@fx", "@fx"])
 
   def write_statement(names)
+    return "@sel = (@sel + #{1 + @random.rand(3)}) & 3" if @empty_arms && one_in(6)
+
     case @random.rand(9)
     when 0, 1 then "#{ply_expression(names)}.way += #{1 + @random.rand(2)}"
     when 2 then "@at = (@at + #{1 + @random.rand(3)}) & 3"
@@ -209,6 +219,8 @@ class RandomWalker
 
   def statement(names, depth, methods, returns, loops)
     @budget -= 1
+    return empty_arm_statement(names, depth, methods, returns, loops) if @empty_arms && !@budget.negative? && depth <= MOST_DEPTH && one_in(4)
+
     kind = @budget.negative? || depth > MOST_DEPTH ? @random.rand(6) : @random.rand(22)
     case kind
     when 0, 1, 2 then [write_statement(names)]
@@ -258,6 +270,30 @@ class RandomWalker
     subject = number_expression(names)
     arms = Array.new(3) { indented(body(names.copy, depth + 1, methods, returns: returns, loops: loops)) }
     ["case #{subject}", "when 0", *arms[0], "when 1, 2", *arms[1], "else", *arms[2], "end"]
+  end
+
+  # A side of a test: nothing, or a write and the lines after it.
+  def side_of_test(names, depth, methods, returns, loops)
+    return [] if one_in(3)
+
+    indented([write_statement(names), *body(names.copy, depth + 1, methods, returns: returns, loops: loops)])
+  end
+
+  def empty_arm_statement(names, depth, methods, returns, loops)
+    sides = Array.new(3) { side_of_test(names, depth, methods, returns, loops) }
+    subject = number_expression(names)
+    flag = flag_expression(names)
+    case @random.rand(7)
+    when 0 then ["case #{subject}", "when 0", *sides[0], "when 1, 2", *sides[1], "else", *sides[2], "end"]
+    when 1 then ["case #{subject}", "in 0", *sides[0], "in 1 | 2", *sides[1], "else", *sides[2], "end"]
+    when 2 then ["case", "when #{subject} == 0", *sides[0], "when #{subject} < 3", *sides[1], "end"]
+    when 3 then ["if #{flag}", *sides[0], "elsif #{flag_expression(names)}", *sides[1], "else", *sides[2], "end"]
+    when 4 then ["unless #{flag}", *sides[0], *(one_in(2) ? ["else", *sides[1]] : []), "end"]
+    when 5 then ["(#{flag}) #{pick(['||', '&&'])} begin", *indented([write_statement(names), write_statement(names)]), "end"]
+    else
+      first, second = Array.new(2) { "(#{write_statement(names)})" }
+      ["(#{flag}) ? #{pick([["nil", second], [first, "nil"], [first, second]]).join(' : ')}"]
+    end
   end
 
   # A `while` or `until` that moves toward its end by itself.

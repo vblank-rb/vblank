@@ -86,6 +86,7 @@ class TestIRNode < Minitest::Test
     refute int(1).statement?
     assert halt.leaf?
     refute loop_(halt).leaf?
+    refute if_(int(1)).tap { |test| test.else = else_(halt) }.leaf?, "a test with lines on its other side alone holds statements"
   end
 
   # ========================================================================

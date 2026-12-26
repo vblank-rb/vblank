@@ -319,7 +319,9 @@ module VBlank
         %i[root var draw sound control data list].include?(category)
       end
 
-      def leaf? = @children.empty?
+      # Does this node hold no statements, its lines and a test's other side both
+      # (#statement_bodies)? A test with an empty first side and lines on its other is no leaf.
+      def leaf? = statement_bodies.empty?
 
       # The operands this node actually carries, and what each holds. Only the ones that were
       # given: a kind may declare a field that a particular node leaves alone (an `if` with

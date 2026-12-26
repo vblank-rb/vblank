@@ -166,6 +166,16 @@ class TestUnneededCopies < Minitest::Test
     assert_equal [5, 5, 5], [game_player.run(first_on_sides)[:y], game_player.run(after_change)[:y], game_player.run(after_test)[:z]]
   end
 
+  # A test with nothing on its first side still has its other side: a change there, before the
+  # read, keeps the copy.
+  def test_a_copy_read_after_a_change_on_the_side_a_test_takes_when_it_fails_is_kept
+    failing = if_(binop(:==, var_ref(:x), int(0))).tap { |test| test.else = else_(set(:x, int(9)), set(:y, var_ref(:t))) }
+    tree = program(set(:x, int(5)), set(:t, var_ref(:x)), failing, halt)
+
+    refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy read after the other side changes x was left out"
+    assert_equal 5, game_player.run(tree)[:y]
+  end
+
   # An item put at the end of a list changes no variable, and only that list: a copy read across one is not needed,
   # unless it copied an item or the length of that list.
   def test_a_copy_read_across_an_item_put_at_the_end_of_a_list

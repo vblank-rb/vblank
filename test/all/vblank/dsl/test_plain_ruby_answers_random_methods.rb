@@ -22,6 +22,15 @@ class TestPlainRubyAnswersRandomMethods < Minitest::Test
   # Seeds that only add to what is looked at.
   OTHER_SEEDS = (1..8).to_a.freeze
 
+  # Seeds of the games with empty sides (RandomWalker's `empty_arms:`) that a build once played
+  # wrong: a copy of a number was left out though a test with nothing on its first side changed
+  # that number on its other side.
+  EMPTY_ARM_SEEDS_ONCE_WRONG = [293, 807, 1026].freeze
+
+  # Seeds of the same games that only add to what is looked at. Those left out ask for a part of
+  # Ruby the compiler refuses.
+  OTHER_EMPTY_ARM_SEEDS = [1, 2, 4, 5, 6, 7, 8, 9].freeze
+
   def test_the_seeds_once_played_wrong
     SEEDS_ONCE_WRONG.each { |seed| check_seed(seed) }
   end
@@ -30,12 +39,16 @@ class TestPlainRubyAnswersRandomMethods < Minitest::Test
     OTHER_SEEDS.each { |seed| check_seed(seed) }
   end
 
+  def test_the_seeds_of_empty_sides
+    (EMPTY_ARM_SEEDS_ONCE_WRONG + OTHER_EMPTY_ARM_SEEDS).each { |seed| check_seed(seed, empty_arms: true) }
+  end
+
   # The game's file is written where a failure can be read, and left there if it fails.
-  private def check_seed(seed)
-    name = RandomWalker.module_name(seed)
+  private def check_seed(seed, empty_arms: false)
+    name = RandomWalker.module_name(seed, empty_arms: empty_arms)
     folder = Dir.mktmpdir(name)
     path = File.join(folder, "random_walk_#{seed}.rb")
-    File.write(path, RandomWalker.source(seed))
+    File.write(path, RandomWalker.source(seed, empty_arms: empty_arms))
     load path
     agrees("seed #{seed}, the game in #{path}", reads: %i[out], passes: PASSES, &Object.const_get(name).game)
     FileUtils.rm_rf(folder)
