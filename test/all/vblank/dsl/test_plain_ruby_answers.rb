@@ -5961,6 +5961,234 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Walks of an Array the walk changes, a Struct held across a change of its Array, names that
+  # share one, and what a setter of the game's own gives back.
+  def test_walks_that_change_the_array_and_names_that_share_one
+    agrees("each over an Array it clears", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1, 4]
+        q.each { |z| q.clear if z == s; n = n * 2 + z }
+        m += q.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("a walk inside a walk of the same Array, which grows", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        q.each do |a|
+          q.each do |b|
+            q << 2 if a == b && q.size < 5
+            n += a * b
+          end
+        end
+        m += q.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("each over a kept Array that shifts and grows", reads: %i[m n], passes: 6, on: COMPILER) do
+      xs = [3, 1, 4, 1, 5]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        xs.each { |z| n = n * 2 + z; xs << xs.shift + 1 if z.odd? }
+        xs.each_index { |q| xs[q] = xs[q] % 50; m += xs[q] * (q + 1) }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("each_with_index over Structs shifted to the end", reads: %i[m n], passes: 6, on: COMPILER) do
+      ps = [AnswerPlain.new(2, 1), AnswerPlain.new(4, 0), AnswerPlain.new(6, 1)]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        ps.each_with_index { |z, i| n = n * 2 + z.x; ps.push(ps.shift) if i == s % 3 }
+        m += ps[0].x
+        ps.each { |q| q.x = q.x % 50; q.y = q.y % 50; m += q.x * 3 + q.y; m *= 2 }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("each over Structs sorted again inside it", reads: %i[m n], passes: 6, on: COMPILER) do
+      ps = [AnswerPlain.new(2, 1), AnswerPlain.new(4, 0), AnswerPlain.new(6, 1)]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        ps.each { |z| z.x = (z.x * 7 + s) % 11; ps.sort_by! { |w| w.x * 3 + w.y }; n = n * 2 + z.x }
+        m += ps[0].x
+        ps.each { |q| q.x = q.x % 50; q.y = q.y % 50; m += q.x * 3 + q.y; m *= 2 }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("two names for a kept Array, then a sorted copy", reads: %i[m n], passes: 6, on: COMPILER) do
+      xs = [3, 1, 4, 1, 5]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        r = xs
+        r[s] += 1
+        xs[0] += 1
+        n += r.sum - xs[0]
+        r = xs.sort
+        r[0] += 5
+        n += xs[0]
+        xs.each_index { |q| xs[q] = xs[q] % 50; m += xs[q] * (q + 1) }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("a name picked between two Arrays", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        a = [1, 2]
+        b = [5, s]
+        c = s > 1 ? a : b
+        c[0] += 10
+        c << 3
+        n += a.sum * 3 + b.sum + a.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("each_with_index that deletes where it is", reads: %i[m n], passes: 6, on: COMPILER) do
+      xs = [3, 1, 4, 1, 5]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        xs.clear
+        xs << 3
+        xs << s
+        xs << 1
+        xs << 4
+        xs.each_with_index { |z, i| xs.delete_at(i) if z > s; n = n * 2 + z }
+        m += xs.sum
+        xs.pop while xs.size > 5
+        xs << 2 while xs.size < 5
+        xs.each_index { |q| xs[q] = xs[q] % 50; m += xs[q] * (q + 1) }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("delete_if whose block reads the size", reads: %i[m n], passes: 6, on: COMPILER) do
+      xs = [3, 1, 4, 1, 5]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        xs.clear
+        xs << 3
+        xs << s
+        xs << 1
+        xs << 4
+        xs.delete_if { |z| n += xs.size; z > 1 }
+        m += xs.size
+        xs.pop while xs.size > 5
+        xs << 2 while xs.size < 5
+        xs.each_index { |q| xs[q] = xs[q] % 50; m += xs[q] * (q + 1) }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("a while to the size, deleting and putting in front", reads: %i[m n], passes: 6, on: COMPILER) do
+      xs = [3, 1, 4, 1, 5]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        xs.clear
+        xs << 3
+        xs << s
+        xs << 1
+        xs << 4
+        i = 0
+        while i < xs.size
+          z = xs[i]
+          if z > s
+            xs.delete_at(i)
+            xs.unshift(0) if z == 4
+            n += i
+            next
+          end
+          i += 1
+        end
+        m += xs.sum + xs.size
+        xs.pop while xs.size > 5
+        xs << 2 while xs.size < 5
+        xs.each_index { |q| xs[q] = xs[q] % 50; m += xs[q] * (q + 1) }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("a Struct held across reject!", reads: %i[m n], passes: 6, on: COMPILER) do
+      ps = [AnswerPlain.new(2, 1), AnswerPlain.new(4, 0), AnswerPlain.new(6, 1)]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        z = ps[1]
+        ps.reject! { |w| w.x > 20 && w.y == 1 }
+        z.x += 1
+        n += ps.size + z.x
+        ps << ps[0].dup while ps.size < 3
+        ps.each { |q| q.x = q.x % 50; q.y = q.y % 50; m += q.x * 3 + q.y; m *= 2 }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("a Struct held across shift", reads: %i[m n], passes: 6, on: COMPILER) do
+      ps = [AnswerPlain.new(2, 1), AnswerPlain.new(4, 0), AnswerPlain.new(6, 1)]
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        z = ps[1]
+        ps.shift
+        z.x += 2
+        n += ps[0].x
+        ps << ps[0].dup
+        ps.each { |q| q.x = q.x % 50; q.y = q.y % 50; m += q.x * 3 + q.y; m *= 2 }
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("what a setter of the game's own gives back", reads: %i[m n], passes: 6, on: COMPILER) do
+      def lives = @lives || 0
+      def lives=(v)
+        @lives = v.clamp(0, 3)
+        99
+      end
+      def goes(s)
+        r = (self.lives = s + 2)
+        t = (self.lives += 1)
+        self.lives -= 5 if s == 2
+        r * 100 + t * 10 + lives
+      end
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        n += goes(s)
+        m %= 1009
+        n %= 1009
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5
