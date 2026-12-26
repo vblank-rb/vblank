@@ -15,7 +15,8 @@ class TestFrameStep < Minitest::Test
   Frames = VBlank::IR::Backends::GBA::Frames
   WIDE = 8 # pixels of bar per frame counted, so the reading is legible and hard to misread
 
-  # A game loop that shows the count as a bar and then burns +busy+ passes of an empty loop.
+  # A game loop that shows the count, one for each turn of its `once_a_frame` block, as a bar and
+  # then burns +busy+ passes of an empty loop.
   # Enough burning and the pass cannot finish inside one frame.
   #
   # The bar is drawn first and only its own rows are cleared, which matters on this screen: it is
@@ -26,11 +27,14 @@ class TestFrameStep < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      step = VBlank::DSL::Value.new(self, VBlank::IR::Build.var_ref(Frames::STEP))
+      passed = 0
+      shown = 0
+      once_a_frame { passed += 1 }
       spin = 0
       game_loop do
         fill_rect 0, 0, 240, 8, :black
-        draw_rect_at 0, 0, step * WIDE, 8, :white
+        draw_rect_at 0, 0, (passed - shown) * WIDE, 8, :white
+        shown = passed
         repeat(busy) { spin += 1 } if busy.positive?
       end
     end
@@ -73,14 +77,14 @@ class TestFrameStep < Minitest::Test
   # --- and what reads it -----------------------------------------------------------
 
   # A `once_a_frame` body is run once for each frame that really passed, which is the whole of
-  # the promise its name makes. Both numbers are drawn — how many frames the pass took, and how
-  # many times the body ran — so the test says they agree rather than merely that the body ran
-  # more than once.
+  # the promise its name makes. Both numbers are drawn — how many frames the screen showed since
+  # the last pass, and how many times the body ran — so the test says they agree
+  # rather than merely that the body ran more than once.
   private def counting_program(busy)
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      step = VBlank::DSL::Value.new(self, VBlank::IR::Build.var_ref(Frames::STEP))
+      seen = 0
       ticks = 0
       last = 0
       loops = 0
@@ -89,7 +93,9 @@ class TestFrameStep < Minitest::Test
       game_loop do
         loops += 1 # ...which the loop body does once a PASS, however many frames that took
         fill_rect 0, 0, 240, 24, :black
-        draw_rect_at 0, 0, step * WIDE, 8, :white
+        now = frames_since_power_on
+        draw_rect_at 0, 0, (now - seen) * WIDE, 8, :white
+        seen = now
         draw_rect_at 0, 12, (ticks - last) * WIDE, 8, :white
         last = ticks
         repeat(busy) { spin += 1 } if busy.positive?
@@ -137,7 +143,7 @@ class TestFrameStep < Minitest::Test
   def test_a_test_that_says_something_wild_is_held_at_the_cap
     run = Reference.new.frames_each_pass { 500 }.run(counting_program(0), frames: 3)
 
-    assert_equal Frames::MOST, reading(->(x, y) { run.screen.pixel(x, y) })
+    assert_equal Frames::MOST, reading(->(x, y) { run.screen.pixel(x, y) }, row: 16)
   end
 
   # A pass can be late once and not again, which is what a hitch is — and the number is read
@@ -185,13 +191,16 @@ class TestFrameStep < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
-      step = VBlank::DSL::Value.new(self, VBlank::IR::Build.var_ref(Frames::STEP))
+      passed = 0
+      shown = 0
+      once_a_frame { passed += 1 }
       beats = 0
       spin = 0
       game_loop do
         every(period) { beats += 1 }
         fill_rect 0, 0, 240, 24, :black
-        draw_rect_at 0, 0, step * WIDE, 8, :white
+        draw_rect_at 0, 0, (passed - shown) * WIDE, 8, :white
+        shown = passed
         draw_rect_at 0, 12, beats * WIDE, 8, :white
         repeat(busy) { spin += 1 } if busy.positive?
       end
