@@ -146,6 +146,61 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
     assert_match(/divided by 0/, err.string)
   end
 
+  # A divisor that a line before set to a number that is not 0, one number or one on each side of
+  # a test, can never stop the divide.
+  def test_a_divide_by_one_of_two_written_numbers_is_not_warned_of
+    refute_match(/divided by 0/, build_warnings_of do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        share = ChosenDivisor.share(across) + ChosenDivisor.share(share % 20)
+      end
+    end)
+  end
+
+  def test_a_divide_by_one_of_two_written_numbers_one_of_them_zero_is_warned_of
+    assert_match(/divided by 0/, build_warnings_of do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        frames = across.odd? ? 22 : 0
+        share = 100 / frames
+      end
+    end)
+  end
+
+  def test_a_divide_after_a_number_that_is_not_zero_changes_is_still_warned_of
+    assert_match(/divided by 0/, build_warnings_of do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        frames = 22
+        frames -= 22 if across > 5
+        share = 100 / frames
+      end
+    end)
+  end
+
+  # The loop's second turn divides by what its first left.
+  def test_a_divide_in_a_loop_that_changes_the_divisor_after_it_is_still_warned_of
+    assert_match(/divided by 0/, build_warnings_of do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        frames = 22
+        while across > 0
+          across -= 1
+          share = 100 / frames
+          frames = across
+        end
+      end
+    end)
+  end
+
   # A halt under a test the game makes ends the path before the raise, which Ruby never reaches.
   def test_a_halt_under_a_played_test_before_an_error_is_a_warning
     assert_warned do

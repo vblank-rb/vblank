@@ -247,7 +247,7 @@ module VBlank
         def if_line(statement, known)
           cond = statement.cond
           if guard?(statement) || (@context.run_ranges && lone_stop?(statement))
-            return drop_guard(statement) if @context.prove.call { guard?(statement) && truth_of(cond, known) == false } || always_false_in_run?(cond)
+            return drop_guard(statement) if @context.prove.call { truth_of(cond, known) == false } || always_false_in_run?(cond)
 
             refine(known, cond, false)
             return
@@ -267,9 +267,9 @@ module VBlank
           statement.else.nil? && statement.children.one? && statement.children.first.kind == :stop && statement.children.first.checked
         end
 
-        # A test with no other side whose one line is a stop of any kind: the game's own check of
-        # two ends in order is one, and is left out only where the ranges of the whole run show that
-        # it cannot fail.
+        # A test with no other side whose one line is a stop of any kind: a divide's check of its
+        # divisor, the game's own check of two ends in order. It is left out where the lines before
+        # it, or the ranges of the whole run, show that it cannot fail.
         def lone_stop?(statement)
           statement.else.nil? && statement.children.one? && statement.children.first.kind == :stop
         end

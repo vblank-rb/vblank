@@ -694,6 +694,10 @@ module CompilerFaults
     fault("a name the game block gives bare is no chosen name", "places",
           "return @builder.game_variable_marks.given_name(name) if object.is_a?(Builder)",
           "return @builder.game_variable_marks.chosen_name(name) if object.is_a?(Builder)", "chosen_names"),
+    fault("a divide check the lines above rule out is kept", "../ir/known_sizes",
+          "@context.prove.call { truth_of(cond, known) == false }",
+          "@context.prove.call { guard?(statement) && truth_of(cond, known) == false }",
+          "ir/guardrails/ir_guardrail_stop_from_power_on"),
     fault("the game block's mark saved: false is read from its class", "places",
           "        return @builder.game_variable_marks.unsaved?(name) if object.is_a?(Builder)\n", "", "chosen_names")
   ].freeze
