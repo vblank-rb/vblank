@@ -96,6 +96,63 @@ class TestBuildHelper < Minitest::Test
     ENV.update(saved)
   end
 
+  # A window plays an edited game from the places kept for it, which is quick. Two computers in a
+  # match must build one program, so a match's build takes no such start, and plays none kept.
+  def test_an_edited_game_in_a_window_starts_from_kept_places_and_a_match_does_not
+    Dir.mktmpdir do |folder|
+      file = File.join(folder, "dots.rb")
+      wide = File.join(folder, "wide.txt")
+      File.write(file, <<~GAME)
+        VBlank.game("DOTS", consoles: %i[gba]) do
+          screen :bitmap
+          wide = Integer(File.read(#{wide.dump}))
+          x = 0
+          game_loop do
+            x += 1
+            fill_rect x, 10, wide, 8, :white
+          end
+        end
+      GAME
+      # A record keeps the environment variables its build read, so this process asks with the
+      # helper's.
+      started_with("VBLANK_LOG" => "info", "VBLANK_PARALLEL" => "1",
+                   "VBLANK_CACHE_KNOWN_PATH" => File.join(folder, "known")) do
+        library = VBlank::Live::WrittenGames.library_key
+        slot = VBlank::Live::WrittenGames::Slot.new(File.join(folder, "slot"))
+        asked = { game_file: file, console: :gba, settings: {}, slot: slot, library: library, match: true }
+        current = ->(exact) { slot.current?(console: :gba, settings: {}, library: library, match: true, exact: exact) }
+        File.write(wide, "8")
+        helper_said(folder, asked)
+        File.write(wide, "9")
+
+        said = helper_said(folder, asked)
+
+        assert_match(/\[known seed\] used: \d+ places/, said)
+        assert current.(false)
+        refute current.(true)
+
+        said = helper_said(folder, asked.merge(exact: true))
+
+        refute_match(/\[known seed\] used/, said)
+        assert current.(true)
+      end
+    end
+  end
+
+  # What a helper asked as +asked+ printed.
+  private def helper_said(folder, asked)
+    asked[:slot].prepare
+    command = VBlank::Live::BuildHelper.command_line(**asked)
+    errors = File.join(folder, "errors.txt")
+    heard, telling = IO.pipe
+    pid = Process.spawn(*command, VBlank::Live::BuildWatch::PIPE_FD => telling, in: File::NULL, err: errors)
+    telling.close
+    said = heard.read
+    Process.wait(pid)
+    assert_match(/written/, said, File.read(errors))
+    File.read(errors)
+  end
+
   # The helper is the process that builds for the window, so what it says is what the window shows.
   def test_the_helper_names_the_line_of_a_misspelled_name
     Dir.mktmpdir do |folder|

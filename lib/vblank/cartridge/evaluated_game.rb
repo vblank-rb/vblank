@@ -48,7 +48,8 @@ module VBlank
         game_folder = block.game_folder if block.is_a?(RubyCompiler::GameBlock)
         Original::RoutineBuild.keeping_packs_for_one_build do
           RubyCompiler.serializing_build(block) do
-            RubyCompiler::BuildPlace.reporting(progress, game_folder) { build_game(block, make, options) }
+            seed = known_seed(block, options, settings, screen_as_asked)
+            RubyCompiler::BuildPlace.reporting(progress, game_folder) { build_game(block, make, seed) }
           end
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
@@ -56,30 +57,89 @@ module VBlank
         @program = @builder.program.mark_written!
       end
 
-      # Builds +block+, from a kept seed where one serves, in as many rounds as it takes.
-      private def build_game(block, make, options)
-        seed = RubyCompiler::KnownSeed.new(block, options) if block.is_a?(RubyCompiler::GameBlock) && RubyCompiler::KnownSeed.enabled?
+      # The seed of the game +block+ is (RubyCompiler::KnownSeed), or nil. A block that knows places
+      # already, as one built again to keep less in work memory does, has none: a seed's places
+      # would take the place of its own.
+      private def known_seed(block, options, settings, screen_as_asked)
+        return unless block.is_a?(RubyCompiler::GameBlock) && block.known.empty?
+        return unless RubyCompiler::KnownSeed.enabled?
+
+        RubyCompiler::KnownSeed.new(block, options, [settings, screen_as_asked])
+      end
+
+      # Builds +block+: in one round where the game is unchanged since +seed+ kept its last round,
+      # and else from the places it kept or from nothing, in as many rounds as it takes.
+      private def build_game(block, make, seed)
         kept = seed&.read
+        last_round = seed&.read_last_round
+        unchanged = seed && seed.unchanged?(last_round) && kept_round_settles?(block, make, seed, last_round)
+        build_in_rounds(block, make, seed, kept) unless unchanged
+        @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
+      ensure
+        @block.release_builder if @block.is_a?(RubyCompiler::GameBlock)
+      end
+
+      # Builds +block+ from the places of +kept+ where this build may start from those of a game
+      # since edited, and else from nothing, and keeps what it settled on.
+      private def build_in_rounds(block, make, seed, kept)
         outcome = if kept.nil? then :none
+                  elsif !seed.edited_start_allowed? then :not_allowed
                   elsif !kept.worth_trying? then :left_alone
                   else seeded_round_settles?(block, make, kept) ? :accepted : :rejected
                   end
         say_seed_not_tried(outcome) if seed
         if outcome == :accepted
           seed.note_accepted(kept)
+          seed.note_edited_start
           run_rounds(@first_try, make) if @first_try
         else
-          seeded = false
-          run_rounds(block, make) do |settled|
-            next if seed.nil? || seeded
+          written = false
+          run_rounds(block, make) do |settled, last, earlier_seconds|
+            next if seed.nil?
 
-            seeded = true
-            seed.write(settled, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, settled.known))
+            unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, settled.known)
+            seed.write(settled, kept, outcome, unneeded: unneeded) unless written
+            written = true
+            next unless last
+
+            seed.write_last_round(settled, @builder.program, unneeded: unneeded, saved_seconds: earlier_seconds)
           end
         end
-        @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
-      ensure
-        @block.release_builder if @block.is_a?(RubyCompiler::GameBlock)
+      end
+
+      # Builds the last round of an unchanged game, as +settled+ (RubyCompiler::KnownSeed::Settled)
+      # kept it, and tells whether it is the game's build. Where it is not, the game is built as one
+      # that changed.
+      private def kept_round_settles?(block, make, seed, settled)
+        block.note_outside
+        start = rebuilt_from(block, settled.start)
+        if settled.stops_kept
+          start.trying(rebuilt_from(block, settled.stops_kept), settled.tried.to_set)
+        end
+        @block = start
+        again = RubyCompiler.build_onces_known(start) { run_block(start, make) }
+        return reject_seed(start, "a once or a changing object needed another round") if again
+
+        learnt = RubyCompiler.next_build(start, @builder)
+        unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, start.known) - settled.unneeded
+        unless learnt.nil? && unneeded.empty?
+          added = learnt ? (learnt.known - start.known).size : 0
+          return reject_seed(start, "#{added} places added, #{unneeded.size} not needed")
+        end
+
+        unless seed.same_program?(settled, @builder.program)
+          return reject_seed(start, "the game it made is not the game kept: something the record does not see changed")
+        end
+
+        VBlank.logger.info("known seed") { "used: the game is unchanged, one round" }
+        true
+      rescue StandardError => e
+        reject_seed(start, "the round stopped with #{e.class}")
+      end
+
+      private def rebuilt_from(block, start)
+        block.rebuilt_with(known: start.known.to_set.freeze, room_classes: start.room_classes.to_set.freeze,
+                           watched_locals: start.watched_locals.to_set.freeze)
       end
 
       # Builds +block+ once knowing the places of +kept+ (RubyCompiler::KnownSeed), and tells whether that round is the
@@ -89,8 +149,7 @@ module VBlank
         # What the game keeps outside its build is noted before the seeded round changes it, so a build that
         # starts again puts it back as after any earlier round.
         block.note_outside
-        seeded = block.rebuilt_with(known: kept.known.to_set.freeze, room_classes: kept.room_classes.to_set.freeze,
-                                    watched_locals: kept.watched_locals.to_set.freeze)
+        seeded = rebuilt_from(block, kept)
         @block = seeded
         again = RubyCompiler.build_onces_known(seeded) { run_block(seeded, make) }
         return reject_seed(seeded, "a once or a changing object needed another round") if again
@@ -121,6 +180,8 @@ module VBlank
         case outcome
         when :none then VBlank.logger.info("known seed") { "miss: none is kept for this game and console" }
         when :left_alone then VBlank.logger.info("known seed") { "left alone: it did not fit the builds before" }
+        when :not_allowed
+          VBlank.logger.info("known seed") { "not used: this build starts from nothing" }
         end
       end
 
@@ -130,14 +191,18 @@ module VBlank
         false
       end
 
-      # Builds +block+ from the start until a round settles, and yields each round that settled: the
-      # last one, and before it the one whose reads past an Array's end are tried as nil next.
+      # Builds +block+ from the start until a round settles, and yields each round that settled with
+      # whether it is the last and the CPU seconds the rounds before it took: the last one, and
+      # before it the one whose reads past an Array's end are tried as nil next.
       private def run_rounds(block, make)
+        earlier_seconds = 0
         while block
           round = @block = block
+          began = RubyCompiler::KnownSeed.cpu_seconds
           again = RubyCompiler.build_onces_known(round) { run_block(round, make) }
           block = RubyCompiler.next_reading(round, @builder, again)
-          yield round if block_given? && (block.nil? || first_try?(block, round))
+          yield round, block.nil?, earlier_seconds if block_given? && (block.nil? || first_try?(block, round))
+          earlier_seconds += RubyCompiler::KnownSeed.cpu_seconds - began
           round.release_builder if round.is_a?(RubyCompiler::GameBlock)
         end
       end

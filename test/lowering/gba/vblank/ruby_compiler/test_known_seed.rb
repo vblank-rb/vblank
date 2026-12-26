@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "vblank/live"
 require "digest"
 require "fileutils"
+require "open3"
+require "rbconfig"
 require "stringio"
 require "tmpdir"
 
@@ -35,7 +38,7 @@ end
 # Notes the setup block of each game a seed is asked for, in a test that sets
 # Ractor.current[:seed_setups].
 module SeedSetupLog
-  def initialize(block, options)
+  def initialize(block, *, **)
     Ractor.current[:seed_setups]&.push(block.setup)
     super
   end
@@ -94,9 +97,26 @@ class TestKnownSeed < Minitest::Test
 
   private def digest_of_build(forced: true) = digest_of(game_counting_runs, forced: forced)
 
-  private def digest_of(game, forced: true)
-    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: forced) do
+  # +game+ built with the seed, as a test's library call builds it: with no record of what it reads.
+  private def build_with_seed(game, settings: {})
+    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: true) do
+      game.build_rom(console: :gba, settings: settings, from_cache: false, out: StringIO.new, err: StringIO.new)
+    end
+  end
+
+  private def forget_what_was_logged
+    @said.truncate(0)
+    @said.rewind
+  end
+
+  # The cartridge of +game+, built as `vblank run` builds: allowed to start from the places kept
+  # for a game since edited, unless +from_kept_places+ is false, as for `vblank build`.
+  private def digest_of(game, forced: true, from_kept_places: true)
+    built = lambda do |*|
       Digest::SHA256.hexdigest(game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
+    end
+    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: forced) do
+      from_kept_places ? VBlank::RubyCompiler::KnownSeed.starting_from_kept_places(err: StringIO.new, &built) : built.call
     end
   end
 
@@ -269,11 +289,7 @@ class TestKnownSeed < Minitest::Test
 
   private def shareable_setup_runs = File.exist?(SeedShared::RUNS_FILE) ? File.size(SeedShared::RUNS_FILE) : 0
 
-  private def digest_of_shareable_build
-    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: true) do
-      Digest::SHA256.hexdigest(shareable_game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
-    end
-  end
+  private def digest_of_shareable_build = digest_of(shareable_game)
 
   def test_a_seed_that_lacks_a_place_is_rejected_and_the_bytes_are_the_same
     first = digest_of_build
@@ -379,5 +395,317 @@ class TestKnownSeed < Minitest::Test
     yield known
     File.binwrite(path, Marshal.dump(entry.with(known: known, strikes: strikes,
                                                 unneeded: unneeded_extra ? (known - entry.known).to_a : entry.unneeded)))
+  end
+
+  # --- an unchanged game, and one edited since ---
+
+  # The block, a build, run with what it reads recorded, as `vblank build` and `vblank run` run
+  # theirs. The temporary folder stands for the game's: a build also reads the files of constants
+  # other tests made there, which would make the record one that is never current.
+  private def recording(&)
+    VBlank::Live::BuildInputs.recording(game_folder: Dir.tmpdir, &)
+  end
+
+  private def digest_of_recorded_build(game)
+    digest = nil
+    recording { digest = digest_of(game, from_kept_places: false) }
+    digest
+  end
+
+  private def digest_with_no_seed(game)
+    Digest::SHA256.hexdigest(game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
+  end
+
+  # A game whose reads go past the end of an Array until +modulus_file+ says otherwise: what is kept
+  # for the one is wrong for the other.
+  private def game_reading_by_a_modulus(modulus_file)
+    runs_file = @runs_file
+    VBlank.game("SEEDED", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :tiled
+      modulus = Integer(File.read(modulus_file))
+      ys = [4, 5, 6]
+      last = 0
+      t = 0
+      game_loop do
+        t += 1
+        u = ys[t % modulus]
+        draw_number t, :right, 10, :white, digits: 2
+        last = u if u
+        last = u
+        draw_number last, :right, 20, :white, digits: 2 if last
+      end
+    end
+  end
+
+  def test_an_unchanged_game_is_read_once_stops_and_all_and_builds_the_same_bytes
+    game = game_reading_past_the_end(ends_range: true)
+    first = digest_of_recorded_build(game)
+    forget_setup_runs
+
+    again = digest_of_recorded_build(game)
+
+    assert_equal 1, setup_runs, "what was kept is the whole answer, so one reading builds it"
+    assert_equal first, again
+    assert_equal digest_with_no_seed(game), again
+  end
+
+  def test_a_game_that_reads_a_changed_file_is_built_from_nothing
+    modulus_file = File.join(@folder, "modulus")
+    File.write(modulus_file, "4")
+    game = game_reading_by_a_modulus(modulus_file)
+    digest_of_recorded_build(game)
+    File.write(modulus_file, "3")
+    forget_setup_runs
+
+    edited = digest_of_recorded_build(game)
+    runs = setup_runs
+
+    assert_equal digest_with_no_seed(game), edited, "the same source gives the same cartridge, whatever was built before"
+    assert_operator runs, :>, 1
+
+    # An edit after which the game still takes more than two readings: what its build keeps serves
+    # the next one.
+    File.write(modulus_file, "5")
+    edited = digest_of_recorded_build(game)
+    forget_setup_runs
+
+    assert_equal edited, digest_of_recorded_build(game)
+    assert_equal 1, setup_runs
+  end
+
+  # `vblank build` and `vblank run` build one game with other settings of the build, so each keeps a
+  # last round of its own.
+  def test_a_build_of_other_settings_keeps_a_last_round_of_its_own
+    runs_file = @runs_file
+    game = VBlank.game("SEEDED", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :bitmap
+      wide = setting(:wide, 8)
+      xs = [4, 5, 6]
+      last = 0
+      t = 0
+      game_loop do
+        t += 1
+        u = xs[t % 4]
+        last = u if u
+        last = u
+        fill_rect last, 10, wide, 8, :white if last
+      end
+    end
+    recording { build_with_seed(game, settings: {}) }
+    forget_what_was_logged
+
+    recording { build_with_seed(game, settings: { wide: 16 }) }
+
+    refute_match(/used: the game is unchanged/, @said.string)
+    forget_what_was_logged
+    recording { build_with_seed(game, settings: {}) }
+
+    assert_match(/used: the game is unchanged/, @said.string)
+  end
+
+  def test_a_build_again_to_keep_less_in_work_memory_keeps_its_stops
+    reading_past_the_end = proc do
+      screen :bitmap
+      ball = SeedBall.new(0)
+      items = [1, 2, 3]
+      game_loop do
+        ball.x += 1
+        items[0] = ball.x & 3
+        last = items[ball.x & 7]
+        fill_rect ball.x, 10, 8, 8, :white
+      end
+    end
+    options = VBlank::Cartridge::Options.new.with(console: :gba, consoles: %i[gba])
+    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: true) do
+      recording do
+        VBlank::Console.for(:gba).load_lowering
+        settled = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(reading_past_the_end), options: options).settled_block
+        assert_predicate settled, :tried_nil_answers?, "the game's first build tries its read as nil"
+
+        stopping = VBlank::Cartridge::EvaluatedGame.new(settled.stopping_again([]), options: options).settled_block
+
+        refute_predicate stopping, :tried_nil_answers?, "kept findings took the stops away again"
+      end
+    end
+  end
+
+  def test_a_build_allowed_to_start_from_kept_places_says_so_only_when_it_stands
+    calls = 0
+    said = StringIO.new
+    digest_of_build # keeps the places
+
+    result = VBlank::RubyCompiler::KnownSeed.starting_from_kept_places(err: said) do |err|
+      build_with_seed(game_counting_runs)
+      calls += 1
+      err.puts "from places of a game since edited" if calls == 1
+      raise VBlank::BuildError, "from places of a game since edited" if calls == 1
+
+      err.puts "from nothing"
+      :built
+    end
+
+    assert_equal [2, :built], [calls, result]
+    assert_equal "from nothing\n", said.string
+  end
+
+  def test_a_refusal_of_a_build_that_started_from_nothing_is_told_at_once
+    calls = 0
+    said = StringIO.new
+
+    assert_raises(VBlank::BuildError) do
+      VBlank::RubyCompiler::KnownSeed.starting_from_kept_places(err: said) do |err|
+        calls += 1
+        err.puts "the reasons"
+        raise VBlank::BuildError, "stopped"
+      end
+    end
+
+    assert_equal 1, calls
+    assert_equal "the reasons\n", said.string
+  end
+
+  # A game whose reads past an Array's end depend on +modulus+, a line of Ruby that gives a number.
+  # Its readings take long beside what keeping the last one does (the rows drawn give them work), so
+  # a build in a process of its own keeps it.
+  private def write_game_reading_by(path, modulus:, before: "")
+    File.write(path, <<~GAME)
+      #{before}
+      VBlank.game "BY", consoles: %i[gba] do
+        screen :bitmap
+        modulus = #{modulus}
+        xs = [4, 5, 6]
+        last = 0
+        t = 0
+        game_loop do
+          t += 1
+          u = xs[t % modulus]
+          last = u if u
+          last = u
+          fill_rect last, 10, 8, 8, :white if last
+          48.times { |row| fill_rect row, 40, 1, 1, :red if last }
+        end
+      end
+    GAME
+  end
+
+  # `vblank build` of the game at +path+ run as a person runs it, in a process of its own, its
+  # places kept in the folder +known+ names: what it said, and the digest of the cartridge.
+  private def vblank_build(path, known: "known")
+    env = { "VBLANK_LOG" => "info", "VBLANK_PARALLEL" => "1", "VBLANK_CACHE_KNOWN_PATH" => File.join(@folder, known) }
+    out = File.join(@folder, "built.gba")
+    command = [RbConfig.ruby, "-I", VBlank.root.join("lib").to_s, VBlank.root.join("bin", "vblank").to_s, "build", path, "-o", out]
+    said, status = Open3.capture2e(env, *command)
+    assert_predicate status, :success?, said
+    [said, Digest::SHA256.file(out).hexdigest]
+  end
+
+  def test_vblank_build_of_an_unchanged_game_reads_it_once
+    path = File.join(@folder, "unchanged.rb")
+    write_game_reading_by(path, modulus: "4")
+
+    first_said, first = vblank_build(path)
+    said, again = vblank_build(path)
+
+    assert_match(/known seed\] last round kept/, first_said)
+    assert_match(/used: the game is unchanged/, said)
+    assert_equal first, again
+  end
+
+  # A file that was not there when the game was built is no file the build read, so the record does
+  # not see it appear. The game the kept findings make is another, so it is built from nothing.
+  def test_an_edit_the_record_does_not_see_builds_what_a_build_from_nothing_builds
+    path = File.join(@folder, "optional.rb")
+    write_game_reading_by(path, modulus: "defined?(LOCAL_MODULUS) ? LOCAL_MODULUS : 4",
+                                before: "begin\n  require_relative \"local\"\nrescue LoadError\n  nil\nend")
+    vblank_build(path)
+    File.write(File.join(@folder, "local.rb"), "LOCAL_MODULUS = 3\n")
+
+    said, edited = vblank_build(path)
+    _, from_nothing = vblank_build(path, known: "empty")
+
+    refute_match(/used: the game is unchanged/, said)
+    assert_equal from_nothing, edited
+  end
+
+  # What a build read is taken down after the game's files are loaded, so a file saved in between is
+  # kept with its new text and the findings of its old.
+  def test_a_file_saved_while_the_build_runs_is_built_from_nothing_next_time
+    path = File.join(@folder, "saved.rb")
+    File.write(File.join(@folder, "local.rb"),
+               "LOCAL_MODULUS = 4\nFile.write(__FILE__, \"LOCAL_MODULUS = 3\\n\")\n")
+    write_game_reading_by(path, modulus: "LOCAL_MODULUS", before: "require_relative \"local\"")
+    vblank_build(path)
+
+    said, edited = vblank_build(path)
+    _, from_nothing = vblank_build(path, known: "empty")
+
+    refute_match(/used: the game is unchanged/, said)
+    assert_equal from_nothing, edited
+  end
+
+  def test_a_game_read_once_keeps_no_last_round
+    runs_file = @runs_file
+    game = VBlank.game("ONCE", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :bitmap
+      game_loop { fill_rect 1, 2, 3, 4, :white }
+    end
+    digest_of_recorded_build(game)
+
+    assert_equal 1, setup_runs
+    assert_empty Dir.glob(File.join(@folder, "*.*.known"))
+  end
+
+  def test_a_last_round_is_kept_where_what_it_saves_took_clearly_longer_than_keeping_it
+    assert VBlank::RubyCompiler::KnownSeed.worth_keeping?(0.5, 0.05)
+    refute VBlank::RubyCompiler::KnownSeed.worth_keeping?(0.1, 0.05)
+  end
+
+  def test_a_file_written_again_changes_the_state_of_its_folder
+    file = File.join(@folder, "part.rb")
+    File.write(file, "one")
+    before = VBlank::RubyCompiler::KnownSeed.files_state(@folder)
+
+    assert_equal before, VBlank::RubyCompiler::KnownSeed.files_state(@folder)
+
+    File.write(file, "two")
+    File.utime(Time.now, File.mtime(file) + 1, file)
+
+    refute_equal before, VBlank::RubyCompiler::KnownSeed.files_state(@folder)
+  end
+
+  # The limit KnownSeed states. What a command prints is nothing the build read, and where all it
+  # does is take away the reason a read stops the game, the program is the same with the stop kept:
+  # the game then stops where a build from nothing gives nil.
+  def test_an_unseen_input_that_only_takes_away_the_reason_for_a_stop_leaves_the_stop
+    path = File.join(@folder, "limit.rb")
+    File.write(path, <<~GAME)
+      VBlank.game "LIMIT", consoles: %i[gba] do
+        screen :bitmap
+        debug = `cat '\#{File.join(__dir__, "debug")}' 2>/dev/null` == "on"
+        ys = [4, 5, 6]
+        last = 0
+        t = 0
+        game_loop do
+          t += 1
+          u = ys[t % 4]
+          range = 0...u if debug
+          last = last + u if t % 4 != 3
+          fill_rect last % 200, 10, 8, 8, :white
+          48.times { |row| fill_rect row, 40, 1, 1, :red }
+        end
+      end
+    GAME
+    File.write(File.join(@folder, "debug"), "on")
+    vblank_build(path)
+    File.delete(File.join(@folder, "debug"))
+
+    said, kept = vblank_build(path)
+    _, from_nothing = vblank_build(path, known: "empty")
+
+    assert_match(/used: the game is unchanged/, said)
+    refute_equal from_nothing, kept
   end
 end

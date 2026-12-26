@@ -114,18 +114,19 @@ module VBlank
         # very file its build kept; and no one else able to have changed it. With +match+, it must
         # hold what a match needs to know of the game too (Ruby#build_script's +match+), which a
         # build writes in only when asked.
-        def current?(console:, settings:, library:, slices: [], match: false)
-          stale_reason(console: console, settings: settings, library: library, slices: slices, match: match).nil?
+        def current?(console:, settings:, library:, slices: [], match: false, exact: false)
+          stale_reason(console: console, settings: settings, library: library, slices: slices, match: match, exact: exact).nil?
         end
 
         # Why the game kept here cannot be played as it is (#current?), in words, or nil where it
         # can; a game that can is marked as used.
-        def stale_reason(console:, settings:, library:, slices: [], match: false)
+        def stale_reason(console:, settings:, library:, slices: [], match: false, exact: false)
           return "no build of it is kept yet" unless File.file?(script_path) && File.file?(record_path)
           return "others can change the folder it is kept in" unless owners_alone?
 
           record = JSON.parse(File.read(record_path))
           return "it was built without what a match needs" if match && record["match"] != true
+          return "it was built from what an earlier build found" if exact && record["from_kept_places"]
 
           asked = [FORMAT, console.to_s, plain_settings(settings), plain_slices(slices)]
           return "it was built in another way" unless asked == [record["format"], record["console"], record["settings"], record.fetch("slices", [])]
@@ -162,14 +163,14 @@ module VBlank
         # The game this process's build wrote to #writing_path kept, with what the build read
         # (+inputs+, a BuildInputs) and what it was built for; +match+ when the game holds what a
         # match needs to know of it.
-        def keep(inputs, console:, settings:, library:, slices: [], match: false)
+        def keep(inputs, console:, settings:, library:, slices: [], match: false, from_kept_places: false)
           File.chmod(FILE_MODE, writing_path)
           game = Digest::SHA256.file(writing_path).hexdigest
           File.rename(writing_path, script_path)
           record = { "format" => FORMAT, "console" => console.to_s, "settings" => plain_settings(settings),
                      "slices" => plain_slices(slices),
                      "ruby" => RUBY_VERSION, "library" => library.to_plain, "game" => game, "match" => match,
-                     "inputs" => inputs.to_plain }
+                     "from_kept_places" => from_kept_places, "inputs" => inputs.to_plain }
           writing = "#{record_path}.#{Process.pid}.writing"
           File.open(writing, "w", FILE_MODE) { |file| file.write(JSON.generate(record)) }
           File.rename(writing, record_path)

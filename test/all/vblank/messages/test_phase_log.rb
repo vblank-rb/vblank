@@ -13,18 +13,15 @@ class TestPhaseLog < Minitest::Test
             "Checking for mistakes", "Checking the build for mistakes", "Assembling cartridge"].freeze
 
   def test_a_build_logs_one_timed_line_for_each_phase_and_each_cache
-    Dir.mktmpdir do |folder|
-      first = lines_logged_building(folder)
-      second = lines_logged_building(folder)
+    first, second = lines_logged_building_twice
 
-      PHASES.each do |phase|
-        assert_equal 1, first.grep(/\[build\] #{phase} \d+\.\d s/).size, "#{phase} in:\n#{first.join}"
-      end
-      assert_equal 1, first.grep(/\[data pack cache\] miss/).size, first.join
-      assert_equal 1, first.grep(/\[known seed\] miss/).size, first.join
-      assert_equal 1, second.grep(/\[data pack cache\] hit/).size, second.join
-      assert_equal 1, second.grep(/\[known seed\] used/).size, second.join
+    PHASES.each do |phase|
+      assert_equal 1, first.grep(/\[build\] #{phase} \d+\.\d s/).size, "#{phase} in:\n#{first.join}"
     end
+    assert_equal 1, first.grep(/\[data pack cache\] miss/).size, first.join
+    assert_equal 1, first.grep(/\[known seed\] miss/).size, first.join
+    assert_equal 1, second.grep(/\[data pack cache\] hit/).size, second.join
+    assert_equal 1, second.grep(/\[known seed\] used/).size, second.join
   end
 
   def test_a_build_logs_nothing_of_its_phases_at_the_level_it_has_by_itself
@@ -72,6 +69,20 @@ class TestPhaseLog < Minitest::Test
     VBlank.logger = saved
   end
 
+  # The lines of two builds of the made-up port, one after the other with the same caches. A build
+  # after a change to VBlank's own files is right to miss both, so the two count only where the
+  # files stood still: another session in this checkout can change one while a test runs.
+  private def lines_logged_building_twice
+    3.times do
+      Dir.mktmpdir do |folder|
+        before = VBlank::RubyCompiler::KnownSeed.files_state(VBlank.root.join("lib").to_s)
+        built = [lines_logged_building(folder), lines_logged_building(folder)]
+        return built if VBlank::RubyCompiler::KnownSeed.files_state(VBlank.root.join("lib").to_s) == before
+      end
+    end
+    flunk "VBlank's own files changed during each of three tries"
+  end
+
   # The lines the log was told while the made-up port was built, its caches kept under +folder+.
   private def lines_logged_building(folder, level: :info)
     said = StringIO.new
@@ -79,7 +90,7 @@ class TestPhaseLog < Minitest::Test
     VBlank.logger = VBlank::Logger.new(said, level: level)
     made = original(folder)
     packs = File.join(folder, "packs")
-    VBlank::RubyCompiler::KnownSeed.with(folder: File.join(folder, "known")) do
+    build = lambda do |*|
       VBlank.build("PACKED", console: :gba, out: StringIO.new, err: StringIO.new) do
         screen :bitmap
         pack = data_pack(from: made, version: "1", cache: packs) do |slots|
@@ -94,6 +105,10 @@ class TestPhaseLog < Minitest::Test
           step = (step + 1) & 7
         end
       end
+    end
+    # As `vblank run` builds, which may start from what the build before kept.
+    VBlank::RubyCompiler::KnownSeed.with(folder: File.join(folder, "known")) do
+      VBlank::RubyCompiler::KnownSeed.starting_from_kept_places(err: StringIO.new, &build)
     end
     said.string.lines
   ensure

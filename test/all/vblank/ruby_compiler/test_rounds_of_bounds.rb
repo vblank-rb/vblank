@@ -105,17 +105,19 @@ class TestRoundsOfBounds < Minitest::Test
   end
 
   # How many range checks a build of the game holds and how many rounds it took, the first time and
-  # again from what the first build kept.
+  # again from what the first build kept, as `vblank run` builds.
   private def built_twice(&game)
     Dir.mktmpdir("rounds-of-bounds") do |folder|
       runs_file = File.join(folder, "runs")
       Array.new(2) do
         File.write(runs_file, "")
         program = VBlank::RubyCompiler::KnownSeed.with(folder: folder, forced: true) do
-          compiled_program do
-            File.write(runs_file, "x", mode: "a")
-            screen :tiled
-            instance_exec(&game)
+          VBlank::RubyCompiler::KnownSeed.starting_from_kept_places(err: StringIO.new) do
+            compiled_program do
+              File.write(runs_file, "x", mode: "a")
+              screen :tiled
+              instance_exec(&game)
+            end
           end
         end
         [program.walk.count { |node| node.kind == :stop }, File.size(runs_file)]

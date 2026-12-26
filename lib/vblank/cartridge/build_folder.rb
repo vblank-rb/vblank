@@ -30,7 +30,7 @@ module VBlank
         refuse_unusable!(folder, instead: instead)
         build = path(folder)
         begin
-          mkdir_p(build)
+          unrecorded { mkdir_p(build) }
         rescue SystemCallError => e
           refuse!("VBlank cannot make the folder #{shown(build)}. The system says: #{e.class.new.message}.", instead)
         end
@@ -50,8 +50,13 @@ module VBlank
 
       # Refuses where the build folder of +folder+ cannot be made or written in, and makes nothing:
       # for a command to ask before a long build.
-      def self.refuse_unusable!(folder, instead: nil)
-        build = path(folder)
+      def self.refuse_unusable!(folder, instead: nil) = unrecorded { refuse_unusable_build_folder!(path(folder), instead) }
+
+      # The block, run with nothing it reads recorded as a build's input (Live::BuildInputs): what
+      # VBlank asks of the folder it writes in changes with each build, and is nothing built from.
+      def self.unrecorded(&) = defined?(Live::BuildInputs) ? Live::BuildInputs.unrecorded(&) : yield
+
+      def self.refuse_unusable_build_folder!(build, instead)
         if File.directory?(build)
           return if WriteAccess.new_file_in?(build)
 
@@ -97,7 +102,8 @@ module VBlank
       def self.refuse!(problem, instead)
         raise Unusable, [problem, ("To write somewhere else, use #{instead}." if instead)].compact.join(" ")
       end
-      private_class_method :make_one_folder, :new_folder?, :empty_folder?, :shown, :refuse!
+      private_class_method :make_one_folder, :new_folder?, :empty_folder?, :shown, :refuse!, :unrecorded,
+                           :refuse_unusable_build_folder!
     end
   end
 end

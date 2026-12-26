@@ -552,13 +552,15 @@ module VBlank
       refuse_unpack_workers_out_of_place!
       refuse_data_pack_options_on_cartridge!
       VBlank::Cartridge::BuildYJIT.enable
-      case options[:format]
-      when "game" then build_cartridges(game_file)
-      when "ir" then build_ir(game_file)
-      when "native" then build_native(game_file)
-      when "web" then build_web(game_file)
-      when "ruby" then build_ruby(game_file)
-      else refuse_build_format!(options[:format])
+      recording_build_inputs(game_file) do
+        case options[:format]
+        when "game" then build_cartridges(game_file)
+        when "ir" then build_ir(game_file)
+        when "native" then build_native(game_file)
+        when "web" then build_web(game_file)
+        when "ruby" then build_ruby(game_file)
+        else refuse_build_format!(options[:format])
+        end
       end
     rescue ArgumentError, VBlank::BuildError => e
       # A setting the game does not ask for, or one it cannot read, or a build that stopped (the
@@ -1798,11 +1800,12 @@ module VBlank
       # A game whose menu can start a match is written with what a match needs to know of it too.
       facts = match || !menu_match_launch(game_file, game).nil?
       first_build = !slot.built_before? # asked before a helper starts, which removes the record
-      stale = slot.stale_reason(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts)
+      stale = slot.stale_reason(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts,
+                                exact: match)
       VBlank.logger.info("written game") { stale ? "miss: #{stale}" : "hit: it plays with no build" }
       if stale
         asked = { game_file: game_file, console: console, settings: given_settings, slices: chosen_slices, slot: slot,
-                  library: library, match: facts, shell: shell, yjit: options[:yjit] }
+                  library: library, match: facts, exact: match, shell: shell, yjit: options[:yjit] }
         if VBlank::Live::WindowProcess.hands_on_pipe?
           pid, pipe = VBlank::Live::BuildHelper.start(**asked)
         else
@@ -2298,14 +2301,24 @@ module VBlank
 
     # --- build and profile ---
 
+    # Runs the block, a build of the game in +game_file+, noting all it reads (Live::BuildInputs),
+    # so that a later build of the game unchanged reads it once (RubyCompiler::KnownSeed). Must load
+    # the game inside the block.
+    def recording_build_inputs(game_file, &)
+      require_relative "live"
+      return yield unless Ractor.current.equal?(Ractor.main) # only the main Ractor records
+
+      VBlank::Live::BuildInputs.recording(game_folder: File.dirname(File.expand_path(game_file)), &)
+    end
+
     # The "game" format (--format=game, the default): a cartridge for each console the game names,
     # or for the one --console names.
     #
     # Each is built whatever happens to the other. A game for both consoles that the Color cannot
     # play still gets its Advance cartridge, and the command then ends saying why the Color's was
-    # not made and how to stop asking for it — which may be all the game needs, since not every
-    # game is for the Color. It still ends as a failure: a console the game names was not built.
-    # A profile asked for comes after every cartridge is written, so refusing one costs no cartridge.
+    # not made and how to stop asking for it — which may be all the game needs, since not every game
+    # is for the Color. It still ends as a failure: a console the game names was not built. A
+    # profile asked for comes after every cartridge is written, so refusing one costs no cartridge.
     def build_cartridges(game_file)
       game = load_game(game_file)
       consoles = options[:console] ? [options[:console].to_sym] : game.consoles

@@ -80,12 +80,11 @@ module VBlank
         # in the system's temporary folder and not under it makes the record never current, and
         # +on_temporary_read+, where given, is called with the first one's path.
         def recording(game_folder: nil, on_temporary_read: nil)
-          recorder = new(game_folder: game_folder, on_temporary_read: on_temporary_read)
+          recorder = new(game_folder: game_folder, on_temporary_read: on_temporary_read, loaded_before: $LOADED_FEATURES.dup)
           wrap_read_methods
-          loaded = $LOADED_FEATURES.dup
           @under_way = recorder
           yield
-          ($LOADED_FEATURES - loaded).each { |path| recorder.note_path(path) }
+          recorder.note_loaded_features
           recorder
         ensure
           @under_way = nil
@@ -138,7 +137,7 @@ module VBlank
         end
       end
 
-      def initialize(paths: {}, globs: [], settings: {}, temporary_file: nil, game_folder: nil, on_temporary_read: nil)
+      def initialize(paths: {}, globs: [], settings: {}, temporary_file: nil, game_folder: nil, on_temporary_read: nil, loaded_before: [])
         @paths = paths
         @globs = globs
         @settings = settings
@@ -148,6 +147,7 @@ module VBlank
         @game_folder = game_folder && File.join(File.expand_path(game_folder), "")
         @on_temporary_read = on_temporary_read
         @temporary_folder = File.expand_path(Dir.tmpdir)
+        @loaded_before = loaded_before
       end
 
       # The paths read, each to its state then; the globs made; the settings read, each to its value.
@@ -170,6 +170,9 @@ module VBlank
       end
 
       # --- noting, as the wrapped methods do ---
+
+      # Notes the Ruby files loaded since the recording began.
+      def note_loaded_features = ($LOADED_FEATURES - @loaded_before).each { |path| note_path(path) }
 
       # +listed+ is whether the names in +path+, a folder, were read.
       def note_path(path, listed: false)
