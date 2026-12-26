@@ -751,6 +751,12 @@ module VBlank
         self
       end
 
+      # The variables and lists a spawn writes, that a number read from the pool may be worked
+      # out from.
+      def written_by_spawn # :nodoc:
+        [count_var, head_var, tail_var, active_list, free_list, next_list, prev_list, *@fields.keys.map { |field| field_list(field) }]
+      end
+
       # Runs the block once for each live thing, oldest first.
       #
       # The block is handed a Pool::Instance whose fields read and change like variables

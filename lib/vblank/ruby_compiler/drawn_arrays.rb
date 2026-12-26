@@ -784,6 +784,8 @@ module VBlank
 
         array.room.note_class(value.kind)
         values = array.room.accepted_fields(array.kind.members.to_h { |member| [member, settled(value.value_of(member), node)] }, place(node))
+        # The pool counts the new thing before it stores its fields, and `size` may be in one.
+        values = values.transform_values { |given| read_before_change(node, given, array.pool.written_by_spawn) }
         array.pool.spawn_with(values, during_walk: array.walking? || @builder.building_callable_routine?)
         array
       end

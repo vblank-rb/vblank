@@ -24,6 +24,42 @@ class TestConcatOfAnArray < Minitest::Test
     end
   end
 
+  # Ruby has every item of every argument before the first of them goes on, so none counts another.
+  def test_items_are_worked_out_from_the_array_as_it_was
+    agrees("numbers.concat([numbers.size, ...])", reads: %i[all size], passes: 5) do
+      numbers = Array.new(capacity: 16)
+      all = size = 0
+      game_loop do
+        numbers.concat([numbers.size, numbers.size + 1], [numbers.size + 2]) if numbers.size < 9
+        all = 0
+        numbers.each { |n| all = (all * 16 + n) % 100_000 }
+        size = numbers.size
+      end
+    end
+
+    agrees("an Array made as the game plays", reads: %i[all], passes: 4) do
+      all = 0
+      game_loop do
+        made = [1]
+        made.concat([made.size, made.size])
+        all = 0
+        made.each { |n| all = (all * 16) + n }
+      end
+    end
+
+    agrees("the Array itself after another", reads: %i[all size], passes: 5) do
+      numbers = Array.new(capacity: 24)
+      all = size = 0
+      game_loop do
+        numbers << 1 if numbers.empty?
+        numbers.concat([numbers.size], numbers, [numbers.size]) if numbers.size < 9
+        all = 0
+        numbers.each { |n| all = (all * 16 + n) % 100_000 }
+        size = numbers.size
+      end
+    end
+  end
+
   def test_concat_of_nothing_changes_nothing
     agrees("numbers.concat", reads: %i[numbers], passes: 2) do
       numbers = [1, 2, 3]

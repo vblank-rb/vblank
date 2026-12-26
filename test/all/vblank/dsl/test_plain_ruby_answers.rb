@@ -6574,7 +6574,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # A key that reads a table by a field, or counts over a loop, works out its number and changes
   # nothing of the game's.
   def test_an_order_by_a_number_read_from_a_table_or_counted_in_a_loop
-    agrees("orders by a table and a loop", reads: %i[seen], passes: 3) do
+    agrees("orders by a table and a loop", reads: %i[seen xs nears], passes: 3) do
       screen :tiled
       image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
       squares = Array.new(capacity: 4)
@@ -6582,11 +6582,76 @@ class TestPlainRubyAnswers < Minitest::Test
       weights = [3, 1, 2, 4]
       draw_in_order(squares) { |square| weights[square.near] }
       draw_in_order(others, &:tripled)
-      seen = 0
+      seen = xs = nears = 0
       game_loop do
         squares << AnswerDrawn.new(8 * squares.size, 8, squares.size) if squares.size < 3
         others << AnswerDrawn.new(8 * others.size, 24, others.size) if others.size < 3
         seen = squares.size + others.size
+        xs = nears = 0
+        squares.each { |square| xs = (xs * 100) + square.x }
+        squares.each { |square| nears = (nears * 10) + square.near }
+      end
+    end
+  end
+
+  # Ruby has a call's arguments before the call, so a new thing's fields see the Array without it,
+  # however the line that adds it reads the Array.
+  def test_a_drawn_thing_added_is_given_what_the_array_held_before_the_add
+    agrees("size and empty? in the arguments", reads: %i[xs nears], passes: 5) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 8)
+      xs = nears = 0
+      game_loop do
+        if squares.size < 6
+          squares << AnswerDrawn.new(8 * squares.size, 8, squares.empty? ? 3 : 1)
+          squares.push(AnswerDrawn.new(8 * squares.size, 16, squares.size)) << AnswerDrawn.new(8 * squares.size, 24, 2)
+        end
+        xs = nears = 0
+        squares.each { |square| xs = (xs * 100 + square.x) % 100_000 }
+        squares.each { |square| nears = (nears * 10 + square.near) % 100_000 }
+      end
+    end
+
+    agrees("a method, a field of a thing in a walk", reads: %i[xs nears], passes: 5) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      @squares = Array.new(capacity: 8)
+      def make = AnswerDrawn.new(8 * @squares.size, 8, @squares.size)
+      xs = nears = 0
+      game_loop do
+        @squares << make if @squares.empty?
+        @squares.each do |square|
+          @squares << AnswerDrawn.new(square.x + (8 * @squares.size), 8, square.near + @squares.size) if @squares.size < 4
+        end
+        xs = nears = 0
+        @squares.each { |square| xs = (xs * 100 + square.x) % 100_000 }
+        @squares.each { |square| nears = (nears * 10 + square.near) % 100_000 }
+      end
+    end
+  end
+
+  def test_an_item_added_is_worked_out_from_what_the_array_held_before_the_add
+    agrees("numbers: <<, unshift and []=", reads: %i[all], passes: 5) do
+      numbers = Array.new(capacity: 8)
+      all = 0
+      game_loop do
+        numbers << numbers.size << (numbers.sum + 1) if numbers.size < 4
+        numbers.unshift(numbers.size + numbers.first) if numbers.size < 6
+        numbers[0] = numbers.size + numbers.last
+        all = 0
+        numbers.each { |n| all = (all * 16 + n) % 100_000 }
+      end
+    end
+
+    agrees("points: << and []=", reads: %i[all], passes: 5) do
+      points = Array.new(capacity: 6)
+      all = 0
+      game_loop do
+        points << AnswerPoint.new(8 * points.size, points.empty? ? 1 : points.last.x, points.size) if points.size < 4
+        points[0] = AnswerPoint.new(points.size + points.first.x, points.sum(&:vy), 0)
+        all = 0
+        points.each { |point| all = (all * 100 + point.x + point.y + point.vy) % 100_000 }
       end
     end
   end

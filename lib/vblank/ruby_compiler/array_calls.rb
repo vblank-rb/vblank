@@ -1292,30 +1292,35 @@ module VBlank
 
       # `concat` at +node+ of +room+, given Arrays written out or that setup made and nothing
       # changes: their items go on the end one after another, as `<<` does. An Array the game
-      # changes would need its size as the game plays, and may be +room+ itself.
+      # changes would need its size as the game plays, and may be +room+ itself. Ruby has every
+      # item of every argument before the first of them goes on, so what a later one reads of
+      # +room+ is read first.
       def concat_array_items(node, room, given)
-        given.each do |each|
+        adds = given.each_with_index.map do |each, at|
           other = changing_array_room(each, node) || (each if each.is_a?(ArrayRoom))
-          if other
-            concat_kept_array(node, room, other)
-            next
-          end
+          next [other, (size_copy(other) if at.positive? && other.list_names.intersect?(room.list_names))] if other
+
           refuse_not_built!(node, "`concat` given #{Kinds::Variable.class_words(each)}") unless each.instance_of?(Array) || each.is_a?(Walk::PlayedArray)
           items = each.is_a?(Walk::PlayedArray) ? each.items.map { |item| settled(item, node) } : each
-          items.each { |item| push_array_item(node, room, item) }
+          [nil, items.each_with_index.map { |item, index| at.zero? && index.zero? ? item : read_before_change(node, item, room.list_names) }]
+        end
+        adds.each do |other, found|
+          other ? concat_kept_array(node, room, other, found) : found.each { |item| push_array_item(node, room, item) }
         end
         room
       end
 
+      # A copy of the number of items +array+ holds now.
+      def size_copy(array) = @builder.hidden_variable(:copy).tap { |count| count.write_value(array.size) }
+
       # The items +other+, an Array the game changes, holds now, put on the end of +room+ one after
-      # another as `<<` does. Its size is read first, so `room.concat(room)` doubles the items and
-      # stops there.
-      def concat_kept_array(node, room, other)
+      # another as `<<` does. Its size is read first, +count+ where that was before an earlier
+      # argument's items went on, so `room.concat(room)` doubles the items and stops there.
+      def concat_kept_array(node, room, other, count)
         refuse_not_built!(node, "`concat` of an Array of objects,") if room.is_a?(ObjectArrayRoom) || other.is_a?(ObjectArrayRoom)
         return if other.empty_for_good?
 
-        count = @builder.hidden_variable(:copy)
-        count.write_value(other.size)
+        count ||= size_copy(other)
         @builder.repeat(count) do |at|
           item = other.read(at)
           push_array_item(node, room, item)

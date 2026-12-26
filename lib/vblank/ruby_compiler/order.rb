@@ -121,6 +121,22 @@ module VBlank
         return given.value if @reading_live
         return given.value if @builder.shortcuts.proved?(:copies_left_out) { !written_since?(given) }
 
+        copy_taken(given, node)
+      end
+
+      # +value+ as it is before a change the line at +node+ makes, which writes the variables and
+      # lists +names+: where a played +value+ is worked out from one of them, a copy of it made
+      # here. Ruby has a call's arguments before the call changes anything, and a played value is
+      # worked out where it is written, which here is after the change has begun.
+      def read_before_change(node, value, names)
+        return value unless played?(value)
+
+        read = played_nodes(value).any? { |tree| tree.variables_read.intersect?(names) || tree.lists_read.intersect?(names) }
+        read ? copy_taken(Taken.new(value, @builder.statement_mark, @loops.dup), node) : value
+      end
+
+      # The copy of +given+, a Taken, made where the build stood when it was taken.
+      def copy_taken(given, node)
         # What is copied for one line may be several kinds, and a place that holds one of several
         # objects is known of by its name.
         name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
