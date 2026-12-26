@@ -776,7 +776,7 @@ module VBlank
               [[:channels_step, :part_step], [:channels_finish, :part_finishing]].each do |name, routine|
                 z.label name
                 z.load [P::LOOP_COUNT], :a
-                z.label :"#{name}_next"
+                z.label DerivedNames.sub_label(name, :next)
                 z.load :a, [P::LOOP_COUNT]
                 z.or_a :a
                 z.ret :z
@@ -785,7 +785,7 @@ module VBlank
                 z.call routine
                 z.load :de, P::CHANNEL_BYTES
                 z.add_index :ix, :de
-                z.jump_relative :"#{name}_next"
+                z.jump_relative DerivedNames.sub_label(name, :next)
               end
               # :effects_finish_pending: every effect part that has made its chip writes this wake
               # reads its entries and logs them, in the order of the effects (the order Reference

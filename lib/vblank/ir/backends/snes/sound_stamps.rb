@@ -439,11 +439,11 @@ module VBlank
 
           # The master clocks of the runs of the interrupt +kind+ that fall between +from+ and +to+.
           def run_clocks_between(kind, from, to)
-            starts = @arrivals[:"#{kind}_start"]
+            starts = @arrivals[DerivedNames.sub_label(kind, :start)]
             # The run going on at +from+ started before it, so the sum takes one start back.
             first = [(starts.bsearch_index { |at| at >= from } || starts.size) - 1, 0].max
             starts.drop(first).take_while { |start| start < to }.sum do |start|
-              done = first_arrival(:"#{kind}_done", start) || to
+              done = first_arrival(DerivedNames.sub_label(kind, :done), start) || to
               [[done, to].min - [start, from].max, 0].max
             end
           end
@@ -490,7 +490,8 @@ module VBlank
           # arrival at its start at or before the moment, and the first arrival at its done after
           # that. Nil where none.
           def run_around(kind, moment)
-            start, finish = kind == :rest ? [[:hold_set, @rest], [:hold_done, @rest]] : [:"#{kind}_start", :"#{kind}_done"]
+            ends = -> { [DerivedNames.sub_label(kind, :start), DerivedNames.sub_label(kind, :done)] }
+            start, finish = kind == :rest ? [[:hold_set, @rest], [:hold_done, @rest]] : ends.call
             arrived = @arrivals[start].reverse_each.find { |at| at <= moment } or return nil
             done = @arrivals[finish].find { |at| at >= arrived } or return nil
 

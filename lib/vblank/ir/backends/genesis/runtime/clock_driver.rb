@@ -906,9 +906,9 @@ module VBlank
               z.add_hl :de
               z.load [FRACTION], :hl
               z.load :de, over
-              z.jump :nc, :"#{label}_fraction_kept"
+              z.jump :nc, DerivedNames.sub_label(label, :fraction_kept)
               z.inc :de
-              z.label :"#{label}_fraction_kept"
+              z.label DerivedNames.sub_label(label, :fraction_kept)
               z.load :b, ticks
               z.load :hl, [REMAINDER]
               z.call :step

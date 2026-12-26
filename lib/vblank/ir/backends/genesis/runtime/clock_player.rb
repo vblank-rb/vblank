@@ -1015,12 +1015,12 @@ module VBlank
             def emit_load_block(z, name)
               z.load :a, :h
               z.inc :a
-              z.jump :z, :"#{name}_edge"
-              z.label :"#{name}_fast"
+              z.jump :z, DerivedNames.sub_label(name, :edge)
+              z.label DerivedNames.sub_label(name, :fast)
               z.push :bc
               LOAD_BLOCKS.fetch(name).times { z.ldi }
               z.pop :bc
-              z.label :"#{name}_copied"
+              z.label DerivedNames.sub_label(name, :copied)
             end
 
             # The out-of-line halves of every :emit_load_block, and the routine they call.
@@ -1029,13 +1029,13 @@ module VBlank
                 # On the last page: a block that reaches the window's last byte or past it is read
                 # through :fetch, which steps into the next bank once that byte is read (LDI would
                 # leave HL at nought, not at the next bank's first byte).
-                z.label :"#{name}_edge"
+                z.label DerivedNames.sub_label(name, :edge)
                 z.load :a, :l
                 z.add_a bytes
-                z.jump :nc, :"#{name}_fast"
+                z.jump :nc, DerivedNames.sub_label(name, :fast)
                 z.load :a, bytes
                 z.call :load_block_slow
-                z.jump :"#{name}_copied"
+                z.jump DerivedNames.sub_label(name, :copied)
               end
               # A = how many bytes, HL the table, DE where they go: through :fetch, which steps into
               # the next bank at the window's end.
