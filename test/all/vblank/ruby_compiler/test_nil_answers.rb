@@ -28,11 +28,11 @@ end
 # the game has it as Ruby does wherever it can tell it from a number (VBlank::RubyCompiler::NilAnswers).
 class TestNilAnswers < Minitest::Test
   # Stands in for a check of the finished build that refuses a nil no line was walked for, which
-  # refuses the first build that tries one.
+  # refuses every build that tries one, counting them.
   module RefuseWhileSettling
     def settle(block, builder)
-      if Ractor.current[:nil_answers_refusing] && block.tried_nil_answers?
-        Ractor.current[:nil_answers_refusing] = false
+      if Ractor.current[:nil_answers_refusals] && block.tried_nil_answers?
+        Ractor.current[:nil_answers_refusals] += 1
         raise VBlank::RubyCompiler::Refused, "refused while settling"
       end
       super
@@ -316,7 +316,7 @@ class TestNilAnswers < Minitest::Test
 
   # A refusal that names no line gives every read its stop back, so no game is refused for a try.
   def test_a_tried_build_refused_while_it_settles_is_built_with_every_read_stopping
-    Ractor.current[:nil_answers_refusing] = true
+    Ractor.current[:nil_answers_refusals] = 0
     stops("a read nothing uses, in a build refused while it settles", /has no such item/, passes: 6, on: COMPILER) do
       items = [1, 2, 3]
       at = seen = 0
@@ -327,9 +327,10 @@ class TestNilAnswers < Minitest::Test
       end
     end
 
-    refute Ractor.current[:nil_answers_refusing], "no build tried a nil, so nothing was refused"
+    # One build that tried early, then one that tried once the build had settled.
+    assert_equal 2, Ractor.current[:nil_answers_refusals] / COMPILER.size
   ensure
-    Ractor.current[:nil_answers_refusing] = nil
+    Ractor.current[:nil_answers_refusals] = nil
   end
 
   # The line between the read and its use is played, as Ruby plays it, before the game stops.
@@ -533,6 +534,22 @@ class TestNilAnswers < Minitest::Test
     builds.count
   end
 
+  # Early tries get one chance: the first refused sends the build back to read as if none was made,
+  # so it is read at most as often again as it had been.
+  def test_tries_refused_one_after_another_cost_one_round_of_readings
+    early = built_times(&EarlyTryGames.refused_a_stage_at_a_time)
+    Ractor.current[:ruby_compiler_early_tries] = false
+    without = built_times(&EarlyTryGames.refused_a_stage_at_a_time)
+
+    assert_operator early, :<=, without * 2
+  ensure
+    Ractor.current[:ruby_compiler_early_tries] = nil
+  end
+
+  def test_a_refused_try_gives_no_other_read_a_stop
+    agrees("a read beside a refused one", reads: %i[sum at], passes: 8, on: COMPILER, &EarlyTryGames.refused_read_beside_one_that_is_popped)
+  end
+
   # A read tried before the build settles that then has to stop the game leaves nothing behind it:
   # what the build learnt while it was tried goes too (EarlyTryGames).
   def test_a_refused_try_kept_in_a_local_stops_at_the_read
@@ -551,6 +568,20 @@ class TestNilAnswers < Minitest::Test
   def test_a_try_put_in_an_array_by_a_line_a_later_build_walks_is_taken_back
     stops("a try put in an Array on a line walked later", /has no such item/, passes: 6, on: COMPILER,
           &EarlyTryGames.put_in_an_array_on_a_line_walked_later)
+  end
+
+  # A build that must keep less in work memory stops every read past an end but one the game asks
+  # about (EvaluatedGame#with_less_in_work_memory), and it may find that one only as it settles.
+  def test_a_build_that_keeps_less_still_finds_a_read_asked_about_late
+    options = answer_options(console: :gba)
+    block = game_block_for(:compiled, EarlyTryGames.asked_about_late)
+    settled = VBlank::Cartridge::EvaluatedGame.new(block, options: options).settled_block
+    assert_predicate settled, :tried_nil_answers?, "the game tries no read, so it says nothing here"
+
+    player = VBlank::IR::Backends::Reference.new
+    player.run(VBlank::Cartridge::EvaluatedGame.new(settled.stopping_again([]), options: options).program, frames: 8)
+
+    assert_equal [8, 18], [player[:k], player[:s]]
   end
 
   # How many times the game is built: its setup notes each.

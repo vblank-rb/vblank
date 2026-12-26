@@ -270,7 +270,7 @@ module VBlank
         watched = (watched_locals | (builder&.part_locals_to_watch || [])).freeze
         GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, watched, outside: outside)
                  .trying(@stops_kept, @tried)
-                 .trying_early(early_batches)
+                 .trying_early(@before_early_tries, refused: @early_tries_refused)
       end
 
       # This game, settled, built again with the reads of +sites+ (Places::NilAnswerSite) giving nil
@@ -283,14 +283,19 @@ module VBlank
       # The settled game again, with the reads of +stops+ (Places::NilStopSite) stopping it past the
       # end and the others it tried giving nil. With no +stops+, all of them stop it.
       def stopping_again(stops)
-        base = stops_kept || self
         stops = [Places::NilStopSite.new(site: nil)] if stops.empty?
-        kept = base.known | @known.grep(Places::NilStopSite) | stops
+        stops = @known.grep(Places::NilStopSite).to_set | stops
+        base = stops_kept || self
+        every = [*base.known.grep(Places::NilStopSite), *stops].any? { |stop| stop.site.nil? }
+        # Where every read is to stop, as where a build must keep less, those tried early stop too.
+        # The build before them has not settled, so it settles as any build does, finding the reads
+        # the game asks about as it goes: it is not marked tried (Places::NilsTried).
+        if every && !base.early_tries.empty?
+          before = base.without_early_tries
+          return before.rebuilt_with(known: before.known | stops)
+        end
+        kept = base.known | stops
         stopping = kept.grep(Places::NilStopSite).to_set(&:site)
-        every = stopping.include?(nil)
-        early = base.early_tries
-        return base.taking_back(early, stops: kept.grep(Places::NilStopSite)) if every && !early.empty?
-
         again = every ? Set.new : tried.reject { |site| stopping.include?(site.site) }.to_set
         base.rebuilt_with(known: kept | again | [Places::NilsTried.new]).trying(base, again)
       end
@@ -298,38 +303,29 @@ module VBlank
       # ### Reads tried before the build settles
       #
       # A read a reading leaves unproven is tried as nil from the next reading on
-      # (Places::NilTriedEarly, RubyCompiler.read_again_trying), and what each reading knew before
-      # it first tried some is kept here.
+      # (Places::NilTriedEarly, RubyCompiler.read_again_trying). Early tries get one chance. The
+      # first time one is refused, the build goes back to all it knew before it first tried one, and
+      # from then on tries each read once it has settled, as a build with no early tries does. So
+      # nothing learnt while a refused nil was there stays, and the cartridge is that build's.
 
-      # The reads first tried by one reading, and all that was known before it.
-      EarlyBatch = Data.define(:known_before, :sites)
+      # This game as it was before its first early try, nil where it has tried none.
+      attr_reader :before_early_tries
 
-      def early_batches = @early_batches || []
+      # Has this build given up trying reads early, one of them having been refused?
+      def early_tries_refused? = @early_tries_refused
 
-      def trying_early(batches)
-        @early_batches = batches
+      def trying_early(before, refused: false)
+        @before_early_tries = before
+        @early_tries_refused = refused
         self
       end
 
       # The reads this build tried as nil before it settled.
       def early_tries = @known.grep(Places::NilTriedEarly).to_set(&:site)
 
-      # This game with the reads of +sites+, tried early, stopping it again, and so the reads of
-      # +stops+.
-      #
-      # A refused try costs more than the reading that was refused. Each reading since the first of
-      # them was tried may have learnt what only that nil shows: that a place can hold nil, what an
-      # Array holds, that a read into that place is asked about. None of it is trusted. The build
-      # goes back to what it knew before that reading, plus the stops, and learns the rest again
-      # without them. Where a build does not keep what it knew (one that started from a seed), it
-      # goes back to knowing nothing. So nothing of a refused try stays in the cartridge.
-      def taking_back(sites, stops: [])
-        sites = sites.to_set
-        first = early_batches.index { |batch| batch.sites.intersect?(sites) }
-        before = first ? early_batches[first].known_before : Set[]
-        stops = @known.grep(Places::NilStopSite).to_set | stops | sites.map { |site| Places::NilStopSite.new(site: site) }
-        rebuilt_with(known: before | stops).trying_early(early_batches.first(first || 0))
-      end
+      # This game read again as it was before its first early try, trying none early from then on. A
+      # build that does not keep that (one that started from kept places) starts from nothing.
+      def without_early_tries = (@before_early_tries || rebuilt_with(known: Set[].freeze)).trying_early(nil, refused: true)
 
       def trying(stops_kept, tried)
         @stops_kept = stops_kept
@@ -368,7 +364,7 @@ module VBlank
         settings = @settings.with(shortcuts: Shortcuts.without(*@settings.shortcuts.off, name))
         GameBlock.made(@setup, settings, @known, @played_onces, @changing_sites, @room_classes, @watched_locals, outside: outside)
                  .trying(@stops_kept&.without_shortcut(name), @tried)
-                 .trying_early(early_batches)
+                 .trying_early(@before_early_tries&.without_shortcut(name), refused: @early_tries_refused)
       end
 
       # Does a read past an Array's end give nil in this build only because it was tried?
@@ -402,7 +398,7 @@ module VBlank
       def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
         rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
         made = UnpackingBlock.made(@settings, @game_folder, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze)
-        made.trying_early(early_batches)
+        made.trying_early(@before_early_tries, refused: @early_tries_refused)
       end
     end
 
@@ -504,24 +500,20 @@ module VBlank
 
       next_block_shaping_kept_program(block, builder)
     rescue Refused => e
-      again = without_refused_tries(block, builder, e) and return again
+      again = read_without_early_tries(block, builder, e) and return again
       raise unless block.stops_kept
 
       stop_again(block, builder, e)
     end
 
     # The block to read again where +block+, whose reading on +builder+ was refused with +error+,
-    # was built from reads tried as nil before the build settled: the ones whose answers a refused
-    # line was given stop the game again. Where the lines name none of them, and none tried since
-    # the build settled (.stop_again), every one does. Nil where that leaves nothing to take back.
-    def without_refused_tries(block, builder, error)
+    # tried reads as nil before the build settled: the game as it was before the first of those
+    # tries, with none early from then on (GameBlock#without_early_tries). Nil where it tried none.
+    def read_without_early_tries(block, builder, error)
       base = block.stops_kept || block
-      refused = builder.nil_answers.refused | builder.nil_answers.met_by(error)
-      named = base.early_tries & refused
-      named = base.early_tries if named.empty? && refused.disjoint?(block.tried.to_a.map(&:site))
-      return if named.empty?
+      return if base.early_tries.empty?
 
-      base.taking_back(named).after_refusal(builder.kept_error || error)
+      base.without_early_tries.after_refusal(builder.kept_error || error)
     end
 
     # The block to read the game again with, knowing +known+, after the reading of +block+ on
@@ -530,13 +522,13 @@ module VBlank
     # walk refused a line: that refusal was there without the next tries, so the build is most
     # likely refused at the end, and each try would be one more to take back first.
     def read_again_trying(block, builder, known)
-      none = block.stops_kept || builder.walk_refused_a_line? || Ractor.current[:ruby_compiler_early_tries] == false
+      none = block.stops_kept || block.early_tries_refused? || builder.walk_refused_a_line? || Ractor.current[:ruby_compiler_early_tries] == false
       tried = none ? [] : builder.nil_answers.unproven
       sites = builder.compiled_places.nil_answers_to_try(tried).to_set(&:site)
       return block.rebuilt_with(known: known) if sites.empty?
 
-      batch = GameBlock::EarlyBatch.new(known_before: known.freeze, sites: sites)
-      block.rebuilt_with(known: known | Places.tried_early(sites)).trying_early([*block.early_batches, batch])
+      before = block.before_early_tries || block.rebuilt_with(known: known)
+      block.rebuilt_with(known: known | Places.tried_early(sites)).trying_early(before)
     end
 
     # The build after +block+'s, which gave nil from reads past an Array's end and was refused with
@@ -614,8 +606,7 @@ module VBlank
         builder.refuse_changed_tables!
         # A read tried before a line that puts it in an Array was walked. No read that only goes
         # into an Array is tried (NilAnswers); one the game asks about is found again as it stops.
-        in_arrays = block.stops_kept ? [] : builder.nil_answers.into_arrays(block.early_tries)
-        return block.taking_back(in_arrays) unless in_arrays.empty?
+        return block.without_early_tries unless block.stops_kept || builder.nil_answers.into_arrays(block.early_tries).empty?
 
         to_try = builder.compiled_places.nil_answers_to_try(builder.nil_answers.unproven)
         return to_try.empty? ? nil : block.trying_nil_answers(to_try)
@@ -657,7 +648,7 @@ module VBlank
       builder.nil_answers_found?
       written = found_with_rooms(builder, block.known)
       if Places.nothing_new?(written, block.known) && builder.part_locals_to_watch.empty?
-        again = without_refused_tries(block, builder, e) and return again
+        again = read_without_early_tries(block, builder, e) and return again
         raise error unless block.stops_kept
 
         return stop_again(block, builder, e)

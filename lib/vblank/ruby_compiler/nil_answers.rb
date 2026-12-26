@@ -23,17 +23,16 @@ module VBlank
     # A build is read again for many things, so a read left unproven is tried as nil from the next
     # reading on (Places::NilTriedEarly), and one first met once the build has settled is tried
     # then. Some lines take no value that may be nil yet, such as the end of a Range. Where one
-    # refuses the game, the reads whose answers it was given (#met_by) stop the game again, and it
-    # is built once more (RubyCompiler.stop_again, .without_refused_tries). So no game is refused
-    # for a try, and a read that keeps its stop stops in plain words where Ruby has nil. It never
-    # goes on with a wrong number.
+    # refuses a game that has settled, the reads whose answers it was given (#met_by) stop the game
+    # again, and it is built once more (RubyCompiler.stop_again). So no game is refused for a try,
+    # and a read that keeps its stop stops in plain words where Ruby has nil. It never goes on with
+    # a wrong number.
     #
-    # A refused try costs the readings since it was first tried, and nothing of it stays. What was
-    # learnt in them may rest on a nil that is not there, so the build goes back to what it knew
-    # before, gives the read its stop, and learns the rest again (RubyCompiler::GameBlock#taking_back).
-    # A try whose answer a later reading puts in an Array is taken back the same way. Every reading
-    # walks the whole game with its tries, the kept one too, so a line that takes no nil is met even
-    # where earlier readings left it out.
+    # Early tries get one chance. The first time one is refused, or a later reading puts its answer
+    # in an Array, the build goes back to what it knew before the first of them and tries none early
+    # from then on (RubyCompiler::GameBlock#without_early_tries): what was learnt since may rest on
+    # a nil that is not there. Every reading walks the whole game with its tries, the kept one too,
+    # so a line that takes no nil is met even where earlier readings left it out.
     #
     # ### Where an answer goes
     #

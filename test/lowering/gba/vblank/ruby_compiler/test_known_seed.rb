@@ -416,6 +416,66 @@ class TestKnownSeed < Minitest::Test
     Digest::SHA256.hexdigest(game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
   end
 
+  # A line that takes no nil, so that the read it is given stops the game.
+  LINE_TAKING_NO_NIL = "(0..v).each { |n| s += n } if k < 3"
+
+  # Edits of one line of a game, before and after, around reads tried as nil.
+  EDITS_AROUND_TRIED_READS = [
+    [LINE_TAKING_NO_NIL, "s += 1"], ["s += 1", LINE_TAKING_NO_NIL], [LINE_TAKING_NO_NIL, "(0..2).each { |n| s += n } if k < 3"],
+    [LINE_TAKING_NO_NIL, "s += v ? 1 : 2"], ["h[0] = v if r == 1", "s += 1"], ["s += 1", "h[0] = v if r == 1"],
+    ["f.move_to(v, 4) if k < 3", "f.move_to(v || 0, 4)"], ["f.move_to(v || 0, 4)", "f.move_to(v, 4) if k < 3"],
+    ["w = v\n s += w || 1", "w = v\n s += 1"], ["w = v\n s += 1", "w = v\n s += w || 1"],
+    ["if r == 1\n#{LINE_TAKING_NO_NIL}\nend", "if r == 1\ns += 1\nend"], ["s += 1", "s += 1"],
+    [LINE_TAKING_NO_NIL, "#{LINE_TAKING_NO_NIL} # as before"]
+  ].freeze
+
+  # A game edited and played with `vblank run` is the game a build from nothing makes, whatever was
+  # tried as nil in the build before the edit.
+  def test_an_edited_game_started_from_kept_places_is_the_game_built_from_nothing
+    EDITS_AROUND_TRIED_READS.each_with_index do |(before, after), at|
+      path = File.join(@folder, "edited_#{at}.rb")
+      digest_of(written_game(path, before, at))
+      edited = written_game(path, after, at + 100)
+
+      assert_equal digest_with_no_seed(edited), digest_of(edited), "#{before.inspect} changed to #{after.inspect}"
+    end
+  end
+
+  # The read the kept places try is refused by the line the edit adds, so the seeded round stops and
+  # the game is built from nothing.
+  def test_a_kept_try_that_an_edit_refuses_builds_the_game_from_nothing
+    path = File.join(@folder, "refused_try.rb")
+    digest_of(written_game(path, "w = xs[k % 4]\n s += 1", 0))
+    edited = written_game(path, "w = xs[k % 4]\n s += 1\n (0..w).each { |n| s += n } if k < 3", 100)
+    forget_what_was_logged
+    seeded = digest_of(edited)
+
+    assert_match(/\[known seed\] rejected/, @said.string)
+    assert_equal digest_with_no_seed(edited), seeded
+  end
+
+  # The game whose loop runs +line+, written to +path+ and read as a game file is, +age+ seconds on
+  # from now so that each writing of the file is seen.
+  private def written_game(path, line, age)
+    File.write(path, <<~GAME)
+      VBlank.game "EDITED", consoles: %i[gba] do
+        image(:dot, "r" => :red) { (["rrrrrrrr"] * 8).join("\\n") }
+        f = sprite(:dot, at: [0, 0])
+        xs = [1, 2, 3]
+        h = [0]
+        k = s = v = w = r = 0
+        game_loop do
+          k += 1
+          v = xs[k % 5]
+          #{line}
+          r = 1
+        end
+      end
+    GAME
+    File.utime(Time.now + age, Time.now + age, path)
+    Module.new.module_eval(File.read(path), path, 1)
+  end
+
   # A game whose reads go past the end of an Array until +modulus_file+ says otherwise: what is kept
   # for the one is wrong for the other.
   private def game_reading_by_a_modulus(modulus_file)

@@ -31,6 +31,11 @@ class TestEarlyTriesCartridge < Minitest::Test
     assert_same_cartridge(&EarlyTryGames.put_in_an_array_on_a_line_walked_later)
   end
 
+  def test_refused_tries_leave_the_cartridge_of_a_build_with_none
+    assert_same_cartridge(&EarlyTryGames.refused_read_beside_one_that_is_popped)
+    assert_same_cartridge(&EarlyTryGames.refused_a_stage_at_a_time)
+  end
+
   # Tries that hold: the same cartridge from fewer readings.
   def test_tries_that_hold_make_the_same_cartridge
     assert_same_cartridge do

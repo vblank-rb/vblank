@@ -51,6 +51,12 @@ module VBlank
     #
     # The warnings need no digest: they are worked out from the reading just made.
     #
+    # Reads tried as nil before the build settled (Places::NilTriedEarly) are kept with the rest. A
+    # line added by an edit that takes no nil from one refuses the seeded round, and the game is
+    # built from nothing, where its early tries are dropped as in any build
+    # (GameBlock#without_early_tries). No read that stops the game after a try is ever among what is
+    # kept.
+    #
     # A kept set is still checked. A seeded round is accepted only when both hold: it finds nothing
     # outside the seed (RubyCompiler.next_build settles on it), and it writes every place the seed
     # holds (#unfound_in). The first says the seed lacks nothing, the second that it holds nothing
