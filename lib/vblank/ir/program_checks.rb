@@ -19,11 +19,13 @@ module VBlank
       module_function
 
       # Raises on the first fault in +program+'s tree. A debug_halt build stops here, its tree cut
-      # short on purpose, and so does the interpreter's own run, which plays a game whatever its
-      # console's build would say of it (Testing::BuildChecks).
-      def refuse_malformed!(program, progress: Messages::Progress.silent)
+      # short on purpose (+cut_short+), and so does the interpreter's own run, which plays a game
+      # whatever its console's build would say of it (Testing::BuildChecks).
+      def refuse_malformed!(program, progress: Messages::Progress.silent, cut_short: false)
         progress.step("Checking program")
         Verifier.verify!(program)
+        Verifier.refuse_unset_reads!(program) unless cut_short
+        program
       end
 
       # The proof above, then the guardrails' Report of what +checks+ found in +program+.

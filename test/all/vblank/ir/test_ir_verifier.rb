@@ -256,4 +256,30 @@ class TestIRVerifier < Minitest::Test
 
     assert_raises(IR::InvariantError) { Verifier.verify!(bad) }
   end
+
+  # ---- a number VBlank made is set somewhere ----
+
+  def test_a_number_vblank_made_that_nothing_sets_is_refused
+    bad = program(set(:answer, var_ref(:__kept_2)))
+
+    err = assert_raises(IR::InvariantError) { IR::ProgramChecks.refuse_malformed!(bad) }
+    assert_match(/__kept_2/, err.message)
+    assert_match(/VBlank/, err.message)
+  end
+
+  def test_a_number_vblank_made_that_is_set_passes
+    good = program(set(:__kept_2, int(3)), set(:answer, var_ref(:__kept_2)))
+
+    assert_same good, IR::ProgramChecks.refuse_malformed!(good)
+  end
+
+  # A game's own number reads as 0 until it is set, and a tree cut short by `debug_halt` can have
+  # lost the line that sets one of VBlank's.
+  def test_a_games_own_number_and_a_tree_cut_short_pass
+    own = program(set(:answer, var_ref(:score)))
+    cut = program(set(:answer, var_ref(:__kept_2)))
+
+    assert_same own, IR::ProgramChecks.refuse_malformed!(own)
+    assert_same cut, IR::ProgramChecks.refuse_malformed!(cut, cut_short: true)
+  end
 end

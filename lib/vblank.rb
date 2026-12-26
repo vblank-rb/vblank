@@ -242,7 +242,7 @@ module VBlank
     # `wait_vblank` calls, and the software sprites, whose layer lives on the handle.
     # All are just checks in the list, so the Validator treats them alike.
     if evaluated.debug_halted?
-      IR::ProgramChecks.refuse_malformed!(program, progress: progress)
+      IR::ProgramChecks.refuse_malformed!(program, progress: progress, cut_short: true)
     else
       findings = IR::ProgramChecks.findings_for!(program, checks: evaluated.checks(cartridge: cartridge), progress: progress)
       if findings.errors.any?

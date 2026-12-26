@@ -109,6 +109,35 @@ module VBlank
         node
       end
 
+      # Refuses a program that reads a number VBlank made for itself (a name starting `__`) and
+      # never sets it. The game would read 0 there on every console and go on wrongly with no
+      # message, so a fault in what made the tree stops the build. A game's own number reads 0
+      # until the game sets it, and is not asked about. Nor is a program with raw instructions,
+      # which can write any number.
+      #
+      # Only a value written in the tree is a read here. What a console's runtime reads and sets by
+      # itself (a status bar's rows, the music's level) is declared apart and has no line that
+      # sets it.
+      def refuse_unset_reads!(program)
+        set = Set.new
+        read = {}
+        line = nil
+        program.walk do |node|
+          return program if node.kind == :raw
+
+          line = node.source || line
+          written = node.own_variables_written
+          set.merge(written) unless written.equal?(IR::ANY)
+          read[node.name] ||= line if node.kind == :var_ref && node.name.start_with?("__")
+        end
+        name, where = read.find { |each, _line| !set.include?(each) }
+        return program unless name
+
+        raise InvariantError,
+              "VBlank made a mistake: the program reads #{name}, a number VBlank made, and nothing sets it" \
+              "#{where ? " (near #{where})" : ''}. The fault is in VBlank, not in your game."
+      end
+
       # -- pass 1: every kind must be in the model (the drift backstop) --
 
       def verify_known_kind!(node)
