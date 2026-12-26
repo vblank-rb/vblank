@@ -17,6 +17,20 @@ module VBlank
     # number a variable already holds changes nothing on screen, so a line that runs on every pass
     # leaves its sprites as they were.
     #
+    # ### Lines under `every` and `after`
+    #
+    # The block is a run of its own: it starts and ends as an owner's run does, so its lines show
+    # what they drew the last time it ran, and stay until it runs again without drawing them. They
+    # come down when a run of the owner no longer reaches the block. So where the block stands
+    # under an `if`, the owner notes each time it reaches it, and the sprites read a flag that is
+    # set only where the block was reached and the line was drawn.
+    #
+    # What a block's lines showed belongs with its counter. Where the game puts the counter back,
+    # as `start_over` does, the lines show nothing until the block draws them again.
+    #
+    # An `every` whose length a test picks is built once for each length. Those builds are the one
+    # `every` of the game, so the one that ran last shows, and takes down what the others drew.
+    #
     # A line that every run reaches has nothing to be marked again. Those of one owner with no
     # wait for a frame between them share one flag, set as the first of them runs: no frame is
     # shown between them, so they can show together.
@@ -38,9 +52,10 @@ module VBlank
     # ### Lines with no record
     #
     # These are built as a sprite declared once, whose words follow the game: the lines that setup
-    # runs, a menu's rows, and for now a line under `every`, `after` or in a loop that waits for a
-    # frame. A line in the other arm of an `if` from one of them follows the game too, or the two
-    # arms could show together, or neither.
+    # runs, a menu's rows, and in a scene a line in a loop that waits for a frame, or under an
+    # `every` or `after` that waits or stands inside another. A line in the other arm of an `if`
+    # from one of them follows the game too, or the two arms could show together, or neither.
+    # In the game loop, a line under such a block is refused.
     module WordLines # :nodoc:
       # A line of words: the sprites it declared (WordSprite), the numbers it shows (WordNumber),
       # the columns and rows it takes from the game (WordPlace), the messages to raise where it
@@ -62,18 +77,27 @@ module VBlank
       NumberSprite = Data.define(:node, :place)
 
       # A line that keeps a record, with the statements that make it: its owner (a scene's routine
-      # or the game loop), the variables (+ran+ nil for a line every run reaches), whether +shown+
-      # is set as the line runs in an owner that waits, and the `if`s it is under (#arms_around).
-      Record = Data.define(:line, :owner, :shown, :ran, :held, :arms)
+      # or the game loop), the body whose runs mark it (+run+: the owner, or an `every` or `after`
+      # block in it), the flag those runs write, the flag the sprites read (+shown+, the same one
+      # unless the owner has to note reaching the block), +ran+ (nil for a line every run reaches),
+      # +reached+ (the variable the owner notes reaching the block in, or nil), +drawn+ (what
+      # +shown+ is set to as the owner's run settles it, nil where nothing has to),
+      # whether the owner waits part way, and the `if`s the line is under (#arms_around).
+      Record = Data.define(:line, :owner, :run, :flag, :shown, :ran, :reached, :drawn, :held, :arms)
+
+      # Where a line that keeps a record stands: its owner, and the `every` or `after` around it,
+      # or nil.
+      Standing = Data.define(:owner, :timer)
 
       # What a walk of one owner's run knows: its records by each line's first sprite, the call
       # of each routine one call alone runs, every routine by name, and the wait the run starts or
       # ends with.
-      OwnerRun = Data.define(:lines, :calls, :routines, :own_wait)
+      OwnerRun = Data.define(:lines, :builds, :calls, :routines, :own_wait)
 
-      # A line to record: its owner, the flag it shares where every run reaches it, the `if`s it
-      # stands under.
-      Placed = Data.define(:line, :owner, :shared, :arms)
+      # A line to record: its owner, the body whose runs mark it, the flag it shares where every
+      # run reaches it, the `if`s it stands under, and for a block the owner has to note reaching,
+      # the variable that notes it (+reached+) and the flags the sprites read, by the block's.
+      Placed = Data.define(:line, :owner, :run, :shared, :arms, :reached, :gated)
 
       # The verbs' own words are the verb's to place (Text#with_text_owned_by), and a scene class's
       # `initialize` is setup, so neither keeps a record.
@@ -132,18 +156,100 @@ module VBlank
         end
         owners = built.to_h do |line|
           viewed = line.sprites.any? { |sprite| in_views.include?(sprite.node.name) }
-          [line, (word_line_owner(line.sprites.first.node, calls) unless viewed)]
+          [line, (word_line_standing(line.sprites.first.node, calls) unless viewed)]
         end.compare_by_identity
         arms = built.to_h { |line| [line, arms_around(line.sprites.first.node, calls)] }.compare_by_identity
         causes = follow_beside_unrecorded_arms(owners, arms)
-        built.each { |line| refuse_unrecorded_line!(line, calls, causes) unless owners[line] }
+        built.each do |line|
+          next if owners[line]
+
+          refuse_unrecorded_line!(line, calls, causes)
+          refuse_words_under_timer!(line, calls)
+        end
         lines = built.filter_map { |line| [line, owners[line]] if owners[line] }
         return if lines.empty?
 
         records = record_word_lines(lines, arms, calls)
-        records.group_by { |record| record.owner.object_id }.each_value { |owned| mark_owner_runs(owned) }
+        records.group_by { |record| record.run.object_id }.each_value { |marked| mark_runs(marked) }
+        take_down_other_builds(records)
+        note_timers_reached(records)
         settle_at_waits(records, calls)
         watch_scenes_left(records)
+        clear_words_with_counters(records)
+      end
+
+      # The blocks that are the one `every` or `after` of the game +block+ is a build of, itself
+      # among them.
+      private def builds_of(block) = @timer_builds&.fetch(block, nil) || [block]
+
+      # A run of one build of an `every` is the latest run of the `every`, so as it ends it takes
+      # down what the other builds showed, a build with no line of its own too.
+      private def take_down_other_builds(records)
+        in_blocks = records.reject { |record| record.run.equal?(record.owner) }
+        by_block = in_blocks.group_by { |record| record.run.object_id }
+        in_blocks.flat_map { |record| builds_of(record.run) }.uniq(&:object_id).each do |build|
+          others = builds_of(build).reject { |other| other.equal?(build) }
+          flags = others.flat_map { |other| by_block.fetch(other.object_id, []).map(&:flag) }.uniq
+          insert_statements(build, build.children.size, flags.map { |flag| Build.set(flag, Build.int(0)) })
+        end
+      end
+
+      # Wherever a line of the game writes a block's counter, what the block's lines showed is
+      # cleared there too.
+      private def clear_words_with_counters(records)
+        by_counter = records.reject { |record| record.run.equal?(record.owner) }.group_by { |record| record.run.counter }
+        return if by_counter.empty?
+
+        @program.walk.select { |node| node.kind == :set && by_counter.key?(node.var) }.each do |write|
+          names = by_counter[write.var].flat_map { |record| [record.shown, record.flag, record.ran] }.compact.uniq
+          at = write.parent.children.index(write) + 1
+          insert_statements(write.parent, at, names.map { |name| Build.set(name, Build.int(0)) })
+        end
+      end
+
+      # A line in the game loop under an `every` or `after` that cannot keep what it drew would show
+      # on every frame, so it is refused. A scene's line there follows the game.
+      private def refuse_words_under_timer!(line, calls)
+        node = line.sprites.first.node
+        under = timer_cannot_keep(node, calls) or return
+        return unless in_game_loop?(node, calls)
+
+        where = line.source && "#{Messages::AuthorSource.file_and_line(line.source)}: "
+        raise ArgumentError, "#{where}This line is under #{under}. The words cannot keep what they showed there. " \
+                             "To fix this, write the line under one `every` or `after` that does not wait for a frame."
+      end
+
+      private def in_game_loop?(node, calls)
+        while (up = node.parent)
+          return true if up.kind == :loop && up.parent.equal?(@program)
+
+          if up.kind == :func
+            return false if scene_routine_name?(up.name)
+
+            up = calls[up.name] or return false
+          end
+          node = up
+        end
+        false
+      end
+
+      # What keeps the `every` or `after` around +node+ from keeping words, in the author's words,
+      # or nil where there is none or it can.
+      private def timer_cannot_keep(node, calls)
+        inner = nil
+        while (up = node.parent)
+          if Text::TIMER_CONTAINERS.include?(up.kind)
+            return "`#{up.kind}` that waits for a frame" if waits_within?(up)
+            return "`#{inner.kind}` inside another `#{up.kind}`" if inner
+
+            inner = up
+          elsif up.kind == :func
+            up = calls[up.name] unless scene_routine_name?(up.name)
+            return unless up
+          end
+          node = up
+        end
+        nil
       end
 
       # The first of +lines+, those a walk written out drew, that a later round of the same line
@@ -221,10 +327,11 @@ module VBlank
 
       # What a line whose words follow the game is under, in the author's words, or nil.
       private def verb_line_follows_under(node, calls)
+        timer = timer_cannot_keep(node, calls)
+        return timer if timer
+
         while (up = node.parent)
           case up.kind
-          when :every then return "`every`"
-          when :after then return "`after`"
           when :repeat then return "a loop that waits for a frame" if waits_within?(up)
           when :func then up = calls[up.name] unless scene_routine_name?(up.name)
           end
@@ -293,27 +400,47 @@ module VBlank
 
       private def record_word_lines(lines, arms, calls)
         waits = {}.compare_by_identity # by owner, whether its run can wait for a frame part way
-        lines.each { |_, owner| waits[owner] = run_waits_part_way?(owner) unless waits.key?(owner) }
-        shared = shared_flags(lines, waits, calls)
-        lines.each_with_index.map do |(line, owner), at|
-          placed = Placed.new(line: line, owner: owner, shared: shared[line], arms: arms[line])
-          record_word_line(placed, at + 1, waits: waits[owner])
+        lines.each { |_, at| waits[at.owner] = run_waits_part_way?(at.owner) unless waits.key?(at.owner) }
+        runs = lines.map { |line, at| [line, at.timer || at.owner] }
+        held = lines.to_h { |_, at| [at.timer || at.owner, !at.timer && waits[at.owner]] }.compare_by_identity
+        # Each line has a number of its own, which the names of its variables hold.
+        numbers = lines.to_h { |line, _| [line, @words_numbered = @words_numbered.to_i + 1] }.compare_by_identity
+        shared = shared_flags(runs, held, calls, numbers)
+        reached = {}.compare_by_identity # by `every` or `after`, the variable its owner notes it in
+        gated = {}                       # by a block's flag, the one the sprites read
+        lines.map do |line, standing|
+          timer = standing.timer
+          builds = builds_of(timer) if timer
+          if timer && builds.none? { |build| every_run_reaches_timer?(build, standing.owner, calls) }
+            noted = (reached[builds.first] ||= declare_word_variable(:reached, numbers[line]))
+          end
+          placed = Placed.new(line: line, owner: standing.owner, run: timer || standing.owner, shared: shared[line],
+                              arms: arms[line], reached: noted, gated: gated)
+          record_word_line(placed, numbers[line], waits: waits[standing.owner])
         end
+      end
+
+      # Does every run of +owner+ reach the block +timer+: no `if` or loop between them?
+      private def every_run_reaches_timer?(timer, owner, calls)
+        at = timer.parent
+        at = calls[at.name]&.parent while at && at.kind == :func && !at.equal?(owner)
+        at.equal?(owner)
       end
 
       # The flag of each line that every run of its owner reaches, by line: one for all of an
       # owner's with no wait between them. Each is [its variable, whether this line sets it].
-      private def shared_flags(lines, waits, calls)
+      # Here an owner is the body whose runs mark the line, an `every` or `after` block being one.
+      private def shared_flags(lines, waits, calls, numbers)
         segments = {}.compare_by_identity # by owner, the waits run before each of its sprites
         made = {}
         flags = {}.compare_by_identity
-        lines.each_with_index do |(line, owner), at|
+        lines.each do |line, owner|
           next unless every_run_reaches?(line, owner, calls)
 
           segments[owner] ||= waits_before_sprites(owner, calls)
           key = [owner.object_id, segments[owner][line.sprites.first.node]]
           sets = !made.key?(key)
-          made[key] ||= declare_word_variable(waits[owner] ? :held : :shown, at + 1)
+          made[key] ||= declare_word_variable(waits[owner] ? :held : :shown, numbers[line])
           flags[line] = [made[key], sets]
         end
         flags
@@ -341,15 +468,23 @@ module VBlank
       # can no longer reach. A line that every run reaches needs none: it stands until it runs
       # again.
       private def settle_at_waits(records, calls)
-        held = records.select { |record| record.held && record.ran }
+        held = records.select { |record| record.held && record.drawn }
         return if held.empty?
 
         routines = routines_by_name
         held.group_by { |record| record.owner.object_id }.each_value do |owned|
           owner = owned.first.owner
           lines = owned.to_h { |record| [record.line.sprites.first.node, record] }.compare_by_identity
-          run = OwnerRun.new(lines: lines, calls: calls, routines: routines, own_wait: own_wait(owner))
+          run = OwnerRun.new(lines: lines, builds: records_by_build(owned), calls: calls, routines: routines,
+                             own_wait: own_wait(owner))
           settle_statements(owner.children, [], run)
+        end
+      end
+
+      # By `every` or `after`, the records of all its builds: a wait after it has passed them all.
+      private def records_by_build(records)
+        records.reject { |record| record.run.equal?(record.owner) }.each_with_object({}.compare_by_identity) do |record, by_build|
+          builds_of(record.run).each { |build| (by_build[build] ||= []) << record }
         end
       end
 
@@ -390,12 +525,12 @@ module VBlank
         statement.each.flat_map do |node|
           next records_under(run.routines[node.target], run) if node.kind == :call && run.calls[node.target]&.equal?(node) && run.routines[node.target]
 
-          run.lines.fetch(node, nil) || []
+          run.lines.fetch(node, nil) || run.builds.fetch(node, [])
         end
       end
 
       private def insert_settling(statement, settled)
-        settled.uniq(&:object_id).each { |record| insert_before(statement, Build.set(record.shown, Build.var_ref(record.ran))) }
+        settled.uniq(&:shown).each { |record| insert_before(statement, Build.set(record.shown, record.drawn.copy)) }
       end
 
       private def every_run_reaches?(line, owner, calls)
@@ -415,21 +550,27 @@ module VBlank
         end.to_h
       end
 
-      # The body whose runs +node+'s line belongs to: a scene's routine or the game loop. Nil where
-      # a line has neither, as in setup, or stands under something that runs it some passes and not
-      # others.
-      private def word_line_owner(node, calls)
+      # Where +node+'s line stands: the body whose runs it belongs to, a scene's routine or the
+      # game loop, and the one `every` or `after` around it in that body. Nil where a line has no
+      # such body, as in setup, or stands under something that runs it some passes and not others
+      # and cannot keep it.
+      private def word_line_standing(node, calls)
+        timer = nil
         at = node.parent
         while at
           case at.kind
           when :if, :else then nil
+          when :every, :after
+            return if timer || waits_within?(at)
+
+            timer = at
           when :repeat then return if waits_within?(at)
           when :func
-            return at if scene_routine_name?(at.name)
+            return Standing.new(owner: at, timer: timer) if scene_routine_name?(at.name)
 
             at = calls[at.name] or return
           when :loop
-            return at if at.parent.equal?(@program)
+            return Standing.new(owner: at, timer: timer) if at.parent.equal?(@program)
             return if waits_within?(at)
           else return
           end
@@ -470,21 +611,28 @@ module VBlank
         line = placed.line
         # Where a run can wait part way the sprites are placed there too, so words that have run
         # show at once, and the sprite count takes two arms as one only where the arms take each
-        # other's words down (IR::ShownTogether).
-        shown, sets = placed.shared
-        shown ||= declare_word_variable(waits ? :held : :shown, id)
+        # other's words down (IR::ShownTogether). An `every` or `after` block waits nowhere.
+        timer = !placed.run.equal?(placed.owner)
+        at_once = waits && !timer
+        flag, sets = placed.shared
+        flag ||= declare_word_variable(at_once ? :held : :shown, id)
         ran = declare_word_variable(:ran, id) unless placed.shared
         copies = line.numbers.map.with_index { |number, at| copy_word_number(number, "#{id}_#{at + 1}") }
 
         statements = line.places.map { |place| Build.set(place.name, place.value.copy) }
         statements.concat(copies.map { |number, name| Build.set(name, number.read.copy) })
         statements << Build.set(ran, Build.int(1)) if ran
-        statements << Build.set(shown, Build.int(1)) if sets || (waits && ran)
+        statements << Build.set(flag, Build.int(1)) if sets || (at_once && ran)
         first = line.sprites.first.node
         insert_statements(first.parent, first.parent.children.index(first), statements)
 
+        shown = placed.reached ? (placed.gated[flag] ||= declare_word_variable(waits ? :gated_held : :gated, id)) : flag
         read_copies_in_sprites(line, shown, copies)
-        Record.new(line: line, owner: placed.owner, shown: shown, ran: ran, held: waits, arms: placed.arms)
+        drawn = if placed.reached then Build.binop(:&, Build.var_ref(placed.reached), Build.var_ref(flag))
+                elsif !timer && ran then Build.var_ref(ran)
+                end
+        Record.new(line: line, owner: placed.owner, run: placed.run, flag: flag, shown: shown, ran: ran,
+                   reached: placed.reached, drawn: drawn, held: waits, arms: placed.arms)
       end
 
       private def copy_word_number(number, id)
@@ -509,15 +657,28 @@ module VBlank
         end
       end
 
-      # The starts and ends of the runs of one owner: none of its lines has run as it starts, and
-      # it ends by showing those that have. A line that every run reaches needs neither.
-      private def mark_owner_runs(records)
+      # The starts and ends of the runs of one body: none of its lines has run as it starts, and it
+      # ends by showing those that have. A line that every run reaches needs neither.
+      private def mark_runs(records)
         marked = records.select(&:ran)
         return if marked.empty?
 
-        owner = marked.first.owner
-        insert_statements(owner, run_start(owner), marked.map { |record| Build.set(record.ran, Build.int(0)) })
-        insert_statements(owner, run_end(owner), marked.map { |record| Build.set(record.shown, Build.var_ref(record.ran)) })
+        body = marked.first.run
+        insert_statements(body, run_start(body), marked.map { |record| Build.set(record.ran, Build.int(0)) })
+        insert_statements(body, run_end(body), marked.map { |record| Build.set(record.flag, Build.var_ref(record.ran)) })
+      end
+
+      # Where a block stands under an `if`, its owner's run starts with the block not reached,
+      # notes it where the block stands, and ends by showing its lines only where it was.
+      private def note_timers_reached(records)
+        records.select(&:reached).group_by(&:reached).each do |reached, under|
+          owner = under.first.owner
+          builds_of(under.first.run).each do |build|
+            build.parent.insert_child(build.parent.children.index(build), Build.set(reached, Build.int(1)))
+          end
+          insert_statements(owner, run_start(owner), [Build.set(reached, Build.int(0))])
+          insert_statements(owner, run_end(owner), under.uniq(&:shown).map { |record| Build.set(record.shown, record.drawn.copy) })
+        end
       end
 
       # Where a run of +owner+ starts: after the game loop's wait and the writes that follow it.
@@ -584,7 +745,7 @@ module VBlank
         push_container(Build.func(routine)) do
           now = picked ? record_picked_scene(picked, scenes.values) : variable
           clears = kept.map do |scene, owned|
-            names = owned.flat_map { |record| [record.shown, record.ran] }.compact.uniq
+            names = owned.flat_map { |record| [record.shown, record.flag, record.ran] }.compact.uniq
             Build.if_(scene_up(scenes.fetch(scene)), *names.map { |name| Build.set(name, Build.int(0)) })
           end
           record(Build.if_(Build.binop(:!=, Build.var_ref(now), Build.var_ref(held)),
@@ -603,6 +764,8 @@ module VBlank
 
       private def declare_word_variable(part, id)
         name = Messages::MadeNames.make(:words_part, part: part, number: id)
+        raise IR::InvariantError, "two lines of words were given #{name}" unless (@word_variables ||= Set.new).add?(name)
+
         ensure_var(name)
         at_boot(Build.set(name, Build.int(0)))
         name

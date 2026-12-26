@@ -250,6 +250,7 @@ module VBlank
 
         answer = nil
         @builder.repeat(1) do
+          @builder.note_leaving_block
           @leaving_lines += 1
           answer = yield
         ensure

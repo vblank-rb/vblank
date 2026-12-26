@@ -73,6 +73,129 @@ class TestWordsOnceRun < Minitest::Test
     assert_rows(program, frames: 6, from: 3) { |pass| { 0 => "lives #{3 - ((pass - 1) / 2)}" } }
   end
 
+  def test_a_line_under_every_shows_from_the_first_time_it_runs
+    program = plain_ruby_program do
+      screen :tiled
+      game_loop { every(4) { draw_text "BLINK", 0, 0, :white } }
+    end
+
+    assert_rows(program, frames: 10) { |pass| pass < 4 ? {} : { 0 => "blink" } }
+  end
+
+  def test_a_number_under_every_stands_as_it_was_the_last_time_its_line_ran
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      game_loop do
+        t += 1
+        every(3) { draw_number t, 0, 0, :white, digits: 2 }
+      end
+    end
+
+    assert_rows(program, frames: 12) { |pass| pass < 3 ? {} : { 0 => (pass - (pass % 3)).to_s.rjust(2) } }
+  end
+
+  def test_a_column_the_game_works_out_under_every_is_where_the_line_put_it
+    program = plain_ruby_program do
+      screen :tiled
+      left = 0
+      game_loop do
+        left += 6
+        every(3) { draw_text "X", left, 0, :white }
+      end
+    end
+
+    assert_rows(program, frames: 11) { |pass| pass < 3 ? {} : { 0 => "#{' ' * (pass - (pass % 3))}x" } }
+  end
+
+  def test_a_line_under_an_if_inside_every_blinks_as_the_block_says
+    program = plain_ruby_program do
+      screen :tiled
+      on = 0
+      game_loop do
+        every(3) do
+          on = 1 - on
+          draw_text "X", 0, 0, :white if on == 1
+        end
+      end
+    end
+
+    assert_rows(program, frames: 13) { |pass| (pass / 3).odd? ? { 0 => "x" } : {} }
+  end
+
+  def test_the_words_of_after_stay_while_the_pass_reaches_its_block
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      game_loop do
+        t += 1
+        if t < 5 || t > 7
+          after(2) { draw_text "GO", 0, 0, :white }
+        end
+        after(3) { draw_text "SET", 0, 8, :white }
+      end
+    end
+
+    assert_rows(program, frames: 12) do |pass|
+      rows = {}
+      rows[0] = "go" if (2..4).cover?(pass) || pass > 7
+      rows[1] = "set" if pass >= 3
+      rows
+    end
+  end
+
+  def test_a_scene_left_and_picked_again_shows_nothing_until_its_every_runs_again
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :a
+      scene(:a) { every(4) { draw_text "A", 0, 0, :white } }
+      scene(:b) { draw_text "B", 0, 8, :white }
+      game_loop do
+        t += 1
+        mode = :b if t == 6
+        mode = :a if t == 8
+        call mode
+      end
+    end
+
+    assert_rows(program, frames: 13) do |pass|
+      case pass
+      when 4, 5, 10.. then { 0 => "a" }
+      when 6, 7 then { 1 => "b" }
+      else {}
+      end
+    end
+  end
+
+  def test_a_line_under_an_every_inside_an_every_is_refused_in_the_game_loop
+    error = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        game_loop { every(2) { every(3) { draw_text "HI", 0, 0, :white } } }
+      end
+    end
+
+    assert_match(/inside another `every`/, error.message)
+    assert_match(/\Atest_words_once_run\.rb:\d+: /, error.message)
+  end
+
+  def test_a_line_under_an_every_that_waits_is_refused_in_the_game_loop
+    error = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        game_loop do
+          every(2) do
+            draw_text "HI", 0, 0, :white
+            2.times { wait_vblank }
+          end
+        end
+      end
+    end
+
+    assert_match(/`every` that waits for a frame/, error.message)
+  end
+
   def test_two_arms_of_an_if_show_one_at_a_time_where_one_is_under_every
     program = plain_ruby_program do
       screen :tiled
@@ -609,13 +732,13 @@ class TestWordsOnceRun < Minitest::Test
     assert_equal [[{}, 4], [{ 0 => "odd" }, 4], [{}, 4]], turns.drop_while { |rows, _| rows.empty? }.drop(1).first(3)
   end
 
-  def test_a_refusal_under_every_names_every_and_the_file_as_other_messages_do
+  def test_a_refusal_under_an_every_inside_another_names_every_and_the_file_as_other_messages_do
     error = assert_raises(ArgumentError) do
       plain_ruby_program do
         screen :tiled
         t = 0
         mode = :play
-        scene(:play) { every(2) { draw_number t + 1, 0, 8, :white, digits: 1 } }
+        scene(:play) { every(2) { every(2) { draw_number t + 1, 0, 8, :white, digits: 1 } } }
         game_loop do
           t += 1
           call mode
@@ -627,7 +750,7 @@ class TestWordsOnceRun < Minitest::Test
     assert_match(/\Atest_words_once_run\.rb:\d+: /, error.message)
   end
 
-  def test_a_refusal_beside_an_arm_under_every_names_every
+  def test_a_refusal_beside_an_arm_under_an_every_inside_another_names_every
     error = assert_raises(ArgumentError) do
       plain_ruby_program do
         screen :tiled
@@ -637,7 +760,7 @@ class TestWordsOnceRun < Minitest::Test
           if t < 3
             draw_number t - 1, 0, 0, :white, digits: 1
           else
-            every(2) { draw_text "GO", 0, 8, :white }
+            every(2) { every(2) { draw_text "GO", 0, 8, :white } }
           end
         end
         game_loop do
@@ -648,5 +771,183 @@ class TestWordsOnceRun < Minitest::Test
     end
 
     assert_match(/other arm.*under `every`/, error.message)
+  end
+
+  # What a line showed belongs with its block's counter, so a new game starts both over.
+  def test_the_words_of_a_timer_start_over_with_its_counter
+    program = plain_ruby_program do
+      screen :tiled
+      part :play
+      t = 0
+      n = 0
+      game_loop do
+        t += 1
+        n += 1
+        start_over :play if t == 9
+        after(4) { draw_text "HURRY", 0, 0, :white }
+        every(3) { draw_number n, 0, 8, :white, digits: 1 }
+      end
+    end
+
+    turns = screens_in_turn(program, 20)
+    started = [{ 1 => "3" }, { 0 => "hurry", 1 => "3" }, { 0 => "hurry", 1 => "6" }]
+    again = [{ 1 => "2" }, { 0 => "hurry", 1 => "2" }, { 0 => "hurry", 1 => "5" }]
+    assert_equal started + [{}] + again, turns.first(7)
+  end
+
+  def test_start_over_of_a_scene_shows_the_words_of_its_after_again
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :title
+      scene(:title) { after(2) { draw_text "GO", 0, 0, :white } }
+      scene(:menu) { draw_text "MENU", 0, 8, :white }
+      game_loop do
+        t += 1
+        mode = :menu if t == 5
+        if t == 8
+          start_over :title
+          mode = :title
+        end
+        call mode
+      end
+    end
+
+    assert_equal [{ 0 => "go" }, { 1 => "menu" }, {}, { 0 => "go" }], screens_in_turn(program, 14)
+  end
+
+  # A length the game changes is one `every` of the game, so its line has one set of words.
+  def test_the_words_of_an_every_whose_length_the_game_changes_stay_as_one_line
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      fast = 0
+      game_loop do
+        t += 1
+        fast = 1 if t == 7
+        fast = 0 if t == 11
+        every(fast == 1 ? 2 : 5) { draw_number t, 0, 0, :white, digits: 2 }
+      end
+    end
+
+    shown = screens_in_turn(program, 20).map { |rows| rows[0] }
+    assert_equal [" 5", " 8", "10", "14", "19"], shown.first(5)
+  end
+
+  # One written line at two places is two lines of the game, each with its own words.
+  def test_an_every_written_out_at_two_places_keeps_the_words_of_both
+    program = plain_ruby_program do
+      screen :tiled
+      game_loop do
+        [2, 3].each { |n| every(n) { draw_number n, 0, n * 8, :white, digits: 1 } }
+      end
+    end
+
+    assert_equal [{ 2 => "2" }, { 2 => "2", 3 => "3" }], screens_in_turn(program, 8)
+  end
+
+  # Every line has flags of its own, however many the builds of a picked length have.
+  def test_a_line_beside_an_every_whose_length_the_game_picks_has_flags_of_its_own
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      game_loop do
+        t += 1
+        every(t < 90 ? 6 : 2) { draw_text "HIT", 0, 0, :white }
+        draw_text "SCORE", 0, 8, :white
+      end
+    end
+
+    assert_equal [{ 1 => "score" }, { 0 => "hit", 1 => "score" }], screens_in_turn(program, 10)
+  end
+
+  # Two blocks of the game are two, though one method writes the line of both.
+  def test_the_words_of_a_method_called_in_two_blocks_are_two_lines
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      def say(word) = draw_text(word, 0, 0, :white)
+      game_loop do
+        t += 1
+        every(6) { say "READY" }
+        every(2) { say "HIT" if t > 15 }
+      end
+    end
+
+    assert_equal [{ 0 => "ready" }], screens_in_turn(program, 14)
+  end
+
+  def test_a_block_that_stops_being_reached_takes_down_its_own_words_alone
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      def say(word) = draw_text(word, 0, 0, :white)
+      game_loop do
+        t += 1
+        after(2) { say "GO" }
+        every(3) { say "BOSS" } if t > 5 && t < 12
+      end
+    end
+
+    both = screens_in_turn(program, 18)
+    assert_equal [{ 0 => "go" }], [both.last]
+  end
+
+  def test_a_next_in_an_every_with_words_is_refused_saying_what_to_write
+    err = assert_raises(ArgumentError) do
+      plain_ruby_program do
+        screen :tiled
+        n = 0
+        game_loop do
+          every(2) do
+            n += 1
+            next if n > 3
+
+            draw_text "HI", 0, 0, :white
+          end
+        end
+      end
+    end
+    assert_match(/`next`/, err.message)
+    assert_match(/`unless`/, err.message)
+  end
+
+  def test_a_line_of_a_scene_left_under_an_if_shows_nothing_as_the_scene_comes_back
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :a
+      scene(:a) do
+        every(4) { draw_number t, 0, 0, :white, digits: 2 } if t > 0
+      end
+      scene(:b) { draw_text "BBB", 0, 8, :white }
+      game_loop do
+        t += 1
+        mode = :b if t == 7
+        mode = :a if t == 9
+        call mode
+      end
+    end
+
+    assert_equal [{ 0 => " 4" }, { 1 => "bbb" }, {}, { 0 => "10" }], screens_in_turn(program, 14).first(4)
+  end
+
+  def test_a_wait_takes_down_the_words_of_a_timer_an_if_passed_by
+    program = plain_ruby_program do
+      screen :tiled
+      t = 0
+      mode = :a
+      scene(:a) do
+        t += 1
+        every(1) { draw_text "ODD", 0, 0, :white } if t.odd?
+        2.times { wait_vblank } if t > 0
+      end
+      game_loop { call mode }
+    end
+
+    # Each pass waits three times, its own wait among them, so the frames are counted: a pass that
+    # takes the words down late shows them a frame or two longer, in the same order.
+    shown, gone = [{ 0 => "odd" }] * 3, [{}] * 3
+    assert_equal [{}, *shown, *gone, *shown], rows_each_frame(program, 14).first(10)
   end
 end

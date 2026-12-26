@@ -814,8 +814,9 @@ class TestTiledText < Minitest::Test
     assert_reads(program, "8", 100, 20, frames: 4)
   end
 
-  # A line under `every` keeps no record, so its place is settled as the game is built.
-  def test_a_column_the_game_works_out_under_every_is_a_friendly_error
+  # A line under an `every` inside another keeps no record, so its place is settled as the game is
+  # built.
+  def test_a_column_the_game_works_out_under_an_every_inside_another_is_a_friendly_error
     err = assert_raises(ArgumentError) do
       plain_ruby_program do
         screen :tiled
@@ -823,7 +824,7 @@ class TestTiledText < Minitest::Test
         mode = :play
         scene(:play) do
           left += 8 if pressed(:a)
-          every(2) { draw_text "AB", left, 20, :white }
+          every(2) { every(2) { draw_text "AB", left, 20, :white } }
         end
         game_loop { call mode }
       end
@@ -854,28 +855,35 @@ class TestTiledText < Minitest::Test
     end
   end
 
-  def test_tiled_text_under_every_is_a_friendly_error
+  def test_tiled_text_in_a_func_called_twice_is_a_friendly_error
     err = assert_raises(ArgumentError) do
-      plain_ruby_program do
+      b = Builder.new
+      b.instance_eval do
         screen :tiled
-        game_loop { every(30) { draw_text "HI", 10, 10, :white } }
+        func(:say) { draw_text "HI", 10, 10, :white }
+        game_loop do
+          say
+          say
+        end
       end
     end
     assert_match(/once, above your game_loop/, err.message)
-    assert_match(/not in a loop, `every`/, err.message)
+    assert_match(/not in a loop, `once` or a `func`/, err.message)
   end
 
   # A number written in the program in a font of pictures is drawn as its digits' pictures, by the
   # steps that draw text. The message names the verb the game wrote.
-  def test_a_fixed_number_in_a_font_of_pictures_under_every_is_named_as_draw_number
+  def test_a_fixed_number_in_a_font_of_pictures_in_a_func_is_named_as_draw_number
     err = assert_raises(ArgumentError) do
       b = Builder.new
       b.instance_eval do
         screen :tiled
         ("0".."9").each { |digit| image(:"digit_#{digit}", "#" => :red) { (["#" * 8] * 8).join("\n") } }
         font :numerals, pictures: ("0".."9").to_h { |digit| [digit, :"digit_#{digit}"] }
+        func(:score) { draw_number 42, 10, 10, font: :numerals, digits: 2 }
         game_loop do
-          every(2) { draw_number 42, 10, 10, font: :numerals, digits: 2 }
+          score
+          score
         end
       end
     end

@@ -9,16 +9,25 @@ require "all/vblank/builder/test_words_once_run"
 # `if`s, `case`s, methods, `next` and numbers that change between one line and the next. Each is
 # played, and also run as plain Ruby against a model of the rule: a line shows what was so on its
 # line, and stays until its loop or its scene runs again without it, or another scene is picked.
+# A line under `every` or `after` stays until the block runs again without it, and shows while the
+# run reaches the block.
 module RandomWordsGames
   NAMES = %w[ANN BOB CAT DOG ELK FOX GNU HEN IBEX].freeze
 
   # Writes the game of one seed.
   class Source
     # +paused+ games also pick another scene in the loop, and run no scene for some passes about
-    # then. Those choices are drawn apart, so the rest of a seed's game is the same either way.
-    def initialize(seed, paused: false)
+    # then. +timed+ games put some statements under `every` or `after`, one of them at most with a
+    # length a test picks, and some write a word with one method called in two blocks. One of each,
+    # since each builds its lines twice over, and a Color cartridge holds few. Those choices are
+    # drawn apart, so the rest of a seed's game is the same either way.
+    def initialize(seed, paused: false, timed: false)
       @random = Random.new(seed)
       @pause = (Random.new(seed + 1_000_000) if paused)
+      @timer = (Random.new(seed + 2_000_000) if timed)
+      @in_timer = false
+      @shared = [] # the methods that each write a word for two blocks
+      @picked = false # has a length the game picks been written?
       @row = 0
       @dispatch_under_test = false
     end
@@ -33,8 +42,8 @@ module RandomWordsGames
       lines += (0..3).map { |i| "v#{i} = #{@random.rand(6)}" }
       lines << "m = #{@states[0]}"
       lines += methods_written
-      lines += scenes_written
-      (lines + loop_written(symbolic)).join("\n") + "\n"
+      bodies = scenes_written + loop_written(symbolic)
+      (lines + @shared + bodies).join("\n") + "\n"
     end
 
     private def methods_written
@@ -118,7 +127,54 @@ module RandomWordsGames
     end
 
     private def statements(count, indent, depth, scene)
-      count.times.flat_map { statement(indent, depth, scene) }
+      lines = count.times.flat_map { @timer ? under_timer(indent, depth, scene) : statement(indent, depth, scene) }
+      lines += two_blocks_of_one_word(" " * indent) if @timer && !@in_timer && @shared.empty? && @timer.rand(5) == 0
+      lines
+    end
+
+    # Two blocks that write one word at one place, through one method. What each drew is its own,
+    # so the word shows while either of them does.
+    private def two_blocks_of_one_word(pad)
+      return [] if @row > 15
+
+      y = (@row += 1) * 8 - 8
+      name = "say#{@shared.size}"
+      @shared << "def #{name}(y) = draw_text(\"S#{@shared.size}\", 0, y, :white)"
+      Array.new(2) do
+        ["#{pad}#{timer_opening} do", "#{pad}  #{name} #{y} if #{timer_test}", "#{pad}end"]
+      end.flatten
+    end
+
+    # `every(3)`, `after(2)`, or one of them with a length the game picks as it plays.
+    private def timer_opening
+      verb = @timer.rand(3) == 0 ? "after" : "every"
+      length = 1 + @timer.rand(4)
+      return "#{verb}(#{length})" unless !@picked && @timer.rand(3) == 0
+
+      @picked = true
+      "#{verb}(#{timer_test} ? #{length} : #{(length % 4) + 1})"
+    end
+
+    private def timer_test
+      case @timer.rand(3)
+      when 0 then "t % #{2 + @timer.rand(3)} == 0"
+      when 1 then "t > #{3 + @timer.rand(6)}"
+      else "v#{@timer.rand(4)} > #{@timer.rand(5)}"
+      end
+    end
+
+    # A statement, some of the time under `every` or `after`. None stands inside another, and no
+    # `next` under one, which as plain Ruby would leave the block and not the pass.
+    private def under_timer(indent, depth, scene)
+      return statement(indent, depth, scene) if @in_timer || @timer.rand(3) != 0
+
+      @in_timer = true
+      lines = statement(indent + 2, depth, scene)
+      @in_timer = false
+      return lines.map { |line| line.delete_prefix("  ") } if lines.empty? || lines.any? { |line| line.include?("next if") }
+
+      pad = " " * indent
+      ["#{pad}#{timer_opening} do", *lines, "#{pad}end"]
     end
 
     private def statement(indent, depth, scene)
@@ -185,9 +241,28 @@ module RandomWordsGames
     def call(name)
       watch(name)
       outer, @now = @now, {}
-      @last = name
+      @last = @owner = name
       @scenes[name].call
       @kept[name], @now = @now, outer
+      @owner = :loop
+    end
+
+    # A pass of these games is one frame, so each time a timer is reached one frame has gone by.
+    # Each length a timer is given counts on its own, and they all show the one block's words.
+    def every(frames)
+      timer = [@owner, caller_locations(1, 1).first.lineno]
+      count = [*timer, frames]
+      @counts[count] += 1
+      runs = @counts[count] >= frames
+      @counts[count] -= frames if runs
+      timed(timer, runs) { yield }
+    end
+
+    def after(frames)
+      timer = [@owner, caller_locations(1, 1).first.lineno]
+      count = [*timer, frames]
+      runs = @counts[count] < frames && (@counts[count] += 1) >= frames
+      timed(timer, runs) { yield }
     end
 
     # The rows after each of +passes+ passes, each { row => text }. The sprites are placed with
@@ -199,6 +274,9 @@ module RandomWordsGames
     def rows_after_each_pass(passes, lag, under_test:)
       @kept = {}
       @watched = nil
+      @counts = Hash.new(0)
+      @drawn = {}
+      @owner = :loop
       names = @loop.binding
       picked = lambda do
         number = names.local_variable_get(:m)
@@ -218,8 +296,21 @@ module RandomWordsGames
     end
 
     private def watch(scene)
-      @kept.delete(scene) unless scene == @watched
+      unless scene == @watched
+        @kept.delete(scene)
+        @drawn.delete_if { |(owner, _line), _rows| owner == scene }
+      end
       @watched = scene
+    end
+
+    # A timer's lines show what they drew the last time its block ran, while a run reaches it.
+    private def timed(timer, runs)
+      if runs
+        outer, @now = @now, {}
+        yield
+        @drawn[timer], @now = @now, outer
+      end
+      @now.merge!(@drawn.fetch(timer, {}))
     end
 
     private def put(x, y, text)
@@ -240,6 +331,15 @@ class TestWordsAgainstAModel < Minitest::Test
   # Games that pick another scene in the loop and run none for some passes about then.
   PAUSED_SEEDS = (200..215)
 
+  # Games with lines under `every` and `after`.
+  TIMED_SEEDS = (300..339)
+
+  TIMED_SEEDS.each do |seed|
+    define_method(:"test_the_words_of_random_timed_game_#{seed}_are_those_of_the_model") do
+      assert_model_rows(seed, timed: true)
+    end
+  end
+
   SEEDS.each do |seed|
     define_method(:"test_the_words_of_random_game_#{seed}_are_those_of_the_model") { assert_model_rows(seed) }
   end
@@ -250,8 +350,8 @@ class TestWordsAgainstAModel < Minitest::Test
     end
   end
 
-  private def assert_model_rows(seed, paused: false)
-    written = RandomWordsGames::Source.new(seed, paused: paused)
+  private def assert_model_rows(seed, paused: false, timed: false)
+    written = RandomWordsGames::Source.new(seed, paused: paused, timed: timed)
     source = written.text
     model = RandomWordsGames::Model.new
     model.instance_eval(source)

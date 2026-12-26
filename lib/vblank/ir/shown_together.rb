@@ -27,6 +27,9 @@ module VBlank
     # A line of words holds, in place of its test, a flag it sets as it runs (Builder::WordLines).
     # A run of the scene or the game loop sets it at most once, so a flag set under an arm stands
     # for the arm's test. It does not inside a loop, whose rounds can run one arm and then another.
+    # A line under an `every` or `after` that an `if` holds shows only where the run also noted
+    # reaching the block, and where the block's own last run set the line's flag. So the note stands
+    # for the arm the block is in, and the flag for an arm inside the block.
     # Where a run can wait part way, a wait shows the lines it has passed as this run left them, and
     # those it can no longer reach as not drawn (Builder::WordLines). So the arms of one `if` still
     # count as one, and tests in different `if`s do too, but not with a wait between them: there the
@@ -46,8 +49,13 @@ module VBlank
     # Method: dynamic programming over the statement tree, the largest of parts that cannot show
     # together and the sum of the rest. Ours.
     class ShownTogether
+      # The kinds of flag that show the words of a line, and those of a run that can wait part way.
+      WORD_FLAGS = %w[shown held gated gated_held].freeze
+      WAITING_WORD_FLAGS = %w[held gated_held].freeze
+
       def initialize(program)
         @program = program
+        @reach_noted_for = reach_noted_for_flags
         @routines = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
         @read_at_call = routines_one_call_runs
         @rounds = 0 # how deep in statements that can run more than once a pass
@@ -146,10 +154,10 @@ module VBlank
         cond = test.cond
         return false unless same_answer_twice?(cond)
 
-        held = ways_held(test.children, flags: %w[shown held]) { |factor| factor.same_shape?(cond) }
+        held = ways_held(test.children, flags: WORD_FLAGS) { |factor| factor.same_shape?(cond) }
         return held.any? unless test.else
 
-        held.intersect?(ways_held(test.else.children, flags: %w[shown held]) { |factor| negation?(factor, cond) })
+        held.intersect?(ways_held(test.else.children, flags: WORD_FLAGS) { |factor| negation?(factor, cond) })
       end
 
       # The ways every sprite under +statements+ is held to their arm: :test, by the test the block
@@ -167,7 +175,20 @@ module VBlank
         return false unless factor.kind == :var_ref
 
         kind, parts = Messages::MadeNames.read(factor.name)
-        kind == :words_part && flags.include?(parts[:part]) && ran.include?(parts[:number])
+        return false unless kind == :words_part && flags.include?(parts[:part])
+
+        ran.include?(parts[:number]) || ran.include?(@reach_noted_for[factor.name])
+      end
+
+      # For each flag that shows a line only where its `every` or `after` was reached, the note of
+      # reaching it, as #words_ran_by names it.
+      def reach_noted_for_flags
+        @program.walk.each_with_object({}) do |node, noted|
+          next unless node.kind == :set && node.value.kind == :binop && node.value.lhs.kind == :var_ref
+
+          kind, parts = Messages::MadeNames.read(node.value.lhs.name)
+          noted[node.var] = "reached #{parts[:number]}" if kind == :words_part && parts[:part] == "reached"
+        end
       end
 
       # The numbers of the lines of words that run under +statements+, and in the routines one
@@ -186,13 +207,14 @@ module VBlank
         end
       end
 
-      # The number of the line of words +set+ marks as run, or none.
+      # The number of the line of words +set+ marks as run, or the block it notes as reached, or
+      # none.
       def words_ran_by(set, flags)
         kind, parts = Messages::MadeNames.read(set.var)
-        return [] unless kind == :words_part && (parts[:part] == "ran" || flags.include?(parts[:part]))
-        return [] unless set.value.kind == :int && set.value.value == 1
+        return [] unless kind == :words_part && set.value.kind == :int && set.value.value == 1
+        return ["reached #{parts[:number]}"] if parts[:part] == "reached"
 
-        [parts[:number]]
+        parts[:part] == "ran" || flags.include?(parts[:part]) ? [parts[:number]] : []
       end
 
       # The variable and value of a test such as `if @message == :one` with no `else`, whose
@@ -203,7 +225,7 @@ module VBlank
 
         cond = statement.cond
         return unless cond.kind == :binop && cond.op == :== && cond.lhs.kind == :var_ref && cond.rhs.kind == :int
-        ways = ways_held(statement.children, flags: %w[shown held]) { |factor| factor.same_shape?(cond) }
+        ways = ways_held(statement.children, flags: WORD_FLAGS) { |factor| factor.same_shape?(cond) }
         return if ways.empty?
 
         held = ways.first == :flag && waiting_words?(statement.children) ? :waiting_flag : ways.first
@@ -212,8 +234,8 @@ module VBlank
 
       # Is every sprite under +statements+ shown by the flag of a line whose run can wait part way?
       def waiting_words?(statements)
-        ran = words_ran_under(statements, %w[held])
-        sprites_hold?(statements) { |factor| flag_of?(factor, ran, %w[held]) }
+        ran = words_ran_under(statements, WAITING_WORD_FLAGS)
+        sprites_hold?(statements) { |factor| flag_of?(factor, ran, WAITING_WORD_FLAGS) }
       end
 
       def sprites_hold?(statements, &test)

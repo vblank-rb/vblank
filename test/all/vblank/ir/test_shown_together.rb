@@ -632,6 +632,94 @@ class TestShownTogether < Minitest::Test
     assert_match(/can show 48 sprites at once/, message)
   end
 
+  # An arm not reached leaves no words of its `every` up, so the two arms count as one.
+  def test_the_words_of_an_every_in_each_arm_count_one_arm
+    program = built_program(console: :gbc) do
+      screen :tiled
+      t = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        if t.odd?
+          draw_text "AAAAAAAA", 0, 0, :white
+          draw_text "BBBBBBBB", 0, 8, :white
+          draw_text "CCCCCCCC", 0, 16, :white
+        else
+          every(1) do
+            draw_text "DDDDDDDD", 0, 24, :white
+            draw_text "EEEEEEEE", 0, 32, :white
+            draw_text "FFFFFFFF", 0, 40, :white
+          end
+        end
+      end
+      game_loop { call mode }
+    end
+
+    refute_nil program
+  end
+
+  # A block under an `if` shows its lines only where the block was reached. The arms inside the
+  # block still never both show.
+  def test_the_words_of_the_arms_inside_an_every_under_an_if_count_the_longer_arm
+    program = built_program(console: :gbc) do
+      screen :tiled
+      t = 0
+      s = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        s = t % 2
+        if s == 0
+          every(1) do
+            if t > 3
+              draw_text "AAAAAAAA", 0, 0, :white
+              draw_text "BBBBBBBB", 0, 8, :white
+              draw_text "CCCCCCCC", 0, 16, :white
+            else
+              draw_text "DDDDDDDD", 0, 24, :white
+              draw_text "EEEEEEEE", 0, 32, :white
+              draw_text "FFFFFFFF", 0, 40, :white
+            end
+          end
+        end
+      end
+      game_loop { call mode }
+    end
+
+    refute_nil program
+  end
+
+  def test_the_words_of_an_every_either_side_of_a_wait_count_both
+    message = refusal(:gbc) do
+      screen :tiled
+      t = 0
+      s = 0
+      mode = :play
+      scene(:play) do
+        t += 1
+        s = t % 2
+        if s == 0
+          every(1) do
+            draw_text "AAAAAAAA", 0, 0, :white
+            draw_text "BBBBBBBB", 0, 8, :white
+            draw_text "CCCCCCCC", 0, 16, :white
+          end
+        end
+        2.times { wait_vblank } if t > 0
+        if s == 1
+          every(1) do
+            draw_text "DDDDDDDD", 0, 24, :white
+            draw_text "EEEEEEEE", 0, 32, :white
+            draw_text "FFFFFFFF", 0, 40, :white
+          end
+        end
+      end
+      game_loop { call mode }
+    end
+
+    assert_match(/can show 48 sprites at once/, message)
+  end
+
   def test_a_tested_arm_that_waits_counts_apart_from_the_arm_of_another_value
     message = refusal(:gbc) do
       screen :tiled

@@ -260,6 +260,27 @@ module VBlank
         repeat_counting_in(declare_loop_counter, DSL::Value.whole(count), stop_when: stop_when, &block)
       end
 
+      # The loop of a single round open now was made so that a `next`, a `break` or a `return`
+      # inside it can leave a block or a line part way. Noted by the plain Ruby compiler.
+      def note_leaving_block # :nodoc:
+        (@leaving_blocks ||= Set.new.compare_by_identity) << @container_stack.last
+      end
+
+      # The `every`s or `after`s built as the block runs are one of the game's, built once for each
+      # length a pick can give it (WordLines ties their words). Asked by the plain Ruby compiler,
+      # which writes it out so.
+      def tying_timer_builds # :nodoc:
+        before = statement_mark
+        answer = yield
+        timers = recorded_after(before).to_a.flat_map do |statement|
+          statement.walk.select { |node| Text::TIMER_CONTAINERS.include?(node.kind) }
+        end
+        builds = timers.reject { |timer| timers.any? { |outer| !outer.equal?(timer) && outer.walk.any? { |node| node.equal?(timer) } } }
+        @timer_builds ||= {}.compare_by_identity
+        builds.each { |build| @timer_builds[build] = builds }
+        answer
+      end
+
       # A repeat that counts in +index+, a variable the caller names: the loops of one routine that run one
       # after another can count in one variable (Saves, which has many small ones).
       def repeat_counting_in(index, count, stop_when: nil, &block) # :nodoc:

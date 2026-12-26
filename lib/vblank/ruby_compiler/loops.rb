@@ -1446,7 +1446,10 @@ module VBlank
         return build.call(arguments, keywords) unless takes_picked_value?(receiver, node.name, arguments, keywords)
 
         # A count or setting the game picks, such as `every(up ? 10 : 30)`: the line once for each.
-        written_value_call(node, receiver, node.name, arguments, keywords, &build)
+        written = -> { written_value_call(node, receiver, node.name, arguments, keywords, &build) }
+        return written.call unless receiver.equal?(@builder) && Builder::Text::TIMER_CONTAINERS.include?(node.name)
+
+        @builder.tying_timer_builds(&written)
       end
 
       private def verb_around_block(node, receiver, block, inner, arguments, keywords)
@@ -1579,7 +1582,10 @@ module VBlank
           answer.break_flag = @builder.hidden_variable(:copy)
           answer.break_flag.write_value(0)
         end
-        @builder.repeat(1) { in_played_loop(answer, runs_once: true, &body) }
+        @builder.repeat(1) do
+          @builder.note_leaving_block
+          in_played_loop(answer, runs_once: true, &body)
+        end
         return unless repeat_leaves
 
         (answer.break_flag > 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test

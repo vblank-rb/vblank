@@ -1243,21 +1243,38 @@ module VBlank
       # shown while the test holds.
       CONDITION_CONTAINERS = %i[if else].freeze  # :nodoc:
 
+      # The containers that run their lines on a timer. A line there shows what it drew the last
+      # time the timer ran it.
+      TIMER_CONTAINERS = %i[every after].freeze  # :nodoc:
+
       # Tiled words are sprites that the build places, one set for each line of the game. A line
       # above the game loop, in a scene, or straight in the game loop is one set, and `if` and
       # `else` around it say when it shows. The lines of a scene and of the game loop keep what
-      # they showed (Builder::WordLines). Any other block runs its lines some passes and not
-      # others, or several times over, so a line there is refused. A view's line keeps no record,
-      # so it is not one the game loop can hold.
+      # they showed (Builder::WordLines), and so do those of an `every` or `after` there. Any other
+      # block runs its lines some passes and not others, or several times over, so a line there is
+      # refused. A view's line keeps no record, so it is not one the game loop can hold.
       def require_hud_declared_once!(verb)
         return if @verb_owns_text # a menu's rows: the verb owns them, not the call site
         return if @building_scene # a scene declares its own HUD in its body (built once, off the loop)
 
         open = @container_stack.drop(1)
         return if open.all? { |block| CONDITION_CONTAINERS.include?(block.kind) }
-        return if !@drawing_local_view && open.all? { |block| CONDITION_CONTAINERS.include?(block.kind) || keeps_words?(block) }
+        return if !@drawing_local_view && open.all? { |block| holds_kept_words?(block) }
 
-        raise ArgumentError, words_placed_message(verb)
+        left = !@drawing_local_view &&
+               open.all? { |block| holds_kept_words?(block) || @leaving_blocks&.include?(block) }
+        raise ArgumentError, left ? words_in_left_block_message(verb) : words_placed_message(verb)
+      end
+
+      def words_in_left_block_message(verb)
+        "A `next`, `break` or `return` can leave the block around this #{verb} part way. On a tiled " \
+          "screen, the words cannot keep what they showed in such a block. To fix this, remove it. Then " \
+          "write `unless` on the lines that it skipped, like `#{verb} ... unless n > 3`."
+      end
+
+      # Can a line that keeps what it showed stand in +block+?
+      def holds_kept_words?(block)
+        CONDITION_CONTAINERS.include?(block.kind) || TIMER_CONTAINERS.include?(block.kind) || keeps_words?(block)
       end
 
       # Is +block+ a body whose lines keep what they showed: the game loop, or a scene's own? The
@@ -1272,7 +1289,7 @@ module VBlank
                   "In drawing_for_local_player, call #{verb} above your game_loop, or in a scene."
                 else
                   "Call #{verb} once, above your game_loop, or write it straight in your game_loop or a scene. " \
-                    "Under `if` and `else` is fine, but not in a loop, `every`, `after`, `once` or a `func`."
+                    "Under `if`, `else`, `every` and `after` is fine, but not in a loop, `once` or a `func`."
                 end
         "#{where} On a tiled screen, the words are sprites that the build places, one set for each line."
       end
