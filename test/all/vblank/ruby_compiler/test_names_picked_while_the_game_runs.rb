@@ -461,10 +461,11 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
     game_player.run(built_program(:compiled, &game), frames: 8)
   end
 
-  # Is a pixel of the corner where the next two games draw their number red, after eight frames?
+  # Is a pixel of the corner where the next games draw their number red in the picture of the
+  # seventh pass? They draw it on odd passes.
   private def red_number_drawn?(&game)
     player = game_player
-    player.run(built_program(:compiled, &game), frames: 8)
+    player.run(built_program(:compiled, &game), frames: 7 + framework_drawing_lag)
     red = VBlank::Graphics::Color.resolve(:red)
     (16...40).any? { |x| (16...32).any? { |y| player.screen.pixel(x, y) == red } }
   end
