@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require VBlank.root.join("lib/vblank/ir/backends/gba/placement").to_s # FRAME_ROUTINE and IRQ_ROUTINE, re-exported below
+require VBlank.root.join("lib/vblank/ir/backends/routine_names").to_s # FRAME_ROUTINE and IRQ_ROUTINE, re-exported below
 
 module VBlank
   module Cartridge
@@ -259,8 +259,8 @@ module VBlank
 
       # The two routines a program has no name for: the frame's own body, and the one the
       # console jumps into when the display or a timer announces something.
-      FRAME_ROUTINE = IR::Backends::GBA::Placement::FRAME_ROUTINE
-      IRQ_ROUTINE = IR::Backends::GBA::Placement::IRQ_ROUTINE
+      FRAME_ROUTINE = IR::Backends::RoutineNames::FRAME
+      IRQ_ROUTINE = IR::Backends::RoutineNames::INTERRUPT
 
       # Whether the frame's own body was kept in the console's quick memory. It is the single
       # most valuable thing to keep there — where nearly all of a frame's time goes — so a

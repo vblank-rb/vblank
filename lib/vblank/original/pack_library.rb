@@ -48,11 +48,15 @@ module VBlank
       # records the interpreter makes of a sprite and of dropped sound, the fingerprint of a state
       # file (Computer::StateFile), and the record of what a build reads (Live::BuildInputs),
       # whose wrapped read methods run beside every build once `vblank run` has loaded them.
+      # A game's sound settings and what gives a setting by console are options like those, and
+      # the game as C is written into a folder under a lock (FileLock, BuildFolder, WriteAccess).
       KEPT = %w[
         ir/backends/gba/bios_compress.rb ir/backends/gba/bend_form.rb
         ir/backends/gbc/lowering.rb ir/backends/snes/lowering.rb ir/backends/genesis/lowering.rb
         cartridge/options.rb cartridge/players.rb cartridge/features.rb cartridge/cache_folder.rb
         cartridge/file_pruner.rb cartridge/kept_folder.rb
+        cartridge/by_console.rb cartridge/sound_settings.rb
+        cartridge/file_lock.rb cartridge/build_folder.rb cartridge/write_access.rb
         diagnostics/sprite_row.rb diagnostics/sound_drops.rb
         network/fingerprint.rb
         live/build_inputs.rb

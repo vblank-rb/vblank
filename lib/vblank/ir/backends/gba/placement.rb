@@ -2,6 +2,8 @@
 
 require VBlank.root.join("lib/vblank/console/hardware").to_s # the register addresses this reads, a leaf both sides sit on
 
+require_relative "../routine_names"
+
 module VBlank
   module IR
     module Backends
@@ -80,7 +82,7 @@ module VBlank
           # most valuable thing to move, and pretending it is a routine is what lets the
           # same choosing and the same report cover it. Measured on examples/raycaster.rb,
           # which has no routines at all: 191 scanlines a frame down to 69.
-          FRAME_ROUTINE = :__frame
+          FRAME_ROUTINE = RoutineNames::FRAME
 
           # The +fast_code+ of a build whose cartridge is only played to be measured. It chooses what
           # goes in the quick memory once, and does not refine that choice (see #choose_fast_funcs).
@@ -108,7 +110,7 @@ module VBlank
           # It buys less than the 2.6x the rest of this file talks about — 1.9x, measured —
           # because a fair share of an interrupt is the console's own doing, and that part
           # runs wherever the console keeps it however fast our memory is.
-          IRQ_ROUTINE = :__interrupt
+          IRQ_ROUTINE = RoutineNames::INTERRUPT
 
           # A routine has to earn its place: below this many scanlines a frame, moving it
           # saves less than the four instructions each of its call sites now costs. It
