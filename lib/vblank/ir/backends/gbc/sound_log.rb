@@ -127,6 +127,7 @@ module VBlank
             @music_cycles = [] # the same for @music
             @own = [] # the game's own sounds on a timer, since the last wait ended: logged after the pass's wakes
             @own_cycles = [] # the same for @own
+            @own_by_pass = [] # the game's own sounds of each pass counted (#own_sounds_past)
             @coming_back_to = Set.new # [place, stack] of each arrival an interrupt will come back to (#record_new_arrival!)
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
             @call_stamps = [] # each such call a timer game stamped (CallStamp)
@@ -291,6 +292,16 @@ module VBlank
             end
           end
 
+          # The game's own sounds of pass +pass+ that are not among the first +found+ entries, on a
+          # timer. They are held for that pass's end (#log_held_entries), and the pass a run stops
+          # in may not have been counted there as the run is read. The interpreter logs them as its
+          # run ends, so they are part of the moment the run is read at.
+          def own_sounds_past(found, pass)
+            return @own.dup unless counted?(pass)
+
+            size_after_pass(pass) <= found ? [] : @own_by_pass.fetch(pass - 1)
+          end
+
           # How many entries the log held at the end of pass +pass+ (counted from 1), the music of
           # the frame boundary after it included.
           def size_after_pass(pass) = @passes.fetch(pass - 1)
@@ -361,6 +372,7 @@ module VBlank
               when "rt_sfx_ask_apply" then @ask_cycles << cycle
               when "rt_timer_wake" then note_wake_played
               when "rt_wait_vblank_buttons"
+                @own_by_pass << @own.dup
                 log_held_entries
                 @passes << @entries.size
                 @calls_by_pass << @recording_calls.size

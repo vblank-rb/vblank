@@ -148,6 +148,8 @@ module VBlank
             SLOT_PLAYING = 8
             TIMER_WORDS = [SONG_COUNT, SONG_TICK, NEXT_WAKE, WAKES_COUNTED, QUEUE_COUNT, QUEUE_AT, WALKED, LEVEL_HEARD,
                            TICK_POS, WAKES_LIVE, MARK_COUNT, TICK_COUNT, FRAMES_DONE, WAKES_HELD, WAKES_OFF, LOGGED_CLOSED, RETRACE_PHASE].freeze
+            # The words of a timer's player a reader of a running program asks for (Runtime.places).
+            TIMER_PLACES = [SLOTS, LOGGED_CLOSED, WAKES_LIVE, WAKES_HELD, FRAMES_DONE, QUEUE_COUNT, QUEUE].freeze
             QUEUE_MOST = 32
             QUEUE_ENTRY_BYTES = 16
             QUEUE_PLAY = 1

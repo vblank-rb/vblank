@@ -10,6 +10,7 @@ verb here; the entries after it tell each one in full.
 - `assert_shown :hero` / `refute_shown` — in a play, a sprite on the screen: by name, `at:` a place, `picture:` which one.
 - `assert_played :coin` / `refute_played` — in a play, a sound or a song that started, by name.
 - `assert_looks_like :title` / `vblank approve` — in a play, the whole screen against a picture that a person approved.
+- `rake test:consoles` — the same tests, each `play` checked on each console's own build.
 - `VBlank.playthrough "name" do … end` — scripted presses on a cartridge; `vblank compare`.
 - `assert_heard_alike ours, original, tape, ...` — two cartridges' heard sound held alike; `game.last_frame_sound`.
 - `assert_sounds_like ours, "reference.wav", tape, ...` — a cartridge's sound held to a recording, as a person hears it: loudness, tone, noise floor, muffling.
@@ -156,6 +157,30 @@ verb here; the entries after it tell each one in full.
 - **A wait that gives up** (`wait_until`, `hold_until`, `steer`, `repeat_until`) fails the test with its words and the frames it waited, and the same report. A test can ask for that failure, inside the play: `assert_raises(VBlank::Testing::Play::WaitFailed) { wait_until("the door opens") { game.var(:open) == 1 } }`.
 
 Not verbs either — these drive a built cartridge.
+
+- `rake test:consoles` → **the same tests, checked on each console's own build.** `rake test` plays on the model, which is VBlank's interpreter. A game can pass there and then be wrong on a console. `rake test:consoles` plays each `play` again for each console that the game names. The block plays on the model built as that console, so its assertions read what that console is given. The same presses then play that console's cartridge in its emulator. The two are compared on every pass of the game loop: the variables, the picture, the sprites and the sound, and the save memory. A difference fails the test. The message names the pass, the step and what differs, and the play's folder keeps the screen of the console (`console.png`) beside the screen of the model.
+
+  A project from `vblank new` has the task. In another project, add this to the Rakefile:
+
+  ```ruby
+  require "vblank/testing/consoles_task"
+
+  VBlank::Testing::ConsolesTask.new do |t|
+    t.consoles = %i[gba gbc] # the consoles the game is for
+  end
+  ```
+
+  Each console needs its emulator. A console whose emulator is missing, or built from other source than you have, fails, and the message says how to get it. `CONSOLE=gbc bundle exec rake test:consoles` checks one console. `TEST=` and `TESTOPTS=` work as for `rake test`. The command that a failure gives, with `--console`, plays the same buttons again.
+
+  - **The run ends with `Checked on each console`.** For each console it gives how many tests were checked, how many were not and why, and how many failed. A test that is not checked there is a skip, never a pass. The run fails if it checked nothing on a console.
+  - **The consoles** are the ones that `t.consoles` names. A console that a played game names and `t.consoles` does not is checked too, and the run tells you to add it.
+  - **A cartridge that stops fails the test**, with the reason the console gives. A game that stops on the model is checked when the console stops in the same pass for the same reason, since the two then agree.
+  - **The Game Boy Advance is not checked.** It has no checked run yet. A game for the Advance alone can use only `rake test`.
+  - **Also not checked:** a test with no `play`; a game that does not name the console; a press of a second player on a console with one controller; a question that the console's checked run cannot answer. A game that the console's build cannot make fails.
+  - **A play with no steps** ends before a console shows a picture, so one more pass with no buttons is compared too. A game that cannot play that pass is checked, and the run says how many pictures it did not compare.
+  - **`assert_looks_like`** compares with the approved picture only on the first console that the game names. On another console the screen is compared with the model, and the run names each picture that it did not compare.
+  - **Slow passes.** A console can take more than one frame for a pass. A step's frame is then one pass, and the cartridge gets the buttons of each pass in that pass. The block runs once. It runs again, told the frames the console took, only where the game plays another way when a pass takes longer, so a list that the block adds to can then hold the values of each run. A block that chooses its presses by what it reads can fail to agree. The test then fails and says so.
+  - **What it does not show:** a fault that needs a real console, such as the speed of a save chip or the sound of the speaker.
 
 - `walk = VBlank.playthrough "walk to the signpost" do … end` → a **playthrough**: a game driven with nobody at the controls, from a **script** that says what to press. A game can otherwise only be played by a person, or poked by a test that writes out which button is down on which frame; a script says it the way a person would, and gives the same minutes of play every time. The block is read where the playthrough is declared, so a slip in it (a button the console does not have, a count of frames that is not a whole number above nought, two moments of one name) is a friendly error there and not part way through playing. Nothing is played until `play`. The block is run with the script as itself, so the steps need nothing written in front of them; a local variable from around the block is still in reach inside it, and a method or instance variable of the place it was written is not. (And a local called `hold` or `press` would hide the step of that name.) Inside the block:
   - `press :a` — **a tap**: the button goes down for one frame and comes up for one. The frame up is part of the tap, which is what makes two taps in a row two presses — a menu reads the press and not the hold, so a button simply left down would be one press however long it stayed there. `press :l, :r` taps several together. **A tap is never missed by a slow game**: the console notes a press on every frame and hands it to the game the next time the game looks. What a slow game can do is fold two taps of one button into one, when both land inside a single trip round its loop.

@@ -130,7 +130,8 @@ module VBlank
             # How far to play on, then up to where the run ends, then each wake, then every entry
             # at the moment the console is read, to which the interpreter has been played on.
             blank_count_difference || self.class.sounds_difference(@interpreter_sounds.take(audio_played.size), audio_played) || wake_moments_difference ||
-              self.class.sounds_difference(@interpreter_sounds, in_interpreter_words(audio_as_logged)) || spu_difference || @unstamped_calls
+              self.class.sounds_difference(@interpreter_sounds, in_interpreter_words(audio_as_logged + unended_own_sounds)) ||
+              spu_difference || @unstamped_calls
           end
 
           # The length of the stopped pass comes from the program's own count of blanks, so a count

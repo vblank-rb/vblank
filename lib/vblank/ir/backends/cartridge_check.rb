@@ -158,16 +158,26 @@ module VBlank
           interpreted = []
           interpreter.frames_each_pass { |pass| frames_took(pass) }
           prepare_interpreter(interpreter)
-          interpreter.input_each_frame { |frame| @played.fetch(frame, []) }
+          interpreter.input_each_frame(&interpreter_buttons(frames))
                      .each_vblank { |frame| interpreted << moment_of(interpreter, frame, width, height) }
                      .run(program, frames: frames)
           @interpreter_sounds = interpreter.audio.dup
+          @interpreter_own_sounds_at_end = interpreter.own_sounds_at_run_end
           @interpreter_timed_sounds = interpreter.timed_audio
           @interpreter_timeline = interpreter.sound_timeline
           @interpreter_wake_moments = interpreter.sound_wake_moments
           @interpreter_frame = @interpreter_timeline&.blank(1)
           @interpreter_places = interpreter.sound_places
           interpreted << moment_of(interpreter, :end, width, height)
+        end
+
+        # The buttons the interpreter is given for each frame: the ones sent to the cartridge for
+        # that frame, or, on a run told them by pass, the next pass's through every frame of a pass.
+        def interpreter_buttons(frames)
+          return ->(frame) { @played.fetch(frame, []) } unless @pass_presses
+
+          script = (1..frames).flat_map { |pass| [buttons_of_pass(pass + 1)] * frames_took(pass) }
+          ->(frame) { script.fetch(frame - 1, []) }
         end
 
         def moment_of(interpreter, frame, width, height)

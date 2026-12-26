@@ -99,6 +99,41 @@ module VBlank
           self
         end
 
+        # The buttons of each pass, for a run told them by pass and not by frame: +presses+[0] is
+        # what the second pass takes, and the first takes the ones held from power-on. Each pass
+        # takes its own however many frames the passes take, and #pass_with_other_buttons says of
+        # any pass that did not.
+        def input_each_pass(presses)
+          @pass_presses = presses
+          self
+        end
+
+        # The buttons pass +pass+ takes, on a run told them by pass (#input_each_pass).
+        def buttons_of_pass(pass)
+          return @held if pass == 1
+
+          on_controllers(@pass_presses.fetch(pass - 2, []))
+        end
+
+        # The first of the first +passes+ passes in which the runtime held other buttons than the
+        # pass was to take, as [pass, buttons told, buttons held], or nil. Only on a run told them
+        # by pass.
+        def pass_with_other_buttons(passes)
+          return unless @pass_presses
+
+          @buttons_held.keys.sort.each do |pass|
+            next if pass > passes
+
+            told = buttons_compared(buttons_of_pass(pass))
+            held = buttons_compared(@buttons_held[pass])
+            return [pass, told, held] unless told == held
+          end
+          nil
+        end
+
+        # The number of the last pass the run read, which is the pass before the one it stopped in.
+        def last_pass_found = @last_pass_found
+
         def each_vblank(&block)
           @on_vblank = block
           self
@@ -131,6 +166,8 @@ module VBlank
           @frames_took = {}
           @deciding = false
           @decided = nil
+          @buttons_held = {}
+          @last_pass_found = 0
           @moments = []
           @passes_missed = []
           @moments_read_late = []
@@ -281,6 +318,7 @@ module VBlank
           loop do
             play_frame
             write_last_pass(frames)
+            note_running_pass_buttons(last_read)
             waited += 1 unless stopped_mid_frame?
             refuse_stuck_game!(last_read + 1) if waited > LONGEST_PASS_FRAMES
             # A pass's moment is taken while its picture is shown. One not ready by then (its sound
@@ -312,7 +350,8 @@ module VBlank
 
             missed = ((last_read + 1)...passes).to_a
             @passes_missed.concat(missed)
-            last_read = passes
+            last_read = @last_pass_found = passes
+            note_buttons_held(passes)
             pending = [passes, read_variables, read_lists, read_sprites, read_sounds, read_camera, read_picture_drawn]
             @song_at_pass_end = read_music_playing
             pass_taken(passes)
@@ -402,12 +441,62 @@ module VBlank
         # are decided from the first pass's end: until then they are the ones held from power-on.
         def decide_buttons
           return unless @deciding
+          return give_buttons_by_pass if @pass_presses
 
           frame = next_screen_frame
           return if frame == @decided
 
           @decided = frame
           set_buttons(buttons_sent(frame))
+        end
+
+        # Puts on the controllers the buttons of the pass the game takes them for next.
+        def give_buttons_by_pass = set_buttons(buttons_of_pass(pass_to_give))
+
+        # The pass whose buttons the controllers must hold now. A runtime takes a pass's buttons
+        # where the wait before it ends, so until then it is the pass about to start: while the game
+        # waits, and while the pass that just ended still has work to do before it waits, known by
+        # that pass not being shown yet. Past that it is the pass after the one the game runs.
+        def pass_to_give = waiting? || shown_pass < passes ? passes + 1 : passes + 2
+
+        # A runtime takes a pass's buttons where the wait before it ends and keeps them through the
+        # pass, so they are noted while the pass runs, where the reader finds it running, and else
+        # as the reader finds it ended. The first note of a pass is the one that stands.
+        def note_buttons_held(pass)
+          @buttons_held[pass] ||= buttons_held_now if @pass_presses
+        end
+
+        def note_running_pass_buttons(last_read)
+          return unless @pass_presses && last_read.positive? && !stopped_mid_frame?
+
+          note_buttons_held(last_read + 1) if !waiting? && passes == last_read
+        end
+
+        # The names of the buttons the runtime holds for the pass it runs, read from the words it
+        # keeps them in, a word a player and a bit a button in IR::Buttons's order (#held_words).
+        def buttons_held_now
+          words = held_words
+          @players_held = words.size
+          words.each.with_index(1).flat_map do |word, player|
+            IR::Buttons::NAMES.each_with_index.filter_map do |name, bit|
+              IR::Buttons.name_for(name, player) if word[bit] == 1
+            end
+          end
+        end
+
+        # +buttons+ as the two sides are compared: the ones the game reads of the controllers the
+        # build reads, in one order. A runtime need not keep a button the game never asks about.
+        def buttons_compared(buttons)
+          players = (1..@players_held)
+          read = IR::Buttons::NAMES.select { |name| buttons_read.include?(name) && kit.description.buttons.include?(name) }
+          players.flat_map { |player| read.map { |name| IR::Buttons.name_for(name, player) } } & buttons
+        end
+
+        def buttons_read
+          asked = @built_for.walk.filter_map { |node| node.button if %i[held pressed pulled].include?(node.kind) }
+          return IR::Buttons::NAMES if asked.include?(IR::Buttons::ANY)
+
+          asked.map { |button| IR::Buttons::OTHER_NAMES.fetch(button, button) }
         end
 
         # The buttons the test's input script gives for +frame+, or the ones held for the whole run.

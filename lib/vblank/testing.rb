@@ -120,8 +120,9 @@ module VBlank
     # The emulator, if the game has it, loaded now rather than by the first test that wants it.
     # A suite may play its tests in Ractors, and loading it writes globals only the main Ractor
     # may touch (see Diagnostics::Emulator.load!). A game without it in its test group loses
-    # only the tests that play the cartridge, which say so when they run.
-    Diagnostics::Emulator.available?
+    # only the tests that play the cartridge, which say so when they run. A check of one console
+    # (ConsoleTally) loads it itself, to say in words why it cannot.
+    Diagnostics::Emulator.available? unless ENV[Lowering::CHECKED_CONSOLE_SETTING]
 
     # The Super Nintendo's emulator as well, on the run that plays its cartridges, which plays its
     # tests in Ractors. Loaded by the first tests that want it, two starting together could find its
@@ -398,6 +399,9 @@ if (run_record = ENV.delete(VBlank::Testing::Lowering::RECORD_SETTING))
   end
   Minitest.extensions << "run_record"
 end
+
+# `rake test:consoles`: every `play` is checked on one console's cartridge, and counted.
+require_relative "testing/console_tally" if ENV[VBlank::Testing::Lowering::CHECKED_CONSOLE_SETTING]
 
 # FAIL_FAST=1: stop at the first failing test.
 require_relative "testing/fail_fast"

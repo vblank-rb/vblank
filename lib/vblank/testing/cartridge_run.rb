@@ -15,23 +15,25 @@ module VBlank
 
         # The pace of the first +passes+ passes, so that two can be compared.
         def up_to(passes) = with(took: (1..passes).map { |pass| frames_for(pass) })
-
-        # The buttons of each frame of the screen, from the buttons of each pass after the first:
-        # every frame of a pass holds what the next pass takes.
-        def buttons_by_screen_frame(presses)
-          presses.each_with_index.flat_map { |held, at| [held] * frames_for(at + 1) }
-        end
       end
 
-      # What the cartridge did: the +pace+ it played at; the +difference+ from the model in words
-      # and the +pass+ it starts at, nil for none; why it +cannot_answer+, nil where it can; the
-      # +save+ memory it ended with; and the +screen+ it ended on.
-      Outcome = Data.define(:pace, :difference, :pass, :cannot_answer, :save, :screen)
+      # What the cartridge did. +pace+ is how long its passes took. +difference+ is how it differs
+      # from the model in words, and +stopped+ what it stopped at, each nil for none, with +pass+
+      # the one it starts in. +other_buttons+ is [pass, told, held] for a pass that got other
+      # buttons than the play gave it. +cannot_answer+ is why the check cannot be made, nil where
+      # it can. +timing_changes_play+ is whether the play comes out another way at one frame a pass
+      # than at the cartridge's pace. +state+ is the game as the cartridge ended it, +save+ its save
+      # memory and +screen+ its last picture.
+      Outcome = Data.define(:pace, :difference, :stopped, :pass, :other_buttons, :cannot_answer,
+                            :timing_changes_play, :state, :save, :screen)
 
       # A checked run that keeps each cartridge built once a Ractor, whatever number of plays and
       # tests use it, and keeps where its difference from the model was found.
       module NotesDifference
-        attr_reader :difference, :differing_pass
+        attr_reader :difference, :differing_pass, :timing_changes_play
+
+        # Whether the cartridge played to its end, so that what stops now is the model played again.
+        def model_replayed? = @model_replayed
 
         def build(program)
           built = (Ractor.current[:vblank_console_cartridges] ||= {}.compare_by_identity)
@@ -40,6 +42,35 @@ module VBlank
         end
 
         private
+
+        # The model is played at the cartridge's pace to be compared with it. Where a pass took more
+        # than a frame, it is played at one frame a pass as well: where the two are the same,
+        # nothing the game does here depends on how long its passes take.
+        def play_on_interpreter(program, frames, width, height, save)
+          @model_replayed = true
+          @timing_changes_play = false
+          took = @frames_took
+          setting_up = @setting_up
+          return super if took.each_value.all?(1) && setting_up_counted.zero?
+
+          @frames_took = {}
+          @setting_up = nil
+          kept_up = super(program, frames, width, height, save.dup)
+          @frames_took = took
+          @setting_up = setting_up
+          paced = super
+          unseen = uncompared_for_timing(program)
+          @timing_changes_play = !self.class.first_difference(kept_up, paced, uncompared: unseen).nil?
+          paced
+        end
+
+        # The frame counts differ whenever a pass takes longer. In a game that never reads them they
+        # change nothing it does, nor anything a test reads.
+        def uncompared_for_timing(program)
+          return @uncompared if IR::Frames.reads_frame_clock?(program)
+
+          @uncompared | [IR::Frames::COUNT, IR::Frames::SEEN, IR::Frames::STEP]
+        end
 
         def moments_difference(interpreted)
           super.tap do |found|
@@ -82,15 +113,12 @@ module VBlank
         unbuilt(e.message)
       end
 
-      # The cartridge played from power-on with +presses+, the buttons of each pass after the first,
-      # sent as +pace+ says the passes take.
-      def play(presses, pace)
-        script = pace.buttons_by_screen_frame(presses)
-        return @outcome if @outcome && script == @script && presses.size == @passes
+      # The cartridge played from power-on with +presses+, the buttons of each pass after the first.
+      def play(presses)
+        return @outcome if presses == @presses
 
-        @script = script
-        @passes = presses.size
-        @outcome = outcome_of(new_player.input_each_frame { |frame| script[frame - 1] || [] }, pace)
+        @presses = presses
+        @outcome = outcome_of(new_player.input_each_pass(presses))
       end
 
       private
@@ -103,25 +131,46 @@ module VBlank
       # A player holding a copy of the save, so that every try powers on the same.
       def new_player = @player_class.new(save: @save.dup).extend(NotesDifference)
 
-      def outcome_of(player, pace)
-        cannot_answer = stopped = nil
+      def outcome_of(player)
+        cannot_answer = stopped = difference = nil
         begin
-          player.run(@program, frames: @passes)
+          player.run(@program, frames: @presses.size)
         rescue Minitest::Skip => e
-          cannot_answer = e.message
-        rescue Minitest::Assertion => e
+          # A question the run cannot answer is a skip of the suite's runs. A cartridge that stopped
+          # is a fault of the game on this console, and no skip.
+          if e.cause.is_a?(IR::Backends::RunComparison::CartridgeStopped)
+            stopped = e.cause.message
+          else
+            cannot_answer = e.message
+          end
+        rescue IR::ProgramError => e
+          if player.model_replayed?
+            difference = "the model stopped, and the cartridge went on: #{e.message}"
+          else
+            stopped = e.message
+          end
+        rescue IR::Backends::RunComparison::StuckPass => e
           stopped = e.message
+        rescue Minitest::Assertion => e
+          difference = e.message
         end
-        Outcome.new(pace: pace_taken(player, pace), difference: player.difference || stopped, pass: player.differing_pass,
-                    cannot_answer: cannot_answer, save: player.save, screen: player.screen)
+        outcome(player, cannot_answer: cannot_answer, stopped: stopped, difference: player.difference || difference)
+      end
+
+      def outcome(player, cannot_answer:, stopped:, difference:)
+        played_out = !(cannot_answer || stopped || difference)
+        Outcome.new(pace: pace_taken(player), difference: difference, stopped: stopped,
+                    pass: stopped ? player.last_pass_found + 1 : player.differing_pass,
+                    other_buttons: player.pass_with_other_buttons(@presses.size + 1), cannot_answer: cannot_answer,
+                    timing_changes_play: player.timing_changes_play, state: (player.game_state if played_out),
+                    save: player.save, screen: player.screen)
       end
 
       # The frames each pass took on +player+'s cartridge. Frames spent setting up move only the
-      # count of frames since power-on, so a game that does not read it keeps what +told+ says.
-      def pace_taken(player, told)
-        counts_setting_up = IR::Frames.counts_from_power_on?(@program)
-        PassPace.new(took: (1..@passes).map { |pass| player.frames_took(pass) },
-                     setting_up: counts_setting_up ? player.setting_up_counted : told.setting_up)
+      # count of frames since power-on, so they are read for a game that reads that count.
+      def pace_taken(player)
+        setting_up = IR::Frames.counts_from_power_on?(@program) ? player.setting_up_counted : 0
+        PassPace.new(took: (1..@presses.size).map { |pass| player.frames_took(pass) }, setting_up: setting_up)
       end
     end
   end

@@ -93,7 +93,10 @@ module VBlank
         end
 
         console = console_asked
-        refuse_uncheckable_console!(console, game) if console
+        if console
+          note_game_consoles(game)
+          refuse_uncheckable_console!(console, game)
+        end
         read = Play.read_once(game, console)
         image = PlaySaves.image_of(game, read, save)
         extend(RunningGame)
@@ -107,7 +110,6 @@ module VBlank
         @play_folder = report.folder
         if console
           playing, cartridge_save = play_on_console(console, game, read, image, save, report) { yield }
-          @console_plays_checked = console_plays_checked + 1
         else
           playing = play_on_model(game, read, image, save, report) { yield }
         end

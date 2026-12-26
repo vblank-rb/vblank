@@ -138,7 +138,7 @@ module VBlank
         # paragraphs from there. A profile names the routine an address is in from the first and finds where
         # DOS put the code from the second (Diagnostics::DOSProfiler).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
-                             :labels, :data_segment) do
+                             :own_sound_entries, :labels, :data_segment) do
           # Where the runtime counts the times the game has waited for the screen.
           def waits_counted_at = runtime.fetch(Runtime::Frame::PASSES)
 
@@ -276,7 +276,8 @@ module VBlank
                               source_program: program, code: asm.here,
                               bytes: ByteCounts.new(code: asm.here, data: art.bytesize + lowering.sound_region.bytesize),
                               routines: DOS.game_routines(asm.labels, asm.here),
-                              sound_entries: lowering.sound_entries, labels: asm.labels, data_segment: data_segment)
+                              sound_entries: lowering.sound_entries, own_sound_entries: lowering.own_sound_entries,
+                              labels: asm.labels, data_segment: data_segment)
           image = assembled.bytes.ljust(art_segment * 16, "\0") + (extended_art ? lowering.sound_region : art + lowering.sound_region)
           Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: extended_art ? art : "".b,
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },

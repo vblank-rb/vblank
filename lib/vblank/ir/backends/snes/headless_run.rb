@@ -389,6 +389,11 @@ module VBlank
                    .each_with_index { |held, port| @core.set_buttons(held, port: port) }
           end
 
+          def held_words
+            Runtime::Frame::CONTROLLERS.map(&:held).take_while { |name| @places.runtime.key?(name) }
+                                       .map { |name| half(runtime_place(name)) }
+          end
+
           # Stops the emulator where a pass has ended (Runtime::Frame's rt_wait_vblank_shown, before the
           # game is held or goes on) and where its wait has ended (Runtime::Sound's rt_sound_frame_done,
           # after the frame boundary's music and the blank's mark). A pass that ends inside a blank
@@ -432,7 +437,7 @@ module VBlank
           # can count from the first frame it is asked about.
           def play(frames)
             @frames_played = 0
-            @frame_one_at = @input_script ? frame_first_pass_ended : nil
+            @frame_one_at = @input_script || @pass_presses ? frame_first_pass_ended : nil
             super
           end
 
@@ -1306,7 +1311,7 @@ module VBlank
           def play_frame
             unless @stopped_mid_frame
               @frames_played += 1
-              set_buttons(Array(@input_script.call(1))) if @frames_played == @frame_one_at
+              set_buttons(@pass_presses ? buttons_of_pass(2) : Array(@input_script.call(1))) if @frames_played == @frame_one_at
               decide_buttons
             end
             run_to_pass_or_frame_end
@@ -1392,7 +1397,7 @@ module VBlank
           def console_fault_message(code, first, second)
             return super unless code == CartridgeFaults::CELLS_FULL
 
-            raise CannotAnswer, "the Super Nintendo cartridge stopped: the game changed more than " \
+            raise RunComparison::CartridgeStopped, "the Super Nintendo cartridge stopped: the game changed more than " \
                                 "#{Runtime::Picture::MOST_CELLS} cells of its backgrounds in one pass, more than its " \
                                 "queue for the blank holds"
           end

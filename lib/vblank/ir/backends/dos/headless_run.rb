@@ -154,7 +154,7 @@ module VBlank
             write32(runtime_place(Runtime::Frame::READER_HOLDS), 1) # each pass waits to be read (Frame::READER_HOLDS)
             start_sound_clock
             @core.release_gate
-            set_buttons(buttons_sent(1))
+            set_buttons(@pass_presses ? buttons_of_pass(2) : buttons_sent(1))
             @decided = 1
           end
 
@@ -257,6 +257,7 @@ module VBlank
           # for such a frame cannot be played as it was written, and the run refuses it.
           def decide_buttons
             return unless @deciding
+            return give_buttons_by_pass if @pass_presses
 
             frame = next_screen_frame
             return if frame == @decided
@@ -265,6 +266,14 @@ module VBlank
             @decided = frame
             set_buttons(buttons_sent(frame))
           end
+
+          # A key sent before a frame is read at the retrace after that frame's. While the game
+          # waits, the retrace that ends the wait is too near for it, so the keys sent are those of
+          # the pass after. A pass that has ended and is not shown yet is still drawing, which takes
+          # it past the next retrace, so the keys of the pass about to start are in time.
+          def pass_to_give = !waiting? && shown_pass < passes ? passes + 1 : passes + 2
+
+          def held_words = [read32(runtime_place(Runtime::Frame::HELD))]
 
           # The frame +frame+, over which the keys of the frame before it stayed down.
           def send_skipped_frame(frame)
@@ -351,6 +360,7 @@ module VBlank
             @setting_up = read32(runtime_place(Runtime::Frame::SETTING_UP))
             @logged_total = sounds if frame == :end
             sounds = sounds_at_moment(frame, sounds)
+            sounds = log_queued_own_sounds(sounds) if frame == :end && !@stopped && on_timer?
             @music_playing = song_at_slot(frame) if on_timer? && frame != :end
             @sounds = sounds
             @active_samples = read_active_samples
@@ -484,6 +494,24 @@ module VBlank
               @logged_entries << @places.sound_entries.fetch(half(ring + ((count % Runtime::Sound::LOG_LENGTH) * 2)))
             end
             logged
+          end
+
+          # On a driver's timer the game's own sounds wait in the queue for their pass's end, which
+          # the pass a run stops in does not come to (Runtime::Music, rt_own_sound_request). The
+          # interpreter logs them as its run ends, so they are read from the queue into the log
+          # after the first +found+ entries, those of the moment the run is read at. Gives how many
+          # entries that moment then holds.
+          def log_queued_own_sounds(found)
+            music = Runtime::Music
+            queued = Array.new(read32(runtime_place(music::QUEUE_COUNT))) do |i|
+              runtime_place(music::QUEUE) + (i * music::QUEUE_ENTRY_BYTES)
+            end
+            numbers = queued.select { |at| read32(at) == music::QUEUE_OWN_SOUND }
+                            .flat_map { |at| @places.own_sound_entries.fetch(read32(at + 4)) }
+            return found if numbers.empty?
+
+            @logged_entries = @logged_entries.take(found) + numbers.map { |number| @places.sound_entries.fetch(number) }
+            @logged_entries.size
           end
 
           # The picture the game has drawn now, in the colours the card's palette has now.

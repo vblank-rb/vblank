@@ -65,6 +65,41 @@ class TestGameSuite < Minitest::Test
     refute_match(/test:lowering:gbc/, rake("-T").first)
   end
 
+  def test_rake_test_consoles_checks_the_plays_of_the_games_tests
+    Dir.mktmpdir do |folder|
+      game = File.join(folder, "game")
+      FileUtils.cp_r(GAME, game)
+      File.write(File.join(game, "test/play_test.rb"), <<~TEST)
+        require "vblank/testing"
+
+        PLAYED = VBlank.game("PLAYED", consoles: %i[gba gbc]) do
+          x = 0
+          game_loop do
+            clear_screen :black
+            x += 1 if held(:right)
+          end
+        end
+
+        class PlayedTest < Minitest::Test
+          include VBlank::Testing::Play
+
+          def test_right_walks
+            play PLAYED do
+              hold :right, frames: 5
+              wait frames: 2
+              assert_operator game[:x], :>, 0
+            end
+          end
+        end
+      TEST
+      out, passed = rake("test:consoles", env: { "GAME_SUITE_CONSOLES" => "gba gbc" }, game: game)
+
+      assert passed, out
+      assert_match(/^  Game Boy Color: 1 test checked, \d+ not checked, 0 failed\./, out)
+      assert_match(/^  Game Boy Advance: no test checked, \d+ not checked\. It has no checked run yet\./, out)
+    end
+  end
+
   # A test of a picture that no person has approved yet passes, so a run that played several
   # lowerings ends by saying that the picture waits.
   def test_a_whole_run_ends_by_reporting_pictures_that_wait

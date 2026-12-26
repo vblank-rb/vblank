@@ -138,6 +138,10 @@ module VBlank
             # Every entry of the sound log the program can write, by the number it writes.
             def sound_entries = @sound_entries.dup
 
+            # For each of the game's own sounds that waits for its pass's end, by its number in the
+            # queue (#emit_own_sound), the numbers of the entries it logs (#sound_entries).
+            def own_sound_entries = (@own_sound_entries || []).dup
+
             private
 
             def prepare_sound
@@ -191,7 +195,11 @@ module VBlank
               @asm.label(played)
               @asm.push(:esi)
               @asm.push(:edi)
+              entries = []
+              (@own_sound_entries ||= []) << entries
+              @entries_logged_here = entries
               yield
+              @entries_logged_here = nil
               @asm.pop(:edi)
               @asm.pop(:esi)
               @asm.ret
@@ -491,7 +499,9 @@ module VBlank
                 write.emit_into(@asm)
               end
               yield if block_given?
-              @asm.mov(:eax, sound_entry_number(entry))
+              number = sound_entry_number(entry)
+              @entries_logged_here&.push(number)
+              @asm.mov(:eax, number)
               @asm.call("rt_sound_log")
             end
 

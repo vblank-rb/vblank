@@ -72,8 +72,63 @@ class TestPlayOnConsole < Minitest::Test
     assert_includes failure.message, "step 2, hold right for 5 frames"
     assert_includes failure.message, "pass 4"
     assert_includes failure.message, "test_play_on_console.rb"
+    assert_includes failure.location, "test_play_on_console.rb", "the failure is headed with the test's line"
     assert_includes failure.message, "--console gbc"
   end
+
+  def test_a_play_a_test_expects_to_fail_is_checked_too
+    assert_raises(VBlank::Testing::Play::WaitFailed) do
+      play PlayConsoleGames::WALKER do
+        wait_until("it walks by itself", within: 5) { game[:x] > 20 }
+      end
+    end
+
+    assert_equal 1, console_plays_checked
+  end
+
+  def test_a_game_that_stops_on_the_model_and_on_the_console_alike_is_checked
+    stopped = assert_raises(StandardError, Minitest::Assertion) do
+      play(PlayConsoleGames::PAST_THE_END) { hold :a, frames: 4 }
+    end
+
+    refute_includes stopped.message, "cartridge of this game stopped"
+    assert_equal 1, console_plays_checked
+  end
+
+  def test_a_game_that_stops_on_the_model_alone_fails_naming_the_console
+    @player_class = self.class.player_building(PlayConsoleGames::WALKER)
+    failure = assert_raises(Minitest::Assertion) do
+      play(PlayConsoleGames::PAST_THE_END) { hold :a, frames: 4 }
+    end
+
+    assert_includes failure.message, "Game Boy Color"
+  end
+
+  def test_a_console_that_stops_for_another_reason_fails_though_the_test_expects_a_stop
+    failure = stop_failure_of(PlayConsoleGames::ANOTHER_LIST_FILLS)
+
+    assert_includes failure.message, "stopped, and not as the model did"
+    assert_includes failure.message, "`crumbs` is full"
+    assert_includes failure.message, "`trail` is full"
+  end
+
+  def test_a_console_that_stops_a_pass_early_fails_though_the_reason_is_the_same
+    failure = stop_failure_of(PlayConsoleGames::LIST_FILLS_EARLY)
+
+    assert_includes failure.message, "stopped, and not as the model did"
+    assert_includes failure.message, "The cartridge stopped in pass 3, in step 1"
+    assert_includes failure.message, "The model stopped in pass 4, in step 1"
+  end
+
+  def stop_failure_of(wrong_build)
+    @player_class = self.class.player_building(wrong_build)
+    assert_raises(Minitest::Assertion) do
+      assert_raises(VBlank::IR::ProgramError) do
+        play(PlayConsoleGames::PAST_THE_END) { hold :a, frames: 4 }
+      end
+    end
+  end
+  private :stop_failure_of
 
   def test_a_slice_is_checked_on_a_cartridge_of_the_slice
     play PlayConsoleGames::SLICED.slice(:quick) do
@@ -158,6 +213,16 @@ class TestPlayOnConsole < Minitest::Test
       assert_equal 3, game[:moved], "a step's frame is a pass"
       assert_operator game[:beats], :>, 5, "the model is told how long the Color takes"
     end
+  end
+
+  def test_the_block_runs_once_where_how_long_a_pass_takes_changes_nothing
+    runs = []
+    play PlayConsoleGames::SLOW_PRESSES do
+      2.times { press :a }
+      runs << game[:starts]
+    end
+
+    assert_equal [2], runs
   end
 
   def test_a_play_that_never_settles_fails_saying_so

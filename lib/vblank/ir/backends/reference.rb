@@ -229,6 +229,10 @@ module VBlank
         # that changes its sound driver's clock (SoundProgram#wake_moments); empty for any other.
         def sound_wake_moments = @sound ? @sound.wake_moments : []
 
+        # The entries of #audio the end of the run added for the game's own sounds of the pass it
+        # stopped in (SoundProgram#own_sounds_at_run_end): the last ones of the log.
+        def own_sounds_at_run_end = @sound ? @sound.own_sounds_at_run_end : []
+
         # Before a run: stamp the plain sound requests of the passes ending at these blanks (frame
         # => moment) at the moment given and not at the blank, and the requests sent at a row (row
         # stamp => moment) at the moment given (SoundProgram#move_stamps).

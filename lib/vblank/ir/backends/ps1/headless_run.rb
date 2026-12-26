@@ -245,6 +245,7 @@ module VBlank
           # frame early, and the game has them on the frame the interpreter does.
           def decide_buttons
             return unless @deciding
+            return give_buttons_by_pass if @pass_presses
 
             frame = next_screen_frame + 1
             return if frame == @decided
@@ -261,7 +262,23 @@ module VBlank
             return unless read32(runtime_place(Runtime::Pads::READ_AT_POWER_ON)) == 1
 
             @frame_one_handed = true
-            set_buttons(buttons_sent(1))
+            set_buttons(@pass_presses ? buttons_of_pass(2) : buttons_sent(1))
+          end
+
+          # A pad read at a blank is decoded at the next (Runtime::Pads), so what is given here is
+          # read past the next blank. While the game waits, that blank ends the wait, so the buttons
+          # given are those of the pass after. A pass that has ended and is not shown yet is still
+          # drawing, which takes it past the next blank, so those of the pass about to start are in
+          # time.
+          def pass_to_give = !waiting? && shown_pass < passes ? passes + 1 : passes + 2
+
+          def buttons_of_pass(pass) = on_pads_read(super)
+
+          # The first two players in one word, the third and fourth in another, a half a player
+          # (Runtime::Pads).
+          def held_words
+            names = [Runtime::Frame::HELD, Runtime::Pads::TAP_HELD].take_while { |name| @places.runtime.key?(name) }
+            names.flat_map { |name| read32(runtime_place(name)).then { |word| [word & 0xFFFF, word >> 16] } }
           end
 
           # The buttons for +frame+ the build reads: a player past the pads it reads (Runtime::Pads.pads_read)
@@ -475,6 +492,7 @@ module VBlank
             @screen = picture
             @sounds = sounds_at_moment(frame, sounds)
             read_sound_entries(@sounds) if sound?
+            @sounds = read_queued_own_sounds if frame == :end && !@halted && sound?
             @music_playing = song_kept_on_timer(frame) if waited_on_timer?(frame)
             @sounding = recordings_at(frame)
             if playing_recordings? # read while the console is still there, for #sound_drops and #sound_owners
@@ -485,6 +503,48 @@ module VBlank
                                    sounds: @sounds, sprites: @sprites, collections: game_state.except(:vars),
                                    sounding: HeadlessRun.sounding_voices(self))
             @on_vblank&.call(frame) unless frame == :end
+          end
+
+          # The game's own sounds asked for in the last pass, added to the log as read, giving how
+          # many it then holds. The program logs each where the pass's end is served, which a run
+          # held at its last pass never reaches, while the interpreter logs each as it is asked for.
+          # A game on a driver's timer has none to add (#queued_requests).
+          def read_queued_own_sounds
+            queued = queued_own_sounds
+            return @sounds if queued.empty? # entries read past @sounds are kept, as a timer's wakes are
+
+            # On a driver's timer the unended pass's wakes are in the log past the moment's count,
+            # and the interpreter logs the pass's own sounds after them. The log itself is what the
+            # program logged, which the wakes are checked against, so they are kept beside it.
+            if waited_on_timer?(:end)
+              @unended_own_sounds = queued
+              @sounds
+            else
+              @logged_entries = @logged_entries.take(@sounds) + queued
+              @logged_entries.size
+            end
+          end
+
+          # The game's own sounds of the pass a run on a driver's timer stops in, past its log.
+          def unended_own_sounds = @unended_own_sounds || []
+
+          # The log entries of the game's own sounds that wait in the queue for their pass's end. A
+          # driver's timer keeps its requests longer, and those without a moment yet are past the
+          # ones it has published (Runtime::DriverTimer, rt_timer_publish).
+          def queued_own_sounds
+            clock = Runtime::SoundClock
+            own = @places.code["rt_own_sound"] or return []
+
+            timer = @places.runtime.key?(Runtime::DriverTimer::ON)
+            first = timer ? read32(runtime_place(Runtime::DriverTimer::PUBLISHED)) : 0
+            size = timer ? Runtime::DriverTimer::REQUEST_BYTES : clock::REQUEST_BYTES
+            queue = runtime_place(clock::QUEUE)
+            (first...read32(runtime_place(clock::QUEUED))).filter_map do |number|
+              place = queue + (number * size)
+              next unless read32(place) == own
+
+              @places.sound_entries.fetch(half(@places.code.fetch("own_sounds") + read32(place + 4)))
+            end
           end
 
           # The end of a run on a driver's timer, read at one moment: the game held at the end of

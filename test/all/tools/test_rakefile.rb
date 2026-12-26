@@ -60,6 +60,15 @@ class TestRakefile < Minitest::Test
     assert_includes prerequisites("test:playthroughs"), "compile_snes_core"
   end
 
+  # A game's Rakefile checks its own tests' plays on each console. Here that would play the whole
+  # library's suite on every console, so the library's own Rakefile has no such task.
+  def test_the_library_itself_has_no_task_to_check_its_tests_on_the_consoles
+    out, status = Open3.capture2e("bundle", "exec", "rake", "-P", chdir: ROOT)
+
+    assert status.success?, out
+    refute_match(/^rake test:consoles\b/, out)
+  end
+
   # What rake -P lists under +task+.
   private def prerequisites(task)
     out, status = Open3.capture2e("bundle", "exec", "rake", "-P", chdir: ROOT)

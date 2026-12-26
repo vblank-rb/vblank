@@ -45,7 +45,10 @@ module VBlank
           end
 
           # The sound log up to the moment the run ended, every entry, whatever a test did to #audio.
-          def audio_played = @sound_log.entries.take(@sounds)
+          def audio_played
+            past = @own_sounds_past_log || []
+            @sound_log.entries.take(@sounds - past.size) + past
+          end
 
           # Every entry the cartridge played, past where the run ended too: the frames it is played
           # on after the last pass compared play the music on.
@@ -152,15 +155,56 @@ module VBlank
             end
           end
 
+          # A run of no frames ends as the first pass does, before anything is shown.
+          def ends_before_first_picture?(frames) = frames.zero?
+
+          # Only such a run asks when the screen came on (#screen_forced_off?).
+          def play(frames)
+            @watch_screen_switch = ends_before_first_picture?(frames)
+            @screen_switched_on_at = nil
+            super
+          end
+
+          # Whether the console shows its blank screen now. The display controller is off (its top
+          # bit clear), or this is the first frame since it was switched on: the console keeps the
+          # screen blank through that frame, whatever is drawn (Pan Docs, "LCD control"). The
+          # emulator draws it, so its picture is not asked. A game's screen comes on in the first
+          # wait (Runtime::Frame), so this is what a run of no frames ends on.
+          def screen_forced_off?
+            return true unless lcd_on?(byte(Console::GBCHardware::LCDC))
+
+            !@screen_switched_on_at.nil? && @core.global_time - @screen_switched_on_at < first_screen_cycles
+          end
+
+          def lcd_on?(control) = control.anybits?(Console::GBCHardware::LCDC_ON)
+
+          # How long after the screen is switched on its first frame can still be on it: a frame and
+          # a half. The first frame's blank starts less than one frame after the switch, and the
+          # next one's almost two after. A cycle is the processor's, two to a dot of the screen as
+          # the cartridge runs it (Runtime::Boot).
+          def first_screen_cycles = 2 * Console.described(:gbc).cycles_a_frame * 3 / 2
+
+          # When the screen last came on, from the writes to the LCD control register in +changes+.
+          def note_screen_switches(changes)
+            changes.each do |write|
+              next unless write[:address] == Console::GBCHardware::LCDC
+              next if lcd_on?(write[:was]) || !lcd_on?(write[:now])
+
+              @screen_switched_on_at = write[:cycle]
+            end
+          end
+
           def power_on
             start_clock if @rom.clock?
             set_buttons(@held)
             @core.record_arrivals(@sound_log.addresses) if @sound_log.any?
-            @core.watch(Console::GBCHardware::LCDC, true) if @sound_log.any?
+            @core.watch(Console::GBCHardware::LCDC, true) if @sound_log.any? || @watch_screen_switch
             @core.watch_raises if @sound_log.timer?
           end
 
           def set_buttons(buttons) = @core.set_keys(IR::Buttons.mask(buttons))
+
+          def held_words = [byte(runtime_place(Runtime::Frame::HELD))]
 
           # The emulator gives every cartridge whose header declares it has a clock chip one that reads
           # the computer's clock, so a run never told a time has the chip taken away, and one told
@@ -221,7 +265,7 @@ module VBlank
           # waiting.
           def record_moment(frame, variables, lists, picture, sounds)
             read_dark_frames if frame == 1 # shown, so the count is done (Runtime::Frame)
-            sounds = sounds_after_pass(frame) unless frame == :end
+            sounds = frame == :end ? sounds_at_end(sounds) : sounds_after_pass(frame)
             @vars = variables
             @lists = lists
             @screen = picture
@@ -250,6 +294,17 @@ module VBlank
             record_moment(:end, read_variables, read_lists, picture_now(nil), sounds)
           end
 
+          # How many sounds the moment the run is read at holds, where the log held +found+ entries
+          # as the game was found waiting: those, and the game's own sounds of the pass the run
+          # stops in (GBC::SoundLog#own_sounds_past).
+          def sounds_at_end(found)
+            @own_sounds_past_log = @sound_log.any? ? @sound_log.own_sounds_past(found, passes) : []
+            found + @own_sounds_past_log.size
+          end
+
+          # The game's own sounds of the pass the run stops in (#sounds_at_end).
+          def unended_own_sounds = @own_sounds_past_log || []
+
           # How many entries of the sound log are pass +pass+'s, the frame boundary after it included
           # (GBC::SoundLog).
           def sounds_after_pass(pass) = @sound_log.any? ? @sound_log.size_after_pass(pass) : 0
@@ -264,10 +319,12 @@ module VBlank
           def play_frame
             decide_buttons
             @core.run_frame
+            changes = @core.take_changes if @sound_log.any? || @watch_screen_switch
+            note_screen_switches(changes) if @watch_screen_switch
             return unless @sound_log.any?
 
             @sound_log.read(@core.take_arrivals)
-            @sound_log.read_display_writes(@core.take_changes)
+            @sound_log.read_display_writes(changes)
             @sound_log.read_raises(@core.take_raises) if @sound_log.timer?
             @sound_log.count_missed(@core.arrivals_missed + @core.changes_missed + (@sound_log.timer? ? @core.raises_missed : 0))
           end

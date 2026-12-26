@@ -140,7 +140,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
 
   # Nothing sounds until the pass a run of 20 frames ends in, which plays a recording and stops
   # it, or with +calls+ false does not: the mixer sounds the same either way.
-  private def calls_in_last_pass_game(calls:)
+  private def calls_in_last_pass_game(calls:, beep: false)
     tune = Game.tune
     pcm = ([80] * 16 + [-80] * 16) * 40
     VBlank.game("LAST PASS", consoles: %i[gbc]) do
@@ -168,6 +168,7 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
             spin += 0
           end
         end
+        beep(:blip) if beep && count == 19
         count += 1
         wait_vblank
       end
@@ -191,6 +192,22 @@ class TestGBCSoundDriverTimerRecordingOrder < Minitest::Test
     end
 
     assert_match(/the pass the run ends in played and stopped recordings as \[\] in the cartridge/, error.message)
+  end
+
+  # The game's own sounds of that pass are held too, beside its calls.
+  def test_a_beep_beside_a_call_in_the_pass_a_run_ends_in_agrees
+    played(calls_in_last_pass_game(calls: true, beep: true), frames: 20)
+  end
+
+  def test_a_beep_lost_beside_a_call_in_the_pass_a_run_ends_in_is_refused
+    run = Against.new
+    run.interpreted_program = calls_in_last_pass_game(calls: true, beep: true)
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run.run(calls_in_last_pass_game(calls: true), frames: 20)
+    end
+
+    assert_match(/made these sounds of the game's own as \[\] in the cartridge and \[\[:beep/, error.message)
   end
 
   # The emulator's report of a cartridge that reaches the routine making a play or stop 20 lines

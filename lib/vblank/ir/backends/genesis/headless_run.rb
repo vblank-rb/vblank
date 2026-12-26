@@ -247,6 +247,11 @@ module VBlank
           # second pad, and through a Team Player the third's, fourth's and fifth's on its next
           # plugs. A button a Genesis pad lacks is one no cartridge for it can read, so it is not
           # pressed.
+          def held_words
+            [Runtime::Frame::HELD, *Runtime::Frame::OTHER_CONTROLLERS.map(&:held)]
+              .take_while { |name| @places.runtime.key?(name) }.map { |name| half(runtime_place(name)) }
+          end
+
           def set_buttons(buttons)
             Buttons.by_controller(Buttons.held_names(buttons).map(&:to_sym), controllers: Console::GENESIS.controllers)
                    .each_with_index { |held, port| @core.set_buttons(held & PAD_BUTTONS, port: port) }
@@ -1209,7 +1214,7 @@ module VBlank
           def console_fault_message(code, _first, _second)
             words = FAULT_WORDS[code] or return super
 
-            raise CannotAnswer, "the Genesis cartridge stopped: #{words}"
+            raise RunComparison::CartridgeStopped, "the Genesis cartridge stopped: #{words}"
           end
 
           # What stopped a cartridge, for the stops only a Genesis's runtime makes in these words.

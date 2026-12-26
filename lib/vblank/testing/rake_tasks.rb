@@ -4,6 +4,7 @@ require "rake"
 require "rake/tasklib"
 require_relative "../console/description"
 require_relative "../console/kit" # which names its parts and loads none of them
+require_relative "consoles_task"
 require_relative "golden_sample"
 require_relative "lowering"
 require_relative "run_progress"
@@ -32,6 +33,7 @@ module VBlank
     #   rake test:lowering:ruby      the game built as Ruby, checked the same way
     #   rake test TEST=<file>        one file, on each lowering whose run loads it
     #   rake test:whole              the end-to-end tests in test/whole/, on each lowering
+    #   rake test:consoles           each `play` checked on each console's own build (ConsolesTask)
     #
     # FAIL_FAST=1 rake test:all stops at the first failing test and keeps a record of what passed.
     # With the fault fixed, RESUME=1 rake test:all plays that test, then the rest (RunProgress).
@@ -107,6 +109,10 @@ module VBlank
       attr_accessor :test_files, :libs, :lowering_folders, :console_folders, :consoles, :golden_sample,
                     :golden_list, :golden_from, :groups, :broad_groups, :headings
 
+      # Whether `rake test:consoles` is defined, which a game's Rakefile keeps. VBlank's own does
+      # not: its tests are of the library on every console, not one game's plays.
+      attr_accessor :consoles_task
+
       def initialize
         super
         @test_files = Rake::FileList["test/**/test_*.rb"]
@@ -120,12 +126,14 @@ module VBlank
         @groups = nil
         @broad_groups = {}
         @headings = {}
+        @consoles_task = true
         yield self if block_given?
         @consoles = Console.refuse_unknown_consoles!(consoles, setting: "t.consoles")
         @lowerings = Lowering.lowerings_for(@consoles)
         refuse_heading_for_unplayed_lowering!
         define_lowering_tasks
         define_test_task
+        define_consoles_task if consoles_task
         define_group_tasks if groups
       end
 
@@ -207,6 +215,16 @@ module VBlank
       # The test files the golden list names, as paths from the folder rake runs in.
       def golden_files = Lowering.golden_files(golden_list).map { |file| golden_from == "." ? file : File.join(golden_from, file) }
 
+      def define_consoles_task
+        ConsolesTask.new do |t|
+          t.consoles = consoles
+          t.test_files = test_files
+          t.libs = libs
+          t.lowering_folders = lowering_folders
+          t.console_folders = console_folders
+        end
+      end
+
       # A task for each group of tests (SuiteGroups), playing its files as the golden path plays its
       # list: on every lowering that plays each.
       def define_group_tasks
@@ -225,6 +243,7 @@ module VBlank
         ["`rake test` on its own runs no tests. Type one of these:", "",
          "  rake test:golden                    a few tests chosen by hand and some at random",
          "  rake test:all                       every lowering, one after the other",
+         "  rake test:consoles                  each `play` on each console's own build",
          *tasks.map { |line| format("%-37s one lowering", line) },
          "  rake test TEST=test/test_thing.rb   one file, on every lowering that plays it",
          "  CONSOLE=gbc rake test:all           only the runs that play games as one console"].join("\n")

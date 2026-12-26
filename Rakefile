@@ -138,6 +138,8 @@ VBlank::Testing::RakeTasks.new do |t|
   t.console_folders = TestSuites::CONSOLE_FOLDERS
   # The library builds for every console it has a kit for, so its suite plays every run there is.
   t.consoles = VBlank::Console::KITS.keys
+  # `rake test:consoles` is a game's: here it would play the whole suite's files on every console.
+  t.consoles_task = false
 end
 
 # What this repository's runs need besides: a whole run waits for any other on the machine, and a

@@ -50,6 +50,12 @@ module VBlank
         # the lowering has a gap to fill, or that one test wants its lowering's skip.
         class CannotAnswer < StandardError; end
 
+        # The cartridge stopped itself where the interpreter goes on, such as at a processor fault
+        # or past a limit of its console that only the running game can find. A run of the suite
+        # takes it as a question the cartridge cannot answer, and a check of a game's own test as a
+        # fault of the game on that console (Testing::CartridgeRun).
+        class CartridgeStopped < CannotAnswer; end
+
         # Raised when a cartridge does not end a pass in the frames any pass may take: the console
         # is stuck in it, where the interpreter ends every pass. That is a fault of the lowering,
         # never a part it does not make yet, so a test fails on it rather than skipping.
@@ -151,6 +157,14 @@ module VBlank
             return "#{heading(reference.frame)}: #{differences.join('; ')}" if differences.any?
           end
           nil
+        end
+
+        # How the whole game of +got+ (ReadingBack#game_state) differs from that of +want+ in words,
+        # or nil. The variables named in +uncompared+ are left out.
+        def game_state_difference(want, got, uncompared: Set.new)
+          differences = variable_differences(want[:vars].except(*uncompared), got[:vars].except(*uncompared))
+          differences += collections_differences(want, got)
+          differences.join("; ") unless differences.empty?
         end
 
         # Each list and each pool field +got+ holds differently from +want+, said with both.

@@ -33,9 +33,9 @@ module VBlank
           LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS = Runtime::DriverTimer::LINES_HELD_BEFORE_BLANK_BESIDE_BENT_ROWS
 
           # The pass a run ends in, where it plays or stops a recording: the entries the log holds
-          # up to it (+finished+), and its calls as the interpreter (+want+) and the cartridge
-          # (+made+) made them.
-          UnfinishedCalls = Data.define(:finished, :want, :made)
+          # up to it (+finished+), its calls as the interpreter (+want+) and the cartridge (+made+)
+          # made them, and the game's own sounds of it on each side.
+          UnfinishedCalls = Data.define(:finished, :want, :made, :own_want, :own_made)
 
           # The most the runtime can take from its last look for a wake due to the routine that
           # makes a play or stop of a recording, counted from its instructions, in the processor's
@@ -209,17 +209,27 @@ module VBlank
             made = @sound_log.recording_calls_after_pass(interpreted[-2].frame)
             return interpreted if want.empty? && made.empty?
 
-            @unfinished_calls = UnfinishedCalls.new(finished: finished, want: want, made: made)
+            # A list cut at the last finished pass leaves out the game's own sounds of the unended
+            # one too (beep, noise, wave), so those are compared by themselves as its calls are.
+            @unfinished_calls = UnfinishedCalls.new(finished: finished, want: want, made: made,
+                                                    own_want: @interpreter_own_sounds_at_end,
+                                                    own_made: unended_own_sounds)
             @interpreter_sounds = @interpreter_sounds.take(finished)
             interpreted[0...-1] << interpreted.last.with(sounds: moments.last.sounds)
           end
 
           def unfinished_calls_difference
             calls = @unfinished_calls
-            return if calls.nil? || calls.want == calls.made
+            return if calls.nil?
 
-            "the pass the run ends in played and stopped recordings as #{calls.made.inspect} in the cartridge " \
-              "and #{calls.want.inspect} in Reference"
+            if calls.want != calls.made
+              return "the pass the run ends in played and stopped recordings as #{calls.made.inspect} " \
+                     "in the cartridge and #{calls.want.inspect} in Reference"
+            end
+            return if calls.own_want == calls.own_made
+
+            "the pass the run ends in made these sounds of the game's own as " \
+              "#{calls.own_made.inspect} in the cartridge and #{calls.own_want.inspect} in Reference"
           end
 
           def recording_call?(entry) = entry.first == :sample || entry == [:stop_sample]

@@ -132,6 +132,7 @@ module VBlank
             @calls_here = []  # the calls a blank's wake still comes before (HereCall)
             @heard_effects = [] # each sound effect a timer wake took in (HeardEffect), in the order heard
             @effect_tick_wakes = [] # the numbers of the timer wakes the effects' count came round on
+            @own_sounds_at_run_end = []
             @clock = timeline.timer? ? :timer : :frames # the clock waking the program now (`sound_driver_clock` changes it)
             @switch_serial = 0      # how many changes to the timer the program has picked up
             @timer_origin = nil     # where the last change to the timer was stamped
@@ -145,6 +146,9 @@ module VBlank
           # formula over the whole run gives them (IR::SoundTimeline#switched_wake gives a timer
           # wake's, from the change before it).
           attr_reader :wake_moments
+
+          # The log entries #finish_run made of the game's own sounds.
+          attr_reader :own_sounds_at_run_end
 
           # Stamp the plain requests of the passes ending at these blanks (frame => moment) at the
           # moment given, in place of the blank. For a checker that holds a console to the
@@ -280,7 +284,9 @@ module VBlank
             flush_calls(wakes: false) # no wake of the pass it stops in is played
             end_pass(frame, ended)
             own, @requests = @requests.partition { |request| request.kind == :own_sound }
+            logged = @log.size
             own.sort_by { |request| [request.stamp, request.order] }.each { |request| pick_up(request) }
+            @own_sounds_at_run_end = @log.entries.drop(logged)
           end
 
           # The timer clock's wakes before the mix of the slice blank +frame+ ends, each picking up
