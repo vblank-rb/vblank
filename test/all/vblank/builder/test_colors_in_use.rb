@@ -216,6 +216,102 @@ class TestColorsInUse < Minitest::Test
     [3, 6, 9].each { |frames| assert_backends_agree(three_scenes, frames: frames) }
   end
 
+  # Two rooms that take turns, each with two lists of its own in use, and a marker both rooms
+  # show in its own colors. The game goes to the second room and then back to the first. The
+  # rooms' lists are far apart, so that a console that keeps fewer shades still tells them apart.
+  private def two_rooms_and_back
+    built do
+      image :marker, width: 8, height: 8, data: SHIP, colors: OWN
+      sprite :marker, at: [100, 40]
+      scene(:one) do
+        ship = sprite :ship, at: [40, 40]
+        colors_in_use %i[set0 set1]
+        ship.draw_with %i[set0 set1], showing: 0
+      end
+      scene(:two) do
+        ship = sprite :ship, at: [40, 40]
+        colors_in_use %i[set16 set17]
+        ship.draw_with %i[set16 set17], showing: 0
+      end
+      state = 0
+      tick = 0
+      game_loop do
+        tick += 1
+        state = 1 if tick > 3
+        state = 0 if tick > 6
+        call({ 0 => :one, 1 => :two }, number: state)
+      end
+    end
+  end
+
+  # The ship of each room wears its own room's list, not a list the other room has in use.
+  def test_a_room_is_not_drawn_in_another_rooms_colors
+    { 3 => 0, 6 => 16, 9 => 0 }.each do |frames, list|
+      i = game_player.run(two_rooms_and_back, frames: frames)
+
+      assert_equal shown(self.class.colors_of_list(list)[1]), i.screen.pixel(41, 41), "after #{frames} frames"
+    end
+  end
+
+  # A background tile whose pixels are all the second place of its list.
+  SECOND_PLACE = Array.new(64, 1).freeze
+
+  # A list of nine colours, too long for two of them to share a console's group of fifteen,
+  # whose first colour is list number +n+'s.
+  def self.long_list(n) = colors_of_list(n).take(2) + (1..7).map { |k| VBlank::Graphics::Color.rgb(4 * k, n, 31 - (4 * k)) }
+
+  # The same two rooms and back, each with a background of two tiles drawn from two long lists
+  # of its own. The game tells the lists of each room other colours while the other room is up.
+  # With +ship_in_second_room+, the second room has a ship in place of its background.
+  private def two_rooms_of_backgrounds(ship_in_second_room: false)
+    klass = self.class
+    built do
+      { day_a: 0, day_b: 8, night_a: 16, night_b: 24, dusk: 28 }.each { |name, n| colors name, klass.long_list(n) }
+      %i[day_a day_b night_a night_b].each { |name| image :"tile_#{name}", width: 8, height: 8, places: SECOND_PLACE, colors: name }
+      tiles :day, "a" => :tile_day_a, "b" => :tile_day_b
+      tiles :night, "a" => :tile_night_a, "b" => :tile_night_b
+      image :marker, width: 8, height: 8, data: SHIP, colors: OWN
+      sprite :marker, at: [100, 40]
+      scene(:one) { background(:one, tiles: :day, map: ["ab"]).draw_with({ day_a: :day_a, day_b: :day_b }) }
+      if ship_in_second_room
+        scene(:two) do
+          ship = sprite :ship, at: [40, 40]
+          colors_in_use %i[set8 set16]
+          ship.draw_with %i[set8 set16], showing: 0
+        end
+      else
+        scene(:two) { background(:two, tiles: :night, map: ["ab"]).draw_with({ night_a: :night_a, night_b: :night_b }) }
+      end
+      state = 0
+      tick = 0
+      game_loop do
+        tick += 1
+        %i[night_a night_b].each { |name| recolor name, :dusk if tick == 2 } unless ship_in_second_room
+        %i[day_a day_b].each { |name| recolor name, :dusk if tick == 5 }
+        state = 1 if tick > 3
+        state = 0 if tick > 6
+        call({ 0 => :one, 1 => :two }, number: state)
+      end
+    end
+  end
+
+  # A room's background wears its own lists, told what to hold while the room was away too.
+  def test_a_rooms_background_is_not_drawn_in_another_rooms_colors
+    { 3 => 0, 6 => 28, 9 => 28 }.each do |frames, list|
+      i = game_player.run(two_rooms_of_backgrounds, frames: frames)
+
+      assert_equal shown(self.class.colors_of_list(list)[1]), i.screen.pixel(1, 1), "after #{frames} frames"
+    end
+  end
+
+  # The same with a sprite in the other room: its list in use leaves the background alone.
+  def test_a_rooms_background_is_not_drawn_in_another_rooms_sprite_colors
+    i = game_player.run(two_rooms_of_backgrounds(ship_in_second_room: true), frames: 3)
+
+    assert_equal shown(self.class.colors_of_list(0)[1]), i.screen.pixel(1, 1)
+    [6, 9].each { |frames| assert_backends_agree(two_rooms_of_backgrounds(ship_in_second_room: true), frames: frames) }
+  end
+
   # --- the count that fails is one room's ---
 
   # Seventeen kinds in one room, each with a list of its own, plus the thing's own colours.

@@ -444,6 +444,11 @@ module VBlank
           # Where the list kept under +key+ is in the colour memory: its palette, the place before its first
           # (0 for a list whose places are the palette's from place 1), how many places it has, and whether
           # other lists share its palette, so a write of its colours must touch its own places alone.
+          #
+          # Lists only some scenes keep (#reserve_scene_held_palette) can have the same
+          # palette number and not share it: their scenes are never up together. Each has
+          # the whole palette while its scene is up, and a write of its colours must first
+          # ask which scene that is.
           HeldPlaces = Data.define(:palette, :offset, :count, :shared)
 
           # The places of the list kept under +key+ (#reserve_held_palette), or nil for one with no palette, for
@@ -454,7 +459,7 @@ module VBlank
 
             @palettes_written << palette
             HeldPlaces.new(palette: palette, offset: @held_offsets.fetch(key, 0), count: @held_counts.fetch(key, 0),
-                           shared: @held.count { |_, other| other == palette } > 1)
+                           shared: !@scene_held.key?(key) && @held.count { |_, other| other == palette } > 1)
           end
 
           # The place before the first of the list kept under +key+: 0 but for a list that shares its palette.
