@@ -28,13 +28,13 @@ A method of the game's, or of a class of its own, is compiled like any other lin
 - `ensure` at the end of a method, where each of its lines sets a variable to a value written
   out or to what another variable holds, such as `@busy = false`.
 - `attr_accessor` on a class of your own.
-- **A method that calls itself**, or two that call each other, as a search or a flood fill does. Each call has locals
+- **A method that calls itself (recursion)**, or two that call each other, as a search or a flood fill does. Each call has locals
   of its own, as in Ruby. At most 64 calls can be inside one another, the same on every console; one more stops the
   game with a message that names the line. The picture holds still while such a search thinks. To split a long one
-  over passes, keep in an Array what is left to do, and do a part of it on each pass of the game loop. What the caller
-  hands in is the caller's, as in Ruby: a change an inner call makes to an object, or to a local of a lambda, stays.
-  A method that makes a new object in each call keeps one for each depth, so it can also need more room for them:
-  `rooms:` on `VBlank.game`.
+  over passes, keep in an Array what is left to do, and do a part of it on each pass of the game loop. An object
+  you pass in is shared, not copied, as in Ruby: if an inner call changes it, the outer call sees the change. A lambda's
+  change to a local of the method that made it is seen there too. A method that makes a new object in each call keeps
+  one for each depth: calls 20 deep need room for 20, `rooms: { Move => 20 }` on `VBlank.game`.
 
 These do not build yet, and each is refused naming its line:
 

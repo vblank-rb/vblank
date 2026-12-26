@@ -385,6 +385,30 @@ game_loop do
 end
 ```
 
+A method can call itself (recursion). Give it a line that stops it first. Here each branch grows
+two smaller ones.
+
+```ruby picture=loop frames=64
+screen :bitmap, tear_free: true
+
+def branch(x, y, long)
+  return if long < 4
+
+  draw_rect_at x, y - long, 2, long, :green
+  branch x - long / 2, y - long, long / 2
+  branch x + long / 2, y - long, long / 2
+end
+
+beat = 0
+game_loop do
+  beat += 1
+  clear_screen :black
+  branch 120, 150, 8 + beat % 64
+end
+```
+
+At most 64 calls can be inside one another. One more stops the game with a message that names the line.
+
 ## A class of your own
 
 Split a bigger game into classes. The drawing words belong to the game, so hand your object the game, which is `self` inside the block, and call them on it.
