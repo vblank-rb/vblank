@@ -63,6 +63,22 @@ class TestSNESDrawInOrderCost < Minitest::Test
     assert_operator bytes, :<, BYTES_A_THING, "each place of the pool added #{bytes.round(1)} bytes"
   end
 
+  # A number that adds two of a thing's places is read and added where each is, through the pool's
+  # order: worked out on the side first, it kept the sort's tables off its direct page too.
+  def test_each_place_of_a_pool_ordered_by_a_sum_of_two_places_adds_under_a_hundred_and_eighty_four_bytes
+    bytes = SpriteCountCostGames.order_bytes_a_place(:snes, :pool, 48, by: :sum)
+
+    assert_operator bytes, :<, BYTES_A_THING, "each place of the pool added #{bytes.round(1)} bytes"
+  end
+
+  # A longer block is worked out as the pool's things are walked, into a list, so its length adds
+  # nothing to what each place takes.
+  def test_each_place_of_a_pool_ordered_by_a_block_of_ten_lines_adds_under_a_hundred_and_eighty_four_bytes
+    bytes = SpriteCountCostGames.order_bytes_a_place(:snes, :pool, 48, by: :ten_lines)
+
+    assert_operator bytes, :<, BYTES_A_THING, "each place of the pool added #{bytes.round(1)} bytes"
+  end
+
   def test_each_sprite_in_an_order_adds_under_a_hundred_and_eighty_four_bytes
     bytes = SpriteCountCostGames.order_bytes_a_place(:snes, :sprites, 48)
 

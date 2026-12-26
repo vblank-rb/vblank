@@ -3250,20 +3250,66 @@ module VBlank
           end
 
           # Whether #emit_key_by_place writes +value+ with nothing worked out first: a variable, a
-          # number written in the program, a word slot at a fixed place, or a sum or difference of
-          # two of those. Asked before any routine is written, so the operands it looks for are made
-          # in an assembler of their own and thrown away.
+          # number written in the program, a word slot at a fixed place or through a pool's order
+          # (#slot_read_through_order?), or a sum or difference of two of those. Asked before any
+          # routine is written, so the operands it looks for are made in an assembler of their own
+          # and thrown away.
           def key_read_in_place?(value)
             kept = @asm
             @asm = measuring_assembler
             return true if key_low_half_in_place?(value)
 
-            read = ->(node) { operand_halves(node) || fixed_word_slot_halves(node) }
-            return !!read.call(value) unless sum_in_halves?(value) && %i[+ -].include?(value.op)
-
-            !!(read.call(without_added_nought(value.lhs)) && read.call(value.rhs))
+            sides = key_sides(value)
+            one_order_slot?(sides) && sides.all? { |side| key_side_halves(side) }
           ensure
             @asm = kept
+          end
+
+          # What a key adds or takes away: the two sides of a sum or difference, or the key alone.
+          def key_sides(value)
+            return [value] unless sum_in_halves?(value) && %i[+ -].include?(value.op)
+
+            [without_added_nought(value.lhs), value.rhs]
+          end
+
+          # Whether +node+ reads a slot of two bytes or more at the slot a pool's order names, as a
+          # key read through the order does (DSL::Pool#stacked_at). Its halves are read where they
+          # are once X is that slot.
+          def slot_read_through_order?(node)
+            plain_slot_read?(node) && !!order_slot_address(node.index) &&
+              list_placed(node)[2] > 1 && index_inside_full_list?(node.name, node.index)
+          end
+
+          # Whether the reads through an order among +sides+ all want the same number in X: one
+          # place in one order, and lists whose slots are one width apart.
+          def one_order_slot?(sides)
+            reads = sides.select { |side| slot_read_through_order?(side) }
+            wanted = reads.map { |read| [order_slot_address(read.index), list_slots(read).stride] }
+            wanted.uniq.length <= 1
+          end
+
+          # X = the slot +read+ is read at (#slot_read_through_order?), times its list's stride.
+          def emit_order_slot_into_x(read)
+            emit_slot_into_x(list_placed(read)[0], list_slots(read).stride,
+                             index_in_place(read.index), checked: false)
+          end
+
+          # Where the low half of one side of a key is read, or nil where it is worked out.
+          def key_side_low_half(node)
+            return slot_operand(list_slots(node).base, 0, true) if slot_read_through_order?(node)
+
+            low_half_operand(node, 16)
+          end
+
+          # Where both halves of one side of a key are read, or nil where they are worked out.
+          def key_side_halves(node)
+            unless read_at_order_slot?(node)
+              return operand_halves(node) || fixed_word_slot_halves(node)
+            end
+
+            base = list_slots(node).base
+            high = list_placed(node)[2] == 4 ? slot_operand(base, 2, true) : @asm.imm(0)
+            [slot_operand(base, 0, true), high]
           end
 
           # A draw order's routine written where it is called. The routine (Builder::DrawOrder
@@ -3317,6 +3363,12 @@ module VBlank
             value = without_added_nought(node.value)
             return emit_key_low_half_by_place(value, place, to) if key_low_half_in_place?(value)
 
+            sides = key_sides(value)
+            read = sides.find { |side| slot_read_through_order?(side) }
+            if read && one_order_slot?(sides) && sides.all? { |side| key_side_halves(side) }
+              return emit_key_through_order_by_place(value, read, place, keyed)
+            end
+
             if sum_in_halves?(value) && %i[+ -].include?(value.op)
               return with_key_halves(without_added_nought(value.lhs), value.rhs) do |lefts, rights|
                 @asm.ldx(place)
@@ -3355,29 +3407,51 @@ module VBlank
             range = proven_range(value)
             return false unless within_half?(range)
 
-            low = ->(node) { low_half_operand(node, 16) }
-            whole = ->(node) { operand_halves(node) || fixed_word_slot_halves(node) }
-            if sum_in_halves?(value) && %i[+ -].include?(value.op)
-              left = without_added_nought(value.lhs)
-              return false unless low.call(left) && low.call(value.rhs)
+            sides = key_sides(value)
+            return false unless one_order_slot?(sides)
+            return false unless sides.all? { |side| key_side_low_half(side) }
 
-              range.begin >= 0 || !(whole.call(left) && whole.call(value.rhs))
-            else
-              return false unless low.call(value)
-
-              range.begin >= 0 || !whole.call(value)
-            end
+            range.begin >= 0 || !sides.all? { |side| key_side_halves(side) }
           end
 
           # The key +value+ (#key_low_half_in_place?) into the numbers at +to+, X from +place+.
+          # A key read through a pool's order has X for its slot first, and takes the place after.
           def emit_key_low_half_by_place(value, place, to)
-            @asm.ldx(place)
-            emit_low_half(value, 16)
+            sides = key_sides(value)
+            if (read = sides.find { |side| slot_read_through_order?(side) })
+              emit_order_slot_into_x(read)
+              left, right = sides.map { |side| key_side_low_half(side) }
+              @asm.lda(left)
+              if right
+                emit_carry_for(value.op)
+                emit_half_sum(value.op, right)
+              end
+              @asm.ldx(place)
+            else
+              @asm.ldx(place)
+              emit_low_half(value, 16)
+            end
             @asm.sta(to[0])
             return @asm.stz(to[1]) if proven_range(value).begin >= 0
 
+            @asm.cmp(0) if read # LDX left the place's flags, so they are set from the number again
             emit_sign_of_a
             @asm.sta(to[1])
+          end
+
+          # A key read through a pool's order, both halves: X is the slot it is read at, so Y is the
+          # place, and the numbers are written by their 16-bit addresses (no store names the direct
+          # page plus Y).
+          def emit_key_through_order_by_place(value, read, place, keyed)
+            emit_order_slot_into_x(read)
+            lefts, rights = key_sides(value).map { |side| key_side_halves(side) }
+            @asm.ldy(place)
+            emit_carry_for(value.op) if rights
+            [keyed.lows, keyed.highs].each_with_index do |table, half|
+              @asm.lda(lefts[half])
+              emit_half_sum(value.op, rights[half]) if rights
+              @asm.sta(@asm.abs_y(table))
+            end
           end
 
           # with_both_halves, also reading a word list's slot at a place written in the program where
@@ -5602,20 +5676,19 @@ module VBlank
             worked.drop(1) + [0]
           end
 
-          # Whether +node+ reads a slot at the slot a pool's order names (#order_slot_address), into
+          # Whether +node+ reads a slot through a pool's order (#slot_read_through_order?) into
           # two halves with nothing to work out: only X and the accumulator are used, so it goes
           # straight where it is wanted, after everything worked out.
           def read_at_order_slot?(node)
-            return false unless plain_slot_read?(node) && order_slot_address(node.index) && index_inside_full_list?(node.name, node.index)
+            return false unless slot_read_through_order?(node)
 
-            width = list_placed(node)[2]
-            width == 4 || (width == 2 && (unsigned_list?(node.name) || proven_not_negative?(node)))
+            list_placed(node)[2] == 4 || unsigned_list?(node.name) || proven_not_negative?(node)
           end
 
           def emit_read_at_order_slot(node, at)
-            place, _capacity, width = list_placed(node)
+            width = list_placed(node)[2]
             slots = list_slots(node)
-            emit_slot_into_x(place, slots.stride, index_in_place(node.index), checked: false)
+            emit_order_slot_into_x(node)
             @asm.lda(slot_operand(slots.base, 0, true))
             @asm.sta(@asm.direct(at))
             return @asm.stz(@asm.direct(at + 2)) if width == 2

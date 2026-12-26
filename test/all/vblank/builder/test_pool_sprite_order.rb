@@ -13,12 +13,29 @@ PoolOrderChip = Struct.new(:x, :y, :rank, :ink) do
   drawn_as :chip
 end
 
+# The y each of three chips starts at, and the chip moved on the tenth pass and on the
+# twentieth, with the y it moves to.
+PoolOrderMove = Data.define(:ink, :y)
+PoolOrderRows = Data.define(:start, :tenth, :twentieth) do
+  def self.of(start, tenth:, twentieth:)
+    new(start: start, tenth: PoolOrderMove.new(*tenth), twentieth: PoolOrderMove.new(*twentieth))
+  end
+end
+
 # What a pool's sprites show as things come, go, move, are put in order, started over and put back
 # from a save: each thing where it is now, and the right one in front where two overlap. A console's
 # build may keep only the order of the things from one pass to the next, so each change comes after
 # passes where nothing changed.
 class TestPoolSpriteOrder < Minitest::Test
   include CompiledProgram
+
+  PLACED_ORDER_ROWS = Ractor.make_shareable(
+    {
+      y: PoolOrderRows.of([40, 50, 46], tenth: [0, 54], twentieth: [2, 55]),
+      sum: PoolOrderRows.of([52, 40, 42], tenth: [0, 40], twentieth: [1, 55]),
+      difference: PoolOrderRows.of([40, 52, 54], tenth: [0, 54], twentieth: [1, 41]),
+    },
+  )
 
   # +game+ built for the console the run plays as, so it is laid out as that console's build is.
   private def built(&game)
@@ -152,6 +169,71 @@ class TestPoolSpriteOrder < Minitest::Test
     end
   end
 
+  # Three chips side by side and overlapping by half, put in order by +key+ of where each is:
+  # y alone, the sum of x and y, or y less x. Each starts at its own y (PLACED_ORDER_ROWS); on the
+  # tenth and twentieth passes one is moved, which changes who is in front. +top+ is added to
+  # every y, so the things can stand across the top edge of the screen, at a y below nought.
+  # With +moved+ :set a move gives the new y outright. With :added it adds to y, and nought to
+  # x, so a build cannot tell how far either goes.
+  private def placed_order_program(key, moved:, top:)
+    rows = PLACED_ORDER_ROWS.fetch(key)
+    built do
+      screen :tiled
+      colors :red, %i[transparent red]
+      colors :green, %i[transparent green]
+      colors :blue, %i[transparent blue]
+      image(:chip, width: 16, height: 16, colors: :red, places: [1] * 256)
+      chips = Array.new(capacity: 3)
+      3.times { |ink| chips << PoolOrderChip.new(40 + (ink * 8), rows.start[ink] + top, 0, ink) }
+      case key
+      when :y then draw_in_order(chips) { |chip| chip.y }
+      when :sum then draw_in_order(chips) { |chip| chip.y + chip.x }
+      when :difference then draw_in_order(chips) { |chip| chip.y - chip.x }
+      end
+      t = var :passes, 0
+      drift = var :drift, 0
+      first = rows.tenth.ink
+      second = rows.twentieth.ink
+      first_to = rows.tenth.y + top
+      second_to = rows.twentieth.y + top
+      first_by = rows.tenth.y - rows.start[first]
+      second_by = rows.twentieth.y - rows.start[second]
+      game_loop do
+        t += 1
+        drift += 1 if t == 1000
+        if moved == :set
+          chips.each do |c|
+            c.y = first_to if t == 10 && c.ink == first
+            c.y = second_to if t == 20 && c.ink == second
+          end
+        else
+          chips.each do |c|
+            c.y += first_by if t == 10 && c.ink == first
+            c.y += second_by if t == 20 && c.ink == second
+            c.x += drift
+          end
+        end
+        chips.each do |c|
+          c.draw_with :green if c.ink == 1
+          c.draw_with :blue if c.ink == 2
+        end
+      end
+    end
+  end
+
+  # The chips of +placed_order_program+ after passes 6, 16 and 26: the colour in front where the
+  # first two overlap and where the last two do, on a row all three cover.
+  private def assert_front_by_place(key, fronts)
+    %i[set added].product([0, -48]).each do |moved, top|
+      [6, 16, 26].zip(fronts).each do |passes, expected|
+        program = placed_order_program(key, moved: moved, top: top)
+        _, seen = shown(program, passes, pixels: [50, 58], row: 55 + top)
+
+        assert_equal colors(*expected), seen, "#{key}, #{moved}, top #{top}, after pass #{passes}"
+      end
+    end
+  end
+
   # Where the things of +program+ show on +passes+: their places, left to right, and the colour
   # shown at each of +pixels+ across the row +row+.
   private def shown(program, passes, pixels:, row: 44)
@@ -227,5 +309,17 @@ class TestPoolSpriteOrder < Minitest::Test
   def test_an_order_by_how_low_things_are_follows_a_thing_that_moves
     assert_equal [[40, 48, 56], colors(:green)], shown(lowest_program, 6, pixels: [50], row: 52)
     assert_equal [[40, 48, 56], colors(:red)], shown(lowest_program, 16, pixels: [50], row: 52)
+  end
+
+  def test_an_order_by_a_block_that_gives_y_is_right_above_and_below_the_top_edge
+    assert_front_by_place(:y, [%i[green green], %i[red green], %i[red blue]])
+  end
+
+  def test_an_order_by_a_sum_of_two_places_is_right
+    assert_front_by_place(:sum, [%i[red blue], %i[green blue], %i[green green]])
+  end
+
+  def test_an_order_by_a_difference_of_two_places_is_right
+    assert_front_by_place(:difference, [%i[green green], %i[red green], %i[red blue]])
   end
 end

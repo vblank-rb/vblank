@@ -30,14 +30,31 @@ module SpriteCountCostGames
   end
 
   # A pool of +capacity+ places for +console+ holding four things, each moving down a pixel a pass;
-  # with +ordered+, its things in a draw_in_order.
+  # with +ordered+, its things in a draw_in_order: true by the bottom of each one's box, :sum by
+  # two of its places added, and :ten_lines by a number a block of ten lines works out.
   def self.pool_game(console, capacity, ordered: false)
     block = BLOCK
     VBlank.game("POOL COUNT", consoles: [console]) do
       screen :tiled
       image(:block, "#" => :red) { block }
       crowd = pool :crowd, x: 0, y: 0, capacity: capacity, image: :block
-      draw_in_order(crowd) if ordered
+      case ordered
+      when true then draw_in_order(crowd)
+      when :sum then draw_in_order(crowd) { |thing| thing.y + thing.x }
+      when :ten_lines
+        draw_in_order(crowd) do |thing|
+          rank = thing.y
+          rank += 1 if thing.x > 40
+          rank += 2 if thing.x > 80
+          rank += 3 if thing.x > 120
+          rank -= 1 if thing.x > 160
+          rank += 5 if thing.y > 50
+          rank += 6 if thing.y > 100
+          rank -= 7 if thing.y > 150
+          rank += thing.x >> 4
+          rank
+        end
+      end
       SHOWING.times { |i| crowd.spawn(x: (i * 13) % 200, y: (i * 37) % 120) }
       game_loop { crowd.each { |thing| thing.y = (thing.y + 1) & 127 } }
     end
@@ -113,10 +130,11 @@ module SpriteCountCostGames
   # in an order adds to the game's code, less what putting four in one adds, a place each. +kind+ is
   # :pool or :sprites. Each console keeps its sort its own way (a routine of its own, or written
   # where the game loop sorts), so the whole game's code is compared with and without the order.
-  def self.order_bytes_a_place(console, kind, declared)
+  # +by+ is what a pool is ordered by, as #pool_game takes it.
+  def self.order_bytes_a_place(console, kind, declared, by: true)
     added = [SHOWING, declared].map do |count|
       game = ->(ordered) { kind == :pool ? pool_game(console, count, ordered: ordered) : sprites_game(console, count, ordered: ordered) }
-      code_bytes(console, game.call(true)) - code_bytes(console, game.call(false))
+      code_bytes(console, game.call(by)) - code_bytes(console, game.call(false))
     end
     (added.last - added.first).fdiv(declared - SHOWING)
   end
