@@ -594,12 +594,15 @@ module VBlank
 
       def note_found(key) = @written << key
 
-      # Each variable an earlier build found a bound for, and the bound, but for those a later one
-      # found none.
+      # Each variable an earlier build found a bound for, and the highest it found, but for those a
+      # later one found none.
       def bounded_names
         @bounded_names ||= @known.grep(BoundedName).reject { |fact| known?(UnprovenLoop.new(index: fact.name, proof: :set)) }
-                                 .to_h { |fact| [fact.name, fact.below] }
+                                 .group_by(&:name).transform_values { |facts| facts.map(&:below).max }
       end
+
+      # The bounds earlier builds found for the variable +name+.
+      def bounds_learnt(name) = known_of(BoundedName).select { |fact| fact.name == name }
 
       def bound_of(name) = bounded_names[name]
 

@@ -169,6 +169,26 @@ class TestRoundsOfBounds < Minitest::Test
     assert_equal [[0, 2], [0, 1]], built
   end
 
+  # The first round is built before `z` is known to be a variable, so it learns a bound for `b`
+  # that is too low for the game. The next learns the right one in its place.
+  def test_a_bound_learnt_too_low_by_a_round_thrown_away_is_learnt_again
+    built = built_twice do
+      z = t = u = out = 0
+      scores = [1, 2, 4, 8]
+      game_loop do
+        t += 1
+        z = (z + 1) % 4
+        a, b = u, t & 1 # rubocop:disable Style/ParallelAssignment -- the game's own lines
+        out += PAIR[a % 2] + scores[b]
+        a, b = t - 3, z # rubocop:disable Style/ParallelAssignment
+        out += scores[b] + a
+        u = t % 4
+      end
+    end
+
+    assert_equal [0, 0], built.map(&:first)
+  end
+
   # The last round hands the method a number with no bound, and its read alone is checked.
   def test_each_round_of_a_loop_keeps_its_own_bounds
     built = built_twice do

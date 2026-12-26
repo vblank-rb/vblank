@@ -120,6 +120,8 @@ module CompilerFaults
           "@builder.making_variables_for(each_name) do", "@builder.making_variables_for(:name) do", "rounds_of_bounds"),
     fault("a loop's rounds are one thing to the bounds", "loops",
           "@builder.making_variables_for(rounds += 1) {", "@builder.making_variables_for(rounds) {", "rounds_of_bounds"),
+    fault("a bound a thrown-away round learnt too low is given up", "bounded_names",
+          "if now && learnt.size == 1", "if false", "rounds_of_bounds"),
     fault("a Hash read refuses a key that may be nil", "nil_calls",
           "if keywords.empty? && reads_by_key?(receiver, name, arguments)", "if false", "known_hashes"),
     fault("a key that may be nil is looked up as a number", "known_hashes",

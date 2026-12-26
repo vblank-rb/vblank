@@ -105,10 +105,18 @@ module VBlank
 
       def unproven_bound(known) = Places::UnprovenLoop.new(index: known, proof: :set)
 
+      # A bound that no longer holds can be one that a round thrown away learnt, before it knew
+      # something the game does: the number this round finds is learnt in its place, once. A name
+      # whose second bound fails too is not bounded at all, so the rounds end.
       def note_given_bound(known, below, variables, bounds)
         now = bound_of_all(variables, bounds)
-        holds = now && now <= below
-        @ruby_compiler_places.note_found(holds ? Places::BoundedName.new(name: known, below: below) : unproven_bound(known))
+        learnt = @ruby_compiler_places.bounds_learnt(known)
+        # Each bound a build kept is found again, or the build is taken to hold what the game lacks.
+        learnt.each { |each| @ruby_compiler_places.note_found(each) }
+        return if now && now <= below
+
+        looser = Places::BoundedName.new(name: known, below: now) if now && learnt.size == 1
+        @ruby_compiler_places.note_found(looser || unproven_bound(known))
       end
 
       # The variables of this build that each of +known+, names as they are known across builds,
