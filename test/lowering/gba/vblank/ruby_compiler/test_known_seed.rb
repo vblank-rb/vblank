@@ -653,12 +653,25 @@ class TestKnownSeed < Minitest::Test
   # `vblank build` of the game at +path+ run as a person runs it, in a process of its own, its
   # places kept in the folder +known+ names: what it said, and the digest of the cartridge.
   private def vblank_build(path, known: "known")
-    env = { "VBLANK_LOG" => "info", "VBLANK_PARALLEL" => "1", "VBLANK_CACHE_KNOWN_PATH" => File.join(@folder, known) }
+    env = { "VBLANK_LOG" => "info", "VBLANK_PARALLEL" => "1", "VBLANK_CACHE_KNOWN_PATH" => File.join(@folder, known),
+            "RUBYOPT" => [ENV.fetch("RUBYOPT", nil), "-r#{keeping_every_last_round}"].compact.join(" ") }
     out = File.join(@folder, "built.gba")
     command = [RbConfig.ruby, "-I", VBlank.root.join("lib").to_s, VBlank.root.join("bin", "vblank").to_s, "build", path, "-o", out]
     said, status = Open3.capture2e(env, *command)
     assert_predicate status, :success?, said
     [said, Digest::SHA256.file(out).hexdigest]
+  end
+
+  # A file that has a `vblank build` keep every last round. A small game's readings take about as
+  # long as keeping them, so whether they are kept turns on how busy the machine is.
+  private def keeping_every_last_round
+    path = File.join(@folder, "keep_every_last_round.rb")
+    File.write(path, <<~RUBY)
+      require #{VBlank.root.join("lib", "vblank").to_s.dump}
+      require #{VBlank.root.join("lib", "vblank", "ruby_compiler").to_s.dump}
+      def (VBlank::RubyCompiler::KnownSeed).worth_keeping?(*) = true
+    RUBY
+    path
   end
 
   def test_vblank_build_of_an_unchanged_game_reads_it_once
