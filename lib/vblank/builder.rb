@@ -226,6 +226,7 @@ module VBlank
       @unique_names = Set.new  # variable names this build made unique (#unique_names)
       @hidden_variable_notes = []
       @placed_at_marks = {}.compare_by_identity # a statement #record_at put at an earlier place → that place
+      @statement_marks = 0     # how many marks have been made (#statement_mark)
       @replaced_statements = {}.compare_by_identity # a statement that left the tree → the one in its place
       @step_variables = {}.compare_by_identity # routine body → why → its shared hidden variable (#step_variable)
       @held_expressions = {}   # variable name → the value node it was set to (#register_held_expression)
@@ -1613,15 +1614,20 @@ module VBlank
 
     # Where the next statement will be recorded, for #take_statements_since: the open container
     # and the statement last recorded in it (nil for none), so a statement taken back before it
-    # cannot move the place.
-    StatementMark = Data.define(:container, :last)
+    # cannot move the place. +serial+ numbers the marks in the order they are made, so that of two
+    # marks at one place the earlier is known; a mark made by hand for a place already past has 0.
+    StatementMark = Data.define(:container, :last, :serial) do
+      def initialize(container:, last:, serial: 0) = super
+    end
 
     # The absolute path of +file+, worked out once a build: the walk asks it for every call it
     # walks, and the file system is asked each time otherwise. Kept on the builder, so each
     # build has its own.
     def expanded_path(file) = @expanded_paths[file] ||= File.expand_path(file)
 
-    def statement_mark = StatementMark.new(container: @container_stack.last, last: @container_stack.last.children.last)
+    def statement_mark
+      StatementMark.new(container: @container_stack.last, last: @container_stack.last.children.last, serial: (@statement_marks += 1))
+    end
 
     # Has anything been recorded since +mark+, where it was made? Nothing is taken.
     def recorded_since?(mark)
@@ -1637,6 +1643,8 @@ module VBlank
     private :index_of_mark
 
     # The statements recorded since +mark+, taken out of where they were recorded and handed back.
+    # A copy of a value taken before +mark+ was made is none of them (#copied_for_earlier?): it
+    # belongs before the place, and stays.
     def take_statements_since(mark)
       children = mark.container.children
       start = index_of_mark(children, mark)
@@ -1644,7 +1652,22 @@ module VBlank
         raise IR::InvariantError, "statements were taken from a place that is no longer where the builder records"
       end
 
-      children.slice!((start + 1)..)
+      taken = children.slice!((start + 1)..)
+      return taken if @placed_at_marks.empty?
+
+      staying, taken = taken.partition { |statement| copied_for_earlier?(statement, mark) }
+      children.concat(staying)
+      taken
+    end
+
+    # Is +statement+ a copy #record_at put where an earlier value was taken, before +mark+ was made?
+    # Both may be at one place, where nothing was recorded between them, and the copy still belongs
+    # before +mark+: a walk that moves what followed +mark+ into a loop or a routine, or takes it
+    # back, leaves the copy. The value's holder reads that copy from then on and makes no other, so
+    # a copy that went with the statements would be read and never set.
+    def copied_for_earlier?(statement, mark)
+      at = @placed_at_marks[statement]
+      !at.nil? && at.serial < mark.serial
     end
 
     # How many places the builder is recording into, one inside another (a branch, a loop, a routine), and the way back to

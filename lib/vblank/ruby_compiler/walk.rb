@@ -3316,7 +3316,9 @@ module VBlank
         read = settled(test, node)
         # The copy of the test itself is made by `settled`, where no proof leaves it out, and it
         # goes in at the mark.
-        made_now = (@builder.recorded_after(mark) || []).reject { |statement| before.any? { |each| each.equal?(statement) } }
+        made_now = (@builder.recorded_after(mark) || []).reject do |statement|
+          before.any? { |each| each.equal?(statement) } || @builder.copied_for_earlier?(statement, mark)
+        end
         made = @builder.variables.drop(variables_before)
         copies = made_now + before.select { |statement| test_statement_to_repeat?(statement, made) }
         @builder.note_test_statements(read, copies)
