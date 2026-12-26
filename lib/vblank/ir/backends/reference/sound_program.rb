@@ -121,6 +121,8 @@ module VBlank
             @plain = []      # what the pass sent with no row, waiting for the pass to end (SentRequest)
             @requests = []   # what is stamped and the program has not yet picked up (SoundRequest)
             @sent = 0        # how many requests the game has sent, for their order
+            @sent_by_last_end = 0 # ...and how many it had sent as its last pass to end did so
+            @last_wake = nil # the last wake to run, for a checker (#stop_waking_after)
             @woken = 0       # how many of the timer's wakes have run
             @level = nil     # the music volume the program last picked up, nil for a game that never sets one
             @own = []        # the game's own sound the log holds from a pass not yet over, timed as it ends
@@ -130,6 +132,8 @@ module VBlank
             @row_stamps = []  # the row stamp of each request sent at a row, in the order sent, before any move
             @call_moves = []  # the moment of each `now: true` call, in frames, in the order the game made them
             @calls_here = []  # the calls a blank's wake still comes before (HereCall)
+            @calls_made = 0   # how many `now: true` calls the game has made...
+            @calls_made_by_last_end = 0 # ...and had as its last pass to end did
             @heard_effects = [] # each sound effect a timer wake took in (HeardEffect), in the order heard
             @effect_tick_wakes = [] # the numbers of the timer wakes the effects' count came round on
             @own_sounds_at_run_end = []
@@ -146,6 +150,37 @@ module VBlank
           # formula over the whole run gives them (IR::SoundTimeline#switched_wake gives a timer
           # wake's, from the change before it).
           attr_reader :wake_moments
+
+          # How many of the timer's wakes have run.
+          attr_reader :woken
+
+          # The log's size just after the wake numbered as #stop_waking_after's +marking+ ran.
+          attr_reader :marked_log_size
+
+          # Run no wake of the timer's numbered past +last+, and note the log's size after the one
+          # numbered +marking+, for a checker that moves the sound on past a run's end
+          # (Reference#play_sound_past_run_end).
+          def stop_waking_after(last, marking:)
+            @last_wake = last
+            @marked_wake = marking
+          end
+
+          # The music volume from here on, for a checker that moves the sound on past a run's end.
+          def play_music_at(level) = @level = level
+
+          # Forget what the pass the run stopped in asked for with no call, so that wakes played
+          # after the run (Reference#play_sound_past_run_end) take up only what the passes that
+          # ended sent, and what went with a `now: true` call on a driver's timer, which is stamped
+          # at the call's own moment (#deliver_at_call).
+          def drop_requests_of_stopped_pass
+            @requests.reject! do |request|
+              request.order > @sent_by_last_end && ![CALL_RANK, MEASURED_CALL_RANK].include?(request.stamp.rank)
+            end
+          end
+
+          # Whether the pass the run stopped in asked for a sound `now: true`, which was played at
+          # the call or as the run ended.
+          def called_since_last_end? = @calls_made > @calls_made_by_last_end
 
           # The log entries #finish_run made of the game's own sounds.
           attr_reader :own_sounds_at_run_end
@@ -206,6 +241,7 @@ module VBlank
           # of the driver's clock stays for the blank that ends the pass (#play_here), and so does
           # the game's own sound, which the game writes to the chip itself.
           def deliver_at_call(frame, kind, details, moved = @call_moves.shift)
+            @calls_made += 1
             sent = SentRequest.new(kind: kind, order: @sent += 1, details: details)
             moment = [@timeline.blank(moved || frame), @timeline.blank(frame)].max
             stamp = Stamp.new(moment: moment, rank: moved ? MEASURED_CALL_RANK : CALL_RANK)
@@ -241,6 +277,7 @@ module VBlank
           # same moment, so taking the change up at this call would play the wakes between the call
           # and the blank on a clock the cartridge has not changed to yet.
           def play_here(frame, moved = @call_moves.shift, with_requests: true, level: nil, &block)
+            @calls_made += 1
             @own.concat(@log.take_untimed)
             moment = moved ? [@timeline.blank(moved), @timeline.blank(frame)].max : @timeline.blank(frame)
             plain, @plain = with_requests ? @plain.partition { |sent| sent.kind != :clock } : [[], @plain]
@@ -275,6 +312,8 @@ module VBlank
             @plain.clear
             time_logged(stamp, nil, @own + @log.take_untimed)
             @own.clear
+            @sent_by_last_end = @sent
+            @calls_made_by_last_end = @calls_made
           end
 
           # The run stopped in the pass that started at blank +frame+, at a halt, a limit or a
@@ -282,7 +321,11 @@ module VBlank
           # would stamp them, and the game's own sound it made is played: no wake comes after it.
           def finish_run(frame, ended = frame + 1)
             flush_calls(wakes: false) # no wake of the pass it stops in is played
+            sent_by_last_end = @sent_by_last_end
+            calls_made_by_last_end = @calls_made_by_last_end
             end_pass(frame, ended)
+            @sent_by_last_end = sent_by_last_end # the pass it stopped in did not end
+            @calls_made_by_last_end = calls_made_by_last_end
             own, @requests = @requests.partition { |request| request.kind == :own_sound }
             logged = @log.size
             own.sort_by { |request| [request.stamp, request.order] }.each { |request| pick_up(request) }
@@ -318,12 +361,14 @@ module VBlank
 
           # The timer's wakes up to the one numbered +last+.
           def run_timer_wakes(last)
+            last = @last_wake if @last_wake && last > @last_wake
             while @woken < last
               stamp = Stamp.new(moment: @timeline.timer_wake(@woken += 1), rank: TIMER_WAKE_RANK)
               pick_up_before(stamp)
               @player.timer_wake(level: @level)
               @effect_tick_wakes << @woken if @player.effects_ticked?
               time_logged(stamp, Wake.timer(@woken))
+              @marked_log_size = @log.size if @woken == @marked_wake
             end
           end
 

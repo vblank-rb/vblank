@@ -524,6 +524,13 @@ module VBlank
         # that changes its sound driver's clock (SoundProgram#wake_moments); empty for any other.
         def sound_wake_moments = @sound ? @sound.wake_moments : []
 
+        # Whether the pass the run stopped in asked for a sound `now: true`.
+        def sound_call_in_stopped_pass? = @sound ? @sound.called_since_last_end? : false
+
+        # Every number the program wrote to the music's volume (IR::Tunes::LEVEL), oldest first,
+        # the one it starts with among them.
+        attr_reader :level_writes
+
         # The entries of #audio the end of the run added for the game's own sounds of the pass it
         # stopped in (SoundProgram#own_sounds_at_run_end): the last ones of the log.
         def own_sounds_at_run_end = @sound ? @sound.own_sounds_at_run_end : []
@@ -595,6 +602,7 @@ module VBlank
 
           @save = save
           @vars = Hash.new(0)      # variable store; an unwritten variable reads as 0
+          @level_writes = []       # every number written to the music's volume, oldest first
           @funcs = {}              # name -> :func node
           @console = nil # until a program names which (see #size_screen_for)
           # the fake screen the draw ops write into, sized by that program
@@ -975,6 +983,35 @@ module VBlank
         def play_sound_through_stopped_pass(frames)
           @stopped_pass_frames = frames
           self
+        end
+
+        # The sound log entries made by moving the sound on past the end of a run: +done+, those
+        # of the steps a console finished, and +begun+, those of every step it began.
+        PastRunEnd = Data.define(:done, :begun)
+
+        # Move the sound on +steps+ times after a run, for a checker that read a console which did
+        # so through the pass the run stopped in, +done+ of them to the end, while +frames+ screen
+        # frames went by. A step is a wake of the driver's timer where the game's sound is on one,
+        # and a screen frame's sound otherwise. Nothing that pass asked for is taken up, but what
+        # went with a `now: true` call on a driver's timer, at the call's moment. No game code
+        # runs. The music's volume stays as the last pass to end left it. For a console that reads
+        # it where the game keeps it, +level_writes_before+ says for each step how many of
+        # #level_writes had been made as it began, and each step plays at the last of those.
+        #
+        # For a console whose driver is woken by a timer of its own and changes no clock: not for a
+        # driver woken by the blank (SoundTimeline#driver_on_blank?) or one that switches clocks.
+        #
+        # Gives the entries logged (PastRunEnd), or nil where the frames cannot hold that many
+        # steps, or the game makes no sound. It moves the sound program on, so it is the last thing
+        # done with a run: read everything else first.
+        def play_sound_past_run_end(steps:, done:, frames:, level_writes_before: nil)
+          return unless @sound
+
+          @sound.drop_requests_of_stopped_pass
+          before = @audio.size
+          levels = level_writes_before&.map { |count| @level_writes[count - 1] if count.positive? }
+          after_done = @sound_timeline.timer? ? play_wakes_past_run_end(steps, done, frames) : play_blanks_past_run_end(steps, done, frames, levels)
+          after_done && PastRunEnd.new(done: @audio[before...after_done], begun: @audio.drop(before))
         end
 
         # Set that setting up took +count+ frames with the screen off, before the first frame it
@@ -1455,6 +1492,12 @@ module VBlank
 
         def exec_set(node)
           @vars[node.var] = eval_value(node.value)
+          record_level_write(node.var)
+        end
+
+        # Keeps the number just written to +name+ where it is the music's volume (#level_writes).
+        private def record_level_write(name)
+          @level_writes << @vars[name] if name == IR::Tunes::LEVEL
         end
 
         def exec_add(node)
@@ -1467,6 +1510,7 @@ module VBlank
 
         def exec_copy(node)
           @vars[node.dest] = @vars[node.src]
+          record_level_write(node.dest)
         end
 
         def exec_negate(node)
@@ -2091,6 +2135,36 @@ module VBlank
             @mixer.step_envelopes
           end
           @sound.time_blank(blank)
+        end
+
+        # A sound woken by the blanks, moved on over the next +steps+ of them
+        # (#play_sound_past_run_end), each at its volume in +levels+, if given. The log's size
+        # after the first +done+, or nil where fewer than +steps+ blanks went by.
+        private def play_blanks_past_run_end(steps, done, frames, levels)
+          return if steps > frames
+
+          sizes = [@audio.size]
+          (1..steps).each do |blank|
+            @sound.play_music_at(levels[blank - 1]) if levels&.at(blank - 1)
+            play_blank_sound(@screen_frame + blank)
+            sizes << @audio.size
+          end
+          sizes[done]
+        end
+
+        # A sound woken by the driver's timer, moved on over +frames+ screen frames with no more
+        # than +steps+ more wakes (#play_sound_past_run_end). The log's size after the first +done+
+        # of them, or nil where the frames hold fewer than +steps+ wakes: no wake due after the
+        # blank that would end the last of them can have run.
+        private def play_wakes_past_run_end(steps, done, frames)
+          first = @sound.woken
+          before = @audio.size
+          @sound.stop_waking_after(first + steps, marking: first + done)
+          (1..frames).each { |blank| play_blank_sound(@screen_frame + blank) }
+          @sound.run_wakes_short_of(@screen_frame + frames + 1)
+          return unless @sound.woken == first + steps
+
+          done.zero? ? before : @sound.marked_log_size
         end
 
         # The buttons are read on every frame the screen showed, not once a pass — the console

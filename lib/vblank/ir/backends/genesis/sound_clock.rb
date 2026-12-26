@@ -25,7 +25,8 @@ module VBlank
 
           # The labels that sit inside a routine only to be watched, which a profile does not take
           # for the start of a routine of its own (Diagnostics::TimeByRoutine).
-          PROBE_LABELS = %w[rt_wait_vblank_over rt_music_wake_done rt_wakes_call_now rt_wakes_call_read rt_wakes_call_returns].freeze
+          PROBE_LABELS = %w[rt_wait_vblank_over rt_music_wake_done rt_wakes_call_now rt_wakes_call_read rt_wakes_call_returns
+                            rt_vblank_tick_begins rt_vblank_tick_over].freeze
 
           # What each routine reached is, to the order checks (WakeOrder).
           KINDS = {
@@ -50,6 +51,8 @@ module VBlank
             "rt_wait_vblank_ending" => :wait_marked, # the pass is about to be marked as waiting for its blank
             "rt_wakes_ending_clears" => :wait_unmarked, # the wait is about to stop being marked as waiting
             "rt_wait_vblank_over" => :wait_over, # the wait is over and the game's next pass begins
+            "rt_halt" => :halt, # the game stops itself
+            "rt_sound_pass_logged" => :pass_logged, # a pass's count of entries is being kept
             "rt_wakes_drain" => :requests_applied, # the game's requests of the pass are about to be applied
             "rt_wakes_publish_done" => :requests_applied_returns, # ...and have been
             "rt_wakes_blank_steps" => :frame_steps, # the frame's own steps (the voices' fades) begin...
@@ -61,6 +64,23 @@ module VBlank
           # each frame of the player is its wake, over where the voices' fades begin, and each
           # entry of the sound log.
           FRAME_KINDS = { "rt_music_frame" => :wake, "rt_sound_fades" => :wake_returns, "rt_sound_log" => :entry }.freeze
+
+          # What a game whose blank interrupt moves the sound on is watched for, to know which
+          # entries of the log it made and how often it moved the sound on: each blank, each
+          # pass's wait and its end, the game stopping, each frame of the sound the interrupt
+          # moves and the step itself, each entry, and each sound asked for `now: true`.
+          BLANK_TICK_KINDS = { "rt_vblank_interrupt" => :blank, "rt_wait_vblank" => :wait_begins,
+                               "rt_wait_vblank_over" => :wait_over, "rt_halt" => :halt,
+                               "rt_vblank_tick_begins" => :blank_tick_begins, "rt_vblank_tick_over" => :blank_tick_over,
+                               "rt_sound_tick" => :sound_step, "rt_sound_log" => :entry,
+                               "rt_music_play_now" => :sound_called, "rt_music_play_from_list_now" => :sound_called,
+                               "rt_sfx_play_now" => :sound_called }.freeze
+
+          # The labels of +code+ (as in .new) at the game's writes of the music's volume, watched
+          # with BLANK_TICK_KINDS: one a write, each on the instruction that stores the number.
+          def self.level_write_kinds(code)
+            code.keys.grep(/\.music_level_written#\d+\z/).to_h { |label| [label, :level_written] }
+          end
 
           # +code+ is where each label of the cartridge went (Places#code), and +kinds+ the routines
           # watched.

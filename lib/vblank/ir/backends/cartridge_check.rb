@@ -165,11 +165,17 @@ module VBlank
           @interpreter_own_sounds_at_end = interpreter.own_sounds_at_run_end
           @interpreter_timed_sounds = interpreter.timed_audio
           @interpreter_timeline = interpreter.sound_timeline
-          @interpreter_wake_moments = interpreter.sound_wake_moments
+          @interpreter_wake_moments = interpreter.sound_wake_moments.dup
           @interpreter_frame = @interpreter_timeline&.blank(1)
-          @interpreter_places = interpreter.sound_places
+          @interpreter_places = interpreter.sound_places.dup
           interpreted << moment_of(interpreter, :end, width, height)
+          after_interpreter_run(interpreter)
+          interpreted
         end
+
+        # What a console asks the interpreter once its run is over and everything compared has
+        # been read from it: the last thing done with it, so it can be moved on (UnendedPassCheck).
+        def after_interpreter_run(_interpreter) = nil
 
         # The buttons the interpreter is given for each frame: the ones sent to the cartridge for
         # that frame, or, on a run told them by pass, the next pass's through every frame of a pass.

@@ -46,8 +46,10 @@ require_relative "backends/song_table"
 require_relative "backends/sound_wake_plan"
 require_relative "backends/cartridge_faults"
 require_relative "backends/cartridge_start_file" # a cartridge is never handed a file as it starts
+require_relative "backends/unended_pass_sounds" # what a console logs that the interpreter plays none of
 require_relative "backends/cartridge_headless_run"
 require_relative "backends/cartridge_check"
+require_relative "backends/unended_pass_check"
 require_relative "backends/routine_size"
 require_relative "backends/gba"
 

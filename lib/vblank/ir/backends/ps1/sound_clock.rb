@@ -55,12 +55,21 @@ module VBlank
             # whether the first pass's end has been served.
             "rt_interrupt_timer_wakes" => Watch.new(:timer_irq, [Runtime::SoundClock::LOCK, Runtime::SoundClock::STARTED]),
             "rt_interrupt_blank_wakes" => Watch.new(:blank_irq, [Runtime::SoundClock::LOCK, Runtime::SoundClock::STARTED]),
-            "rt_sound_log" => Watch.new(:entry, []) # an entry is put in the sound log
+            "rt_sound_log" => Watch.new(:entry, []), # an entry is put in the sound log
+            "rt_wait_vblank" => Watch.new(:wait_begins, []), # the game's pass reaches its wait...
+            "rt_wait_return" => Watch.new(:wait_over, []), # ...and the game's next pass begins
+            "rt_halt" => Watch.new(:halt, []), # the game stops itself
+            "rt_timer_song_kept" => Watch.new(:pass_logged, []) # a pass's count of entries has been kept
           }.freeze
 
-          # What a game with no driver's timer is watched for, to check its slides: each frame's
-          # wake, and each entry of the sound log.
-          FRAMES_WATCHED = WATCHED.slice("rt_sound_wake", "rt_sound_wake_done", "rt_sound_log").freeze
+          # What a game with no driver's timer is watched for, to check its slides and what it
+          # logged in a pass the run stopped in: each blank, each frame's wake, each pass's wait
+          # and its end, the game stopping, each entry of the sound log, and each sound asked for
+          # `now: true`.
+          FRAMES_WATCHED = WATCHED.slice("rt_interrupt_blank_wakes", "rt_sound_wake", "rt_sound_wake_done", "rt_wait_vblank",
+                                         "rt_wait_return", "rt_halt", "rt_sound_log")
+                                  .merge(Runtime::SoundClock::HERE.to_h { |routine| [routine, Watch.new(:sound_called, [])] })
+                                  .freeze
 
           # +code+ is where each label of the program went (Places#code), +place+ the address of a
           # runtime place by its name, and +watched+ the labels watched.

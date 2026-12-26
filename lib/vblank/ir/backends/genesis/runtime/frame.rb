@@ -364,8 +364,10 @@ module VBlank
               asm.tst(:w, at.call(Sound::STATEMENT_RUNNING))
               asm.branch(:ne, "rt_vblank_interrupt_no_tick")
               asm.movem_push(:l, *Wakes::WAKE_REGISTERS.drop(4))
+              asm.label("rt_vblank_tick_begins") # watched by a checked run, as is the next (SoundClock)
               asm.jsr(asm.abs_l("rt_sound_tick"))
               asm.addq(:w, 1, at.call(Sound::TICKED_IN_BLANK))
+              asm.label("rt_vblank_tick_over")
               asm.movem_pop(:l, *Wakes::WAKE_REGISTERS.drop(4))
               asm.label("rt_vblank_interrupt_no_tick")
             end

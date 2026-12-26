@@ -15,6 +15,8 @@ module VBlank
         # no frames go by in a BIOS first. The frames the runtime counts start as the picture comes on, at
         # the end of the first pass, as every cartridge console's do.
         class HeadlessRun < CartridgeHeadlessRun
+          include UnendedPassSounds
+
           # The buttons a game names, as the emulator names the PlayStation pad's (Runtime::Pads says
           # which is which).
           PAD_BUTTONS = Ractor.make_shareable({ a: :cross, b: :circle, x: :triangle, y: :square, l: :l1, r: :r1,
@@ -44,10 +46,6 @@ module VBlank
 
           # The sound log up to the moment the run ended, every entry, whatever a test did to #audio.
           def audio_played = in_interpreter_words(@logged_entries.take(@sounds))
-
-          # Every entry the program logged, as it logged them: a stop names the tune it stopped
-          # ([:stop_music, name], SongTable.stop_entry), which the writes the stop means depend on.
-          def audio_as_logged = @logged_entries.dup
 
           # What the sound chip's registers held each time the game was found waiting at a pass's
           # end, each with how many entries the sound log held then: [entries, registers by their
@@ -324,6 +322,8 @@ module VBlank
             @frame_one_handed = false
             @lines_after_blank = {}
             @logged_entries = []
+            @chip_entries = nil
+            @unheard_entries_dropped = 0
             @sounds = 0
             @audio = []
             @audio_handed = 0
@@ -351,7 +351,8 @@ module VBlank
           end
 
           # Starts the emulator recording the sound's routines (SoundClock) in a game on a driver's
-          # timer, and each frame's wake in a game whose songs slide with no timer.
+          # timer, and each blank's wake in a game with none: which entries of the log a wake made,
+          # and how far a slide has got.
           def start_sound_clock
             return unless sound?
             return watch_frame_wakes unless @places.runtime.key?(Runtime::DriverTimer::ON)
@@ -363,8 +364,6 @@ module VBlank
           end
 
           def watch_frame_wakes
-            return unless @places.code.key?("rt_music_slides")
-
             @frame_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) }, watched: SoundClock::FRAMES_WATCHED)
             @core.watch_arrivals(@frame_clock.watches)
           end
@@ -391,9 +390,11 @@ module VBlank
           # The frames of the player run so far, or nil where one is part way through or none is
           # watched.
           def frames_run
-            clock = @sound_clock || @frame_clock or return
+            clock = @sound_clock || (@frame_clock if slides?) or return
             clock.count(:blank_wake) if clock.count(:blank_wake) == clock.count(:blank_wake_returns)
           end
+
+          def slides? = @places.code.key?("rt_music_slides")
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
 
@@ -483,7 +484,8 @@ module VBlank
           # many entries the sound log held as the game was found waiting (#read_sounds). A pass's sounds
           # are counted as its wait ends, where the program keeps the count (Runtime::Sound::LOGGED_BY_PASS),
           # as the music of the frame boundary will be played there. The moment the run ended on has no
-          # boundary after it.
+          # boundary after it: what the program logged past the last pass's count as it kept the
+          # sound going through the pass it stops in is left out (UnendedPassSounds).
           def record_moment(frame, variables, lists, picture, sounds)
             read_setting_up
             sounds = read_end_of_timer_run if frame == :end && waited_on_timer?(frame)
@@ -571,9 +573,43 @@ module VBlank
           def sounds_at_moment(frame, sounds)
             return sounds unless sound?
             return logged_by_pass(frame) unless frame == :end
-            return sounds unless waited_on_timer?(frame)
+            return logged_by_pass(passes - 1) if waited_on_timer?(frame)
+            return sounds if @halted || !sounds_counted?(passes - 1)
 
-            logged_by_pass(passes - 1)
+            # With no timer, what is past the last pass's count is what the blanks' wakes logged
+            # and what the game's own code did, which the interpreter has too.
+            sounds - drop_entries_of_unended_pass(wake_entry_numbers(logged_by_pass(passes - 1), sounds), passes - 1)
+          end
+
+          # The same of the pass the game halted in, on a driver's timer or not: what a wake logged
+          # in it, since the last pass's count. How many there were.
+          def drop_entries_of_halting_pass(sounds)
+            return 0 unless sound? && sounds_counted?(passes)
+
+            drop_entries_of_unended_pass(wake_entry_numbers(logged_by_pass(passes), sounds), passes)
+          end
+
+          # Leaves the entries numbered +indices+, made in the pass after the +passes_compared+ a
+          # check compares, out of the log, and keeps how the program moved its sound on in that
+          # pass (UnendedPassSounds#unended_pass). A step is a wake of the driver's timer in a game
+          # on one, where a blank's wake only moves the recordings and fades, and a blank's wake
+          # otherwise.
+          def drop_entries_of_unended_pass(indices, passes_compared)
+            clock = @sound_clock || @frame_clock or return drop_unheard_entries(indices)
+
+            on_timer = @places.runtime.key?(Runtime::DriverTimer::ON)
+            drop_unended_pass_entries(indices, clock.arrivals, passes_compared, kept_at: on_timer ? :pass_logged : :wait_over,
+                                                                                begins: [on_timer ? :wake : :blank_wake],
+                                                                                ends: [on_timer ? :wake_returns : :blank_wake_returns],
+                                                                                blank: :blank_irq, unheld_calls: on_timer ? :none : :after_step)
+          end
+
+          # The entries from +from+ up to +to+ that a wake logged, a blank's or the timer's
+          # (SoundClock).
+          def wake_entry_numbers(from, to)
+            clock = @sound_clock || @frame_clock or return []
+            made = entry_numbers_made_between(clock.arrivals, begins: %i[blank_wake wake], ends: %i[blank_wake_returns wake_returns])
+            made.select { |number| number >= from && number < to }
           end
 
           def waited_on_timer?(frame)
@@ -602,7 +638,9 @@ module VBlank
             # its halting pass placed (Reference#place_pass_end_before_halt).
             @sprites = read_sprites
             @halted = true
-            record_moment(:end, read_variables, read_lists, picture_now(nil), read_sounds)
+            sounds = read_sounds
+            sounds -= drop_entries_of_halting_pass(sounds)
+            record_moment(:end, read_variables, read_lists, picture_now(nil), sounds)
           end
 
           def play_frame

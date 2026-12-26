@@ -15,6 +15,7 @@ module VBlank
         # channel the console keeps (Console::Description#color_bits).
         class CheckedRun < HeadlessRun
           include CartridgeCheck
+          include UnendedPassCheck
           include SharedPlaces::Compared
 
           private
@@ -28,6 +29,7 @@ module VBlank
             timeline = IR::SoundTimeline.of(program)
             @shape_step = program.described_console.sound_shape_step(timeline.wakes_a_second)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
+            difference ||= unended_pass_difference
             difference ||= chip_difference
             difference ||= wake_moments_difference
             difference ||= z80_recording_row_difference || z80_recording_end_difference || z80_glide_difference
@@ -453,7 +455,7 @@ module VBlank
             # entries. The Z80's own are kept to the end: a wake it entered after the interpreter's
             # last pass (#z80_entries_difference allows those) has written the chips, so a read
             # after it is held to those entries too.
-            logged_entries = z80_log ? audio_as_logged : audio_as_logged.take(@interpreter_sounds.size + wake_entries_dropped)
+            logged_entries = z80_log ? audio_as_logged : audio_as_logged.take(@interpreter_sounds.size + unheard_entries_dropped)
             stop = ChipWrites.misnamed_stop(logged_entries, voicing)
             return "entry #{stop + 1} of the sound log: the cartridge stopped #{logged_entries[stop][1].inspect}, not the tune playing" if stop
 

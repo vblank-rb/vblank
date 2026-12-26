@@ -14,6 +14,8 @@ module VBlank
         # after the copy. So a pass's picture is on the frame that shows it, as it is on the Super
         # Nintendo's emulator, and the base run reads it there.
         class HeadlessRun < CartridgeHeadlessRun
+          include UnendedPassSounds
+
           # The buttons a Genesis pad has, as the emulator names them: the same names as a game's.
           PAD_BUTTONS = Console::GENESIS.buttons
 
@@ -34,17 +36,6 @@ module VBlank
           # The sound log up to the moment the run ended, every entry, whatever a test did to
           # #audio.
           def audio_played = in_interpreter_words(@logged_entries.take(@sounds))
-
-          # Every entry the cartridge logged, as it logged them: a stop names the tune it stopped
-          # ([:stop_music, name], Music.stop_entry), which the writes the stop means depend on.
-          def audio_as_logged = (@chip_entries || @logged_entries).dup
-
-          # How many of those entries are wakes of the pass the game halted in, which the
-          # interpreter plays none for (Reference::SoundProgram#finish_run): the cartridge's wakes
-          # came as they fell in the part of the pass it ran, and the interpreter has no clock to
-          # say how far into the pass the halt was. They are left out of #audio and held to the
-          # chips as the others are (a checked run asks).
-          def wake_entries_dropped = @wake_entries_dropped || 0
 
           # What the chips held each time the game was found waiting at a pass's end, each with how
           # many entries the sound log held then: [entries, [the PSG's registers, the FM chip's]],
@@ -335,22 +326,35 @@ module VBlank
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
 
           # Starts the emulator recording the sound's routines (SoundClock) in a game on a driver's
-          # timer, and each frame of the player in a game whose songs slide with no timer.
+          # timer, and in a game with none what #watch_frame_paced_sound says.
           def start_sound_clock
             return unless sound?
-            return watch_music_frames unless on_timer?
+            return watch_frame_paced_sound unless on_timer?
 
             @sound_clock = SoundClock.new(@places.code)
             @core.watch_arrivals(@sound_clock.addresses)
             @core.take_sound_writes # starts the log
           end
 
-          def watch_music_frames
-            return if z80_plays? || !@places.code.key?("rt_music_slides")
+          # With no timer the frames of the sound are watched for two things: where a song slides,
+          # each frame of its player, to know how far the slide has got, and where the blank
+          # interrupt moves the sound on (Runtime::Frame#emit_blank_tick), each frame it moves, to
+          # know which entries of the log it made.
+          def watch_frame_paced_sound
+            return if z80_plays?
 
-            @frame_clock = SoundClock.new(@places.code, SoundClock::FRAME_KINDS)
+            kinds = {}
+            kinds.merge!(SoundClock::FRAME_KINDS) if slides?
+            kinds.merge!(SoundClock::BLANK_TICK_KINDS, SoundClock.level_write_kinds(@places.code)) if blank_ticks?
+            return if kinds.empty?
+
+            @frame_clock = SoundClock.new(@places.code, kinds)
             @core.watch_arrivals(@frame_clock.addresses)
           end
+
+          def slides? = @places.code.key?("rt_music_slides")
+
+          def blank_ticks? = @places.code.key?("rt_vblank_tick_begins")
 
           # Whether the Z80 plays this game's songs (Runtime::ClockPlayer), so the sound log is the
           # one it makes and not the 68000's.
@@ -379,7 +383,7 @@ module VBlank
           # (the wait plays wakes outside the interrupts), or else the frames its player has run.
           # Nil where neither is watched.
           def wakes_stepped_on_68000
-            return @frame_clock&.count(:wake) unless @sound_clock
+            return (@frame_clock&.count(:wake) if slides?) unless @sound_clock
 
             @sound_clock.count(:wake) if @sound_clock.count(:wake) == @sound_clock.count(:wake_returns)
           end
@@ -396,7 +400,7 @@ module VBlank
           def wakes_begun_at_entries
             return z80_wakes_started_at_entries if z80_plays?
 
-            clock = @sound_clock || @frame_clock or return []
+            clock = @sound_clock || (@frame_clock if slides?) or return []
             wakes = 0
             inside = false
             clock.arrivals.each_with_object([]) do |arrival, counted_from|
@@ -998,7 +1002,7 @@ module VBlank
             @logged_entries = []
             @chip_entries = nil
             @direct_entries = Set.new
-            @wake_entries_dropped = 0
+            @unheard_entries_dropped = 0
             @sounds = 0
             @audio = []
             @audio_handed = 0
@@ -1067,40 +1071,73 @@ module VBlank
 
           # How many entries of the sound log the moment of +frame+ holds, given +sounds+ as the
           # game was found waiting. A pass's moment holds the count kept as its blank came
-          # (LOGGED_BY_PASS). The moment the run ends on has no blank after it, and in a game on a
-          # driver's timer the wakes since the last blank are beyond what the interpreter plays, so
-          # it holds the count of the last blank.
+          # (LOGGED_BY_PASS). The moment the run ends on has no blank after it, and what the
+          # cartridge logged past the last pass's count as it moved the sound on through the pass
+          # it stops in is left out (UnendedPassSounds): on a driver's timer its wakes' entries,
+          # with no timer those of the frames the blank interrupt moved. The entries of the game's
+          # own code stay, and are compared.
           def sounds_at_moment(frame, sounds)
             return sounds if z80_plays?
             return sounds unless sound?
             return logged_by_pass(frame) unless frame == :end
-            return sounds unless on_timer? && state == runtime::Frame::RUNNING
+            return sounds unless state == runtime::Frame::RUNNING && passes.positive? && sounds_counted?(passes - 1)
 
-            return sounds unless passes.positive? && sounds_counted?(passes - 1)
-
-            sounds - drop_wake_entries(logged_by_pass(passes - 1), sounds)
+            from = logged_by_pass(passes - 1)
+            left_out = on_timer? ? wake_entry_numbers(from, sounds) : blank_tick_entry_numbers(from, sounds)
+            sounds - drop_entries_of_unended_pass(left_out, passes - 1)
           end
 
-          # The entries wakes logged from entry +from+ up to +to+, taken out of the sound log
-          # (#audio) and kept in the chips' view of it (#audio_as_logged); the entries game code
-          # logged in the same stretch (a recording played or stopped, Wakes::DIRECT_BIT) stay. How
-          # many were taken out.
-          def drop_wake_entries(from, to)
-            dropped = (from...to).reject { |index| @direct_entries.include?(index) }
-            return 0 if dropped.empty?
+          # The entries from +from+ up to +to+ of a game on a driver's timer that its wakes logged:
+          # all but those game code logged in the same stretch (a recording played or stopped,
+          # Wakes::DIRECT_BIT).
+          def wake_entry_numbers(from, to) = (from...to).reject { |number| @direct_entries.include?(number) }
 
-            @chip_entries ||= @logged_entries.dup
-            dropped.reverse_each { |index| @logged_entries.delete_at(index) }
-            @wake_entries_dropped += dropped.size
-            dropped.size
+          # The entries from +from+ up to +to+ logged by the frames the blank interrupt moved.
+          def blank_tick_entry_numbers(from, to)
+            return [] unless blank_ticks?
+
+            made = entry_numbers_made_between(@frame_clock.arrivals, begins: %i[blank_tick_begins], ends: %i[blank_tick_over])
+            made.select { |number| number >= from && number < to }
           end
 
-          # The wakes of the pass the game halted in (Runtime::Wakes::STOP_FROM): those since the
-          # last blank's count and before the game stopped. How many there were.
-          def drop_wakes_of_halting_pass
-            return 0 unless sound? && on_timer? && sounds_counted?(passes)
+          # The same of the pass the game halted in: what was logged since the last pass's count,
+          # by the wakes before the game stopped (Runtime::Wakes::STOP_FROM) or by the blank
+          # interrupt's frames of the sound. How many there were.
+          def drop_entries_of_halting_pass(sounds)
+            return 0 unless sound? && sounds_counted?(passes)
 
-            drop_wake_entries(logged_by_pass(passes), half(runtime_place(Runtime::Wakes::STOP_FROM)))
+            from = logged_by_pass(passes)
+            left_out = on_timer? ? wake_entry_numbers(from, half(runtime_place(Runtime::Wakes::STOP_FROM))) : blank_tick_entry_numbers(from, sounds)
+            drop_entries_of_unended_pass(left_out, passes)
+          end
+
+          # Leaves the entries numbered +indices+, made in the pass after the +passes_compared+ a
+          # check compares, out of the log, and keeps how the program moved its sound on in that
+          # pass (UnendedPassSounds#unended_pass): a step is a wake of the driver's timer, or a
+          # frame of the sound the blank interrupt moves. The Z80's driver has neither to count.
+          #
+          # The blank interrupt's frame reads the music's volume where the game's code keeps it
+          # (Runtime::Music, +level_at+), so through such a pass each plays at what that pass had
+          # set by then, a fade walking as it goes. A driver's timer takes the volume as a pass
+          # ends.
+          def drop_entries_of_unended_pass(indices, passes_compared)
+            return drop_unheard_entries(indices) if z80_plays? || !(on_timer? || blank_ticks?)
+
+            arrivals = on_timer? ? @sound_clock.arrivals : without_steps_of_waits(@frame_clock.arrivals)
+            begins, ends = on_timer? ? %i[wake wake_returns] : %i[sound_step blank_tick_over]
+            drop_unended_pass_entries(indices, arrivals, passes_compared, kept_at: on_timer? ? :pass_logged : :wait_over,
+                                                                          begins: [begins], ends: [ends], blank: :blank,
+                                                                          level_read_live: !on_timer?, unheld_calls: on_timer? ? :every : :after_step)
+          end
+
+          # +arrivals+ without the frames of the sound a pass's wait moved on itself: the ones the
+          # blank interrupt moved, from its start to its end, are the unended pass's.
+          def without_steps_of_waits(arrivals)
+            in_tick = false
+            arrivals.reject do |arrival|
+              in_tick = arrival.kind == :blank_tick_begins if %i[blank_tick_begins blank_tick_over].include?(arrival.kind)
+              arrival.kind == :sound_step && !in_tick
+            end
           end
 
           # Whether the game's sound is on its driver's timer (Runtime::Wakes).
@@ -1117,7 +1154,7 @@ module VBlank
             end
             @sprites = read_sprites
             sounds = read_sounds
-            sounds -= drop_wakes_of_halting_pass
+            sounds -= drop_entries_of_halting_pass(sounds)
             record_moment(:end, read_variables, read_lists, picture_now(read_camera), sounds)
           end
 

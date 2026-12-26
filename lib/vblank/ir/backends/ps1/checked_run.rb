@@ -24,6 +24,7 @@ module VBlank
         # are mixed, with what, at which shares, stays its own.
         class CheckedRun < HeadlessRun
           include CartridgeCheck
+          include UnendedPassCheck
           include SharedPlaces::Compared
 
           def initialize(save: SaveImage.new)
@@ -124,7 +125,8 @@ module VBlank
           # register would leave the log right and the sound wrong.
           def further_difference(_program, _before)
             unless @stopped_pass_frames
-              return self.class.sounds_difference(@interpreter_sounds, audio_played) || wake_moments_difference || spu_difference || @unstamped_calls
+              return self.class.sounds_difference(@interpreter_sounds, audio_played) || unended_pass_difference ||
+                     wake_moments_difference || spu_difference || @unstamped_calls
             end
 
             # How far to play on, then up to where the run ends, then each wake, then every entry
@@ -251,7 +253,7 @@ module VBlank
           def spu_difference
             voicing = rom.built.sound_voicing or return nil
             # Only as far as the interpreter's log goes: past it, nothing held the program's entries.
-            logged_entries = audio_as_logged.take(@interpreter_sounds.size)
+            logged_entries = audio_as_logged.take(@interpreter_sounds.size + unheard_entries_dropped)
             stop = SPUWrites.misnamed_stop(logged_entries, voicing)
             return "entry #{stop + 1} of the sound log: the program stopped #{logged_entries[stop][1].inspect}, not the tune playing" if stop
 

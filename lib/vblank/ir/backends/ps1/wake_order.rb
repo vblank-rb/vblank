@@ -43,7 +43,8 @@ module VBlank
 
           # The arrivals that mark where a routine ends or whether a blank waits (WakeMoments reads
           # them) and are no part of the order of the looks, the wakes and the interrupts.
-          NOT_OF_THE_ORDER = %i[blank_looks blank_serving blank_wake_returns stopping stopping_returns].freeze
+          NOT_OF_THE_ORDER = %i[blank_looks blank_serving blank_wake_returns stopping stopping_returns wait_begins wait_over halt
+                                pass_logged].freeze
 
           # +arrivals+ are the SoundClock::Arrival of a run, oldest first.
           def initialize(arrivals)

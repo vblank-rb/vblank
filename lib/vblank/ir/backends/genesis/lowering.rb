@@ -642,18 +642,32 @@ module VBlank
           # D0 into the variable +name+.
           def store(name) = @asm.move(:l, @asm.d(0), var(name))
 
+          # Where the next instruction stores the music's volume, names it for a checked run to
+          # watch (SoundClock.level_write_kinds): the blank's frame of the sound reads the volume,
+          # so a check must know which of a pass's frames came before each write. No bytes.
+          def mark_level_write(name)
+            @asm.label(fresh("music_level_written")) if name == IR::Tunes::LEVEL
+          end
+
           # A variable set to itself changes nothing, so nothing is made for one.
           def emit_set(node)
             return if node.value.is_a?(Node) && node.value.kind == :var_ref && node.value.name == node.var
 
             known = folded(node.value)
-            return store_number(node.var, known) if known
+            if known
+              mark_level_write(node.var)
+              return store_number(node.var, known)
+            end
 
             name = variable_named(node.value)
-            return @asm.move(:l, var(name), var(node.var)) if name
+            if name
+              mark_level_write(node.var)
+              return @asm.move(:l, var(name), var(node.var))
+            end
             return if emit_set_in_place(node)
 
             value(node.value)
+            mark_level_write(node.var)
             store(node.var)
           end
 
@@ -725,9 +739,13 @@ module VBlank
             return if node.dest == node.src
 
             name = variable_named(node.src)
-            return @asm.move(:l, var(name), var(node.dest)) if name
+            if name
+              mark_level_write(node.dest)
+              return @asm.move(:l, var(name), var(node.dest))
+            end
 
             value(node.src)
+            mark_level_write(node.dest)
             store(node.dest)
           end
 
