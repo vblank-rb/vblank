@@ -180,8 +180,14 @@ module VBlank
 
       def bundle = ("bundle exec " if defined?(Bundler)).to_s
 
-      # The words that play the presses again: the tape, and the save they started from.
-      def press_words = ["--tape", quoted(@tape), *(["--save", quoted(@save)] if @save)]
+      # The words that play the presses again: the tape, the save they started from, and the
+      # console, where the play was not as the game's first one.
+      def press_words = ["--tape", quoted(@tape), *(["--save", quoted(@save)] if @save), *console_words]
+
+      def console_words
+        console = @program.console
+        console && console != @game.consoles.first ? ["--console", console.to_s] : []
+      end
 
       def unmade
         "Replay  The command line cannot make this build of the game, so there is no command. The presses are in\n" \

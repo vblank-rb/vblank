@@ -21,12 +21,13 @@ module VBlank
       def last_button_step = @last_button_step && [@last_button_step + 1, @steps[@last_button_step]]
 
       # +cartridge+ is an UnbuiltGame, and +title+ the game's, which the errors of a step name.
-      # +save+ is the save memory it powers on with (an IR::SaveImage), or nil for none.
-      def initialize(title, cartridge, save: nil)
+      # +save+ is the save memory it powers on with (an IR::SaveImage), or nil for none, and +pace+
+      # the frames each pass takes (LoweredGame), or nil for one a pass.
+      def initialize(title, cartridge, save: nil, pace: nil)
         where = "in this play of #{title.inspect}"
         @cartridge = cartridge
         @script = Playthrough::Script.new(title, where: where)
-        started = Playthrough.power_on_and_lead_in(cartridge, save: save, on: "interpreter")
+        started = Playthrough.power_on_and_lead_in(cartridge, save: save, on: "interpreter", pace: pace)
         @game = started.game
         @playing = Playthrough::Playing.new(title, cartridge, @game, nil, save: save, folder: nil,
                                                                           stepper: started.stepper, where: where,
@@ -82,6 +83,11 @@ module VBlank
 
       # Did the game itself stop with +error+, as it played a frame?
       def game_stopped_by?(error) = @game.stopped_by.equal?(error)
+
+      # The buttons held on each frame played so far, a list a frame.
+      def presses
+        played.tape.steps.grep(Playthrough::Hold).flat_map { |hold| [hold.buttons] * hold.frames }
+      end
 
       # The records, by name, still to be written into save memory.
       def unwritten_records = @game.unwritten_records

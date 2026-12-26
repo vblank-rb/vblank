@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "console_play"
 require_relative "play_pictures"
 require_relative "play_report"
 require_relative "play_saves"
@@ -59,6 +60,7 @@ module VBlank
       include PlaySprites  # assert_shown and refute_shown
       include PlaySounds   # assert_played and refute_played
       include PlayPictures # assert_looks_like
+      include ConsolePlay  # `rake test:consoles`: the same play on a console's cartridge
 
       # A test class that takes this module also has a waiting picture end its test after an
       # `after_teardown` of its own that calls no `super` (PlayPictures::AtEndOfRun).
@@ -90,42 +92,39 @@ module VBlank
                                "again, write it after the first `play` ends."
         end
 
-        read = Play.read_once(game)
+        console = console_asked
+        refuse_uncheckable_console!(console, game) if console
+        read = Play.read_once(game, console)
         image = PlaySaves.image_of(game, read, save)
         extend(RunningGame)
         @plays_started = (@plays_started || 0) + 1
-        report = PlayReport.new(test_class: self.class.name, test_name: name, place: @plays_started)
+        report = PlayReport.new(test_class: self.class.name, test_name: name, place: @plays_started, console: console)
         @pictures_project = project_prefix(caller_locations)
         if @plays_started == 1
           @pictures_left = report.waiting_pictures_left(@pictures_project)
           report.remove_earlier_reports(@pictures_project)
         end
         @play_folder = report.folder
-        playing = Playthroughs::ImmediatePlaying.new(game.title, read, save: image)
-        start = start_of_play(playing, image, save) if image
-        begin
-          @running_play = playing
-          yield
-          finished = playing.played
-          unwritten_records_by_save[finished.save] = playing.unwritten_records if finished.save
-          finished
-        rescue Minitest::Skip
-          raise
-        rescue Minitest::Assertion, StandardError => e
-          failure = report.failure_of(e, playing, game, start)
-          raise unless failure
-
-          raise failure, cause: e.cause
-        ensure
-          @running_play = nil
-          playing.finish
+        if console
+          playing, cartridge_save = play_on_console(console, game, read, image, save, report) { yield }
+          @console_plays_checked = console_plays_checked + 1
+        else
+          playing = play_on_model(game, read, image, save, report) { yield }
         end
+        finished = playing.played
+        if finished.save
+          unwritten_records_by_save[finished.save] = playing.unwritten_records
+          cartridge_saves_by_save[finished.save] = cartridge_save if cartridge_save
+        end
+        finished
       end
 
-      # +game+ read and checked, once in each Ractor however many plays and tests of it there are.
-      def self.read_once(game)
+      # +game+ read and checked as +console+'s build of it, or as its first console's, once in each
+      # Ractor however many plays and tests of it there are.
+      def self.read_once(game, console = nil)
         read = (Ractor.current[:vblank_games_read_to_play] ||= {}.compare_by_identity)
-        read[game] ||= Playthroughs::UnbuiltGame.of(game)
+        (read[game] ||= {})[console] ||=
+          console ? Playthroughs::UnbuiltGame.of(game, console: console) : Playthroughs::UnbuiltGame.of(game)
       end
 
       def press(*buttons) = running_play(:press).press(*buttons)
@@ -155,6 +154,32 @@ module VBlank
       def game = running_play(:game).game
 
       private
+
+      # One run of the block on the model, from power-on, at +pace+ (CartridgeRun::PassPace) where a
+      # console's cartridge sets one. Gives the playing.
+      def play_on_model(game, read, image, given, report, pace: nil)
+        @model_playing = nil # none yet, where powering on itself fails
+        playing = @model_playing = Playthroughs::ImmediatePlaying.new(game.title, read, save: image, pace: pace)
+        start = @play_start = (start_of_play(playing, image, given) if image)
+        begin
+          @running_play = playing
+          yield
+          playing
+        rescue Minitest::Skip
+          raise
+        rescue Minitest::Assertion, StandardError => e
+          failure = report.failure_of(e, playing, game, start)
+          raise unless failure
+
+          raise failure, cause: e.cause
+        ensure
+          @running_play = nil
+          playing.finish
+        end
+      end
+
+      # For the save of each of this test's plays on a console, the save its cartridge ended with.
+      def cartridge_saves_by_save = @cartridge_saves_by_save ||= {}.compare_by_identity
 
       # For the save of each of this test's plays, the records not yet written when it ended.
       def unwritten_records_by_save = @unwritten_records_by_save ||= {}.compare_by_identity

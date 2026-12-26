@@ -17,7 +17,8 @@ module VBlank
       TAPE_FILE = "play.tape"
       STATE_FILE = "state.txt"
       START_SAVE_FILE = "start.sav"
-      FILES = [SCREEN_FILE, TAPE_FILE, STATE_FILE, START_SAVE_FILE].freeze
+      CONSOLE_SCREEN_FILE = "console.png"
+      FILES = [SCREEN_FILE, TAPE_FILE, STATE_FILE, START_SAVE_FILE, CONSOLE_SCREEN_FILE].freeze
 
       # How many of the last steps and how many variables a failure shows. All are in the folder.
       STEPS_SHOWN = 30
@@ -43,11 +44,13 @@ module VBlank
         line.start_with?("#{LIBRARY}/", RUBY_HOME, "<internal:", *GEM_FOLDERS)
       end
 
-      # +place+ is the play's place among the plays of its test, from 1.
-      def initialize(test_class:, test_name:, place:)
+      # +place+ is the play's place among the plays of its test, from 1, and +console+ the console
+      # it is checked on, whose reports have folders of their own, or nil.
+      def initialize(test_class:, test_name:, place:, console: nil)
         @test_class = test_class.to_s
         @test_name = test_name.to_s
         @place = place
+        @console_ending = console ? "-#{console}" : ""
       end
 
       # The folder of this play, from the folder the tests run in: the test's own, and inside it one
@@ -104,7 +107,7 @@ module VBlank
         nil
       end
 
-      def test_folder = "#{FOLDER}/#{folder_name}"
+      def test_folder = "#{FOLDER}/#{folder_name}#{@console_ending}"
 
       # The test's name as a folder's. Where letters had to be changed or cut, or where two names
       # could differ only in a capital, which Windows does not tell apart, a checksum of the true
@@ -112,7 +115,7 @@ module VBlank
       def folder_name
         true_name = "#{@test_class}-#{@test_name}"
         safe = true_name.gsub(/[^A-Za-z0-9_-]+/, "_")
-        room = [LONGEST_NAME, LONGEST_PATH - Dir.pwd.length - PATH_BESIDE_NAME].min
+        room = [LONGEST_NAME, LONGEST_PATH - Dir.pwd.length - PATH_BESIDE_NAME].min - @console_ending.length
         return safe if safe == true_name && safe.length <= room && !@test_name.match?(/[A-Z]/)
 
         "#{safe[0, [room - NAME_CHECKSUM_LENGTH, 0].max]}-#{format('%08x', Zlib.crc32(true_name))}"

@@ -63,8 +63,11 @@ module VBlank
       # it.
       # +names_from+ is what tells where the game keeps its author's names (UnbuiltGame), asked
       # only where a name is read. +save+ is the save memory the game powers on with (an
-      # IR::SaveImage), left as it is since the run takes a copy; nil is a new cartridge's.
-      def initialize(program, way, speaker: false, match: nil, seed: nil, yjit: nil, names_from: nil, save: nil)
+      # IR::SaveImage), left as it is since the run takes a copy; nil is a new cartridge's. +pace+
+      # sets how many frames each pass takes, on the interpreter alone (`frames_for(pass)` and
+      # `setting_up`), and a step's frame is then a pass.
+      def initialize(program, way, speaker: false, match: nil, seed: nil, yjit: nil, names_from: nil, save: nil,
+                     pace: nil)
         @console = program.described_console
         @names_from = names_from
         @way = way
@@ -80,16 +83,13 @@ module VBlank
         @run.sounding_as_played if @speaker
         @held = []
         @frames = 0
-        @run.input_each_frame do
-          Fiber.yield
-          @held
-        end
+        ask_buttons(pace)
         @fiber = Fiber.new do
           @run.run(program, frames: UNENDING)
         rescue Finished
           nil
         end
-        @fiber.resume # to the first frame's question: the game has not played a frame yet
+        resume_frame # the first pass, up to its question: the game has not played a frame yet
       end
 
       # Play +count+ frames with the buttons of the mask +keys+ down. A game that has ended stays
@@ -192,6 +192,24 @@ module VBlank
 
       private
 
+      # The run asks for the buttons of each frame, and each pass is one answer: a pass that takes
+      # several frames holds the same buttons over all of them.
+      def ask_buttons(pace)
+        if pace
+          @run.frames_each_pass { |pass| pace.frames_for(pass) }
+          @run.frames_setting_up(pace.setting_up)
+        end
+        asked_at = nil
+        @run.input_each_frame do
+          if !pace || @run.frame != asked_at
+            asked_at = (@run.frame if pace)
+            Fiber.yield
+          end
+          @held
+        end
+      end
+
+      # Every pass a playing plays is finished here, the first included.
       def resume_frame
         @fiber.resume
       rescue StandardError => e

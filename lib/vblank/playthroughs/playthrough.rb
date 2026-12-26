@@ -272,10 +272,10 @@ module VBlank
       # +match+ is the match a tape replays (a Tape::Match), which only the interpreter takes (Tape#play
       # refuses it anywhere else). What comes back is a Started: the game, to ask, and what steps it.
       def self.power_on_and_lead_in(cartridge, save: nil, lead_in: nil, on: nil, window: nil, count_passes: false,
-                                    match: nil, seed: nil)
+                                    match: nil, seed: nil, pace: nil)
         refuse_unbuilt_game_on_emulator!(cartridge, on)
         game = if on && on != LoweredGame::EMULATOR
-                 lowered_game(cartridge, on, save, speaker: !window.nil?, match: match, seed: seed)
+                 lowered_game(cartridge, on, save, speaker: !window.nil?, match: match, seed: seed, pace: pace)
                else
                  power_on(cartridge, save: save, count_passes: count_passes || !window.nil?)
                end
@@ -349,7 +349,7 @@ module VBlank
 
       # The game inside +cartridge+ run the way +on+ names. That takes the game, so a cartridge
       # somebody else made, which is only its bytes, plays on the emulator alone.
-      def self.lowered_game(cartridge, on, save, speaker: false, match: nil, seed: nil)
+      def self.lowered_game(cartridge, on, save, speaker: false, match: nil, seed: nil, pace: nil)
         cartridge = cartridge_from(cartridge)
         unless LoweredGame::RUNS.include?(on)
           raise ArgumentError, "There is no way to run a game called #{on.inspect}. The ways are " \
@@ -362,7 +362,7 @@ module VBlank
         yjit = cartridge.yjit if cartridge.is_a?(UnbuiltGame)
         names_from = cartridge if cartridge.is_a?(UnbuiltGame)
         LoweredGame.new(program, on, speaker: speaker, match: match, seed: seed, yjit: yjit, names_from: names_from,
-                                     save: save)
+                                     save: save, pace: pace)
       end
 
       # A save handed to a game with no save memory would be dropped without a word.

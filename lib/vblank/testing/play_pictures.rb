@@ -48,6 +48,8 @@ module VBlank
         case kept.state
         when :approved then compare_with_approved(playing, name, screen, kept, msg)
         when :none
+          return note_picture_not_compared(name) if console_asked
+
           others = store.consoles(name) - [playing.console]
           return refuse_console_without_picture!(playing, name, screen, others, msg) unless others.empty?
 

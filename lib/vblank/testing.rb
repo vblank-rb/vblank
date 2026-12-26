@@ -345,6 +345,15 @@ module VBlank
       def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(MissingFeature)
     end
 
+    # A test that `rake test:consoles` cannot check on the console it asks for (ConsolePlay), marked
+    # as MissingFeature is. It is never counted as passed there.
+    module NotCheckedOnConsole
+      def self.exception(message) = Minitest::Skip.new(message).tap { |skip| skip.skip_mark = NotCheckedOnConsole }
+
+      # Whether +failure+ is one.
+      def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(NotCheckedOnConsole)
+    end
+
     # A test with a picture that no person has approved yet (PlayPictures), marked as
     # MissingFeature is. Such a skip does not fail a run, and the run ends by reporting the
     # pictures that wait (PicturesWaiting).

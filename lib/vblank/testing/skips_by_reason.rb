@@ -31,6 +31,7 @@ module VBlank
       def record(result)
         return unless result.skipped?
         return if WaitingForPerson === result.failure # reported on their own (PicturesWaiting)
+        return if NotCheckedOnConsole === result.failure # reported on their own (ConsoleTally)
 
         @reasons[result.failure.message] += 1
         failure = result.failure

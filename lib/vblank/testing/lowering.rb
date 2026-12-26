@@ -177,6 +177,11 @@ module VBlank
                              "#{in_words(others)} run."
       end
 
+      # The settings of a run of `rake test:consoles` (ConsolesTask), which checks each `play` on
+      # one console's build: that console, and the file its counts are written to.
+      CHECKED_CONSOLE_SETTING = "VBLANK_PLAY_CONSOLE"
+      CONSOLE_REPORT_SETTING = "VBLANK_CONSOLE_REPORT"
+
       # THE SETTING THAT PLAYS A RUN'S GAMES AS A VARIANT OF ITS CONSOLE (Console::Variant): `VARIANT=mode_x
       # rake test:lowering:dos` builds every game of the run as DOS's :mode_x, the screen of another size,
       # so a variant's build is held to everything the plain console's is without a second copy of the
