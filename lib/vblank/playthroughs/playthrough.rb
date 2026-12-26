@@ -461,9 +461,18 @@ module VBlank
         def memory_for(cartridge) = Playthrough.save_in(cartridge, bytes, from: from)
       end
 
+      # Bytes as long as the save memory are the save memory written on its own
+      # (IR::SaveImage#write_sav), whatever shape the console's emulator keeps its own file in.
+      # Any other bytes are read as that file.
+      #
       # The save in +bytes+, the emulator's save file of +cartridge+: its save memory, with the
       # clock's bytes the emulator keeps after it.
       def self.save_in(cartridge, bytes, from:)
+        program = cartridge.source_program
+        if program && bytes.bytesize == IR::SaveLayout.memory_of(program).size
+          return Diagnostics::SaveBytes.save_holding(bytes, from: from, clock_state: nil)
+        end
+
         layout = Console.for(cartridge.console).save_file_of(cartridge)
         Diagnostics::SaveBytes.save_holding(layout.memory_in(bytes), from: from, clock_state: layout.clock_in(bytes))
       end
