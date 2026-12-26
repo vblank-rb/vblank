@@ -374,13 +374,12 @@ module VBlank
       end
 
       # +given+, what a routine was handed, as the routine holds it. The variables a routine takes
-      # its arguments in are written by every call, so what it reads of them goes into locals of
-      # its own, as a number it is handed does (#parameter): the number of an object's slot or of
-      # an Array's row, and each field of an object kept by value. A lambda or a block of the
-      # routine may read them after an inner call.
+      # its arguments in are written by every call, so what it reads of an object goes into locals
+      # of its own, as a number it is handed does (#parameter): the number of its slot, or each
+      # field of one kept by value. A lambda or a block of the routine may read them after an inner
+      # call.
       def own_value_taken(given, node)
         case given
-        when PooledArray then given.with_base(own_number_taken(:row, given.start, node))
         when Kinds::Made
           return given.with_index(own_number_taken(:slot, given.slot_number, node)) if given.in_room?
           return given unless given.value?
@@ -396,11 +395,9 @@ module VBlank
         number.is_a?(DSL::Value) ? Kinds::Variable.made(@builder, name, number, place(node)).read : number
       end
 
-      # A number handed in is copied where the method takes it (#parameter); an object or an Array
+      # A number or an Array handed in is taken where the method takes it (#parameter); an object
       # is handed to the method as it is, so it is copied here.
-      def own_taken(given, node)
-        given.is_a?(Kinds::Made) || given.is_a?(PooledArray) ? own_value_taken(given, node) : given
-      end
+      def own_taken(given, node) = given.is_a?(Kinds::Made) ? own_value_taken(given, node) : given
 
       def run_routine(node, routine)
         note_routine_call(node, [routine.name])

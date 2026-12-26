@@ -24,6 +24,9 @@ end
 # A value for the programs about tests.
 RefusedTestPt = Struct.new(:x, :y)
 
+# One of several objects setup makes, each holding an Array.
+RefusedRow = Struct.new(:list)
+
 # A part for the programs about loops and jumps.
 class RefusedJumpP
   def initialize(n) = @n = n
@@ -574,6 +577,7 @@ class TestRefusals < Minitest::Test
   def test_loops_rooms_and_onces
     refused("once no block", /`once` needs a block: write `once \{ \.\.\. \}`\./, on: :compiled) { m = 0; game_loop { m += 1; m += once } }
     agrees("call cycle local", reads: %i[m], passes: 3, on: COMPILER) { m = 0; func(:a) { x = m + 1; call :b; call :c; m += x }; func(:b) { m += 1; call :c }; func(:c) { call :b if m > 90; call :a if m < 3 }; game_loop { m += 1; call :a } }
+    refused("array field of a picked object", /An Array in the field `list` of a RefusedRow that the game makes, keeps or picks as it plays, cannot run/, on: :compiled) { @rows = [RefusedRow.new([1, 2]), RefusedRow.new([3, 4])]; k = 0; game_loop { k += 1; k += @rows[k % 2].list[0] } }
     refused("once changes made", /A `once` made as the game plays whose answer is an Array that the game changes/, on: :compiled) { m = 0; game_loop { m += 1; q = [1, 2]; once { q << 4 }; m += q.size } }
     refused("once number then object", /A `once` made as the game plays that gives a different answer where it is reached again/, on: :compiled) { m = 0; a = RefusedFourthA.new(1); b = RefusedFourthV.new(2); game_loop { m += 1; y = a.lazy(self, m); x = a.lazy(self, b); m += 1 if x && y } }
     refused("value place and fields noname", /A change to the fields of an object of a class with no name that setup made, where a place/, on: :compiled) { m = 0; k = Class.new { def initialize(x) = @x = x; attr_accessor :x }; h = k.new(1); @k = h; game_loop { m += 1; @k = k.new(m) if m > 2; h.x += 1; m += @k.x } }

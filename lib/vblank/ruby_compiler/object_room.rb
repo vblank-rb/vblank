@@ -832,8 +832,8 @@ module VBlank
           return kind.name
         end
         Kinds.of(value) or
-          raise Refused.not_built_yet(place, "#{kind_words.sub(/\Aa/, 'A')} made as the game plays whose `#{name}` holds " \
-                                             "#{Kinds::Variable.class_words(value)},")
+          raise Refused.not_built_yet(place, "#{Kinds::Variable.class_words(value).sub(/\Aa/, 'A')} in the field `#{name}` of " \
+                                             "#{kind_words} that the game makes, keeps or picks as it plays,")
       end
 
       # The field +name+ is given +value+: where it may be nil the field may hold nil from here on, and where

@@ -179,6 +179,9 @@ module VBlank
       # Is this walk a method's, which `return` leaves?
       def returns? = @returns
 
+      # Is this the walk of a block written in a method, or in a block that is in one?
+      def in_blocks_of_method? = !!@running && (@running.walk.returns? || @running.walk.in_blocks_of_method?)
+
       # Does this walk, a method's, give its answer to a line that reads it?
       def answer_read? = @answer_wanted
 

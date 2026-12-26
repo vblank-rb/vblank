@@ -305,6 +305,7 @@ class TestOwnBlocks < Minitest::Test
     "return out of a block under a test the game makes" => [/`return` out of a block given to `once_each`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; m += OwnBlockReturner.when_over(part, m) } }],
     "break out of a block under a test the game makes" => [/`break` out of a block given to `twice`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.twice { break if m > 2; m += 1 } } }],
     "return out of a game block" => [/`return` out of a game block/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; part.once_each { return } } }],
+    "return out of two blocks of a method" => [/`return` from a method, written in a block that is inside another block,/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += OwnBlockReturner.through_two(part) } }],
     "break out of a block a loop of the game runs" => [/`break` out of a block given to `up_to_n`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += 1; part.up_to_n { break } } }],
     "return out of a block given under a test of the method" => [/`return` out of a block given to `once_each`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.under_test(part) } }],
     "return out of a block after a way out of the method" => [/`return` out of a block given to `once_each`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.after_way_out(part) } }],
@@ -360,6 +361,11 @@ end
 
 # Leaves its method from a block.
 module OwnBlockReturner
+  def self.through_two(part)
+    part.twice { part.twice { return 1 } }
+    0
+  end
+
   def self.run(part)
     part.once_each { return 3 }
     4

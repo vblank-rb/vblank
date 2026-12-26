@@ -3,6 +3,8 @@
 require "test_helper"
 require "ruby_answers"
 
+require_relative "../../../ruby_answers_parts"
+
 SelfCallPoint = Struct.new(:x, :y)
 SelfCallMark = Struct.new(:x)
 

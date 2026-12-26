@@ -111,6 +111,27 @@ class TestEachPass < Minitest::Test
     assert_equal [0, 0, 11, 22, 33, 44], steps_by_turn(program, 6)
   end
 
+  # The routine that takes the step comes round to itself through a func of the game's.
+  def test_a_step_that_starts_its_job_again_through_a_func
+    program = game do
+      screen :bitmap
+      steps = 0
+      each_pass(:walk) do |job|
+        steps += 1
+        job.stop
+        call :again
+      end
+      func(:again) { each_pass(:walk).start if steps < 4 }
+      turn = 0
+      game_loop do
+        turn += 1
+        each_pass(:walk).start if turn == 2
+      end
+    end
+
+    assert_equal [0, 0, 1, 2, 3, 4, 4], steps_by_turn(program, 7)
+  end
+
   def test_each_pass_needs_a_block_to_make_a_step
     error = assert_raises(ArgumentError) { Builder.new.instance_eval { each_pass } }
 

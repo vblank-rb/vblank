@@ -1097,9 +1097,16 @@ module VBlank
       # there on the passes the test holds (Exits).
       def return_from(node)
         return leave_own_block!(node, :return) if !@returns && (@running&.walk&.returns? || (@running && @running.kind != :block))
-        refuse_not_built!(node, "`return` out of a game block") unless @returns
+        refuse_return_with_no_method!(node) unless @returns
 
         give_answer(node, :return)
+      end
+
+      # The `return` at +node+, written where no method's walk is: in a block of the game's, or in a
+      # block that is inside another block of a method, which the walk does not leave through both.
+      def refuse_return_with_no_method!(node)
+        refuse_not_built!(node, "`return` from a method, written in a block that is inside another block,") if in_blocks_of_method?
+        refuse_not_built!(node, "`return` out of a game block")
       end
 
       # What the `return` at +node+ gives, or a Proc's `next`, is the answer (+word+).

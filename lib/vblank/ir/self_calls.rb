@@ -414,10 +414,12 @@ module VBlank
         made.select(&:emptied).flat_map { |each| each.made_by.map { |statement| [statement, each.names] } }.to_h.compare_by_identity
       end
 
-      # A number that each call has to have for itself, read after a call that enters its routine
-      # again, and not saved there, would be read as the inner call left it with nothing to say so:
-      # a fault of the compiler's. +numbers+ are those with an entry in +owners+, and +saved_at+
-      # what each call saves.
+      # A check of which numbers the build counted as a call's own, not of their owners: a number
+      # read after a call that enters its routine again must be one that call can save. What it
+      # catches is a number of +@each_call+ that the build left out of +@own+. A number given the
+      # wrong owner, or none, passes it: only games played against Ruby catch that
+      # (test_plain_ruby_answers_circles.rb). +numbers+ are those with an entry in +owners+, and
+      # +saved_at+ what each call saves.
       def refuse_number_saved_by_no_call!(func, numbers, owners, saved_at, live)
         func.walk do |node|
           next unless calls_again?(func.name, node)
