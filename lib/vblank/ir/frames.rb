@@ -73,8 +73,11 @@ module VBlank
       BOUNDARY_ROUTINES = %i[pool_stacking draw_order painted_copies number_digits].freeze
 
       # Is +statement+ one of the boundary's writes for the display (PLACED_AT_BOUNDARY,
-      # BOUNDARY_ROUTINES)?
+      # BOUNDARY_ROUTINES)? One that waits for a frame holds the writes of that wait, and is a
+      # statement of the game's own: it stays where it is written.
       def self.placed_at_boundary?(statement)
+        return false if statement.walk.any? { |node| node.kind == :wait_vblank }
+
         statement.walk.any? do |node|
           PLACED_AT_BOUNDARY.include?(node.kind) || (node.kind == :set && Nodes::Background.at_wait_var?(node.var)) ||
             (node.kind == :call && BOUNDARY_ROUTINES.include?(Messages::MadeNames.read(node.target)&.first))

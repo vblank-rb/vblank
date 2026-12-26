@@ -72,6 +72,28 @@ class TestFrameSync < Minitest::Test
     [game_player.run(program, frames: LONG_RUN)[:n], err]
   end
 
+  # A console that shows a pass as the next one's wait ends moves what the wait places to the end
+  # of the loop. A statement of the game's own that waits is not that: what follows it in the pass
+  # runs after it, on every console.
+  def test_what_follows_a_wait_under_an_if_runs_after_it
+    program, = build do
+      screen :tiled
+      image(:dot, "#" => :red) { "########\n" * 8 }
+      sprite :dot, at: [8, 8]
+      go = 0
+      seen = -1
+      game_loop do
+        if go == 0
+          2.times { wait_vblank }
+          go = 1
+        end
+        seen = go if seen < 0
+      end
+    end
+
+    assert_equal 1, game_player.run(program, frames: LONG_RUN)[:seen]
+  end
+
   # The loop's own wait covers a wait written straight in its body, and no other. One inside a
   # `repeat` is a pause the game asks for: three of them and the loop's own are four frames a pass.
   def test_a_sync_inside_a_repeat_is_honoured
