@@ -34,6 +34,7 @@ class TestPoolSpriteOrder < Minitest::Test
       y: PoolOrderRows.of([40, 50, 46], tenth: [0, 54], twentieth: [2, 55]),
       sum: PoolOrderRows.of([52, 40, 42], tenth: [0, 40], twentieth: [1, 55]),
       difference: PoolOrderRows.of([40, 52, 54], tenth: [0, 54], twentieth: [1, 41]),
+      y_less_40_000: PoolOrderRows.of([40, 50, 46], tenth: [0, 54], twentieth: [2, 55]),
     },
   )
 
@@ -170,11 +171,12 @@ class TestPoolSpriteOrder < Minitest::Test
   end
 
   # Three chips side by side and overlapping by half, put in order by +key+ of where each is:
-  # y alone, the sum of x and y, or y less x. Each starts at its own y (PLACED_ORDER_ROWS); on the
-  # tenth and twentieth passes one is moved, which changes who is in front. +top+ is added to
-  # every y, so the things can stand across the top edge of the screen, at a y below nought.
-  # With +moved+ :set a move gives the new y outright. With :added it adds to y, and nought to
-  # x, so a build cannot tell how far either goes.
+  # y alone, the sum of x and y, y less x, or y less 40,000, a number that two bytes do not
+  # hold. Each starts at its own y (PLACED_ORDER_ROWS); on the tenth and twentieth passes one
+  # is moved, which changes who is in front. +top+ is added to every y, so the things can stand
+  # across the top edge of the screen, at a y below nought. With +moved+ :set a move gives the
+  # new y outright, so a build knows every y there is and can keep y in two bytes. With :added
+  # it adds to y, and nought to x, so a build cannot tell how far either goes.
   private def placed_order_program(key, moved:, top:)
     rows = PLACED_ORDER_ROWS.fetch(key)
     built do
@@ -189,6 +191,7 @@ class TestPoolSpriteOrder < Minitest::Test
       when :y then draw_in_order(chips) { |chip| chip.y }
       when :sum then draw_in_order(chips) { |chip| chip.y + chip.x }
       when :difference then draw_in_order(chips) { |chip| chip.y - chip.x }
+      when :y_less_40_000 then draw_in_order(chips) { |chip| chip.y - 40_000 }
       end
       t = var :passes, 0
       drift = var :drift, 0
@@ -321,5 +324,9 @@ class TestPoolSpriteOrder < Minitest::Test
 
   def test_an_order_by_a_difference_of_two_places_is_right
     assert_front_by_place(:difference, [%i[green green], %i[red green], %i[red blue]])
+  end
+
+  def test_an_order_by_a_number_past_two_bytes_is_right_above_and_below_the_top_edge
+    assert_front_by_place(:y_less_40_000, [%i[green green], %i[red green], %i[red blue]])
   end
 end
