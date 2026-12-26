@@ -30,6 +30,34 @@ class TestBuildWatch < Minitest::Test
     exit exit_status
   RUBY
 
+  # A clock that moves only when the test moves it, in seconds.
+  class SteppedClock
+    attr_accessor :now
+
+    def initialize = @now = 500.0
+    def clock_gettime(_kind) = now
+  end
+
+  # A device that moves +clock+ on by +seconds+ for each frame it shows, and is closed by its player
+  # once it has shown +shown+ frames of the step "Reading game".
+  class TickingDevice < Headless
+    def initialize(clock, seconds:, shown:, **)
+      super(**)
+      @clock = clock
+      @seconds = seconds
+      @shown = shown
+    end
+
+    def show_waiting(lines)
+      super
+      @clock.now += @seconds
+    end
+
+    def stop? = reading.size >= @shown
+
+    def reading = waiting.select { |lines| lines.include?("Reading game") }
+  end
+
   # A device that notes what the terminal held when the window first showed the refusal.
   class RefusalWatcher < Headless
     attr_reader :terminal_when_shown
@@ -47,13 +75,14 @@ class TestBuildWatch < Minitest::Test
 
   # The outcome of watching a helper that says +messages+ ([kind, value] pairs, or a line as it
   # is), and the helper's pid.
-  private def watch(messages, device:, wait_seconds: 0, exit_status: 0, deaf: false, gap: 0, refusal_frames: nil, terminal: nil)
+  private def watch(messages, device:, wait_seconds: 0, exit_status: 0, deaf: false, gap: 0, refusal_frames: nil, terminal: nil,
+                    **told)
     lines = messages.map { |message| message.is_a?(String) ? message : BuildWatch.message_line(*message) }
     reader, writer = IO.pipe
     pid = Process.spawn(RUBY, "-e", HELPER, [Marshal.dump([lines, wait_seconds, exit_status, deaf, gap])].pack("m0"),
                         out: writer)
     writer.close
-    watch = BuildWatch.new(reader, pid: pid, title: "DEMO")
+    watch = BuildWatch.new(reader, pid: pid, title: "DEMO", **told)
     [watch.watch(device, refusal_frames: refusal_frames, terminal: terminal), pid]
   end
 
@@ -64,12 +93,81 @@ class TestBuildWatch < Minitest::Test
   def test_the_window_shows_the_build_then_gives_where_the_game_is_written
     device = Headless.new(frames: 1_000_000)
     outcome, pid = watch([["step", "Checking for mistakes"], ["count", [3, 9]], ["written", "/made/up/demo-ruby.rb"]],
-                         device: device, gap: 0.2)
+                         device: device, gap: 0.2, clock: SteppedClock.new)
 
     assert_equal "/made/up/demo-ruby.rb", outcome.written
     assert_nil outcome.refusal
-    assert_equal ["Building DEMO", "Checking for mistakes  3/9"], device.waiting.last
+    assert_equal ["Building DEMO", "Time so far: 0 s", "Checking for mistakes  3/9", "", "To stop, press Escape."],
+                 device.waiting.last
     assert_ended pid
+  end
+
+  # The window's own clock counts the time, so it moves while the helper says nothing: a slow build
+  # cannot be taken for one that has stopped.
+  def test_the_time_so_far_moves_while_the_helper_says_nothing
+    clock = SteppedClock.new
+    device = TickingDevice.new(clock, seconds: 1, shown: 4, frames: 1_000_000)
+    watch([["step", "Reading game"]], device: device, wait_seconds: 600, clock: clock)
+
+    times = device.reading.map { |lines| lines[1][/\ATime so far: (\d+) s\z/, 1].to_i }
+    assert_equal (times.first...(times.first + 4)).to_a, times
+  end
+
+  def test_a_wait_of_more_than_a_minute_is_said_in_minutes
+    clock = SteppedClock.new
+    device = TickingDevice.new(clock, seconds: 252, shown: 2, frames: 1_000_000)
+    watch([["step", "Reading game"]], device: device, wait_seconds: 600, clock: clock)
+
+    seconds = (device.waiting.index(device.reading[1]) * 252) % 60
+    assert_match(/\ATime so far: \d+ min #{seconds} s\z/, device.reading[1][1])
+  end
+
+  def test_where_the_build_is_has_a_line_of_its_own
+    device = Headless.new(frames: 1_000_000)
+    watch([["step", "Reading game"], ["detail", "At search in checkers/computer.rb"], ["written", "/made/up/demo-ruby.rb"]],
+          device: device, gap: 0.2)
+
+    assert_equal ["Reading game", "At search in checkers/computer.rb"], device.waiting.last[2, 2]
+  end
+
+  def test_a_first_build_says_the_next_start_is_quick
+    note = "First build. If the game does not change, the next start is quick."
+    [true, false].each do |first_build|
+      device = Headless.new(frames: 1_000_000)
+      watch([["step", "Reading game"], ["written", "/made/up/demo-ruby.rb"]], device: device, gap: 0.2, first_build: first_build)
+
+      assert_equal first_build, device.waiting.last.include?(note), "first_build: #{first_build}"
+    end
+  end
+
+  # A build that read what will not be there at the next start cannot say that one is quick.
+  def test_the_next_start_is_not_said_to_be_quick_once_the_helper_says_it_builds_again
+    note = "First build. If the game does not change, the next start is quick."
+    device = Headless.new(frames: 1_000_000)
+    outcome, = watch([["step", "Reading game"], ["rebuilds", "/tmp/made.txt"], ["step", "Writing Ruby"],
+                      ["written", "/made/up/demo-ruby.rb"]], device: device, gap: 0.2, first_build: true, refusal_frames: 1)
+
+    assert_equal "/made/up/demo-ruby.rb", outcome.written
+    refute_includes device.waiting.last, note
+  end
+
+  def test_a_terminal_told_the_next_start_is_quick_is_told_when_it_is_not
+    terminal = StringIO.new
+    watch([["step", "Reading game"], ["rebuilds", "/tmp/made.txt"], ["written", "/made/up/demo-ruby.rb"]],
+          device: BuildWatch::Unseen.new, terminal: terminal, first_build: true, refusal_frames: 1)
+
+    assert_equal "This game reads a temporary file. The next start builds the game again.", terminal.string.lines(chomp: true).last
+  end
+
+  # With no window there is the terminal, which is told each step as it begins.
+  def test_a_wait_with_no_window_says_each_step_on_the_terminal
+    terminal = StringIO.new
+    watch([["step", "Reading game"], ["detail", "At checkers.rb"], ["step", "Writing Ruby"], ["written", "/made/up/demo-ruby.rb"]],
+          device: BuildWatch::Unseen.new, terminal: terminal, first_build: true)
+
+    assert_equal ["Building DEMO. To stop, press Ctrl+C.",
+                  "First build. If the game does not change, the next start is quick.",
+                  "Reading game", "Writing Ruby"], terminal.string.lines(chomp: true)
   end
 
   # "written" ends the watch though the pipe stays open (something the build started may hold it):
@@ -115,7 +213,7 @@ class TestBuildWatch < Minitest::Test
 
   # A device closed by its player once the window has shown a phase of the build.
   class ClosedDuringBuild < Headless
-    def stop? = waiting.any? { |lines| lines.size == 2 }
+    def stop? = waiting.any? { |lines| lines.include?("Checking for mistakes") }
   end
 
   # The player closed the window while the build went on: the helper is stopped, even one that does

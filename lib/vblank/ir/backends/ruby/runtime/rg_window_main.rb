@@ -22,7 +22,8 @@ module VBlankWindow
   # +arguments+ is one JSON object, written by vblank run (CLI#play_built_in_helper): the window's
   # title, size, menu and buttons, where save states are kept, where the game is written, the
   # helper's pid and the descriptor it says what it is doing on (both nil when the game is written
-  # already, or when this process starts the helper), that helper (its command line and environment,
+  # already, or when this process starts the helper), whether no earlier launch built this game,
+  # that helper (its command line and environment,
   # nil for none), whether to turn YJIT on, the match (CLI#match_launch, nil for none) and the
   # options VBlankScript.play takes.
   #
@@ -76,7 +77,7 @@ module VBlankWindow
     elsif (pid = launch["helper_pid"])
       pipe = IO.for_fd(launch.fetch("build_fd"))
     end
-    VBlank::Live::BuildWatch.new(pipe, pid: pid, title: launch.fetch("title")) if pid
+    VBlank::Live::BuildWatch.new(pipe, pid: pid, title: launch.fetch("title"), first_build: launch["first_build"]) if pid
   end
 
   # How long the window is given to close by itself once the command that waits for it has ended,

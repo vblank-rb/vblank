@@ -287,15 +287,18 @@ module VBlank
 
       # What a window waiting for its game draws (a game a helper process builds, BuildWatch): +lines+
       # of words in the middle of a window +width+ by +height+ pixels, one under another, a line too
-      # wide for the window broken between words. Gives WindowMenu::Words.
+      # wide for the window broken between words, and an empty line left as a space. Gives
+      # WindowMenu::Words.
       def waiting_drawing(lines, width:, height:, density:)
         @out = []
         @density = density
         @font = Graphics::MenuFont.load
-        rows = lines.flat_map { |line| break_to_width(line, width - (2 * size(:pad))) }
+        rows = lines.flat_map { |line| line.empty? ? [""] : break_to_width(line, width - (2 * size(:pad))) }
         line = size(:status_line)
         top = (height - (rows.size * line)) / 2
-        rows.each_with_index { |text, index| add_words(text, (width - width_of(text)) / 2, top + (index * line), :text) }
+        rows.each_with_index do |text, index|
+          add_words(text, (width - width_of(text)) / 2, top + (index * line), :text) unless text.empty?
+        end
         @out
       end
 

@@ -1797,6 +1797,7 @@ module VBlank
       match = !match_launch(game_file).nil?
       # A game whose menu can start a match is written with what a match needs to know of it too.
       facts = match || !menu_match_launch(game_file, game).nil?
+      first_build = !slot.built_before? # asked before a helper starts, which removes the record
       unless slot.current?(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts)
         asked = { game_file: game_file, console: console, settings: given_settings, slices: chosen_slices, slot: slot,
                   library: library, match: facts, shell: shell, yjit: options[:yjit] }
@@ -1806,9 +1807,9 @@ module VBlank
           command = VBlank::Live::BuildHelper.command_line(**asked)
         end
       end
-      VBlank::Live::WindowProcess.become(window_launch(game_file, game, console, slot.script_path, pid), helper_pipe: pipe,
-                                                                                                      helper_command: command,
-                                                                                                      zjit: zjit_on?, match: match, shell: shell)
+      launch = window_launch(game_file, game, console, slot.script_path, pid).merge(first_build: first_build)
+      VBlank::Live::WindowProcess.become(launch, helper_pipe: pipe, helper_command: command, zjit: zjit_on?, match: match,
+                                                 shell: shell)
     rescue ArgumentError => e
       raise build_stopped(e)
     rescue SystemCallError => e

@@ -160,7 +160,9 @@ module VBlank
       # Walks the block's body, given what the verb handed the block.
       def compile(given, read_where_used: false)
         node = @found.node
-        in_scope(block_locals(node, given, read_where_used: read_where_used)) { leaving_on_played_tests(:block) { node.body && statement(node.body) } }
+        BuildPlace.walking(@found) do
+          in_scope(block_locals(node, given, read_where_used: read_where_used)) { leaving_on_played_tests(:block) { node.body && statement(node.body) } }
+        end
         nil
       rescue Stopped
         nil
@@ -173,11 +175,13 @@ module VBlank
       # name the block does not change reads it where it is, with no copy kept for every row.
       def compile_answer(given)
         @next_answers = true
-        answer = walk_body_for_answer(@found.node, true, returns: false) do
-          @reading_handed = true
-          block_locals(@found.node, given)
-        ensure
-          @reading_handed = false
+        answer = BuildPlace.walking(@found) do
+          walk_body_for_answer(@found.node, true, returns: false) do
+            @reading_handed = true
+            block_locals(@found.node, given)
+          ensure
+            @reading_handed = false
+          end
         end
         # A block that answers `[left, right]` gives the verb its two numbers, not the walk's Array.
         return answer.items.map { |item| settled(item, @found.node) } if answer.is_a?(PlayedArray)
@@ -192,7 +196,7 @@ module VBlank
       # (PerFrameVerbs#walk_format_routine). A stop in it ends the method's walk where it is
       # (Exits#leaving_on_played_tests).
       def compile_method(given = [])
-        call_method(given, @found.node, wanted: false)
+        BuildPlace.walking(@found) { call_method(given, @found.node, wanted: false) }
         nil
       end
 

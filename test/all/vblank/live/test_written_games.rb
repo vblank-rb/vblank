@@ -268,6 +268,94 @@ class TestWrittenGames < Minitest::Test
     FileUtils.rm_f(added)
   end
 
+  # A file in the system's temporary folder is likely gone by the next start, so the build that
+  # reads one is told once. A game kept in that folder reads its own files, which stay.
+  def test_the_first_temporary_file_a_build_reads_is_told
+    Dir.mktmpdir do |game|
+      Dir.mktmpdir do |scratch|
+        level = File.join(game, "level.txt")
+        made = File.join(scratch, "made.txt")
+        more = File.join(scratch, "more.txt")
+        [level, made, more].each { |file| File.write(file, "1") }
+        told = []
+        BuildInputs.recording(game_folder: game, on_temporary_read: ->(path) { told << path }) do
+          File.read(level)
+          File.exist?(File.join(scratch, "never made"))
+          File.read(made)
+          File.read(more)
+        end
+
+        assert_equal [made], told
+      end
+    end
+  end
+
+  # A temporary folder made with no block outlives the build, its copy as it was, while what the
+  # copy was made from can change. So a record that holds a temporary file is never current.
+  def test_a_build_that_read_a_temporary_file_is_never_current
+    Dir.mktmpdir do |game|
+      scratch = Dir.mktmpdir
+      art = File.join(game, "art.txt")
+      File.write(art, "one")
+      inputs = BuildInputs.recording(game_folder: game) do
+        copy = File.join(scratch, "art.txt")
+        system(RbConfig.ruby, "-e", "File.binwrite(ARGV[1], File.binread(ARGV[0]))", art, copy, exception: true)
+        File.read(copy)
+      end
+
+      File.write(art, "two")
+
+      refute_predicate inputs, :current?
+      refute_predicate BuildInputs.from_plain(JSON.parse(JSON.generate(inputs.to_plain))), :current?
+    ensure
+      FileUtils.remove_entry(scratch) if scratch
+    end
+  end
+
+  # The window is told as the helper builds, while it still says the next start is quick.
+  def test_the_build_helper_says_when_the_next_start_will_build_again
+    Dir.mktmpdir do |folder|
+      game = File.join(folder, "scratch_reader.rb")
+      File.write(game, <<~GAME)
+        VBlank.game "SCRATCH", consoles: %i[gba] do
+          screen :bitmap
+          Dir.mktmpdir do |scratch|
+            File.write(File.join(scratch, "made.txt"), "1")
+            File.read(File.join(scratch, "made.txt"))
+          end
+          game_loop { clear_screen :black }
+        end
+      GAME
+
+      assert_match(/"rebuilds"/, helper_messages(game, folder))
+    end
+  end
+
+  # What the build helper of the game in +file+ says to its window.
+  private def helper_messages(file, folder)
+    slot = WrittenGames::Slot.new(File.join(folder, "slot"))
+    command = VBlank::Live::BuildHelper.command_line(game_file: file, console: :gba, settings: {}, slot: slot, library: LIBRARY_ONE)
+    errors = File.join(folder, "errors.txt")
+    heard, telling = IO.pipe
+    pid = Process.spawn(*command, VBlank::Live::BuildWatch::PIPE_FD => telling, in: File::NULL, err: errors)
+    telling.close
+    said = heard.read
+    Process.wait(pid)
+    assert_match(/written/, said, File.read(errors))
+    said
+  end
+
+  # A build that fails takes the record of the last one away as it begins, and leaves its game:
+  # the next launch is no first build.
+  def test_a_game_built_before_is_known_after_a_build_that_failed
+    Dir.mktmpdir do |root|
+      slot = kept_slot(root)
+      slot.prepare
+
+      assert_predicate slot, :built_before?
+    end
+  end
+
   # A build that stopped part way, its record taken away as it began, leaves nothing current.
   def test_a_slot_made_ready_for_a_build_is_no_longer_current
     Dir.mktmpdir do |root|

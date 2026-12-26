@@ -44,34 +44,41 @@ module VBlank
         # place its per-frame code writes that the build did not know of (RubyCompiler.next_build),
         # or a once the game makes as it plays (RubyCompiler.build_onces_known). A game on today's
         # front end is built once.
+        @readings = 0
+        game_folder = block.game_folder if block.is_a?(RubyCompiler::GameBlock)
         Original::RoutineBuild.keeping_packs_for_one_build do
           RubyCompiler.serializing_build(block) do
-            seed = RubyCompiler::KnownSeed.new(block, options) if block.is_a?(RubyCompiler::GameBlock) && RubyCompiler::KnownSeed.enabled?
-            kept = seed&.read
-            outcome = if kept.nil? then :none
-                      elsif !kept.worth_trying? then :left_alone
-                      else seeded_round_settles?(block, make, kept) ? :accepted : :rejected
-                      end
-            if outcome == :accepted
-              seed.note_accepted(kept)
-              run_rounds(@first_try, make) if @first_try
-            else
-              seeded = false
-              run_rounds(block, make) do |settled|
-                next if seed.nil? || seeded
-
-                seeded = true
-                seed.write(settled, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, settled.known))
-              end
-            end
-            @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
-          ensure
-            @block.release_builder if @block.is_a?(RubyCompiler::GameBlock)
+            RubyCompiler::BuildPlace.reporting(progress, game_folder) { build_game(block, make, options) }
           end
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
         # rather than walking it again (see IR::Node#mark_written!).
         @program = @builder.program.mark_written!
+      end
+
+      # Builds +block+, from a kept seed where one serves, in as many rounds as it takes.
+      private def build_game(block, make, options)
+        seed = RubyCompiler::KnownSeed.new(block, options) if block.is_a?(RubyCompiler::GameBlock) && RubyCompiler::KnownSeed.enabled?
+        kept = seed&.read
+        outcome = if kept.nil? then :none
+                  elsif !kept.worth_trying? then :left_alone
+                  else seeded_round_settles?(block, make, kept) ? :accepted : :rejected
+                  end
+        if outcome == :accepted
+          seed.note_accepted(kept)
+          run_rounds(@first_try, make) if @first_try
+        else
+          seeded = false
+          run_rounds(block, make) do |settled|
+            next if seed.nil? || seeded
+
+            seeded = true
+            seed.write(settled, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, settled.known))
+          end
+        end
+        @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
+      ensure
+        @block.release_builder if @block.is_a?(RubyCompiler::GameBlock)
       end
 
       # Builds +block+ once knowing the places of +kept+ (RubyCompiler::KnownSeed), and tells whether that round is the
@@ -134,6 +141,7 @@ module VBlank
       end
 
       private def run_block(block, make)
+        RubyCompiler::BuildPlace.note_reading(@readings += 1)
         Builder::Session.building(make) do |builder|
           @builder = builder
           # `debug_halt` throws rather than returns, because it stops the game's block where it

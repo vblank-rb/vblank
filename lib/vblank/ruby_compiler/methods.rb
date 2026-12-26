@@ -845,7 +845,9 @@ module VBlank
                                  receiver: self_object, file: @found.file, caller_self: @self,
                                  definition_file: found.file)
         answer = @builder.in_call_at(node.location.start_offset, place(node), left) do
-          yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
+          BuildPlace.walking(found) do
+            yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
+          end
         rescue Refused => e
           raise carry_refusal_out(e, found, self_object, node)
         end

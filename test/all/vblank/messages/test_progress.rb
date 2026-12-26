@@ -261,6 +261,23 @@ class TestProgress < Minitest::Test
                     "a redraw left the end of the line it replaced showing"
   end
 
+  # A line wider than the terminal goes on to a second row, where the redraw cannot go back over
+  # the first: each tenth of a second would leave a row behind.
+  def test_a_live_line_is_cut_to_the_terminals_width
+    out = a_terminal
+    def out.winsize = [24, 80]
+    clock = FakeClock.new
+    progress = Progress::Printed.new(out, clock: clock)
+    progress.step("Reading game")
+    clock.pass(1.0)
+    progress.show_detail("2nd time, at search_every_reply_to_the_move in parts/computer_player.rb")
+    progress.done
+
+    drawn = out.string.split("\r").map(&:chomp)
+    assert_operator drawn.map(&:length).max, :<, 80
+    assert_includes drawn.join, "2nd time, at search"
+  end
+
   # --- a pack, and a game's own code -----------------------------------------------------------
 
   # A pack's verbs are mixed into the builder, so `progress` resolves inside one the way `var`

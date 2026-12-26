@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "io/console" # IO#winsize, the terminal's width
+
 module VBlank
   module Messages
     # What a build says it is doing while it does it.
@@ -214,7 +216,7 @@ module VBlank
 
           @where = @counted if @counted
           @out.print("\r") if @live
-          @out.puts(@live ? pad_over_last_line(line) : line)
+          @out.puts(@live ? pad_over_last_line(live_line) : line)
           close_inner_phase
           list_inner_phases if now - @started >= LIST_INNER_PHASES_AFTER
           @inner_phases.clear
@@ -250,9 +252,23 @@ module VBlank
 
         def show
           @shown = now
-          @out.print("\r#{pad_over_last_line(line)}")
+          @out.print("\r#{pad_over_last_line(live_line)}")
           @out.flush if @out.respond_to?(:flush)
         end
+
+        # #line as a terminal is shown it, cut to stay on one row: a redraw goes back only to the
+        # start of the row it is on, so a wider line leaves a row behind each time.
+        def live_line = line[0, live_line_width]
+
+        # One less than the terminal is wide, as some terminals move on at the last column.
+        def live_line_width
+          columns = @out.respond_to?(:winsize) ? @out.winsize[1] : 0
+          (columns.positive? ? columns : DEFAULT_COLUMNS) - 1
+        rescue SystemCallError
+          DEFAULT_COLUMNS - 1 # a terminal that will not say how wide it is
+        end
+
+        DEFAULT_COLUMNS = 80
 
         # A line drawn over a longer one leaves the tail of the old one behind, and the tail reads
         # as part of the new line: a phase that took 4.5s came out as "4.5s3s", wearing the end of

@@ -37,8 +37,9 @@ module VBlank
     # reads back is named where it is made (.leave_out).
     #
     # A temporary folder the game makes is not left out, since the game can fill it from files no
-    # Ruby read sees (a program it runs). Its files are gone by the next start, so such a game is
-    # built at each start.
+    # Ruby read sees (a program it runs). Such a folder can outlive the build, its copy as it was,
+    # so a record that holds a file read in the system's temporary folder, not one of a game kept
+    # there (+game_folder+), is never current. The first such read is told (+on_temporary_read+).
     #
     # A thread that is noting a read, or runs unrecorded, records nothing; other threads of the
     # build record as ever.
@@ -75,9 +76,11 @@ module VBlank
         # The recording under way, or nil: read only on the main Ractor.
         attr_reader :under_way
 
-        # A BuildInputs of what the block read as it ran.
-        def recording
-          recorder = new
+        # A BuildInputs of what the block read as it ran. Where +game_folder+ is given, a file read
+        # in the system's temporary folder and not under it makes the record never current, and
+        # +on_temporary_read+, where given, is called with the first one's path.
+        def recording(game_folder: nil, on_temporary_read: nil)
+          recorder = new(game_folder: game_folder, on_temporary_read: on_temporary_read)
           wrap_read_methods
           loaded = $LOADED_FEATURES.dup
           @under_way = recorder
@@ -111,7 +114,7 @@ module VBlank
 
         # A BuildInputs as #to_plain wrote it.
         def from_plain(plain)
-          new(paths: plain.fetch("paths"), settings: plain.fetch("settings"),
+          new(paths: plain.fetch("paths"), settings: plain.fetch("settings"), temporary_file: plain["temporary_file"],
               globs: plain.fetch("globs").map { |glob| Glob.new(**glob.transform_keys(&:to_sym)) })
         end
 
@@ -135,21 +138,26 @@ module VBlank
         end
       end
 
-      def initialize(paths: {}, globs: [], settings: {})
+      def initialize(paths: {}, globs: [], settings: {}, temporary_file: nil, game_folder: nil, on_temporary_read: nil)
         @paths = paths
         @globs = globs
         @settings = settings
         @left_out = [VBlank.root.join("lib").to_s, RbConfig::CONFIG["rubylibdir"]].compact.map { |root| File.join(root, "") }
         @left_out_folders = []
         @temporary_folder = File.expand_path(Dir.tmpdir)
+        @temporary_file = temporary_file
+        @game_folder = game_folder && File.join(File.expand_path(game_folder), "")
+        @on_temporary_read = on_temporary_read
       end
 
       # The paths read, each to its state then; the globs made; the settings read, each to its value.
       attr_reader :paths, :globs, :settings
 
       # Whether everything the build read is as it was: each path in the same state, each glob
-      # finding the same, each setting the same value.
+      # finding the same, each setting the same value, and no temporary file of the game's read.
       def current?
+        return false if @temporary_file
+
         BuildInputs.unrecorded do
           environment = ENV.to_h
           @paths.all? { |path, state| path_state(path, state != FOLDER) == state } &&
@@ -158,7 +166,10 @@ module VBlank
         end
       end
 
-      def to_plain = { "paths" => @paths, "globs" => @globs.map { |glob| glob.to_h.transform_keys(&:to_s) }, "settings" => @settings }
+      def to_plain
+        { "paths" => @paths, "globs" => @globs.map { |glob| glob.to_h.transform_keys(&:to_s) }, "settings" => @settings,
+          "temporary_file" => @temporary_file }
+      end
 
       # --- noting, as the wrapped methods do ---
 
@@ -172,7 +183,9 @@ module VBlank
         return if @left_out.any? { |root| full.start_with?(root) }
 
         BuildInputs.unrecorded do
-          @paths[full] = path_state(full, listed)
+          state = path_state(full, listed)
+          @paths[full] = state
+          note_temporary_read(full, state)
         end
       end
 
@@ -211,6 +224,16 @@ module VBlank
 
       # A folder recorded as asked about is recorded again when it is listed.
       def recorded?(path, listed) = @paths.key?(path) && !(listed && @paths[path] == FOLDER)
+
+      # The first file read in the system's temporary folder, not one of a game kept there: what it
+      # was made from can change while it stays as it is, or is gone by the next start.
+      def note_temporary_read(path, state)
+        return if @temporary_file || !@game_folder || !state.start_with?("file ")
+        return unless path.start_with?(File.join(@temporary_folder, "")) && !path.start_with?(@game_folder)
+
+        @temporary_file = path
+        @on_temporary_read&.call(path)
+      end
 
       def in_left_out_folder?(path) = @left_out_folders.any? { |folder| path == folder || path.start_with?(File.join(folder, "")) }
 

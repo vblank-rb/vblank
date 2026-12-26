@@ -11,6 +11,14 @@ module VBlank
     # The build's memory is the helper's, so it is gone once the helper ends, and the window plays
     # the game with none of it.
     #
+    # ### What the window says while it waits
+    #
+    # A big game takes minutes to build, so the window says more than that it builds: the time it
+    # has waited, which its own clock counts and so moves while the helper says nothing; the phase
+    # of the build and where it has got to; on a first build, that the next start is quick (the
+    # written game is kept, WrittenGames); and how to stop. No percentage, since the build does not
+    # know how much is left (Messages::Progress).
+    #
     # What the helper says, one JSON array a line (#message_line writes one):
     #
     #   ["step", name]            a phase of the build begins
@@ -41,16 +49,20 @@ module VBlank
 
       FRAME_SECONDS = 1 / 60r # How long the window waits for the helper before it draws again
       ENDING_SECONDS = 2 # How long a helper that has said its last is given to end by itself
+      FIRST_BUILD_WORDS = "First build. If the game does not change, the next start is quick."
+      STOP_WORDS = "To stop, press Escape."
+      REBUILDS_WORDS = "This game reads a temporary file. The next start builds the game again."
       TERM_SECONDS = 1 # How long a helper asked to end is given before it is killed
 
-      KINDS = %w[step count detail written refused].freeze # What the helper says, by kind
+      KINDS = %w[step count detail rebuilds written refused].freeze # What the helper says, by kind
 
       # One line of what the helper says.
       def self.message_line(kind, value) = "#{JSON.generate([kind, value])}\n"
 
       # The wait with no window, for a play that has none (a match with --no-window): it shows
-      # nothing and never asks to stop, so the watch ends when the helper does. A refusal is said on
-      # the terminal (#watch's +terminal+) and shown nowhere, so watch it with +refusal_frames+ 0.
+      # nothing and never asks to stop, so the watch ends when the helper does. Each step of the
+      # build and a refusal are said on the terminal (#watch's +terminal+) and shown nowhere, so
+      # watch it with +refusal_frames+ 0.
       class Unseen
         def show_waiting(_lines) = nil
         def stop? = false
@@ -69,14 +81,20 @@ module VBlank
       end
 
       # +io+ is the helper's end of what it says, +pid+ the helper, and +title+ the game's, which
-      # the window says it is building.
-      def initialize(io, pid:, title:)
+      # the window says it is building. +first_build+ is whether no earlier launch built this game,
+      # and +clock+ what the time waited is counted on (Process, or a test's own).
+      def initialize(io, pid:, title:, first_build: false, clock: Process)
         @io = io
         @pid = pid
         @title = title
+        @first_build = first_build
+        @clock = clock
+        @began = now
         @heard = +""
         @step = nil
-        @where = nil
+        @count = nil
+        @detail = nil
+        @terminal = nil
         @written = nil
         @refusal = nil
         @exit_status = nil
@@ -90,6 +108,7 @@ module VBlank
       # been shown (vblank run --pictures; nil for as long as it takes). The device asking to stop
       # while the helper works stops the helper.
       def watch(device, refusal_frames: nil, terminal: nil)
+        say_wait_begins(terminal) if device.is_a?(Unseen)
         until hear_last_message
           device.show_waiting(waiting_lines)
           if device.stop?
@@ -152,9 +171,15 @@ module VBlank
         case kind
         when "step"
           @step = value
-          @where = nil
-        when "count" then @where = value.join("/")
-        when "detail" then @where = value
+          @count = @detail = nil
+          @terminal&.puts(value)
+        when "count"
+          @count = value.join("/")
+          @detail = nil
+        when "detail"
+          @detail = value
+          @count = nil
+        when "rebuilds" then withdraw_first_build_words
         when "written" then @written = value
         when "refused" then @refusal = value
         else
@@ -162,6 +187,13 @@ module VBlank
           @unreadable = true
           @refusal = "The build of #{@title} sent a line the window cannot read: #{line.strip[0, 80]}"
         end
+      end
+
+      # The build read a temporary file, which will not be there at the next start: the window stops
+      # saying that start is quick, and a terminal that was told so is told otherwise.
+      def withdraw_first_build_words
+        @terminal&.puts(REBUILDS_WORDS) if @first_build
+        @first_build = false
       end
 
       # +line+ as [kind, value] when it is one of the helper's messages, else nil.
@@ -203,10 +235,27 @@ module VBlank
         nil
       end
 
+      # The window's lines, top to bottom. The step and detail lines are there, empty, before the
+      # helper says either, so the lines above them do not move when it does.
       def waiting_lines
-        return ["Building #{@title}"] unless @step
+        lines = ["Building #{@title}", "Time so far: #{time_words(now - @began)}", [@step, @count].compact.join("  "), @detail.to_s]
+        lines << FIRST_BUILD_WORDS if @first_build
+        lines << STOP_WORDS
+      end
 
-        ["Building #{@title}", [@step, @where].compact.join("  ")]
+      # What a terminal with no window is told as the wait begins; each step follows as it comes.
+      def say_wait_begins(terminal)
+        @terminal = terminal
+        terminal&.puts("Building #{@title}. To stop, press Ctrl+C.")
+        terminal&.puts(FIRST_BUILD_WORDS) if @first_build
+      end
+
+      def now = @clock.clock_gettime(Process::CLOCK_MONOTONIC)
+
+      # "45 s", or "4 min 12 s" from a minute on.
+      def time_words(seconds)
+        minutes, rest = seconds.to_i.divmod(60)
+        minutes.zero? ? "#{rest} s" : "#{minutes} min #{rest} s"
       end
 
       # The refusal on the device, a frame at a time, until it stops or +frames+ have been shown.

@@ -131,6 +131,10 @@ module VBlank
           false
         end
 
+        # Whether an earlier build of this game was kept here, current or not: a build that fails
+        # takes the record of the last one away and leaves its game.
+        def built_before? = File.file?(record_path) || File.file?(script_path)
+
         # Ready for a build: the folder made, its owner's alone (the root too, when this makes it),
         # and the record of the last build gone, so nothing here is current until the new build is
         # kept.

@@ -9,6 +9,7 @@ require_relative "ruby_compiler/refusal_rewrite"  # The fix a refusal prints
 require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
 require_relative "ruby_compiler/setup_notice"      # Where a setup that runs for long is, said every ten seconds
+require_relative "ruby_compiler/build_place"       # Where a build is in the game's code, told to its progress
 require_relative "ruby_compiler/caller_code"      # The method a line on the stack is part of
 require_relative "ruby_compiler/kept_traces"      # The traces a build sets on the game's code, each set once
 require_relative "ruby_compiler/below_loop"       # The lines of setup below `game_loop`, which Ruby never runs

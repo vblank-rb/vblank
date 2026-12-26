@@ -59,7 +59,8 @@ module VBlank
         Cartridge::BuildYJIT.enable if yjit
         begin
           slot.prepare
-          inputs = BuildInputs.recording do
+          rebuilds = ->(path) { sender.say("rebuilds", path) }
+          inputs = BuildInputs.recording(game_folder: File.dirname(game_file), on_temporary_read: rebuilds) do
             # The command loaded this file already, for the title and console it opens the window
             # with; loading it again here is cheap (VBlank.game only records the game) and keeps
             # nothing of the command's in this process. Loaded inside the recording, as is all the
