@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require "rake/testtask"
+<%- if project.checks_consoles? -%>
+require "vblank/testing/consoles_task"
+<%- end -%>
 
 # `bundle exec rake test` runs the tests in test/.
 Rake::TestTask.new(:test) do |t|
@@ -8,4 +11,11 @@ Rake::TestTask.new(:test) do |t|
   t.warning = false
 end
 
+<%- if project.checks_consoles? -%>
+# `bundle exec rake test:consoles` checks each `play` of the tests on each console's own build.
+VBlank::Testing::ConsolesTask.new do |t|
+  t.consoles = %i[<%= project.consoles.join(" ") %>]
+end
+
+<%- end -%>
 task default: :test

@@ -249,7 +249,7 @@ class TestNewProject < Minitest::Test
     project("sample-game", folder: "sample-game") do |folder, _out, _dir|
       lines = File.read(File.join(folder, "README.md")).lines.grep(/^    bundle [^#]*# /)
 
-      assert_equal 3, lines.size
+      assert_equal 4, lines.size
       assert_equal 1, lines.map { |line| line.index("#") }.uniq.size, lines.join
     end
   end
@@ -472,6 +472,18 @@ class TestNewProject < Minitest::Test
       assert_equal %w[/build/ /.cache/], ignored
       readme = File.read(File.join(folder, "README.md"))
       assert_match(/two consoles or more.*need `--console NAME`/m, readme)
+    end
+  end
+
+  # `rake test:consoles` is written where a console of the game has a checked run to play on.
+  def test_the_project_checks_each_console_where_one_can_be_checked
+    { "gbc" => true, "gba" => false }.each do |console, checks|
+      project("checkers", "--consoles", console) do |folder, _out, _dir|
+        written = %w[Rakefile README.md AGENTS.md].to_h { |file| [file, File.read(File.join(folder, file))] }
+
+        assert_equal checks, written["Rakefile"].include?("VBlank::Testing::ConsolesTask"), console
+        %w[README.md AGENTS.md].each { |file| assert_equal checks, written[file].include?("rake test:consoles"), file }
+      end
     end
   end
 

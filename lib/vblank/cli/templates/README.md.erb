@@ -37,7 +37,8 @@ Type the PATH line again in each new terminal. These steps were tried with Ruby 
 
 If you cannot install libmgba, remove the `gem "ruby-gba-emulator"` line from the
 Gemfile. You can then play, build and test the game. `vblank film`, `vblank compare`
-and `vblank profile` will not work for the Game Boy Advance or the Game Boy Color.
+and `vblank profile` will not work for the Game Boy Advance or the Game Boy Color.<% if project.checks_consoles? %>
+`rake test:consoles` cannot check the Game Boy Color.<% end %>
 <%- end -%>
 
 ## Play, build and test
@@ -45,6 +46,9 @@ and `vblank profile` will not work for the Game Boy Advance or the Game Boy Colo
     <%= bundle %>vblank run <%= project.game_file %>      # play it in a window
     <%= bundle %>vblank build <%= project.game_file %>    # make <%= project.in_words(project.built_files) %> in build/
     <%= bundle %>rake test<%= " " * (project.game_file.length + 8) %># run the test
+<%- if project.checks_consoles? -%>
+    <%= bundle %>rake test:consoles<%= " " * [project.game_file.length - 1, 1].max %># check the test on each console's build
+<%- end -%>
 
 VBlank writes what it makes in `build/`, and never deletes anything in it. You can make everything
 there again, but not a save that an emulator left there, and not a copy of an older build that you
