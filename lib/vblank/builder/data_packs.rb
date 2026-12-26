@@ -112,13 +112,13 @@ module VBlank
         reading = copy_reading_for(from.platform, formats)
         return declare_pack_read_at_start(from, version, reading, &declare) if @build_options.pack_at_start
 
-        copy = from.is_a?(Original::Copy) ? from : from.copy
+        copy = Messages::PhaseLog.timed("data pack: read the copy") { from.is_a?(Original::Copy) ? from : from.copy }
         refuse_copy_without_hash!(copy)
         slots = DSL::PackSlots.new(platform: from.platform)
         yield slots
         refuse_unfilled_slots!(slots)
         refuse_places_not_matching_releases!(slots, from, copy)
-        bytes = copy.read_bytes
+        bytes = Messages::PhaseLog.timed("data pack: read the copy") { copy.read_bytes }
         copy_release = copy.release_record
         copy_release_slots = slots_in_release(slots, copy_release.name)
         # Every slot copied as it is must lie inside the copy, whichever way the pack is made.
@@ -961,8 +961,10 @@ module VBlank
       # routine in parts is built, whole and each part alone, before the cache is asked, since each
       # part's key is made from its program built alone.
       def unpacked_pack(whole, cache, sha1:, build_version:, make_parts:, declared_in: nil)
-        whole.pack_kept([cache, declared_in, sha1, build_version]) do
-          pack_written_by(whole, cache, sha1: sha1, build_version: build_version, make_parts: make_parts, declared_in: declared_in)
+        Messages::PhaseLog.timed("data pack: pack") do
+          whole.pack_kept([cache, declared_in, sha1, build_version]) do
+            pack_written_by(whole, cache, sha1: sha1, build_version: build_version, make_parts: make_parts, declared_in: declared_in)
+          end
         end
       end
 

@@ -157,7 +157,10 @@ module VBlank
       attr_reader :digests
 
       # Whether every file hashes as it did when recorded, and is still there or still not.
-      def unchanged? = @digests.all? { |path, digest| RoutineFiles.digest_of(path) == digest }
+      def unchanged? = first_changed.nil?
+
+      # The first file that does not, or nil.
+      def first_changed = @digests.find { |path, digest| RoutineFiles.digest_of(path) != digest }&.first
     end
   end
 end

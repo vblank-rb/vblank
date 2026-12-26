@@ -64,6 +64,7 @@ module VBlank
                   elsif !kept.worth_trying? then :left_alone
                   else seeded_round_settles?(block, make, kept) ? :accepted : :rejected
                   end
+        say_seed_not_tried(outcome) if seed
         if outcome == :accepted
           seed.note_accepted(kept)
           run_rounds(@first_try, make) if @first_try
@@ -113,6 +114,14 @@ module VBlank
       private def reject_seed(seeded, why)
         seeded&.release_builder if seeded.is_a?(RubyCompiler::GameBlock)
         say_seed_rejected(why)
+      end
+
+      # Says, at the info level, why no seed was tried, where none was.
+      private def say_seed_not_tried(outcome)
+        case outcome
+        when :none then VBlank.logger.info("known seed") { "miss: none is kept for this game and console" }
+        when :left_alone then VBlank.logger.info("known seed") { "left alone: it did not fit the builds before" }
+        end
       end
 
       # Says, at the info level, that a kept seed was not used, and why. Gives false.

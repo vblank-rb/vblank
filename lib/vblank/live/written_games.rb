@@ -115,20 +115,29 @@ module VBlank
         # hold what a match needs to know of the game too (Ruby#build_script's +match+), which a
         # build writes in only when asked.
         def current?(console:, settings:, library:, slices: [], match: false)
-          return false unless File.file?(script_path) && File.file?(record_path) && owners_alone?
+          stale_reason(console: console, settings: settings, library: library, slices: slices, match: match).nil?
+        end
+
+        # Why the game kept here cannot be played as it is (#current?), in words, or nil where it
+        # can; a game that can is marked as used.
+        def stale_reason(console:, settings:, library:, slices: [], match: false)
+          return "no build of it is kept yet" unless File.file?(script_path) && File.file?(record_path)
+          return "others can change the folder it is kept in" unless owners_alone?
 
           record = JSON.parse(File.read(record_path))
-          played = (!match || record["match"] == true) &&
-                   record["format"] == FORMAT && record["console"] == console.to_s &&
-                   record["settings"] == plain_settings(settings) &&
-                   record.fetch("slices", []) == plain_slices(slices) &&
-                   record["ruby"] == RUBY_VERSION && record["library"] == library.to_plain &&
-                   record["game"] == Digest::SHA256.file(script_path).hexdigest &&
-                   BuildInputs.from_plain(record.fetch("inputs")).current?
-          mark_used if played
-          played
+          return "it was built without what a match needs" if match && record["match"] != true
+
+          asked = [FORMAT, console.to_s, plain_settings(settings), plain_slices(slices)]
+          return "it was built in another way" unless asked == [record["format"], record["console"], record["settings"], record.fetch("slices", [])]
+          return "Ruby changed" unless record["ruby"] == RUBY_VERSION
+          return "VBlank changed" unless record["library"] == library.to_plain
+          return "the written game changed" unless record["game"] == Digest::SHA256.file(script_path).hexdigest
+
+          changed = BuildInputs.from_plain(record.fetch("inputs")).first_change
+          mark_used unless changed
+          changed
         rescue JSON::ParserError, KeyError
-          false
+          "its record cannot be read"
         end
 
         # Whether an earlier build of this game was kept here, current or not: a build that fails

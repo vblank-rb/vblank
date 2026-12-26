@@ -50,6 +50,23 @@ class TestWrittenGames < Minitest::Test
     end
   end
 
+  # What the log says of a game that has to be built again (CLI, VBLANK_LOG=info).
+  def test_it_says_why_a_kept_game_cannot_be_played
+    Dir.mktmpdir do |root|
+      read = File.join(root, "sizes.rb")
+      File.write(read, "1\n")
+      asked = { console: :gba, settings: { shade: "2" }, library: LIBRARY_ONE }
+      empty = WrittenGames.new(root, env: {}).slot(game_file: File.join(root, "demo.rb"), console: :gba, settings: { shade: "2" })
+
+      assert_equal "no build of it is kept yet", empty.stale_reason(**asked)
+      slot = kept_slot(root, inputs: BuildInputs.recording { File.read(read) })
+      assert_nil slot.stale_reason(**asked)
+      assert_equal "VBlank changed", slot.stale_reason(**asked, library: LIBRARY_TWO)
+      File.write(read, "2\n")
+      assert_equal "#{read} changed", slot.stale_reason(**asked)
+    end
+  end
+
   # A game written for one slice is not the game written for another, nor for the whole game, and
   # slices given in another order are the same build.
   def test_a_kept_game_belongs_to_the_slices_it_was_built_for
@@ -104,7 +121,7 @@ class TestWrittenGames < Minitest::Test
       end
 
       refute_empty Dir.glob(File.join(repository, ".cache", "vblank", "known", "*.known")), "the build kept no places"
-      assert_predicate inputs, :current?
+      assert_nil inputs.first_change
     end
   end
 
@@ -119,8 +136,8 @@ class TestWrittenGames < Minitest::Test
       first = recorded_pack_build(made, packs, salt)
 
       refute_empty Dir.glob(File.join(packs, "*.pack")), "the build kept no pack"
-      assert_predicate first, :current?
-      assert_predicate recorded_pack_build(made, packs, salt), :current?, "a build that reads the pack kept"
+      assert_nil first.first_change
+      assert_nil recorded_pack_build(made, packs, salt).first_change, "a build that reads the pack kept"
     end
   end
 
@@ -136,7 +153,7 @@ class TestWrittenGames < Minitest::Test
 
       inputs = recorded_pack_build(made, packs, SecureRandom.random_number(1 << 30), reading: levels)
 
-      assert_predicate inputs, :current?
+      assert_nil inputs.first_change
       File.write(levels, "2")
       refute inputs.current?
     end
@@ -215,7 +232,7 @@ class TestWrittenGames < Minitest::Test
       end
     end
 
-    assert_predicate inputs, :current?
+    assert_nil inputs.first_change
   end
 
   # A game can be in the system's temporary folder, and its build lists the folder it is in.

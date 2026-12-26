@@ -144,10 +144,10 @@ module VBlank
         @settings = settings
         @left_out = [VBlank.root.join("lib").to_s, RbConfig::CONFIG["rubylibdir"]].compact.map { |root| File.join(root, "") }
         @left_out_folders = []
-        @temporary_folder = File.expand_path(Dir.tmpdir)
         @temporary_file = temporary_file
         @game_folder = game_folder && File.join(File.expand_path(game_folder), "")
         @on_temporary_read = on_temporary_read
+        @temporary_folder = File.expand_path(Dir.tmpdir)
       end
 
       # The paths read, each to its state then; the globs made; the settings read, each to its value.
@@ -155,15 +155,13 @@ module VBlank
 
       # Whether everything the build read is as it was: each path in the same state, each glob
       # finding the same, each setting the same value, and no temporary file of the game's read.
-      def current?
-        return false if @temporary_file
+      def current? = first_change.nil?
 
-        BuildInputs.unrecorded do
-          environment = ENV.to_h
-          @paths.all? { |path, state| path_state(path, state != FOLDER) == state } &&
-            @globs.all? { |glob| glob_found(glob) == glob.found } &&
-            @settings.all? { |name, value| (name == WHOLE_ENVIRONMENT ? environment_digest(environment) : environment[name]) == value }
-        end
+      # The first thing read that is not as it was, in words ("lib/sizes.rb changed"), or nil.
+      def first_change
+        return "the build read the temporary file #{@temporary_file}" if @temporary_file
+
+        BuildInputs.unrecorded { changed_path || changed_folder_listing || changed_setting }
       end
 
       def to_plain
@@ -233,6 +231,24 @@ module VBlank
 
         @temporary_file = path
         @on_temporary_read&.call(path)
+      end
+
+      def changed_path
+        path, = @paths.find { |each, state| path_state(each, state != FOLDER) != state }
+        "#{path} changed" if path
+      end
+
+      def changed_folder_listing
+        glob = @globs.find { |each| glob_found(each) != each.found }
+        "the files that match #{Array(glob.patterns).join(', ')} changed" if glob
+      end
+
+      def changed_setting
+        environment = ENV.to_h
+        name, = @settings.find { |each, value| (each == WHOLE_ENVIRONMENT ? environment_digest(environment) : environment[each]) != value }
+        return unless name
+
+        name == WHOLE_ENVIRONMENT ? "the environment changed" : "the environment variable #{name} changed"
       end
 
       def in_left_out_folder?(path) = @left_out_folders.any? { |folder| path == folder || path.start_with?(File.join(folder, "")) }

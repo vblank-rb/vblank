@@ -167,6 +167,7 @@ module VBlank
                  pack_at_start: false, features: {}, features_built: nil, starts: {}, left_out: [], on_read: nil,
                  plain_ruby: nil, division: nil, rooms: nil, evaluated: nil, sound: nil, &block)
     refuse_plain_ruby_setting!(plain_ruby)
+    progress = Messages::PhaseLog.around(progress) # each phase and its time, at VBLANK_LOG=info
     block = game_block(block, division: division, rooms: rooms) if block
     # The settings that say how the game is built travel as one value from here on (see
     # {Cartridge::Options}), checked now so a setting that cannot be right stops the build first.
@@ -206,7 +207,7 @@ module VBlank
     # An +evaluated+ game handed in is one an earlier build of this game read, with the same options:
     # reading it again would give the same tree (see #build_measured).
     unless evaluated
-      progress.step("Reading game")
+      progress.step(Messages::PhaseLog::READING_PHASE)
       # A computer's build that makes no cartridge gives the game the screen size it asks for. One
       # that makes a cartridge (a desktop program playing the console's start-up reads the start of
       # one) is laid out on the console's screen, since the cartridge is the console's.

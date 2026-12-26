@@ -1798,7 +1798,9 @@ module VBlank
       # A game whose menu can start a match is written with what a match needs to know of it too.
       facts = match || !menu_match_launch(game_file, game).nil?
       first_build = !slot.built_before? # asked before a helper starts, which removes the record
-      unless slot.current?(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts)
+      stale = slot.stale_reason(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts)
+      VBlank.logger.info("written game") { stale ? "miss: #{stale}" : "hit: it plays with no build" }
+      if stale
         asked = { game_file: game_file, console: console, settings: given_settings, slices: chosen_slices, slot: slot,
                   library: library, match: facts, shell: shell, yjit: options[:yjit] }
         if VBlank::Live::WindowProcess.hands_on_pipe?
@@ -2796,7 +2798,7 @@ module VBlank
 
     # The progress every build of this command writes its phases to. One for the command, so a
     # build that stops can close the line it left open before the reason is printed.
-    def build_progress = @build_progress ||= VBlank::Messages::Progress.to($stderr)
+    def build_progress = @build_progress ||= VBlank::Messages::PhaseLog.around(VBlank::Messages::Progress.to($stderr))
 
     # +error+, which stopped the command, as the error the command ends with, saying +message+.
     #

@@ -24,17 +24,21 @@ module VBlank
 
       module_function
 
-      # Runs the block, marking that this thread reads +found+'s code (a Source::Found).
-      def walking(found)
+      # Runs the block, marking that this thread reads +found+'s code (a Source::Found). The time
+      # the outermost reading takes is the walk's (Messages::PhaseLog).
+      def walking(found, &)
         around = Thread.current.thread_variable_get(WALKED)
         Thread.current.thread_variable_set(WALKED, [found, around].freeze)
-        yield
+        around ? yield : Messages::PhaseLog.timed(Messages::PhaseLog::WALK, &)
       ensure
         Thread.current.thread_variable_set(WALKED, around)
       end
 
       # Notes that this thread begins to read the game for the +number+th time.
-      def note_reading(number) = Thread.current.thread_variable_set(READING, number)
+      def note_reading(number)
+        Thread.current.thread_variable_set(READING, number)
+        Messages::PhaseLog.add_note("game read", "#{number} times") if number && number > 1
+      end
 
       # Runs the block, telling +progress+ every +seconds+ where the calling thread is in the game
       # whose files are under +game_folder+, when that has changed, and telling it nothing is there

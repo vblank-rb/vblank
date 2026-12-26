@@ -68,8 +68,10 @@ module VBlank
             BuildInputs.under_way.note_path(game_file)
             game = load_game(game_file).slice(*slices)
             title = game.title
-            IR::Backends::Ruby.new.build_script(game, slot.writing_path, console: console.to_sym, progress: sender, match: match,
+            progress = Messages::PhaseLog.around(sender)
+            IR::Backends::Ruby.new.build_script(game, slot.writing_path, console: console.to_sym, progress: progress, match: match,
                                                                          shell: shell, settings: settings)
+            progress.done
           end
           slot.keep(inputs, console: console, settings: settings, slices: slices, library: library, match: match)
           sender.say("written", slot.script_path)

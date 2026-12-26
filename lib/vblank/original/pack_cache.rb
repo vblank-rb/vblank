@@ -142,13 +142,18 @@ module VBlank
       def pack_of_routine(routine, sha1:, build_version:, &write)
         index_path = File.join(@folder, "#{index_key(routine, sha1, build_version)}#{INDEX_EXTENSION}")
         indexed = read_index(index_path)
-        if indexed&.files&.unchanged?
+        changed = indexed&.files&.first_changed
+        if indexed && !changed
           kept = read(entry_path(routine.copy_bytes, indexed.program_digest, sha1, build_version))
-          return kept if kept
+          return kept.tap { log_lookup("hit") } if kept
         end
         unpacking = routine.unpacking
         program_digest = PackCache.program_digest(unpacking.program)
-        made = pack_of_program(unpacking, program_digest, sha1, build_version, &write)
+        why = if !indexed then "nothing is kept for this routine and copy"
+              elsif changed then "#{changed} changed"
+              else "the pack kept for it is gone"
+              end
+        made = pack_of_program(unpacking, program_digest, sha1, build_version, why: why, &write)
         store_index(index_path, RoutineIndexEntry.new(program_digest: program_digest, files: routine.files))
         made
       end
@@ -201,6 +206,7 @@ module VBlank
         paths = parts.names.to_h { |name| [name, part_entry_path(unpacking, parts, name, sha1, build_version)] }
         kept = paths.to_h { |name, path| [name, read(path)] }.compact
         missed = parts.names - kept.keys
+        log_lookup(missed.empty? ? "hit" : "miss: #{missed.size} of #{parts.names.size} parts (#{missed.join(', ')})")
         unless missed.empty?
           played = parts.played_for(missed)
           made = play_parts(parts, played, &write)
@@ -249,10 +255,20 @@ module VBlank
       end
 
       # The pack +unpacking+ makes, its program's digest +program_digest+: kept, or made by the block.
-      def pack_of_program(unpacking, program_digest, sha1, build_version)
+      # +why+ is why the routine had to be built to find out (#pack_of_routine), for the log.
+      def pack_of_program(unpacking, program_digest, sha1, build_version, why: nil)
         path = entry_path(unpacking.copy_bytes, program_digest, sha1, build_version)
-        read(path) || store(path) { |temporary| yield temporary, unpacking, nil }
+        kept = read(path)
+        if kept
+          log_lookup(why ? "hit: the same program as before (#{why})" : "hit")
+          return kept
+        end
+        log_lookup("miss: #{why || 'no pack is kept for this program and copy'}")
+        store(path) { |temporary| yield temporary, unpacking, nil }
       end
+
+      # One line a build at the info level: whether the pack was kept.
+      def log_lookup(words) = VBlank.logger.info("data pack cache") { words }
 
       def entry_path(copy_bytes, program_digest, sha1, build_version)
         digest = key_digest(copy_bytes, sha1, build_version)
