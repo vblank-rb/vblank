@@ -3,6 +3,7 @@
 require "digest"
 require "json"
 require "rbconfig"
+require "tmpdir"
 
 module VBlank
   module Live
@@ -13,9 +14,10 @@ module VBlank
     #
     # It records three kinds of thing:
     #
-    #   a path    a file read (its contents), a file or folder asked about (whether it is there,
-    #             its size), or a folder listed (the names in it); kept as the path's state then:
-    #             a file's digest, a folder's names, or that nothing is there
+    #   a path    a file read, or a file or folder asked about (whether it is there, its size), or a
+    #             folder listed; kept as the path's state then: a file's digest, a folder's names,
+    #             or that nothing is there. The system's temporary folder, asked about and not
+    #             listed, is kept as being there
     #   a glob    a Dir.glob or Dir[] and what it found
     #   a setting an environment variable read, and its value then; or the whole environment
     #             (ENV.to_h, ENV.each), kept as a digest of every variable
@@ -23,6 +25,23 @@ module VBlank
     # The Ruby files the build loaded (require, load) are paths too. A path inside VBlank's own
     # library or Ruby's standard library is left out: the library's key and Ruby's version stand
     # for those (WrittenGames).
+    #
+    # ### What is VBlank's own is no input
+    #
+    # A build writes what it learns into caches of VBlank's own (RubyCompiler::KnownSeed,
+    # Original::PackCache), and reads them on the next build. They change nothing about what is
+    # built, and a record of their reads would be out of date as the first build ends, so the next
+    # launch of an unchanged game would build it again. Each cache reads and keeps its own files
+    # unrecorded (.unrecorded). Only those reads are left out: a file of the game's in the same
+    # folder is an input like any other. The temporary folder a build of VBlank's writes in and
+    # reads back is named where it is made (.leave_out).
+    #
+    # A temporary folder the game makes is not left out, since the game can fill it from files no
+    # Ruby read sees (a program it runs). Its files are gone by the next start, so such a game is
+    # built at each start.
+    #
+    # A thread that is noting a read, or runs unrecorded, records nothing; other threads of the
+    # build record as ever.
     #
     # How the reads are seen: the methods Ruby reads files, folders and the environment with are
     # wrapped (PATH_METHODS and the modules after it), each noting what it was asked and then doing
@@ -43,9 +62,14 @@ module VBlank
         {
           IO => %i[read binread readlines foreach],
           File => %i[exist? file? directory? size size? zero? empty? mtime stat lstat ftype readable? symlink?],
-          Dir => %i[children entries each_child foreach exist? empty?]
+          Dir => %i[exist?]
         }
       )
+      # The methods that list the folder they are handed, wrapped as PATH_METHODS are.
+      LISTING_METHODS = Ractor.make_shareable({ Dir => %i[children entries each_child foreach empty?] })
+
+      QUIET = :vblank_build_inputs_quiet # Thread variable: true while the thread records nothing
+      FOLDER = "folder"                  # The state of a folder, and all of it where it was not listed
 
       class << self
         # The recording under way, or nil: read only on the main Ractor.
@@ -71,6 +95,20 @@ module VBlank
         # recorded as a read, when a recording is under way. Does nothing otherwise.
         def note_read(path) = recorder_here&.note_path(path)
 
+        # Runs the block with nothing this thread reads in it recorded: VBlank reading what is its
+        # own, which is no input of the build.
+        def unrecorded
+          before = Thread.current.thread_variable_get(QUIET)
+          Thread.current.thread_variable_set(QUIET, true)
+          yield
+        ensure
+          Thread.current.thread_variable_set(QUIET, before)
+        end
+
+        # Nothing read in +folder+, a temporary folder VBlank made and reads back, is an input of
+        # the build under way.
+        def leave_out(folder) = recorder_here&.leave_out(folder)
+
         # A BuildInputs as #to_plain wrote it.
         def from_plain(plain)
           new(paths: plain.fetch("paths"), settings: plain.fetch("settings"),
@@ -86,6 +124,7 @@ module VBlank
 
           @wrapped = true
           PATH_METHODS.each { |owner, names| owner.singleton_class.prepend(path_noting(names)) }
+          LISTING_METHODS.each { |owner, names| owner.singleton_class.prepend(path_noting(names, listed: true)) }
           Dir.singleton_class.prepend(GlobNoting)
           ENV.singleton_class.prepend(SettingNoting)
           ENV.singleton_class.prepend(EnvironmentNoting)
@@ -100,8 +139,9 @@ module VBlank
         @paths = paths
         @globs = globs
         @settings = settings
-        @busy = false
         @left_out = [VBlank.root.join("lib").to_s, RbConfig::CONFIG["rubylibdir"]].compact.map { |root| File.join(root, "") }
+        @left_out_folders = []
+        @temporary_folder = File.expand_path(Dir.tmpdir)
       end
 
       # The paths read, each to its state then; the globs made; the settings read, each to its value.
@@ -110,14 +150,11 @@ module VBlank
       # Whether everything the build read is as it was: each path in the same state, each glob
       # finding the same, each setting the same value.
       def current?
-        @busy = true
-        begin
+        BuildInputs.unrecorded do
           environment = ENV.to_h
-          @paths.all? { |path, state| path_state(path) == state } &&
+          @paths.all? { |path, state| path_state(path, state != FOLDER) == state } &&
             @globs.all? { |glob| glob_found(glob) == glob.found } &&
             @settings.all? { |name, value| (name == WHOLE_ENVIRONMENT ? environment_digest(environment) : environment[name]) == value }
-        ensure
-          @busy = false
         end
       end
 
@@ -125,48 +162,43 @@ module VBlank
 
       # --- noting, as the wrapped methods do ---
 
-      def note_path(path)
-        return if @busy
+      # +listed+ is whether the names in +path+, a folder, were read.
+      def note_path(path, listed: false)
+        return if quiet?
         return unless path.is_a?(String) || path.respond_to?(:to_path)
 
         full = File.expand_path(path.to_s)
-        return if @paths.key?(full) || @left_out.any? { |root| full.start_with?(root) }
+        return if recorded?(full, listed) || in_left_out_folder?(full)
+        return if @left_out.any? { |root| full.start_with?(root) }
 
-        @busy = true
-        begin
-          @paths[full] = path_state(full)
-        ensure
-          @busy = false
+        BuildInputs.unrecorded do
+          @paths[full] = path_state(full, listed)
         end
       end
 
+      def leave_out(folder)
+        @left_out_folders |= [File.expand_path(folder)]
+        @paths.delete_if { |path, _state| in_left_out_folder?(path) }
+        @globs.delete_if { |glob| glob.patterns.all? { |pattern| in_left_out_folder?(File.expand_path(pattern, glob.base)) } }
+      end
+
       def note_glob(patterns, flags, base, found)
-        return if @busy
+        return if quiet? || Array(patterns).all? { |pattern| in_left_out_folder?(File.expand_path(pattern.to_s, base || Dir.pwd)) }
 
         @globs << Glob.new(patterns: Array(patterns).map(&:to_s), flags: flags, base: File.expand_path(base || Dir.pwd),
                            found: found.sort)
       end
 
       def note_setting(name)
-        return if @busy || @settings.key?(name.to_s)
+        return if quiet? || @settings.key?(name.to_s)
 
-        @busy = true
-        begin
-          @settings[name.to_s] = ENV.to_h[name.to_s]
-        ensure
-          @busy = false
-        end
+        BuildInputs.unrecorded { @settings[name.to_s] = ENV.to_h[name.to_s] }
       end
 
       def note_whole_environment
-        return if @busy || @settings.key?(WHOLE_ENVIRONMENT)
+        return if quiet? || @settings.key?(WHOLE_ENVIRONMENT)
 
-        @busy = true
-        begin
-          @settings[WHOLE_ENVIRONMENT] = environment_digest(ENV.to_h)
-        ensure
-          @busy = false
-        end
+        BuildInputs.unrecorded { @settings[WHOLE_ENVIRONMENT] = environment_digest(ENV.to_h) }
       end
 
       # The name the whole environment is kept under among the settings: no variable's name can be
@@ -175,13 +207,24 @@ module VBlank
 
       private
 
+      def quiet? = Thread.current.thread_variable_get(QUIET)
+
+      # A folder recorded as asked about is recorded again when it is listed.
+      def recorded?(path, listed) = @paths.key?(path) && !(listed && @paths[path] == FOLDER)
+
+      def in_left_out_folder?(path) = @left_out_folders.any? { |folder| path == folder || path.start_with?(File.join(folder, "")) }
+
       def environment_digest(environment) = Digest::SHA256.hexdigest(JSON.generate(environment.sort))
 
-      # A file's digest, a folder's names, or "none".
-      def path_state(path)
+      # A file's digest, or "none", or FOLDER and a digest of the names in it: what was done after
+      # a question about a folder can turn on them. The system's temporary folder is FOLDER alone
+      # unless it was +listed+, since it is asked about to make one in it, and other programs
+      # change its names at any time.
+      def path_state(path, listed)
         if File.file?(path) then "file #{Digest::SHA256.file(path).hexdigest}"
-        elsif File.directory?(path) then "folder #{Digest::SHA256.hexdigest(Dir.children(path).sort.join("\0"))}"
-        else "none"
+        elsif !File.directory?(path) then "none"
+        elsif path == @temporary_folder && !listed then FOLDER
+        else "#{FOLDER} #{Digest::SHA256.hexdigest(Dir.children(path).sort.join("\0"))}"
         end
       end
 
@@ -192,12 +235,12 @@ module VBlank
       # and every Ractor in the process reads files through these.
       #
       # A module whose methods take the path they read first, one for each of +names+.
-      def self.path_noting(names)
+      def self.path_noting(names, listed: false)
         Module.new.tap do |wrapper|
           names.each do |name|
             wrapper.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
               def #{name}(path, *, **, &)
-                ::VBlank::Live::BuildInputs.recorder_here&.note_path(path)
+                ::VBlank::Live::BuildInputs.recorder_here&.note_path(path, listed: #{listed})
                 super
               end
             RUBY
@@ -261,7 +304,7 @@ module VBlank
       # Notes a folder opened (Dir.new, Dir.open), which is then listed.
       module FolderOpenNoting
         def initialize(path, *, **)
-          ::VBlank::Live::BuildInputs.recorder_here&.note_path(path)
+          ::VBlank::Live::BuildInputs.recorder_here&.note_path(path, listed: true)
           super
         end
       end

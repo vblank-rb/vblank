@@ -375,8 +375,16 @@ module VBlank
       def slot_named(name) = slots.find { |slot| slot.name == name }
 
       # The block's run as C where zig is installed, else #run_as_ruby's, else the interpreter's
-      # (#run_fastest says why each).
-      def play_fastest(frames:, stuck_after:)
+      # (#run_fastest says why each). The routine and the copy are read already, so what running
+      # them reads, the program compiled for it and VBlank's cache of those, is no input of a
+      # build (Live::BuildInputs).
+      def play_fastest(frames:, stuck_after:, &block)
+        return played(frames, stuck_after, &block) unless defined?(Live::BuildInputs)
+
+        Live::BuildInputs.unrecorded { played(frames, stuck_after, &block) }
+      end
+
+      def played(frames, stuck_after)
         if IR::Backends::Native::Zig.installed?
           begin
             return yield

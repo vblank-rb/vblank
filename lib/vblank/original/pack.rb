@@ -64,6 +64,8 @@ module VBlank
       # is gone once the pack is read.
       def self.read_from_temporary_file
         Dir.mktmpdir("vblank-pack") do |folder|
+          # VBlank's own folder, so nothing read back from it is an input of the build.
+          Live::BuildInputs.leave_out(folder) if defined?(Live::BuildInputs)
           path = File.join(folder, "made.pack")
           yield path
           read(path)

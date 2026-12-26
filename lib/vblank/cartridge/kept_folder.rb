@@ -190,8 +190,10 @@ module VBlank
       # The folder, made if it is not there, marked as used, and pruned when its turn each day
       # comes.
       def path
-        take_folder
-        prune
+        unrecorded do
+          take_folder
+          prune
+        end
         @path
       end
 
@@ -224,6 +226,10 @@ module VBlank
       end
 
       private
+
+      # Runs the block, the work of keeping a folder, with none of it recorded as what a build read
+      # (Live::BuildInputs), where one is recording.
+      def unrecorded(&) = defined?(Live::BuildInputs) ? Live::BuildInputs.unrecorded(&) : yield
 
       def build_into_hidden_folder_and_rename(target, name)
         building = File.join(@path, "#{BUILDING_PREFIX}#{Process.pid}-#{name}")

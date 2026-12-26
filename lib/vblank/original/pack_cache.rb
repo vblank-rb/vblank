@@ -294,11 +294,13 @@ module VBlank
       # The index entry at +path+, its use marked so pruning keeps it; nil where there is none or it
       # cannot be read.
       def read_index(path)
-        return unless File.file?(path)
+        unrecorded do
+          next unless File.file?(path)
 
-        entry = RoutineIndexEntry.from_json_text(FilesRead.unrecorded { File.read(path) })
-        File.utime(Time.now, Time.now, path)
-        entry
+          entry = RoutineIndexEntry.from_json_text(FilesRead.unrecorded { File.read(path) })
+          File.utime(Time.now, Time.now, path)
+          entry
+        end
       rescue JSON::ParserError, KeyError, TypeError, NoMethodError, SystemCallError
         nil
       end
@@ -307,7 +309,7 @@ module VBlank
       # keeps a pack. A folder that cannot be written loses the entry, and #store has said so.
       def store_index(path, entry)
         temporary = "#{path}.#{Process.pid}.#{Thread.current.object_id}#{PARTIAL_EXTENSION}"
-        FileUtils.mkdir_p(@folder)
+        make_folder
         File.write(temporary, entry.to_json_text)
         File.rename(temporary, path)
       rescue SystemCallError
@@ -316,22 +318,31 @@ module VBlank
         delete_temporary(temporary)
       end
 
+      # The block, run with nothing it reads recorded as the build's input (Live::BuildInputs): the
+      # cache reading and keeping its own files. A pack is made from what its key holds. Only what
+      # runs in the block is left out, so a file of the game's in the same folder is still recorded.
+      def unrecorded(&) = defined?(Live::BuildInputs) ? Live::BuildInputs.unrecorded(&) : yield
+
+      def make_folder = unrecorded { FileUtils.mkdir_p(@folder) }
+
       # Removes a half-written entry that did not get its name. Windows refuses to remove a file
       # somebody holds open, as a virus scanner does a moment after it is written; the pruner
       # removes one left behind.
       def delete_temporary(temporary)
-        File.delete(temporary) if temporary && File.exist?(temporary)
+        unrecorded { File.delete(temporary) if temporary && File.exist?(temporary) }
       rescue SystemCallError
         nil
       end
 
       # A hit's pack, its use marked so pruning keeps it; nil on a miss or an entry that cannot be read.
       def read(path)
-        return unless File.file?(path)
+        unrecorded do
+          next unless File.file?(path)
 
-        cached = FilesRead.unrecorded { Pack.read(path) }
-        File.utime(Time.now, Time.now, path)
-        cached
+          cached = FilesRead.unrecorded { Pack.read(path) }
+          File.utime(Time.now, Time.now, path)
+          cached
+        end
       rescue WrongPack, ArgumentError, Errno::ENOENT, Errno::EACCES
         nil
       end
@@ -345,14 +356,14 @@ module VBlank
         # threads of its own) and other threads of this one, so no build renames another's file.
         temporary = "#{path}.#{Process.pid}.#{Thread.current.object_id}#{PARTIAL_EXTENSION}"
         begin
-          FileUtils.mkdir_p(@folder)
+          make_folder
           File.binwrite(temporary, "")
         rescue SystemCallError => e
           warn_not_cached(e)
           return FilesRead.unrecorded { Pack.read_from_temporary_file { |elsewhere| yield elsewhere } }
         end
         FilesRead.unrecorded { yield temporary }
-        made = FilesRead.unrecorded { Pack.read(temporary) }
+        made = unrecorded { FilesRead.unrecorded { Pack.read(temporary) } }
         store_entry(temporary, path)
         made
       ensure
@@ -364,10 +375,12 @@ module VBlank
       # builds that miss together can be refused. Where the whole entry is there already, another
       # build stored it: nothing is lost and nothing is said.
       def store_entry(temporary, path)
-        File.rename(temporary, path)
-        prune
-      rescue SystemCallError => e
-        warn_not_cached(e) unless stored_by_another_build?(temporary, path)
+        unrecorded do
+          File.rename(temporary, path)
+          prune
+        rescue SystemCallError => e
+          warn_not_cached(e) unless stored_by_another_build?(temporary, path)
+        end
       end
 
       # Whether the entry at +path+ is the one at +temporary+, stored by a build of the same key.

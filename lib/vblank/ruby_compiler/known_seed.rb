@@ -95,7 +95,7 @@ module VBlank
       def read
         file = path # outside the rescue: an error in the key is a fault of the compiler's, never an entry that is missing
         begin
-          Marshal.load(File.binread(file)).tap { mark_used(file) } if File.file?(file)
+          unrecorded { Marshal.load(File.binread(file)).tap { mark_used(file) } if File.file?(file) }
         rescue SystemCallError, EOFError, TypeError, ArgumentError
           nil # a file that cannot be read back whole (Marshal says which) is no seed
         end
@@ -150,10 +150,12 @@ module VBlank
       def keep(entry)
         file = path # outside the rescue, as in #read
         begin
-          FileUtils.mkdir_p(File.dirname(file))
-          keeping = "#{file}.#{Process.pid}.#{rand(1 << 30)}"
-          File.binwrite(keeping, Marshal.dump(entry))
-          File.rename(keeping, file)
+          unrecorded do
+            FileUtils.mkdir_p(File.dirname(file))
+            keeping = "#{file}.#{Process.pid}.#{rand(1 << 30)}"
+            File.binwrite(keeping, Marshal.dump(entry))
+            File.rename(keeping, file)
+          end
         rescue SystemCallError, TypeError
           nil # a place that cannot be dumped (Marshal says TypeError), or a folder that cannot be written, is no seed
         end
@@ -167,9 +169,13 @@ module VBlank
       def folder
         named = Ractor.current[:vblank_known_seed_folder]
         Cartridge::KeptFolder.for("known", matching: "*.known{,.*}", adopt: true,
-                                           from: @block.setup.source_location&.first,
-                                           path: named, env: named ? {} : ENV).path
+                                                  from: @block.setup.source_location&.first,
+                                                  path: named, env: named ? {} : ENV).path
       end
+
+      # The block, run with nothing it reads recorded as the build's input (Live::BuildInputs): a
+      # seed changes no cartridge, so it is no input of the game written out.
+      def unrecorded(&) = defined?(Live::BuildInputs) ? Live::BuildInputs.unrecorded(&) : yield
 
       # Named for the game (where its block is written) and the console and variant it is built for, not for what the file holds:
       # an author edits the game before nearly every build, and the seed is checked each time it is used anyway.

@@ -54,7 +54,8 @@ module VBlank
         return File.join(Dir.home, FOLDER, kind.to_s) unless root
 
         base = File.join(root, FOLDER)
-        keep_out_of_git(base)
+        # Making the folder reads none of the build's inputs (Live::BuildInputs).
+        defined?(Live::BuildInputs) ? Live::BuildInputs.unrecorded { keep_out_of_git(base) } : keep_out_of_git(base)
         File.join(base, kind.to_s)
       end
 

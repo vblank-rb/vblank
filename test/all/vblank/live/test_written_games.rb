@@ -2,8 +2,11 @@
 
 require "test_helper"
 require "stringio"
+require "rbconfig"
 require "tmpdir"
 require "vblank/live"
+require "made_up_original"
+require "securerandom"
 
 # GAMES vblank run wrote out, kept while current (Live::WrittenGames), and the record of what each
 # build read that says whether they are (Live::BuildInputs). test_cli.rb plays the launches; this
@@ -12,6 +15,8 @@ require "vblank/live"
 class TestWrittenGames < Minitest::Test
   # Recording wraps the methods the whole process reads files and the environment with.
   runs_on_the_main_ractor!
+
+  include MadeUpOriginal
 
   WrittenGames = VBlank::Live::WrittenGames
   BuildInputs = VBlank::Live::BuildInputs
@@ -75,6 +80,192 @@ class TestWrittenGames < Minitest::Test
 
       refute_equal before, WrittenGames.library_digest(lib)
     end
+  end
+
+  # What a build keeps in VBlank's own caches is no input of it. The first build writes the places
+  # it learnt and the pack it unpacked, so a record of their reads would be out of date as the
+  # build ends, and the next launch of an unchanged game would build it again.
+  def test_the_places_a_build_keeps_are_no_input_of_it
+    Dir.mktmpdir do |repository|
+      Dir.mkdir(File.join(repository, ".git"))
+      file = File.join(repository, "kept.rb")
+      File.write(file, <<~GAME)
+        VBlank.game "KEPT", consoles: %i[gba] do
+          screen :bitmap
+          x = 0
+          game_loop do
+            pixel x, 1, :white
+            x += 1
+          end
+        end
+      GAME
+      inputs = VBlank::RubyCompiler::KnownSeed.with(folder: nil, forced: true) do
+        BuildInputs.recording { VBlank::Live::BuildHelper.load_game(file).checked_program(err: StringIO.new, console: :gba) }
+      end
+
+      refute_empty Dir.glob(File.join(repository, ".cache", "vblank", "known", "*.known")), "the build kept no places"
+      assert_predicate inputs, :current?
+    end
+  end
+
+  def test_a_pack_a_build_keeps_is_no_input_of_it
+    Dir.mktmpdir do |folder|
+      made = original(folder)
+      packs = File.join(folder, "packs")
+      # A routine nobody has built before, as on a first build: it is compiled then, where the
+      # machine can, into VBlank's cache of compiled programs.
+      salt = SecureRandom.random_number(1 << 30)
+
+      first = recorded_pack_build(made, packs, salt)
+
+      refute_empty Dir.glob(File.join(packs, "*.pack")), "the build kept no pack"
+      assert_predicate first, :current?
+      assert_predicate recorded_pack_build(made, packs, salt), :current?, "a build that reads the pack kept"
+    end
+  end
+
+  # Only the pack cache's own reads are left out: a file of the game's in the folder it names for
+  # its packs is an input like any other.
+  def test_a_file_of_the_games_in_its_pack_folder_is_an_input
+    Dir.mktmpdir do |folder|
+      made = original(folder)
+      packs = File.join(folder, "build")
+      Dir.mkdir(packs)
+      levels = File.join(packs, "levels.txt")
+      File.write(levels, "1")
+
+      inputs = recorded_pack_build(made, packs, SecureRandom.random_number(1 << 30), reading: levels)
+
+      assert_predicate inputs, :current?
+      File.write(levels, "2")
+      refute inputs.current?
+    end
+  end
+
+  # What a build read of a game that keeps its packs in +packs+, its routine told apart by +salt+,
+  # which also reads the file +reading+ where one is given.
+  private def recorded_pack_build(made, packs, salt, reading: nil)
+    BuildInputs.recording do
+      VBlank.build("PACKED", console: :gba, cartridge: false, out: StringIO.new, err: StringIO.new) do
+        screen :bitmap
+        File.read(reading) if reading
+        data_pack(from: made, version: "1", cache: packs) do |slots|
+          slots.numbers :speeds, count: 8, width: :byte, signed: false
+          slots.numbers :made, count: 1, width: :word, signed: false
+          slots.fill_from_copy do |copy, into|
+            copy.copy_bytes at: MadeUpOriginal::SPEEDS_AT, count: 8, into: into[:speeds]
+            into[:made][0] = salt
+          end
+        end
+        game_loop { clear_screen :black }
+      end
+    end
+  end
+
+  # A build reads on more than one thread. One that records nothing, such as the thread that
+  # reports where the build is, must not stop another's reads being recorded.
+  def test_a_thread_that_records_nothing_leaves_another_threads_reads_recorded
+    Dir.mktmpdir do |dir|
+      level = File.join(dir, "level.txt")
+      File.write(level, "1")
+      inputs = BuildInputs.recording do
+        inside = Thread::Queue.new
+        leave = Thread::Queue.new
+        other = Thread.new do
+          BuildInputs.unrecorded do
+            inside << true
+            leave.pop
+          end
+        end
+        inside.pop
+        File.read(level)
+        leave << true
+        other.join
+      end
+
+      File.write(level, "2")
+      refute inputs.current?
+    end
+  end
+
+  # A game can copy its art through a temporary folder of its own, with a program no Ruby read
+  # sees. The copy is what says the art may have changed: it is gone, or another, at the next start.
+  def test_a_temporary_folder_the_game_makes_is_an_input
+    Dir.mktmpdir do |dir|
+      art = File.join(dir, "art.txt")
+      File.write(art, "one")
+      inputs = BuildInputs.recording do
+        Dir.mktmpdir do |scratch|
+          copy = File.join(scratch, "art.txt")
+          system(RbConfig.ruby, "-e", "File.binwrite(ARGV[1], File.binread(ARGV[0]))", art, copy, exception: true)
+          File.read(copy)
+        end
+      end
+
+      File.write(art, "two")
+      refute inputs.current?
+    end
+  end
+
+  # The temporary folder VBlank plays an unpacking into is its own, gone when the pack is read.
+  def test_the_temporary_folder_a_pack_is_made_in_is_no_input
+    inputs = BuildInputs.recording do
+      VBlank::Original::Pack.read_from_temporary_file do |path|
+        VBlank::Original::Pack.holding({ speeds: "ab".b }, sha1: "0" * 40, build_version: "1").write(path)
+      end
+    end
+
+    assert_predicate inputs, :current?
+  end
+
+  # A game can be in the system's temporary folder, and its build lists the folder it is in.
+  def test_a_new_file_in_the_temporary_folder_is_seen_by_a_build_that_listed_it
+    added = File.join(Dir.tmpdir, "vblank-written-games-#{SecureRandom.hex(8)}")
+    inputs = BuildInputs.recording { Dir.children(Dir.tmpdir) }
+
+    File.write(added, "")
+
+    refute inputs.current?
+  ensure
+    FileUtils.rm_f(added)
+  end
+
+  # What a build does after it asks about a folder can turn on what is in it: its time of change
+  # moves when a file is added, and a program the game runs can list it.
+  def test_a_folder_asked_about_is_recorded_with_its_listing
+    questions = {
+      "File.mtime" => ->(dir) { File.mtime(dir) },
+      "Pathname#mtime" => ->(dir) { Pathname(dir).mtime },
+      "File.stat" => ->(dir) { File.stat(dir).nlink },
+      "File.size" => ->(dir) { File.size(dir) },
+      "File.directory?" => ->(dir) { Dir.scan(dir) { nil } if File.directory?(dir) },
+      "Dir.exist?" => ->(dir) { Dir.exist?(dir) }
+    }
+    questions.each do |asked, question|
+      Dir.mktmpdir do |dir|
+        inputs = BuildInputs.recording { question.call(dir) }
+
+        File.write(File.join(dir, "new"), "")
+
+        refute BuildInputs.from_plain(JSON.parse(JSON.generate(inputs.to_plain))).current?, asked
+      end
+    end
+  end
+
+  # The system's temporary folder is asked about to make a folder in it, and every program writes
+  # there, so a question about it records no listing.
+  def test_a_question_about_the_temporary_folder_records_no_listing_of_it
+    added = File.join(Dir.tmpdir, "vblank-written-games-#{SecureRandom.hex(8)}")
+    inputs = BuildInputs.recording do
+      File.directory?(Dir.tmpdir)
+      File.stat(Dir.tmpdir)
+    end
+
+    File.write(added, "")
+
+    assert_predicate BuildInputs.from_plain(JSON.parse(JSON.generate(inputs.to_plain))), :current?
+  ensure
+    FileUtils.rm_f(added)
   end
 
   # A build that stopped part way, its record taken away as it began, leaves nothing current.
