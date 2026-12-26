@@ -14,6 +14,7 @@ require_relative "playthroughs/kept_state"                    # An object of a r
 require_relative "playthroughs/kept_reader"                   # A running game's state by its author's names
 require_relative "playthroughs/unbuilt_game"                  # A game that is checked but has no cartridge
 require_relative "playthroughs/immediate_playing"             # Steps played as each is written
+require_relative "playthroughs/screen_text"                   # The words read off a picture of the screen
 require_relative "playthroughs/window_stepper"                # A game stepped in a window at the console's frame rate
 require_relative "playthroughs/pass_stepper"                  # A game stepped in passes of its loop, not frames
 require_relative "playthroughs/tape"                          # The presses a playthrough made, written down to play again

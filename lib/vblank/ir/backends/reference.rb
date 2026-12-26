@@ -188,6 +188,9 @@ module VBlank
         # #exec_rumble): never on a console whose cartridge has no motor.
         def motor_on? = @motor_on
 
+        # Is the screen shown in blocks now (`pixelate`)? A test that reads words off it asks.
+        def picture_in_blocks? = @block > 1
+
         # The sound program's timeline (IR::SoundTimeline) of the program played, nil before one is:
         # where each blank and wake falls, in the clock of the console the program was played as.
         attr_reader :sound_timeline

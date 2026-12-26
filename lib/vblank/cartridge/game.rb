@@ -276,9 +276,10 @@ module VBlank
         fetch_shared_build(key, err, &checked)
       end
 
-      # What one build of a game gives a play of it: the +program+, and +named_state+, which gives
-      # the table of where that same build keeps each of its author's names (IR::NamedState).
-      PlayedParts = Data.define(:program, :named_state)
+      # What one build of a game gives a play of it: the +program+, +named_state+, which gives the
+      # table of where that same build keeps each of its author's names (IR::NamedState), and
+      # +picture_fonts+, which gives its fonts made of its own pictures (name => Graphics::PictureFont).
+      PlayedParts = Data.define(:program, :named_state, :picture_fonts)
 
       # What a play of this game is made from (Playthroughs::UnbuiltGame): the program
       # #checked_program makes, and the names' table of the build that made it. Another build
@@ -295,10 +296,16 @@ module VBlank
                           on_read: ->(evaluated) { built = evaluated })
         end
         key = first_shared_ask_key(:played, settings, console, true)
-        return PlayedParts.new(program: checked.call(err), named_state: -> { built.named_state_table }) unless key
+        unless key
+          return PlayedParts.new(program: checked.call(err), named_state: -> { built.named_state_table },
+                                 picture_fonts: -> { built.declared_picture_fonts })
+        end
 
-        program, table = fetch_shared_build(key, err) { |words_to| [checked.call(words_to), table_or_error(built)] }
-        PlayedParts.new(program: program, named_state: -> { table.is_a?(Exception) ? raise(table) : table })
+        program, table, fonts = fetch_shared_build(key, err) do |words_to|
+          [checked.call(words_to), table_or_error(built), built.declared_picture_fonts]
+        end
+        PlayedParts.new(program: program, named_state: -> { table.is_a?(Exception) ? raise(table) : table },
+                        picture_fonts: -> { fonts })
       end
 
       # What a shell is built from: the game's +program+ with its pack left out, its +data_pack+

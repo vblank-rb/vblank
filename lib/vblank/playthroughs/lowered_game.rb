@@ -142,6 +142,9 @@ module VBlank
       def screen_height = @console.screen_height
       def frame_gba = @run.screen.shown
 
+      # Is the picture shown in blocks (`pixelate`) now? The interpreter tells.
+      def picture_in_blocks? = @run.picture_in_blocks?
+
       # The picture on screen written as a PNG at +path+, which is handed back, as the emulator's reader
       # writes one (Diagnostics::Verifier#screenshot): a film is made of these.
       def screenshot(path)

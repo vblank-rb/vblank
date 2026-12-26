@@ -6,6 +6,7 @@ verb here; the entries after it tell each one in full.
 ## On this page
 
 - `play GAME do … end` — a game's own test plays it step by step, with assertions between the steps.
+- `assert_text "YOU WIN"` / `refute_text` — in a play, the words a player can see on the screen.
 - `VBlank.playthrough "name" do … end` — scripted presses on a cartridge; `vblank compare`.
 - `assert_heard_alike ours, original, tape, ...` — two cartridges' heard sound held alike; `game.last_frame_sound`.
 - `assert_sounds_like ours, "reference.wav", tape, ...` — a cartridge's sound held to a recording, as a person hears it: loudness, tone, noise floor, muffling.
@@ -55,6 +56,18 @@ verb here; the entries after it tell each one in full.
   - A name two things have does not read, and the failure says how to ask for each: a local and an `@` name of one spelling (`game[:@score]` is always the `@` one), or two locals of one name in two parts. An object the game let go of does not read, since another may be in its place.
   - A sprite or a background does not read this way: use `game.sprite(:name)`. Text with a number in it, such as `"LEVEL #{level}"`, does not read either: test the number.
 - **`game` is the running game**, inside the block. `game.var(:x)` reads a number by the name the game gives it, `game.list(:trail)` reads an Array of numbers, and `game.screenshot("shot.png")` writes the picture. A test class that has a `let(:game)` of its own must give it another name.
+- **`assert_text "YOU WIN"` checks the words on the screen**, and `refute_text` checks that they are not there. Both read the picture a player sees at that moment, so it does not matter how the game drew the words: `draw_text`, `draw_number`, a menu, a canvas letter, or a font of your own pictures. Words that were erased are not found.
+
+  ```ruby
+  assert_text "SCORE 100"     # a label, then a number at any distance on the same row
+  refute_text "PAUSED"
+  ```
+
+  - The words are **whole words on one row, in order**. `"WIN"` is not found in `WINNER`, and `"1"` is not found in `10`. Punctuation next to a word is allowed: `"SCORE"` is found in `SCORE:`. Capitals do not matter in the built-in font, which draws only capitals. **Words on two rows are not one ask**: assert each row by itself.
+  - A letter is found when its shape is in one color that is not behind it or next to it. So words in the background's color are not there, and a fade or a tint does not hide words until the screen is one color.
+  - **Words that are partly there do not count, and `refute_text` fails on them too.** A sprite or a line over a letter, a changed pixel, or words that run off the screen are partly there: a player can still read some of them. The failure says where they are and how many pixels differ. Words with one letter removed or changed to another letter are other words. A line along or through a word, a bar over part of it and dots behind it leave it partly there too. For a word of one or two letters, or a font of pictures, at least one letter must also show whole, so `refute_text` does not find such a word when something covers every letter. The letters of a word must all be one color, except in a font of pictures.
+  - **An ask that art can make is refused**: no letter or number, or a single character that is one or two straight lines, such as `"-"` or `"L"`. Ask for it with the label beside it. A character that no font of the game has is refused too, since the screen can never show it.
+  - **What is not read**: letters that are turned or stretched (`rotate`, `scale`, a turning background), letters in blocks (`pixelate`, where `refute_text` fails), letters that the game draws as tiles or pictures of its own and not as a font, and letters placed farther apart than the font places them. A failure lists the words that can be read, a row at a time. It leaves out a single letter and anything that can be art.
 - **A failure says where it was** and how to see it again. With `assert_equal 120` in the test above, where x is 100, the report is:
 
   ```text

@@ -197,6 +197,9 @@ module VBlank
       # Where the game keeps the value of each of its author's names (Builder#named_state_table).
       def named_state_table = @builder.named_state_table
 
+      # The game's fonts made of its own pictures (Builder#declared_picture_fonts).
+      def declared_picture_fonts = @builder.declared_picture_fonts
+
       # Did the block stop early at a `debug_halt`? A truncated tree is deliberate, so the
       # guardrails and the ROM validation are skipped for one — they would report on a
       # program the author already knows is half a program.

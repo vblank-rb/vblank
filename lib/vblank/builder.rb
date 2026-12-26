@@ -971,6 +971,11 @@ module VBlank
     # (RubyCompiler::PerFrameVerbs#named_state_table); nil for a game with none to tell.
     def named_state_table = nil
 
+    # The game's fonts made of its own pictures (PictureFonts), name => Graphics::PictureFont, for a
+    # play that reads words off its screen (Playthroughs::ScreenText). Nothing else holds them: the
+    # program has only the pictures each letter is drawn as.
+    def declared_picture_fonts = @picture_fonts.dup
+
     # Build every routine body not built yet (+emitted+ holds which are), each into a func
     # node of its own — but, +holding_back+, not the ones #build_last named.
     def emit_bodies(emitted, default_screen_mode, holding_back: false)
