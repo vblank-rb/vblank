@@ -20,6 +20,16 @@ module VBlank
           "The sprite :#{node.declared || node.name}"
         end
 
+        # +node+'s words in the middle of a sentence, for what stands on a row of the screen:
+        # ":ship", "the Array `guards`", "the pool :guard", or "the text" for a letter or a digit.
+        def standing_words(node, arrays)
+          return "the text" unless node.declared
+          return ":#{node.declared}" unless pool?(node)
+
+          local = array_local(node, arrays)
+          local ? "the Array #{local}" : "the pool :#{node.declared}"
+        end
+
         # What one of them is called: a pool's or an Array's is a thing, any other is a sprite.
         def member_word(node) = pool?(node) ? "thing" : "sprite"
 

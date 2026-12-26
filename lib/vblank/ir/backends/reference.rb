@@ -201,6 +201,24 @@ module VBlank
           sprites.each_with_index.sort_by { |_, at| [@obj_layer[at][:level], at] }.map(&:first)
         end
 
+        # The rows of the picture's sprites with more on them than the console draws, top row first
+        # (CrowdedRows::Row), each sprite known by the author's words for it (:name, an Array's
+        # local, "the text"), with those that lose drawn pixels there. None on a console that
+        # counts no sprites on a row. A play asks it after any frame; it is worked out only then.
+        def crowded_rows
+          drawn, sprites = @line_sprites
+          return [] unless drawn
+
+          arrays = @program_played.array_names
+          rows = SpriteLines.crowded_rows(sprites, limit: SpriteLines::Limit.of(@console),
+                                                   table_entries: @console.sprite_pieces_drawn_a_screen,
+                                                   table_from: @console.sprite_table_filled_from, entry_reach: @sprite_entry_reach,
+                                                   screen_width: @screen.width, screen_height: @screen.height) do |at, column, row|
+            sprite_drawn_at?(drawn[at][:picture], column, row)
+          end
+          rows.map { |row| row.named { |at| IR::Guardrails::SpriteWords.standing_words(drawn[at][:object], arrays) } }
+        end
+
         # Whether the cartridge's motor is running on the frame the screen shows now (`rumble`,
         # #exec_rumble): never on a console whose cartridge has no motor.
         def motor_on? = @motor_on
@@ -343,6 +361,7 @@ module VBlank
           @scene = nil             # the scene that last took over (see #take_over)
           @obj_prev = {}           # object name -> [x, y] it was last drawn at (to erase before redrawing)
           @drawn = []              # ...and what this frame put on screen: which picture, where, whose
+          @line_sprites = nil      # ...and, on a console that counts them, the same as rows hold them (#crowded_rows)
           @sprites_hidden = false  # is the next frame drawn without its sprites? (see #exec_hide_sprites)
           @repaints = false        # must the whole view be rebuilt every frame? (decided in collect_definitions)
           @bg_scroll = {}          # background name -> [x, y] its window is currently offset to
@@ -3716,6 +3735,7 @@ module VBlank
         # inside a layer the one drawn last first. Each sprite that loses a slice has it kept as
         # its +:left_out+, which drawing it reads.
         def mark_slices_left_out(drawn)
+          @line_sprites = nil # what stands on the rows of this picture, for #crowded_rows
           limit = SpriteLines::Limit.of(@console)
           entries = @console.sprite_pieces_drawn_a_screen
           return if (limit.nil? && entries.nil?) || drawn.empty?
@@ -3730,6 +3750,14 @@ module VBlank
                                                entry_reach: @sprite_entry_reach,
                                                screen_width: @screen.width, screen_height: @screen.height)
           order.zip(cuts).each { |at, lines| drawn[at][:left_out] = lines if lines }
+          @line_sprites = [order.map { |at| drawn[at] }, sprites]
+        end
+
+        # Whether the sprite picture +name+ is drawn at its pixel (+column+, +row+).
+        def sprite_drawn_at?(name, column, row)
+          picture = @bitmaps[name] or return true
+
+          column >= 0 && column < picture.width && row >= 0 && row < picture.height && picture.drawn_at?((row * picture.width) + column)
         end
 
         # Where the pieces of the picture +name+, drawn in +colors+ (nil for its own), stand in it,

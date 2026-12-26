@@ -184,6 +184,58 @@ module VBlank
         # the pieces in front. +entry_reach+ is how far past the screen's left or top edge a piece
         # still takes an entry, where that is further than the piece's own width or height (#entry_reach).
         def self.left_out(sprites, limit:, screen_width:, screen_height:, table_entries: nil, table_from: :front, entry_reach: nil)
+          cuts, lines = slots_by_line(sprites, screen_width: screen_width, screen_height: screen_height,
+                                               table_entries: table_entries, table_from: table_from, entry_reach: entry_reach)
+          lines.each_value { |on_line| limit_line(on_line, limit, screen_width) } if limit
+          cuts.map do |covered|
+            covered.select! { |_, on_line| on_line.any? { |_, wide, from| from < wide } }
+            covered.empty? ? nil : covered
+          end
+        end
+
+        # The rows of a frame's sprites (#left_out's arguments) that have more on them than +limit+
+        # lets the console draw, top row first (CrowdedRows::Row), each sprite known by its place
+        # in +sprites+. A sprite loses pieces on a row where some pixel the console leaves out there
+        # is a drawn one on the screen: asked of the block, whether the sprite's picture is drawn at
+        # [column, row] of it. A row whose limit leaves out only see-through pixels loses nothing.
+        def self.crowded_rows(sprites, limit:, screen_width:, screen_height:, table_entries: nil, table_from: :front, entry_reach: nil, &drawn)
+          return [] unless limit
+
+          cuts, lines = slots_by_line(sprites, screen_width: screen_width, screen_height: screen_height,
+                                               table_entries: table_entries, table_from: table_from, entry_reach: entry_reach)
+          lines.keys.sort.filter_map do |line|
+            on_line = lines.fetch(line)
+            taken = {}
+            on_line.each do |left, slot, at|
+              piece = CrowdedRows::Taken.of_piece(left, slot[1], screen_width)
+              taken[at] = taken.key?(at) ? taken[at] + piece : piece
+            end
+            row = CrowdedRows::Row.new(line: line, taken: taken, losing: [])
+            next unless row.past(limit)
+
+            limit_line(on_line, limit, screen_width)
+            losing = taken.keys.sort.select { |at| loses_drawn_pixel?(sprites[at], at, cuts[at], line, screen_width, &drawn) }
+            row.with(losing: losing)
+          end
+        end
+
+        # Does +sprite+ ([x, y, places], the +at+th of its frame) lose a drawn pixel on +line+,
+        # where +cuts+ says what is left out of it (#left_out)?
+        def self.loses_drawn_pixel?(sprite, at, cuts, line, screen_width)
+          x, y, = sprite
+          cuts.fetch(line, []).any? do |across, wide, from|
+            ((across + from)...(across + wide)).any? do |col|
+              (x + col).between?(0, screen_width - 1) && left_out_at?(cuts, col, line) &&
+                (!block_given? || yield(at, col, line - y))
+            end
+          end
+        end
+
+        # What each line of a frame holds: for each sprite, by each line a piece of it covers, the
+        # slot of that piece ([across, width, from], +from+ the width until #limit_line says
+        # otherwise), and for each line its slots in the table's order, each [left on the screen,
+        # slot, the sprite's place]. A piece the full table leaves out is on no line.
+        def self.slots_by_line(sprites, screen_width:, screen_height:, table_entries:, table_from:, entry_reach:)
           pieces = sprites.each_with_index.flat_map do |(x, y, places), at|
             places.map { |across, down, wide, tall| [at, across, x + across, y + down, wide, tall] }
           end
@@ -202,14 +254,10 @@ module VBlank
             (top.clamp(0, nil)...[top + tall, screen_height].min).each do |line|
               slot = [across, wide, in_table ? wide : 0]
               (cuts[at][line] ||= []) << slot
-              lines[line] << [left, slot] if in_table
+              lines[line] << [left, slot, at] if in_table
             end
           end
-          lines.each_value { |on_line| limit_line(on_line, limit, screen_width) } if limit
-          cuts.map do |covered|
-            covered.select! { |_, on_line| on_line.any? { |_, wide, from| from < wide } }
-            covered.empty? ? nil : covered
-          end
+          [cuts, lines]
         end
 
         # How far off the screen a piece still takes an entry of +program+'s table, past its left or
@@ -272,7 +320,7 @@ module VBlank
             spent += wide
           end
         end
-        private_class_method :limit_line, :limit_slivers, :limit_pixels
+        private_class_method :limit_line, :limit_slivers, :limit_pixels, :slots_by_line, :loses_drawn_pixel?
 
         # Is column +col+ of a sprite's picture left out on screen line +line+? It is where a piece
         # covering it is left out there, and no piece drawn there covers it.
