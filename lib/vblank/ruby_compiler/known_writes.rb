@@ -79,7 +79,7 @@ module VBlank
           step.callees.each do |name|
             @routine.call(name)&.each { |inner| written_by(inner, found, reached) } if reached.add?(name)
           end
-          [*step.children, *step.attrs.values.grep(Step)].each { |inner| written_by(inner, found, reached) }
+          lines_in(step).each { |inner| written_by(inner, found, reached) }
           found
         end
 
@@ -190,7 +190,10 @@ module VBlank
           @cells[step.attrs[:index]] = NOTHING
         end
 
-        def jumps?(step) = %i[break_repeat next_repeat].include?(step.kind) || step.children.any? { |each| jumps?(each) }
+        # A test's other side is among its operands, not its children.
+        def jumps?(step) = IR::LoopJumps::KINDS.include?(step.kind) || lines_in(step).any? { |each| jumps?(each) }
+
+        def lines_in(step) = [*step.children, *step.attrs.values.grep(Step)]
       end
 
       # What the local +slots+ names is left with after +run+: nil where nothing wrote it, Known,

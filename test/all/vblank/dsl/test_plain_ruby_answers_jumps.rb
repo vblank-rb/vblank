@@ -149,4 +149,48 @@ class TestPlainRubyAnswersJumps < Minitest::Test
       end
     end
   end
+
+  # Setup calls a routine of loops and jumps and then reads what it left, so the build runs the
+  # routine on what it knows: a jump on either side of a test leaves that loop's writes unknown.
+  def test_a_number_setup_reads_after_a_break_on_the_side_of_an_unless
+    agrees("unless break", reads: %i[out lives], passes: 3) do
+      level = rand(5..5)
+      lives = 0
+      out = 0
+      func(:go) do
+        3.times do
+          lives = 5
+          unless level == 0
+            break
+          end
+          lives = 2
+        end
+      end
+      call :go
+      bonus = lives + 1
+      game_loop { out = bonus * 10 }
+    end
+  end
+
+  def test_a_number_setup_reads_after_a_next_on_the_other_side_of_an_if
+    agrees("else next", reads: %i[out lives], passes: 3) do
+      level = rand(5..5)
+      lives = 0
+      out = 0
+      func(:go) do
+        3.times do
+          lives = 5
+          if level == 0
+            lives = 4
+          else
+            next
+          end
+          lives = 2
+        end
+      end
+      call :go
+      bonus = lives + 1
+      game_loop { out = bonus * 10 }
+    end
+  end
 end

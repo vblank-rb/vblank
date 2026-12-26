@@ -87,6 +87,29 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
     assert_match(/If many lines call one method, move its work into a `func`/, err.string)
   end
 
+  # The same copies on the other side of a test are the loop's code as much as any.
+  def test_copies_on_the_other_side_of_a_test_are_counted
+    err = StringIO.new
+    line = __LINE__ + 10
+    VBlank.build("ELSE", console: :gba, out: StringIO.new, err: err) do
+      screen :bitmap
+      spin = var :spin, 0
+      game_loop do
+        if spin == 1
+          fill_rect 0, 0, 40, 8, :green
+        else
+          63.times do |a|
+            63.times do |b|
+              spin += a + b
+            end
+          end
+        end
+      end
+    end
+
+    assert_match(/test_ir_guardrail_frame_from_cartridge\.rb:#{line} is in it 3969 times/, err.string)
+  end
+
   # --- a build that measured its game knows what the loop's own code is worth ---
 
   # A loop too big to fit, in a game the build runs and measures before it places anything.

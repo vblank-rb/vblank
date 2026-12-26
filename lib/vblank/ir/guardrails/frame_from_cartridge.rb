@@ -138,7 +138,7 @@ module VBlank
             kinds_by_line = Hash.new { |lines, line| lines[line] = Hash.new(0) }
             statements = 0
             tally = lambda do |node|
-              node.children.each do |child|
+              node.statement_bodies.each do |child|
                 statements += 1
                 kinds_by_line[child.source.to_s][child.kind] += 1
                 tally.call(child)
