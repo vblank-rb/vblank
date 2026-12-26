@@ -632,6 +632,9 @@ module VBlank
       # list's own insertion sort (DSL::List#sort!, DSL::List#sort_biggest_first!).
       def sort_numbers!(biggest_first: false) = biggest_first ? @list.sort_biggest_first! : @list.sort!
 
+      # Are the items a list of their own, which the list sort can put in order?
+      def sorts_by_list? = true
+
       # The list of the items' numbers, as the build keeps it; the list sort works on it.
       def items_list_name = @list.name
 

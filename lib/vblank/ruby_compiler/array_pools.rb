@@ -718,6 +718,20 @@ module VBlank
 
       def clear = set_size(0)
 
+      # The first +count+ items alone, where +count+ is no more than it holds.
+      def truncate(count) = set_size(count)
+
+      def sorts_by_list? = false
+
+      def put_number(at, number)
+        @pool.items[item_at(at)] = number
+      end
+
+      def move_item(to, from)
+        @pool.list[absent_place(to)] = absent_at(from) if or_nil?
+        @pool.items[item_at(to)] = read_number(from)
+      end
+
       def compact
         kept = @builder.hidden_variable(:copy)
         kept.write_value(0)
@@ -790,11 +804,6 @@ module VBlank
       def set_size(size) = @pool.list[@pool.size_place(start)] = size
       def item_at(at) = @pool.item_place(start, at)
       def absent_place(at) = @pool.absent_place(start, at)
-
-      def move_item(to, from)
-        @pool.list[absent_place(to)] = absent_at(from) if or_nil?
-        @pool.items[item_at(to)] = read_number(from)
-      end
 
       # A test of whether the block's test holds at any item's place.
       def any?

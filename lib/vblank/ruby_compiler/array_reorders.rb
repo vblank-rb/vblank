@@ -206,7 +206,7 @@ module VBlank
         copy = copy_of_room(node, room)
         return taken(copy) if copy.equal?(room)
 
-        copy.sort_numbers!(biggest_first: name == :max)
+        sort_numbers_of(node, copy, biggest_first: name == :max)
         keep = @builder.hidden_variable(:copy)
         keep.write_value(count)
         (copy.size < count).open_branch
@@ -527,13 +527,25 @@ module VBlank
       # own `<=>`.
       def sort_by_comparison(node, room, block)
         return sort_by_own_order(node, room) if block.nil? && room.is_a?(ObjectArrayRoom)
-        return room.sort_numbers! if block.nil?
+        return sort_numbers_of(node, room) if block.nil?
 
         way = comparison_of_items(block)
         return room.sort_numbers!(biggest_first: way == :biggest_first) if way && room.instance_of?(ArrayRoom)
 
         promote_written!(node, block)
         sort_asking(node, room) { |item, held| block_answer(node, block, [item, held]) }
+      end
+
+      # The numbers of +room+ put in order, the smallest first, or the biggest with +biggest_first+:
+      # by the list's own sort where the Array is a list of its own, and by comparing two items at
+      # a time where it is one of a pool of Arrays (ArrayPools).
+      def sort_numbers_of(node, room, biggest_first: false)
+        return room.sort_numbers!(biggest_first: biggest_first) if room.sorts_by_list?
+
+        sort_asking(node, room) do |item, held|
+          first, second = biggest_first ? [held, item] : [item, held]
+          apply(node, first, :<=>, [second], {})
+        end
       end
 
       # `sort!` with no block of +room+, an Array of objects whose class has a `<=>` written in the

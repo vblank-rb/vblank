@@ -5837,6 +5837,29 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_local_given_a_kept_array_then_a_new_one_under_a_test
+    agrees("r = xs, then r = xs.sort, in a test the game makes", reads: %i[n], passes: 6) do
+      xs = [3, 1, 4, 1, 5]
+      n = k = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        xs[0] = s + 2
+        if s > 1
+          r = xs
+          n += r[0]
+          r = xs.sort
+          n += r[0]
+          r[1] += 10
+          n += r[1] + xs[1]
+          top = r.max(2)
+          n += top[0] * 100 + top[1] + (top.size * 7) + r.min(2)[0] + r.sort[4]
+        end
+        n %= 1009
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5
