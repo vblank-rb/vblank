@@ -17,7 +17,7 @@ class TestSaveFileOnTheGenesis < Minitest::Test
   end
 
   def test_a_save_written_to_a_file_starts_a_playthrough_in_it
-    rom = GAME.build_rom(profile: false)
+    rom = GAME.build_rom(profile: false, out: nil, err: nil)
     saving = VBlank.playthrough("score") do
       wait frames: 10
       press :up

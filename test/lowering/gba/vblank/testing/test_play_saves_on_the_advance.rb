@@ -12,7 +12,7 @@ class TestPlaySavesOnTheAdvance < Minitest::Test
   # Battery memory takes a byte as it is written. The record takes several passes, so most of these
   # moments are in the middle of the save.
   def test_on_battery_memory_a_save_cut_off_holds_the_cartridges_bytes
-    rom = PlaySaveGame::BIG.build_rom
+    rom = PlaySaveGame::BIG.build_rom(out: nil, err: nil)
     finished = play_save(PlaySaveGame::BIG, after: 12)
 
     [0, 1, 2, 3, 4, 12].each do |after|
@@ -26,7 +26,7 @@ class TestPlaySavesOnTheAdvance < Minitest::Test
   # Flash is wiped before it is written, and a chip takes a while about it. The interpreter takes
   # longer over a wipe than the emulator's chip does: every byte the play holds, the cartridge has.
   def test_on_flash_a_play_holds_no_byte_that_the_cartridge_does_not
-    rom = PlaySaveGame::BIG_FLASH.build_rom
+    rom = PlaySaveGame::BIG_FLASH.build_rom(out: nil, err: nil)
     finished = play_save(PlaySaveGame::BIG_FLASH, after: 45)
 
     [0, 1, 2, 10, 20, 30, 38, 39].each do |after|
@@ -62,7 +62,7 @@ class TestPlaySavesOnTheAdvance < Minitest::Test
       press :b
       wait frames: 2
     end
-    run = load.play(PlaySaveGame::NEWER.build_rom, save: old.save, in_passes: true)
+    run = load.play(PlaySaveGame::NEWER.build_rom(out: nil, err: nil), save: old.save, in_passes: true)
 
     assert_equal seen, [run.game.var(:best), run.game.var(:coins), run.game.list(:board)]
     assert_equal 10, seen.first
