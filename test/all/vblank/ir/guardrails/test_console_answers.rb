@@ -296,16 +296,17 @@ class TestConsoleAnswers < Minitest::Test
     assert_empty findings(ANY_BUTTON, :gbc)
   end
 
+  # Text that always shows and always loses letters stops the build (Checks::CrowdedSpriteRows).
   def test_a_row_of_more_than_ten_sprites_is_named
-    found = findings(CROWDED, :gbc)
+    found = VBlank::IR::Guardrails::Checks::CrowdedSpriteRows.new.detect(CROWDED.program(console: :gbc))
 
-    assert_equal [:warning], found.map(&:severity)
-    assert_match(/row 20/, found.first.message)
-    assert_match(/10 on any one row/, found.first.message)
+    assert_equal [:error], found.map(&:severity)
+    assert_match(/Row 20\b.*draws 10 sprite pieces on one row/, found.first.message)
   end
 
   def test_the_advances_build_hears_nothing
     [TURNING, SPINNING, SHOULDERS, CROWDED, GHOST].each { |game| assert_empty findings(game, :gba) }
+    assert_empty VBlank::IR::Guardrails::Checks::CrowdedSpriteRows.new.detect(CROWDED.program(console: :gba))
   end
 
   def test_a_color_build_stops_on_a_refusal

@@ -25,7 +25,7 @@ module VBlank
         # +names+ (#sprite_names) is the name each sprite was declared under, which for a sprite
         # given `image:` is not its picture's.
         def standing_words(node, arrays, names = {})
-          return "the text" unless node.declared
+          return Backends::CrowdedRows::TEXT unless node.declared
           return ":#{(node.x.kind == :var_ref && names[node.x.name]) || node.declared}" unless pool?(node)
 
           local = array_local(node, arrays)

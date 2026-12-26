@@ -179,8 +179,9 @@ module VBlank
       # reads its pack as the game starts. `rom.profile` counts the pages `late:` showed at once.
       #++
       def screen(mode, tear_free: false, colors: nil, late: :wait, pace: 60, backdrop: nil, backdrop_place: nil,
-                 pixel_size: 1, shown_rows: nil, size: nil)
+                 pixel_size: 1, shown_rows: nil, size: nil, allow_crowded_rows: false)
         DSL::Condition.refuse_as_option!(:screen, :tear_free, tear_free)
+        DSL::Condition.refuse_as_option!(:screen, :allow_crowded_rows, allow_crowded_rows)
         case mode
         when Symbol
           unless SCREEN_NAMES.include?(mode)
@@ -200,6 +201,7 @@ module VBlank
                 "double-buffered screen. #{mode.inspect} does not support it."
         end
 
+        apply_crowded_rows!(allow_crowded_rows, mode)
         # Remember the mode by name so `sprite` knows which kind to make (a bitmap
         # screen draws sprites in software; a tiled screen uses the console's sprite
         # hardware). A raw register value doesn't map to a friendly name, so it leaves
@@ -229,6 +231,18 @@ module VBlank
         record_shown_screen(node)
         @backdrop_list = followed.with(screen: node) if followed
         node
+      end
+
+      # `allow_crowded_rows: true` on any `screen` line allows such rows for the whole game
+      # (Program#crowded_rows_allowed).
+      private def apply_crowded_rows!(allowed, mode)
+        return unless allowed
+
+        unless mode == :tiled
+          raise ArgumentError, "`allow_crowded_rows:` works only with `screen :tiled`, whose sprites the console " \
+                               "draws. To fix this, move it to that `screen` line."
+        end
+        @program.crowded_rows_allowed = true
       end
 
       # The most pixels a side a screen of the game's own can be. Each runtime keeps a whole picture

@@ -40,6 +40,11 @@ module VBlank
 
           def +(other) = Taken.new(pieces: pieces + other.pieces, strips: strips + other.strips, pixels: pixels + other.pixels)
 
+          # The larger of each count of this and +other+.
+          def most_of(other)
+            Taken.new(pieces: [pieces, other.pieces].max, strips: [strips, other.strips].max, pixels: [pixels, other.pixels].max)
+          end
+
           # The count of one +unit+, :pieces, :strips or :pixels.
           def count(unit)
             case unit
@@ -78,6 +83,8 @@ module VBlank
           end
         end
 
+        TEXT = "the text" # What letters and digits are called on a row
+
         UNITS = { pieces: "sprite pieces", strips: "strips", pixels: "pixels" }.freeze
         WHAT_A_ROW_HOLDS = { pieces: "sprite pieces", strips: "strips of sprites", pixels: "pixels of sprites across" }.freeze
 
@@ -85,17 +92,30 @@ module VBlank
         # +console_title+, which draws to +limit+: the row, how much of how much, what stands there,
         # what loses pieces, and what to do. +whole_squares+ are the words for the sprites whose
         # pictures kept a see-through side in a square of 16, for want of rows in the sprite table.
-        def self.message(row, limit:, console_title:, whole_squares: [])
+        # +note+ is a sentence more that the caller knows of the row, before the last one.
+        def self.message(row, limit:, console_title:, whole_squares: [], note: nil)
           unit = row.past(limit)
           most = { pieces: limit.pieces, strips: limit.slivers, pixels: limit.pixels }.fetch(unit)
           here = row.taken.sort_by { |name, taken| [-taken.count(unit), name] }
-          stand = here.map { |name, taken| "#{name} (#{taken.count(unit)} #{UNITS.fetch(unit)})" }
+          stand = here.map { |name, taken| "#{name} (#{counted(taken.count(unit), unit)})" }
           strip = unit == :strips ? " A strip is 8 pixels of one sprite across." : ""
           "Row #{row.line} of the screen holds #{row.total.count(unit)} #{WHAT_A_ROW_HOLDS.fetch(unit)}.#{strip} " \
             "A #{console_title} draws #{most} #{UNITS.fetch(unit)} on one row. On this row: #{listed(stand)}. " \
-            "So #{listed(row.losing)} #{row.losing.size == 1 ? 'loses' : 'lose'} pieces there. To fix this, try these " \
-            "changes. Put fewer sprites on this row. #{narrower(unit)} Draw what does not move into the tiles of a " \
-            "background, where it stands on the 8-pixel grid.#{kept_squares(unit, row.taken.keys & whole_squares)}"
+            "So #{listed(row.losing)} #{row.losing.size == 1 ? 'loses' : 'lose'} pieces there. " \
+            "#{"#{note} " if note}#{mends(unit, row, whole_squares)} If you want the row to stay like this, add " \
+            "`allow_crowded_rows: true` to `screen :tiled`."
+        end
+
+        # "1 strip", "2 strips".
+        def self.counted(count, unit) = "#{count} #{count == 1 ? UNITS.fetch(unit).delete_suffix('s') : UNITS.fetch(unit)}"
+
+        # What to do about a row past its +unit+, by what stands there.
+        def self.mends(unit, row, whole_squares)
+          return "To fix this, use fewer letters on this row, or move some to another row." if row.taken.keys == [TEXT]
+
+          fewer = row.taken.key?(TEXT) ? "fewer sprites or letters" : "fewer sprites"
+          "To fix this, try these changes. Put #{fewer} on this row. #{narrower(unit)} Draw what does not move into " \
+            "the tiles of a background, where it stands on the 8-pixel grid.#{kept_squares(unit, row.taken.keys & whole_squares)}"
         end
 
         # A square of 16 is two strips on each of its rows, a see-through half too, and two
@@ -120,7 +140,7 @@ module VBlank
 
         # "a", "a and b", "a, b and c".
         def self.listed(words) = words.size < 2 ? words.join : "#{words[0...-1].join(', ')} and #{words.last}"
-        private_class_method :listed, :narrower, :kept_squares
+        private_class_method :listed, :counted, :mends, :narrower, :kept_squares
       end
     end
   end

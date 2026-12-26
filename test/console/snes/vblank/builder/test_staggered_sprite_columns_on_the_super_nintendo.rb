@@ -101,13 +101,14 @@ class TestStaggeredSpriteColumnsOnTheSuperNintendo < Minitest::Test
   # his right side cut from row 10, two lines below his box, and on those lines the six men add a
   # sliver each to the thirty of the ten full blocks under them. The console draws thirty-four, so
   # two are lost from the blocks, which are declared last and so stand in front. Cut on the grid,
-  # nothing is lost here.
+  # nothing is lost here. These sprites never hide or move, so the build stops on the two rows
+  # unless the screen allows them.
   def test_a_full_row_just_under_a_cut_row_loses_slivers
     man = oval(24, 24, 10, 22).join("\n")
     block = Array.new(24, "#" * 24)
     rows = block.join("\n")
     game = program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:block, "#" => :green, "." => :transparent) { rows }
       image(:man, "#" => :red, "." => :transparent) { man }
       6.times { |i| sprite :man, at: [i * 24, 40] }

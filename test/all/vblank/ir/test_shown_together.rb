@@ -591,11 +591,12 @@ end
 class TestShownTogether < Minitest::Test
   include RubyAnswers
 
+  # Twenty letters are more than some consoles draw on a row, and these games accept it.
   MESSAGES = %w[AAAAAAAAAAAAAAAAAAAA BBBBBBBBBBBBBBBBBBBB CCCCCCCCCCCCCCCCCCCC DDDDDDDDDDDDDDDDDDDD EEEEEEEEEEEEEEEEEEEE].freeze
 
   def test_five_ifs_show_the_one_message_named
     assert_shows_each_message(built_program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       messages = scene ShownTogetherIfs
       game_loop { messages.update }
     end)
@@ -603,7 +604,7 @@ class TestShownTogether < Minitest::Test
 
   def test_a_case_shows_the_one_message_named
     assert_shows_each_message(built_program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       messages = scene ShownTogetherCase
       game_loop { messages.update }
     end)
@@ -611,7 +612,7 @@ class TestShownTogether < Minitest::Test
 
   def test_words_picked_before_they_are_drawn
     assert_shows_each_message(built_program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       messages = scene ShownTogetherPicked
       game_loop { messages.update }
     end)
@@ -619,7 +620,7 @@ class TestShownTogether < Minitest::Test
 
   def test_a_method_called_from_each_branch_counts_as_that_branch
     assert_shows_each_message(built_program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       messages = scene ShownTogetherMethods
       game_loop { messages.update }
     end)
@@ -627,7 +628,7 @@ class TestShownTogether < Minitest::Test
 
   def test_an_elsif_chain_shows_the_one_message_of_its_arm
     assert_shows_each_message(built_program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       messages = scene ShownTogetherElsif
       game_loop { messages.update }
     end)
@@ -635,7 +636,7 @@ class TestShownTogether < Minitest::Test
 
   def test_a_scene_whose_line_takes_its_color_from_a_test_counts_on_that_scene_alone
     program = built_program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       where = ShownTogetherPlace.new
       title = scene ShownTogetherShortTitle, where
       match = scene ShownTogetherShortMatch, where
@@ -913,7 +914,7 @@ class TestShownTogether < Minitest::Test
 
   def test_the_same_tests_with_the_change_before_them_count_one
     assert_nil(refusal do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       messages = scene ShownTogetherWriteBefore
       game_loop { messages.update }
     end)
@@ -968,7 +969,7 @@ class TestShownTogether < Minitest::Test
   end
 
   def test_a_row_with_one_message_of_two_is_not_warned_of
-    assert_empty(row_warnings do
+    assert_empty(row_messages do
       screen :tiled
       messages = scene ShownTogetherRowArms
       game_loop { messages.update }
@@ -976,13 +977,15 @@ class TestShownTogether < Minitest::Test
   end
 
   def test_a_row_that_two_lines_can_fill_is_warned_of
-    warnings = row_warnings do
+    warnings = row_messages do
       screen :tiled
       messages = scene ShownTogetherRowWriteBetween
       game_loop { messages.update }
     end
 
-    assert_match(/40 pieces of sprites stand on row 8/, warnings.join)
+    # The letters stand on row 8. Row 11 is the first where a letter that is left out has a pixel
+    # that no letter in front covers.
+    assert_match(/Row 11 of the screen holds 40 sprite pieces/, warnings.join)
   end
 
   def test_lines_kept_apart_by_their_tests_count_as_the_largest_of_them
@@ -994,7 +997,7 @@ class TestShownTogether < Minitest::Test
 
     assert_equal 40, shown_at_once(&game)
     assert_nil refusal(&game)
-    assert_empty row_warnings(&game)
+    assert_empty row_messages(&game)
   end
 
   def test_unless_and_not_equal_keep_lines_apart
@@ -1066,18 +1069,19 @@ class TestShownTogether < Minitest::Test
     e.message
   end
 
-  # The warnings about a crowded row when +game+ is built for the Super Nintendo.
-  private def row_warnings(&game)
+  # What the build tells of a crowded row, warned or refused, when +game+ is built for the Super
+  # Nintendo.
+  private def row_messages(&game)
     evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game),
                                                      options: answer_options(console: :snes))
     findings = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks)
-    findings.warnings.map(&:message).grep(/pieces of sprites stand on row/)
+    findings.findings.map(&:message).grep(/^Row \d+ of the screen holds/)
   end
 
   # A game that draws +lines+ one under the other and nothing else.
   private def lines_alone(*lines)
     b = Builder.new
-    b.screen :tiled
+    b.screen :tiled, allow_crowded_rows: true
     lines.each_with_index { |words, at| b.draw_text words, 8, 8 + (at * 8), :white }
     b.game_loop {}
     b.finalize_program

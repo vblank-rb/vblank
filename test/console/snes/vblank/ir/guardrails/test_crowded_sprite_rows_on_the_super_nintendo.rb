@@ -1,0 +1,59 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "crowded_build_checks"
+
+class TestCrowdedSpriteRowsOnTheSuperNintendo < Minitest::Test
+  include CrowdedBuildChecks
+
+  private def console = :snes
+
+  private def block_size = [16, 16]
+
+  private def block_step = 14
+
+  private def blocks_that_fit = 17
+
+  private def pieces_past_limit = 33
+
+  # Pieces a game gives can lie over each other, and each takes its own strips of a row: here a
+  # picture 24 pixels wide puts up to 6 strips on a row where its width alone would put 3.
+  def test_pieces_that_overlap_count_each_of_their_strips
+    game = proc do
+      screen :tiled
+      image :fig, colors: %i[black red green],
+                  pieces: [[0, 0, [1] * 256], [8, 0, [2] * 256], [4, 16, [1] * 256], [0, 8, [2] * 256]]
+      9.times { |i| sprite :"fig#{i}", image: :fig, at: [i * 25, 32] }
+      game_loop {}
+    end
+
+    assert_left_out_and_refused(game, /Row 32 of the screen holds 36 strips/)
+  end
+
+  # The build cuts the two sides of a picture lit on a band of rows at rows of their own, so a side
+  # stands below the picture's box, on the rows of the blocks under it.
+  def test_a_side_cut_below_the_picture_counts_on_the_rows_it_stands_on
+    test = self
+    game = proc do
+      screen :tiled
+      image(:man, "#" => :red, "." => :transparent) { Array.new(24) { |row| (10..22).cover?(row) ? "#" * 24 : "." * 24 }.join("\n") }
+      image(:block, "#" => :green) { test.lit(24, 24).join("\n") }
+      6.times { |i| sprite :"man#{i}", image: :man, at: [i * 36, 40] }
+      10.times { |i| sprite :"block#{i}", image: :block, at: [(i * 23) % 216, 64] }
+      game_loop {}
+    end
+
+    assert_left_out_and_refused(game, /Row 64 of the screen holds 36 strips/)
+  end
+
+  # The check stops the build of +game+ with a message that matches +says+, and a play of it loses
+  # a pixel that would be seen.
+  private def assert_left_out_and_refused(game, says)
+    run = VBlank::IR::Backends::Reference.new.run(compiled(game), frames: 3)
+    refute_empty run.crowded_rows.reject { |row| row.losing.empty? }, "the play loses nothing"
+
+    finding = only_finding(game)
+    assert_equal :error, finding.severity
+    assert_match says, finding.message
+  end
+end

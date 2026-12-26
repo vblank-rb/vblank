@@ -13,7 +13,7 @@ class TestCrowdedRowsOnTheColor < Minitest::Test
     [10, 11].each do |count|
       test = self
       game = crowd_game(:gbc) do
-        screen :tiled
+        screen :tiled, allow_crowded_rows: true
         image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
         image(:back, "#" => :red) { test.lit(8, 8).join("\n") }
         sprite :back, at: [0, 50]
@@ -39,7 +39,7 @@ class TestCrowdedRowsOnTheColor < Minitest::Test
     [false, true].each do |one_more|
       test = self
       game = crowd_game(:gbc) do
-        screen :tiled
+        screen :tiled, allow_crowded_rows: true
         image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
         10.times { |i| sprite :dot, at: [i * 12, -4] }
         gone = sprite :dot, at: [130, 0]

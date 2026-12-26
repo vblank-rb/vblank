@@ -9406,7 +9406,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   def test_words_ruby_repeats_are_drawn
     agrees("\"A\" * 30", reads: %i[n], passes: 2) do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true # thirty letters on one row, on purpose
       n = 0
       draw_text "A" * 30, 0, 0, :white
       game_loop { n += 1 }
@@ -9415,7 +9415,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   def test_words_a_constant_holds_that_ruby_repeated_are_drawn
     agrees("a constant of \"A\" * 30", reads: %i[n], passes: 2) do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true # thirty letters on one row, on purpose
       n = 0
       draw_text WORDS_OF_TIMES, 0, 0, :white
       game_loop { n += 1 }

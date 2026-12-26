@@ -286,6 +286,14 @@ module VBlank
       # .pieces_built says the shape); nil for a console whose build cuts every picture by the rule.
       def sprite_pieces_built(_program) = nil
 
+      # Whether its build cuts sprite pictures in ways the console's rule cannot see
+      # (#sprite_pieces_built).
+      def build_cuts_sprite_pictures? = false
+
+      # The rows, [top, bottom] from +image+'s top, that the pieces of it can stand on: the whole
+      # squares of its grid where no build cuts it another way.
+      def sprite_cut_lines(image) = [0, (image.height + 7) / 8 * 8]
+
       # Whether a collection the game marks cold (`fast: false`, or a pool too big to share the
       # work memory) IS KEPT IN THE ROOMIER MEMORY ALONE. Where it is, those collections must fit
       # that memory on their own, which the build's memory check counts (Checks::IwramBudget).
@@ -575,6 +583,18 @@ module VBlank
       def sprite_piece_sizes = [[8, 8]].freeze
       # Its build gives up squares of 16×16 where video memory has no room for them (SNES::Art).
       def sprite_pieces_built(program) = lowering.sprite_pieces_built(program)
+      def build_cuts_sprite_pictures? = true
+
+      # A side cut apart (IR::Backends::SpritePieces.staggered_cut) stands from the picture's lit
+      # rows, so it can reach above or below the grid.
+      def sprite_cut_lines(image)
+        top, bottom = super
+        lit = (0...image.height).select { |y| (0...image.width).any? { |x| image.drawn_at?((y * image.width) + x) } }
+        return [top, bottom] if lit.empty?
+
+        left_top, right_bottom = IR::Backends::SpritePieces.staggered_lines(*lit.minmax)
+        [[top, left_top].min, [bottom, right_bottom].max]
+      end
 
       # The chips a cartridge can carry that more than a handful of games used. The one-game chips
       # (the Cx4 of Mega Man X2 and X3, the S-DD1, the SPC7110, the ST010 and the rest) are left out

@@ -20,6 +20,7 @@ class TestTrueOrFalseOptions < Minitest::Test
     end,
     "Builder::DrawOrder#draw_in_order take_turns" => ->(b, on) { b.draw_in_order(take_turns: on) },
     "Builder::Drawing#screen tear_free" => ->(b, on) { b.screen :bitmap, tear_free: on },
+    "Builder::Drawing#screen allow_crowded_rows" => ->(b, on) { b.screen :tiled, allow_crowded_rows: on },
     "Builder::Drawing#pixelate sprites" => ->(b, on) { b.pixelate 4, sprites: on },
     "Builder::Drawing#pixelate status_bar" => ->(b, on) { b.pixelate 4, status_bar: on },
     "Builder::Layers#layer subtract" => ->(b, on) { b.layer(:front, subtract: on) { nil } },

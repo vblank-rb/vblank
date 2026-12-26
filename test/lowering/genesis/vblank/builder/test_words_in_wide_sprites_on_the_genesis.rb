@@ -241,11 +241,12 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       end
     end
 
-    assert_includes errors.string.gsub(/\s+/, " "), "28 sprites stand on row 80"
+    assert_includes errors.string.gsub(/\s+/, " "), "Row 80 of the screen holds 28 sprite pieces"
   end
 
   # One scene's own letters crowd a row, and so do the lines another scene has drawn by the letter,
-  # on the same row of the screen.
+  # on the same row of the screen. A fade can change what shows, so the build warns of the first
+  # crowd rather than stop, and goes on to draw the lines.
   def test_each_row_the_letters_crowd_is_warned_of_beside_one_crowded_already
     errors = StringIO.new
     VBlank.build("ROWS", console: :genesis, out: StringIO.new, err: errors) do
@@ -258,6 +259,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
         draw_text ManyLines[2][0, 12] + ManyLines[3][0, 12], 8, 90, :white
       end
       game_loop do
+        fade :black, 0
         mode += 0
         case mode
         when 0 then call :one
@@ -267,8 +269,8 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
     end
     said = errors.string.gsub(/\s+/, " ")
 
-    assert_includes said, "21 sprites stand on row 80 "
-    assert_includes said, "24 sprites stand on row 80 "
+    assert_includes said, "Row 80 of the screen holds 21 sprite pieces."
+    assert_includes said, "Row 80 of the screen holds 24 sprite pieces."
   end
 
   def test_letters_past_the_sprites_a_game_keeps_are_refused_as_such
@@ -382,7 +384,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
     end
 
     assert_equal 9 + 3, read(built).sprites.size
-    refute_includes errors.string.gsub(/\s+/, " "), "on any one row"
+    refute_includes errors.string.gsub(/\s+/, " "), "of the screen holds"
   end
 
   def test_a_gap_a_wide_sprite_would_pay_for_ends_the_sprite_before_it
@@ -398,59 +400,59 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
   end
 
   def test_live_numbers_count_toward_their_row
-    said = warnings do
+    said = build_messages do
       screen :tiled
       score = 111_111
       4.times { |at| draw_number score, 8 + (at * 50), 8, :white, digits: 6 }
       game_loop { score += 0 }
     end
 
-    assert_includes said, "If every number fills all its places, row 8 of the screen can hold 24 sprites"
-    assert_includes said, "give each number a smaller `digits:`"
+    assert_includes said, "Row 8 of the screen holds 24 sprite pieces."
+    assert_includes said, "only if every number fills all its places"
+    assert_includes said, "A smaller `digits:` on each number stops it."
   end
 
   # Six numbers of one digit each, in four places: six sprites show and the row loses nothing
   # until the numbers grow.
   def test_a_row_only_full_numbers_would_overfill_is_told_so
-    said = warnings do
+    said = build_messages do
       screen :tiled
       lives = 5
       6.times { |at| draw_number lives, at * 40, 8, :white, digits: 4 }
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "If every number fills all its places"
-    refute_includes said, "24 sprites stand on row"
+    assert_includes said, "only if every number fills all its places"
   end
 
   def test_places_filled_with_zeros_are_always_on_their_row
-    said = warnings do
+    said = build_messages do
       screen :tiled
       clock = 5
       4.times { |at| draw_number clock, at * 50, 8, :white, digits: 6, leading_zeros: true }
       game_loop { clock += 0 }
     end
 
-    assert_includes said, "24 sprites stand on row 8 "
-    refute_includes said, "If every number"
+    assert_includes said, "Row 8 of the screen holds 24 sprite pieces."
+    refute_includes said, "only if every number"
   end
 
   # A number shows its last place whatever it is, so 21 numbers of one place always overfill.
   def test_the_last_place_of_a_number_is_always_on_its_row
-    said = warnings do
+    said = build_messages do
       screen :tiled
       lives = 5
       21.times { |at| draw_number lives, at * 12, 8, :white, digits: 1 }
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "21 sprites stand on row 8 "
-    refute_includes said, "If every number"
+    assert_includes said, "Row 8 of the screen holds 21 sprite pieces."
+    refute_includes said, "only if every number"
   end
 
   # A space with nothing in it takes no sprite until the number reaches its place.
   def test_a_space_that_shows_nothing_is_not_on_its_row
-    said = warnings do
+    said = build_messages do
       screen :tiled
       image(:numeral, "#" => :red) { (["#" * 8] * 8).join("\n") }
       image(:nothing, "#" => :red, "." => :transparent) { (["." * 8] * 8).join("\n") }
@@ -460,12 +462,12 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "If every number fills all its places"
+    assert_includes said, "only if every number fills all its places"
   end
 
   # Numerals that are pictures with no space leave a place out altogether until it is reached.
   def test_numerals_of_pictures_with_no_space_are_told_of_full_numbers_too
-    said = warnings do
+    said = build_messages do
       screen :tiled
       image(:numeral, "#" => :red) { (["#" * 8] * 8).join("\n") }
       font :numerals, pictures: (0..9).to_h { |digit| [digit.to_s, :numeral] }
@@ -474,12 +476,12 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "If every number fills all its places"
+    assert_includes said, "only if every number fills all its places"
   end
 
   # A space that is a dot is a sprite in every place the number has not reached.
   def test_a_space_that_shows_something_is_on_its_row_from_the_start
-    said = warnings do
+    said = build_messages do
       screen :tiled
       image(:numeral, "#" => :red) { (["#" * 8] * 8).join("\n") }
       image(:dot, "#" => :red, "." => :transparent) { (["#" + ("." * 7)] * 8).join("\n") }
@@ -489,13 +491,13 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "24 sprites stand on row 8 "
-    refute_includes said, "If every number"
+    assert_includes said, "Row 8 of the screen holds 24 sprite pieces."
+    refute_includes said, "only if every number"
   end
 
   # The nought is 8 pixels wide and the other numerals 24. The row is counted at the widest.
   def test_a_digit_counts_the_pixels_of_its_widest_numeral
-    said = warnings do
+    said = build_messages do
       screen :tiled
       image(:nought, "#" => :red, "." => :transparent) { (["#" * 8 + "." * 16] * 8).join("\n") }
       image(:other, "#" => :red) { (["#" * 24] * 8).join("\n") }
@@ -505,12 +507,12 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { clock += 0 }
     end
 
-    assert_includes said, "336 pixels across"
+    assert_includes said, "holds 336 pixels"
   end
 
   # Row 8 is over only with every place full, and row 40 whatever the numbers are.
   def test_the_row_that_loses_sprites_for_sure_is_the_one_named
-    said = warnings do
+    said = build_messages do
       screen :tiled
       lives = 5
       6.times { |at| draw_number lives, at * 40, 8, :white, digits: 4 }
@@ -518,14 +520,14 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "21 sprites stand on row 40 "
-    refute_includes said, "If every number"
+    assert_includes said, "Row 40 of the screen holds 21 sprite pieces."
+    refute_includes said, "only if every number"
   end
 
   # Before the line is drawn a letter at a time its row is over only with every place full. After,
   # it is over whatever the numbers are, and the build says so too.
   def test_a_row_drawing_by_the_letter_overfills_for_sure_is_warned_of_again
-    said = warnings do
+    said = build_messages do
       screen :tiled
       FieldOfTiles.background(self, 1450)
       lives = 5
@@ -534,14 +536,14 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lives += 0 }
     end
 
-    assert_includes said, "If every number fills all its places"
-    assert_includes said, "44 sprites stand on row 8 "
+    assert_includes said, "only if every number fills all its places"
+    assert_includes said, "Row 8 of the screen holds 44 sprite pieces."
   end
 
   # A letter in one of two colours picks its picture as the game plays. The letters of a line
   # drawn one at a time are still on their row, whichever they show.
   def test_letters_in_two_colors_drawn_one_at_a_time_count_toward_their_row
-    said = warnings do
+    said = build_messages do
       screen :tiled
       FieldOfTiles.background(self, 1460)
       lit = 0
@@ -550,16 +552,16 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { lit = 1 }
     end
 
-    assert_includes said, "21 sprites stand on row 8 "
+    assert_includes said, "Row 8 of the screen holds 21 sprite pieces."
   end
 
   # Ten letters of 32 pixels fill the row, and one more stands at each side of the screen: a
   # pixel on it is counted, and wholly off it is not.
   def test_a_sprite_with_one_pixel_on_the_screen_counts_toward_its_row
-    assert_includes warnings_with_one_more_at(-31), "11 sprites stand on row 8"
-    assert_includes warnings_with_one_more_at(319), "11 sprites stand on row 8"
-    refute_includes warnings_with_one_more_at(-32), "on any one row"
-    refute_includes warnings_with_one_more_at(320), "on any one row"
+    assert_includes warnings_with_one_more_at(-31), "Row 8 of the screen holds 352 pixels"
+    assert_includes warnings_with_one_more_at(319), "Row 8 of the screen holds 352 pixels"
+    refute_includes warnings_with_one_more_at(-32), "of the screen holds"
+    refute_includes warnings_with_one_more_at(320), "of the screen holds"
   end
 
   # "A  B" in one wide sprite is 24 pixels of the row, and its two letters are 16.
@@ -585,7 +587,7 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop {}
     end
 
-    refute_includes errors.string.gsub(/\s+/, " "), "on any one row"
+    refute_includes errors.string.gsub(/\s+/, " "), "of the screen holds"
   end
 
   # Two halves of a row that never show together: the one with the most sprites fits, and the one
@@ -601,62 +603,63 @@ class TestWordsInWideSpritesOnTheGenesis < Minitest::Test
       game_loop { halves.update }
     end
 
-    assert_includes errors.string.gsub(/\s+/, " "), "328 pixels across"
+    assert_includes errors.string.gsub(/\s+/, " "), "holds 328 pixels"
   end
 
   # The console's two limits on a row, each at its edge: 20 sprites, and 320 pixels across, which
   # ten sprites of 32 pixels fill.
   def test_a_row_is_warned_of_one_sprite_past_either_limit_and_not_at_it
-    refute_includes warnings_for_row_of(middle: 20), "on any one row"
-    assert_includes warnings_for_row_of(thin: 21), "21 sprites stand on row 8"
-    refute_includes warnings_for_row_of(wide: 10), "on any one row"
-    assert_includes warnings_for_row_of(wide: 11), "352 pixels across"
-    assert_includes warnings_for_row_of(wide: 10, thin: 1), "328 pixels across"
+    refute_includes warnings_for_row_of(middle: 20), "of the screen holds"
+    assert_includes warnings_for_row_of(thin: 21), "Row 8 of the screen holds 21 sprite pieces"
+    refute_includes warnings_for_row_of(wide: 10), "of the screen holds"
+    assert_includes warnings_for_row_of(wide: 11), "holds 352 pixels"
+    assert_includes warnings_for_row_of(wide: 10, thin: 1), "holds 328 pixels"
   end
 
-  def test_a_row_past_the_consoles_sprites_is_warned_of_with_its_line
-    errors = StringIO.new
-    VBlank.build("ROW", console: :genesis, out: StringIO.new, err: errors) do
+  def test_a_row_past_the_consoles_sprites_is_told_with_its_line
+    said = build_messages do
       screen :tiled
       21.times { |at| draw_text "A", at * 12, 8, :white }
       game_loop {}
     end
-    said = errors.string.gsub(/\s+/, " ")
 
-    assert_includes said, "20 sprites and 320 pixels"
+    assert_includes said, "A Sega Genesis draws 20 sprite pieces on one row."
     assert_includes said, "test_words_in_wide_sprites_on_the_genesis.rb"
   end
 
   private
 
   # What a build says of letters of pictures on row 8, +thin+ of them 8 pixels wide, +middle+ 16
-  # and +wide+ 32, each a sprite. Each width starts at the left edge and goes on to the right, the
-  # eleventh of 32 back at the edge, so that all are on the screen.
+  # and +wide+ 32, each a sprite, the thin ones in front. Each width starts at the left edge and
+  # goes on to the right. The eleventh of 32 stands one pixel right of the first, so that all are on
+  # the screen and a pixel of the first shows where it is left out.
   def warnings_for_row_of(thin: 0, middle: 0, wide: 0)
-    errors = StringIO.new
-    VBlank.build("ROW", console: :genesis, out: StringIO.new, err: errors) do
+    build_messages do
       screen :tiled
       image(:bar8, "#" => :red) { (["#" * 8] * 8).join("\n") }
       image(:bar16, "#" => :red) { (["#" * 16] * 8).join("\n") }
       image(:bar32, "#" => :red) { (["#" * 32] * 8).join("\n") }
       font :bars, pictures: { "A" => :bar8, "B" => :bar16, "C" => :bar32 }
-      thin.times { |at| draw_text "A", at * 8, 8, font: :bars }
       middle.times { |at| draw_text "B", at * 16, 8, font: :bars }
-      wide.times { |at| draw_text "C", (at % 10) * 32, 8, font: :bars }
+      wide.times { |at| draw_text "C", ((at % 10) * 32) + (at / 10), 8, font: :bars }
+      thin.times { |at| draw_text "A", at * 8, 8, font: :bars }
       game_loop {}
+    end
+  end
+
+  # What the build tells of the game: its warnings, or what it refused it for.
+  def build_messages(&)
+    errors = StringIO.new
+    begin
+      VBlank.build("ROW", console: :genesis, out: StringIO.new, err: errors, &)
+    rescue VBlank::BuildError
+      # A row that always loses pieces stops the build, and is told in the same place.
     end
     errors.string.gsub(/\s+/, " ")
   end
 
-  # What a build says of a game.
-  def warnings(&)
-    errors = StringIO.new
-    VBlank.build("ROW", console: :genesis, out: StringIO.new, err: errors, &)
-    errors.string.gsub(/\s+/, " ")
-  end
-
   def warnings_with_one_more_at(column)
-    warnings do
+    build_messages do
       screen :tiled
       image(:bar32, "#" => :red) { (["#" * 32] * 8).join("\n") }
       font :bars, pictures: { "C" => :bar32 }

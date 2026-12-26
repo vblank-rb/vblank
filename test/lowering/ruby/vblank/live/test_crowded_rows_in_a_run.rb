@@ -25,12 +25,18 @@ class TestCrowdedRowsInARun < Minitest::Test
     assert_equal 1, said.lines.size, said
     assert_match(/Row 40 of the screen holds 11 sprite pieces\. A Game Boy Color draws 10 /, said)
     assert_match(/:man\d+/, said)
+    assert_match(/:man0 \(1 sprite piece\)/, said)
     assert_match(/pieces there\. To fix this/, said)
     assert_match(/Make a wide picture narrower/, said)
   end
 
   def test_a_row_at_the_limit_says_nothing
     assert_empty played(men_game(:gbc, rows: { 40 => 10 }), frames: 10)
+  end
+
+  # A game that accepts its crowded rows is told nothing as it plays either.
+  def test_a_game_that_allows_crowded_rows_says_nothing
+    assert_empty played(men_game(:gbc, rows: { 40 => 11 }, allowed: true), frames: 10)
   end
 
   def test_the_super_nintendo_counts_its_strips
@@ -89,10 +95,10 @@ class TestCrowdedRowsInARun < Minitest::Test
   private def headless(frames) = VBlank::Live::Headless.new(frames: frames)
 
   # +rows+ sprites of +wide+ by +tall+ pixels, by the row they stand on.
-  private def men_game(console, rows:, wide: 8, tall: 8)
+  private def men_game(console, rows:, wide: 8, tall: 8, allowed: false)
     art = Array.new(tall) { "#" * wide }.join("\n")
     compiled_program(options: VBlank::Cartridge::Options.new(console: console)) do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: allowed
       image(:man, "#" => :red) { art }
       number = 0
       rows.each do |row, count|

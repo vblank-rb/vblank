@@ -364,7 +364,7 @@ module VBlank
           return if drawn.equal?(program)
 
           unjoined = IR::TextLines.joined(program).length - IR::TextLines.joined(drawn).length
-          findings.concat(IR::Guardrails::Checks::ConsoleAnswers.new.rows_newly_crowded(program, drawn))
+          findings.concat(IR::Guardrails::Checks::CrowdedSpriteRows.new.rows_newly_crowded(program, drawn))
           lines, them = unjoined == 1 ? ["1 line", "it"] : ["#{unjoined} lines", "them"]
           findings << IR::Guardrails::Finding.new(
             check: :text_drawn_by_the_letter, severity: :warning, node: :program,

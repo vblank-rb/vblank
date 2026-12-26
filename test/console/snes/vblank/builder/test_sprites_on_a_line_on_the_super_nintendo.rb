@@ -26,7 +26,7 @@ class TestSpritesOnALineOnTheSuperNintendo < Minitest::Test
   # 50..53, the red one alone on 46..49.
   def test_the_thirty_third_sprite_on_a_line_is_left_out_of_that_line
     game = program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:red_dot, "r" => :red) { (["r" * 8] * 8).join("\n") }
       image(:green_dot, "g" => :green) { (["g" * 8] * 8).join("\n") }
       sprite :red_dot, at: [0, 46]
@@ -46,7 +46,7 @@ class TestSpritesOnALineOnTheSuperNintendo < Minitest::Test
   def test_the_sprite_in_front_loses_its_slivers_past_thirty_four
     test = self
     game = program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:red_square, "r" => :red) { test.square_rows(:red) }
       image(:green_square, "g" => :green) { test.square_rows(:green) }
       17.times { |i| sprite :green_square, at: [i * 14, 100] }
@@ -66,7 +66,7 @@ class TestSpritesOnALineOnTheSuperNintendo < Minitest::Test
   def test_a_sliver_off_the_screen_takes_no_time
     test = self
     game = program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:red_square, "r" => :red) { test.square_rows(:red) }
       image(:green_square, "g" => :green) { test.square_rows(:green) }
       sprite :green_square, at: [-12, 100]
@@ -145,7 +145,7 @@ class TestSpritesOnALineOnTheSuperNintendo < Minitest::Test
   # back, the top of the sprite drawn first, are left out. Drawn as squares they would be 17.
   def test_a_crowded_screens_pictures_cut_small_crowd_a_line_as_pieces
     game = program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       colors :ink, %i[transparent red green]
       image :word, width: 16, height: 16, colors: :ink, places: Array.new(256) { 1 }
       random = Random.new(9)

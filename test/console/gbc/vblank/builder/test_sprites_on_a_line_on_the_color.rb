@@ -21,7 +21,7 @@ class TestSpritesOnALineOnTheColor < Minitest::Test
   # eleven pieces on lines 40..43, the red one alone on 36..39.
   private def crowded_line
     program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:red_square, "r" => :red) { (["r" * 8] * 8).join("\n") }
       image(:green_square, "g" => :green) { (["g" * 8] * 8).join("\n") }
       sprite :red_square, at: [0, 36]

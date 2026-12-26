@@ -13,7 +13,7 @@ class TestCrowdedRowsOnTheGenesis < Minitest::Test
     [20, 21].each do |count|
       test = self
       game = crowd_game(:genesis) do
-        screen :tiled
+        screen :tiled, allow_crowded_rows: true
         image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
         image(:back, "#" => :red) { test.lit(8, 8).join("\n") }
         sprite :back, at: [0, 50]
@@ -34,7 +34,7 @@ class TestCrowdedRowsOnTheGenesis < Minitest::Test
     [false, true].each do |one_more|
       test = self
       game = crowd_game(:genesis) do
-        screen :tiled
+        screen :tiled, allow_crowded_rows: true
         image(:bar, "#" => :red) { test.lit(32, 8).join("\n") }
         image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
         sprite :bar, at: [-16, 80]
@@ -61,7 +61,7 @@ class TestCrowdedRowsOnTheGenesis < Minitest::Test
     [false, true].each do |one_more|
       test = self
       game = crowd_game(:genesis) do
-        screen :tiled
+        screen :tiled, allow_crowded_rows: true
         image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
         20.times { |i| sprite :dot, at: [i * 12, -4] }
         gone = sprite :dot, at: [260, 0]

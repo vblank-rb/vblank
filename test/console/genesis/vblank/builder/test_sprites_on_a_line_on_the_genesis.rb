@@ -25,7 +25,7 @@ class TestSpritesOnALineOnTheGenesis < Minitest::Test
   # 50..53, the red one alone on 46..49.
   def test_the_twenty_first_sprite_on_a_line_is_left_out_of_that_line
     game = program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:red_dot, "r" => :red) { (["r" * 8] * 8).join("\n") }
       image(:green_dot, "g" => :green) { (["g" * 8] * 8).join("\n") }
       sprite :red_dot, at: [0, 46]
@@ -44,7 +44,7 @@ class TestSpritesOnALineOnTheGenesis < Minitest::Test
   # drawn only its first eight.
   def test_the_sprite_that_crosses_three_hundred_twenty_pixels_is_cut
     game = program do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:red_bar, "r" => :red) { (["r" * 24] * 8).join("\n") }
       image(:green_bar, "g" => :green) { (["g" * 24] * 8).join("\n") }
       sprite :red_bar, at: [0, 50]
@@ -63,7 +63,7 @@ class TestSpritesOnALineOnTheGenesis < Minitest::Test
   def test_a_sprite_off_the_edge_spends_its_whole_width
     [true, false].each do |edge|
       game = program do
-        screen :tiled
+        screen :tiled, allow_crowded_rows: true
         image(:red_dot, "r" => :red) { RED_DOT_ROWS }
         image(:green_bar, "g" => :green) { GREEN_BAR_ROWS }
         sprite :red_dot, at: [310, 50]

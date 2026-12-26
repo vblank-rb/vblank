@@ -45,7 +45,7 @@ class TestCrowdedRowsOnTheSuperNintendo < Minitest::Test
   def test_one_strip_past_the_limit
     test = self
     game = crowd_game(:snes) do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:square, "#" => :red) { test.lit(16, 16).join("\n") }
       image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
       17.times { |i| sprite :square, at: [i * 14, 100] }
@@ -63,7 +63,7 @@ class TestCrowdedRowsOnTheSuperNintendo < Minitest::Test
     [32, 33].each do |count|
       test = self
       game = crowd_game(:snes) do
-        screen :tiled
+        screen :tiled, allow_crowded_rows: true
         image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
         image(:back, "#" => :red) { test.lit(8, 8).join("\n") }
         sprite :back, at: [0, 50]
@@ -84,7 +84,7 @@ class TestCrowdedRowsOnTheSuperNintendo < Minitest::Test
     [false, true].each do |one_more|
       test = self
       game = crowd_game(:snes) do
-        screen :tiled
+        screen :tiled, allow_crowded_rows: true
         image(:square, "#" => :red) { test.lit(16, 16).join("\n") }
         image(:dot, "#" => :green) { test.lit(8, 8).join("\n") }
         17.times { |i| sprite :square, at: [i * 14, -8] }
@@ -140,13 +140,14 @@ class TestCrowdedRowsOnTheSuperNintendo < Minitest::Test
 
   private def shown(name, art, x, y, color) = CrowdedRowChecks::Shown.new(name: name, art: art, x: x, y: y, color: color)
 
-  # Six men lit on rows 10 to 22 at y 40 over ten full blocks of 24×24 at y 64.
+  # Six men lit on rows 10 to 22 at y 40 over ten full blocks of 24×24 at y 64. These sprites
+  # never hide or move, so the build stops on their rows unless the screen allows them.
   private def men_over_blocks
     man = oval(24, 24, 10, 22)
     block = lit(24, 24)
     test = self
     game = crowd_game(:snes) do
-      screen :tiled
+      screen :tiled, allow_crowded_rows: true
       image(:block, "#" => :green, "." => :transparent) { test.lit(24, 24).join("\n") }
       image(:man, "#" => :red, "." => :transparent) { man.join("\n") }
       6.times { |i| sprite :man, at: [i * 24, 40] }

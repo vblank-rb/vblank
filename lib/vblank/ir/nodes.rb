@@ -1973,6 +1973,10 @@ module VBlank
       # (Builder::Drawing#apply_screen_size!). Absent on a console's build, whose screen is fixed,
       # and for a game that asks none. The game is laid out and played on it (#described_console).
       #
+      # +crowded_rows_allowed+ is set where the game's author has seen a row with more sprites than
+      # a console draws and accepts it (`screen :tiled, allow_crowded_rows: true`): no build or run
+      # says anything of such a row. No backend reads it to draw the game.
+      #
       # +verbs_written+ is the names of the verbs the game wrote that are written in other verbs
       # and leave no step of their own: a `pulse` is a sprite's size walked every frame, an iris a
       # light's. The steps say what the program does, which is all a backend needs, but not which
@@ -1987,7 +1991,7 @@ module VBlank
                  fraction_vars: :list, fraction_lists: :list, sprite_readings: :list, background_readings: :list,
                  players: :list, verbs_written: :list,
                  for_computer: :flag, for_unpacking: :flag, border: :text, border_size: :list, pixel_size: :int,
-                 shown_rows: :list, screen_size: :list, start_file: :start_file, mix_rate: :int, main_volume: :int, computer_controls: :list,
+                 shown_rows: :list, screen_size: :list, crowded_rows_allowed: :flag, start_file: :start_file, mix_rate: :int, main_volume: :int, computer_controls: :list,
                  pools: :pool_shapes
         accesses_nothing
 

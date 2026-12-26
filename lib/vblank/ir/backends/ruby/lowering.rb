@@ -46,6 +46,7 @@ module VBlank
             whole = @program.pictures_with_whole_blank_sides(@program.described_console.name)
             kept = sprites.zip(words).filter_map { |node, word| word unless (node.poses & whole).empty? }.uniq
             "RG_CONSOLE_TITLE = #{@program.described_console.title.inspect}.freeze\n" \
+              "RG_CROWDED_ROWS_ALLOWED = #{@program.crowded_rows_allowed == true}\n" \
               "RG_SPRITE_WORDS = [#{names.map(&:inspect).join(', ')}].freeze\n" \
               "RG_SPRITE_WORD_OF = [#{words.map { |word| names.index(word) }.join(', ')}].freeze\n" \
               "RG_WHOLE_SQUARE_SPRITE_WORDS = [#{kept.map(&:inspect).join(', ')}].freeze\n"

@@ -233,6 +233,41 @@ module VBlank
           end
         end
 
+        # What one sprite at +x+, +y+ with +places+ (#picture_places) puts on each row of the
+        # screen: line => CrowdedRows::Taken, as #taken_on counts a row.
+        def self.taken_by_line(places, x, y, screen_width:, screen_height:)
+          places.each_with_object({}) do |(across, down, wide, tall), lines|
+            left = x + across
+            top = y + down
+            next unless left > -wide && left < screen_width && top > -tall
+
+            piece = CrowdedRows::Taken.of_piece(left, wide, screen_width)
+            (top.clamp(0, nil)...[top + tall, screen_height].min).each do |line|
+              lines[line] = lines.key?(line) ? lines[line] + piece : piece
+            end
+          end
+        end
+
+        # The most +image+ at +x+, +y+ can put on each row (#taken_by_line) however a console's
+        # build cuts it, asked before the build. The build's pieces stand inside the areas taken
+        # here: a picture made of pieces keeps those, and pieces that overlap each take their own
+        # strips. Any other is cut into squares that stand between the rows of +cut_rows+, [top,
+        # bottom] from the picture's top (Console::Kit#sprite_cut_lines). Each strip of an area can
+        # be a piece of its own, and an area partly off the screen still spends all its pixels.
+        def self.most_taken_by_line(image, x, y, cut_rows:, screen_width:, screen_height:)
+          areas = if image.pieces
+                    image.pieces.map do |dx, dy, own|
+                      side = Assets::Image.side(own)
+                      [dx, dy, side, side]
+                    end
+                  else
+                    top, bottom = cut_rows
+                    [[0, top, (image.width + SLIVER - 1) / SLIVER * SLIVER, bottom - top]]
+                  end
+          taken_by_line(areas, x, y, screen_width: screen_width, screen_height: screen_height)
+            .transform_values { |taken| taken.with(pieces: taken.strips) }
+        end
+
         # What each line of a frame holds: for each sprite, by each line a piece of it covers, the
         # slot of that piece ([across, width, from], +from+ the width until #limit_line says
         # otherwise), and for each line its slots in the table's order, each [left on the screen,

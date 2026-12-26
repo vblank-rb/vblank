@@ -81,13 +81,23 @@ module VBlank
 
           lit = grid.flat_map { |(_, down), numbers| numbers.each_index.reject { |i| numbers[i].zero? }.map { |i| down + (i / SIZE) } }
           first, last = lit.minmax
-          tall = (last - first + SIZE) / SIZE * SIZE
+          left_top, right_bottom = staggered_lines(first, last)
+          tall = right_bottom - first
           left = columns.first([2 * ((columns.length + 3) / 4), columns.length - 1].min)
-          sides = [[left, last + 1 - tall], [columns - left, first]]
+          sides = [[left, left_top], [columns - left, first]]
           return nil if tall == rows.length * SIZE && sides.all? { |_, top| top == rows.first }
 
           staggered = cut_sides(sides, tall, width, height, &place)
           as_cheap?(staggered, grid, width, height, split_blank_sides) ? staggered : nil
+        end
+
+        # How far the sides of a picture lit from row +first+ to row +last+ reach once cut apart
+        # (#staggered_cut), as [top, bottom] in rows from the picture's top: the left side ends on
+        # the last lit row and the right side starts on the first, each a whole number of squares
+        # tall.
+        def self.staggered_lines(first, last)
+          tall = (last - first + SIZE) / SIZE * SIZE
+          [last + 1 - tall, first + tall]
         end
 
         # Is every square of a block of +columns+ by +rows+ drawn in +grid+?
