@@ -147,6 +147,24 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # The project's test plays the game with `play`, whose own constants come before the game's.
+  def test_a_name_the_test_tools_use_is_given_a_constant_of_the_games_own
+    project("running-game", folder: "running-game") do |folder, _out, _dir|
+      assert_match(/^RunningGameGame = VBlank\.game/, game_of(folder, "running-game"))
+    end
+  end
+
+  def test_the_test_written_plays_the_game_and_checks_what_a_player_gets
+    project("checkers") do |folder, _out, _dir|
+      test = File.read(File.join(folder, "test", "test_checkers.rb"))
+
+      assert_match(/include VBlank::Testing::Play$/, test)
+      assert_match(/^    play Checkers do$/, test)
+      %w[assert_text assert_shown assert_played].each { |check| assert_includes test, check }
+      refute_match(/game_player|frames: 1\)/, test)
+    end
+  end
+
   # play.rb holds the buttons to film the game with, so a game named play keeps them in another.
   def test_a_game_named_play_keeps_its_buttons_in_another_file
     project("play", folder: "play") do |folder, _out, _dir|

@@ -19,6 +19,28 @@ Do not keep the paddle because it is there.
 - Play it in a window, when a person plays: `<%= bundle %>vblank run <%= project.game_file %>`
 - Read about a command: `<%= bundle %>vblank run --help`
 
+## Tests
+
+Write two kinds of test, in this order.
+
+1. Test the rules of the game as plain Ruby, with no playing. Put the rules in a
+   class of their own file, and give it a board drawn as text, which the person
+   can read.
+2. Then play the game, for a few things that only a play can show. Write
+   `include VBlank::Testing::Play` in the test class, as `<%= project.test_file %>` does.
+
+In a play:
+
+- Check what the player gets: `assert_text` for words on the screen,
+  `assert_shown` for a sprite, `assert_played` for a sound or a song. Read a
+  variable of the game with `game[:name]`.
+- Do not count frames to know where the game is. Use `wait_until` with words that
+  say what you wait for.
+- Give a number a name, such as `CENTER_SQUARE = 4`, or check something that a
+  person can see.
+- When a check fails, read all of the message. It gives the steps, the buttons, a
+  picture of the screen and the command that plays the same buttons again.
+
 ## See what the game does
 
 After a change that a player can see:

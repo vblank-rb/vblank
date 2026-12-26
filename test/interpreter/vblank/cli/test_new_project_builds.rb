@@ -69,7 +69,7 @@ class TestNewProjectBuilds < Minitest::Test
         refute_match(/warning/i, out)
         assert_equal consoles == "all" ? VBlank::Console.kits.size : 1, built.uniq.size, out
         built.each { |file| assert_path_exists File.join(folder, file) }
-        assert_match(/1 runs, \d+ assertions, 0 failures, 0 errors/, run!(folder, RUBY, RAKE, "test"))
+        assert_match(/3 runs, \d+ assertions, 0 failures, 0 errors/, run!(folder, RUBY, RAKE, "test"))
       end
     end
   end

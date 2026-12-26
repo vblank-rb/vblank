@@ -37,7 +37,69 @@ VBlank stops the build when the game would not work on the console. Read the mes
 
 ## Check that it still works
 
-A test plays the game, holds buttons, and reads your variables by their names. The new project has one, `test/test_pong.rb`:
+Write two kinds of test, in this order.
+
+**First, test the rules of your game as plain Ruby.** A rule such as who has three in a row needs no screen and no buttons. Put the rules in a class in a file of their own, and give them a board drawn as text, which anybody can read:
+
+```ruby
+# rules.rb
+class Rules
+  LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]].freeze
+
+  def self.won?(cells, mark) = LINES.any? { |line| line.all? { |at| cells[at] == mark } }
+end
+```
+
+```ruby
+# test/test_rules.rb
+require "minitest/autorun"
+require_relative "../rules"
+
+class RulesTest < Minitest::Test
+  def test_three_in_a_row_wins
+    cells = <<~BOARD.scan(/[xo.]/)
+      xxx
+      oo.
+      ...
+    BOARD
+
+    assert Rules.won?(cells, "x")
+    refute Rules.won?(cells, "o")
+  end
+end
+```
+
+Such a test runs at once, so you can have many of them.
+
+**Then play the game, for a few things that only a play can show:** a button does what it says, the player sees the result, and the sound plays. The new project has tests of this kind in `test/test_pong.rb`. Each one reads like what a player does:
+
+```ruby
+require "vblank/testing"
+require_relative "../pong"
+
+class PongTest < Minitest::Test
+  include VBlank::Testing::Play
+
+  def test_the_paddle_sends_the_ball_back
+    play Pong do
+      steer "the paddle under the ball" do |game|
+        next :done if game[:hits] >= 1
+
+        game[:ball_x] > game[:paddle_x] + 12 ? [:right] : [:left]
+      end
+      assert_played :bounce
+
+      wait frames: 2
+      assert_text "HITS 1"
+      assert_shown :ball
+    end
+  end
+end
+```
+
+`game[:hits]` reads a variable of the game by its name. `assert_text` looks for words on the screen, `assert_shown` for a sprite, and `assert_played` for a sound or a song. Where you can, check something that a player sees or hears. Where you check a number, give it a name, such as `CENTER_SQUARE = 4`, so that the test can be read. When a check fails, the message gives each step and its buttons, a picture of the screen, the game's variables, and a command that plays the same buttons again.
+
+Run the tests:
 
 ```sh
 bundle exec rake test

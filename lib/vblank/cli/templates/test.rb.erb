@@ -3,15 +3,49 @@
 require "vblank/testing"
 require_relative "../<%= project.game_file.delete_suffix(".rb") %>"
 
-# The test plays the game with VBlank's interpreter, so it needs no console and no emulator.
-# A game's variables are read by their names: played[:paddle_x].
+# Each test plays the game as a player does, then checks what the player sees and hears.
+# It uses VBlank's interpreter, so it needs no console and no emulator.
+# A game's variables are read by their names: game[:paddle_x].
 class <%= project.constant %>Test < Minitest::Test
-  include VBlank::Testing
+  include VBlank::Testing::Play
 
   def test_holding_right_moves_the_paddle
-    start = game_player.run(<%= project.constant %>.program, frames: 1)
-    moved = game_player.hold(:right).run(<%= project.constant %>.program, frames: 10)
+    play <%= project.constant %> do
+      wait frames: 2
+      paddle_y = game.screen_height - 16
+      start = game[:paddle_x]
+      assert_shown :paddle, at: [start, paddle_y]
 
-    assert_operator moved[:paddle_x], :>, start[:paddle_x]
+      hold :right, frames: 10
+      # The screen is one picture behind the game's numbers, so let it catch up before you look.
+      wait frames: 2
+
+      assert_operator game[:paddle_x], :>, start
+      assert_shown :paddle, at: [game[:paddle_x], paddle_y]
+    end
+  end
+
+  def test_the_ball_and_the_count_of_hits_are_on_the_screen
+    play <%= project.constant %> do
+      wait frames: 2
+
+      assert_shown :ball
+      assert_text "HITS 0"
+    end
+  end
+
+  def test_the_paddle_sends_the_ball_back
+    play <%= project.constant %> do
+      # The block runs before each frame and answers the buttons to hold.
+      steer "the paddle under the ball" do |game|
+        next :done if game[:hits] >= 1
+
+        game[:ball_x] > game[:paddle_x] + 12 ? [:right] : [:left]
+      end
+      assert_played :bounce
+
+      wait frames: 2
+      assert_text "HITS 1"
+    end
   end
 end

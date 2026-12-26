@@ -19,8 +19,9 @@ module VBlank
       TEMPLATES = VBlank.root.join("lib/vblank/cli/templates").to_s.freeze
 
       # Constants a game's constant must not take the place of, besides Ruby's own: the test
-      # tools a project loads beside the game.
-      TEST_TOOL_CONSTANTS = %w[Minitest Rake Test].freeze
+      # tools a project loads beside the game, and the constants the test class finds in the
+      # modules it includes before it finds the game's.
+      TEST_TOOL_CONSTANTS = %w[Minitest Rake Test LifecycleHooks RunningGame WaitFailed].freeze
 
       # The longest name a project takes. The names of its files are made from it.
       LONGEST_NAME_CHARACTERS = 100
