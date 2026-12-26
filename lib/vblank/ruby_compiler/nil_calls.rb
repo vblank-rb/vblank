@@ -356,26 +356,61 @@ module VBlank
       # the call is a method of the game's, which takes it as it is.
       def or_nil_argument_call(node, receiver, name, arguments, keywords)
         other = arguments.first
+        case nil_argument_rule(node, receiver, name, arguments, keywords) { |given| or_nil?(given) }
+        when :as_it_is then ArrayCalls::NOT_ANSWERED
+        when :compared then compared_with_or_nil(node, receiver, name, other)
+        when :equal_made_array then where_present(node, other, false) { apply(node, receiver, name, [taken_held(other)], {}) }
+        when :order then or_nil_order(node, receiver, other)
+        when :number_operand then apply(node, receiver, name, [or_stop(other, nil_operand_message(node, receiver, name))], {})
+        when :stops
+          apply(node, receiver, name, arguments.map { |given| given_or_stop(node, given, name) }, keywords.transform_values { |given| given_or_stop(node, given, name) })
+        when :item_at_place
+          apply(node, receiver, name, [or_stop(other, "#{place(node)}: no implicit conversion from nil to integer (TypeError)"), *arguments.drop(1)], {})
+        when :included
+          receiver.is_a?(ArrayRoom) ? array_includes(node, receiver, name, other) : known_array_includes_or_nil(node, receiver, name, other)
+        else refuse_not_built!(node, "`#{name}` given a value that may be nil")
+        end
+      end
+
+      # How a call of +name+ takes the arguments that may be nil, or :refused where it takes none.
+      # The block answers which of them may be: those that are (#or_nil_argument_call), or those
+      # that would be if a read were tried as nil (#note_reads_refused_as_nil).
+      def nil_argument_rule(node, receiver, name, arguments, keywords, &may_be_nil)
+        other = arguments.first
         one_argument = arguments.size == 1 && keywords.empty?
-        return ArrayCalls::NOT_ANSWERED if class_question?(receiver, name, arguments) || takes_nil?(receiver, name)
-        return compared_with_or_nil(node, receiver, name, other) if one_argument && Walk::VALUE_COMPARES.include?(name) && !receiver.is_a?(ArrayRoom) && !receiver.is_a?(Array)
-        return where_present(node, other, false) { apply(node, receiver, name, [taken_held(other)], {}) } if one_argument && name == :equal? && @builder.made_arrays.array?(receiver)
-        return or_nil_order(node, receiver, other) if one_argument && name == :<=> && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
-        if one_argument && (message = nil_operand_message(node, receiver, name))
-          return apply(node, receiver, name, [or_stop(other, message)], {})
-        end
+        return :as_it_is if class_question?(receiver, name, arguments) || takes_nil?(receiver, name)
+        return :compared if one_argument && Walk::VALUE_COMPARES.include?(name) && !receiver.is_a?(ArrayRoom) && !receiver.is_a?(Array)
+        return :equal_made_array if one_argument && name == :equal? && @builder.made_arrays.array?(receiver)
+        return :order if one_argument && name == :<=> && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
+        return :number_operand if one_argument && nil_operand_message(node, receiver, name)
+        return :stops if stops_given_nil?(receiver, name, arguments, keywords, &may_be_nil)
+        return :as_it_is if array?(receiver) && takes_nil_item?(name, arguments, &may_be_nil)
+        return :as_it_is if keywords.empty? && reads_by_key?(receiver, name, arguments)
+        return :item_at_place if array?(receiver) && ITEM_AT_PLACE.include?(name) && yield(other)
+        return :included if one_argument && %i[include? member?].include?(name) && array?(receiver)
 
-        return apply(node, receiver, name, arguments.map { |given| given_or_stop(node, given, name) }, keywords.transform_values { |given| given_or_stop(node, given, name) }) if stops_given_nil?(receiver, name, arguments, keywords)
-        return ArrayCalls::NOT_ANSWERED if array?(receiver) && takes_nil_item?(name, arguments)
-        return ArrayCalls::NOT_ANSWERED if keywords.empty? && reads_by_key?(receiver, name, arguments)
-        if array?(receiver) && ITEM_AT_PLACE.include?(name) && or_nil?(other)
-          return apply(node, receiver, name, [or_stop(other, "#{place(node)}: no implicit conversion from nil to integer (TypeError)"), *arguments.drop(1)], {})
-        end
-        if one_argument && %i[include? member?].include?(name) && array?(receiver)
-          return receiver.is_a?(ArrayRoom) ? array_includes(node, receiver, name, other) : known_array_includes_or_nil(node, receiver, name, other)
-        end
+        :refused
+      end
 
-        refuse_not_built!(node, "`#{name}` given a value that may be nil")
+      # A read of an Array written straight into a call that refuses a value that may be nil is
+      # never tried as nil: the try would be refused, and the read would stop the game, as it does
+      # untried. Only the read itself counts. A name that holds its answer can be tested first, and
+      # a test of it changes what the call is given.
+      def note_reads_refused_as_nil(node, receiver, name, arguments, keywords)
+        written = node.respond_to?(:arguments) && node.arguments or return
+        positional = written.arguments.reject { |given| given.type == :keyword_hash_node }
+        return unless positional.size == arguments.size
+
+        reads = positional.zip(arguments).filter_map do |written_as, given|
+          site = @unproven_reads[written_as] or next
+          [site, given] if given.is_a?(DSL::Value) && !given.boolean?
+        end
+        return if reads.empty?
+
+        may_be_nil = ->(given) { reads.any? { |_, read| read.equal?(given) } }
+        return unless nil_argument_rule(node, receiver, name, arguments, keywords, &may_be_nil) == :refused
+
+        reads.each { |site, _| @builder.nil_answers.note_refused_as_nil(site) }
       end
 
       # The calls of an Array whose first argument is a place in it.
@@ -386,7 +421,7 @@ module VBlank
       def takes_nil_item?(name, arguments)
         return arguments.size == 1 if %i[<< push append].include?(name)
 
-        %i[[]= fetch].include?(name) && arguments.size == 2 && !or_nil?(arguments.first)
+        %i[[]= fetch].include?(name) && arguments.size == 2 && !yield(arguments.first)
       end
 
       def array?(value) = value.is_a?(ArrayRoom) || value.instance_of?(Array)
@@ -397,7 +432,8 @@ module VBlank
         return false if played?(receiver) || !Calls.verb?(receiver, name)
 
         kinds = name == :call ? %i[number fraction state] : %i[number fraction]
-        [*arguments, *keywords.values].all? { |given| !or_nil?(given) || kinds.include?(given.kind) }
+        # One that would be nil only if tried is a read's number (#note_reads_refused_as_nil).
+        [*arguments, *keywords.values].all? { |given| !yield(given) || !or_nil?(given) || kinds.include?(given.kind) }
       end
 
       # +given+, handed to the verb +name+ at +node+, as the plain number: the game stops where it is nil.

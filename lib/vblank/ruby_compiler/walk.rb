@@ -2045,6 +2045,8 @@ module VBlank
         if any_given?(arguments, keywords) { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
+        else
+          note_reads_refused_as_nil(node, receiver, name, arguments, keywords)
         end
         if any_given?(arguments, keywords) { |given| choice?(given) }
           answer = choice_argument_call(node, receiver, name, arguments, keywords)

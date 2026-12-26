@@ -175,6 +175,12 @@ module RubyAnswers
         self.size = to
         self
       end
+
+      def move_to(x, y)
+        self.x = x
+        self.y = y
+        self
+      end
     end
     def sprite(*, at: [0, 0], **) = PlacedSprite.new(*at)
 

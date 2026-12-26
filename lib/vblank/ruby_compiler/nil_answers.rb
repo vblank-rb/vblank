@@ -55,6 +55,7 @@ module VBlank
         @met = []
         @refused = Set.new
         @named = Set.new
+        @refused_as_nil = Set.new
         # An error is found again only while something still holds it, so one the build has
         # dropped goes with its backtrace. Keys are compared with `eql?`, as a Hash's are, so two
         # errors of a game's own class that defines it can be taken for one.
@@ -81,9 +82,13 @@ module VBlank
       # does not use at once.
       def note_unproven(site) = @unproven[site] += 1
 
-      # The sites of those, each met more often than the lines after it used it at once
-      # (#close_read).
-      def unproven = @unproven.select { |site, times| times.positive? && !reaches_array?(site) }.keys
+      # The read known by +site+ is written straight into a call that refuses a value that may be
+      # nil.
+      def note_refused_as_nil(site) = @refused_as_nil << site
+
+      # The sites to try as nil: of those, each met more often than the lines after it used it at
+      # once (#close_read), and none that a call would refuse.
+      def unproven = @unproven.select { |site, times| times.positive? && !@refused_as_nil.include?(site) && !reaches_array?(site) }.keys
 
       # The local kept in the variable +name+ was given what the read known by +site+ gives, a
       # number or a stop, and +mark+ is where the program has come to (Builder#statement_mark).

@@ -1429,7 +1429,7 @@ module VBlank
         # game changes is refused.
         refuse_not_built!(node, "An Array, handed to `#{node.name}`,") if [*arguments, *keywords.values].any?(ArrayRoom)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
-          refuse_not_built!(node, "`#{node.name}` given a value that may be nil") unless stops_given_nil?(receiver, node.name, arguments, keywords)
+          refuse_not_built!(node, "`#{node.name}` given a value that may be nil") unless stops_given_nil?(receiver, node.name, arguments, keywords) { |given| or_nil?(given) }
           arguments = arguments.map { |given| given_or_stop(node, given, node.name) }
           keywords = keywords.transform_values { |given| given_or_stop(node, given, node.name) }
         end

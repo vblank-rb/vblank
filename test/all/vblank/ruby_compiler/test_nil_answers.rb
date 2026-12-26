@@ -425,6 +425,60 @@ class TestNilAnswers < Minitest::Test
     assert_equal 2, builds
   end
 
+  # A read written straight into a call that refuses a value that may be nil is not tried: the try
+  # would be refused, and everything learnt since it was made would be read again.
+  def test_a_read_written_into_a_call_that_takes_no_nil_is_not_tried
+    builds = built_times do
+      image :dot, "r" => :red do
+        (["rrrrrrrr"] * 8).join("\n")
+      end
+      flying = sprite :dot, at: [0, 0]
+      places = [10, 20, 30]
+      at = 0
+      game_loop do
+        at += 1
+        flying.move_to places[at % 4], 8
+      end
+    end
+
+    assert_equal 2, builds
+  end
+
+  def test_a_read_written_into_a_call_that_takes_no_nil_stops_past_the_end
+    stops("a sprite moved to an item that is not there", /has no such item/, passes: 6, on: COMPILER) do
+      image :dot, "r" => :red do
+        (["rrrrrrrr"] * 8).join("\n")
+      end
+      flying = sprite :dot, at: [0, 0]
+      places = [10, 20, 30]
+      at = 0
+      game_loop do
+        at += 1
+        flying.move_to places[at], 8
+      end
+    end
+  end
+
+  # A name that holds the answer can be tested before the call, so the read is still tried.
+  def test_a_read_kept_in_a_name_and_tested_before_such_a_call_gives_nil
+    agrees("a sprite moved only where there is an item", reads: %i[at moved], passes: 6) do
+      image :dot, "r" => :red do
+        (["rrrrrrrr"] * 8).join("\n")
+      end
+      flying = sprite :dot, at: [0, 0]
+      places = [10, 20, 30]
+      at = moved = 0
+      game_loop do
+        at += 1
+        place = places[at]
+        if place
+          flying.move_to place, 8
+          moved += 1
+        end
+      end
+    end
+  end
+
   # A place that keeps a tried nil is asked whether it is one, so what else is put there is read as
   # Ruby reads it, also where that read's answer goes into an Array too.
   def test_a_read_that_shares_a_place_with_a_tried_one_gives_nil_too
