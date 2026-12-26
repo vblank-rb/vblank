@@ -5428,6 +5428,37 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_while_true_that_counts_up_and_leaves
+    agrees("while true with a counter and break", reads: %i[m t], passes: 6) do
+      s = m = t = 0
+      game_loop do
+        s = (s + 1) % 5
+        t = 0
+        while true
+          break if t > s
+
+          t += 1
+        end
+        m += t
+      end
+    end
+    agrees("return out of while true", reads: %i[m], passes: 6) do
+      def self.climb(x)
+        t = 0
+        while true
+          return t if t * t > x
+
+          t += 1
+        end
+      end
+      s = m = 0
+      game_loop do
+        s = (s + 1) % 5
+        m += climb(s)
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5

@@ -581,7 +581,8 @@ module VBlank
           answer.in_test = false
           statements = @builder.take_statements_since(mark)
           known = known_by(test)
-          counter = (@builder.while_counter(test) if counts_up_at_end?(node, stops_when) && statements.empty?)
+          # A test Ruby answers, as of `while true`, holds no counter to anything.
+          counter = (@builder.while_counter(test) if test.respond_to?(:node) && counts_up_at_end?(node, stops_when) && statements.empty?)
           played_stop(test, stops_when).open_repeat(MOST_PASSES, test_statements: statements)
           begin
             begin
