@@ -2751,7 +2751,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_part_made_under_a_game_test_indexed_through_its_reader_is_refused
-    refused("t = Tallies.new if at == 1; t.counts[at] += 1", /An\ AnswerTallies\ made\ as\ the\ game\ plays\ whose\ `@counts`\ holds\ an\ Array,\ cannot\ run\ on\ the\ console\ yet/) do
+    refused("t = Tallies.new if at == 1; t.counts[at] += 1", /An\ Array\ in\ the\ field\ `@counts`\ of\ an\ AnswerTallies\ that\ the\ game\ makes,\ keeps\ or\ picks\ as\ it\ plays,\ cannot\ run\ on\ the\ console\ yet/) do
       tallies = nil
       at = 0
       n = 0
