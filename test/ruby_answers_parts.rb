@@ -4,6 +4,9 @@
 # `require_relative`, so their methods are read as game code. Each is named for the
 # answers suite, apart from the other test files' Structs.
 
+require "delegate"
+require "forwardable"
+
 # A record that keeps the number it was made with.
 AnswerFixed = Data.define(:x)
 
@@ -1199,4 +1202,127 @@ end
 # A sign that keeps a font's name, and gives it or one of a list's.
 AnswerSign = Struct.new(:font) do
   def pick(faces, n) = n > 2 ? font : faces[n % 2]
+end
+
+# Things a game hands to `overlaps?`, each giving its edges its own way. Each is 8 by 8, and
+# `move` puts it at the left of the screen or 40 pixels along.
+class AnswerEdgeByDef
+  def initialize = @x = 0
+  def move(to) = @x = to
+  def left = @x
+  def right = @x + 8
+  def top = 0
+  def bottom = 8
+end
+
+class AnswerEdgeByReader
+  attr_reader :left, :right, :top, :bottom
+
+  def initialize
+    @left = @top = 0
+    @right = @bottom = 8
+  end
+
+  def move(to)
+    @left = to
+    @right = to + 8
+  end
+end
+
+AnswerEdgeByMember = Struct.new(:left, :right, :top, :bottom) do
+  def move(to)
+    self.left = to
+    self.right = to + 8
+  end
+end
+
+class AnswerEdgeByChoice
+  def initialize = @far = 0
+  def move(to) = @far = to > 0 ? 1 : 0
+  def left = @far == 1 ? 40 : 0
+  def right = @far == 1 ? 48 : 8
+  def top = 0
+  def bottom = 8
+end
+
+class AnswerEdgeByArray
+  def initialize
+    @xs = [0, 40]
+    @at = 0
+  end
+
+  def move(to) = @at = to > 0 ? 1 : 0
+  def left = @xs[@at]
+  def right = @xs[@at] + 8
+  def top = 0
+  def bottom = 8
+end
+
+# A thing whose edges no method of its class is written for.
+class AnswerEdgeByMissing
+  def initialize = @x = 0
+  def move(to) = @x = to
+  def method_missing(name, *) = %i[left right top bottom].include?(name) ? @x : super
+  def respond_to_missing?(name, include_private = false) = %i[left right top bottom].include?(name) || super
+end
+
+# Wrappers that hand a sprite's edges on with no `def` of their own.
+class AnswerHandedForward
+  extend Forwardable
+
+  def_delegators :@sprite, :left, :right, :top, :bottom
+
+  def initialize(sprite) = @sprite = sprite
+end
+
+class AnswerHandedSimple < SimpleDelegator
+end
+
+class AnswerHandedMissing
+  EDGES = %i[left right top bottom].freeze
+
+  def initialize(sprite) = @sprite = sprite
+
+  def method_missing(name, *)
+    case name
+    when :left then @sprite.left
+    when :right then @sprite.right
+    when :top then @sprite.top
+    when :bottom then @sprite.bottom
+    else super
+    end
+  end
+
+  def respond_to_missing?(name, include_private = false) = EDGES.include?(name) || super
+end
+
+# Edges handed on from an object that keeps them as numbers, which a delegator cannot give as the
+# game plays.
+class AnswerNumberForward
+  extend Forwardable
+
+  def_delegators :@pos, :left, :right, :top, :bottom
+
+  def initialize = @pos = AnswerEdgeByDef.new
+  def move(to) = @pos.move(to)
+end
+
+class AnswerNumberSimple < SimpleDelegator
+  def initialize = super(AnswerEdgeByDef.new)
+  def move(to) = __getobj__.move(to)
+end
+
+# Its methods are made from blocks, which no Ractor can run: a test that builds with it is played
+# on the main one.
+class AnswerNumberClass < DelegateClass(AnswerEdgeByDef)
+  def initialize = super(AnswerEdgeByDef.new)
+  def move(to) = __getobj__.move(to)
+end
+
+class AnswerEdgeBySplit
+  def initialize = @words = "0 8"
+  def left = @words.split.first.to_i
+  def right = @words.split.last.to_i
+  def top = 0
+  def bottom = 8
 end

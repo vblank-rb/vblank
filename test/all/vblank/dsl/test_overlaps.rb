@@ -2,6 +2,8 @@
 
 require "test_helper"
 
+require_relative "../../../ruby_answers_parts"
+
 # a.overlaps?(b): a rectangle-collision test built from the expression DSL. It
 # returns a Condition you branch on with `if`, so a game bounces a ball, picks up
 # an item, or takes damage in one readable line. It works on anything with bounds —
@@ -9,6 +11,9 @@ require "test_helper"
 # result — a marker drawn only when the shapes actually touch — on every run. The same
 # marker on the Advance's cartridge is in test/lowering/gba/vblank/dsl/test_overlaps_cartridge.rb.
 class TestOverlaps < Minitest::Test
+  # `DelegateClass` makes methods from blocks, which no Ractor can run.
+  runs_on_the_main_ractor!
+
   Condition = VBlank::DSL::Condition
 
   # Draw a white marker at (0, 0) iff box A overlaps box B, and report the marker
@@ -100,6 +105,94 @@ class TestOverlaps < Minitest::Test
   def test_two_sprites_collide_by_their_own_bounds
     assert_equal Color.resolve(:green), sprites_touch?([10, 10], [12, 12]), "overlapping sprites collide"
     assert_equal 0, sprites_touch?([10, 10], [40, 40]), "far-apart sprites do not"
+  end
+
+  # A thing drawn from an Array of Structs asks an object of the game's for its edges, on each
+  # pass: the object is at the left on every other one. The box and the sprite that ask the same
+  # are in test_plain_ruby_answers.rb.
+  def test_a_drawn_thing_asks_the_edges_an_object_has_on_each_pass
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      foes = [AnswerDrawn.new(0, 0, 1)]
+      thing = AnswerEdgeByDef.new
+      k = hits = 0
+      game_loop do
+        k += 1
+        thing.move((k & 1) * 40)
+        foes.each { |foe| hits += 1 if foe.overlaps?(thing) }
+        halt if k >= 8
+      end
+    end
+
+    assert_equal 4, game_player.run(b.program(console: game_console), frames: 20)[:hits]
+  end
+
+  def test_edges_answered_by_method_missing_are_refused_naming_the_games_line
+    error = assert_raises(VBlank::BuildError) do
+      VBlank.game("CONVERTED", consoles: [game_console]) do
+        area = box(0, 0, 8, 8)
+        thing = AnswerEdgeByMissing.new
+        k = hits = 0
+        game_loop do
+          k += 1
+          thing.move(k)
+          hits += 1 if area.overlaps?(thing)
+        end
+      end.program(console: game_console)
+    end
+
+    assert_match(/of an? AnswerEdgeByMissing/, error.message)
+    assert_match(/test_overlaps\.rb:\d+/, error.message)
+  end
+
+  def test_edges_a_delegate_class_hands_on_are_refused_saying_to_write_def
+    error = assert_raises(VBlank::BuildError) do
+      VBlank.game("CONVERTED", consoles: [game_console]) do
+        area = box(0, 0, 8, 8)
+        thing = AnswerNumberClass.new
+        k = hits = 0
+        game_loop do
+          k += 1
+          thing.move(k)
+          hits += 1 if area.overlaps?(thing)
+        end
+      end.program(console: game_console)
+    end
+
+    assert_match(/test_overlaps\.rb:\d+: `right` of an AnswerNumberClass/, error.message)
+    assert_match(/write `right` with `def`/, error.message)
+  end
+
+  # A sprite handed on the same way reads each pass.
+  def test_a_sprite_a_delegate_class_hands_on_is_read_on_each_pass
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      area = box(0, 0, 8, 8)
+      ball = sprite(:square, at: [0, 0])
+      thing = DelegateClass(VBlank::DSL::HardwareSprite).new(ball)
+      k = hits = 0
+      game_loop do
+        k += 1
+        ball.x = (k & 1) * 40
+        hits += 1 if area.overlaps?(thing)
+        halt if k >= 8
+      end
+    end
+
+    assert_equal 4, game_player.run(b.program(console: game_console), frames: 20)[:hits]
+  end
+
+  def test_a_thing_with_no_edges_stops_the_build_in_rubys_words
+    assert_raises(NoMethodError) do
+      VBlank.game("CONVERTED", consoles: [game_console]) do
+        area = box(0, 0, 8, 8)
+        thing = Object.new
+        hits = 0
+        game_loop { hits += 1 if area.overlaps?(thing) }
+      end.program(console: game_console)
+    end
   end
 
   # Regression for the overlapping-sprite smear (what left Pac-Man's screen littered

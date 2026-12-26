@@ -1891,6 +1891,14 @@ module VBlank
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        if library_walk? && arguments.empty? && !unknown_to_ruby?(receiver) && game_object_asked?(receiver, name)
+          return naming_game_object_asked(node, receiver, name) { apply_to_taker(node, receiver, name, arguments, keywords) }
+        end
+
+        apply_to_taker(node, receiver, name, arguments, keywords)
+      end
+
+      private def apply_to_taker(node, receiver, name, arguments, keywords)
         taker = verb_taker(receiver, name)
         return apply_line(node, receiver, name, arguments, keywords) unless takes_picked_value?(taker, name, arguments, keywords)
 
@@ -2219,7 +2227,46 @@ module VBlank
         return false if library_walked_method?(receiver, name)
         return true if library_helper_given_values?(receiver, name, arguments, keywords)
 
-        !unknown_to_ruby?(receiver) && !any_given?(arguments, keywords) { |given| unknown_to_ruby?(given) }
+        !unknown_to_ruby?(receiver) && !game_object_asked?(receiver, name) &&
+          !any_given?(arguments, keywords) { |given| unknown_to_ruby?(given) }
+      end
+
+      # Does VBlank's own code ask +name+ of an object of the game's: a method the game wrote, an
+      # `attr_reader`, a member of its Struct or Data, one Ruby's `forwardable` or `delegate` made,
+      # or one the object answers by `method_missing`? What such an object holds can change as the
+      # game plays, so the call is walked or refused as a game line's is. Run while building, its
+      # answer would stay the one the build got (a box keeping the place a thing started at).
+      def game_object_asked?(receiver, name)
+        method = method_of(receiver, name)
+        file = method&.source_location&.first
+        return false if file&.start_with?(VBlank::LIBRARY_FOLDER, "<internal:")
+        return true if file && !file.start_with?(Source::RUBY_LIBRARY)
+        return true if method && !file && member?(receiver, method)
+        return false if Methods::CORE.any? { |kind| receiver.is_a?(kind) } || receiver.class.name.to_s.start_with?("VBlank::")
+        return handed_on_method?(method) if method
+
+        # A name the object does not say it has: a `method_missing` of its own can still answer it.
+        # Without one, Ruby's own NoMethodError is right.
+        receiver.class.instance_method(:method_missing).owner != BasicObject
+      end
+
+      # Runs the block, the call of +name+ with no arguments that VBlank's code makes on +receiver+,
+      # an object of the game's. A refusal there names the line of the game that led to it, and says
+      # what to write.
+      def naming_game_object_asked(node, receiver, name)
+        yield
+      rescue RubyCompiler::Refused => e
+        path, _, line = @builder.walked_source.to_s.rpartition(":")
+        asked_at = path.empty? ? place(node) : "#{File.basename(path)}:#{line}"
+        method = method_of(receiver, name)
+        why, fix = if method.nil? || handed_on_method?(method)
+                     ["`forwardable`, `delegate` and `method_missing` make no `def` that the console can run.",
+                      "To fix this, write `#{name}` with `def`, for example `def #{name} = @thing.#{name}`."]
+                   else
+                     [e.first_cause, "To fix this, keep the number in a field when setting up, and give that field from `#{name}`."]
+                   end
+        raise Refused.at(asked_at, "`#{name}` of #{Kinds::Variable.class_words(receiver)}, which VBlank asks on each pass,",
+                         why: why, fix: fix).written_from(e)
       end
 
       # Is +name+ a method of a class of VBlank's own that builds a node out of the numbers it is

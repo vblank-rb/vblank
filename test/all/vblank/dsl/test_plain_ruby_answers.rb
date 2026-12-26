@@ -22,6 +22,160 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- a box or a sprite asking a thing of the game's for its edges ---
+
+  def test_overlaps_reads_edges_written_with_def_as_each_pass_has_them
+    agrees("overlaps? of edges: methods", reads: %i[boxed sprited], passes: 4) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      area = box(0, 0, 8, 8)
+      hero = sprite :square, at: [0, 0]
+      thing = AnswerEdgeByDef.new
+      k = boxed = sprited = 0
+      game_loop do
+        k += 1
+        thing.move((k & 1) * 40)
+        boxed += 1 if area.overlaps?(thing)
+        sprited += 1 if hero.overlaps?(thing)
+      end
+    end
+  end
+
+  def test_overlaps_reads_edges_kept_by_attr_reader_as_each_pass_has_them
+    agrees("overlaps? of edges: reader", reads: %i[boxed sprited], passes: 4) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      area = box(0, 0, 8, 8)
+      hero = sprite :square, at: [0, 0]
+      thing = AnswerEdgeByReader.new
+      k = boxed = sprited = 0
+      game_loop do
+        k += 1
+        thing.move((k & 1) * 40)
+        boxed += 1 if area.overlaps?(thing)
+        sprited += 1 if hero.overlaps?(thing)
+      end
+    end
+  end
+
+  def test_overlaps_reads_edges_members_of_a_struct_as_each_pass_has_them
+    agrees("overlaps? of edges: member", reads: %i[boxed sprited], passes: 4) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      area = box(0, 0, 8, 8)
+      hero = sprite :square, at: [0, 0]
+      thing = AnswerEdgeByMember.new(0, 8, 0, 8)
+      k = boxed = sprited = 0
+      game_loop do
+        k += 1
+        thing.move((k & 1) * 40)
+        boxed += 1 if area.overlaps?(thing)
+        sprited += 1 if hero.overlaps?(thing)
+      end
+    end
+  end
+
+  def test_overlaps_reads_edges_that_choose_as_each_pass_has_them
+    agrees("overlaps? of edges: choice", reads: %i[boxed sprited], passes: 4) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      area = box(0, 0, 8, 8)
+      hero = sprite :square, at: [0, 0]
+      thing = AnswerEdgeByChoice.new
+      k = boxed = sprited = 0
+      game_loop do
+        k += 1
+        thing.move((k & 1) * 40)
+        boxed += 1 if area.overlaps?(thing)
+        sprited += 1 if hero.overlaps?(thing)
+      end
+    end
+  end
+
+  def test_overlaps_reads_edges_read_from_an_array_as_each_pass_has_them
+    agrees("overlaps? of edges: Array", reads: %i[boxed sprited], passes: 4) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      area = box(0, 0, 8, 8)
+      hero = sprite :square, at: [0, 0]
+      thing = AnswerEdgeByArray.new
+      k = boxed = sprited = 0
+      game_loop do
+        k += 1
+        thing.move((k & 1) * 40)
+        boxed += 1 if area.overlaps?(thing)
+        sprited += 1 if hero.overlaps?(thing)
+      end
+    end
+  end
+
+  def test_overlaps_reads_a_sprite_handed_on_by_a_wrapper_as_each_pass_has_it
+    agrees("overlaps? of edges: wrappers", reads: %i[forwarded simple missing], passes: 4) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      area = box(0, 0, 8, 8)
+      ball = sprite :square, at: [0, 0]
+      two = AnswerHandedForward.new(ball)
+      three = AnswerHandedSimple.new(ball)
+      four = AnswerHandedMissing.new(ball)
+      k = forwarded = simple = missing = 0
+      game_loop do
+        k += 1
+        ball.x = (k & 1) * 40
+        forwarded += 1 if area.overlaps?(two)
+        simple += 1 if area.overlaps?(three)
+        missing += 1 if area.overlaps?(four)
+      end
+    end
+  end
+
+  def test_overlaps_reads_each_of_a_list_of_things_on_each_pass
+    agrees("overlaps? of edges: list", reads: %i[touched counted some], passes: 4) do
+      things = [AnswerEdgeByDef.new, AnswerEdgeByDef.new, AnswerEdgeByDef.new]
+      area = box(0, 0, 8, 8)
+      k = touched = counted = some = 0
+      game_loop do
+        k += 1
+        things.each_with_index { |thing, i| thing.move(((k + i) % 3) * 40) }
+        touched = 0
+        things.each { |thing| touched += 1 if area.overlaps?(thing) }
+        counted = things.count { |thing| area.overlaps?(thing) }
+        some = things.any? { |thing| area.overlaps?(thing) } ? 1 : 0
+      end
+    end
+  end
+
+  def test_overlaps_refuses_edges_it_cannot_read_on_each_pass
+    { "forwardable" => AnswerNumberForward, "SimpleDelegator" => AnswerNumberSimple }.each do |name, kind|
+      refused("overlaps? of numbers handed on by #{name}", /write `right` with `def`/) do
+        area = box(0, 0, 8, 8)
+        thing = kind.new
+        k = hits = 0
+        game_loop do
+          k += 1
+          thing.move(k)
+          hits += 1 if area.overlaps?(thing)
+        end
+      end
+    end
+    refused("overlaps? of edges read from text", /test_plain_ruby_answers\.rb:\d+: `right`.*keep the number in a field/m) do
+      area = box(0, 0, 8, 8)
+      thing = AnswerEdgeBySplit.new
+      hits = 0
+      game_loop { hits += 1 if area.overlaps?(thing) }
+    end
+  end
+
+  def test_blocked_by_refuses_a_thing_of_the_games_own
+    refused("blocked_by of an object", /takes a background/) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      hero = sprite :square, at: [0, 0]
+      hero.blocked_by(AnswerEdgeByDef.new)
+      game_loop {}
+    end
+  end
+
   # --- a number written by its name ---
 
   # `roll :hearts` writes the number of that name, as `hearts = rand` does, in each place game code

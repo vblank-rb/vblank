@@ -54,6 +54,11 @@ module RubyAnswers
   # The front ends a case can be played on.
   COMPILER = %i[compiled].freeze
 
+  # The verbs' own `overlaps?` in plain Ruby: two rectangles whose edges touch or cross.
+  module PlacedEdges
+    def overlaps?(other) = left <= other.right && other.left <= right && top <= other.bottom && other.top <= bottom
+  end
+
   # The game's verbs a case may use, as plain Ruby has them with nothing on screen and no button
   # down: a button is never pressed, drawing does nothing, `var` answers its start, and `func` and `call` keep and run a
   # block. `game_loop` keeps its body, run once for each pass when the case's block is done, and
@@ -149,7 +154,15 @@ module RubyAnswers
     # A sprite as plain Ruby has it: a place, a way it points (degrees, 0 to 359) and a size, which
     # `turn` and `scale` change as the game's sprite does.
     PlacedSprite = Struct.new(:x, :y, :angle, :size) do
+      include PlacedEdges
+
       def initialize(x, y) = super(x, y, 0, 1.0)
+
+      # A case that asks a sprite's edges draws it 8 by 8, every pixel solid.
+      def left = x
+      def top = y
+      def right = x + 8
+      def bottom = y + 8
 
       def turn(degrees)
         self.angle = (angle + degrees) % 360
@@ -164,6 +177,17 @@ module RubyAnswers
       end
     end
     def sprite(*, at: [0, 0], **) = PlacedSprite.new(*at)
+
+    # A box as plain Ruby has it: a corner and a size.
+    PlacedBox = Struct.new(:x, :y, :w, :h) do
+      include PlacedEdges
+
+      def left = x
+      def top = y
+      def right = x + w
+      def bottom = y + h
+    end
+    def box(x, y, w, h) = PlacedBox.new(x, y, w, h)
     def draw_rect_at(*) = nil
     def draw_in_order(*, **) = nil
     def draw_number(value, x, y, *, **) = drawn << [:number, value, x, y]

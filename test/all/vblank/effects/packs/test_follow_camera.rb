@@ -1,6 +1,30 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "forwardable"
+
+# A character that keeps its own sprite and gives where it is by a rule with a choice in it.
+class FollowedByRule
+  def initialize(sprite)
+    @sprite = sprite
+    @ahead = 0
+  end
+
+  def lean(to) = @ahead = to
+  def x = @ahead == 1 ? @sprite.x + 16 : @sprite.x
+  def y = @sprite.y
+  def move_to(x, y) = @sprite.move_to(x, y)
+end
+
+# A character that hands where it is on from its sprite, with no `def` of its own.
+class FollowedByDelegator
+  extend Forwardable
+
+  def_delegators :@sprite, :x, :y
+
+  def initialize(sprite) = @sprite = sprite
+  def move_to(x, y) = @sprite.move_to(x, y)
+end
 
 # The walking game these tests play, kept once for this file and for the test of the same game
 # on the Advance's cartridge (test/lowering/gba/vblank/effects/packs/test_follow_camera_cartridge.rb).
@@ -167,6 +191,52 @@ class TestFollowCamera < Minitest::Test
       end
     end
     assert_match(/one character/, error.message)
+  end
+
+  # The camera asks a character of the game's own where it is on each pass, never once: the
+  # character leans 16 ahead on every other pass, and the world slides 16 each time.
+  def test_a_character_of_the_games_own_is_asked_where_it_is_on_each_pass
+    prog = program do
+      screen :tiled
+      image(:grass, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      image(:guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :terrain, "." => :grass
+      world = background :world, tiles: :terrain, map: (0...32).map { "." * 32 }
+      hero = FollowedByRule.new(sprite(:guy, at: [50, 50]))
+      camera_follows hero, across: world
+      k = 0
+      game_loop do
+        k += 1
+        hero.lean(k & 1)
+        halt if k >= 8
+      end
+    end
+
+    assert_equal 64, game_player.run(prog, frames: 20).background(:world).scroll_x
+  end
+
+  def test_a_character_that_hands_its_place_on_from_a_sprite_is_followed
+    scrolls = [->(sprite) { sprite }, ->(sprite) { FollowedByDelegator.new(sprite) }].map do |character|
+      prog = program do
+        screen :tiled
+        image(:grass, "#" => :green) { (["#" * 8] * 8).join("\n") }
+        image(:guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
+        tiles :terrain, "." => :grass
+        world = background :world, tiles: :terrain, map: (0...32).map { "." * 32 }
+        ball = sprite(:guy, at: [50, 50])
+        camera_follows character.call(ball), across: world
+        k = 0
+        game_loop do
+          k += 1
+          ball.x += 3
+          halt if k >= 8
+        end
+      end
+      game_player.run(prog, frames: 20).background(:world).scroll_x
+    end
+
+    assert_operator scrolls.first, :>, 0
+    assert_equal scrolls.first, scrolls.last
   end
 
   # --- guardrail ---

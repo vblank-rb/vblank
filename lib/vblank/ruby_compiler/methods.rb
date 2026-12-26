@@ -248,6 +248,12 @@ module VBlank
         return comparable_call(node, receiver, method.name, arguments) if method.owner.equal?(Comparable)
         return member_call(node, receiver, method, arguments) if member?(receiver, method)
         return attribute_call(node, receiver, method, arguments) if attribute?(method)
+
+        if arguments.empty? && keywords.empty? && handed_on_method?(method)
+          given = Calls.apply(receiver, name, arguments, keywords)
+          return given if handed_on_live?(given)
+        end
+
         return NOT_A_PART unless game_source?(method)
 
         return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
@@ -739,6 +745,23 @@ module VBlank
 
         kind.members.include?(member_named(method))
       end
+
+      # Does +method+ hand the call on to code the walk cannot find: one Ruby's `forwardable` or
+      # `delegate` made, or a name no method is defined for, which `method_missing` answers?
+      def handed_on_method?(method)
+        file = method.source_location&.first
+        return file.start_with?(Source::RUBY_LIBRARY) if file
+
+        !(method.owner.method_defined?(method.name) || method.owner.private_method_defined?(method.name))
+      end
+
+      # Is +given+, what such a method gave while the game builds, what it gives as the game plays
+      # too? A handle of VBlank's reads what it holds each time, so it is right. A plain number is
+      # the one the build had. A line of VBlank's asks a sprite for more than numbers
+      # (`pixel_perfect?`), so there everything else is right too.
+      #
+      # A delegator whose target the game changes still gives the first target's handle here.
+      def handed_on_live?(given) = given.is_a?(DSL::Value) || (library_walk? && !given.is_a?(Numeric) && !given.nil?)
 
       # Is +method+ written in a file of Ruby source the walk can read: not one of Ruby's own core
       # methods, some of which Ruby writes in Ruby (`Kernel#frozen?` is at `<internal:kernel>`)?
