@@ -972,6 +972,12 @@ module VBlank
 
       # Does +hash+ hold +key+, a key the game works out?
       def worked_out_key_held(node, hash, key)
+        # The slots are the keys setup wrote. A Hash that gains or loses a key is asked of each
+        # key it may hold, by its flag.
+        if hash_changed?(hash)
+          return at_worked_out_key(node, hash, key) { |known| known.nil? ? false : present_flag(node, hash, known) || hash.key?(known) }
+        end
+
         slots = key_slots(hash, key_kind(key))
         at = read_key_slot(node, slots, key)
         at.is_a?(Integer) ? false : at != slots.keys.size

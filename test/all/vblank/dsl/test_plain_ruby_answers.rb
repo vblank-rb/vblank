@@ -10113,6 +10113,41 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_hash_of_setup_given_a_key_while_the_game_plays
+    agrees("each read of a Hash given a key the game did not write in setup", reads: %i[a b c d], passes: 6) do
+      t = { 0 => 1 }
+      n = a = b = c = d = 0
+      game_loop do
+        n += 1
+        a += t.key?(n % 2) ? 1 : 10
+        b += t[n % 2] || 100
+        c += t.fetch(n % 2, 100) + t.size + (t.empty? ? 1000 : 0)
+        t.each { |k, v| d += k + v }
+        t[1] = 9 if n == 2
+      end
+    end
+    agrees("a key asked of a Hash that loses it while the game plays", reads: %i[a b], passes: 6) do
+      t = { 0 => 1, 1 => 2 }
+      n = a = b = 0
+      game_loop do
+        n += 1
+        a += t.include?(n % 3) ? 1 : 10
+        b += t.has_key?(n % 2) ? 1 : 10
+        t.delete(1) if n == 2
+      end
+    end
+    agrees("a key that may be nil asked of a Hash given a key", reads: %i[a], passes: 6) do
+      t = { 0 => 1 }
+      keys = [0, 1].freeze
+      n = a = 0
+      game_loop do
+        n += 1
+        a += t.member?(keys[n % 3]) ? 1 : 10
+        t[1] = 9 if n == 2
+      end
+    end
+  end
+
   def test_a_name_the_verb_refuses_that_a_line_below_the_read_writes
     stops("a refused name written below a read that holds no name the verb takes where it is built", "nope", passes: 6) do
       faces = %i[none none]
