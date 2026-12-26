@@ -2168,7 +2168,14 @@ module VBlank
           before = scope.keys
           answer = walk_answer(node, collection)
           runs_once = known_rounds?(rounds)
-          @builder.repeat(rounds.count) { |at| in_played_loop(answer, runs_once: runs_once) { body.call(at) } }
+          walked = nil
+          @builder.repeat(rounds.count) do |at|
+            walked = @builder.statement_mark.container
+            in_played_loop(answer, runs_once: runs_once) { body.call(at) }
+          end
+          # Ruby's `for` is `each`, which asks the size again on every round.
+          sized_as_it_plays = collection.is_a?(ArrayRoom) && !collection.known_size
+          walk_to_size_now(collection, walked) if sized_as_it_plays && !leaves_size_alone?(walked, collection)
           kept = runs_once ? (scope.keys - before).select { |name| set_before_jump?(answer, scope, name) } : []
           unset_made_since(scope, before, kept: kept)
           collection

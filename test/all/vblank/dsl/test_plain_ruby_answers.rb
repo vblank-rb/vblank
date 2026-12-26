@@ -5476,6 +5476,49 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_for_over_an_array_whose_size_its_body_changes
+    agrees("for over an Array the body pushes to", reads: %i[n size], passes: 3) do
+      xs = [3, 1, 4]
+      n = size = i = 0
+      game_loop do
+        n = 0
+        for i in xs
+          xs << 2 if xs.size < 6 && i != 0
+          n = (n * 3) + i
+        end
+        size = xs.size
+        xs.pop while xs.size > 3
+      end
+    end
+    agrees("for over an Array the body pops", reads: %i[n size], passes: 3) do
+      q = [1, 2, 3, 4]
+      n = size = i = 0
+      game_loop do
+        n = 0
+        for i in q
+          q.pop if i == 2
+          n = (n * 5) + i
+        end
+        size = q.size
+        q << (q.size + 1) while q.size < 4
+      end
+    end
+    agrees("for over an Array the game keeps, the body deletes from", reads: %i[n size], passes: 3) do
+      @row = [1, 2, 3, 4]
+      n = size = i = s = 0
+      game_loop do
+        s = (s + 1) % 4
+        n = 0
+        for i in @row
+          @row.delete_at(3) if i == s && @row.size > 3
+          n = (n * 5) + i
+        end
+        size = @row.size
+        @row << 4 if @row.size < 4
+      end
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5
