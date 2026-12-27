@@ -27,17 +27,15 @@ module VBlank
       # told +settings+ (--set's, names to text), keeping it in +slot+ (a WrittenGames::Slot) under
       # +library+ (the command's WrittenGames::LibraryKey, worked out once for the launch). +match+
       # writes in what a match needs to know of the game, and +shell+ builds the game as a shell
-      # (Ruby#build_script takes both). +exact+ builds the game with no start from the places kept
-      # before it was edited, as a match given to the command does. +yjit+ false builds with no
-      # YJIT, as `vblank run --no-yjit` asks. Either way its Ruby starts with YJIT off, so that a
-      # RUBY_YJIT_ENABLE=1 in the shell does not turn it on at another number of calls than a
-      # build's (Cartridge::BuildYJIT).
+      # (Ruby#build_script takes both). +yjit+ false builds with no YJIT, as `vblank run --no-yjit`
+      # asks. Either way its Ruby starts with YJIT off, so that a RUBY_YJIT_ENABLE=1 in the shell
+      # does not turn it on at another number of calls than a build's (Cartridge::BuildYJIT).
       def self.command_line(game_file:, console:, settings:, slot:, library:, slices: [], match: false, shell: false,
-                            yjit: true, exact: false)
+                            yjit: true)
         [IR::Backends::Ruby::RUBY_PROGRAM, *Cartridge::BuildYJIT.off_at_start_switches, "-I", VBlank.root.join("lib").to_s, "-e", STARTER, "--",
          File.expand_path(game_file), console.to_s, slot.folder, JSON.generate(settings),
          JSON.generate(library.to_plain),
-         JSON.generate({ "match" => match, "shell" => shell, "slices" => slices.map(&:to_s), "yjit" => yjit, "exact" => exact })]
+         JSON.generate({ "match" => match, "shell" => shell, "slices" => slices.map(&:to_s), "yjit" => yjit })]
       end
 
       # The helper's work, in its own process: the game built, written and kept with what the build
@@ -48,7 +46,7 @@ module VBlank
       # terminal reaches this process too: either ends it quietly, with nothing more to say.
       def self.main(arguments)
         game_file, console, folder, settings, library, built_as = arguments
-        match, shell, slices, yjit, exact = JSON.parse(built_as).values_at("match", "shell", "slices", "yjit", "exact")
+        match, shell, slices, yjit = JSON.parse(built_as).values_at("match", "shell", "slices", "yjit")
         slices = slices.to_a.map(&:to_sym)
         settings = JSON.parse(settings).transform_keys(&:to_sym)
         library = WrittenGames::LibraryKey.new(**JSON.parse(library).transform_keys(&:to_sym))
@@ -64,7 +62,6 @@ module VBlank
         begin
           slot.prepare
           rebuilds = ->(path) { sender.say("rebuilds", path) }
-          from_kept_places = false
           inputs = BuildInputs.recording(game_folder: File.dirname(game_file), on_temporary_read: rebuilds) do
             # The command loaded this file already, for the title and console it opens the window
             # with; loading it again here is cheap (VBlank.game only records the game) and keeps
@@ -73,17 +70,12 @@ module VBlank
             BuildInputs.under_way.note_path(game_file)
             game = load_game(game_file).slice(*slices)
             title = game.title
-            # Two computers in a match must build one program from one source, which a match
-            # compares (Network::Fingerprint), so a match's build takes no start from kept places.
-            from_kept_places = write_script(exact ? nil : $stderr) do |err|
-              progress = Messages::PhaseLog.around(sender)
-              IR::Backends::Ruby.new.build_script(game, slot.writing_path, console: console.to_sym, progress: progress, match: match,
-                                                                           shell: shell, settings: settings, err: err)
-              progress.done
-            end
+            progress = Messages::PhaseLog.around(sender)
+            IR::Backends::Ruby.new.build_script(game, slot.writing_path, console: console.to_sym, progress: progress, match: match,
+                                                                         shell: shell, settings: settings, err: $stderr)
+            progress.done
           end
-          slot.keep(inputs, console: console, settings: settings, slices: slices, library: library, match: match,
-                            from_kept_places: from_kept_places)
+          slot.keep(inputs, console: console, settings: settings, slices: slices, library: library, match: match)
           sender.say("written", slot.script_path)
           exit 0
         rescue IR::Backends::Ruby::RuntimeGap => e
@@ -98,23 +90,6 @@ module VBlank
         exit 1
       rescue Errno::EPIPE, Interrupt
         exit 1 # the window is gone: no backtrace
-      end
-
-      # Runs the block, which writes the game out, handing it the IO its words go to. With +err+, an
-      # edited game may start from the places kept for it before
-      # (RubyCompiler::KnownSeed.starting_from_kept_places). Gives whether the game written did.
-      def self.write_script(err)
-        unless err
-          yield($stderr)
-          return false
-        end
-
-        from_kept_places = false
-        RubyCompiler::KnownSeed.starting_from_kept_places(err: err) do |said|
-          yield(said)
-          from_kept_places = RubyCompiler::KnownSeed.started_from_kept_places?
-        end
-        from_kept_places
       end
 
       # The pipe the helper says what it is doing on. Where that is standard output, a copy of it is

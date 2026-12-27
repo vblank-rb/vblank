@@ -93,42 +93,32 @@ class TestRoundsOfBounds < Minitest::Test
     refute_equal maker.known_as(square), maker.known_as(way)
   end
 
-  # How many rounds the game took to build with nothing kept from a build before.
+  # How many rounds the game took to build.
   private def rounds_of(sprites)
     Dir.mktmpdir("rounds-of-bounds") do |folder|
       runs_file = File.join(folder, "runs")
-      VBlank::RubyCompiler::KnownSeed.with(folder: folder, forced: true) do
-        compiled_program(&game_turning(sprites, runs_file))
-      end
+      compiled_program(&game_turning(sprites, runs_file))
       File.size(runs_file)
     end
   end
 
-  # How many range checks a build of the game holds and how many rounds it took, the first time and
-  # again from what the first build kept, as `vblank run` builds.
-  private def built_twice(&game)
+  # How many range checks a build of the game holds, and how many rounds it took.
+  private def checks_and_rounds(&game)
     Dir.mktmpdir("rounds-of-bounds") do |folder|
       runs_file = File.join(folder, "runs")
-      Array.new(2) do
-        File.write(runs_file, "")
-        program = VBlank::RubyCompiler::KnownSeed.with(folder: folder, forced: true) do
-          VBlank::RubyCompiler::KnownSeed.starting_from_kept_places(err: StringIO.new) do
-            compiled_program do
-              File.write(runs_file, "x", mode: "a")
-              screen :tiled
-              instance_exec(&game)
-            end
-          end
-        end
-        [program.walk.count { |node| node.kind == :stop }, File.size(runs_file)]
+      program = compiled_program do
+        File.write(runs_file, "x", mode: "a")
+        screen :tiled
+        instance_exec(&game)
       end
+      [program.walk.count { |node| node.kind == :stop }, File.size(runs_file)]
     end
   end
 
   # Each of the next games makes two numbers with one line of the compiler, one with a bound and
   # one with none. The one with a bound is read with no range check.
   def test_each_parameter_of_a_method_keeps_its_own_bound
-    built = built_twice do
+    built = checks_and_rounds do
       out = 0
       t = 0
       game_loop do
@@ -137,11 +127,11 @@ class TestRoundsOfBounds < Minitest::Test
       end
     end
 
-    assert_equal [[0, 2], [0, 1]], built
+    assert_equal [0, 2], built
   end
 
   def test_each_name_of_a_multiple_assignment_keeps_its_own_bound
-    built = built_twice do
+    built = checks_and_rounds do
       out = 0
       t = 0
       game_loop do
@@ -151,11 +141,11 @@ class TestRoundsOfBounds < Minitest::Test
       end
     end
 
-    assert_equal [[0, 2], [0, 1]], built
+    assert_equal [0, 2], built
   end
 
   def test_each_name_of_a_block_keeps_its_own_bound
-    built = built_twice do
+    built = checks_and_rounds do
       out = 0
       t = 0
       game_loop do
@@ -168,13 +158,13 @@ class TestRoundsOfBounds < Minitest::Test
       end
     end
 
-    assert_equal [[0, 2], [0, 1]], built
+    assert_equal [0, 2], built
   end
 
   # The first round is built before `z` is known to be a variable, so it learns a bound for `b`
   # that is too low for the game. The next learns the right one in its place.
   def test_a_bound_learnt_too_low_by_a_round_thrown_away_is_learnt_again
-    built = built_twice do
+    built = checks_and_rounds do
       z = t = u = out = 0
       scores = [1, 2, 4, 8]
       game_loop do
@@ -188,12 +178,12 @@ class TestRoundsOfBounds < Minitest::Test
       end
     end
 
-    assert_equal [0, 0], built.map(&:first)
+    assert_equal 0, built.first
   end
 
   # The last round hands the method a number with no bound, and its read alone is checked.
   def test_each_round_of_a_loop_keeps_its_own_bounds
-    built = built_twice do
+    built = checks_and_rounds do
       out = 0
       t = 0
       game_loop do
@@ -202,11 +192,11 @@ class TestRoundsOfBounds < Minitest::Test
       end
     end
 
-    assert_equal [[1, 2], [1, 1]], built
+    assert_equal [1, 2], built
   end
 
   def test_a_hash_read_with_a_key_of_an_array_takes_no_more_rounds_beside_a_number_with_no_bound
-    built = built_twice do
+    built = checks_and_rounds do
       out = 0
       t = 0
       game_loop do
@@ -216,7 +206,7 @@ class TestRoundsOfBounds < Minitest::Test
       end
     end
 
-    assert_equal [[1, 2], [1, 1]], built
+    assert_equal [1, 2], built
   end
 
   def test_a_game_with_more_sprites_to_turn_takes_no_more_rounds

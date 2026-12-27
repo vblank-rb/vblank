@@ -1838,12 +1838,11 @@ module VBlank
       # A game whose menu can start a match is written with what a match needs to know of it too.
       facts = match || !menu_match_launch(game_file, game).nil?
       first_build = !slot.built_before? # asked before a helper starts, which removes the record
-      stale = slot.stale_reason(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts,
-                                exact: match)
+      stale = slot.stale_reason(console: console, settings: given_settings, slices: chosen_slices, library: library, match: facts)
       VBlank.logger.info("written game") { stale ? "miss: #{stale}" : "hit: it plays with no build" }
       if stale
         asked = { game_file: game_file, console: console, settings: given_settings, slices: chosen_slices, slot: slot,
-                  library: library, match: facts, exact: match, shell: shell, yjit: options[:yjit] }
+                  library: library, match: facts, shell: shell, yjit: options[:yjit] }
         if VBlank::Live::WindowProcess.hands_on_pipe?
           pid, pipe = VBlank::Live::BuildHelper.start(**asked)
         else

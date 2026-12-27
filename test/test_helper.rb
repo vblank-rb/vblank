@@ -25,9 +25,10 @@ require "fileutils"
 # in a module of fixtures several test files share, a class of helpers or at the top of a file, as
 # well as in a test class (Minitest::Test below).
 VBlank::Testing::InRactors.share_constants_declared_in(__dir__)
-# VBlank's own tests build each game from nothing, with no kept places (RubyCompiler::KnownSeed) and no child process
-# for each console (Cartridge::ForkedBuilds), so a test that counts the rounds of a build counts them all and none writes
-# to the user's cache folder. The tests of those two turn them on for the one build they check.
+# VBlank's own tests build each game from nothing, with no kept reading (RubyCompiler::KnownSeed)
+# and no child process for each console (Cartridge::ForkedBuilds), so a test that counts the rounds
+# of a build counts them all and none writes to the user's cache folder. The tests of those two turn
+# them on for the one build they check.
 ENV["VBLANK_PARALLEL"] ||= "0"
 
 # A person's cache settings (Cartridge::KeptFolder) never change what a test finds, or send

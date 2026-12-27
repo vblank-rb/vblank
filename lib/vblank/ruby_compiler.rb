@@ -92,7 +92,7 @@ require_relative "ruby_compiler/outside_reach"    # What a game's setup can reac
 require_relative "ruby_compiler/unseen_hook"      # The calls of one object, told to a watch without tracing every call
 require_relative "ruby_compiler/outside_state"    # What the game keeps outside its build, put back before each rebuild
 require_relative "ruby_compiler/changing_numbers" # Numbers setup hands on that the game changes later
-require_relative "ruby_compiler/known_seed"        # The places a settled build knew, kept for the next build
+require_relative "ruby_compiler/known_seed"        # The last reading of a build, kept for the unchanged game
 require_relative "ruby_compiler/once_allow_list"  # Whether a once may run while the game builds
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/rehearsal"        # A body walked twice, to make its handles first

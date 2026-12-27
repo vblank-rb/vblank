@@ -19,9 +19,11 @@ class TestPhaseLog < Minitest::Test
       assert_equal 1, first.grep(/\[build\] #{phase} \d+\.\d s/).size, "#{phase} in:\n#{first.join}"
     end
     assert_equal 1, first.grep(/\[data pack cache\] miss/).size, first.join
+    # A hit needs what the build read recorded, which only the main Ractor does (TestKnownSeed).
     assert_equal 1, first.grep(/\[known seed\] miss/).size, first.join
-    assert_equal 1, second.grep(/\[data pack cache\] hit/).size, second.join
-    assert_equal 1, second.grep(/\[known seed\] used/).size, second.join
+    # Each reading of the game opens its pack.
+    assert_equal second.join[/game read (\d+) times/, 1].to_i, second.grep(/\[data pack cache\] hit/).size, second.join
+    assert_empty second.grep(/\[data pack cache\] miss/)
   end
 
   def test_a_build_logs_nothing_of_its_phases_at_the_level_it_has_by_itself
@@ -90,7 +92,7 @@ class TestPhaseLog < Minitest::Test
     VBlank.logger = VBlank::Logger.new(said, level: level)
     made = original(folder)
     packs = File.join(folder, "packs")
-    build = lambda do |*|
+    build = lambda do
       VBlank.build("PACKED", console: :gba, out: StringIO.new, err: StringIO.new) do
         screen :bitmap
         pack = data_pack(from: made, version: "1", cache: packs) do |slots|
@@ -106,10 +108,7 @@ class TestPhaseLog < Minitest::Test
         end
       end
     end
-    # As `vblank run` builds, which may start from what the build before kept.
-    VBlank::RubyCompiler::KnownSeed.with(folder: File.join(folder, "known")) do
-      VBlank::RubyCompiler::KnownSeed.starting_from_kept_places(err: StringIO.new, &build)
-    end
+    VBlank::RubyCompiler::KnownSeed.with(folder: File.join(folder, "known"), &build)
     said.string.lines
   ensure
     VBlank.logger = saved

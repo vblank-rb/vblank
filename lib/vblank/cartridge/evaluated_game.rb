@@ -68,42 +68,23 @@ module VBlank
       end
 
       # Builds +block+: in one round where the game is unchanged since +seed+ kept its last round,
-      # and else from the places it kept or from nothing, in as many rounds as it takes.
+      # and else from nothing, in as many rounds as it takes.
       private def build_game(block, make, seed)
-        kept = seed&.read
         last_round = seed&.read_last_round
         unchanged = seed && seed.unchanged?(last_round) && kept_round_settles?(block, make, seed, last_round)
-        build_in_rounds(block, make, seed, kept) unless unchanged
+        build_from_nothing(block, make, seed) unless unchanged
         @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
       ensure
         @block.release_builder if @block.is_a?(RubyCompiler::GameBlock)
       end
 
-      # Builds +block+ from the places of +kept+ where this build may start from those of a game
-      # since edited, and else from nothing, and keeps what it settled on.
-      private def build_in_rounds(block, make, seed, kept)
-        outcome = if kept.nil? then :none
-                  elsif !seed.edited_start_allowed? then :not_allowed
-                  elsif !kept.worth_trying? then :left_alone
-                  else seeded_round_settles?(block, make, kept) ? :accepted : :rejected
-                  end
-        say_seed_not_tried(outcome) if seed
-        if outcome == :accepted
-          seed.note_accepted(kept)
-          seed.note_edited_start
-          run_rounds(@first_try, make) if @first_try
-        else
-          written = false
-          run_rounds(block, make) do |settled, last, earlier_seconds|
-            next if seed.nil?
+      # Builds +block+ from nothing, and has +seed+ keep its last round.
+      private def build_from_nothing(block, make, seed)
+        run_rounds(block, make) do |last, earlier_seconds|
+          next if seed.nil?
 
-            unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, settled.known)
-            seed.write(settled, kept, outcome, unneeded: unneeded) unless written
-            written = true
-            next unless last
-
-            seed.write_last_round(settled, @builder.program, unneeded: unneeded, saved_seconds: earlier_seconds)
-          end
+          unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, last.known)
+          seed.write_last_round(last, @builder.program, unneeded: unneeded, saved_seconds: earlier_seconds)
         end
       end
 
@@ -142,48 +123,11 @@ module VBlank
                            watched_locals: start.watched_locals.to_set.freeze)
       end
 
-      # Builds +block+ once knowing the places of +kept+ (RubyCompiler::KnownSeed), and tells whether that round is the
-      # game's build: it found nothing new, and wrote every place the seed holds. Where it is not, or the round stops
-      # for any reason, the game is built from the start as without a seed.
-      private def seeded_round_settles?(block, make, kept)
-        # What the game keeps outside its build is noted before the seeded round changes it, so a build that
-        # starts again puts it back as after any earlier round.
-        block.note_outside
-        seeded = rebuilt_from(block, kept)
-        @block = seeded
-        again = RubyCompiler.build_onces_known(seeded) { run_block(seeded, make) }
-        return reject_seed(seeded, "a once or a changing object needed another round") if again
-
-        learnt = RubyCompiler.next_build(seeded, @builder)
-        unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, seeded.known) - kept.unneeded
-        if round_settled?(seeded, learnt) && unneeded.empty? && seeded.undecided_handle_tests(@builder).empty?
-          refuse_failed_checks! if seeded.plays_handle_tests?
-          VBlank.logger.info("known seed") { "used: #{seeded.known.size} places, one round" }
-          @first_try = learnt
-          return true
-        end
-
-        added = learnt ? (learnt.known - seeded.known).size : 0
-        reject_seed(seeded, "#{added} places added, #{unneeded.size} not needed")
-      rescue StandardError => e
-        reject_seed(seeded, "the round stopped with #{e.class}")
-      end
-
       # Says the seed was not used and lets go of the seeded round's builder, taking off the game's
       # objects what the round kept on them (RubyCompiler::KeptCalls). Gives false.
       private def reject_seed(seeded, why)
         seeded&.release_builder if seeded.is_a?(RubyCompiler::GameBlock)
         say_seed_rejected(why)
-      end
-
-      # Says, at the info level, why no seed was tried, where none was.
-      private def say_seed_not_tried(outcome)
-        case outcome
-        when :none then VBlank.logger.info("known seed") { "miss: none is kept for this game and console" }
-        when :left_alone then VBlank.logger.info("known seed") { "left alone: it did not fit the builds before" }
-        when :not_allowed
-          VBlank.logger.info("known seed") { "not used: this build starts from nothing" }
-        end
       end
 
       # Says, at the info level, that a kept seed was not used, and why. Gives false.
@@ -192,9 +136,8 @@ module VBlank
         false
       end
 
-      # Builds +block+ from the start until a round settles, and yields each round that settled with
-      # whether it is the last and the CPU seconds the rounds before it took: the last one, and
-      # before it the one whose reads past an Array's end are tried as nil next.
+      # Builds +block+ from the start until a round settles, and yields that round with the CPU
+      # seconds the rounds before it took.
       private def run_rounds(block, make)
         earlier_seconds = 0
         while block
@@ -206,7 +149,7 @@ module VBlank
             settled = round
             round, block = with_handle_tests_played(settled, block, make)
             earlier_seconds += RubyCompiler::KnownSeed.cpu_seconds - began - reading_seconds unless round.equal?(settled)
-            yield round, block.nil?, earlier_seconds if block_given?
+            yield round, earlier_seconds if block.nil?
           end
           earlier_seconds += reading_seconds
           round.release_builder if round.is_a?(RubyCompiler::GameBlock)
@@ -222,6 +165,12 @@ module VBlank
 
       # Did +round+ find nothing new, where +following+ is the block to read after it?
       private def round_settled?(round, following) = following.nil? || first_try?(following, round)
+
+      # Is +following+ the first reading to try as nil what stopped the game in +round+, which
+      # settled?
+      private def first_try?(following, round)
+        following.is_a?(RubyCompiler::GameBlock) && following.stops_kept.equal?(round)
+      end
 
       # The game as it settled with every nil test of a handle answered by the build: the +block+,
       # its +builder+, which holds what it was built as, and the +following+ block to read, or nil.
@@ -292,13 +241,6 @@ module VBlank
       private def refuse_failed_checks!
         @builder.shape_program if @builder.shaping_put_off?
         IR::ProgramChecks.findings_for!(@builder.program, checks: checks).raise_on_error!
-      end
-
-      # Is +block+, the next round, the first to try reads past an Array's end as nil, after +round+
-      # settled? What +round+ knew is what is kept for the next build: a try depends on nothing
-      # else, and what a try learns is not checked as a seed's places are.
-      private def first_try?(block, round)
-        block.is_a?(RubyCompiler::GameBlock) && block.stops_kept.equal?(round)
       end
 
       private def run_block(block, make)

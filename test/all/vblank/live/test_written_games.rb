@@ -99,10 +99,10 @@ class TestWrittenGames < Minitest::Test
     end
   end
 
-  # What a build keeps in VBlank's own caches is no input of it. The first build writes the places
-  # it learnt and the pack it unpacked, so a record of their reads would be out of date as the
+  # What a build keeps in VBlank's own caches is no input of it. The first build writes its last
+  # reading and the pack it unpacked, so a record of their reads would be out of date as the
   # build ends, and the next launch of an unchanged game would build it again.
-  def test_the_places_a_build_keeps_are_no_input_of_it
+  def test_the_reading_a_build_keeps_is_no_input_of_it
     Dir.mktmpdir do |repository|
       Dir.mkdir(File.join(repository, ".git"))
       file = File.join(repository, "kept.rb")
@@ -120,7 +120,7 @@ class TestWrittenGames < Minitest::Test
         BuildInputs.recording { VBlank::Live::BuildHelper.load_game(file).checked_program(err: StringIO.new, console: :gba) }
       end
 
-      refute_empty Dir.glob(File.join(repository, ".cache", "vblank", "known", "*.known")), "the build kept no places"
+      refute_empty Dir.glob(File.join(repository, ".cache", "vblank", "known", "*.known")), "the build kept no reading"
       assert_nil inputs.first_change
     end
   end
