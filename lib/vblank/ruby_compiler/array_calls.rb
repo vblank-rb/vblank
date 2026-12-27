@@ -1676,8 +1676,7 @@ module VBlank
         longest = longest_array_written(block.body)
         refuse_not_built!(node, "`flat_map` given a block that gives something other than an Array written out") unless longest
 
-        settings = ArraySettings::Given.new(capacity: room.capacity * longest, width: :word, fast: nil)
-        made = room_as_played(array_record(node, nil, settings), [room.kind])
+        made = room_as_played(array_record(node, nil, ArraySettings.sized_from(room, times: longest)), [room.kind])
         promote_written!(node, block)
         rounds = Loops::Rounds.new(count: room.size, values: ->(at) { [room.read(at)] })
         @builder.repeat(rounds.count) do |at|

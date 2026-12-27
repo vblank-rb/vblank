@@ -332,11 +332,15 @@ module VBlank
         @program = program
       end
 
+      # How many lines that add to an Array, or fill one, this build walked.
+      attr_reader :lines_that_add
+
       # Notes the room of each of +rooms+ (MadeArrayRoom), and the sizes of each of +pools+
       # (ArrayPool).
       def note_growth(rooms, pools)
         return if rooms.empty? && pools.empty?
 
+        @lines_that_add = rooms.sum { |room| room.pushes.size } + pools.sum { |pool| pool.pushes.size + pool.fills.size }
         @found = {}.compare_by_identity
         find(@program, [])
         rooms.each do |room|

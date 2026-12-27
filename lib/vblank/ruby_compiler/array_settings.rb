@@ -12,9 +12,23 @@ module VBlank
       # +blocked_by+ is the background the Array's things were told to stop against (`blocked_by`
       # below), or nil. +layer_choice+ is the LayerChoice they were put in (`put_in_layer`), or nil.
       # +line+ is where setup's `Array.new` was written, for an Array given `fast:`. +handed_down+
-      # says `fast:` and +line+ are those of an Array that holds this one as a row.
-      Given = Data.define(:capacity, :width, :fast, :blocked_by, :layer_choice, :line, :handed_down) do
-        def initialize(capacity:, width:, fast:, blocked_by: nil, layer_choice: nil, line: nil, handed_down: false) = super
+      # says `fast:` and +line+ are those of an Array that holds this one as a row. +multiple_of+ is
+      # the PoolMultiple that +capacity+ was worked out as, for an Array the build makes from
+      # another that is in a pool, or nil.
+      Given = Data.define(:capacity, :width, :fast, :blocked_by, :layer_choice, :line, :handed_down, :multiple_of) do
+        def initialize(capacity:, width:, fast:, blocked_by: nil, layer_choice: nil, line: nil, handed_down: false, multiple_of: nil) = super
+      end
+
+      # A capacity that is +times+ the room of a row of +pool+ (ArrayPool#note_sizes).
+      PoolMultiple = Data.define(:pool, :times)
+
+      # What an Array the build makes from +room+ is given: +times+ its room. Where that room comes
+      # from a pool, straight or by way of other Arrays, the Array is given that too, so the pool
+      # knows its own room when it is asked for it again (ArrayPool#note_sizes).
+      def self.sized_from(room, times: 1)
+        from = room.pool_multiple
+        multiple = PoolMultiple.new(pool: from.pool, times: from.times * times) if from
+        Given.new(capacity: room.capacity * times, width: :word, fast: nil, multiple_of: multiple)
       end
 
       # What one `put_in_layer` was given: the layer or layers, and the number that picks one.

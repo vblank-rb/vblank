@@ -315,7 +315,25 @@ module VBlank
       ArrayOutlives = Data.define(:member)
       ArrayReplaced = Data.define(:member)
       ArrayStart = Data.define(:member, :size)
-      ArrayPoolSize = Data.define(:members, :capacity, :static_rows, :taken_rows, :generation)
+      #
+      # +grown+ is how many builds made the room bigger with no line that adds found, and +lines+
+      # how many of those lines the build walked. A room that asks for itself by a way the pool
+      # does not see would be bigger in every build, with no end, so past MOST_GROWTHS it stays as
+      # it is, and the game stops where an Array is full. A build that found a new line is not
+      # counted, since a game has only so many lines.
+      ArrayPoolSize = Data.define(:members, :capacity, :static_rows, :taken_rows, :generation, :grown, :lines) do
+        # These sizes, as a build gets them after one that had +before+.
+        def grown_from(before)
+          return with(grown: before.grown) if capacity <= before.capacity || lines > before.lines
+          return with(capacity: before.capacity, grown: before.grown) if before.grown == MOST_GROWTHS
+
+          with(grown: before.grown + 1)
+        end
+      end
+
+      # How many builds may make the room of one pool bigger. A room that is worked out from
+      # another pool's grows once for each pool before it.
+      MOST_GROWTHS = 12
 
       # A place the game gives nil, beside values of one kind: +site+ is what it is known by from one
       # build of the game to the next (Kinds::Variable), a Key or a FieldKey and the fields of an

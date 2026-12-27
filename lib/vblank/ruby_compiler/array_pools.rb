@@ -484,7 +484,7 @@ module VBlank
       def made_row(record, items)
         member = ArrayPools::Made.new(site: record.site)
         base = takes_row?(member) ? take_row! : next_static_row
-        note_start(member, record.items&.size, record.settings.capacity)
+        note_start(member, record.items&.size, record.settings.capacity, multiple_of: record.settings.multiple_of)
         note_memory_ask(record.settings, @pools.words_of(member))
         array = PooledArray.new(self, base, member: member, record: record)
         array.fill(items)
@@ -527,16 +527,36 @@ module VBlank
         added = nil if persists && @pushes.any?
         filled = growth.most_filled(self)
         added = nil if filled.nil?
-        most = [*@starts.map(&:first), filled || 0].max || 0
-        given = @starts.filter_map(&:last).max
+        most = [*@starts.map(&:size), filled || 0].max || 0
+        # A `flat_map` of an Array of this pool, or of one sized from it, asks a multiple of the
+        # room being worked out here. Counted as room asked for, it would be bigger in every build,
+        # with no end. So the pool takes the multiple once, of the room the rest ask.
+        circular, asked = @starts.partition { |start| start.multiple_of && sized_from_own_room?(start.multiple_of.pool) }
+        given = asked.filter_map(&:capacity).max
         @guessed = added.nil? && given.nil?
         capacity = [given || (added ? most + added : [ArrayRoom::DEFAULT_ROOM, most].max), most, 1].max
+        capacity *= circular.map { |start| start.multiple_of.times }.max || 1
         size = Places::ArrayPoolSize.new(members: @members, capacity: capacity, static_rows: @rows_met, taken_rows: @rows_needed,
-                                         generation: @size_used&.generation || 0)
-        @known.note_found(size.with(generation: size.generation + 1)) unless size == @size_used
+                                         generation: @size_used&.generation || 0, grown: 0, lines: growth.lines_that_add)
+        size = size.grown_from(@size_used) if @size_used
+        # The count of lines alone is no reason for another build.
+        @known.note_found(size.with(generation: size.generation + 1)) unless @size_used && size.with(lines: @size_used.lines) == @size_used
       end
 
       def guessed? = @guessed && (@pushes.any? || @fills.any?)
+
+      # The pools whose room an Array of this one asks a multiple of.
+      def multiplied_pools = @starts.filter_map { |start| start.multiple_of&.pool }
+
+      # Is the room of +pool+ worked out from this one's, straight or by way of others? Its own
+      # is, too. +seen+ are the pools asked of already.
+      def sized_from_own_room?(pool, seen = [])
+        return true if pool.equal?(self)
+        return false if seen.include?(pool)
+
+        seen << pool
+        pool.multiplied_pools.any? { |each| sized_from_own_room?(each, seen) }
+      end
 
       private
 
@@ -596,9 +616,14 @@ module VBlank
         !@or_nil && @places.one? && setup.size <= 1 && made.any? && made.all? { |member| @pools.replaced?(member) }
       end
 
-      # +size+ is how many items the Array of +member+ starts with, nil where only the game knows, and +capacity+ the room its `Array.new` was given, or nil.
-      def note_start(member, size, capacity)
-        @starts << [size || 0, capacity]
+      # How one Array of the pool starts: its items, none where only the game knows how many, the
+      # room asked for it or nil, and the PoolMultiple that room was worked out as, or nil.
+      Start = Data.define(:size, :capacity, :multiple_of)
+
+      # +size+ is how many items the Array of +member+ starts with, nil where only the game knows,
+      # +capacity+ the room its `Array.new` was given, or nil, and +multiple_of+ its PoolMultiple.
+      def note_start(member, size, capacity, multiple_of: nil)
+        @starts << Start.new(size: size || 0, capacity: capacity, multiple_of: multiple_of)
         @known.note_found(Places::ArrayStart.new(member: member, size: size)) if @members.include?(member)
       end
 
@@ -668,6 +693,7 @@ module VBlank
       def empty_for_good? = @pool.kind.nil?
       def known_size = @pool.known_size
       def capacity = @pool.capacity
+      def pool_multiple = ArraySettings::PoolMultiple.new(pool: @pool, times: 1)
       def guessed? = false
       def list_names = @pool.list_names
       def note_sized! = @pool.note_sized!

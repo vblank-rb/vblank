@@ -159,8 +159,7 @@ module VBlank
         return room if room.empty_for_good?
 
         refuse_not_built!(node, "`#{node.name}` on an Array of objects, or of a kind other than whole numbers or fractions,") unless room.is_a?(ArrayRoom) && !room.is_a?(ObjectArrayRoom)
-        settings = ArraySettings::Given.new(capacity: room.capacity, width: :word, fast: nil)
-        copy = room_as_played(array_record(node, nil, settings), [room.kind])
+        copy = room_as_played(array_record(node, nil, ArraySettings.sized_from(room)), [room.kind])
         copy.note_or_nil! if room.or_nil?
         return copy if empty
 
