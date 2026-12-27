@@ -19,7 +19,7 @@ module VBlank
           module PlaceLoop
             # Which of Runtime::PlaceLoop's loops the lines written so far call for, or none.
             def loop_variants
-              variants = loop_lines.keys.map { |line| Runtime::PlaceLoop::Variant.of(line.view) }
+              variants = loop_lines.keys.map { |line| Runtime::PlaceLoop::Variant.of(line) }
               Runtime::PlaceLoop::VARIANTS & variants
             end
 
@@ -30,8 +30,10 @@ module VBlank
             # The routines the program needs: those it reaches, less the drawing of a place whose
             # every line the loop draws, and what only that calls.
             def routines_made
-              replaced = place_faces.lines.group_by(&:place).filter_map do |place, lines|
-                PlaceDrawing.name_of(place, :draw) if lines.all? { |line| place_faces.takes?(line) }
+              replaced = place_faces.lines.group_by(&:place).flat_map do |place, lines|
+                next [] unless lines.all? { |line| place_faces.takes?(line) }
+
+                [PlaceDrawing.name_of(place, :draw), PlaceDrawing.name_of(place, :face_drawing)]
               end
               return @plan.called if replaced.empty?
 
@@ -49,7 +51,13 @@ module VBlank
             # Is a call of +target+ the call the loop draws in place of?
             def drawn_by_loop?(target)
               line = @line_drawn_by_loop
-              line && target == PlaceDrawing.name_of(line.place, :draw)
+              line && !line.faces && target == PlaceDrawing.name_of(line.place, :draw)
+            end
+
+            # Is +node+, a repeat, the walk of a list of faces that the loop draws in place of?
+            def list_drawn_by_loop?(node)
+              line = @line_drawn_by_loop
+              line&.faces && node.index == PlaceDrawing.name_of(line.place, :listed)
             end
 
             # What +line+ works out as it runs, put where rt_place_draw reads it
@@ -123,7 +131,10 @@ module VBlank
                 middle_y: view.middle_y, focal: distance * PlaceDrawing::SUBPIXEL,
                 both_sides: view.both_sides,
                 spans: view.perspective,
-                coarse_cut_mask: coarse_cut_mask(PlaceFaces.near_depth(view.near, bits), distance) }
+                coarse_cut_mask: coarse_cut_mask(PlaceFaces.near_depth(view.near, bits), distance),
+                list: line.faces ? @lists.fetch(line.faces).address : 0,
+                listed: line.faces ? listed_records_address(line.faces) : 0,
+                turn_view: turn_view_number(line, bits) }
                 .fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
             end
 
@@ -144,6 +155,24 @@ module VBlank
               seen = [bits, view.middle_x, view.middle_y, view.focal, view.perspective]
               seen = [] if straight
               [line.place, line.pictures.to_a, seen]
+            end
+
+            # A number, from one, for all that a line turns its place's points by: lines with the
+            # same number turn them alike.
+            def turn_view_number(line, bits)
+              view = line.view
+              turns = [line.place, bits, view.focal, view.middle_x, view.middle_y, view.near]
+              @turn_views ||= {}
+              @turn_views[turns] ||= @turn_views.length + 1
+            end
+
+            # Where the records' addresses of the faces that list +name+ holds are made
+            # (rt_place_listed): room for as many as the list has slots, one for every line that
+            # draws by it.
+            def listed_records_address(name)
+              @listed_records_addresses ||= {}
+              @listed_records_addresses[name] ||=
+                @memory.reserve("the faces listed by #{name}", @lists.fetch(name).capacity * 4)
             end
 
             # A place's points rounded up to a whole number of the threes the chip turns at a time.

@@ -69,7 +69,7 @@ module VBlank
             when :negate_abs then emit_negate_abs(node)
             when :clamp then emit_clamp(node)
             when :camera then emit_camera(node)
-            when :repeat then stepped_walk?(node) ? emit_stepped_walk(node) : emit_control_flow_statement(node)
+            when :repeat then emit_repeat_or_list_drawing(node)
             when *ControlFlow::STATEMENT_KINDS then emit_control_flow_statement(node)
             when :call then emit_call(node)
             when :call_one_of then emit_call_one_of(node)
@@ -758,6 +758,13 @@ module VBlank
           end
 
           def console_loop(node) = @plan.console_loop(node)
+
+          # A repeat, or the walk of a list of faces that the maths chip's loop draws in its place.
+          def emit_repeat_or_list_drawing(node)
+            return emit_loop_drawing(@line_drawn_by_loop) if list_drawn_by_loop?(node)
+
+            stepped_walk?(node) ? emit_stepped_walk(node) : emit_control_flow_statement(node)
+          end
 
           def emit_call(node)
             raise LoweringError, "the routine #{node.target.inspect} is called and never declared" unless @funcs.key?(node.target)

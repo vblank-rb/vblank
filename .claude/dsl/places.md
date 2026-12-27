@@ -375,7 +375,7 @@ Nintendo and the Sega Genesis refuse `draw_place` in plain words (see their page
 on all four.
 
 **The PlayStation's faster way.** A `draw_place` line not lit (a place with no `shading:`, or
-`lit: false`) and with no `faces:` is drawn by the console's maths chip, many times as fast. In
+`lit: false`) is drawn by the console's maths chip, many times as fast, with `faces:` or not. In
 perspective, a face far enough away that its picture would not bend is drawn so, and a nearer one
 is cut into pieces the slower way. At the default `view_angle:`, far enough is about four to six
 times as far ahead as the face is across from corner to corner (farther with
@@ -394,4 +394,5 @@ world `near: 0.5` or more and keep its `view_angle:` wide. A face with a corner 
 reach is drawn the slower way; `rom.profile` does not name a face that is slow only for its
 distance. Every other line is drawn the slower way, and `rom.profile` names it with the reason.
 The two ways can put a shared edge a pixel apart: where faces of a line drawn one way meet faces
-of a line drawn the other, a pixel between them can show what lies behind.
+of a line drawn the other (a lit line beside an unlit one, say), a pixel between them can show
+what lies behind.

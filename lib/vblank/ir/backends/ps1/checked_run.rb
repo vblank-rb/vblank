@@ -32,6 +32,19 @@ module VBlank
           include UnendedPassCheck
           include SharedPlaces::Compared
 
+          # Besides a pool walk's own, the two variables a walk of a list of faces writes, the
+          # face and how far along the list it is, for a line the maths chip's loop draws: the
+          # loop reads the list itself and writes neither, while the interpreter runs the walk
+          # round its drawer's one call. No game can name either, and each walk writes both
+          # before it reads them.
+          def self.uncompared_variables(program)
+            rules = PlaceFaces.new(program)
+            listed = rules.lines.select { |line| line.faces && rules.takes?(line) }
+            listed.each_with_object(super) do |line, names|
+              %i[face listed].each { |part| names << PlaceDrawing.name_of(line.place, part) }
+            end
+          end
+
           def initialize(save: SaveImage.new)
             super
             @polygon_fill = PolygonFill.new

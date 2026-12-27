@@ -158,13 +158,13 @@ module VBlank
           end
 
           # Why the chip's loop does not draw the `draw_place` +line+ of a shape of +points+ (three
-          # numbers each), empty where it does. +:faces+, +:pack+ and +:lit+ are what the line
+          # numbers each), empty where it does. +:pack+ and +:lit+ are what the line
           # asks for and the loop does not do yet; +:points+ and +:size+ are what the chip
           # cannot hold; +:numbers+ is a faces table, +faces+, naming what the place does not
           # have (.face_numbers_out_of_range?).
           def self.slow_reasons(line, points, faces)
             view = line.view
-            asked = { faces: line.faces, pack: line.faces_used, lit: line.lit,
+            asked = { pack: line.faces_used, lit: line.lit,
                       points: points.length / PlaceDrawing::POINT_STRIDE > MOST_POINTS,
                       numbers: face_numbers_out_of_range?(line, points, faces) }
             reasons = asked.filter_map { |reason, holds| reason if holds }
@@ -297,12 +297,13 @@ module VBlank
             end
           end
 
-          # The triangles the chip is sent for +request+, in order.
+          # The triangles the chip is sent for +request+, in order: every face of the place, or
+          # the faces its list names, in the list's order, a number that names no face left out.
           def triangles(request)
             turned = turn_points(request, viewer_in_shape(request))
-            count = request.faces.length / PlaceDrawing::FACE_STRIDE
-            faces = (0...count).map { |number| Face.read(request.faces, number) }
-            faces.flat_map { |face| face_triangles(request, face, turned) }
+            every = 0...(request.faces.length / PlaceDrawing::FACE_STRIDE)
+            numbers = request.face_list&.select { |number| every.cover?(number) } || every
+            numbers.to_a.flat_map { |number| face_triangles(request, Face.read(request.faces, number), turned) }
           end
 
           # Every point of +request+'s shape as the drawing keeps it (KeptPoint), in the points'

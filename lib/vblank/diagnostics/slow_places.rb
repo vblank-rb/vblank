@@ -7,7 +7,6 @@ module VBlank
     # the faster way, and a cartridge of a console with one way only, tells nothing.
     module SlowPlaces
       WORDS = Ractor.make_shareable({
-        faces: "It draws a list of faces (`faces:`).",
         pack: "Its place is read from a data pack with `faces_used:`.",
         lit: "It is drawn lit. Give it `lit: false` to draw it the faster way.",
         points: "Its place has too many points.",

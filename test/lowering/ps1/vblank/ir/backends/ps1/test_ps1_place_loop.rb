@@ -83,6 +83,27 @@ class TestPS1PlaceLoop < Minitest::Test
     assert_loop_draws_as_interpreter(points: self.class.square(0.0), lines: lines, step: [0.1, 0.0])
   end
 
+  # Lines that turn the points alike share them, and one that does not turns its own, as the
+  # viewer moves and as it stands.
+  def test_lines_that_turn_the_points_alike_and_not
+    lines = [{}, { perspective: :every_16_pixels, window: [0, 100, 320, 240] }, { near: 1.0 },
+             { both_sides: true, window: [0, 0, 160, 120] }, { view_angle: 60 }, {}]
+    faces = [SQUARE_FACE, FLOOR_FACE, WALL_FACE]
+    [[0.07, 0.04], [0.0, 0.0]].each do |step|
+      assert_loop_draws_as_interpreter(points: FLOOR_AND_WALLS, faces: faces, lines: lines,
+                                       step: step)
+    end
+  end
+
+  # A line whose near limit is farther than the one before it moves no count of drawings on, yet
+  # must not take that line's points: the square here is in front of one limit and not the other.
+  def test_a_line_with_a_farther_near_limit_turns_the_points_again
+    points = self.class.square(1.5) + self.class.square(4.0)
+    lines = [{ near: 1.0, faces: [1, 1] }, { near: 2.0, faces: [0, 0] }] # long enough for all eight points
+    assert_loop_draws_as_interpreter(points: points, faces: [SQUARE_FACE.map { |n| n - 4 }, SQUARE_FACE],
+                                     lines: lines, step: [0.05, 0.0])
+  end
+
   def test_a_face_seen_from_behind_and_from_both_sides
     assert_loop_draws_as_interpreter(faces: [[3, 2, 1, 0], [0, 1, 2, 3]])
     assert_loop_draws_as_interpreter(faces: [[3, 2, 1, 0]], lines: [{ both_sides: true }])
@@ -284,6 +305,108 @@ class TestPS1PlaceLoop < Minitest::Test
   end
 
   # How many faces the loop puts in an empty list before it sends it.
+  # ### A line with `faces:`
+
+  # Two squares that cross at the same depth, each with a picture of its own, so which was drawn
+  # last shows; a wall past the box, which goes the slower way; and the floor, cut at the near
+  # limit.
+  CROSSED = Ractor.make_shareable(
+    [*FLOOR_AND_WALLS, [-0.5, 1.5, 4.0], [1.5, 1.5, 4.0], [1.5, -0.5, 4.0], [-0.5, -0.5, 4.0]]
+  )
+  CROSSED_FACES = [SQUARE_FACE, [12, 13, 14, 15], FLOOR_FACE, WALL_FACE].freeze
+
+  # A game drawing CROSSED's faces by a list of +numbers+, its slots of +width+, turned round by
+  # one each pass where +turning+, so that its first number moves through its slots.
+  def self.listed_game(numbers, turning: false, width: :word, **line)
+    corners = [[0, 0], [8, 0], [8, 8], [0, 8]]
+    declared = CROSSED_FACES.each_with_index.map do |points, k|
+      { points: points, picture: k.odd? ? :other : :tile, on_picture: corners }
+    end
+    VBlank.game("PLACE LIST", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: STRIPES
+      image :other, width: 8, height: 8, data: STRIPES.reverse
+      place :shape, points: CROSSED, faces: declared, pictures: %i[tile other]
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      shown = list :shown, capacity: numbers.length + 1, width: width
+      numbers.each { |number| shown.push(number) }
+      passes = 0
+      game_loop do
+        passes += 1
+        if turning
+          shown.push(shown[0])
+          shown.shift
+        end
+        eye.move :left, by: 0.05
+        clear_screen :black
+        draw_place :shape, seen_by: eye, perspective: :none, faces: shown, **line
+      end
+    end
+  end
+
+  private def assert_list_draws_as_interpreter(numbers, frames: 6, **settings)
+    game = self.class.listed_game(numbers, **settings)
+    assert_drawn_by_the_loop(game)
+    PS1::CheckedRun.new.run(game.program(console: :ps1), frames: frames)
+    pass
+  end
+
+  # Numbers past the last face and below nought are passed over, and one there twice is drawn
+  # twice. The list's first number moves round its slots, whatever their width.
+  def test_a_list_of_faces_drawn_in_its_order
+    numbers = [1, 0, 4, -1, 2, 3, 100, 0]
+    %i[byte half word].each do |width|
+      assert_list_draws_as_interpreter(numbers, turning: true, width: width, frames: 10)
+    end
+  end
+
+  # A byte keeps a number's low bits, its top bit the sign: 200 reads as -56, past no face.
+  def test_a_list_of_numbers_as_its_slots_keep_them
+    assert_list_draws_as_interpreter([200, 1, 256, 0], width: :byte)
+  end
+
+  def test_an_empty_list_and_one_of_no_face_of_the_place
+    assert_list_draws_as_interpreter([])
+    assert_list_draws_as_interpreter([9, -3])
+  end
+
+  # A list of more faces than the list of drawing commands holds, the slower ones among them, in
+  # perspective and not, and from both sides.
+  def test_a_long_list_with_slow_faces_between
+    numbers = [2, *Array.new(list_holds_faces, 0), 3, 1, *Array.new(list_holds_faces, 1), 3]
+    [{}, { perspective: :every_16_pixels }, { both_sides: true }].each do |line|
+      assert_list_draws_as_interpreter(numbers, turning: true, frames: 6, **line)
+    end
+  end
+
+  # The two variables the walk of a list writes, which the loop does not, are all the check leaves
+  # out of the comparison: the game's own, and a place's others, are still held.
+  def test_only_a_lists_walk_is_left_out_of_the_comparison
+    program = self.class.listed_game([0]).program(console: :ps1)
+    walk = %i[face listed].map { |part| VBlank::IR::PlaceDrawing.name_of(:shape, part) }
+
+    assert_equal walk.sort, PS1::CheckedRun.uncompared_variables(program).to_a.sort
+  end
+
+  # Points of no face, which make a place's points many beside a list's few faces, so that the
+  # list turns its own faces' points one at a time.
+  UNMET = Ractor.make_shareable(Array.new(40) { |k| [(k % 5) - 2.0, (k / 5) - 4.0, 4.0] })
+
+  # A list's points turned one at a time are marked behind the near limit and past the chip's
+  # reach as all the points are, and no other line takes them for all of the place's, in either
+  # order of the two.
+  def test_a_short_list_of_a_place_with_many_points
+    few = { faces: [2, 1, 0] }
+    other = { faces: [1, 3] }
+    points = FLOOR_AND_WALLS + [[-0.5, 0.5, 2.0], [0.5, 0.5, 2.0], [0.5, -0.5, 2.0],
+                                [-0.5, -0.5, 2.0]] + UNMET
+    faces = [FLOOR_FACE, SQUARE_FACE, WALL_FACE, [12, 13, 14, 15]]
+    [[few], [few, {}], [{}, few], [few, other]].each do |lines|
+      assert_loop_draws_as_interpreter(points: points, faces: faces, lines: lines,
+                                       step: [0.07, 0.04])
+    end
+  end
+
   private def list_holds_faces
     list = PS1::Runtime::DrawList
     (list.limit_bytes(list::LIST_BYTES) / PS1::Runtime::PlaceLoop::NODE_BYTES) + 1
@@ -444,6 +567,39 @@ class TestPS1PlaceLoop < Minitest::Test
     warped = [[-1.0, 1.0, 3.0], [1.0, 1.0, 5.0], [1.0, -1.0, 3.0], [-1.0, -1.0, 5.0]]
     assert_loop_draws_as_interpreter(points: warped, step: [0.15, 0.0], frames: 10,
                                      lines: [{ perspective: :every_8_pixels }])
+  end
+
+  # A floor of 100 points, three of its faces drawn by a list, short enough that their points are
+  # turned one at a time. Faces 40 and 49 show their picture +across+ times over.
+  def self.listed_floor_game(across: 1)
+    points, faces = tiles(9, 9, 1.5)
+    once = [[0, 0], [8, 0], [8, 8], [0, 8]]
+    over = [[0, 0], [8 * across, 0], [8 * across, 8], [0, 8]]
+    shown = faces.each_with_index.map do |numbers, at|
+      { points: numbers, picture: :tile, on_picture: [40, 49].include?(at) ? over : once }
+    end
+    VBlank.game("PLACE FLOOR LIST", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: STRIPES
+      place :shape, points: points, faces: shown
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      passes = 0
+      game_loop do
+        passes += 1
+        eye.move :left, by: 0.05
+        clear_screen :black
+        draw_place :shape, seen_by: eye, perspective: :none, faces: [40, 49, 50]
+      end
+    end
+  end
+
+  # A face that always goes the slower way names no points in its record, so a short list's points
+  # are turned from the faces table for it: here two whose picture runs past the chip's texels.
+  def test_a_short_list_of_faces_that_go_the_slower_way
+    game = self.class.listed_floor_game(across: 300)
+    assert_drawn_by_the_loop(game)
+    PS1::CheckedRun.new.run(game.program(console: :ps1), frames: 6)
+    pass
   end
 
   # The loop's picture is compared like any other: a fill with its rule a pixel out fails the run.

@@ -170,9 +170,40 @@ class TestPS1PlacePartsPace < Minitest::Test
     floor_in_perspective: { turning: 80, dividing: 165, choosing: 445, filling: 820 },
     ring_straight: { turning: 90, dividing: 5, choosing: 365, filling: 155 },
     ring_in_perspective: { turning: 85, dividing: 5, choosing: 405, filling: 145 },
-    rooms_straight: { points: 1800, choosing: 2640, filling: 2150 },
-    rooms_in_perspective: { points: 2350, choosing: 3190, filling: 7580 }
+    rooms_straight: { points: 2250, choosing: 900, filling: 1650 },
+    rooms_in_perspective: { points: 2350, choosing: 1400, filling: 7580 }
   }.freeze
+
+  # The rooms' whole drawing a face, walked game taken off: the maths chip's loop moved work from
+  # part to part, so the parts alone do not say that a room got cheaper.
+  MOST_ROOMS_DRAWING = { rooms_straight: 2800, rooms_in_perspective: 9500 }.freeze
+
+  # Twenty faces of the floor's thousand points, named by a list, in front of a viewer that walks.
+  def self.short_list_game
+    level = PlaceGames.big_floor_data
+    VBlank.game("SHORT LIST", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      place :floor, **level
+      shown = list :shown, capacity: 32
+      20.times { |k| shown.push((k * 3) + 480) }
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop do
+        eye.move :ahead, by: 0.01
+        clear_screen :black
+        draw_place :floor, seen_by: eye, faces: shown, perspective: :none
+      end
+    end
+  end
+
+  SHORT_LIST = short_list_game
+
+  # A list that names few of a large place's points turns those its faces meet and no others.
+  def test_a_short_list_of_a_large_place_turns_only_its_faces_points
+    measured = PS1PlaceParts.measure(SHORT_LIST, passes: 24)
+
+    assert_operator measured.cycles.fetch(:turning), :<=, 8000
+  end
 
   def test_floor_seen_standing_still_straight
     assert_within_budget(:still_floor_straight, PS1PlaceParts.measure(TestPS1PlaceFloorPace::GAMES.fetch(:none), passes: 8))
@@ -209,8 +240,18 @@ class TestPS1PlacePartsPace < Minitest::Test
 
   def test_ring_of_shapes_drawn_straight = assert_within_budget(:ring_straight, ring(:none))
   def test_ring_of_shapes_drawn_in_perspective = assert_within_budget(:ring_in_perspective, ring(:every_16_pixels))
-  def test_corridor_of_rooms_drawn_straight = assert_within_budget(:rooms_straight, rooms(:none))
-  def test_corridor_of_rooms_drawn_in_perspective = assert_within_budget(:rooms_in_perspective, rooms(:every_8_pixels))
+  def test_corridor_of_rooms_drawn_straight = assert_rooms_within_budget(:rooms_straight, :none)
+
+  def test_corridor_of_rooms_drawn_in_perspective
+    assert_rooms_within_budget(:rooms_in_perspective, :every_8_pixels)
+  end
+
+  private def assert_rooms_within_budget(scene, near_perspective)
+    measured = rooms(near_perspective)
+
+    assert_within_budget(scene, measured)
+    assert_operator measured.drawing / measured.faces, :<=, MOST_ROOMS_DRAWING.fetch(scene)
+  end
 
   private def ring(perspective)
     PS1PlaceParts.measure(TestPS1ShapeRingPace::RING, passes: 24, settings: { spots: :ahead, perspective: perspective })
