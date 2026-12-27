@@ -30,6 +30,12 @@ The order around them: red test, fix, the touched test files and those beside th
 `rake emitted:check` if a cartridge's contents changed, commit, review, its fixes folded into the
 commit. Never `rake test:golden` unless the operator asks.
 
+## games/: a whole game to try a big change on
+
+`games/checkers` is a project of its own, with its own tests, and no run of the suite plays it. It is
+good fodder for a material change to the compiler or to what is drawn: `rake games:check` builds it
+for each of its consoles, compares size and build cost with `games/record.json`, and runs its tests.
+
 ## Where a test file goes: the folder says which runs play it
 
 `rake test:all` plays the suite once per run, and each run's player is `game_player`: the
