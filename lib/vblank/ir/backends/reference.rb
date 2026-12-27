@@ -220,10 +220,12 @@ module VBlank
           return [] if rows.empty?
 
           lossy = rows.reject { |row| row.losing.empty? }.map(&:line)
-          pictures = compared_pictures(cut_window(drawn, lossy), drawn) unless lossy.empty?
+          pictures = nil
           free = free_table_places(sprites)
           rows.map do |row|
-            losing = row.losing.select { |at| seen_missing?(at, row.line, drawn, pictures) }
+            losing = row.losing.select do |at|
+              seen_missing?(at, row.line, drawn) { pictures ||= compared_pictures(cut_window(drawn, lossy), drawn) }
+            end
             row_with_mends(row.with(losing: losing), limit, free)
           end
         end
@@ -244,6 +246,9 @@ module VBlank
         # no sprites on a row. The answer is kept while the picture and its sprites stay the same.
         def crowded_row_messages
           return [] if @line_sprites.nil? || @program_played.crowded_rows_allowed || sprite_layer_off?
+          # Where no sprite has a piece left out there is nothing to tell, found without copying the
+          # picture. A test's play asks after every frame.
+          return [] if @line_sprites.first.none? { |on| on[:left_out] }
 
           shown = crowding_on_screen
           return @crowd_messages if shown == @crowding_shown
@@ -272,7 +277,7 @@ module VBlank
             next unless row.past(limit)
 
             losing = row.taken.keys.sort.select do |at|
-              drawn[at][:left_out]&.key?(row.line) && seen_missing?(at, row.line, drawn, comparison.pictures_of(row.line))
+              drawn[at][:left_out]&.key?(row.line) && seen_missing?(at, row.line, drawn) { comparison.pictures_of(row.line) }
             end
             row_with_mends(row.with(losing: losing), limit, free) unless losing.empty?
           end
@@ -360,9 +365,11 @@ module VBlank
           lines = dropped.flat_map { |cut| cut&.keys || [] }.uniq
           return [] if lines.empty?
 
-          pictures = compared_pictures([0, lines.min, @screen.width, lines.max + 1], drawn)
+          pictures = nil
           losing = dropped.each_index.select do |at|
-            dropped[at]&.keys&.any? { |line| seen_missing?(at, line, drawn, pictures) }
+            dropped[at]&.keys&.any? do |line|
+              seen_missing?(at, line, drawn) { pictures ||= compared_pictures([0, lines.min, @screen.width, lines.max + 1], drawn) }
+            end
           end
           return [] if losing.empty?
 
@@ -412,14 +419,15 @@ module VBlank
 
         # Does the sprite at +at+ of +drawn+ (front-most first) miss a pixel of the screen row
         # +line+ that a player would see: one it draws and the console leaves out, with none in
-        # front of it, where +pictures+ (#compared_pictures) show two colours? Under a full fade or
-        # tint, and outside a light that shows nothing, every colour shows as one.
-        private def seen_missing?(at, line, drawn, pictures)
+        # front of it, where the pictures the block gives (#compared_pictures) show two colours?
+        # Under a full fade or tint, and outside a light that shows nothing, every colour shows as
+        # one. The block is asked only for such a pixel, since building the pictures costs more
+        # than the rest of the look.
+        private def seen_missing?(at, line, drawn)
           on = drawn[at]
           cuts = on[:left_out]
           return false unless cuts && cuts[line]
 
-          with_cuts, whole = pictures
           cuts[line].any? do |across, wide, from|
             ((across + from)...(across + wide)).any? do |column|
               x = on[:x] + column
@@ -430,7 +438,10 @@ module VBlank
               end
 
               cell = (line * @screen.width) + x
-              @screen.cell_shown?(x, line) && @screen.shown_as(with_cuts[cell], x, line) != @screen.shown_as(whole[cell], x, line)
+              next false unless @screen.cell_shown?(x, line)
+
+              with_cuts, whole = yield
+              @screen.shown_as(with_cuts[cell], x, line) != @screen.shown_as(whole[cell], x, line)
             end
           end
         end

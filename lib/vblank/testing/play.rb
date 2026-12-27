@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "console_play"
+require_relative "play_crowding"
 require_relative "play_pictures"
 require_relative "play_report"
 require_relative "play_saves"
@@ -46,6 +47,9 @@ module VBlank
     # Everything read is a copy of the state at that moment, so a test reads again after a step. A
     # name that never changes as the game plays is not kept.
     #
+    # A play also fails at the frame where a row of the screen holds more sprites than the console
+    # draws, so that a player would see pieces missing (PlayCrowding).
+    #
     # A failure in the block says where it was, the steps with their frames, the state of the game,
     # where a picture of the screen is, and the command that plays the same presses again.
     #
@@ -61,6 +65,7 @@ module VBlank
       include PlaySounds   # assert_played and refute_played
       include PlayPictures # assert_looks_like
       include ConsolePlay  # `rake test:consoles`: the same play on a console's cartridge
+      include PlayCrowding # a screen with more sprites on a row than the console draws fails
 
       # A test class that takes this module also has a waiting picture end its test after an
       # `after_teardown` of its own that calls no `super` (PlayPictures::AtEndOfRun).
@@ -161,7 +166,10 @@ module VBlank
       # console's cartridge sets one. Gives the playing.
       def play_on_model(game, read, image, given, report, pace: nil)
         @model_playing = nil # none yet, where powering on itself fails
-        playing = @model_playing = Playthroughs::ImmediatePlaying.new(game.title, read, save: image, pace: pace)
+        playing = @model_playing = Playthroughs::ImmediatePlaying.new(
+          game.title, read, save: image, pace: pace,
+                            frame_failure: ->(playing_now, frame) { crowded_screen_failure(playing_now, frame) },
+        )
         start = @play_start = (start_of_play(playing, image, given) if image)
         begin
           @running_play = playing

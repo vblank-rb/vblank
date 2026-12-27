@@ -22,15 +22,19 @@ module VBlank
 
       # +cartridge+ is an UnbuiltGame, and +title+ the game's, which the errors of a step name.
       # +save+ is the save memory it powers on with (an IR::SaveImage), or nil for none, and +pace+
-      # the frames each pass takes (LoweredGame), or nil for one a pass.
-      def initialize(title, cartridge, save: nil, pace: nil)
+      # the frames each pass takes (LoweredGame), or nil for one a pass. +frame_failure+ is called
+      # after each frame with the playing and the frame's number, and gives the error the play
+      # stops with there, or nil.
+      def initialize(title, cartridge, save: nil, pace: nil, frame_failure: nil)
         where = "in this play of #{title.inspect}"
         @cartridge = cartridge
         @script = Playthrough::Script.new(title, where: where)
         started = Playthrough.power_on_and_lead_in(cartridge, save: save, on: "interpreter", pace: pace)
         @game = started.game
+        stepper = started.stepper
+        stepper = EachFrameStepper.new(stepper) { |frame| stop_at(frame, frame_failure) } if frame_failure
         @playing = Playthrough::Playing.new(title, cartridge, @game, nil, save: save, folder: nil,
-                                                                          stepper: started.stepper, where: where,
+                                                                          stepper: stepper, where: where,
                                                                           keeps_picture_of_giving_up: false)
         @steps = []
         @step_running = false
@@ -101,7 +105,37 @@ module VBlank
       # The run of the game stopped where it stands.
       def finish = @game.finish
 
+      # A stepper that plays one frame at a time and calls its block after each with the number
+      # of frames played, the game's every step being one of them.
+      class EachFrameStepper
+        def initialize(stepper, &after_frame)
+          @stepper = stepper
+          @after_frame = after_frame
+          @frames = 0
+        end
+
+        def step(count = 1, keys: nil)
+          count.times do |frame|
+            # The keys stay down until others are given, so they are given once: working out
+            # which buttons a mask holds costs more than a frame of a small game.
+            @stepper.step(1, keys: (keys if frame.zero?))
+            @frames += 1
+            @after_frame.call(@frames)
+          end
+          self
+        end
+      end
+
       private
+
+      # Raises what +frame_failure+ finds after the frame +frame+. The tape then ends on that frame,
+      # though the step that wrote it can hold more.
+      def stop_at(frame, frame_failure)
+        error = frame_failure.call(self, frame) or return
+
+        @playing.end_tape_at(frame)
+        raise error
+      end
 
       def frames_in_words(frames) = frames == 1 ? "1 frame" : "#{frames} frames"
 

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "play_console_games"
+require "play_crowded_games"
 require "fileutils"
 
 # A test's `play` run on one console's own build, as `rake test:consoles` runs it: the block
@@ -12,6 +13,7 @@ class TestPlayOnConsole < Minitest::Test
 
   # Made before a Ractor runs a test, which cannot make it.
   VBlank::Testing::CartridgeCheckedPlayer.for(:gbc)
+  VBlank::Testing::CartridgeCheckedPlayer.for(:genesis)
 
   # A player whose cartridge is built from another game's program, so it is wrong in the way a
   # fault of the console's build would be.
@@ -152,6 +154,31 @@ class TestPlayOnConsole < Minitest::Test
     assert_includes failure.message, "step 1, hold right for 3 frames"
     assert_includes failure.message, "--set step=3"
     assert_includes failure.message, "--console gbc"
+  end
+
+  # The same test of a game, run for each console it names: only the console that cannot draw
+  # the row fails it.
+  def test_a_crowded_row_fails_the_console_that_cannot_draw_it_and_passes_the_other
+    failure = assert_raises(Minitest::Assertion) do
+      play PlayCrowdedGames.on_two_consoles do
+        wait frames: 2
+        press :a
+        wait frames: 2
+      end
+    end
+
+    assert_includes failure.message, "The Game Boy Color cannot draw all the sprites of the screen in step 2, press a"
+    assert_includes failure.message, "A Game Boy Color draws 10 sprite pieces on one row."
+    assert_equal 1, console_plays_checked
+
+    @console = :genesis
+    play PlayCrowdedGames.on_two_consoles do
+      wait frames: 2
+      press :a
+      wait frames: 2
+    end
+
+    assert_equal 2, console_plays_checked
   end
 
   def test_the_advance_is_not_checked

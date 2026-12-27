@@ -158,6 +158,10 @@ module VBlank
       def sounds_started = @run.sounds_started
       def sprite_layer_off? = @run.sprite_layer_off?
 
+      # The rows of the picture shown with more sprites on them than the console draws, each in
+      # words (Reference#crowded_row_messages). The interpreter tells.
+      def crowded_row_messages = @run.crowded_row_messages
+
       # The picture on screen written as a PNG at +path+, which is handed back, as the emulator's reader
       # writes one (Diagnostics::Verifier#screenshot): a film is made of these.
       def screenshot(path)
