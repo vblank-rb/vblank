@@ -1,0 +1,17 @@
+# frozen_string_literal: true
+
+require "rake/testtask"
+require "vblank/testing/consoles_task"
+
+# `bundle exec rake test` runs the tests in test/.
+Rake::TestTask.new(:test) do |t|
+  t.test_files = FileList["test/**/test_*.rb"]
+  t.warning = false
+end
+
+# `bundle exec rake test:consoles` checks each `play` of the tests on each console's own build.
+VBlank::Testing::ConsolesTask.new do |t|
+  t.consoles = %i[gba snes genesis ps1]
+end
+
+task default: :test

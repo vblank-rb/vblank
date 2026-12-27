@@ -1,0 +1,13 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+# The VBlank this folder sits in and its emulators, so these tests play the tree as it is now.
+# The emulators are built from the top of the tree (rake compile_emulator and the rest).
+gem "vblank", path: "../.."
+%w[gba snes genesis ps1].each { |console| gem "ruby-#{console}-emulator", path: "../../ruby-#{console}-emulator" }
+
+group :test do
+  gem "minitest"
+  gem "rake"
+end

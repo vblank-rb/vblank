@@ -29,6 +29,9 @@ zig-out/
 # .gitignore of its own (Cartridge::BuildFolder).
 /build/
 
+# The kept games' builds and failed plays.
+/games/*/build/
+
 # How the native runtime is built, for an editor's C checker. Every native build keeps it
 # right (Native::Zig), and it names folders on the machine that wrote it.
 /lib/vblank/ir/backends/native/compile_flags.txt*
