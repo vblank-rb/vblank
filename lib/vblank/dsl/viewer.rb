@@ -27,6 +27,14 @@ module VBlank
     # eye.face right: [1, 0, 0], up: [0, 1, 0], ahead: [0, 0, 1]
     # ```
     #
+    # A game that thinks of what to look at, not of angles, tells the viewer that:
+    #
+    # ```ruby
+    # eye.look_at [0.0, 0.0, 0.0]                          # turn to it
+    # eye.orbit :left, around: [0.0, 0.0, 0.0], by: 0.5    # circle it
+    # eye.glide_to [0.0, 6.0, 7.0], looking_at: [0.0, 0.0, 0.0], frames: 60
+    # ```
+    #
     # Every turn keeps the arrows square and of length one, so a game can turn for as long as it
     # likes and the place never comes out stretched. #face takes the arrows as given.
     #--
@@ -168,7 +176,272 @@ module VBlank
         record_turn(:roll, direction, by)
       end
 
+      # Turns the viewer to look at a spot, with the horizon level, and returns the viewer.
+      #
+      # The viewer stays where it stands. A spot straight above or below it tips it straight up or
+      # down, facing the same way round as before. A spot it stands on changes nothing.
+      #
+      # ```ruby
+      # eye.look_at [0.0, 0.0, 0.0]      # the middle of the board
+      # eye.look_at piece.spot           # a viewer's spot, or numbers the game keeps
+      # ```
+      #
+      # * `spot` - across, up and ahead: three numbers or values, in an Array or one after another.
+      def look_at(*spot)
+        record_spot("look_at", spot)
+        @builder.record_statement(IR::Build.call(look_routine))
+        self
+      end
+
+      # Circles the viewer round a spot, looking at it, and returns the viewer.
+      #
+      # Each time the line runs, the viewer goes +by+ degrees further round, at the same height and
+      # as far out as it stands now, and turns to the spot with the horizon level. `:left` and
+      # `:right` are the way the viewer goes. Straight above the spot, the view spins.
+      #
+      # ```ruby
+      # eye.orbit :left, around: [0.0, 0.0, 0.0], by: 0.5    # a slow circle on a title screen
+      # ```
+      #
+      # * `direction` - `:left` or `:right`.
+      # * `around:` - the spot, as #look_at takes it.
+      # * `by:` - the degrees: a number, or a value the game works out.
+      #--
+      # The angle, the distance and the height are kept from one time to the next
+      # (IR::ViewerViews#circle_statements), so going round and round never drifts.
+      #++
+      def orbit(direction, around:, by:)
+        refuse_unknown_direction!("orbit", direction, IR::ViewerViews::CIRCLE_SIGNS.keys)
+        degrees = circle_degrees(direction, by)
+        record_spot("orbit around:", [around])
+        @builder.declare_viewer_variables(parts_named(IR::ViewerViews::CIRCLE_STATE))
+        store_node(:circle_by, degrees)
+        @builder.record_statement(IR::Build.call(circle_routine))
+        self
+      end
+
+      # Glides the viewer to another view over a number of frames, and returns the viewer.
+      #
+      # A view is where the viewer stands and what it looks at. The viewer goes round the spot it
+      # looks at, the short way (to its left where both ways are as short). It eases away and
+      # eases in, turns to the spot as it goes, and ends with the horizon level. Two things are
+      # not smooth:
+      #
+      # * A rolled viewer (#roll) is level from the glide's first frame.
+      # * From straight above the spot to straight below it, or back, there is no way round. The
+      #   viewer goes through the spot, and the view turns over as it passes.
+      #
+      # ```ruby
+      # eye.glide_to [0.0, 6.0, 7.0], looking_at: [0.0, 0.0, 0.0], frames: 60
+      # unless eye.gliding?
+      #   # it has arrived
+      # end
+      # ```
+      #
+      # Ask once, or on every pass: the same glide asked for again carries on, and once it has
+      # arrived it stays. Asked for a different one, another length too, even half way, the viewer
+      # goes on from where it is. A glide to the view the viewer already has does not run. A glide
+      # moves the viewer every frame until it arrives. A game that moves or turns the viewer
+      # itself meanwhile stops the glide there.
+      #
+      # A glide goes to a view that stays put: one that changes on every pass starts again on every
+      # pass, and hardly moves. To follow a thing that moves, put the viewer there on each pass:
+      #
+      # ```ruby
+      # eye.at x, 6.0, z - 7.0
+      # eye.look_at [x, 0.0, z]
+      # ```
+      #
+      # This board is seen from one side and then the other, two seconds each:
+      #
+      # ```ruby picture=loop frames=240
+      # VBlank.game "TURN", consoles: %i[gba ps1] do
+      #   screen :bitmap, tear_free: true
+      #   image(:tan, "#" => rgb(27, 21, 12)) do
+      #     "#"
+      #   end
+      #   image(:wood, "#" => rgb(14, 8, 4)) do
+      #     "#"
+      #   end
+      #   image(:red, "#" => :red) { "#" }
+      #   # the picture's corners, clockwise
+      #   all = [[0, 0], [1, 0], [1, 1], [0, 1]]
+      #   place :board do
+      #     # five rows of five points
+      #     at = Array.new(5) do |z|
+      #       Array.new(5) do |x|
+      #         point(x - 2.0, 0.0, z - 2.0)
+      #       end
+      #     end
+      #     4.times do |z|
+      #       4.times do |x|
+      #         face at[z + 1][x], at[z + 1][x + 1],
+      #              at[z][x + 1], at[z][x],
+      #              picture: [:wood, :tan][
+      #                (x + z) % 2],
+      #              on_picture: all
+      #       end
+      #     end
+      #     # a red mark on the first side
+      #     mark = [[-0.8, -1.2], [-0.2, -1.2],
+      #             [-0.2, -1.8], [-0.8, -1.8]]
+      #     face(*mark.map { |x, z|
+      #       point(x, 0.02, z)
+      #     }, picture: :red, on_picture: all)
+      #   end
+      #   board = [0.0, 0.0, 0.0]
+      #   eye = viewer :eye, at: [0.0, 3.0, -3.5]
+      #   eye.look_at board
+      #   frame = 0
+      #   side = 3.5
+      #   once_a_frame { frame += 1 }
+      #   game_loop do
+      #     if frame > 120
+      #       frame -= 120
+      #       side = -side
+      #     end
+      #     eye.glide_to [0.0, 3.0, side],
+      #                  looking_at: board,
+      #                  frames: 60
+      #     clear_screen rgb(3, 4, 7)
+      #     draw_place :board, seen_by: eye
+      #   end
+      # end
+      # ```
+      #
+      # * `spot` - where to stand: across, up and ahead, as #look_at takes them.
+      # * `looking_at:` - the spot to look at once there.
+      # * `frames:` - how many frames it takes: a whole number, or a value the game works out.
+      # * `duration:` - or how many seconds it takes.
+      #--
+      # The glide steps once a frame, as a fade does, so it takes its time however long a pass
+      # takes. See IR::ViewerViews#glide_statements.
+      #++
+      def glide_to(*spot, looking_at: nil, frames: nil, duration: nil)
+        length = glide_length(frames, duration)
+        stand = spot_nodes("glide_to", spot)
+        look = spot_nodes("glide_to looking_at:", [looking_at])
+        declare_glide
+        %i[x y z].zip(stand).each { |axis, node| store_node(:"glide_want_#{axis}", node) }
+        IR::ViewerViews::SPOT.zip(look).each { |part, node| store_node(part, node) }
+        store_node(:glide_length, length)
+        @builder.record_statement(IR::Build.call(glide_routine))
+        @builder.declare_viewer_frame_step(variable(:glide_step), views.glide_step_statements(face_routine, look_routine))
+        self
+      end
+
+      # A test that holds while a glide of this viewer is on its way. It stops holding on the frame
+      # the viewer arrives, or where the game stops the glide. A glide to the view the viewer
+      # already has never makes it hold.
+      #
+      # ```ruby
+      # draw_place :marker, seen_by: eye unless eye.gliding?
+      # ```
+      def gliding?
+        declare_glide
+        Value.new(@builder, IR::Build.var_ref(variable(:glide_running)), name: variable(:glide_running)) == 1
+      end
+
       private
+
+      def views
+        @views ||= begin
+          sines = @builder.declare_viewer_sines_with_scratch(parts_named(IR::ViewerViews::SCRATCH + IR::ViewerViews::SPOT))
+          IR::ViewerViews.new(->(part) { variable(part) }, sines: sines, angles: @builder.viewer_angles)
+        end
+      end
+
+      def parts_named(parts) = parts.map { |part| variable(part) }
+
+      def declare_glide = @builder.declare_viewer_variables(parts_named(IR::ViewerViews::GLIDE_STATE))
+
+      # The routine made from +statements+ and named for the viewer's +part+, made the first time it
+      # is asked for. Returns its name.
+      def routine(part)
+        name = variable(part)
+        @routines ||= {}
+        @routines[part] ||= @builder.declare_viewer_routine(name, yield) || true
+        name
+      end
+
+      def face_routine = routine(:face) { views.facing_statements }
+
+      def heading_now_routine = routine(:heading_now) { views.heading_now_statements }
+
+      def look_routine = routine(:look) { views.look_statements(face_routine, heading_now_routine) }
+
+      def circle_routine = routine(:circle) { views.circle_statements(face_routine, heading_now_routine) }
+
+      def glide_routine = routine(:glide) { views.glide_statements(heading_now_routine) }
+
+      # +spot+ (three numbers or values, or one Array of them) put in the spot parts.
+      def record_spot(verb, spot)
+        nodes = spot_nodes(verb, spot)
+        views
+        IR::ViewerViews::SPOT.zip(nodes).each { |part, node| store_node(part, node) }
+      end
+
+      # The fraction nodes of the spot +verb+ was given, refused unless it is three numbers or
+      # values within a place's reach.
+      def spot_nodes(verb, spot)
+        given = spot.length == 1 ? spot.first : spot
+        refuse_viewer_as_spot!(verb, given)
+        fits = given.is_a?(Array) && given.length == 3 &&
+               given.all? { |n| n.is_a?(Value) || (n.is_a?(Numeric) && n.abs <= Place::FURTHEST) }
+        unless fits
+          raise ArgumentError, "eye.#{verb} was given #{Messages::PlainWords.words_for_given(given)}. A spot is " \
+                               "three numbers, across, up and ahead, each from -#{Place::FURTHEST} to #{Place::FURTHEST}, or numbers the game " \
+                               "keeps. To fix this, give [x, y, z]."
+        end
+
+        given.map { |number| self.class.fraction_node(number, "eye.#{verb}") }
+      end
+
+      def refuse_viewer_as_spot!(verb, given)
+        return unless given.is_a?(Viewer)
+
+        raise ArgumentError, "eye.#{verb} was given the viewer :#{given.name}. A spot is three numbers, across, up " \
+                             "and ahead. To look at where that viewer stands, give its spot: the viewer's .spot."
+      end
+
+      # The degrees one step of a circle goes, a fraction node: a positive number goes to the
+      # viewer's left.
+      def circle_degrees(direction, degrees)
+        sign = IR::ViewerViews::CIRCLE_SIGNS.fetch(direction)
+        case degrees
+        when Numeric then IR::Build.int(Fraction.scale((degrees * sign) % 360, BITS))
+        when Value
+          turn = if degrees.fraction_bits.nil?
+                   IR::Build.binop(:*, IR::Build.binop(:%, degrees.node, 360), 1 << BITS)
+                 else
+                   IR::Build.binop(:%, fraction_node(degrees), IR::ViewerViews::WHOLE_TURN)
+                 end
+          sign.negative? ? IR::Build.neg(turn) : turn
+        else
+          raise ArgumentError, "eye.orbit was given by: #{degrees.inspect}. A circle goes round by a number of " \
+                               "degrees. To fix this, give a number, like by: 1, or a number the game keeps."
+        end
+      end
+
+      # The frames a glide takes, from `frames:` or `duration:`, as a whole number or a node.
+      def glide_length(frames, duration)
+        raise ArgumentError, "eye.glide_to takes frames: or duration:, not both. To fix this, give one." if frames && duration
+
+        count = duration ? Effects::Packs::WalkLength.seconds_in_frames(duration, "a glide") : frames
+        return Value.whole(count).node if count.is_a?(Value)
+        if Whole.positive?(count)
+          return IR::Build.int(count) if count <= IR::Int32::MAX
+
+          raise ArgumentError, "eye.glide_to was given a length of #{count} frames. A glide takes at most " \
+                               "#{IR::Int32::MAX} frames. To fix this, give a shorter length."
+        end
+
+        raise ArgumentError, "eye.glide_to needs frames: or duration:, a positive whole number of frames or a " \
+                             "number of seconds. You gave #{Messages::PlainWords.words_for_given(frames || duration)}. " \
+                             "To fix this, give a length like frames: 60."
+      end
+
+      def store_node(part, node) = @builder.record_statement(IR::Build.set(variable(part), node))
 
       def read(part) = Value.new(@builder, IR::Build.var_ref(variable(part)), name: variable(part), fraction_bits: BITS)
 

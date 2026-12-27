@@ -216,6 +216,19 @@ module VBlank
         @viewers[name] = seen
       end
 
+      # A routine a viewer's verb is made of, declared the first time one is needed. A hook for
+      # DSL::Viewer, not a verb.
+      def declare_viewer_routine(name, statements) = declare_place_routine(name, statements) # :nodoc:
+
+      # A step of a viewer's taken once a frame from the first time it is asked for, such as a
+      # glide's. A hook for DSL::Viewer, not a verb.
+      def declare_viewer_frame_step(name, statements) # :nodoc:
+        return if (@viewer_frame_steps ||= {}).key?(name)
+
+        @viewer_frame_steps[name] = true
+        once_a_frame(name) { statements.each { |statement| record_statement(statement) } }
+      end
+
       # The way a viewer faces where the game gives none: along the place's own arrows.
       FACING_AS_DECLARED = Ractor.make_shareable({ right: [1, 0, 0], up: [0, 1, 0], ahead: [0, 0, 1] })  # :nodoc:
 

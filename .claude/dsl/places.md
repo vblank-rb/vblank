@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `place :cube do … end` or `points:, faces:` (data), `viewer`, `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
+- `place :cube do … end` or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
 
 ## In full
 
@@ -120,6 +120,46 @@ one, **right**, **up** and **ahead**). Worked example: `test/console/gba/vblank/
     arrows straight in; they are taken as given, not squared up).
   - `eye.spot`, `eye.right_arrow`, `eye.up_arrow`, `eye.ahead_arrow` — read them back, three fractions
     each; `eye.facing` gives all three arrows as `facing:` takes them.
+  - **Say what to look at instead of turning** (a game needs no angle for any of these). A spot is
+    `[x, y, z]`, or the three one after another: numbers from -8191 to 8191, or numbers the game keeps
+    (`piece.spot` of another viewer too). Each leaves the horizon level, so a roll is taken out.
+    - `eye.look_at [0, 0, 0]` — turn to a spot from where the viewer stands. A spot straight above or
+      below tips it straight up or down and keeps the way round it faced. The spot it stands on changes
+      nothing.
+    - `eye.orbit :left, around: [0, 0, 0], by: 0.5` — go `by:` degrees further round a spot, `:left`
+      or `:right`, at the same height, as far out as the viewer stands now, looking at it. Run it each
+      pass for a slow circle (a title screen); in `once_a_frame` for a steady pace whatever a pass
+      costs. Straight above the spot, the view spins. Round a spot that stays put, a whole turn brings
+      the viewer back to exactly where it was. Round a spot that moves, the distance out is read from
+      where the viewer stands each pass, and holds.
+    - `eye.glide_to [0, 6, 7], looking_at: [0, 0, 0], frames: 60` (or `duration: 1`, in seconds) — move
+      to another view over that many frames. The viewer goes round the spot it will look at, the short
+      way (its left where both ways are as short), eases away and in, and turns to the spot as it goes,
+      from the way it faced at the start. It steps once a frame, as a fade does, however long a pass
+      takes. Two things are not smooth: a rolled viewer is level from the first frame, and from straight
+      above the spot to straight below it (or back) there is no way round, so the viewer goes through
+      the spot and the view turns over. `eye.gliding?` is a test that holds while it is on its way.
+      - **Asking every pass is fine**: the same glide asked again carries on, and once it has arrived it
+        stays. A different one, another length too, even half way, starts from where the viewer is. A
+        glide to the view the viewer already has does not run, and `gliding?` is false at once. Moving
+        or turning the viewer any other way meanwhile stops the glide where the game put it.
+      - The checkers swing between turns, `side` being `-7.0` or `7.0`:
+        `eye.glide_to [0.0, 6.0, side], looking_at: [0, 0, 0], frames: 60`. Keep the number that
+        differs, like `side`: an Array picked while the game runs (`sides[turn]`, `a ? b : c`) is not
+        built yet.
+      - **A glide goes to a view that stays put.** One that changes on every pass starts again on every
+        pass and hardly moves. To follow a thing that moves, put the viewer there on each pass:
+        `eye.at x, 6.0, z - 7.0` then `eye.look_at [x, 0.0, z]`.
+    - Friendly errors: a spot that is not three numbers or is out of range, `orbit` other than `:left`
+      or `:right`, a `by:` that is not a number, a viewer given where a spot goes, a glide with no
+      length, a length that is not a positive whole number or is past 2147483647, and both `frames:` and
+      `duration:`.
+    - **What they cost**: in cycles, on the Advance (of 280,000 a frame) a `look_at` about 1,800, a step
+      of a circle about 1,400 and a frame of a glide about 1,400; on the PlayStation (of 566,000) about
+      2,100, 2,100 and 3,800. Asking again for the glide already under way costs about 300. A game that
+      uses any of them carries the table of sines and one of arctangents (about 2K in all), and a game
+      that uses none builds the same bytes. They are sums, so they work on every console; `draw_place`
+      is refused where it always is.
   - **Where it starts, from the data pack**: `viewer :eye, at: pack[:start].as_numbers(at: 0, count: 3,
     width: :word, signed: true), facing: pack[:start].as_numbers(at: 12, count: 9, width: :word,
     signed: true)`. Each is a slot or view of numbers `width: :word, signed: true`, fractions with

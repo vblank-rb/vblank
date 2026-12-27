@@ -119,22 +119,23 @@ module VBlank
          *cross_into_right]
       end
 
-      private
-
-      # The arrow swung, the arrow it swings away from, and which way, for a turn or a roll.
-      def turn_arrows(kind, direction)
-        swung, toward = kind == :roll ? %i[up right] : TURNS.fetch(direction)
-        [swung, toward, (kind == :roll ? ROLL_SIGNS : TURN_SIGNS).fetch(direction)]
-      end
-
       # The sine of the angle +offset+ whole degrees on from the one in the angle part, from table
-      # +sines+: the entry for its whole degree, stepped towards the next by its fraction.
+      # +sines+ (IR::ViewerViews reads it too): the entry for its whole degree, stepped towards the
+      # next by its fraction.
       def sine_from_table(sines, offset)
         whole = Build.shift_right(var(:angle), 16)
         whole = Build.binop(:+, whole, offset) unless offset.zero?
         here = Build.table_get(sines, whole)
         above = Build.table_get(sines, Build.binop(:+, whole, 1))
         Build.binop(:+, here, Build.mul_fix(Build.binop(:-, above, here), Build.binop(:&, var(:angle), ONE - 1), 16))
+      end
+
+      private
+
+      # The arrow swung, the arrow it swings away from, and which way, for a turn or a roll.
+      def turn_arrows(kind, direction)
+        swung, toward = kind == :roll ? %i[up right] : TURNS.fetch(direction)
+        [swung, toward, (kind == :roll ? ROLL_SIGNS : TURN_SIGNS).fetch(direction)]
       end
 
       def part(name) = @variable.call(name)

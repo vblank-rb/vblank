@@ -259,6 +259,14 @@ class TestPlacesCartridge < Minitest::Test
     assert_backends_agree(PlaceGames.changing_door(passes: 8), frames: [6, 14, 22, 30], name: "DOOR")
   end
 
+  # A viewer told where to look, rather than turned: the angles found, the circle and the glide
+  # are all sums the cartridge makes itself, so each view is read back off it.
+  def test_a_viewer_told_where_to_look_agrees
+    %i[look orbit glide].each do |view|
+      assert_backends_agree(PlaceGames.viewed_square(view), frames: 60, name: "VIEWED #{view}")
+    end
+  end
+
   # A viewer turned by angles the game works out (PlaceGames::SPINS), a turn every eight passes,
   # so each frame compared is in the middle of a different turn's view.
   def test_a_viewer_turned_by_a_worked_out_angle_agrees_at_each_turn

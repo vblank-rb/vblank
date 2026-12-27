@@ -1459,13 +1459,34 @@ module VBlank
     # like #field_scratch_var, not a DSL verb.
     def declare_viewer_sines_with_scratch(scratch)
       scratch.each { |name| ensure_var(name) }
-      @viewer_sines ||= begin
-        name = Messages::MadeNames.make(:viewer_sines)
-        values = IR::ViewerMotion::SINES
-        (@table_values ||= {})[name] = values
-        @program.add_child(Build.table(name, values, width: :word, signed: true))
-        name
+      @viewer_sines ||= declare_viewer_table(Messages::MadeNames.make(:viewer_sines), IR::ViewerMotion::SINES)
+    end
+
+    # What finds an angle for a viewer told to look somewhere: the table of arctangents, its
+    # variables and its routine (IR::ViewerViews::Angles), made the first time a game needs it. An
+    # internal hook like #field_scratch_var, not a DSL verb.
+    def viewer_angles
+      @viewer_angles ||= begin
+        names = %i[routine table up along out ratio].to_h { |part| [part, Messages::MadeNames.make(:viewer_angles, part: part)] }
+        angles = IR::ViewerViews::Angles.new(**names)
+        [angles.up, angles.along, angles.out, angles.ratio].each { |name| ensure_var(name) }
+        declare_viewer_table(angles.table, IR::ViewerViews::ARCTANGENTS)
+        declare_viewer_routine(angles.routine, angles.statements)
+        angles
       end
+    end
+
+    # A table of words a viewer's sums read, at the top of the program. Returns its name.
+    private def declare_viewer_table(name, values)
+      (@table_values ||= {})[name] = values
+      @program.add_child(Build.table(name, values, width: :word, signed: true))
+      name
+    end
+
+    # The variables a viewer's sums work in or keep, each 0 as the game starts. An internal hook
+    # like #field_scratch_var, not a DSL verb.
+    def declare_viewer_variables(names)
+      names.each { |name| ensure_var(name) }
     end
 
     # A {Condition} enters this "pending" set when it's built (Condition#initialize)

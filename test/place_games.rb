@@ -125,6 +125,48 @@ module PlaceGames
     builder.program
   end
 
+  # A square face seen by a viewer told where to look, +view+ being :look, :orbit or :glide: it
+  # looks at a spot off the square's middle, circles the square's middle for 30 passes, or glides
+  # round to one side of it. A glide steps once a frame, and a cartridge's pass can take more than
+  # one, so what is drawn is a second viewer, `held`, put where the first stood 20 frames into the
+  # glide: the same place on both, however long a pass took.
+  def self.viewed_square(view)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: TILE
+      place :wall do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+      end
+      eye = viewer :eye, at: [0.0, 1.0, -4.0]
+      held = viewer :held, at: [0.0, 1.0, -4.0]
+      passes = 0
+      glided = 0
+      once_a_frame do
+        glided += 1 if view == :glide && eye.gliding?
+        if glided == 21
+          held.at(*eye.spot)
+          held.face right: eye.right_arrow, up: eye.up_arrow, ahead: eye.ahead_arrow
+        end
+      end
+      game_loop do
+        case view
+        when :look then eye.look_at [1.0, 0.5, 0.0]
+        when :orbit then eye.orbit :left, around: [0.0, 0.0, 0.0], by: 1 if passes < 30
+        when :glide
+          eye.look_at [0.0, 0.0, 0.0] if passes == 0
+          eye.glide_to [3.0, 2.0, -2.0], looking_at: [0.0, 0.0, 0.0], frames: 40 if passes == 0
+        end
+        clear_screen :black
+        draw_place :wall, seen_by: view == :glide ? held : eye
+        passes += 1
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
   # A game of one place, declared by the block, drawn every pass by a viewer at +at+.
   def self.one_place(both_sides: false, at: [0.0, 0.0, 0.0], facing: { right: [1, 0, 0], up: [0, 1, 0], ahead: [0, 0, 1] },
                      &shape)

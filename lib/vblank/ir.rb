@@ -32,6 +32,7 @@ require_relative "ir/save_list_moves"       # A whole list moved to or from save
 require_relative "ir/list_packing"          # A list's items written into a list of bytes, as the loops it stands for
 require_relative "ir/place_drawing"        # How a place made of flat faces is drawn, as statements every target runs
 require_relative "ir/viewer_motion"         # How the viewer moves and turns
+require_relative "ir/viewer_views"          # How the viewer looks at a spot, circles one and glides
 require_relative "ir/reciprocals"           # How far a point on a face is, for a picture in perspective
 require_relative "ir/kept_widths"           # A variable kept a byte or two wide, on every backend
 require_relative "ir/sprite_reading"        # Where a named sprite's state is kept, for reading it back

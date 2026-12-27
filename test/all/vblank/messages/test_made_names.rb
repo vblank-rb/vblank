@@ -77,6 +77,7 @@ class TestMadeNames < Minitest::Test
     start_list: { list: :row },
     viewer_part: { viewer: :eye, part: :ahead_z },
     viewer_sines: {},
+    viewer_angles: { part: :table },
     picked_cells: { number: 2 },
     blit_routine: { form: "see_through" },
     object_room_search: { part: :freed, room: :ball_room },
