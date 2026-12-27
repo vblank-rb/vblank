@@ -19,6 +19,8 @@ module VBlank
           # A status bar never scrolls, so one whose maps differ in size is put up whole, like any
           # other, and only its `set_tile` needs to know which map is showing.
           module BigMaps
+            include BigMapRules
+
             # One map of a background: its size in cells, the pixels a cell is across as a power of
             # two, each row's words, each column's too for a map the game changes no cell of (nil
             # for one it does), and where work RAM keeps it (nil where the game changes none).
@@ -29,23 +31,14 @@ module VBlank
 
             private
 
-            # Whether +bg+'s maps are brought into view as the view moves.
-            def streamed?(bg) = bg.streams? && !bg.bar?
-
-            # Whether the game changes cells of +bg+.
-            def changed_by_game?(bg) = @set_tiles_by_name.key?(bg.name)
-
             # What a game's big maps cannot be: wider or taller than the view is followed, or, for
             # one the game changes, more than work RAM keeps.
             def refuse_big_map_too_big!(bg)
-              most = Runtime::BigMaps::MOST_CELLS_EACH_WAY
+              wide = big_map_too_wide_message(bg, "Super Nintendo")
+              raise LoweringError, wide if wide
+
               sizes = bg.every_map.map { |map| TileMap.size_of(map) }
-              if sizes.any? { |columns, rows| columns > most || rows > most }
-                raise LoweringError, "Background :#{bg.name} has a map more than #{most} cells across or down. The " \
-                                     "Super Nintendo build holds a map of #{most} cells each way at most. To fix " \
-                                     "this, cut the map into smaller ones."
-              end
-              return unless changed_by_game?(bg) && sizes.any? { |columns, rows| columns * rows * 2 > MOST_KEPT_BYTES }
+              return unless map_changed_by_game?(bg) && sizes.any? { |columns, rows| columns * rows * 2 > MOST_KEPT_BYTES }
 
               raise LoweringError, "The game changes cells of background :#{bg.name} with `set_tile`, and its map has " \
                                    "more than #{MOST_KEPT_BYTES / 2} cells. A Super Nintendo has 128K of work memory, " \
@@ -58,7 +51,7 @@ module VBlank
             def first_stream_record(bg)
               @stream_firsts[bg.object_id] ||= begin
                 maps = bg.every_map.map { |map| stream_map_cells(bg, map) }
-                copy = changed_by_game?(bg) ? keep_stream_copy(bg, maps) : nil
+                copy = map_changed_by_game?(bg) ? keep_stream_copy(bg, maps) : nil
                 first = @stream_records.length
                 shift = bg.tile_w == Picture::BIG_TILE ? 4 : 3
                 maps.each do |columns, rows, cells|
@@ -99,20 +92,7 @@ module VBlank
               Build.binop(:+, Build.int(first), Build.var_ref(shown_map_variable(bg)))
             end
 
-            # Where the lowering keeps which of +bg+'s maps is showing, a number of its own: 0 at
-            # power-on and each time a scene puts it up, and each map `show_map` names.
-            def shown_map_variable(bg) = @shown_maps.fetch(bg.object_id)
-
-            def keep_shown_maps
-              backgrounds_declared.select(&:streams?).each do |bg|
-                @shown_maps[bg.object_id] ||= keep_local(:"map_shown_#{@shown_maps.size}")
-              end
-            end
-
-            # A scene taking over shows the first map of each of +scenery+ again.
-            def emit_first_maps_shown(scenery)
-              scenery.select(&:streams?).each { |bg| store_number(place_of(shown_map_variable(bg)), 0) }
-            end
+            def emit_first_map_shown(name) = store_number(place_of(name), 0)
 
             def emit_stream_up(bg, record, flags)
               runtime_call("rt_stream_up", [Build.int(layer_of(bg)), record, Build.int(flags)])
@@ -184,7 +164,7 @@ module VBlank
             # The records' table and what it names, and the copies made at power-on. Nothing for a
             # game with no big map.
             def stream_sections
-              return [] unless Picture.big_maps?(@program)
+              return [] unless BigMapRules.any?(@program)
 
               table = W65816.new(Runtime::BigMaps::TABLE_LABEL, holds: Picture::ART)
               table.label(Runtime::BigMaps::TABLE_LABEL)

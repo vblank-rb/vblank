@@ -132,7 +132,7 @@ module VBlank
                   sound_calls: sound_program && program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call },
                   watches_picture: board.name != :super_fx && !Lowering::Paint.doubled?(program) &&
                                    program.walk.any? { |node| node.kind == :if && node.sprite_repaint },
-                  sprites: most_sprites_placed(program), big_maps: picture.big_maps?(program))
+                  sprites: most_sprites_placed(program), big_maps: BigMapRules.any?(program))
             end
 
             # The most sprites a pass of +program+ can place: each sprite its frames name, up to the

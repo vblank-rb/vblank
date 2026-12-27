@@ -53,12 +53,6 @@ module VBlank
             # (Runtime::Picture's rt_bar_place).
             def self.status_bar?(program) = program.walk.any? { |node| node.kind == :background && node.bar? }
 
-            # Whether a background of the game has a map brought into view as the view moves
-            # (BigMaps): a status bar never scrolls, so it has none.
-            def self.big_maps?(program)
-              program.walk.any? { |node| node.kind == :background && node.streams? && !node.bar? }
-            end
-
             # WHETHER +program+ PUTS A BACKGROUND HELD TO SOME ROWS ON THE THIRD LAYER (Nodes::Background#held_to_rows?:
             # a status bar, or a background held above a row, which the line table switches,
             # Runtime::Picture's BAR_TABLE): some screen shows it beside two other
@@ -379,7 +373,7 @@ module VBlank
                   refuse_unmade!("background tiles of #{bg.tile_w}×#{bg.tile_h}")
                 end
                 refuse_unmade_walking!(bg) if bg.several_sets?
-                refuse_big_map_too_big!(bg) if streamed?(bg)
+                refuse_big_map_too_big!(bg) if big_map?(bg)
               end
             end
 
@@ -1782,13 +1776,13 @@ module VBlank
             def emit_put_up(bg, keeps_cells: false, arriving: false)
               if keeps_cells
                 runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), Build.int(0), Build.int(0)])
-                emit_stream_up(bg, stream_record_shown(bg), 0) if streamed?(bg)
+                emit_stream_up(bg, stream_record_shown(bg), 0) if big_map?(bg)
               else
                 # A walking background goes up in its first area, whose colours come in again since a
                 # scene taking over has just copied its own over them.
                 emit_area_up(bg, area_key(bg, 0), colors_always: true) if bg.several_sets?
-                if streamed?(bg)
-                  emit_stream_copy(bg, 0) if arriving && changed_by_game?(bg)
+                if big_map?(bg)
+                  emit_stream_copy(bg, 0) if arriving && map_changed_by_game?(bg)
                   emit_stream_up(bg, stream_record_shown(bg), Runtime::BigMaps::TO_CORNER | Runtime::BigMaps::REDRAW)
                 else
                   runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, 0).number), Build.int(1)])
@@ -1914,7 +1908,7 @@ module VBlank
             def refuse_unmade_third_layer!(held)
               words = third_layer_refusal_words(held)
               refuse_unmade!("#{words} with a map bigger than 32×32 cells, or maps of different sizes. The third " \
-                             "layer's map holds one screen of 32×32 cells, too few to scroll a bigger one") if streamed?(held)
+                             "layer's map holds one screen of 32×32 cells, too few to scroll a bigger one") if big_map?(held)
               refuse_unmade!("#{words} drawn from 16×16 tiles") unless held.tile_w == 8
               # The two windows are the two ordinary layers' (Runtime::BackgroundBox). A background
               # only hidden whole (`hide`) is a box with nothing in it here, so it needs one too.
@@ -2157,7 +2151,7 @@ module VBlank
             # gives back, or, where it gives back nil, the one it leaves in A; the block is handed the
             # label to jump to when the cell is to be left alone.
             def emit_cell_noted(node, bg, &word_of)
-              return emit_stream_cell(node, bg, &word_of) if streamed?(bg)
+              return emit_stream_cell(node, bg, &word_of) if big_map?(bg)
               return emit_cell_noted_by_map(node, bg, &word_of) if bg.streams?
 
               address = written_cell_address(node, bg)
@@ -3002,9 +2996,9 @@ module VBlank
                 jump_unless(Build.binop(:==, Build.var_ref(which), Build.int(number)), other)
                 emit_area_up(bg, area_key(bg, bg.map_sets.fetch(number))) if bg.several_sets?
                 store_number(place_of(shown_map_variable(bg)), number) if bg.streams?
-                if streamed?(bg)
+                if big_map?(bg)
                   emit_stream_copy(bg, number)
-                  flags = changed_by_game?(bg) ? Runtime::BigMaps::REDRAW : 0
+                  flags = map_changed_by_game?(bg) ? Runtime::BigMaps::REDRAW : 0
                   emit_stream_up(bg, Build.int(first_stream_record(bg) + number), flags)
                 else
                   runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, number).number), Build.int(0)])

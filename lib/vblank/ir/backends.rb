@@ -34,6 +34,7 @@ require_relative "backends/bend_schedule"
 require_relative "backends/list_pack_blocks"
 require_relative "backends/pool_layout"
 require_relative "backends/scenery_writes"
+require_relative "backends/big_map_rules"     # What every lowering with big maps decides alike
 require_relative "backends/draw_order_walk"
 require_relative "backends/shown_when"
 require_relative "backends/build_cache"

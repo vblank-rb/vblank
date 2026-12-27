@@ -101,7 +101,7 @@ module VBlank
             # shows nothing either way: a map is MOST_CELLS_EACH_WAY at most.
             CELL_LEAST = -512
             CELL_MOST = 20_000
-            MOST_CELLS_EACH_WAY = 8192
+            MOST_CELLS_EACH_WAY = BigMapRules::MOST_CELLS_EACH_WAY
 
             # The flags of rt_stream_up.
             TO_CORNER = 1

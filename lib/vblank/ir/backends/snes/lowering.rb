@@ -384,7 +384,7 @@ module VBlank
             @scene = keep_local(:scene, start: -1) unless @scenes.empty?
             keep_timer_numbers
             keep_bar_shown_early_note
-            keep_shown_maps
+            keep_shown_map_numbers(backgrounds_declared)
             keep_background_color_choices
             keep_sprite_color_choices
             keep_scene_tiles_up
