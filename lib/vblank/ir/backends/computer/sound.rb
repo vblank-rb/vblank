@@ -1230,7 +1230,7 @@ module VBlank
             when :wave then [part_waveform_number(part), 0]
             when :noise then [sound.noise_register_bits(part.metallic), sound.fade_step(part.decay)]
             when :recorded then [lane, 0]
-            when :fm then [@sound_log.fm_instrument_number(part.fm), 0]
+            when :fm then [@sound_log.fm_instrument_number(part.fm), IR::Tunes.first_fm_channel(@program) - IR::Tunes::FM_CHANNEL]
             end
           end
 

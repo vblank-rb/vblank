@@ -280,20 +280,31 @@ class TestGenesisFMParts < Minitest::Test
     run.sound_made.last(SAMPLE_RATE / 10 * 2).map(&:abs).max
   end
 
-  def test_a_game_that_plays_a_wave_beside_an_fm_part_is_refused_in_plain_words
+  # A wave takes the chip's first voice, so the parts play on the five after it.
+  def test_five_parts_play_beside_a_wave_and_the_log_holds_to_the_registers
+    run = Genesis::CheckedRun.new.run(genesis(game_with_wave_and_parts(5)), frames: 10)
+
+    assert_equal (1..5).map { |at| VBlank::IR::Tunes::FM_CHANNEL + at }, instruments_loaded(run.audio).map(&:first)
+  end
+
+  def test_more_parts_than_a_wave_leaves_voices_for_are_refused_in_plain_words
+    error = assert_raises(Genesis::LoweringError) { Genesis.new.build(genesis(game_with_wave_and_parts(6))) }
+
+    assert_includes error.message, "wave"
+    assert_includes error.message, "5 FM parts at most"
+  end
+
+  private def game_with_wave_and_parts(count)
     organ = organ_instrument
     b = VBlank::Builder.new
     b.instance_eval do
       wave :sine, 440
-      song(:tune) { voice(:lead, plays: organ) { |v| v.note :C4, :quarter } }
+      song(:tune) { count.times { |n| voice(:"fm#{n}", plays: organ) { |v| v.note :C4, :quarter } } }
       play_song :tune
       game_loop { nil }
     end
     b.finalize_program
-    error = assert_raises(Genesis::LoweringError) { Genesis.new.build(genesis(b.program)) }
-
-    assert_includes error.message, "wave"
-    assert_includes error.message, "FM"
+    b.program
   end
 
   # A song's FM parts and a square part, and a sound effect asked for on the second pass that takes the square

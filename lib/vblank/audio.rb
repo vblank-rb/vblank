@@ -13,6 +13,7 @@ require_relative "audio/pan"          # Which speaker a note plays from
 require_relative "audio/duty"         # A square note's tone shape, or the shapes it steps through
 require_relative "audio/pitch_shift"  # A part played higher or lower than written
 require_relative "audio/fm_instrument" # An FM chip's instrument: four operators, an algorithm, a feedback
+require_relative "audio/ym2612_envelope"      # The times of the Genesis FM chip's rates
 # Must load before ir/: the backends size their music player from Music.
 require_relative "audio/music"        # Music written as a block
 require_relative "audio/score"        # Music handed over as data

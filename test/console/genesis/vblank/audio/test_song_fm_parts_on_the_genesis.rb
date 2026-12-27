@@ -48,6 +48,18 @@ class TestSongFMPartsOnTheGenesis < Minitest::Test
     assert_includes notes_struck(log).map(&:first), 1
   end
 
+  # A wave takes the chip's first voice.
+  def test_beside_a_wave_the_fm_parts_start_at_the_second_voice
+    organ = organ_instrument
+    program = song_game do
+      voice(:one, plays: organ) { |v| v.note :C4, :quarter }
+      voice(:two, plays: organ) { |v| v.note :E4, :quarter }
+      voice(:drone, plays: :sine) { |v| v.note :C3, :quarter }
+    end
+
+    assert_equal [6, 7], instruments_loaded(log_of(program, frames: 10)).map(&:first)
+  end
+
   def test_a_note_names_an_instrument_of_its_own_and_the_voice_loads_it_only_when_it_changes
     bell = bell_instrument
     organ = organ_instrument

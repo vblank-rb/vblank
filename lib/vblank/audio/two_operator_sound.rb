@@ -29,8 +29,9 @@ module VBlank
     # #recording renders it through the AdLib chip's two-operator model (OPL2Track::Channel), since
     # that needs no card. The loudness and the brightness are moved by writing the two operators'
     # levels as it goes, in steps of 0.75 decibel about each millisecond, so the times are exact
-    # rather than the nearest of the chip's envelope rates. The Genesis and DOS play the same
-    # recording until they play these settings on their own chips.
+    # rather than the nearest of the chip's envelope rates. The Genesis plays these settings on its
+    # FM chip instead (#fm_instrument), and DOS plays the recording until it plays them on its
+    # own.
     #
     # A backend that plays these settings on a chip of its own must keep the meaning of the times:
     # true at +note+, halved an octave up and doubled an octave down, and +brightness_lasts+ counted
@@ -174,6 +175,88 @@ module VBlank
       # after it ends rather than stopping: a struck sound falls more slowly than it was made to,
       # and a held one falls over +rings+.
       def release_seconds = holds ? rings : (rings * 2).clamp(0.05, 4.0)
+
+      # ### On a chip of four operators
+      #
+      # The Sega Genesis's YM2612 plays the sound itself. Algorithm 4 is two pairs of operators,
+      # each with a first that bends the second: the sound is one pair, and the other is silent.
+      # The settings become the chip's numbers, and each time the nearest of its rates at the note
+      # the sound is made at (YM2612Envelope). A rate scaling of 3 has the chip halve every time an
+      # octave up, as the recording read faster does.
+      #
+      #--
+      # One thing has no rate: a brightness that fades from when the sound is at full loudness,
+      # where it `starts_in` some time. An operator has no stage that waits, and a slow attack on
+      # the bending wave would change the brightness, so its fade begins as the note is struck. No
+      # built-in sound has both.
+      #
+      # The slowest rate on a note made at C4 falls about 8 decibels a second. A `rings` falls far
+      # enough that every time a game can ask is reachable. A `brightness_lasts` over about two
+      # seconds is not, so the bending wave takes a smaller rate scaling there
+      # (YM2612Envelope.decay_rate_and_scaling), and its fade no longer quite halves an octave up.
+      #++
+      # The sound as the FM instrument a song's part or a `play` loads into a voice.
+      def fm_instrument
+        FMInstrument.new(algorithm: CHIP_ALGORITHM, feedback: grit,
+                         operators: [bending_operator, heard_operator, SILENT_OPERATOR, SILENT_OPERATOR])
+      end
+
+      CHIP_ALGORITHM = 4
+      SILENT_OPERATOR = Ractor.make_shareable(FMOperator.new(total_level: 127))
+
+      # The level of the bending wave, in the chip's steps of 0.75 decibel: the same count and the
+      # same depth of bend as the AdLib chip's (Renderer#modulator_level).
+      def bending_level = brightness.zero? ? 127 : 48 - (4 * brightness)
+
+      private def chip_code = YM2612Envelope.key_code(note)
+
+      private def bending_operator
+        fade, scaling = brightness_lasts && brightness.positive? ? fade_rate_and_scaling : [0, YM2612Envelope::RATE_SCALING]
+        FMOperator.new(multiple: overtone, total_level: bending_level, rate_scaling: scaling,
+                       decay: fade, sustain_rate: fade, sustain_level: fade.zero? ? 0 : FALLS_ALL_THE_WAY,
+                       release: brightness_release(scaling))
+      end
+
+      private def fade_rate_and_scaling
+        decibels = (Renderer::SILENT_LEVEL - bending_level) * OPL2::LEVEL_DECIBELS
+        YM2612Envelope.decay_rate_and_scaling(brightness_lasts, chip_code, decibels)
+      end
+
+      # Once the key is up, the brightness goes on fading as it was, or stays.
+      private def brightness_release(scaling)
+        return 0 unless brightness_lasts && brightness.positive?
+
+        decibels = (Renderer::SILENT_LEVEL - bending_level) * OPL2::LEVEL_DECIBELS
+        YM2612Envelope.release_rate(brightness_lasts, chip_code, decibels, scaling)
+      end
+
+      private def heard_operator
+        fall = holds ? 0 : YM2612Envelope.decay_rate(rings, chip_code, FALL_DECIBELS)
+        FMOperator.new(multiple: 1, total_level: holds ? HELD_STEPS_DOWN : 0,
+                       attack: rise_rate, rate_scaling: YM2612Envelope::RATE_SCALING, decay: fall,
+                       sustain_rate: fall, sustain_level: holds ? 0 : FALLS_ALL_THE_WAY,
+                       release: YM2612Envelope.release_rate(rings, chip_code, FALL_DECIBELS))
+      end
+
+      # The recording rises evenly in loudness over +starts_in+, so it is half as loud half way:
+      # the chip's attack is picked to be there at that moment.
+      private def rise_rate
+        return FMOperator.new.attack if starts_in <= Renderer::SHORTEST_RISE_SECONDS
+
+        YM2612Envelope.attack_rate(starts_in / 2, chip_code, HALF_AS_LOUD_DECIBELS)
+      end
+
+      # A held sound stays at its full level for all its length, where a struck one is there for a
+      # moment, and the recordings put the held ones lower beside the struck ones than the chip
+      # does at full. So a sound that holds is this many of the chip's steps of 0.75 decibel down.
+      # Struck sounds are at full, the loudest the chip goes.
+      HELD_STEPS_DOWN = 7
+
+      # What a struck sound and a song's note fall by over `rings`: all the levels of the recording.
+      FALL_DECIBELS = 47.25
+      HALF_AS_LOUD_DECIBELS = 6.02
+      # The sustain level that leaves the first decay running as far as it goes.
+      FALLS_ALL_THE_WAY = 15
 
       # The recording of this sound, made once however many times it is asked for.
       def recording

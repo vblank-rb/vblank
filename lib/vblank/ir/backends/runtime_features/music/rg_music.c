@@ -125,7 +125,8 @@
 #define PART_WAVE 1
 #define PART_NOISE 2
 #define PART_RECORDED 3
-/* A part on one of the FM chip's voices, which the log names from FM_FIRST_VOICE (IR::Tunes::FM_CHANNEL): only its log is made here. */
+/* A part on one of the FM chip's voices, which the log names from FM_FIRST_VOICE (IR::Tunes::FM_CHANNEL), after the
+ * voice a wave takes (the part's second tone number): only its log is made here. */
 #define PART_FM 4
 #define FM_FIRST_VOICE 5
 #define FM_VOICES 6
@@ -505,7 +506,7 @@ static const int32_t *read_part(int32_t number, const int32_t *part, int again, 
   int32_t voice = kind == PART_WAVE      ? RG_WAVE_VOICE
                   : kind == PART_NOISE    ? RG_NOISE_VOICE
                   : kind == PART_RECORDED ? 0
-                  : kind == PART_FM       ? FM_FIRST_VOICE + squares_met[1]++
+                  : kind == PART_FM       ? FM_FIRST_VOICE + part[3] + squares_met[1]++
                                           : ++squares_met[0];
   if (squares_met[0] > RG_SQUARE_VOICES) {
     rg_fault("song number %d has more parts on the square wave than the %d there are", (int)number, RG_SQUARE_VOICES);

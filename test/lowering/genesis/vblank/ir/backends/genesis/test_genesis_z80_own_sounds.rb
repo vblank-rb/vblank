@@ -864,8 +864,9 @@ class TestGenesisZ80OwnSounds < Minitest::Test
 
   # A song note cannot be struck on the wave's chip voice while the wave's rest waits, because no
   # such song is built: the wave plays on the first voice of the FM chip, and an FM part of a song
-  # is refused beside a wave (Music#refuse_fm_beside_wave!), and so is a wave part, which the Z80
-  # song player does not play. So no wake of a song can overwrite what a wave still has to write.
+  # is refused beside a wave (Music#refuse_fm_beside_wave_on_z80!), and so is a wave part, which the
+  # Z80 song player does not play. So no wake of a song can overwrite what a wave still has to
+  # write.
   private def song_with_part_on(plays)
     Score.new(tempo: 60, ticks_per_beat: 24, length: 40, plays_once: true,
               parts: [Score::Part.new(plays: plays, notes: (0..7).map { |step| note(2 + (step * 5), :C4, 3, volume: 9) })])

@@ -340,7 +340,7 @@ def rg_read_part(number, part, again, squares_met)
           when RG_PART_WAVE then RG_WAVE_VOICE
           when RG_PART_NOISE then RG_NOISE_VOICE
           when RG_PART_RECORDED then 0
-          when RG_PART_FM then RG_FM_FIRST_VOICE + (squares_met[1] += 1) - 1
+          when RG_PART_FM then RG_FM_FIRST_VOICE + music[part + 3] + (squares_met[1] += 1) - 1
           else squares_met[0] += 1
           end
   if squares_met[0] > RG_SQUARE_VOICES

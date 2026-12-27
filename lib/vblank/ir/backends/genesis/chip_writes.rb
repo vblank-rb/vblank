@@ -39,8 +39,8 @@ module VBlank
         # operator that is heard, a carrier, is taken down by the note's volume: #fm_carrier_levels), the
         # speakers, the pitch, and keys the voice on. A rest, or a note too quiet to hear, keys it off.
         #
-        # A game that plays a wave, or a recording (which the chip's sixth voice plays), shares those voices with
-        # its FM parts, and is refused (Genesis::Music).
+        # A game that plays a wave, or a recording (which the chip's sixth voice plays), has a voice fewer for
+        # its FM parts for each, and a song with more FM parts than are left is refused (Genesis::Music).
         #
         # Writes are:
         #   [:tone, voice, length]         a PSG voice's length of wave
@@ -150,9 +150,9 @@ module VBlank
               end
             end
 
-            # Whether any song of the game has a part that plays an FM instrument. The game then plays no wave
-            # (Genesis::Music#refuse_fm_beside_wave!), so the wave voice, the first voice of the FM chip, is an FM part's.
-            def fm_parts? = parts.keys.any? { |_, channel| IR::Tunes.fm_channel?(channel) }
+            # Whether a song's FM part plays on the wave voice, the first voice of the FM chip: in a
+            # game that plays no wave (IR::Tunes.first_fm_channel).
+            def fm_part_on_wave_voice? = parts.keys.any? { |_, channel| channel == IR::Tunes::FM_CHANNEL }
           end
 
           NO_VOICING = Voicing.new
@@ -168,7 +168,7 @@ module VBlank
             when :beep then beep(entry.last)
             when :noise then entry.last ? noise(entry.last) : [[:silence, 1 << NOISE_VOICE]]
             when :wave then wave(entry.last)
-            when :stop_wave then voicing.fm_parts? ? [] : [[:silence, 1 << WAVE_VOICE]] # nothing plays on the wave voice to stop
+            when :stop_wave then voicing.fm_part_on_wave_voice? ? [] : [[:silence, 1 << WAVE_VOICE]] # nothing plays on the wave voice to stop
             when :note, :sound_effect, :sample, :stop_sample, :wobble, :duty then [] # a recording is Runtime::Recordings', and a wobble's or a shape's note #each_entry_writes's to know
             when :instrument then fm_instrument(entry[1], entry[2])
             when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], fall: entry[FALL_OF_VOICE_ENTRY], patches: patches)
@@ -591,12 +591,7 @@ module VBlank
 
           # The octave and frequency number of a +frequency+ Hz note: the lowest octave that holds it,
           # which keeps the most bits of the pitch.
-          def fm_pitch(frequency)
-            block = (0..7).find { |octave| number_at(frequency, octave) <= FM_TOP } || 7
-            [block, number_at(frequency, block).clamp(1, FM_TOP)]
-          end
-
-          def number_at(frequency, block) = (frequency * (1 << (21 - block)) / FM_RATE).round
+          def fm_pitch(frequency) = Audio::YM2612Envelope.pitch(frequency)
 
           # The writes a run of the log means, in order, with what one entry says of the next, as
           # DSPWrites works them out: the tune a held note's [:loudness ...] reaches is the one whose
@@ -652,7 +647,7 @@ module VBlank
               song = entry[1] if entry.first == :note && !voicing.effects.include?(entry[1])
               effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
               played = note_volume && wave_or_noise_note?(entry) ? [entry.first, entry.last.merge(volume: note_volume)] : entry
-              note_volume = entry[4] if entry.first == :voice && !SQUARE_VOICES.key?(entry[1])
+              note_volume = entry[4] if entry.first == :voice && !SQUARE_VOICES.key?(entry[1]) && !fm_channel?(entry[1])
               note_volume = nil unless %i[voice loudness].include?(entry.first)
               if entry.first == :voice
                 side = entry[SIDE_OF_VOICE_ENTRY]

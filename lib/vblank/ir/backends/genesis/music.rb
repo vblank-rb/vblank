@@ -47,9 +47,9 @@ module VBlank
             super(program)
             @song_notes = song_notes
             @exact_loops = self.class.exact_loops?(program)
-            # The first FM voice plays a wave (ChipWrites), and the sixth a recording, so a game with FM parts
-            # that does either has two things on a voice.
-            @plays_wave = program.walk.any? { |node| node.kind == :wave } || @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :wave } }
+            # The first FM voice plays a wave (ChipWrites), and the sixth a recording, so a game
+            # that does either has one voice fewer for its FM parts.
+            @plays_wave = IR::Tunes.plays_wave?(program)
             @plays_recordings = Lowering::Sound.samples?(program)
             @short_notes = self.class.short_notes?(program)
             @kind_notes = false
@@ -202,8 +202,7 @@ module VBlank
             return if fms.empty?
 
             refuse_fm_part_of_sound_effect!(song)
-            refuse_fm_beside_wave!(song)
-            refuse_six_fm_parts_beside_recordings!(song, fms)
+            refuse_more_fm_parts_than_voices!(song, fms)
           end
 
           # A note that falls is counted by the runtime from the volume it was struck at, and a music volume that
@@ -226,20 +225,25 @@ module VBlank
                                              "because a sound effect shares the voices of the songs. To fix this, move the part to a song."
           end
 
-          def refuse_fm_beside_wave!(song)
-            return unless @plays_wave
+          def refuse_more_fm_parts_than_voices!(song, fms)
+            refuse_fm_beside_wave_on_z80!(song)
+            taken = []
+            taken << "a wave on the first voice" if @plays_wave
+            taken << "a recording on the sixth voice" if @plays_recordings
+            left = FM_PARTS - taken.size
+            return if fms.size <= left
 
-            raise self.class::LoweringError, "The song #{song.name.inspect} has a part that plays an FM instrument, and this game plays a wave. The " \
-                                             "Genesis plays a wave on the first voice of its FM chip, and an FM part plays there too. To fix this, " \
-                                             "take the wave out of the game, or the FM part out of the song."
+            raise self.class::LoweringError, "The song #{song.name.inspect} has #{fms.size} parts that play an FM instrument, and this game plays " \
+                                             "#{taken.join(' and ')} of the FM chip. That leaves #{left} voices. To fix this, give the song " \
+                                             "#{left} FM parts at most, or take the #{@plays_wave ? 'wave' : 'recording'} out of the game."
           end
 
-          def refuse_six_fm_parts_beside_recordings!(song, fms)
-            return unless @plays_recordings && fms.size == FM_PARTS
+          # The Z80 writes a wave as it goes, and keeps the chip's first voice to itself for that.
+          def refuse_fm_beside_wave_on_z80!(song)
+            return unless @plays_wave && Runtime::ClockDriver.plays_songs?
 
-            raise self.class::LoweringError, "The song #{song.name.inspect} has #{FM_PARTS} parts that play an FM instrument, and this game plays a " \
-                                             "recording. The Genesis plays a recording on the sixth voice of its FM chip. To fix this, give the " \
-                                             "song #{FM_PARTS - 1} FM parts at most, or take the recording out of the game."
+            raise not_made_yet_error.new("The song #{song.name.inspect} has a part that plays an FM instrument, and this game plays a wave. The " \
+                                         "Genesis's sound processor does not play the two together yet.", part: "an FM part beside a wave")
           end
 
           # Nought for a song that comes round on whole frames, in a game where another does not.

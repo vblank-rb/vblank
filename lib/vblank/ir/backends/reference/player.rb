@@ -75,6 +75,7 @@ module VBlank
 
           def initialize(mixer:, log:, named_sounds:)
             @named_sounds = named_sounds
+            @first_fm_channel = IR::Tunes::FM_CHANNEL
             @mixer = mixer
             @log = log
             @songs = {}         # name -> :song node
@@ -132,6 +133,9 @@ module VBlank
           # A `song`, `song_list` or `sound_effect_list` declaration was reached. Gathered up
           # front, like a func body, so naming one declared later still works.
           def declare(node) = @songs[node.name] = node
+
+          # The channel of a song's first FM part (IR::Tunes.first_fm_channel).
+          attr_writer :first_fm_channel
           def declare_list(name, songs) = @lists[name] = songs
 
           def declare_effects(name, effects)
@@ -448,7 +452,7 @@ module VBlank
             song.voices.each_with_index do |part, number|
               kind = IR::Tunes.part_kind(part)
               lane = kind == :recorded ? (recorded += 1) - 1 : nil
-              channel = kind == :fm ? IR::Tunes::FM_CHANNEL + (fms += 1) - 1 : console_channel(kind) { squares += 1 }
+              channel = kind == :fm ? @first_fm_channel + (fms += 1) - 1 : console_channel(kind) { squares += 1 }
               event = @events[number][@cursors[number]]
               offset, frequency, instrument, volume, envelope = event
               next unless due_frame(song, part, offset) == (part.own_loop ? @part_frames[number] : @frame)
@@ -812,7 +816,7 @@ module VBlank
           def advance_part_frames(song)
             fms = 0
             song.voices.each_with_index do |part, number|
-              channel = IR::Tunes::FM_CHANNEL + (fms += 1) - 1 if IR::Tunes.part_kind(part) == :fm
+              channel = @first_fm_channel + (fms += 1) - 1 if IR::Tunes.part_kind(part) == :fm
               @part_frames[number] += 1
               next if @part_frames[number] < @part_ends[number]
 

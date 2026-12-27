@@ -37,6 +37,15 @@ module VBlank
 
       module_function
 
+      # Whether the game plays a wave, in a song's part or of its own. A wave is the first voice of
+      # an FM chip.
+      def plays_wave?(program)
+        program.walk.any? { |node| node.kind == :wave || (node.kind == :song && node.voices.any? { |part| part_kind(part) == :wave }) }
+      end
+
+      # The channel of a song's first FM part: the voice after the wave's, in a game that plays one.
+      def first_fm_channel(program) = FM_CHANNEL + (plays_wave?(program) ? 1 : 0)
+
       # Whether +channel+ is an FM part's, as the log names the voices (FM_CHANNEL on).
       def fm_channel?(channel) = channel >= FM_CHANNEL && channel < FM_CHANNEL + FM_VOICES
 

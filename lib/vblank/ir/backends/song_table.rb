@@ -322,6 +322,7 @@ module VBlank
           @lists = program.walk.select { |node| node.kind == :song_list }.uniq(&:name)
           @effect_lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
           @effect_names = IR::Tunes.effects(program).uniq
+          @first_fm_channel = IR::Tunes.first_fm_channel(program)
           @follows_level = self.class.follows_level?(program)
           @fm_variants = self.class.fm_variants?(program)
           @note_ends = note_ends_in?(program)
@@ -1065,7 +1066,7 @@ module VBlank
           song.voices.map do |part|
             channel = case IR::Tunes.part_kind(part)
                       when :square then squares += 1
-                      when :fm then IR::Tunes::FM_CHANNEL + (fms += 1) - 1
+                      when :fm then @first_fm_channel + (fms += 1) - 1
                       when :wave then Reference::Player::WAVE_CHANNEL
                       when :noise then Reference::Player::NOISE_CHANNEL
                       else (recorded += 1) + RECORDED_CHANNEL - 1

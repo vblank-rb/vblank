@@ -32,6 +32,74 @@ module VBlank
         DSL::Sample.new(self, name)
       end
 
+      # ### A part on the chip's voices
+      #
+      # On a console with an FM chip, a song part that plays an `fm:` sound is an FM part: four
+      # operators on a voice of the chip, and no recording in the cartridge. The interpreter and
+      # every build read the part that way from here on.
+      #
+      # A part stays a recording where an FM part cannot play what it asks for, and where the song
+      # has more parts than the chip has voices left. A wave takes one voice, and a recording takes
+      # another, so one part left a recording lowers the count for every song.
+      def put_fm_sounds_on_chip_voices
+        voices = @program.described_console.fm_voices
+        return unless voices.positive?
+
+        sounds = @program.walk.select { |node| node.kind == :sample && node.fm && !node.envelope }.to_h { |node| [node.name, node.fm] }
+        return if sounds.empty?
+
+        effects = IR::Tunes.effects(@program)
+        songs = IR::Tunes.declared_songs(@program).reject { |song| effects.include?(song.name) }
+        voices -= 1 if IR::Tunes.plays_wave?(@program)
+        fitted = songs.map { |song| fm_parts_of(song, sounds, voices) }
+        fitted = songs.map { |song| fm_parts_of(song, sounds, voices - 1) } if recordings_left?(fitted)
+        songs.zip(fitted) { |song, parts| song.voices = parts }
+      end
+
+      # +song+'s parts, each that can be on one of +voices+ FM voices rewritten as an FM part.
+      def fm_parts_of(song, sounds, voices)
+        room = voices - song.voices.count { |part| IR::Tunes.part_kind(part) == :fm }
+        song.voices.map do |part|
+          next part unless room.positive? && fm_can_play?(part, sounds)
+
+          room -= 1
+          fm_part_of(part, sounds)
+        end
+      end
+
+      # Whether the game still plays a recording once its songs' parts are +fitted+.
+      def recordings_left?(fitted)
+        @program.walk.any? { |node| node.kind == :play_sample } ||
+          IR::Tunes.effects(@program).any? { |name| holds_recorded_part?(IR::Tunes.declared_songs(@program).find { |song| song.name == name }.voices) } ||
+          fitted.any? { |parts| holds_recorded_part?(parts) }
+      end
+
+      def holds_recorded_part?(parts) = parts.any? { |part| IR::Tunes.part_kind(part) == :recorded }
+
+      # Whether an FM part can play all +part+ asks: every note on an `fm:` sound, with no shape of
+      # its own, no bend, and nothing read from a data pack.
+      def fm_can_play?(part, sounds)
+        IR::Tunes.part_kind(part) == :recorded && sounds.key?(part.instrument) &&
+          !part.envelope && !part.chip_envelope && !part.from_file &&
+          part.events.all? do |event|
+            _, _, instrument, _, envelope = event
+            (instrument.nil? || sounds.key?(instrument)) && !envelope &&
+              !event[VBlank::Audio::Music::Part::GLIDE_SLOT] && !event[VBlank::Audio::Music::Part::CHIP_ENVELOPE_SLOT]
+          end
+      end
+
+      # +part+ playing the chip's instruments. An FM voice is taken down by whole volumes.
+      def fm_part_of(part, sounds)
+        instruments = sounds.transform_values(&:fm_instrument)
+        events = part.events.map do |event|
+          at, frequency, name, volume, *rest = event
+          [at, frequency, name && instruments.fetch(name), volume && whole_volume(volume), *rest]
+        end
+        part.with(instrument: nil, fm: instruments.fetch(part.instrument), volume: whole_volume(part.volume), events: events)
+      end
+
+      def whole_volume(volume) = volume.positive? ? [volume.round, 1].max : 0
+
       def single_recording_voice?
         !@build_options.console.nil? && @program.described_console.recordings_at_once == 1
       end

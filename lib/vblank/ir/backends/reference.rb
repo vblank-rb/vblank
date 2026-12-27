@@ -1222,6 +1222,7 @@ module VBlank
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
           timeline = @sound_timeline = IR::SoundTimeline.of(node, @console, mix_lines_before_blank: @mix_lines_before_blank)
+          @player.first_fm_channel = IR::Tunes.first_fm_channel(node)
           @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
           @sound.move_stamps(@request_stamp_moves, rows: @row_stamp_moves || {}) if @request_stamp_moves
           @sound.move_calls(@sound_call_moves) if @sound_call_moves

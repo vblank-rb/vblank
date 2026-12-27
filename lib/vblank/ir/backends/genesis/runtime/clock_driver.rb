@@ -569,7 +569,7 @@ module VBlank
             # that, and no wake and no clock count is running yet, so a song starting on the
             # first pass shares no wake with them, and a wave's row holds only what differs
             # (Z80SongTable.wave_rows). Nothing else writes the wave voice beside a wave (an FM
-            # or wave song part is refused, Music#refuse_fm_beside_wave!).
+            # or wave song part is refused, Music#refuse_fm_beside_wave_on_z80!).
             def emit_wave_voice_setup(z)
               z.load :hl, :wave_voice_setup
               z.load :b, ChipWrites.wave_voice_setup.size
