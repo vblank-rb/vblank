@@ -159,7 +159,7 @@ class TestPlayOnConsole < Minitest::Test
   # The same test of a game, run for each console it names: only the console that cannot draw
   # the row fails it.
   def test_a_crowded_row_fails_the_console_that_cannot_draw_it_and_passes_the_other
-    failure = assert_raises(Minitest::Assertion) do
+    failure = assert_raises(VBlank::Testing::Play::SpritesLeftOut) do
       play PlayCrowdedGames.on_two_consoles do
         wait frames: 2
         press :a

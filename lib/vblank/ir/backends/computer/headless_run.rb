@@ -495,7 +495,7 @@ module VBlank
                 @pass_buttons = IR::Buttons::PassButtons.new
                 play_frames(exe, frames, [*frame_options(pictures.path), *sound_options(dir), *save_options(dir),
                                           *held_options, *clock_options, *start_file_options(dir), *state_options(dir),
-                                          *seed_options])
+                                          *seed_options, *crowd_options])
               end
               @state = read_state_written(dir) if @state_after
               read_sound(File.join(dir, "sound")) if @records_sound && !@sounds_as_played
@@ -512,6 +512,10 @@ module VBlank
           # The seed the program adds to the game's random numbers: none, unless a build that takes one
           # was handed one.
           def seed_options = []
+
+          # What a program is told of its crowded rows: nothing, unless a build that counts them was
+          # asked to tell (Ruby::HeadlessRun#telling_crowded_rows).
+          def crowd_options = []
 
           def save_file(dir) = File.join(dir, "save")
           def state_file(dir) = File.join(dir, "state")
@@ -641,6 +645,7 @@ module VBlank
                                             rows = []
                 when "end" then rows = []
                 when /\Ajit (\w+)\z/ then @running_jit = Regexp.last_match(1).to_sym
+                when /\Acrowded / then @on_crowded_row&.call(line.delete_prefix("crowded "))
                 when /\Asound @ / then @sound_at = parse_sound_moment(line)
                 when /\Asound / then @audio_played << @sound_log.entry_from(line)
                                      @audio << @audio_played.last

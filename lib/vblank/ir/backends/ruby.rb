@@ -85,14 +85,17 @@ module VBlank
         WRITTEN_BY = "# Written by VBlank's Ruby backend. Do not edit; build the game again.\n"
 
         # The program built to run with no window, and the path to it: a script a Ruby plays (see
-        # runtime/rg_headless.rb for how it is run and what it prints).
-        def build_headless(program)
+        # runtime/rg_headless.rb for how it is run and what it prints). +crowd_words+ carries the
+        # words for a row with more sprites than the console draws, which only a run asked to tell
+        # of them needs.
+        def build_headless(program, crowd_words: false)
           lowering = Lowering.new(program)
           text, gaps = lowering.text_and_gaps(HEADLESS_FUNCTIONS)
           refuse_runtime_gaps!(gaps)
           body = [lowering.console_text, *runtime_text(RUNTIME + [HEADLESS_DRIVER]),
                   RuntimeFeatures.ruby_text(lowering.runtime_features), text].join
-          write_program([WRITTEN_BY, "class RgGame\n", FieldHolders.split(body), "end\n",
+          words = (read_part(CROWD_WORDS_PART) if crowd_words)
+          write_program([WRITTEN_BY, words, "class RgGame\n", FieldHolders.split(body), "end\n",
                          "RgGame.new.rg_headless_main(ARGV)\n"].join)
         end
 
@@ -181,6 +184,7 @@ module VBlank
         # is one file, and the part's folder is not there).
         SCRIPT_CARRIED_REQUIRE = /^\s*require_relative "keyboard_keys"[^\n]*\n/
         SCRIPT_MAIN = "rg_script_main.rb" # In RUNTIME_DIR: what plays the game, last in a script
+        CROWD_WORDS_PART = "vblank/ir/backends/crowded_rows.rb" # The words for a crowded row
         # The line the game's Ruby ends at in a script, which no line of the game's can be, and the
         # line the menu's letters (Graphics::MenuFont::PATH, carried after the parts) end at.
         SCRIPT_END = "RG_END_OF_THE_GAME"

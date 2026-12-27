@@ -244,11 +244,18 @@ module VBlank
         # (#crowded_rows) whose sprites lose pixels a player would see, the fullest first. None
         # where the game's screen has `allow_crowded_rows: true`, and none on a console that counts
         # no sprites on a row. The answer is kept while the picture and its sprites stay the same.
-        def crowded_row_messages
+        #
+        # A run that tells as it plays gives its +telling+ (CrowdedRows::Telling), and gets only
+        # what that has not told yet, a fuller row of sprites it has told among it.
+        def crowded_row_messages(telling = nil)
           return [] if @line_sprites.nil? || @program_played.crowded_rows_allowed || sprite_layer_off?
           # Where no sprite has a piece left out there is nothing to tell, found without copying the
           # picture. A test's play asks after every frame.
           return [] if @line_sprites.first.none? { |on| on[:left_out] }
+          if telling
+            rows = row_messages(telling.rows, most: CrowdedRows::MOST_TOLD + 1, tell_fuller: true)
+            return [*table_messages(telling.tables), *rows]
+          end
 
           shown = crowding_on_screen
           return @crowd_messages if shown == @crowding_shown
@@ -258,8 +265,11 @@ module VBlank
         end
 
         # A crowd not within one told already is the only one looked over, so a row that stays
-        # crowded costs one row of the picture, not one for each line it covers.
-        private def row_messages
+        # crowded costs one row of the picture, not one for each line it covers. +already+ is the
+        # crowds a run has told, which those told now join, holding no more than +most+ of them;
+        # given neither, every crowd is told. With +tell_fuller+, a fuller row of sprites told
+        # already is told again.
+        private def row_messages(already = [], most: nil, tell_fuller: false)
           drawn, sprites = @line_sprites
           limit = SpriteLines::Limit.of(@console)
           return [] unless limit
@@ -272,7 +282,14 @@ module VBlank
           held = SpriteLines.pieces_held(sprites, screen_width: @screen.width, screen_height: @screen.height,
                                                   table_entries: @console.sprite_pieces_drawn_a_screen,
                                                   table_from: @console.sprite_table_filled_from, entry_reach: @sprite_entry_reach)
-          told = CrowdedRows.untold(rows, [], most: rows.size) do |named|
+          fuller_limit = (limit if tell_fuller)
+          if fuller_limit
+            rows = rows.map do |named|
+              taken = SpriteLines.taken_on(named.line, held, @screen.width)
+              CrowdedRows::Row.new(line: named.line, taken: taken, losing: []).named { |at| sprite_words_of(drawn[at]) }
+            end
+          end
+          told = CrowdedRows.untold(rows, already, most: most || rows.size, fuller_limit: fuller_limit) do |named|
             row = CrowdedRows::Row.new(line: named.line, taken: SpriteLines.taken_on(named.line, held, @screen.width), losing: [])
             next unless row.past(limit)
 
@@ -353,7 +370,7 @@ module VBlank
 
         # A message where the sprites take more places of the sprite table than it has and a
         # player sees pixels missing for it.
-        private def table_messages
+        private def table_messages(already = [])
           drawn, sprites = @line_sprites
           entries = @console.sprite_pieces_drawn_a_screen or return []
           taken = places_taken(sprites)
@@ -374,6 +391,9 @@ module VBlank
           return [] if losing.empty?
 
           names = losing.map { |at| sprite_words_of(drawn[at]) }.uniq
+          return [] if already.include?(names)
+
+          already << names
           [CrowdedRows.table_message(taken: taken, most: entries, losing: names, console_title: @console.title,
                                      fewer_pieces: drawn.size <= entries)]
         end

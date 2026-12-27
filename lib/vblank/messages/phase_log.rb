@@ -91,6 +91,7 @@ module VBlank
       def report_count(done, total, name = nil) = @progress.report_count(done, total, name)
       def tick(&label) = @progress.tick(&label)
       def show_detail(text) = @progress.show_detail(text)
+      def interrupt(&) = @progress.interrupt(&)
       def begin_inner_phase(name) = @progress.begin_inner_phase(name)
 
       def as_one_line(name)

@@ -54,6 +54,10 @@ module VBlank
       # What the phase that is open is doing now, said in place of a count.
       def show_detail(_text) = nil
 
+      # Runs the block, which writes a line of its own beside this progress, clear of the line an
+      # open phase holds.
+      def interrupt = yield
+
       # A phase inside the phase that is open begins (#as_one_line). A progress that writes keeps
       # how long each took, to say where the time of a long phase went.
       def begin_inner_phase(_name) = nil
@@ -172,6 +176,19 @@ module VBlank
             @inner_phase = [name, now]
           end
           nil
+        end
+
+        # The open phase's line is taken off the terminal first, and drawn again at its next
+        # redraw: a line written to another stream of the same terminal would join it.
+        def interrupt
+          @lock.synchronize do
+            if @live && @name
+              @out.print("\r#{' ' * @drawn.to_i}\r")
+              @out.flush if @out.respond_to?(:flush)
+              @drawn = 0
+            end
+            yield
+          end
         end
 
         def show_detail(text)
@@ -320,6 +337,8 @@ module VBlank
         def report_count(done, total, name = nil)
           @around.show_detail([@phase, "#{done}/#{total}", name].compact.join("  "))
         end
+
+        def interrupt(&) = @around.interrupt(&)
 
         # Ticks are counted by the line around, which only asks for the label when it draws.
         def tick(&label)

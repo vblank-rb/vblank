@@ -136,11 +136,14 @@ module VBlank
       #
       # +seed+ is added to the game's random numbers once the game has set itself up (see SEEDED_WAYS),
       # so one build plays as many runs of the random numbers as there are seeds. Nil adds nothing.
+      #
+      # +on_crowded_row+ is called with the words for each crowd of sprites the console cannot draw,
+      # once each, on a way that tells of them (LoweredGame#tell_crowded_rows).
       def play(cartridge, save: nil, lead_in: nil, pictures_in: nil, on: nil, window: nil, in_passes: nil,
-               count_passes: false, seed: nil, progress: Messages::Progress.silent, &at_each_moment)
+               count_passes: false, seed: nil, progress: Messages::Progress.silent, on_crowded_row: nil, &at_each_moment)
         Playing.play(@name, steps_for_playing, cartridge, save: save, lead_in: lead_in, pictures_in: pictures_in, on: on, window: window,
                                                in_passes: in_passes, count_passes: count_passes, seed: seed, progress: progress,
-                     &at_each_moment)
+                                               on_crowded_row: on_crowded_row, &at_each_moment)
       end
 
       # The ways a playing can be given a seed of its own: the interpreter, and the game as C, with its
@@ -272,10 +275,11 @@ module VBlank
       # +match+ is the match a tape replays (a Tape::Match), which only the interpreter takes (Tape#play
       # refuses it anywhere else). What comes back is a Started: the game, to ask, and what steps it.
       def self.power_on_and_lead_in(cartridge, save: nil, lead_in: nil, on: nil, window: nil, count_passes: false,
-                                    match: nil, seed: nil, pace: nil)
+                                    match: nil, seed: nil, pace: nil, on_crowded_row: nil)
         refuse_unbuilt_game_on_emulator!(cartridge, on)
         game = if on && on != LoweredGame::EMULATOR
-                 lowered_game(cartridge, on, save, speaker: !window.nil?, match: match, seed: seed, pace: pace)
+                 lowered_game(cartridge, on, save, speaker: !window.nil?, match: match, seed: seed, pace: pace,
+                                                   on_crowded_row: on_crowded_row)
                else
                  power_on(cartridge, save: save, count_passes: count_passes || !window.nil?)
                end
@@ -349,7 +353,7 @@ module VBlank
 
       # The game inside +cartridge+ run the way +on+ names. That takes the game, so a cartridge
       # somebody else made, which is only its bytes, plays on the emulator alone.
-      def self.lowered_game(cartridge, on, save, speaker: false, match: nil, seed: nil, pace: nil)
+      def self.lowered_game(cartridge, on, save, speaker: false, match: nil, seed: nil, pace: nil, on_crowded_row: nil)
         cartridge = cartridge_from(cartridge)
         unless LoweredGame::RUNS.include?(on)
           raise ArgumentError, "There is no way to run a game called #{on.inspect}. The ways are " \
@@ -362,7 +366,7 @@ module VBlank
         yjit = cartridge.yjit if cartridge.is_a?(UnbuiltGame)
         names_from = cartridge if cartridge.is_a?(UnbuiltGame)
         LoweredGame.new(program, on, speaker: speaker, match: match, seed: seed, yjit: yjit, names_from: names_from,
-                                     save: save, pace: pace)
+                                     save: save, pace: pace, on_crowded_row: on_crowded_row)
       end
 
       # A save handed to a game with no save memory would be dropped without a word.
@@ -544,7 +548,7 @@ module VBlank
         # looking at it, and the playing goes on from the frame after (#play_after_start).
         def self.play(title, steps, cartridge, save: nil, lead_in: nil, pictures_in: nil, on: nil, window: nil, in_passes: nil,
                       count_passes: false, match: nil, seed: nil, start: nil, progress: Messages::Progress.silent,
-                      &at_each_moment)
+                      on_crowded_row: nil, &at_each_moment)
           Playthrough.refuse_lead_in_not_playthrough!(lead_in)
           Playthrough.refuse_unusable_seed!(seed, on, match: match)
           cartridge = Playthrough.unbuilt_if_game(cartridge, on, progress)
@@ -562,7 +566,8 @@ module VBlank
                       Started.new(game: after, stepper: after, lead_in_keys: [])
                     else
                       Playthrough.power_on_and_lead_in(cartridge, save: save, lead_in: lead_in, on: on, window: window,
-                                                                  count_passes: counting, match: match, seed: seed)
+                                                                  count_passes: counting, match: match, seed: seed,
+                                                                  on_crowded_row: on_crowded_row)
                     end
           game = started.game
           stepper = in_passes ? PassStepper.new(game, in_passes, stepper: started.stepper) : started.stepper

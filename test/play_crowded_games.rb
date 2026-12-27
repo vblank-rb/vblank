@@ -26,6 +26,22 @@ module PlayCrowdedGames
     end
   end
 
+  # One piece more than the Color's sprite table holds, no row past its limit, once A is pressed:
+  # 39 sprites of one piece, and one of two that is hidden until then.
+  def self.full_table_on_press
+    VBlank.game("TABLE", consoles: %i[gbc]) do
+      screen :tiled
+      image(:man, "#" => :red) { Array.new(8) { "########" }.join("\n") }
+      image(:wide, "#" => :blue) { Array.new(8) { "#" * 16 }.join("\n") }
+      39.times { |i| sprite :"man#{i}", image: :man, at: [(i % 10) * 16, 16 * (i / 10)] }
+      last = sprite :last, image: :wide, at: [0, 64]
+      last.hide
+      game_loop do
+        last.show if pressed(:a)
+      end
+    end
+  end
+
   # The one more sprite shows at the tenth pass of the game.
   def self.after_passes(console)
     number = ROW_LIMITS.fetch(console) + 1

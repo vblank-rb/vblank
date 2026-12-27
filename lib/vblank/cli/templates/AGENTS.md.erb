@@ -29,8 +29,9 @@ Do not write the whole game before the first build. Work in these steps:
 - Run the test: `<%= bundle %>rake test`
 <%- if project.checks_consoles? -%>
 - Check each console's own build: `<%= bundle %>rake test:consoles`. It plays the same
-  tests again and plays each console's cartridge in an emulator. Run it before you say
-  that a change is done. It says what it did not check, and why.
+  tests again and plays each console's cartridge in an emulator. It also finds sprites that a
+  console cannot draw. Run it before you say that a change is done. It says what it did not
+  check, and why.
 <%- end -%>
 - Build the game: `<%= bundle %>vblank build <%= project.game_file %>`
 - Play it in a window, when a person plays: `<%= bundle %>vblank run <%= project.game_file %>`

@@ -29,9 +29,8 @@ end
 RgPlaced = Struct.new(:sprite, :image, :x, :y, :level, :see_through, :fade_place, :turned, :angle, :size, :resizes, :cuts)
 
 RG_NO_PLACE = -1
-# The most crowds of sprites one play tells of, and the passes before the sprites of a crowded
-# row that lost nothing drawn are looked at again (#rg_tell_crowded_rows).
-RG_CROWDS_TOLD_AT_MOST = 5
+# The passes before the sprites of a crowded row that lost nothing drawn are looked at again
+# (#rg_tell_crowded_rows).
 RG_CROWD_LOOK_AGAIN_PASSES = 30
 # What a console draws on one row, as CrowdedRows asks it.
 RgLineLimit = Struct.new(:pieces, :slivers, :pixels)
@@ -404,8 +403,9 @@ end
 # Rows with more sprites than the console draws, and a sprite table with too few places for them,
 # are told to whoever plays the game live (@rg_crowd_watch, handed the words). A pass in which
 # nothing is left out costs one look at each sprite. A crowd is looked over once for each set of
-# names that lose pieces, so a row that stays crowded costs nothing more. Past the most crowds a
-# play tells, it says once that there are more.
+# names that lose pieces, so a row that stays crowded costs nothing more, and past the most crowds
+# a play tells (CrowdedRows::MOST_TOLD) nothing is looked over. A run with nobody at the controls
+# (@rg_crowd_every_pass) looks on every pass instead, and tells a fuller row of names told already.
 def rg_tell_crowded_rows(placed)
   names = 0
   at = 0
@@ -418,7 +418,10 @@ def rg_tell_crowded_rows(placed)
 
   @rg_crowd_pass = (@rg_crowd_pass || 0) + 1
   @rg_crowds_told ||= []
-  return if @rg_crowds_told.length > RG_CROWDS_TOLD_AT_MOST
+  return if @rg_crowds_told.length > VBlank::IR::Backends::CrowdedRows::MOST_TOLD
+
+  # A tape or a script may end on the first pass that shows a loss, so it cannot wait to look.
+  return rg_tell_new_crowds(placed) if @rg_crowd_every_pass
 
   again = (@rg_crowd_look_again ||= {})[names]
   return if again && (again < 0 || @rg_crowd_pass < again)
@@ -442,6 +445,9 @@ def rg_tell_new_crowds(placed)
   over = RG_SPRITE_PIECES_A_SCREEN != 0 && @rg_places_taken > RG_SPRITE_PIECES_A_SCREEN
   return false if !over && rows.all? { |row| row.losing.empty? }
 
+  # Looking on every pass, a row told already is dropped before its pixels are asked about.
+  rows = rows.reject { |row| rg_row_told?(row, placed, limit) } if @rg_crowd_every_pass
+
   # Built only for a pixel that is left out with nothing in front of it (#rg_seen_missing?).
   pictures = []
   table_lost = over && rg_tell_full_table(placed, pictures)
@@ -456,19 +462,24 @@ def rg_tell_new_crowds(placed)
     end
     row.with(losing: losing).with_mends(choices, limit, free).named { |at| RG_SPRITE_WORDS[RG_SPRITE_WORD_OF[placed[at].sprite]] }
   end
-  VBlank::IR::Backends::CrowdedRows.untold(lost, @rg_crowds_told, most: RG_CROWDS_TOLD_AT_MOST + 1).each do |row|
+  most = VBlank::IR::Backends::CrowdedRows::MOST_TOLD + 1
+  VBlank::IR::Backends::CrowdedRows.untold(lost, @rg_crowds_told, most: most, fuller_limit: (limit if @rg_crowd_every_pass)).each do |row|
     rg_tell_crowd(VBlank::IR::Backends::CrowdedRows.message(row, limit: limit, console_title: RG_CONSOLE_TITLE,
                                                                  whole_squares: RG_WHOLE_SQUARE_SPRITE_WORDS))
   end
   table_lost || !lost.empty?
 end
 
+# Is +row+, its sprites known by their places in +placed+, told by a crowd the run has told?
+def rg_row_told?(row, placed, limit)
+  named = row.named { |at| RG_SPRITE_WORDS[RG_SPRITE_WORD_OF[placed[at].sprite]] }
+  @rg_crowds_told.any? { |one| one.covers?(named, limit) }
+end
+
 # Hands +words+ on, or past the most crowds a play tells, that there are more.
 def rg_tell_crowd(words)
-  @rg_crowds_shown = (@rg_crowds_shown || 0) + 1
-  return @rg_crowd_watch.crowded_row(words) if @rg_crowds_shown <= RG_CROWDS_TOLD_AT_MOST
-
-  @rg_crowd_watch.crowded_row("More rows of this game have too many sprites. The run tells only #{RG_CROWDS_TOLD_AT_MOST}.")
+  @rg_crowd_telling ||= VBlank::IR::Backends::CrowdedRows::Telling.new(->(said) { @rg_crowd_watch.crowded_row(said) })
+  @rg_crowd_telling.tell(words)
 end
 
 def rg_sprite_layer_hidden?

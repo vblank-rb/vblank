@@ -245,6 +245,14 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # A plain `rake test` plays the Game Boy Advance, the first console a new game names, which
+  # counts no sprites on a row.
+  def test_the_notes_say_the_consoles_check_finds_sprites_not_drawn
+    project("checkers") do |folder, _out, _dir|
+      assert_match(/finds sprites that a\s+console cannot draw/, File.read(File.join(folder, "AGENTS.md")))
+    end
+  end
+
   def test_the_readme_lines_up_the_comments_beside_its_commands
     project("sample-game", folder: "sample-game") do |folder, _out, _dir|
       lines = File.read(File.join(folder, "README.md")).lines.grep(/^    bundle [^#]*# /)

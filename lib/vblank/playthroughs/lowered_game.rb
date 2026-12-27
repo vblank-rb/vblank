@@ -65,9 +65,10 @@ module VBlank
       # only where a name is read. +save+ is the save memory the game powers on with (an
       # IR::SaveImage), left as it is since the run takes a copy; nil is a new cartridge's. +pace+
       # sets how many frames each pass takes, on the interpreter alone (`frames_for(pass)` and
-      # `setting_up`), and a step's frame is then a pass.
+      # `setting_up`), and a step's frame is then a pass. +on_crowded_row+ is called with the words
+      # for each crowd of sprites the console cannot draw, once each (#tell_crowded_rows).
       def initialize(program, way, speaker: false, match: nil, seed: nil, yjit: nil, names_from: nil, save: nil,
-                     pace: nil)
+                     pace: nil, on_crowded_row: nil)
         @console = program.described_console
         @names_from = names_from
         @way = way
@@ -81,6 +82,7 @@ module VBlank
         @run.forgetting_moments if @run.respond_to?(:forgetting_moments)
         @speaker = speaker && @run.respond_to?(:sounding_as_played)
         @run.sounding_as_played if @speaker
+        tell_crowded_rows(on_crowded_row) if on_crowded_row
         @held = []
         @frames = 0
         ask_buttons(pace)
@@ -196,6 +198,17 @@ module VBlank
 
       private
 
+      # A game built as Ruby tells of its crowded rows as it plays, as it does for a person. The
+      # interpreter is asked after each pass. The other ways tell nothing, as their runtimes do not
+      # tell of them.
+      def tell_crowded_rows(told)
+        if @run.respond_to?(:telling_crowded_rows)
+          @run.telling_crowded_rows(&told)
+        elsif @way == "interpreter"
+          @crowd_telling = IR::Backends::CrowdedRows::Telling.new(told)
+        end
+      end
+
       # The run asks for the buttons of each frame, and each pass is one answer: a pass that takes
       # several frames holds the same buttons over all of them.
       def ask_buttons(pace)
@@ -216,6 +229,7 @@ module VBlank
       # Every pass a playing plays is finished here, the first included.
       def resume_frame
         @fiber.resume
+        @run.crowded_row_messages(@crowd_telling).each { |words| @crowd_telling.tell(words) } if @crowd_telling
       rescue StandardError => e
         @stopped_by = e
         raise

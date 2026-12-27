@@ -27,6 +27,46 @@ module VBlank
         # The most characters of sprite names one list of a message holds.
         NAME_CHARS = 400
 
+        # The most crowds of sprites one run tells of.
+        MOST_TOLD = 5
+
+        # A crowd told: the words for its sprites, and what stood on its row (Taken), which is
+        # kept only where a fuller row of them is told again (CrowdedRows.untold).
+        Told = Data.define(:names, :total) do
+          # Is +row+ told by this crowd: all its sprites among these, and, where +fuller_limit+ is
+          # given, no more on it of what it is past that limit in?
+          def covers?(row, fuller_limit)
+            return false unless (row.taken.keys - names).empty?
+            return true unless fuller_limit
+
+            unit = row.past(fuller_limit)
+            !unit || row.total.count(unit) <= total.count(unit)
+          end
+        end
+
+        # What one run has told of its crowds, so each is told once, and no more than MOST_TOLD of
+        # them and then that there are more. +rows+ holds each crowd told (Told) and +tables+ the
+        # names of the sprites of each full table told, and +told+ is called with each message.
+        class Telling
+          attr_reader :rows, :tables
+
+          def initialize(told)
+            @told = told
+            @rows = []
+            @tables = []
+            @count = 0
+          end
+
+          def tell(words)
+            @count += 1
+            return @told.call(words) if @count <= MOST_TOLD
+
+            return unless @count == MOST_TOLD + 1
+
+            @told.call("More rows of this game have too many sprites. The run tells only #{MOST_TOLD}.")
+          end
+        end
+
         # What one sprite puts on one row: pieces of the sprite table, strips of 8 pixels on the
         # screen, and pixels across.
         Taken = Data.define(:pieces, :strips, :pixels) do
@@ -134,6 +174,12 @@ module VBlank
 
           def past(limit) = total.past(limit)
 
+          # How much is on the row of what it is past +limit+ in, or 0 where it is not past it.
+          def count_past(limit)
+            unit = past(limit)
+            unit ? total.count(unit) : 0
+          end
+
           # The row told which changes make it whole on +limit+, by what each of its sprites
           # could be instead (+choices+, sprite => Choices). +free_places+ is how many places the
           # sprite table has left.
@@ -196,19 +242,24 @@ module VBlank
         TABLE_STAYS = "#{ALLOW} This does not fix the table: the pieces stay missing.".freeze
 
         # The rows of +rows+ (Rows whose sprites are known by words) that are each a crowd of their
-        # own, fullest first: a row whose things are all on a row already in +told+ (Arrays of
-        # words) is not told again. Each row given back is added to +told+, which holds +most+. A
-        # block is handed a row first and gives the row to tell in its place, or nil for none.
-        def self.untold(rows, told, most:)
+        # own, fullest first: a row whose things are all on a row already in +told+ (Told) is not
+        # told again. Each row given back is added to +told+, which holds +most+. A block is handed
+        # a row first and gives the row to tell in its place, or nil for none.
+        #
+        # A run with nobody at the controls gives +fuller_limit+, the console's limit
+        # (SpriteLines::Limit): a row of sprites already told is then told again where it holds more
+        # of what it is past the limit in than the told rows of them did. Its +rows+ must hold what
+        # stands on them (Row#total).
+        def self.untold(rows, told, most:, fuller_limit: nil)
           fresh = []
-          rows.sort_by { |row| [-row.taken.size, row.line] }.each do |row|
+          rows.sort_by { |row| [-row.taken.size, fuller_limit ? -row.count_past(fuller_limit) : 0, row.line] }.each do |row|
             break if told.size >= most
-            next if told.any? { |names| (row.taken.keys - names).empty? }
+            next if told.any? { |one| one.covers?(row, fuller_limit) }
 
             kept = block_given? ? yield(row) : row
             next unless kept
 
-            told << row.taken.keys
+            told << Told.new(names: row.taken.keys, total: (row.total if fuller_limit))
             fresh << kept
           end
           fresh

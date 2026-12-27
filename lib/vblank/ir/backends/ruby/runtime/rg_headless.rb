@@ -30,6 +30,8 @@
 #   --picture-out FILE          the picture of every moment written to file, over the one before:
 #                               every pixel as shown and then as stored, row by row, each two
 #                               bytes with the low byte first, there before "buttons?" is asked
+#   --tell-crowded-rows         each crowd of sprites the console cannot draw is printed once, as
+#                               "crowded" and the words a person playing is told
 #   --held-from-power-on MASK   the buttons in MASK are down before the game's first statement
 #   --clock-at seconds ticks set  the cartridge has a clock, reading seconds from the start of
 #                               1970 and ticks cycles of the console's clock more at power-on,
@@ -59,6 +61,12 @@ require "zlib"
 
 RG_GAME_WENT_WRONG = 3 # How a run ends when the game did something the interpreter refuses
 
+# Who a run with no window tells of its crowded rows, where it was asked to: each message is a
+# line of what the run prints.
+module RgHeadlessCrowds
+  def self.crowded_row(words) = $stdout.write("crowded #{words}\n")
+end
+
 def rg_headless_main(argv)
   if argv.empty?
     $stderr.puts "give the number of frames to play, and the buttons for each frame on standard input"
@@ -74,6 +82,9 @@ def rg_headless_main(argv)
   while i < argv.length
     case argv[i]
     when "--every-picture" then @rg_every_picture = true
+    when "--tell-crowded-rows"
+      @rg_crowd_watch = (RgHeadlessCrowds unless RG_CROWDED_ROWS_ALLOWED)
+      @rg_crowd_every_pass = true
     when "--picture-out"
       i += 1
       @rg_picture_out = File.open(argv[i], "wb")

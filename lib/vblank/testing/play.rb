@@ -48,7 +48,8 @@ module VBlank
     # name that never changes as the game plays is not kept.
     #
     # A play also fails at the frame where a row of the screen holds more sprites than the console
-    # draws, so that a player would see pieces missing (PlayCrowding).
+    # draws, or the screen more than its sprite table holds, so that a player would see pieces
+    # missing (PlayCrowding, SpritesLeftOut).
     #
     # A failure in the block says where it was, the steps with their frames, the state of the game,
     # where a picture of the screen is, and the command that plays the same presses again.
@@ -65,7 +66,7 @@ module VBlank
       include PlaySounds   # assert_played and refute_played
       include PlayPictures # assert_looks_like
       include ConsolePlay  # `rake test:consoles`: the same play on a console's cartridge
-      include PlayCrowding # a screen with more sprites on a row than the console draws fails
+      include PlayCrowding # a screen with more sprites than the console draws fails
 
       # A test class that takes this module also has a waiting picture end its test after an
       # `after_teardown` of its own that calls no `super` (PlayPictures::AtEndOfRun).
@@ -78,6 +79,11 @@ module VBlank
       # failure of the test, as an assertion that does not hold is. It is raised by the step, so a
       # test can assert that a wait gives up.
       class WaitFailed < Minitest::Assertion
+      end
+
+      # A screen of a play with sprites the console cannot draw (PlayCrowding): a row with more of
+      # them than it draws, or more than its sprite table holds. A failure of the test.
+      class SpritesLeftOut < Minitest::Assertion
       end
 
       # Plays +game+ (what `VBlank.game` gives back) with the steps in the block, and gives back

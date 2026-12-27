@@ -45,9 +45,11 @@ module VBlank
                              "emulator, give #{LoweredGame::EMULATOR.inspect} or give no way."
       end
 
-      def initialize(options, out:, build:)
+      # +err+ is where a run warns of what the console will not show.
+      def initialize(options, out:, build:, err: $stderr)
         @options = options
         @out = out
+        @err = err
         @build = build
       end
 
@@ -77,7 +79,8 @@ module VBlank
           game = yield
           in_window_if_asked(game, window) do |device|
             settings = { lead_in: lead_in, pictures_in: options[:pictures_in], on: WAYS.fetch(on), window: device,
-                         progress: progress }
+                         progress: progress,
+                         on_crowded_row: ->(words) { progress.interrupt { @err.puts("warning: #{words}") } } }
             counted = in_passes_asked || (true if exporting? && !options[:tape])
             settings[:in_passes] = counted if counted
             settings[:seed] = options[:seed] if options[:seed]

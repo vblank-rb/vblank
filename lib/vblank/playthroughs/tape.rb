@@ -221,14 +221,15 @@ module VBlank
       # the game, which is not there yet; it has no picture either. Only the cartridge in its
       # emulator starts so, from power-on or a save, with no lead-in and no window.
       def play(cartridge, save: nil, lead_in: nil, pictures_in: nil, on: nil, window: nil, starting_after: nil,
-               snapshots: nil, progress: Messages::Progress.silent, &at_each_moment)
+               snapshots: nil, progress: Messages::Progress.silent, on_crowded_row: nil, &at_each_moment)
         refuse_missing_save!(save)
         refuse_missing_lead_in!(lead_in)
         refuse_match_elsewhere!(on)
         start = start_for_playing(starting_after, snapshots, lead_in: lead_in, on: on, window: window)
         Playthrough::Playing.play(title, steps, cartridge, save: save, lead_in: lead_in, pictures_in: pictures_in, on: on,
                                                            window: window, in_passes: in_passes, match: match, seed: seed,
-                                                           start: start, progress: progress, &at_each_moment)
+                                                           start: start, progress: progress, on_crowded_row: on_crowded_row,
+                     &at_each_moment)
       end
 
       # A start a tape can give is a frame of it, a whole number 1 or more, or a moment's name; nil is

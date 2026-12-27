@@ -71,6 +71,16 @@ class TestPlayCrowdedRows < Minitest::Test
     assert_match(/^1 more row of this screen loses pieces too\.$/, failure.message)
   end
 
+  def test_a_full_sprite_table_fails_the_play
+    failure = crowd_failure(PlayCrowdedGames.full_table_on_press) do
+      press :a
+      wait frames: 3
+    end
+
+    assert_match(/in step 1, press a, at frame 1\b/, failure.message)
+    assert_match(/A Game Boy Color holds 40\. A piece with no place is not drawn\./, failure.message)
+  end
+
   def test_as_many_sprites_as_the_console_draws_pass
     %i[gbc genesis snes].each do |console|
       play PlayCrowdedGames.at_the_limit(console) do
@@ -143,6 +153,6 @@ class TestPlayCrowdedRows < Minitest::Test
   end
 
   private def crowd_failure(crowded, &steps)
-    assert_raises(Minitest::Assertion) { play(crowded, &steps) }
+    assert_raises(VBlank::Testing::Play::SpritesLeftOut) { play(crowded, &steps) }
   end
 end

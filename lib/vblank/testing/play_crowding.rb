@@ -3,10 +3,10 @@
 module VBlank
   module Testing
     # A play (Testing::Play) fails at the frame where the screen holds a row with more sprites
-    # than its console draws, so that a player would see pieces missing: a game that cannot be
-    # drawn right there must not pass. The words for the row are `vblank run`'s
-    # (IR::Backends::CrowdedRows). A game with `allow_crowded_rows: true` passes, as it does the
-    # build's check.
+    # than its console draws, or more sprites than its sprite table holds, so that a player would
+    # see pieces missing: a game that cannot be drawn right there must not pass. The words are
+    # `vblank run`'s (IR::Backends::CrowdedRows). A game with `allow_crowded_rows: true` passes, as
+    # it does the build's check.
     module PlayCrowding
       # How many rows of one screen a failure names, the fullest first.
       CROWDS_NAMED = 5
@@ -19,7 +19,7 @@ module VBlank
         crowds = playing.game.crowded_row_messages
         return if crowds.empty?
 
-        failure = Minitest::Assertion.new(crowded_screen_message(playing, frame, crowds))
+        failure = Play::SpritesLeftOut.new(crowded_screen_message(playing, frame, crowds))
         failure.set_backtrace(caller.drop_while { |line| PlayReport.library_line?(line) })
         failure
       end

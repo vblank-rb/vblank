@@ -22,9 +22,18 @@ module VBlank
             self
           end
 
+          # Call the block with each crowd of sprites the console cannot draw, once each, in the
+          # words a person playing is told. `vblank run` asks it of a script or a tape.
+          def telling_crowded_rows(&told)
+            @on_crowded_row = told
+            self
+          end
+
           private
 
-          def headless_program(program) = Ruby.new.build_headless(program)
+          def crowd_options = @on_crowded_row ? ["--tell-crowded-rows"] : []
+
+          def headless_program(program) = Ruby.new.build_headless(program, crowd_words: !@on_crowded_row.nil?)
 
           # The script is played by the Ruby running this, without RubyGems, which nothing in it
           # needs, and without the bundler settings a test run under `bundle exec` would hand on.

@@ -213,6 +213,38 @@ class TestProgress < Minitest::Test
     assert_equal 1, out.string.lines.length, "a rewritten line is still one line"
   end
 
+  # A line written to another stream of the same terminal starts on a clear row, and does not join
+  # the phase's line.
+  def test_a_line_written_beside_an_open_phase_does_not_join_its_line
+    out = a_terminal
+    progress = Progress::Printed.new(out, clock: FakeClock.new)
+    progress.step("Playing")
+    progress.interrupt { out.puts "warning: a row" }
+    progress.done
+
+    assert_match(/\r +\rwarning: a row\n/, out.string)
+  end
+
+  def test_a_line_written_beside_a_log_is_the_line_alone
+    out = StringIO.new
+    progress = Progress.to(out)
+    progress.step("Playing")
+    progress.interrupt { out.puts "warning: a row" }
+    progress.done
+
+    assert_equal "warning: a row\n", out.string.lines.first
+  end
+
+  def test_a_logged_progress_takes_its_line_off_for_a_line_beside_it
+    out = a_terminal
+    progress = VBlank::Messages::PhaseLog.new(Progress::Printed.new(out, clock: FakeClock.new))
+    progress.step("Playing")
+    progress.interrupt { out.puts "warning: a row" }
+    progress.done
+
+    assert_match(/\r +\rwarning: a row\n/, out.string)
+  end
+
   # --- a phase that is saying nothing ----------------------------------------------------------
 
   # The one thing the build cannot report itself. A phase can spend fifteen seconds inside a
