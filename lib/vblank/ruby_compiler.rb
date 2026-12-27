@@ -522,7 +522,7 @@ module VBlank
     # walk refused a line: that refusal was there without the next tries, so the build is most
     # likely refused at the end, and each try would be one more to take back first.
     def read_again_trying(block, builder, known)
-      none = block.stops_kept || block.early_tries_refused? || builder.walk_refused_a_line? || Ractor.current[:ruby_compiler_early_tries] == false
+      none = block.stops_kept || block.early_tries_refused? || builder.walk_refused_line? || Ractor.current[:ruby_compiler_early_tries] == false
       tried = none ? [] : builder.nil_answers.unproven
       sites = builder.compiled_places.nil_answers_to_try(tried).to_set(&:site)
       return block.rebuilt_with(known: known) if sites.empty?
