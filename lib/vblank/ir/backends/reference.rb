@@ -1853,6 +1853,7 @@ module VBlank
         # log says it only where the game named one.
         def exec_enable_sound(node)
           @sound_log << [:enabled, *@read_program&.main_volume]
+          @player.preload_chip_voices
         end
 
         # Shake the player's hands (Nodes::Rumble): the motor runs on the frames the screen shows

@@ -378,6 +378,13 @@ module VBlank
             word(0)
           end
 
+          # DBcc: go on where +condition+ holds, and otherwise do as DBRA does.
+          def dbcc(condition, register, target)
+            word(0x50C8 | (condition_bits(condition) << 8) | register.reg)
+            fixup(:rel16, target)
+            word(0)
+          end
+
           # Scc: the low byte of the destination made $FF when +condition+ holds and $00 when it does not.
           def scc(condition, destination)
             word(0x50C0 | (condition_bits(condition) << 8) | field(destination, 3, 0))

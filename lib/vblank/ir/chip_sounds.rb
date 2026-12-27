@@ -62,6 +62,11 @@ module VBlank
       Plays = Data.define(:sounds, :channels, :borrowed) do
         def play?(name) = sounds.key?(name)
 
+        # The one sound a game plays by name where its voices are its own, which every voice then
+        # holds from the start: no play of the game has to load it. Nil where the voices change
+        # sounds, or are borrowed from a song.
+        def preloaded_sound = (sounds.keys.first if sounds.size == 1 && !borrowed)
+
         # The voice borrowed from the songs, or nil where the plays have voices of their own.
         def borrowed_channel = (channels.first if borrowed)
       end

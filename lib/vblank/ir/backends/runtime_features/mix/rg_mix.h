@@ -73,6 +73,7 @@ void rg_mix_stop(int32_t recording);
  * recording; and every note of sound number +sound+ keyed off. */
 void rg_mix_chip_play(int32_t row, int32_t recording, int32_t step, int32_t loudness);
 void rg_mix_chip_stop(int32_t sound, int32_t recording);
+void rg_mix_chip_preload(void);
 
 /*
  * A recording's settings in the file (IR::StartFile::RecordingSettings): the rate it was recorded

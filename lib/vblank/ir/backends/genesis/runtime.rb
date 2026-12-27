@@ -145,7 +145,7 @@ module VBlank
                                            falls: memory.reserved?(Sound::FALL_STEPS), songs: !music.nil?) if wakes && music
             Wakes.emit_held(asm, memory, songs: !music.nil?, effects: effects) if sound && Sound.blank_ticks?(memory)
             Recordings.emit(asm, memory) if plays
-            ChipSounds.emit(asm, memory, chip_voices) if chip
+            ChipSounds.emit(asm, memory, chip_voices, direct: !plays) if chip
             ClockDriver.emit_start(asm, wakes, level: !level_from.nil?, own_sounds: own_sounds, recordings: z80_recordings) if clock_driver
             ClockDriver.emit_begin(asm) if clock_driver
             ClockDriver.emit_blanks_start(asm) if clock_driver

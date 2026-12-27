@@ -383,6 +383,14 @@ static void rg_mix_own_chip_heard(int32_t which) {
   CHIP_HEARD(at) = CHIP_ROW(row, 2);
 }
 
+/* Reference::Player#preload_chip_voices: the game's one sound, its first, loaded into every voice. */
+void rg_mix_chip_preload(void) {
+  for (int32_t at = 0; at < CHIP_VOICES; at++) {
+    CHIP_HELD(at) = 1;
+    rg_sound_log("chip_instrument %d %d", (int)(rg_game_chips[0] + at), 0);
+  }
+}
+
 static void chip_frame(void) {
   for (int32_t at = 0; at < CHIP_VOICES; at++) {
     if (CHIP_HEARD(at) > 0) CHIP_HEARD(at)--;

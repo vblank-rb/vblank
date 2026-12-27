@@ -81,7 +81,11 @@ module VBlank
             refuse_unknown_rate_setting_mix!
           end
 
-          def lower_enable_sound(_node) = [eval_call("rg_sound_enabled")]
+          # Reference#exec_enable_sound, with the voices of the plays loaded where one sound is all
+          # they play (Reference::Player#preload_chip_voices).
+          def lower_enable_sound(_node)
+            [eval_call("rg_sound_enabled"), *(eval_call("rg_mix_chip_preload") if chip_plays&.preloaded_sound)]
+          end
           def lower_beep(node) = [eval_call("rg_sound_beep", Statements::Int.new(@sound_log.beep_number(node)))]
           def lower_wave(node) = [eval_call("rg_sound_wave", Statements::Int.new(@sound_log.wave_number(node)))]
           def lower_stop_wave(_node) = [eval_call("rg_sound_stop_wave")]

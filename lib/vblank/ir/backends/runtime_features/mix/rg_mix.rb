@@ -213,6 +213,14 @@ def rg_mix_chip_stop(sound, recording)
   rg_sound_chip(-(sound + 1))
 end
 
+# Reference::Player#preload_chip_voices: the game's one sound, its first, loaded into every voice.
+def rg_mix_chip_preload
+  rg_chip_voice_count.times do |at|
+    @rg_mix_chips[RG_CHIP_HELD + at] = 1
+    rg_sound_log("chip_instrument #{@rg_game_chips[0] + at} 0")
+  end
+end
+
 def rg_mix_chip_key_off(at)
   rg_sound_log("chip_off #{@rg_game_chips[0] + at} #{@rg_mix_chips[RG_CHIP_NAMED + at] - 1}")
   @rg_mix_chips[RG_CHIP_NAMED + at] = 0

@@ -246,6 +246,24 @@ class TestChipSoundPlaysOnTheGenesis < Minitest::Test
     assert_equal %i[stop_sample sample stop_sample sample], heard
   end
 
+  # A game that plays one sound by name has it loaded into the voices as it starts, so that no
+  # play of the game has to.
+  def test_one_sound_alone_is_loaded_before_its_first_play
+    log = log_of(frames: 12) do
+      bell = instrument :bell, fm: :bell
+      frame = 0
+      game_loop do
+        frame += 1
+        bell.play(:C5, :E5) if frame == 8
+      end
+    end
+
+    loads = log.map(&:first).each_index.select { |at| log[at].first == :instrument }
+    struck = log.index { |kind, *| kind == :voice }
+    assert_equal 6, loads.size
+    assert_operator loads.max, :<, struck
+  end
+
   # A game, or its test, can ask what is sounding: a sound the chip plays is one of them for as
   # long as its recording would be on the other consoles, or until it is stopped.
   def test_a_sound_the_chip_plays_is_sounding_for_as_long_as_its_recording

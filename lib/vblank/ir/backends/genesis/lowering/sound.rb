@@ -126,6 +126,17 @@ module VBlank
               sound_call("rt_chip_play", [Build.int(@chip_rows.index(row))])
             end
 
+            # Reference::Player#preload_chip_voices.
+            def emit_chip_preload
+              name = chip_plays&.preloaded_sound
+              return unless name
+
+              chip_plays.channels.each do |channel|
+                emit_sound_entry([:instrument, channel, chip_plays.sounds.fetch(name).instrument])
+              end
+              runtime_call("rt_chip_preloaded", [])
+            end
+
             # A sound not played by name has no note to stop.
             def emit_chip_stop(node)
               number = node.name ? chip_plays.sounds.keys.index(node.name) : Runtime::ChipSounds::ALL
@@ -584,6 +595,7 @@ module VBlank
             def emit_enable_sound(_node)
               runtime_call("rt_sound_on", [])
               emit_sound_entry([:enabled])
+              emit_chip_preload
             end
 
             # Reference#exec_beep: the beep resolved as the interpreter resolves it.

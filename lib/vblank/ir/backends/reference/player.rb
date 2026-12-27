@@ -154,6 +154,19 @@ module VBlank
           # The sounds the chip's voices are sounding, a play at a time in the order of the voices.
           def chip_sounding = @chip_notes.sort.filter_map { |_, note| note.name if note.heard_left.positive? }
 
+          # Each voice of the plays loaded with the game's one sound as the sound switches on, where
+          # there is only one (IR::ChipSounds::Plays#preloaded_sound).
+          def preload_chip_voices
+            name = @chip_plays&.preloaded_sound
+            return unless name
+
+            instrument = @chip_plays.sounds.fetch(name).instrument
+            @chip_plays.channels.each do |channel|
+              @chip_patches[channel] = instrument
+              @log << [:instrument, channel, instrument]
+            end
+          end
+
           # A play of the chip sound +name+ on the next of its voices: the
           # voice loads the instrument unless it holds it already, and strikes the note.
           def play_chip_sound(name, volume, frequency, position)

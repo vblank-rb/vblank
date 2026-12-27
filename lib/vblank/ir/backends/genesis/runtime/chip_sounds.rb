@@ -47,15 +47,29 @@ module VBlank
 
             def row_bytes(voices) = ROW_BYTES + (VOICE_BYTES * voices)
 
-            def emit(asm, memory, voices)
+            # +direct+: the 68000 writes the chip itself (no recording gives the chip to the Z80).
+            def emit(asm, memory, voices, direct:)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               borrows = borrows?(memory)
               emit_play(asm, at, voices, borrows)
-              emit_writes(asm)
+              emit_writes(asm, at, direct)
               emit_stop(asm, at, voices, borrows)
               emit_frame(asm, at, voices, borrows)
               emit_key_off(asm, at, voices)
               emit_kept_for_pass(asm, memory, at, voices)
+              emit_preloaded(asm, at, voices)
+            end
+
+            # rt_chip_preloaded: every voice told it holds the game's one sound, as loaded into it
+            # when the sound switched on.
+            def emit_preloaded(asm, at, voices)
+              asm.label("rt_chip_preloaded")
+              asm.moveq(voices - 1, asm.d(0))
+              asm.lea(at.call(HELD), asm.a(1))
+              asm.label("rt_chip_preloaded_next")
+              asm.move(:w, asm.imm(1), asm.post(1))
+              asm.dbra(asm.d(0), "rt_chip_preloaded_next")
+              asm.rts
             end
 
             # rt_chip_play(row): D4 the position taken, A2 the row, A3 the position's part of it.
@@ -108,18 +122,56 @@ module VBlank
 
             # The list of writes whose address is at (A3)+, then its log entry, at (A3)+: A6 walks
             # the list, D6 counts it.
-            def emit_writes(asm)
+            #
+            # A write is Sound's rt_fm_write without the call, the check that the sound is on and
+            # the port's address each time: the chip is busy for 192 of the processor's cycles
+            # after a value, so a loop that keeps to that costs no more than the chip does.
+            def emit_writes(asm, at, direct)
               asm.label("rt_chip_writes")
               asm.movea(:l, asm.post(3), asm.a(6))
               asm.move(:w, asm.post(6), asm.d(6))
+              direct ? emit_writes_to_chip(asm, at) : emit_writes_queued(asm)
+              asm.move(:w, asm.post(3), asm.d(0))
+              asm.jsr(asm.abs_l("rt_sound_log"))
+              asm.rts
+            end
+
+            # The writes put in the Z80's queue, one call each (Sound's rt_fm_write).
+            def emit_writes_queued(asm)
               asm.label("rt_chip_writes_next")
               asm.move(:w, asm.post(6), asm.d(0))
               asm.move(:w, asm.post(6), asm.d(1))
               asm.jsr(asm.abs_l("rt_fm_write"))
               asm.dbra(asm.d(6), "rt_chip_writes_next")
-              asm.move(:w, asm.post(3), asm.d(0))
-              asm.jsr(asm.abs_l("rt_sound_log"))
-              asm.rts
+            end
+
+            # Each write made to the chip's ports, waiting for it before the register's number and
+            # before the value, as SMPS's WriteFMI does.
+            def emit_writes_to_chip(asm, at)
+              asm.tst(:w, at.call(Sound::ON))
+              asm.branch(:eq, "rt_chip_writes_done")
+              asm.lea(asm.abs_l(Console::GenesisHardware::FM), asm.a(1))
+              asm.label("rt_chip_writes_next")
+              asm.move(:w, asm.post(6), asm.d(0))
+              asm.move(:w, asm.post(6), asm.d(1))
+              asm.move(:w, asm.d(0), asm.d(2))
+              asm.lsr(:w, 7, asm.d(2))
+              asm.and(:w, asm.imm(2), asm.d(2)) # the second part's ports are two along
+              emit_wait_for_chip(asm, "rt_chip_writes_register")
+              asm.move(:b, asm.d(0), asm.idx(1, 0, 2, :w))
+              emit_wait_for_chip(asm, "rt_chip_writes_value")
+              asm.move(:b, asm.d(1), asm.idx(1, 1, 2, :w))
+              asm.dbra(asm.d(6), "rt_chip_writes_next")
+              asm.label("rt_chip_writes_done")
+            end
+
+            # Until the chip's status port (its first) says it is not busy, or too long has gone by
+            # for there to be a chip.
+            def emit_wait_for_chip(asm, label)
+              asm.move(:w, asm.imm(Sound::PATIENCE - 1), asm.d(3))
+              asm.label(label)
+              asm.tst(:b, asm.ind(1)) # the busy flag is the byte's sign
+              asm.dbcc(:pl, asm.d(3), label)
             end
 
             # rt_chip_stop(sound): every note of the sound (ALL for every sound) keyed off, the
