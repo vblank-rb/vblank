@@ -777,6 +777,7 @@ module VBlank
           def stepped_walk?(node)
             walk = node.pool_walk
             return false unless walk && node.index && walk.step_statements == 2 && pool_block(walk.pool) && @held_walk.nil?
+            return false if IR::LoopJumps.jumps_in?(node)
             return false unless (count = folded(node.count)) && count.positive?
 
             links = slot_place(@lists.fetch(walk.links))

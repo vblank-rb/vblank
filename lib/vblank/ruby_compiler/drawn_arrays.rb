@@ -824,13 +824,15 @@ module VBlank
         refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}") unless WALKS.include?(name)
         note_moving(node, array, name) if MOVING.include?(name)
         refuse_not_built!(node, "The answer of `reject!`") if name == :reject! && !unused?(node)
+        removing = %i[delete_if reject!].include?(name)
+        refuse_break_in_used_walk!(node, block) unless removing
         promote_written!(node, block)
         position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.write_value(0) } : nil
-        array.walking(removing: %i[delete_if reject!].include?(name)) do
+        array.walking(removing: removing) do
           walk_pool_each(node, array.pool, newest_first: name == :reverse_each, reach_pushed: true) do |instance|
             thing = array.thing(instance.index)
-            in_played_loop(played: :drawn_walk) do
-              if %i[delete_if reject!].include?(name)
+            in_played_loop(played: removing ? :drawn_removal : :drawn_walk) do
+              if removing
                 deleted = truth(block_answer(node, block, [thing]))
                 deleted.is_a?(DSL::Condition) ? deleted.record_branch { instance.remove } : (deleted && instance.remove)
               else
@@ -847,13 +849,22 @@ module VBlank
 
       # One thing's run of +written+, the block of a walk. A `next` that is no test (#without_next)
       # leaves a loop of one round round the body, so what the walk does after each thing is still
-      # done: the count of `each_with_index`, and the step on to a thing the body added.
+      # done: the count of `each_with_index`, and the step on to a thing the body added. A `break`
+      # beside it sets a flag, and the walk is left once the round has ended. A `break` with no such
+      # `next` beside it leaves the walk where it is written.
       def walk_thing_body(written)
         body = without_next(written)
         return unless body
         return statement(body) unless jump_of_block?(body, Prism::NextNode)
 
-        in_one_round_loop { statement(body) }
+        in_one_round_loop(repeat_leaves: jump_of_block?(body, Prism::BreakNode)) { statement(body) }
+      end
+
+      # Ruby gives nil from a walk left by `break`, where it gives the Array from one that ends.
+      def refuse_break_in_used_walk!(node, block)
+        return if unused?(node) || !block.body || !jump_of_block?(block.body, Prism::BreakNode)
+
+        refuse_not_built!(node, "`break` in a walk of an Array drawn as sprites, whose value is used,")
       end
     end
   end

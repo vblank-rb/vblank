@@ -6,6 +6,21 @@ require "ruby_answers"
 # A drop drawn as a sprite, counting how often a walk has met it.
 JumpDrop = Struct.new(:x, :y, :hits) { drawn_as :drop }
 
+# Counts drops in a method whose last line is the walk, so the walk's value is the method's.
+class JumpCounter
+  attr_reader :seen
+
+  def initialize = @seen = 0
+
+  def count(drops)
+    drops.each do |drop|
+      break if drop.x == 3
+
+      @seen += drop.x
+    end
+  end
+end
+
 # `next` in a walk of an Array of Structs drawn as sprites goes on to the next thing, as in Ruby.
 class TestDrawnWalkJumps < Minitest::Test
   include RubyAnswers
@@ -129,6 +144,101 @@ class TestDrawnWalkJumps < Minitest::Test
         shots.delete_if { |shot| shot.hits > 2 }
         left = 0
         drops.each { |drop| left = (left * 10) + drop.x }
+      end
+    end
+  end
+
+  def test_break_ends_the_walk
+    agrees("break in each, each_with_index and reverse_each", reads: %i[seen at_last order counted], passes: 4, on: COMPILER) do
+      screen :tiled
+      image(:drop, "#" => :white) { "########\n" * 8 }
+      drops = Array.new(capacity: 4)
+      seen = 0
+      at_last = 0
+      order = 0
+      counter = JumpCounter.new
+      counted = 0
+      game_loop do
+        drops << JumpDrop.new(drops.size + 1, 30, 0) if drops.size < 4
+        counter.count(drops)
+        counted = counter.seen
+        drops.each do |drop|
+          break if drop.x == 3
+
+          seen += drop.x
+        end
+        drops.each_with_index do |drop, at|
+          break if drop.x == 3
+
+          at_last = at
+        end
+        order = 0
+        drops.reverse_each do |drop|
+          order = (order * 10) + drop.x
+          break if drop.x == 2
+        end
+      end
+    end
+  end
+
+  def test_break_and_next_in_one_walk_and_in_nested_walks
+    agrees("break and next, nested", reads: %i[pairs outer made], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:drop, "#" => :white) { "########\n" * 8 }
+      drops = Array.new(capacity: 4)
+      shots = Array.new(capacity: 4)
+      pairs = 0
+      outer = 0
+      made = 0
+      game_loop do
+        made += 1
+        drops << JumpDrop.new(made & 7, 30, 0) if drops.size < 4
+        shots << JumpDrop.new(made & 3, 60, 0) if shots.size < 4
+        drops.each do |drop|
+          next if drop.x == 1
+          break if drop.x == 4
+
+          shots.each do |shot|
+            next if shot.x == 0
+            break if shot.x == 3
+
+            pairs += drop.x + shot.x
+          end
+          outer += 1
+        end
+        drops.delete_if { |drop| drop.x == (made & 3) }
+        shots.shift if shots.size == 4
+      end
+    end
+  end
+
+  def test_break_in_a_walk_that_adds_to_its_own_array
+    agrees("break where the walk pushes", reads: %i[visits], passes: 3, on: COMPILER) do
+      screen :tiled
+      image(:drop, "#" => :white) { "########\n" * 8 }
+      drops = Array.new(capacity: 6)
+      drops << JumpDrop.new(1, 10, 0)
+      visits = 0
+      game_loop do
+        drops.each do |drop|
+          visits = (visits * 10) + drop.x
+          drops << JumpDrop.new(drop.x + 1, 10, 0) if drops.size < 5
+          break if drop.x == 3
+        end
+      end
+    end
+  end
+
+  def test_break_out_of_a_walk_whose_value_is_used_is_refused
+    refused("found = drops.each { break }", /`break` in a walk of an Array drawn as sprites, whose value is used/) do
+      screen :tiled
+      image(:drop, "#" => :white) { "########\n" * 8 }
+      drops = Array.new(capacity: 2)
+      drops << JumpDrop.new(1, 10, 0)
+      n = 0
+      game_loop do
+        found = drops.each { |drop| break if drop.x == 1 }
+        n += 1 if found
       end
     end
   end

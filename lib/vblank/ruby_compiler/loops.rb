@@ -205,7 +205,7 @@ module VBlank
         refuse_not_built!(node, "`break` out of a verb's block") if word == :break && frame.answer.block_round
         return leave_block_round!(node, frame) if word == :next && frame.answer.block_round
 
-        refuse_not_built!(node, "`#{word}` in a walk of an Array drawn as sprites") if frame.played == :drawn_walk
+        refuse_not_built!(node, "`#{word}` in a block that takes things out of an Array drawn as sprites") if frame.played == :drawn_removal
         if frame.played && word == :break
           frame.answer.plain = true
           keep_nil_left(node, frame.answer) if frame.answer.otherwise
