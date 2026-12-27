@@ -4,8 +4,8 @@ module VBlank
   module IR
     module Guardrails
       module Checks
-        # A warning about a line that gives a new number to a Ruby name holding one of the game's
-        # variables, such as a method's argument, when the game variable was what had to change:
+        # A warning about a line that gives a new number to a method's parameter that was handed
+        # one of the game's variables, when the game variable was what had to change:
         #
         # > `<name>` at <file:line> holds the game variable :<variable>, and this line gives the
         # > name a new number. This does not change :<variable>. If the game must see the change,
@@ -20,9 +20,8 @@ module VBlank
         # its own.
         #
         #--
-        # Game code gave a new number to a name that held a game variable it was handed: a method's
-        # or a block's argument, or a local taken from a Hash or a call. A name holds a value, as in
-        # Ruby, so the line moves the name and the variable stays as it was.
+        # A method's parameter alone: a local or a block's parameter given a new value is everyday
+        # Ruby, and no such line expects the place its value was read from to change.
         #
         # A warning and not an error: the game does what Ruby says it does, and a name that moves
         # on is sometimes what was meant. It reports from data rather than from the tree, since the

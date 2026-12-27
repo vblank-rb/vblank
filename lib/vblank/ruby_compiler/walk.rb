@@ -568,36 +568,10 @@ module VBlank
         changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
         names.each_with_index.each_with_object({}) do |(name, at), locals|
           taken_apart(node, name, given[at]).each do |each_name, held|
-            note_handed_name_written(node, each_name, held) if changed.include?(each_name)
             locals[each_name] = @builder.making_variables_for(each_name) do
               as_local(held, node, changed: changed.include?(each_name), read_where_used: read_where_used)
             end
           end
-        end
-      end
-
-      # A block's parameter +name+ is handed the game variable +held+ and the block gives the name a
-      # new number: the name moves on and the variable stays as it was, which the build warns of
-      # (IR::Guardrails::Checks::HandedNameWritten). +node+ is the block, where the first write is.
-      def note_handed_name_written(node, name, held)
-        return if library_walk? || !games_own_variable?(held)
-
-        write = first_local_write(node.body, name)
-        @builder.record_handed_name_write(name, held.name, source: place(write || node))
-      end
-
-      # A local of the pass is given a game variable that a call answers (`states.fetch(:left)`),
-      # and later given a new number: the name moves on, and the variable stays as it was. The
-      # first write is kept, the second warned of.
-      def note_local_given_by_call(node, scope, name, given, slot)
-        return if library_walk?
-
-        taken = (@locals_taken_from_calls ||= {}.compare_by_identity)[scope] ||= {}
-        if slot.nil? && games_own_variable?(given) && node.is_a?(Prism::LocalVariableWriteNode) &&
-           node.value.is_a?(Prism::CallNode) && node.value.receiver
-          taken[name] = given.name
-        elsif taken.key?(name)
-          @builder.record_handed_name_write(name, taken.delete(name), source: place(node))
         end
       end
 
@@ -831,7 +805,6 @@ module VBlank
         note_array_kept(node, name, depth, given)
         slot = scope[name]
         slot = rebind_alias(node, scope, name, slot, given)
-        note_local_given_by_call(node, scope, name, given, slot)
         return write_handle_local(scope, slot, name, given) if writes_game_variable_local?(slot, given) || @var_slots.key?(slot)
         return keep_var_line_local(scope, name, given) if made_by_var_line?(node, given) && !library_walk?
         return keep_variable_alias(node, scope, name, given) if names_game_variable?(slot, given)
