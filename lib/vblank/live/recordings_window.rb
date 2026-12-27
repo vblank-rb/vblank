@@ -122,7 +122,9 @@ module VBlank
       def open_folder(recorder)
         folder = recorder.folder
         FileUtils.mkdir_p(folder)
-        path = folder.start_with?("/") ? folder : "/#{folder}"
+        # Windows can hand the folder over with backslashes, and an address has only slashes.
+        path = File::ALT_SEPARATOR ? folder.tr(File::ALT_SEPARATOR, "/") : folder
+        path = "/#{path}" unless path.start_with?("/")
         escaped = path.b.gsub(%r{[^A-Za-z0-9/_.~:-]}n) { |letter| format("%%%02X", letter.ord) }
         @notice.call("The folder cannot be opened: #{folder}") unless @open_url.call("file://#{escaped}")
       rescue SystemCallError => e
