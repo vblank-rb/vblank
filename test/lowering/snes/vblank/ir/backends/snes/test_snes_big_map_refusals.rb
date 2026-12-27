@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "snes_frames"
 require "stringio"
 
 # What a big map (a map bigger than 64×64 cells, or maps of different sizes) cannot be on the Super
 # Nintendo, each refused in words naming the hardware it lacks. What one can be is in
 # test/console/snes/vblank/builder/test_big_maps_on_the_super_nintendo.rb.
 class TestSNESBigMapRefusals < Minitest::Test
+  include SNESFrames
+
   private def refusal(&block)
     game = VBlank.game("BIGREFUSED", consoles: %i[snes], &block)
     assert_raises(VBlank::BuildError) do
@@ -59,6 +62,24 @@ class TestSNESBigMapRefusals < Minitest::Test
     end
   end
 
+  # The same, each map in a scene of its own, since a screen shows two backgrounds.
+  def self.changed_map_scenes(sizes)
+    proc do
+      screen :tiled
+      TestSNESBigMapRefusals.tileset(self)
+      state = 0
+      names = sizes.each_index.map { |at| :"room#{at}" }
+      maps = sizes.map { |columns, rows| Array.new(rows) { "#" * columns } }
+      maps.each_with_index do |cells, at|
+        scene(names[at]) do
+          map = background :"map#{at}", tiles: :ground, map: cells
+          map.set_tile 1, 1, "#"
+        end
+      end
+      game_loop { call(names.each_with_index.to_h { |name, at| [at, name] }, number: state) }
+    end
+  end
+
   # The changed maps share the work memory, so two that are each small enough can be too big
   # together, and the refusal says which maps they are.
   def test_changed_maps_too_big_together_are_refused_naming_them
@@ -75,6 +96,50 @@ class TestSNESBigMapRefusals < Minitest::Test
     message = refusal(&TestSNESBigMapRefusals.changed_maps([[170, 150], [170, 150]]))
 
     assert_match(/:map1 \(25500 cells\)/, message)
+  end
+
+  # The changed maps are placed the largest first, so whether they fit is not a matter of the
+  # order the game declares them in.
+  def test_changed_maps_fit_in_whichever_order_they_are_declared
+    sizes = [[200, 100], [100, 100], [229, 100]]
+    sizes.permutation.each do |order|
+      game = VBlank.game("THREE MAPS", consoles: %i[snes], &TestSNESBigMapRefusals.changed_map_scenes(order))
+      game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
+    end
+  end
+
+  # Four maps here fit only as the first and the third in one half of work memory and the second
+  # and the fourth in the other, which is not where placing the largest first puts them.
+  def test_changed_maps_fit_in_any_split_between_the_two_halves
+    sizes = [[125, 100], [110, 100], [175, 100], [150, 100]]
+    sizes.permutation.each do |order|
+      game = VBlank.game("FOUR MAPS", consoles: %i[snes], &TestSNESBigMapRefusals.changed_map_scenes(order))
+      game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
+    end
+  end
+
+  # A list is in one half of work memory or the other too, so it goes beside whichever map
+  # leaves it room, and it keeps its numbers there.
+  def test_a_list_moves_to_the_half_that_leaves_the_changed_maps_room
+    game = VBlank.game("LIST AND MAPS", consoles: %i[snes]) do
+      screen :tiled
+      SNESFrames.tileset(self)
+      trail = list :trail, capacity: 5000
+      wide = background :wide, tiles: :ground, map: Array.new(100) { "r" * 225 }
+      marks = background :marks, tiles: :ground, map: Array.new(100) { " " * 200 }
+      total = 0
+      game_loop do
+        trail.push(total) if trail.length < 20
+        total = 0
+        trail.each { |number| total += number + 1 }
+        wide.set_tile 2, 2, "b"
+        marks.set_tile 4, 4, "w"
+        draw_number total, 8, 80, :white
+      end
+    end
+
+    # What this asks is that no frame is wrong, not how soon the number drawn follows its pass.
+    assert_every_frame_whole(game, passes: 30, late_frames: 30)
   end
 
   # One changed map takes a half of work memory, and a second of 23,000 cells fits in what the

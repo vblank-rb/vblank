@@ -58,6 +58,17 @@ module VBlank
           # Room a place left behind it at the end of work RAM's first half, not fitting in it.
           Gap = Data.define(:start, :bytes, :claim)
 
+          # A map `set_tile` changes, to be copied into work RAM: whose, its biggest map's cells,
+          # and the name its place is kept by.
+          ChangedMap = Data.define(:background, :cells, :place)
+
+          # A block for the rest of work RAM that is placed with others, so they can be split
+          # between its two halves: the name its place is kept by, and its claim.
+          FarBlock = Data.define(:name, :bytes, :kind, :subject)
+
+          # How far the rest of work RAM had been handed out, to go back to.
+          FarState = Data.define(:next_far, :claims, :gaps)
+
           # The memories a listing names, for a game's author.
           DIRECT_AREA = "processor's quick memory" # The direct page of the game's code
           NEAR_AREA = "quick memory"               # The first 8K, past the direct pages
@@ -83,7 +94,7 @@ module VBlank
             @direct_held = 0
             @far_end = FAR_END
             @gaps = []
-            @changed_maps = {}
+            @changed_maps = []
             @places = {}
             @claims = { DIRECT_AREA => [], NEAR_AREA => [], FAR_AREA => [] }
             claim(DIRECT_AREA, REGISTERS_CLAIM, SCRATCH)
@@ -139,24 +150,36 @@ module VBlank
           # straddles the edge of a 64K bank, so a 16-bit index from its start stays inside it.
           def reserve_far(name, bytes, kind: :framework, subject: nil)
             @places.fetch(name) do
-              start = (@next_far & 0xFFFF) + bytes > 0x10000 ? (@next_far & 0xFF0000) + 0x10000 : @next_far
+              start = (@next_far & 0xFFFF) + bytes > 0x10000 ? next_bank : @next_far
               next @places[name] = reserve_in_gap(name, bytes, kind, subject) if start + bytes > @far_end
 
-              if start > @next_far
-                claim(FAR_AREA, SKIP_CLAIM, start - @next_far)
-                @gaps << Gap.new(start: @next_far, bytes: start - @next_far, claim: @claims.fetch(FAR_AREA).last)
-              end
+              skip_far_to(start)
               claim(FAR_AREA, name, bytes, kind, subject)
               @next_far = start + bytes
               @places[name] = start
             end
           end
 
-          # +bytes+ for the copy of the map of background +background+, +cells+ of it, that `set_tile`
-          # changes, reserved as #reserve_far does.
-          def reserve_changed_map(name, bytes, background:, cells:)
-            @changed_maps[background] = cells
-            reserve_far(name, bytes)
+          # A place for each of +blocks+ (FarBlock), the lists and pools, and for the copy of each
+          # of +maps+ (ChangedMap), two bytes a cell. Work RAM is in two halves and nothing is in
+          # both, so they are placed as asked, the maps largest first. Where that leaves one with no
+          # room, they are split between the halves another way, if any way holds them all.
+          def reserve_far_together(blocks, maps)
+            @changed_maps.concat(maps)
+            largest_first = maps.sort_by.with_index { |map, at| [-map.cells, at] }
+            blocks += largest_first.map { |map| FarBlock.new(map.place, map.cells * 2, :framework, nil) }
+            before = FarState.new(next_far: @next_far, claims: @claims.fetch(FAR_AREA).dup, gaps: @gaps.dup)
+            begin
+              blocks.each { |block| reserve_far_block(block) }
+            rescue Full
+              first_half = blocks_for_first_half(blocks, before.next_far)
+              raise unless first_half
+
+              restore_far(before, blocks)
+              first_half.each { |block| reserve_far_block(block) }
+              skip_far_to((before.next_far & 0xFF0000) + 0x10000)
+              (blocks - first_half).each { |block| reserve_far_block(block) }
+            end
           end
 
           # As many +bytes+ as are left of the rest of work RAM, up to +most+ and in steps of +step+,
@@ -306,6 +329,54 @@ module VBlank
 
           private
 
+          def reserve_far_block(block)
+            reserve_far(block.name, block.bytes, kind: block.kind, subject: block.subject)
+          end
+
+          # The first address of the 64K bank after the one #reserve_far is in.
+          def next_bank = (@next_far & 0xFF0000) + 0x10000
+
+          # Leaves what is between here and +address+ unused, noting it as room for a smaller place.
+          def skip_far_to(address)
+            return unless address > @next_far
+
+            claim(FAR_AREA, SKIP_CLAIM, address - @next_far)
+            @gaps << Gap.new(start: @next_far, bytes: address - @next_far, claim: @claims.fetch(FAR_AREA).last)
+            @next_far = address
+          end
+
+          # Forgets the places of +blocks+, and every far place made since +state+.
+          def restore_far(state, blocks)
+            @next_far = state.next_far
+            @claims.fetch(FAR_AREA).replace(state.claims)
+            @gaps.replace(state.gaps)
+            blocks.each { |block| @places.delete(block.name) }
+          end
+
+          # The ones of +blocks+ to put in what is left of the half +start+ is in, so that the rest
+          # fit in the half after it: as many bytes of them as it takes. nil where no split holds
+          # them all, or there is no half after it.
+          def blocks_for_first_half(blocks, start)
+            bank_end = (start & 0xFF0000) + 0x10000
+            second_room = @far_end - bank_end
+            return unless second_room.positive?
+
+            # Bit n of reachable[i] is set where some of the first i blocks are n bytes in all.
+            within_room = (1 << (bank_end - start + 1)) - 1
+            reachable = blocks.each_with_object([1]) do |block, sets|
+              sets << (sets.last | ((sets.last << block.bytes) & within_room))
+            end
+            bytes = reachable.last.bit_length - 1
+            return if blocks.sum(&:bytes) - bytes > second_room
+
+            blocks.each_index.reverse_each.with_object([]) do |at, chosen|
+              next if reachable[at][bytes] == 1
+
+              chosen.unshift(blocks[at])
+              bytes -= blocks[at].bytes
+            end
+          end
+
           # +bytes+ for +name+ in room left behind a place at the end of work RAM's first half, or the
           # refusal when none has it. Only a game with nothing left past its last place comes here.
           def reserve_in_gap(name, bytes, kind, subject)
@@ -347,7 +418,7 @@ module VBlank
                      "or use fewer variables."
             end
 
-            maps = @changed_maps.map { |name, cells| "the map of background :#{name} (#{cells} cells)" }
+            maps = @changed_maps.map { |map| "the map of background :#{map.background} (#{map.cells} cells)" }
             "The game changes #{maps.join(' and ')} with `set_tile`, so work RAM keeps a copy of " \
               "#{maps.length > 1 ? 'each' : 'it'}, two bytes a cell. Work RAM is in two halves and no " \
               "map is in both: changed maps of 32,768 cells fit in one half, and about 23,000 in the " \

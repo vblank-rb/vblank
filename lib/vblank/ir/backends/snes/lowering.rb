@@ -324,7 +324,7 @@ module VBlank
             @handover = @plan.handover
             @scenes = @plan.scenes
             @lists = {}
-            @near_list_bytes = 0 # bytes of lists kept in the first 8K (#place_list)
+            @near_list_bytes = 0 # bytes of lists kept in the first 8K (#near_list_place)
             @list_slots = {}
             @variables = {}
             @locals = {} # a routine's own numbers, by the name the lowering gave each
@@ -370,17 +370,7 @@ module VBlank
             place_variables(Reach.variables(@program) | loops)
             place_chip_lists
             strided = strided_pool_placements
-            @declared_lists.each_value do |node|
-              width = LoweringPlan::SLOT_BYTES.fetch(list_width(node))
-              capacity = @plan.most_list_capacity(node.name)
-              # A list a pool's layout keeps elsewhere has only its header here.
-              slots = strided.key?(node.name) ? 0 : capacity * width
-              place = chip_list_place(node.name) || place_list(node.name, Runtime::Lists::HEADER + slots)
-              @lists[node.name] = [place, capacity, width, node.name.to_s]
-              @list_slots[node.name] = ListSlots.new(header: place, base: place + Runtime::Lists::HEADER, stride: width,
-                                                     width: width, scale: 1)
-            end
-            place_pool_slots(strided)
+            place_lists_and_maps(strided)
             @scene = keep_local(:scene, start: -1) unless @scenes.empty?
             keep_timer_numbers
             keep_bar_shown_early_note
@@ -743,15 +733,47 @@ module VBlank
           # small ones, so the variables keep the room they had.
           NEAR_LIST_BYTES = 64
 
-          # Where list +name+, of +bytes+ with its header, is kept: past the first 8K, a long address,
-          # or in it, a 16-bit one (#near_list?).
-          def place_list(name, bytes)
-            label = "the list #{name.inspect}"
-            owner = ClaimOwner.of_list(name)
-            return @memory.reserve_far(label, bytes, kind: owner.kind, subject: owner.subject) unless near_list?(name, bytes)
+          # A place for every list, for the pools' areas and for the maps work RAM keeps a copy of.
+          # The ones past the first 8K are asked for together, since each is in one half of the
+          # rest or the other (Memory#reserve_far_together).
+          def place_lists_and_maps(strided)
+            far = []
+            lists = @declared_lists.values.map do |node|
+              width = LoweringPlan::SLOT_BYTES.fetch(list_width(node))
+              capacity = @plan.most_list_capacity(node.name)
+              # A list a pool's layout keeps elsewhere has only its header here.
+              slots = strided.key?(node.name) ? 0 : capacity * width
+              bytes = Runtime::Lists::HEADER + slots
+              place = chip_list_place(node.name) || near_list_place(node.name, bytes)
+              far << far_list_block(node.name, bytes) unless place
+              [node.name, capacity, width, place]
+            end
+            far.concat(pool_area_blocks)
+            @memory.reserve_far_together(far, changed_maps_to_keep)
+            lists.each { |name, capacity, width, place| note_list_place(name, capacity, width, place || @memory[list_label(name)]) }
+            place_pool_slots(strided)
+          end
+
+          def note_list_place(name, capacity, width, place)
+            @lists[name] = [place, capacity, width, name.to_s]
+            @list_slots[name] = ListSlots.new(header: place, base: place + Runtime::Lists::HEADER, stride: width,
+                                              width: width, scale: 1)
+          end
+
+          def list_label(name) = "the list #{name.inspect}"
+
+          # The place in the first 8K of list +name+, or nil where it goes past it (#near_list?).
+          def near_list_place(name, bytes)
+            return unless near_list?(name, bytes)
 
             @near_list_bytes += bytes
-            @memory.reserve(label, bytes, kind: owner.kind, subject: owner.subject)
+            owner = ClaimOwner.of_list(name)
+            @memory.reserve(list_label(name), bytes, kind: owner.kind, subject: owner.subject)
+          end
+
+          def far_list_block(name, bytes)
+            owner = ClaimOwner.of_list(name)
+            Memory::FarBlock.new(list_label(name), bytes, owner.kind, owner.subject)
           end
 
           # Does list +name+ go in the first 8K? A small one that always holds its capacity
@@ -2034,16 +2056,22 @@ module VBlank
           # kept in another layout has them in an area of the pool's, reserved here, at the layout's
           # stride.
           def place_pool_slots(strided)
-            areas = (@pool_areas || {}).to_h do |area, kept|
-              [area, @memory.reserve_far("the pool area #{area.inspect}", kept.bytes, kind: :pool, subject: kept.pool)]
-            end
             strided.each do |list, place|
               next unless @lists.key?(list)
 
-              @list_slots[list] = ListSlots.new(header: @lists.fetch(list).first, base: areas.fetch(place.area) + place.offset,
+              base = @memory[pool_area_label(place.area)] + place.offset
+              @list_slots[list] = ListSlots.new(header: @lists.fetch(list).first, base: base,
                                                 stride: place.stride, width: place.width, scale: place.scale)
             end
           end
+
+          def pool_area_blocks
+            (@pool_areas || {}).map do |area, kept|
+              Memory::FarBlock.new(pool_area_label(area), kept.bytes, :pool, kept.pool)
+            end
+          end
+
+          def pool_area_label(area) = "the pool area #{area.inspect}"
 
           # The slot a list is kept in: the one it was declared with, or a narrower one where every
           # number written to it is proven to fit (NumberRanges#list_widths), which keeps each exactly

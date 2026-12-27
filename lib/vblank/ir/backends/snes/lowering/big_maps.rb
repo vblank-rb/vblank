@@ -51,7 +51,7 @@ module VBlank
             def first_stream_record(bg)
               @stream_firsts[bg.object_id] ||= begin
                 maps = bg.every_map.map { |map| stream_map_cells(bg, map) }
-                copy = map_changed_by_game?(bg) ? keep_stream_copy(bg, maps) : nil
+                copy = map_changed_by_game?(bg) ? @memory[changed_map_place(bg)] : nil
                 first = @stream_records.length
                 shift = bg.tile_w == Picture::BIG_TILE ? 4 : 3
                 maps.each do |columns, rows, cells|
@@ -77,11 +77,21 @@ module VBlank
                          column_words: down, copy: copy)
             end
 
-            # Where work RAM keeps the map of +bg+ showing: room for its biggest.
-            def keep_stream_copy(bg, maps)
-              cells = maps.map { |columns, rows, _| columns * rows }.max
-              name = "the map of background :#{bg.name} the game changes (#{@stream_firsts.size + 1})"
-              @memory.reserve_changed_map(name, cells * 2, background: bg.name, cells: cells)
+            # The maps work RAM keeps a copy of, the one showing of each background whose map the
+            # game changes: each with room for its biggest (Memory#reserve_far_together).
+            def changed_maps_to_keep
+              changed = backgrounds_declared.select { |bg| big_map?(bg) && map_changed_by_game?(bg) }.uniq(&:object_id)
+              changed.map do |bg|
+                cells = bg.every_map.map { |map| TileMap.size_of(map).reduce(:*) }.max
+                Memory::ChangedMap.new(background: bg.name, cells: cells, place: changed_map_place(bg))
+              end
+            end
+
+            # The name the copy of +bg+'s map is kept by in work RAM: two scenes' backgrounds can
+            # have one name, so it counts them.
+            def changed_map_place(bg)
+              at = backgrounds_declared.select { |one| one.name == bg.name }.index { |one| one.equal?(bg) }
+              "the map of background :#{bg.name} the game changes (#{at.to_i + 1})"
             end
 
             # The record of +bg+'s map showing, as a number the game works out.
