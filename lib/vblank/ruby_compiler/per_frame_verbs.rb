@@ -2468,9 +2468,7 @@ module VBlank
 
       # What this build found of each room the game did not size, for the next: how many objects
       # setup put in one the game makes none for, where the room is not that size, and that the game
-      # makes objects for one sized so. A room made for in play notes the same where it is not the
-      # size this build's own count gives, as where a count kept from an earlier build of the game
-      # sized it: a finding the kept ones lack, so they are not used (KnownSeed).
+      # makes objects for one sized so.
       def room_sizes_learnt
         places = @ruby_compiler_places
         object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }.flat_map do |room|
@@ -2479,10 +2477,7 @@ module VBlank
           made = Places::RoomMadeKey.new(kind_name: name)
           keys =
             if room.makes_objects?
-              if room.capacity != made_room_size(room.kind) then [filled, made]
-              elsif places.room_count(Places::RoomFilledKey, name) then [made]
-              else []
-              end
+              places.room_count(Places::RoomFilledKey, name) ? [made] : []
             elsif room.capacity != [room.pinned_count, 1].max then [filled]
             else []
             end
