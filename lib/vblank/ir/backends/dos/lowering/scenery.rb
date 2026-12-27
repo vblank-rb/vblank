@@ -1101,7 +1101,13 @@ module VBlank
             # Reference#exec_scroll_background
             def emit_scroll_background(node) = for_background(node) { |number| emit_scroll_background_of(node, number) }
 
+            # A status bar never scrolls, and keeps its top row where another background keeps its
+            # scroll (Runtime::Scenery::STATE). One with maps of different sizes still has a scroll
+            # written, as a background with a big map does, so nothing is kept of it: the view is
+            # owed, as for any scroll.
             def emit_scroll_background_of(node, number)
+              return @asm.call("rt_scenery_request") if scenery_backgrounds[number].bar?
+
               emit_values_into(%i[eax ecx], [value_node(node.x), value_node(node.y)])
               @asm.mov(:bx, Runtime::Scenery.state_at(@memory, number))
               @asm.call("rt_scenery_scroll")
