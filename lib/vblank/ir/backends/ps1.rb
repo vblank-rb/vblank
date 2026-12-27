@@ -13,6 +13,7 @@ module VBlank
   end
 end
 
+require_relative "ps1/gte"  # The maths chip worked out in Ruby, which the assembler names its registers from
 require_relative "ps1/r3000"
 require_relative "ps1/linker"
 require_relative "ps1/memory"
