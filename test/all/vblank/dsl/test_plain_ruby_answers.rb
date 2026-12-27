@@ -6689,6 +6689,12 @@ class TestPlainRubyAnswers < Minitest::Test
       m = 0
       game_loop { 1.step(9, 0.5) { m += 1 } }
     end
+    refused("a Range step given by:", /`step` of a Range given a name.*write `\(1\.\.4\)\.step\(4\)`/m) do
+      m = 0
+      game_loop do
+        (1..4).step(by: 4) { |i| m += i }
+      end
+    end
     refused("step given another keyword", /keywords other than `to:` and `by:`.*To fix this, give `step` only `to:`/m) do
       m = 0
       game_loop { 1.step(to: 9, every: 2) { m += 1 } }

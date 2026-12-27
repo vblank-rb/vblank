@@ -1705,14 +1705,24 @@ module VBlank
         refuse_step_of_nil!(node) if arguments.size == 2 && arguments[1].nil?
         return arguments if keywords.empty?
 
+        refuse_step_of_range_by_name!(node) if receiver.instance_of?(Range)
         named_twice = keywords.keys.any? { |key| arguments.size > %i[to by].index(key).to_i }
-        if receiver.instance_of?(Range) || (keywords.keys - %i[to by]).any? || named_twice
+        if (keywords.keys - %i[to by]).any? || named_twice
           raise Refused.at(place(node), "`step` given keywords other than `to:` and `by:` alone",
                            why: "Ruby takes a limit and a step, each once.",
                            fix: "To fix this, give `step` only `to:` and `by:`, or give its two numbers by place.")
         end
         refuse_not_built!(node, "`step` given a value that may be nil") if keywords.values.any? { |given| or_nil?(given) }
         [keywords.fetch(:to) { arguments[0] }, keywords.fetch(:by) { arguments[1] }]
+      end
+
+      # A Range has its end already, and Ruby raises a TypeError for a name given to its `step`.
+      def refuse_step_of_range_by_name!(node)
+        named = node.arguments.arguments.grep(Prism::KeywordHashNode).flat_map(&:elements).grep(Prism::AssocNode)
+        by = named.find { |each| each.key.slice == "by:" }&.value&.slice
+        raise Refused.at(place(node), "`step` of a Range given a name",
+                         why: "A Range takes its step by place, and Ruby raises a TypeError for this.",
+                         fix: "To fix this, write `#{node.receiver.slice}.step(#{by || 2})`.")
       end
 
       # Ruby takes a nil step left out as `by:` and not as the second number.
