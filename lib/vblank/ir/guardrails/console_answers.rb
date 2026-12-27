@@ -11,6 +11,12 @@ module VBlank
         #
         # The part after `cannot:` is that console's own answer for the verb, and it names the
         # part of the hardware the console lacks (each console's page lists every verb's answer).
+        #
+        # Where the console could do it but VBlank's build for that console does not make it yet,
+        # the message reads:
+        #
+        # > <what the line asks for>. On a <console>, <why>
+        #
         # A game built for more than one console hears, on each build, only what that console
         # cannot do. The Game Boy Advance does every verb, so a game for it alone never sees this.
         #
