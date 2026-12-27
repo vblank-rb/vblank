@@ -124,17 +124,43 @@ module VBlank
             end
 
             # Can a grid be put up with cells of the one it replaces still to write? That is a game
-            # that changes cells and can put up more than one grid: more than one background, a
-            # background with more than one map (`show_map`), the empty grid a scene with no
-            # background puts up, or the one a painted screen's scene change puts up when it takes
-            # the tiled screen down (rt_picture_take_down). A scene or a map can take over after a
-            # pass that changed some (Runtime::Picture, rt_picture_cells_drop), as the interpreter
-            # forgets the changes of a grid put up (Reference#put_up_background).
+            # that changes cells and can put up more than one grid: backgrounds of more than one
+            # name, a background with more than one map (`show_map`), the empty grid a scene with
+            # no background puts up, the one a painted screen's scene change puts up when it takes
+            # the tiled screen down (rt_picture_take_down), or scenes that declare one name and can
+            # leave each other cells (#cells_left_over_at_take_over?). A scene or a map can take
+            # over after a pass that changed some (Runtime::Picture, rt_picture_cells_drop), as the
+            # interpreter forgets the changes of a grid put up (Reference#put_up_background).
             def drops_cells_on_put_up?
               return false unless sets_cells?
 
               @backgrounds.size > 1 || @art.painting? || puts_up_empty_grid_on_arrival? ||
-                @backgrounds.each_value.any? { |bg| bg.every_map.size > 1 }
+                background_declarations.any? { |bg| bg.every_map.size > 1 } || cells_left_over_at_take_over?
+            end
+
+            # The same for the window, which holds a status bar's grid: can it be given another
+            # with cells of the one it holds still to write? That is a game that changes a bar's
+            # cells and has another map to show there, a second bar outside every scene, or scenes
+            # that can leave each other cells with a bar among them.
+            def drops_bar_cells_on_put_up?
+              bars = background_declarations.select(&:bar?)
+              return false unless @reachable.any? { |node| node.kind == :set_tile && bars.any? { |bar| bar.name == node.name } }
+
+              bars.any? { |bar| bar.every_map.size > 1 } || (bars.size > 1 && !bars.all?(&:scene)) ||
+                (bars.any?(&:scene) && cells_left_over_at_take_over?)
+            end
+
+            # Can cells of one scene's background still be waiting for the blank as another scene's
+            # grid goes up (IR::DownSceneChanges#cells_left_by_other_scenes?)? A game that changes a
+            # scene's cells only from that scene, and picks a scene once between blanks, has none.
+            def cells_left_over_at_take_over?
+              @plan.scenes.keys.any? { |scene| @plan.handover.cells_left_by_other_scenes?(scene) }
+            end
+
+            # Every background the game declares, a line at a time: two scenes can each declare one
+            # of the same name.
+            def background_declarations
+              @background_declarations ||= @program.walk.select { |node| node.kind == :background }
             end
 
             # Does a scene with no background, in a game where none is shown on every screen, take
@@ -1830,14 +1856,40 @@ module VBlank
               end
             end
 
+            # #each_declaration for a change to the cells or the map, which is made only while the
+            # background's scene is up where the line can run with another up
+            # (SceneryWrites#emit_while_change_shows). A name of several declarations is tested
+            # already, one scene at a time.
+            def each_declaration_changed(node, &)
+              return each_declaration(node, &) if declarations_in_several_scenes[node.name]
+
+              bg = declared_background!(node)
+              emit_while_change_shows(bg) { yield bg }
+            end
+
             # Each background name declared in several scenes, and its declarations, worked out once.
             def declarations_in_several_scenes
-              @declarations_in_several_scenes ||= begin
-                backgrounds = @program.walk.select { |node| node.kind == :background }
-                Stacking.names_in_several_scenes(backgrounds).to_h do |name|
-                  [name, backgrounds.select { |bg| bg.name == name }]
-                end
+              @declarations_in_several_scenes ||= Stacking.names_in_several_scenes(background_declarations).to_h do |name|
+                [name, background_declarations.select { |bg| bg.name == name }]
               end
+            end
+
+            # The most scenes one byte tells apart: they are numbered from nought, and "no scene"
+            # is -1, whose low byte is 255.
+            MOST_SCENES_A_BYTE_TELLS = 255
+
+            # SceneryWrites#emit_while_scene_up comparing one byte of the scene's number, the low
+            # one, which is first in memory whether the variable is kept whole or narrow.
+            def emit_while_scene_up(scene)
+              number = @plan.scenes[scene] or return
+              return super if @plan.scenes.size > MOST_SCENES_A_BYTE_TELLS
+
+              down = fresh("scene_down")
+              @asm.load(:a, [kept_place_of(@scene)])
+              @asm.cp_a(number)
+              @asm.jump(:nz, down)
+              yield
+              @asm.label(down)
             end
 
             # Reference#exec_show_map: the background handed map number +which+ whole, as it was
@@ -1847,7 +1899,7 @@ module VBlank
             #
             # A background bigger than the grid hands over its map kept whole (#big_map_of) and keeps
             # its view where it is (Runtime::BigMaps's rt_big_show).
-            def emit_show_map(node) = each_declaration(node) { |bg| emit_show_map_for_declaration(bg, node) }
+            def emit_show_map(node) = each_declaration_changed(node) { |bg| emit_show_map_for_declaration(bg, node) }
 
             def emit_show_map_for_declaration(bg, node)
               forget = -> { emit_forget_kept_cells(bg) } # the map named replaces the cells changed
@@ -2023,7 +2075,10 @@ module VBlank
             end
 
             # Reference#exec_set_tile_block: its cells one by one, as its children write them.
-            def emit_set_tile_block(node) = node.children.each { |child| statement(child) }
+            def emit_set_tile_block(node)
+              bg = declared_background!(node) unless declarations_in_several_scenes[node.name]
+              emit_block_while_change_shows(bg) { node.children.each { |child| statement(child) } }
+            end
 
             # A counted loop of cells at a column and a row it steps (IR::StepsBesideTurn, from
             # `360.times { |i| field.set_tile i % 20, i / 20, "." }`), for a game on the shadow of
@@ -2203,10 +2258,10 @@ module VBlank
                 return written && emit_set_tile(written)
               end
               if node.picked?
-                return each_declaration(node) { |bg| emit_set_picked_tile_on(bg, node) }
+                return each_declaration_changed(node) { |bg| emit_set_picked_tile_on(bg, node) }
               end
 
-              each_declaration(node) do |bg|
+              each_declaration_changed(node) do |bg|
                 # A tile only another scene's declaration of this name has, from a line written for
                 # that scene: this declaration's part of the line writes nothing.
                 next unless node.tile.nil? || node.tile.negative? || node.tile < bg.tiles.length

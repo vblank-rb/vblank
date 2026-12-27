@@ -31,9 +31,11 @@ module VBlank
       end
 
       # Must a change to +background+ be made only while its scene is up? A game with one scene and
-      # one kind of screen has nothing else its video memory can hold.
+      # one kind of screen has nothing else its video memory can hold, but for the time before the
+      # scene first runs, and only a scene class's background can be named by then
+      # (Nodes::Background#of_scene_class).
       def change_waits_for_scene?(background)
-        video_memory_shared? && change_can_run_while_down?(background)
+        (video_memory_shared? || background.of_scene_class) && change_can_run_while_down?(background)
       end
 
       # Can a change to another scene's background be waiting for the blank as +scene+ takes over?

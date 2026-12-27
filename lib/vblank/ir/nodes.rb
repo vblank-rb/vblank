@@ -120,7 +120,8 @@ module VBlank
                  palette_names: :list, sets: :list, set_starts: :list, map_sets: :list, bar_top: :int,
                  above_row: :int, alone: :flag, hides_sprites: :flag, boxed: :name, follows: :name, follows_each: :list, from_file: :file_backgrounds,
                  in_front: :list, first_color_solid: :flag, shares_colors_with: :name, bar_moved: :flag,
-                 keeps_place_at_wait: :flag, written_size: :list
+                 keeps_place_at_wait: :flag, written_size: :list,
+                 of_scene_class: :flag
         accesses framework_reads: :places_of_scenery
 
         # +in_front+, on a background some of whose cells are drawn in front of the sprites (a
@@ -143,6 +144,9 @@ module VBlank
         # which goes up at the row the game keeps for it rather than the one it was declared with
         # (IR::SceneHandover#writes_on_put_up). Absent on every other background.
 
+        # +of_scene_class+ is true on a background a scene class declares, whose name the game holds
+        # before the scene first runs (DownSceneChanges). Absent on every other background.
+        #
         # +keeps_place_at_wait+ is true on a background the game moves that can go up once the game
         # loop runs (IR::SceneHandover#names_put_up_after_setup), on a console whose picture shows
         # the pass before: the place it had at the last wait is kept (.scroll_at_wait_vars,

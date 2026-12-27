@@ -38,6 +38,39 @@ module VBlank
           end
         end
 
+        # The block's code, a change to the cells or the map of +bg+. Where the line can run while
+        # the background's scene is down (IR::DownSceneChanges), it is made only while that scene is
+        # up: its layer and its stretch of video memory hold another's the rest of the time.
+        def emit_while_change_shows(bg)
+          return yield if bg.equal?(@tested_block_background) || !@plan.handover.change_waits_for_scene?(bg)
+
+          emit_while_scene_up(bg.scene) { yield }
+        end
+
+        # The block's code, a block of cells of +bg+ written a cell at a time: where each cell would
+        # be tested, one test goes round them all. +bg+ is nil for a name of several scenes, whose
+        # cells are each tested for the declaration up.
+        def emit_block_while_change_shows(bg)
+          return yield unless bg
+
+          emit_while_change_shows(bg) do
+            @tested_block_background = bg
+            yield
+            @tested_block_background = nil
+          end
+        end
+
+        # The block's code, run only while +scene+ is the scene up. A scene nothing hands over to is
+        # never up.
+        def emit_while_scene_up(scene)
+          number = @plan.scenes[scene] or return
+
+          down = fresh_label("scene_down")
+          jump_unless(Build.binop(:==, Build.var_ref(@scene), Build.int(number)), down)
+          yield
+          place_label(down)
+        end
+
         # A background whose line can run more than once (one in a routine, or in the game loop) is up already the
         # second time, and the interpreter puts it up as it now is: the cells the game changed, and the map it
         # chose, stay (Reference#put_up_background keeps its copy of the map). So its declared map is copied onto

@@ -40,6 +40,51 @@ class TestGBCSceneChangeDropsQueuedCells < Minitest::Test
     end
   end
 
+  # Cells set only from their own scene, with a scene picked once a pass, are written at the blank
+  # before another can take over: the cartridge carries nothing to take them out of the lists.
+  # Two scenes name their background the same here, so it is one name and the game has no other.
+  def test_scenes_naming_one_background_that_cannot_leave_cells_build_no_drop
+    built = GBC.new.build(own_scene_cells_game(bar: false)).built.code
+
+    refute built.key?("rt_picture_cells_drop"), "the background's cells are taken out"
+  end
+
+  # The same for a status bar in each scene, whose grid is the window's.
+  def test_status_bars_that_cannot_leave_cells_build_no_drop
+    built = GBC.new.build(own_scene_cells_game(bar: true)).built.code
+
+    refute built.key?("rt_bar_cells_drop"), "the status bar's cells are taken out"
+  end
+
+  private def own_scene_cells_game(bar:)
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
+      screen :tiled
+      image(:red_art, "#" => :red) { "########\n" * 8 }
+      image(:blue_art, "#" => :blue) { "########\n" * 8 }
+      tiles :set, "#" => :red_art, "." => :blue_art
+      which = 0
+      scene(:one) do
+        field = background :field, tiles: :set, map: Array.new(18) { "#" * 20 }
+        panel = status_bar :panel, tiles: :set, map: ["." * 20], top: 136 if bar
+        if pressed(:a)
+          field.set_tile 2, 2, "."
+          panel.set_tile 2, 0, "#" if bar
+        end
+      end
+      scene(:two) do
+        background :field, tiles: :set, map: Array.new(18) { "." * 20 }
+        status_bar :panel, tiles: :set, map: ["#" * 20], top: 136 if bar
+      end
+      game_loop do
+        which = 1 if pressed(:b)
+        case which
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end
+  end
+
   private def no_background_game(cells)
     compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled

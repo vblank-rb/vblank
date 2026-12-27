@@ -787,15 +787,6 @@ module VBlank
               @layers.each_key.any? { |other| other.bar? && other.scene != bar.scene }
             end
 
-            # The block's code, run only while +scene+ is the scene up.
-            def emit_while_scene_up(scene)
-              down = fresh_label("scene_down")
-              number = Build.int(@scenes.fetch(scene))
-              jump_unless(Build.binop(:==, Build.var_ref(@scene), number), down)
-              yield
-              place_label(down)
-            end
-
             # Reference#exec_scroll_background.
             def emit_scroll_background(node)
               for_background_on_plane(node) { |bg| emit_scroll_background_on(node, bg) }

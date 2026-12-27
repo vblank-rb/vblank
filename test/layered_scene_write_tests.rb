@@ -52,7 +52,7 @@ module LayeredSceneWriteTests
 
   def test_a_map_handed_over_does_not_show_through_the_scene_up
     assert_agrees(map_handed_under_a_layer_with_holes(32, 30), "XSHL")
-    assert_agrees(map_handed_under_a_layer_with_holes(100, 40), "XSHLB")
+    assert_agrees(map_handed_under_a_layer_with_holes(BIG_COLUMNS, BIG_ROWS), "XSHLB")
   end
 
   private

@@ -890,6 +890,7 @@ module VBlank
       finalize_status_bars
       finalize_background_boxes
       finalize_background_maps
+      mark_scene_class_backgrounds
       finalize_held_tiles # after the maps, so its write comes before theirs in the gap
       refuse_shifted_tile_run_lists!
       refuse_filled_shifted_lists!
@@ -3178,6 +3179,16 @@ module VBlank
         write_if_changed(requested: background.shown_map, in_force: background.live_map,
                          write: [Build.show_map(name, which: Build.var_ref(background.shown_map),
                                                       asked_from: asked.fetch(name, [])), *walls])
+      end
+    end
+
+    # A background declared by a scene class can be named before its scene first runs, so a change
+    # to it from outside can come before there is anything of it on the screen. Such a background
+    # is marked, so a lowering tests for that (IR::DownSceneChanges). One declared in a
+    # `scene ... do` block is not: its name is nil until the block runs.
+    def mark_scene_class_backgrounds
+      @program.walk.each do |node|
+        node.of_scene_class = true if node.kind == :background && scene_setups.key?(node.scene)
       end
     end
 

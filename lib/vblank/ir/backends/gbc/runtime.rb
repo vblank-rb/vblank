@@ -170,7 +170,8 @@ module VBlank
           # +rects_by_edges+ and +rects_by_size+ mean it paints a rectangle given its edges and one given
           # its size (Lowering#paints_rects_by_edges?), so the runtime carries the entry for each.
           # +drops_cells+ means a grid put up takes out the cells still to write on the one it replaces
-          # (Lowering::Picture#drops_cells_on_put_up?).
+          # (Lowering::Picture#drops_cells_on_put_up?), and +drops_bar_cells+ the same for the
+          # window's grid (Lowering::Picture#drops_bar_cells_on_put_up?).
           # +scrolls_view+ means it scrolls a background or a camera (Lowering::Picture#scrolls_view?), and
           # +holds_big_views+ that it puts a big map up where its scroll follows at once
           # (Lowering::Picture#holds_big_views?).
@@ -184,7 +185,7 @@ module VBlank
                        queue_sets: false, half_queue_sets: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false, channel_fades: false,
-                       sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil, loads: [],
+                       sprite_roles: nil, shadow_map: false, drops_cells: false, drops_bar_cells: false, rects_by_edges: false, rects_by_size: false, far_copies: nil, loads: [],
                        walks_by_share: false, bank_runtime_routines: false, painted_at_corner: false, paint_records: false,
                        scrolls_view: false, scrolls_view_down: false, holds_big_views: false, switches_display_off: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
@@ -229,11 +230,12 @@ module VBlank
                                       walks_colors: walks_colors, channel_fades: channel_fades, shadow_map: shadow_map,
                                       walks_by_share: walks_by_share, walk_asm: (banked if walks_colors), share_asm: shares,
                                       lent_sprites: (art.lent_sprite_count if art.lists_paged?),
-                                      drops_cells: drops_cells, rows_bent: rows_bent, scrolls: scrolls_view,
+                                      drops_cells: drops_cells, drops_bar_cells: drops_bar_cells,
+                                      rows_bent: rows_bent, scrolls: scrolls_view,
                                       scrolls_down: scrolls_view_down)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?,
                                       scrolls: scrolls_view, held: holds_big_views,
-                                      timed_sound: DriverTimer.any?(memory) || !clips.nil?)
+                                      timed_sound: DriverTimer.any?(memory) || !clips.nil?, drops_cells: drops_cells)
             Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?,
                                    rects_by_edges: rects_by_edges, rects_by_size: rects_by_size, at_corner: painted_at_corner,
                                    records: paint_records)

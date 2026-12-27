@@ -165,16 +165,17 @@ module VBlank
             # or nil for a game with no map bigger than the grid. +repeats+ for a game with a big
             # map that comes round past its edges. +scrolls+ for a game that moves a view, and
             # +held+ for one that puts a big map up where a scroll follows at once
-            # (rt_big_put_up_held), and +timed_sound+ for one with a sound driver or a recording
-            # (#emit_return_if_not_moved).
+            # (rt_big_put_up_held), +drops_cells+ for one whose put up takes out the cells still to
+            # write (rt_picture_cells_drop), and +timed_sound+ for one with a sound driver or a
+            # recording (#emit_return_if_not_moved).
             def emit(asm, memory, buffer: nil, staged: nil, repeats: false, scrolls: false, held: false,
-                     timed_sound: false)
+                     timed_sound: false, drops_cells: false)
               at = memory[STATE]
               columns = Columns.of(memory)
               emit_want(asm, columns)
               return emit_none(asm) unless buffer
 
-              emit_put_up(asm, memory, at, buffer, repeats, held, columns)
+              emit_put_up(asm, memory, at, buffer, repeats, held, columns, drops_cells: drops_cells)
               emit_copy_in(asm, at, columns)
               emit_set(asm, at, staged, repeats, columns)
               emit_prepare(asm, memory, at, buffer, staged, scrolls, timed_sound, columns)
@@ -263,7 +264,7 @@ module VBlank
             # lowering scrolls straight after: rt_background_scroll then works out the whole view
             # once, where the game has it, instead of at the corner first and there after. The blank
             # sends nothing of the view until that scroll has run, since only a wait sends it.
-            def emit_put_up(asm, memory, at, buffer, repeats, held, columns)
+            def emit_put_up(asm, memory, at, buffer, repeats, held, columns, drops_cells:)
               asm.label("rt_big_put_up")
               asm.xor_a(:a)
               asm.load(:hl, at + WANT)
@@ -287,6 +288,8 @@ module VBlank
                 end
                 asm.label("rt_big_named")
               end
+              # The cells still to write on the grid replaced are not this map's.
+              asm.call("rt_picture_cells_drop") if drops_cells
               asm.load(:e, :a)
               asm.load(:d, 0)
               asm.load(:hl, "art_big_maps")

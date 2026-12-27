@@ -477,6 +477,7 @@ module VBlank
                                              sprite_roles: lowering.sprite_roles,
                                              shadow_map: lowering.shadow_map?,
                                              drops_cells: lowering.drops_cells_on_put_up?,
+                                             drops_bar_cells: lowering.drops_bar_cells_on_put_up?,
                                              scrolls_view: lowering.scrolls_view?,
                                              scrolls_view_down: lowering.scrolls_view_down?,
                                              holds_big_views: lowering.holds_big_views?,

@@ -368,7 +368,7 @@ module VBlank
                      palettes_in_use:, groups: false, bar_rows: nil, bar_maps: false, rooms: false,
                      room_colors: false, lent_families: false, backdrop: nil, banked_colors: false, first_kept_list: nil,
                      tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false,
-                     channel_fades: false, shadow_map: false, drops_cells: false, lent_sprites: 0,
+                     channel_fades: false, shadow_map: false, drops_cells: false, drops_bar_cells: false, lent_sprites: 0,
                      walks_by_share: false, walk_asm: nil, share_asm: nil, rows_bent: false, scrolls: false,
                      scrolls_down: false)
               # Colors written past the blank hold the rest of the upload, the scroll with it, into
@@ -397,7 +397,10 @@ module VBlank
                                                             paged: lends == :paged, sprites: lent_sprites) if lends
               emit_background(asm, memory, bar: !bar_rows.nil?, grids_in_bank: indexes_in_banks, shadow: shadow_map,
                                   drops_cells: drops_cells)
-              emit_bar(asm, memory, bar_rows, grids_in_bank: indexes_in_banks, shadow: shadow_map) if bar_rows
+              if bar_rows
+                emit_bar(asm, memory, bar_rows, grids_in_bank: indexes_in_banks, shadow: shadow_map,
+                                                drops_cells: drops_bar_cells)
+              end
               if shadow_map
                 emit_shadow_rows(asm)
                 emit_shadow_dirty(asm, memory)
@@ -405,7 +408,11 @@ module VBlank
                 emit_shadow_fill(asm, memory, memory[BAR_JOB], "rt_bar_shadow_fill", SHADOW_AT + 1024) if bar_rows
               end
               emit_bar_covers(asm, memory) if memory.reserved?(BAR_COVERS)
-              emit_bar_show(asm, memory, far_to_near_emitted: drops_cells) if bar_maps
+              emit_bar_show(asm) if bar_maps
+              if drops_bar_cells
+                emit_cells_far_to_near(asm, memory) unless drops_cells
+                emit_cells_drop(asm, memory, "rt_bar_cells_drop", drops: :window_cells)
+              end
               emit_choices(asm, memory)
               emit_overlap(asm, memory, index_in_bank: indexes_in_banks)
               emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks: walks_colors, channel_fades: channel_fades,
@@ -3719,7 +3726,7 @@ module VBlank
               emit_cells_write_now(asm, memory)
               emit_cells_far(asm, memory)
               emit_cells_far_to_near(asm, memory) if drops_cells
-              emit_cells_drop_background(asm, memory) if drops_cells
+              emit_cells_drop(asm, memory, "rt_picture_cells_drop", drops: :background_cells) if drops_cells
               # ...and one of a status bar's, in the window's grid (#emit_bar).
               if bar
                 emit_background_cell(asm, memory, label: "rt_bar_cell", grid: h::TILE_MAP1, up: memory[BAR] + BAR_UP,
@@ -4163,7 +4170,7 @@ module VBlank
             # rt_place_bar(top): its top at +top+, kept between 0 and the bottom of the screen.
             # rt_bar_take_down: the window off, for a screen with no bar; and its grid forgotten too
             # when the kind of screen changes, since a painted screen keeps its own grid there.
-            def emit_bar(asm, memory, rows, grids_in_bank: false, shadow: false)
+            def emit_bar(asm, memory, rows, grids_in_bank: false, shadow: false, drops_cells: false)
               h = Console::GBCHardware
               top = Calls.arg(memory, 0, 1)
               kept = memory.reserved?(BAR_KEPT)
@@ -4191,6 +4198,8 @@ module VBlank
               asm.load(:hl, memory[BAR] + BAR_UP)
               asm.cp_a([:hl])
               asm.jump_relative(:z, "rt_bar_on")
+              # The cells still to write on the grid replaced are not the new one's.
+              asm.call("rt_bar_cells_drop") if drops_cells
               asm.load([:hl], :a)
               asm.load([memory[BAR_KEPT]], :a) if kept
               asm.load(:e, :a) # its entry in the grids' table
@@ -4615,36 +4624,31 @@ module VBlank
             end
 
             # rt_bar_show(grid), for a bar with several maps (Reference#exec_show_map): the whole
-            # bar
-            # is another map, its top left where it is. The copy waits for the blank, as a bar's
-            # always does, and the cells kept for that blank go in after it (rt_upload), so a cell
-            # changed after this shows over the new map. A cell changed before this in the same pass
-            # is one the new map replaces, and it is still in that list: it is taken out here, or it
-            # would land on the new map.
-            def emit_bar_show(asm, memory, far_to_near_emitted: false)
+            # bar is another map, its top left where it is. The copy waits for the blank, as a
+            # bar's always does, and the cells kept for that blank go in after it (rt_upload), so a
+            # cell changed after this shows over the new map. A cell changed before this in the
+            # same pass is one the new map replaces: it is taken out as the grid goes in
+            # (rt_bar_cells_drop).
+            def emit_bar_show(asm)
               asm.label("rt_bar_show")
-              emit_cells_filter(asm, memory, "rt_bar_show", drops: :window_cells)
-              asm.label("rt_bar_show_grid")
               asm.load_hl_sp(2)
               asm.load(:a, [:hl])
               asm.jump("rt_bar_grid_in_a")
-              emit_cells_far_to_near(asm, memory) unless far_to_near_emitted
             end
 
-            # rt_picture_cells_drop: the cells of the background's grid taken out of the lists of
-            # cells
-            # still to write, for a grid put up (rt_picture_put_up): a cell changed before it in
-            # the same
-            # pass is one of the grid it replaces, and would land on the new one. A status bar's
-            # cells,
-            # in the window's grid, stay. The caller's registers are kept.
-            def emit_cells_drop_background(asm, memory)
-              asm.label("rt_picture_cells_drop")
+            # +label+: the cells of one grid taken out of the lists of cells still to write
+            # (#emit_cells_filter), as that grid is given another. A cell changed before that in the
+            # same pass is one of the grid replaced, and would land on the new one.
+            # rt_picture_cells_drop is the background's, called as a grid is put up
+            # (rt_picture_put_up) and as a big map is (rt_big_put_up); rt_bar_cells_drop the
+            # window's, a status bar's (rt_bar_grid_in_a). The caller's registers are kept.
+            def emit_cells_drop(asm, memory, label, drops:)
+              asm.label(label)
               asm.push(:af)
               asm.push(:bc)
               asm.push(:de)
               asm.push(:hl)
-              emit_cells_filter(asm, memory, "rt_picture_cells_drop", drops: :background_cells)
+              emit_cells_filter(asm, memory, label, drops: drops)
               asm.pop(:hl)
               asm.pop(:de)
               asm.pop(:bc)

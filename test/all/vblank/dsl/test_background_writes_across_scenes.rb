@@ -30,6 +30,8 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
 
   # The frames round the passes that change the scene, 4 and 8.
   CHANGE_FRAMES = [3, 4, 5, 7, 8, 9, 10].freeze
+
+  # The frames round pass 6, where the games that change scene once do.
   TAKEOVER_FRAMES = [5, 6, 7, 9].freeze
 
   # Cells and a scroll of each scene's background while the other scene is up, +one+ and +two+
@@ -73,12 +75,12 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
   end
 
   def test_cells_of_a_big_map_down_leave_an_ordinary_one_as_it_is
-    big = stripes(%w[g r], columns: 100, rows: 40)
+    big = stripes(%w[g r], columns: BIG_COLUMNS, rows: BIG_ROWS)
     assert_agrees(cells_of_each_written(big, stripes(%w[b g])), "XSBG")
   end
 
   def test_cells_of_an_ordinary_map_down_leave_a_big_one_as_it_is
-    big = stripes(%w[b g], columns: 100, rows: 40)
+    big = stripes(%w[b g], columns: BIG_COLUMNS, rows: BIG_ROWS)
     assert_agrees(cells_of_each_written(stripes(%w[g r]), big), "XSOB")
   end
 
@@ -150,8 +152,8 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
   end
 
   def test_a_map_of_another_size_handed_to_a_scene_down_waits_for_it
-    one = { a: stripes(%w[g r]), b: stripes(%w[r w], columns: 100, rows: 40) }
-    two = { c: stripes(%w[b g], columns: 100, rows: 40), d: stripes(%w[w b], columns: 10, rows: 8) }
+    one = { a: stripes(%w[g r]), b: stripes(%w[r w], columns: BIG_COLUMNS, rows: BIG_ROWS) }
+    two = { c: stripes(%w[b g], columns: BIG_COLUMNS, rows: BIG_ROWS), d: stripes(%w[w b], columns: 10, rows: 8) }
     assert_agrees(maps_of_each_handed(one, two), "XSSZ")
   end
 
@@ -262,12 +264,12 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
 
   def test_a_map_handed_over_stays_off_a_menu_with_no_background
     assert_agrees(map_handed_over_while_a_menu_is_up(32, 30, from_the_menu: false), "XSMN")
-    assert_agrees(map_handed_over_while_a_menu_is_up(100, 40, from_the_menu: false), "XSMNB")
+    assert_agrees(map_handed_over_while_a_menu_is_up(BIG_COLUMNS, BIG_ROWS, from_the_menu: false), "XSMNB")
   end
 
   def test_a_scene_that_shows_another_scenes_map_from_its_own_code_keeps_its_picture
     assert_agrees(map_handed_over_while_a_menu_is_up(32, 30, from_the_menu: true), "XSMC")
-    assert_agrees(map_handed_over_while_a_menu_is_up(100, 40, from_the_menu: true), "XSMCB")
+    assert_agrees(map_handed_over_while_a_menu_is_up(BIG_COLUMNS, BIG_ROWS, from_the_menu: true), "XSMCB")
   end
 
   # The room is named from the first pass and first run on pass 4.
@@ -293,12 +295,13 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
 
   def test_a_write_before_any_scene_has_run_shows_nothing
     assert_agrees(written_before_its_scene_has_run(32, 30), "XSEA")
-    assert_agrees(written_before_its_scene_has_run(100, 40), "XSEAB")
+    assert_agrees(written_before_its_scene_has_run(BIG_COLUMNS, BIG_ROWS), "XSEAB")
   end
 
   # Both scenes' backgrounds written on the passes the scene changes, 4 and 8, before the change and
   # after it: what is written for the scene up shows until it goes, and what is written for the
-  # other never shows. With +held+, each write waits for the gap between frames.
+  # other never shows. Scene two is up on pass 2 as well, so both have run by then. With +held+,
+  # each write waits for the gap between frames.
   private def written_on_the_passes_the_scene_changes(held: false)
     test = self
     one = stripes(%w[g r])
@@ -314,6 +317,8 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
       scene(:two) { second = background :two_ground, tiles: :ground, map: two, held: held }
       game_loop do
         pass += 1
+        mode = 1 if pass == 2
+        mode = 0 if pass == 3
         if pass == 4 || pass == 8
           first.set_tile 2, 2, "w"
           second.set_tile 4, 4, "w"
@@ -342,6 +347,167 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
 
   def test_held_cells_written_on_the_pass_the_scene_changes_go_to_the_scene_up_alone
     assert_agrees(written_on_the_passes_the_scene_changes(held: true), "XSPH", frames: CHANGE_FRAMES)
+  end
+
+  # A cell set for the scene up on the pass the next scene takes over, before it does: the cell goes
+  # with its scene, and the next scene's background is as declared.
+  private def cell_set_as_the_next_scene_takes_over(one, two, names: %i[one_ground two_ground], block: false)
+    test = self
+    one_name, two_name = names
+    program do
+      screen :tiled
+      test.tileset(self)
+      mode = 0
+      pass = 0
+      first = nil
+      scene(:one) { first = background one_name, tiles: :ground, map: one }
+      scene(:two) { background two_name, tiles: :ground, map: two }
+      game_loop do
+        pass += 1
+        if pass == 6
+          if block
+            first.fill_tiles 6, 4, 2, 2, "w"
+          else
+            first.set_tile 6, 4, "w"
+          end
+          mode = 1
+        end
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end
+  end
+
+  def test_a_cell_set_as_the_next_scene_takes_over_goes_with_its_scene
+    one = stripes(%w[g r])
+    two = stripes(%w[b g])
+    big_one = stripes(%w[g r], columns: BIG_COLUMNS, rows: BIG_ROWS)
+    big_two = stripes(%w[b g], columns: BIG_COLUMNS, rows: BIG_ROWS)
+    { "XSTO" => [one, two], "XSTOB" => [one, big_two], "XSTBO" => [big_one, two],
+      "XSTBB" => [big_one, big_two] }.each do |name, maps|
+      assert_agrees(cell_set_as_the_next_scene_takes_over(*maps), name, frames: TAKEOVER_FRAMES)
+    end
+  end
+
+  def test_a_cell_set_as_a_background_of_the_same_name_takes_over_goes_with_its_scene
+    one = stripes(%w[g r])
+    two = stripes(%w[b g])
+    { "XSTN" => false, "XSTNB" => true }.each do |name, block|
+      prog = cell_set_as_the_next_scene_takes_over(one, two, names: %i[ground ground], block: block)
+      assert_agrees(prog, name, frames: TAKEOVER_FRAMES)
+    end
+  end
+
+  # A status bar of each scene, a cell of the first set on the pass the second takes over.
+  private def bar_cell_set_as_the_next_scene_takes_over(one, two, names: %i[one_bar two_bar])
+    test = self
+    fields = [stripes(%w[r b]), stripes(%w[g b])]
+    one_name, two_name = names
+    program do
+      screen :tiled
+      test.tileset(self)
+      mode = 0
+      pass = 0
+      first = nil
+      scene(:one) do
+        background :one_field, tiles: :ground, map: fields[0]
+        first = status_bar one_name, tiles: :ground, map: one, top: 128
+      end
+      scene(:two) do
+        background :two_field, tiles: :ground, map: fields[1]
+        status_bar two_name, tiles: :ground, map: two, top: 128
+      end
+      game_loop do
+        pass += 1
+        if pass == 6
+          first.set_tile 6, 1, "w"
+          mode = 1
+        end
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end
+  end
+
+  def test_a_bar_cell_set_as_the_next_scene_takes_over_goes_with_its_bar
+    one = stripes(%w[g r], rows: 4)
+    two = stripes(%w[r g], rows: 4)
+    assert_agrees(bar_cell_set_as_the_next_scene_takes_over(one, two), "XSTS", frames: TAKEOVER_FRAMES)
+    assert_agrees(bar_cell_set_as_the_next_scene_takes_over(one, one), "XSTSO", frames: TAKEOVER_FRAMES)
+    assert_agrees(bar_cell_set_as_the_next_scene_takes_over(one, two, names: %i[bar bar]), "XSTSN", frames: TAKEOVER_FRAMES)
+  end
+
+  # Scene two has no bar, and one pass goes to it and back, so scene one's bar goes up again with
+  # the cell still waiting for the blank.
+  def test_a_bar_that_goes_up_again_in_the_same_pass_is_as_declared
+    test = self
+    bar = stripes(%w[g r], rows: 4)
+    fields = [stripes(%w[r b]), stripes(%w[g b])]
+    prog = program do
+      screen :tiled
+      test.tileset(self)
+      mode = 0
+      pass = 0
+      first = nil
+      scene(:one) do
+        background :one_field, tiles: :ground, map: fields[0]
+        first = status_bar :one_bar, tiles: :ground, map: bar, top: 112
+      end
+      scene(:two) { background :two_field, tiles: :ground, map: fields[1] }
+      game_loop do
+        pass += 1
+        if pass == 6
+          first.set_tile 6, 1, "w"
+          mode = 1
+        end
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+        mode = 0 if pass == 6
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end
+    assert_agrees(prog, "XSTW", frames: TAKEOVER_FRAMES)
+  end
+
+  # Cells set in a loop after their scene has handed over to another, where the loop changes a
+  # column and a row from its turn number.
+  def test_a_loop_of_cells_after_a_scene_hands_over_shows_nothing
+    test = self
+    one = stripes(%w[g r])
+    two = stripes(%w[b g])
+    prog = program do
+      screen :tiled
+      test.tileset(self)
+      mode = 0
+      pass = 0
+      scene(:one) do
+        first = background :one_ground, tiles: :ground, map: one
+        mode = 1 if pass == 4
+        case mode
+        when 1 then call :two
+        end
+        480.times { |i| first.set_tile i % 16, i / 16, "w" } if mode == 1
+      end
+      scene(:two) { background :two_ground, tiles: :ground, map: two }
+      game_loop do
+        pass += 1
+        mode = 0 if pass == 8
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end
+    assert_agrees(prog, "XSLO", frames: [3, 4, 5, 6, 10])
   end
 
   # What a timer does when it ticks can run in any scene, and so can a routine it reaches through
@@ -484,7 +650,7 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
   end
 
   # A map handed to each scene's background on the passes the scene changes, before the change and
-  # after it, and a cell of the map handed over.
+  # after it, and a cell of the map handed over. Scene two is up on pass 2 as well.
   private def maps_handed_on_the_passes_the_scene_changes
     test = self
     one = { a: stripes(%w[g r]), b: stripes(%w[r w]) }
@@ -500,6 +666,8 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
       scene(:two) { second = background :two_ground, tiles: :ground, map: two }
       game_loop do
         pass += 1
+        mode = 1 if pass == 2
+        mode = 0 if pass == 3
         if pass == 4
           first.show_map :b
           second.show_map :d
@@ -522,6 +690,50 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
 
   def test_maps_handed_over_on_the_pass_the_scene_changes_go_to_the_scene_up_alone
     assert_agrees(maps_handed_on_the_passes_the_scene_changes, "XSPM", frames: CHANGE_FRAMES)
+  end
+
+  # Cells of each scene's status bar set on the passes the scene changes, before the change and
+  # after it.
+  def test_bar_cells_written_on_the_pass_the_scene_changes_go_to_the_bar_up_alone
+    test = self
+    bars = [stripes(%w[g r], rows: 4), stripes(%w[b w], rows: 4)]
+    fields = [stripes(%w[r b]), stripes(%w[g w])]
+    prog = program do
+      screen :tiled
+      test.tileset(self)
+      mode = 0
+      pass = 0
+      first = nil
+      second = nil
+      scene(:one) do
+        background :one_field, tiles: :ground, map: fields[0]
+        first = status_bar :one_bar, tiles: :ground, map: bars[0], top: 128
+      end
+      scene(:two) do
+        background :two_field, tiles: :ground, map: fields[1]
+        second = status_bar :two_bar, tiles: :ground, map: bars[1], top: 128
+      end
+      game_loop do
+        pass += 1
+        mode = 1 if pass == 2
+        mode = 0 if pass == 3
+        if pass == 4 || pass == 8
+          first.set_tile 2, 1, "w"
+          second.set_tile 4, 1, "r"
+        end
+        mode = 1 if pass == 4
+        mode = 0 if pass == 8
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+        if pass == 4 || pass == 8
+          first.set_tile 6, 2, "w"
+          second.set_tile 8, 2, "r"
+        end
+      end
+    end
+    assert_agrees(prog, "XSPB", frames: CHANGE_FRAMES)
   end
 
   # Scene one picks scene two itself, from inside its own code, and goes on writing its background
