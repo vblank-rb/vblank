@@ -169,7 +169,9 @@ draw_text here.title, :center, 8, :white
   the value. Keep a class method (`def self.`) for one that makes the object, or for
   one plain calculation. If only its own class calls it, mark it with
   `private_class_method`.
-- Do not estimate the speed of the game. Measure it with `vblank profile`.
+- Do not make the game faster before the person sees it work. If it then plays too
+  slowly, measure it with `vblank profile`. Tell the person what is slow and what you
+  want to change, and ask before you start.
 - If a build is slow, that is for VBlank to fix, not for you. Tell the person in one
   line how long it took, wait for it, and continue. Do not time parts of the game, read
   VBlank's compiler, or change Ruby that works to make a build faster.
