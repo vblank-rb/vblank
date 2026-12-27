@@ -31,6 +31,48 @@ class TestGBAHaltedPicture < Minitest::Test
     end)
   end
 
+  # The page the pass before the stop painted is seen once as it was, and the camera moves it
+  # from the frame after, as on the interpreter.
+  def test_a_tear_free_screen_stopping_moves_its_camera_no_sooner_than_the_interpreter
+    game = halting_game
+
+    assert_equal pictures_of(Reference.new, game), pictures_of(GBA::CheckedRun.new, game)
+  end
+
+  # The last page stands unmoved for the one frame its pass gave it, and the frame after shows
+  # it moved: a camera written a frame late leaves it standing for two.
+  def test_a_tear_free_screen_stopping_moves_its_camera_no_later_than_the_interpreter
+    game = halting_game
+    unmoved = pictures_of(Reference.new, game).last
+    moved = picture_at_stop(game)
+    played = Verifier.new(game.build_rom(out: StringIO.new, err: StringIO.new), frames: 1)
+
+    shown = Array.new(30) do
+      played.step(1)
+      every_pixel { |x, y| played.pixel_gba(x, y) }
+    end
+
+    refute_equal unmoved, moved
+    assert_includes shown, unmoved
+    assert_equal [unmoved, moved, moved], shown[shown.index(unmoved), 3]
+  end
+
+  # A game that halts on the pass that moves its camera, a pass to a place.
+  private def halting_game
+    places = PLACES
+    painting do
+      at_x = table :at_x, places.map(&:first)
+      at_y = table :at_y, places.map(&:last)
+      pass = 0
+      game_loop do
+        call :paint_marks
+        camera at_x[pass], at_y[pass]
+        pass += 1
+        halt if pass >= places.length
+      end
+    end
+  end
+
   # A halt in a timer's handler stops the game where no interrupt can arrive, so the camera must
   # not wait for one. The second pass moves the camera and is still busy when the tick halts.
   def test_a_halt_in_a_timers_tick_shows_the_camera
@@ -103,6 +145,14 @@ class TestGBAHaltedPicture < Minitest::Test
       nil
     end
     every_pixel { |x, y| model.screen.pixel(x, y) }
+  end
+
+  # The picture of each frame as +run+ plays +game+ to its stop.
+  private def pictures_of(run, game)
+    seen = []
+    run.each_vblank { |_| seen << every_pixel { |x, y| run.screen.pixel(x, y) } }
+    run.run(game.program(console: :gba), frames: 30)
+    seen
   end
 
   private def every_pixel = (0...160).step(2).flat_map { |y| (0...240).step(2).map { |x| yield x, y } }

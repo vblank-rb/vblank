@@ -1433,9 +1433,10 @@ module VBlank
 
           # On a tear-free screen the camera is shown with the page painted with it, at the next
           # flip (ScreenEffects#emit_camera_axis). A stopped game has no next flip, so the camera
-          # is written as it stops, in the gap below the picture. The line being drawn is polled
-          # rather than waited for through an interrupt: a game can halt inside a timer's handler,
-          # where no interrupt arrives to end that wait. Uses ACC and TMP.
+          # is written as it stops, in the gap below the picture that follows one more drawing of
+          # it: the page shown at the last flip is seen as it was, and moved from then on. The line
+          # being drawn is polled rather than waited for through an interrupt: a game can halt
+          # inside a timer's handler, where no interrupt arrives to end that wait. Uses ACC and TMP.
           def emit_camera_shown_at_stop
             return unless @layout.camera_at_flip
 
@@ -1443,14 +1444,21 @@ module VBlank
             @emitter.emit(ASM.cmp_imm(ACC, MODE_BUFFERED))
             skip = @emitter.gensym
             @emitter.emit_branch(:bcond, skip, cond: :ne)
-            drawing = @emitter.gensym
             @emitter.emit_number(TMP, REG_VCOUNT)
-            @emitter.place_label(drawing)
-            @emitter.emit(ASM.load_halfword(ACC, TMP))
-            @emitter.emit(ASM.cmp_imm(ACC, SCREEN_HEIGHT))
-            @emitter.emit_branch(:bcond, drawing, cond: :lo) # lines 0 to 159 are the picture
+            emit_poll_line_while(:hs) # through this gap, so the page just shown is seen as it was
+            emit_poll_line_while(:lo) # ...then through the picture, to the next gap
             @effects.emit_camera_shown_with_page
             @emitter.place_label(skip)
+          end
+
+          # Wait while the line being drawn, read at the address in TMP, compares with the picture's
+          # height as +cond+ says. Lines 0 to 159 are the picture.
+          def emit_poll_line_while(cond)
+            poll = @emitter.gensym
+            @emitter.place_label(poll)
+            @emitter.emit(ASM.load_halfword(ACC, TMP))
+            @emitter.emit(ASM.cmp_imm(ACC, SCREEN_HEIGHT))
+            @emitter.emit_branch(:bcond, poll, cond: cond)
           end
 
           # Present the page just drawn and start drawing the other one — the page
