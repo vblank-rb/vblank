@@ -45,6 +45,7 @@ module VBlank
         class LayerSolidWhileFading
           NAME = :layer_solid_while_fading
           PLAIN_NAME = "a see-through layer while a placed fade runs"
+          TOPIC = :effects
 
           def detect(program)
             layer = IR::Fading.layer_fade_preserves(program)

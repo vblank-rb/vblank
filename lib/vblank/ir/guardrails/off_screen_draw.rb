@@ -37,6 +37,7 @@ module VBlank
         class OffScreenDraw
           NAME = :off_screen_draw
           PLAIN_NAME = "drawing off the screen"
+          TOPIC = :backgrounds
 
           # Warn for every draw whose fully-known footprint misses the screen of the console the
           # program was built for.

@@ -150,6 +150,7 @@ module VBlank
         class NeedsGameLoop
           NAME = :follow_camera_needs_game_loop  # :nodoc:
           PLAIN_NAME = "a follow camera with no frames to run on"  # :nodoc:
+          TOPIC = :backgrounds  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game follows a character with `camera_follows`, but it has no " \

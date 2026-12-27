@@ -53,6 +53,7 @@ module VBlank
         class EmptyTiledScreen
           NAME = :empty_tiled_screen
           PLAIN_NAME = "a tiled screen with nothing on it"
+          TOPIC = :backgrounds
 
           def detect(program)
             return [] unless only_tiled?(program)

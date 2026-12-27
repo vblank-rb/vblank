@@ -49,6 +49,7 @@ module VBlank
         class HeldFadeCannotShare
           NAME = :held_fade_cannot_share
           PLAIN_NAME = "a fade held to a rectangle beside something that needs the same part of the display"
+          TOPIC = :effects
 
           def detect(program)
             return [] unless program.described_console.blends

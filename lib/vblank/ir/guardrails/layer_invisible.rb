@@ -35,6 +35,7 @@ module VBlank
         class LayerInvisible
           NAME = :layer_invisible
           PLAIN_NAME = "a layer too see-through to see"
+          TOPIC = :backgrounds
 
           # Nothing is said about an amount the game works out — the same silence
           # FadeNeverLifted and TintNeverLifted keep, and for the same reason: a variable

@@ -35,6 +35,7 @@ module VBlank
         class SongLoopsIntoSilence
           NAME = :song_loops_into_silence
           PLAIN_NAME = "a song that is silent after its first time through"
+          TOPIC = :sound
 
           def detect(program)
             program.walk.select { |node| node.kind == :song }.filter_map do |song|

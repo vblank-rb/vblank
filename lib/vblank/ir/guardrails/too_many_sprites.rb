@@ -79,6 +79,7 @@ module VBlank
         class TooManySprites
           NAME = :too_many_sprites
           PLAIN_NAME = "more sprites than a game can keep places for"
+          TOPIC = :sprites
 
           #
           # Whether a sprite keeps its rows on every screen is the console's: one whose build settles each

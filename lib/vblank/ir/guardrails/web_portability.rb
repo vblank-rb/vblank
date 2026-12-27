@@ -48,6 +48,7 @@ module VBlank
         class WebPortability
           NAME = :web_portability
           PLAIN_NAME = "a step a browser cannot run"
+          TOPIC = :console
 
           # What each console-only kind is, said for a person, and what to write instead. A kind
           # with no words here is still found (Portability decides that), and is said in the

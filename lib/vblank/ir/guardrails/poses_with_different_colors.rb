@@ -61,6 +61,7 @@ module VBlank
         class PosesWithDifferentColors
           NAME = :poses_with_different_colors
           PLAIN_NAME = "a sprite whose pictures have different lists of colors"
+          TOPIC = :sprites
 
           # +arrays+ is Builder#collections_from_arrays (#told_of), so a message names the Array.
           def initialize(arrays: {})

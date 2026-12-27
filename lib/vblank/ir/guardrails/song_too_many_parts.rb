@@ -45,6 +45,7 @@ module VBlank
         class SongTooManyParts
           NAME = :song_too_many_parts
           PLAIN_NAME = "a song with more parts than there are voices to play them"
+          TOPIC = :sound
 
           # Each voice a part can play on: how many of that kind a song may have, and what the
           # message calls it. Kept together so a message and a limit cannot drift apart.

@@ -32,6 +32,7 @@ module VBlank
         class BlackShowsBackdrop
           NAME = :black_shows_backdrop
           PLAIN_NAME = "black tiles over a backdrop of another color"
+          TOPIC = :backgrounds
 
           # Every colour channel of a colour the console draws: the low 15 bits.
           COLOR_BITS = 0x7FFF

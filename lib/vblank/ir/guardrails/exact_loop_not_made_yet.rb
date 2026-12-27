@@ -17,6 +17,7 @@ module VBlank
         class ExactLoopNotMadeYet
           NAME = :exact_loop_not_made_yet
           PLAIN_NAME = "a loop that keeps a fraction of a frame, which the console's build does not make yet"
+          TOPIC = :sound
 
           # The consoles whose builds make it.
           MADE = %i[genesis].freeze

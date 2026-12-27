@@ -27,6 +27,7 @@ module VBlank
         class NumberPast32Bits
           NAME = :number_past_32_bits
           PLAIN_NAME = "a number past 32 bits"
+          TOPIC = :data
 
           def detect(program)
             program.walk.filter_map do |node|

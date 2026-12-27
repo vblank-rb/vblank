@@ -25,6 +25,7 @@ module VBlank
         class EffectTimerTooFast
           NAME = :effect_timer_too_fast
           PLAIN_NAME = "sound effects on a timer too fast for a frame"
+          TOPIC = :sound
 
           def detect(program)
             console = program.described_console

@@ -17,6 +17,7 @@ module VBlank
         class PartLoopNotMadeYet
           NAME = :part_loop_not_made_yet
           PLAIN_NAME = "a part that loops on its own, which the console's build does not make yet"
+          TOPIC = :sound
 
           # The consoles whose builds make it.
           MADE = %i[genesis].freeze

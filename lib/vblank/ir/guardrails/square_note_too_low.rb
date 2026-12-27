@@ -45,6 +45,7 @@ module VBlank
         class SquareNoteTooLow
           NAME = :square_note_too_low
           PLAIN_NAME = "a square-wave note lower than the voice can play"
+          TOPIC = :sound
 
           def detect(program)
             lowest = program.described_console.lowest_square_hz or return []

@@ -74,6 +74,7 @@ module VBlank
         class LoopDrawingOnAnotherScreen
           NAME = :loop_drawing_on_another_screen
           PLAIN_NAME = "drawing from the game loop that another screen does not show"
+          TOPIC = :backgrounds
 
           # The words for a screen of each kind that draws into a painted picture.
           SCREEN_WORDS = { Modes::DIRECT => "plain painted", Modes::BUFFERED => "tear-free" }.freeze

@@ -139,6 +139,7 @@ module VBlank
         class NeedsGameLoop
           NAME = :shake_needs_game_loop  # :nodoc:
           PLAIN_NAME = "a shake with no frames to run on"  # :nodoc:
+          TOPIC = :effects  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game shakes the screen with `shake_screen`, but it has no " \

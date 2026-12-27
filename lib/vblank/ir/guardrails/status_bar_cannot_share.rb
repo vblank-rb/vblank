@@ -53,6 +53,7 @@ module VBlank
         class StatusBarCannotShare
           NAME = :status_bar_cannot_share
           PLAIN_NAME = "a status bar beside something that needs the same part of the display"
+          TOPIC = :backgrounds
 
           def detect(program)
             bar = program.walk.find { |node| node.kind == :background && node.bar? }

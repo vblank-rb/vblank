@@ -45,6 +45,7 @@ module VBlank
         class InterruptFromCartridge
           NAME = :interrupt_from_cartridge
           PLAIN_NAME = "the routine that answers the display, left out by `fast: true`"
+          TOPIC = :speed
 
           # The most routines the warning names, so a game that insists on many reads one line.
           NAMED = 3

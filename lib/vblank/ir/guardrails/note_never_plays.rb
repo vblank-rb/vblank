@@ -55,6 +55,7 @@ module VBlank
         class NoteNeverPlays
           NAME = :note_never_plays
           PLAIN_NAME = "a song note that the music can never reach"
+          TOPIC = :sound
 
           def detect(program)
             program.walk.select { |node| node.kind == :song }.flat_map do |song|

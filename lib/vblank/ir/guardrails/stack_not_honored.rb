@@ -53,6 +53,7 @@ module VBlank
         class StackNotHonored
           NAME = :stack_not_honored
           PLAIN_NAME = "a stack the screen cannot show"
+          TOPIC = :backgrounds
 
           # @param sprites [Array<Sprite>] the build's software sprites, in the order
           #   they were declared — a sprite's layer lives on its handle rather than in

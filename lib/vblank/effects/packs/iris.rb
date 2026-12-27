@@ -237,6 +237,7 @@ module VBlank
         class IrisOutNeverIn
           NAME = :iris_out_never_in  # :nodoc:
           PLAIN_NAME = "an iris out with no iris in"  # :nodoc:
+          TOPIC = :effects  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game calls `iris_out` and never calls `iris_in`. The circle closes and the " \

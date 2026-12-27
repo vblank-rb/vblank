@@ -35,6 +35,7 @@ module VBlank
         class ManualSpriteBlit
           NAME = :manual_sprite_blit
           PLAIN_NAME = "a sprite drawn by hand"
+          TOPIC = :sprites
 
           SPRITE_OPS = %i[save_region restore_region].freeze
 

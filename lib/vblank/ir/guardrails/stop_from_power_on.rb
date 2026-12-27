@@ -39,6 +39,7 @@ module VBlank
         class StopFromPowerOn
           NAME = :stop_from_power_on
           PLAIN_NAME = "an error the game raises as it plays"
+          TOPIC = :data
 
           # Statements of control that hand on to the next line, or only declare a routine.
           PASSED_KINDS = %i[wait_vblank timer_start timer_stop func].freeze

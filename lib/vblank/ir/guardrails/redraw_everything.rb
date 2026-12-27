@@ -40,6 +40,7 @@ module VBlank
         class RedrawEverything
           NAME = :redraw_everything
           PLAIN_NAME = "a frame that repaints everything"
+          TOPIC = :speed
 
           # The pixel-drawing ops (draw is a category, but it also covers `screen`,
           # a mode-set, which isn't painting).

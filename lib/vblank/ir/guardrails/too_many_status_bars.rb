@@ -28,6 +28,7 @@ module VBlank
         class TooManyStatusBars
           NAME = :too_many_status_bars
           PLAIN_NAME = "more than one status bar on one screen"
+          TOPIC = :backgrounds
 
           def detect(program)
             Stacking.screenfuls(program).each do |screenful|

@@ -25,6 +25,7 @@ module VBlank
         class DrawnThingInNoArray
           NAME = :drawn_thing_in_no_array
           PLAIN_NAME = "a Struct drawn as sprites that no Array draws"
+          TOPIC = :sprites
 
           # @param things [Array<RubyCompiler::UndrawnThing>]
           def initialize(things)

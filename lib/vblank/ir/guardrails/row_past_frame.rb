@@ -19,6 +19,7 @@ module VBlank
         class RowPastFrame
           NAME = :row_past_frame
           PLAIN_NAME = "a request at a row past the frame"
+          TOPIC = :sound
 
           def detect(program)
             console = program.described_console

@@ -46,6 +46,7 @@ module VBlank
 
           NAME = :seed_in_loop
           PLAIN_NAME = "a seed set every frame"
+          TOPIC = :speed
 
           def detect(program)
             per_frame = per_frame_func_names(program)

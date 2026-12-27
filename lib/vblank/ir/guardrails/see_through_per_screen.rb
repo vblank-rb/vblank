@@ -45,6 +45,7 @@ module VBlank
         class SeeThroughPerScreen
           NAME = :see_through_per_screen
           PLAIN_NAME = "two see-through layers on one screen"
+          TOPIC = :backgrounds
 
           def detect(program)
             return [] unless program.described_console.blends

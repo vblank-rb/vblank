@@ -22,6 +22,7 @@ module VBlank
         class OutsideDataCopied
           NAME = :outside_data_copied
           PLAIN_NAME = "big data outside the game that is not frozen"
+          TOPIC = :data
 
           # @param copied [Array<RubyCompiler::OutsideState::CopiedData>]
           def initialize(copied)

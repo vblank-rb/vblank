@@ -41,6 +41,7 @@ module VBlank
         class ListFilledByLoop
           NAME = :list_filled_by_loop
           PLAIN_NAME = "an Array filled one item at a time"
+          TOPIC = :speed
 
           # +arrays+ are the lists a plain Ruby Array made, by name, with the local the game wrote
           # (Guardrails::BuildFacts), so the advice is the Array's start and not `full_of:`.

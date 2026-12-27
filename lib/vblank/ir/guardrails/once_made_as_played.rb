@@ -26,6 +26,7 @@ module VBlank
         class OnceMadeAsPlayed
           NAME = :once_made_as_played
           PLAIN_NAME = "a `once` that runs while the game plays"
+          TOPIC = :speed
 
           # @param notes [Array<RubyCompiler::Once::Note>] one for each such once
           def initialize(notes)

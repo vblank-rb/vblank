@@ -55,6 +55,7 @@ module VBlank
         class ScreenInsideScene
           NAME = :screen_inside_scene
           PLAIN_NAME = "a screen change part way through the game"
+          TOPIC = :backgrounds
 
           SCENE_PREFIX = "_scene_"
 

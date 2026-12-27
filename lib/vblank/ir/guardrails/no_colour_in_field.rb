@@ -23,6 +23,7 @@ module VBlank
         class NoColourInField
           NAME = :no_colour_in_field
           PLAIN_NAME = "a name that is no colour in a field a draw reads"
+          TOPIC = :sprites
 
           # One warning: the +name+ written at +written+, drawn in by +verb+ at +drawn+.
           Note = Data.define(:name, :written, :verb, :drawn)

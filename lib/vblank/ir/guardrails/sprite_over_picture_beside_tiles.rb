@@ -30,6 +30,7 @@ module VBlank
         class SpriteOverPictureBesideTiles
           NAME = :sprite_over_picture_beside_tiles
           PLAIN_NAME = "a sprite shown over a painted screen in a game that also has a tiled screen"
+          TOPIC = :sprites
 
           def detect(program)
             sprite = IR::SpritesOverPicture.first_in(program)

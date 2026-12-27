@@ -25,6 +25,7 @@ module VBlank
         class ObjectRoomGuessed
           NAME = :object_room_guessed
           PLAIN_NAME = "a room of objects whose size the game did not set"
+          TOPIC = :data
 
           # @param rooms [Array<RubyCompiler::ObjectRoom>] each room the game did not size
           def initialize(rooms)

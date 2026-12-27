@@ -46,6 +46,7 @@ module VBlank
         class RoutineNeverCalled
           NAME = :routine_never_called
           PLAIN_NAME = "a routine nothing calls"
+          TOPIC = :data
 
           def detect(program)
             routines = FrameReach.index_funcs(program)

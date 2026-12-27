@@ -323,6 +323,7 @@ module VBlank
   end
 end
 
+require_relative "guardrails/topics"
 require_relative "guardrails/frame_reach"
 require_relative "guardrails/tiled_display" # shared by the two tiled-screen checks below
 require_relative "guardrails/empty_tiled_screen"

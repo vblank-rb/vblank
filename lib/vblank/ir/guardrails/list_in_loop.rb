@@ -37,6 +37,7 @@ module VBlank
 
           NAME = :list_in_loop
           PLAIN_NAME = "an Array made again every frame"
+          TOPIC = :speed
 
           # +arrays+ are the lists a plain Ruby Array made, by name, with the local the game wrote
           # (Guardrails::BuildFacts), so the warning names the Array and not a `list` line.

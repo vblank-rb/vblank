@@ -39,6 +39,7 @@ module VBlank
         class SpriteInBlocksKeptFromFade
           NAME = :sprite_in_blocks_kept_from_fade
           PLAIN_NAME = "a sprite in blocks that a fade is kept off"
+          TOPIC = :effects
 
           def detect(program)
             places = Backends::Blocks.places(program)

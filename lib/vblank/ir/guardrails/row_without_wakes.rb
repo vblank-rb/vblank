@@ -18,6 +18,7 @@ module VBlank
         class RowWithoutWakes
           NAME = :row_without_wakes
           PLAIN_NAME = "a request at a row with no sound driver wakes"
+          TOPIC = :sound
 
           MESSAGE = "A request has `sent_after_rows:`, and the game's sound driver has no wakes. A row says where in " \
                     "the frame the driver picks the request up. To fix this, give `sound_driver` an " \

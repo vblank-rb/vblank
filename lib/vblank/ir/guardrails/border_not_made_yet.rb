@@ -47,6 +47,7 @@ module VBlank
         class BorderNotMadeYet
           NAME = :border_not_made_yet
           PLAIN_NAME = "a part of a game that a build with a border does not make yet"
+          TOPIC = :console
 
           def detect(program)
             console = program.described_console

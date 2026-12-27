@@ -153,6 +153,7 @@ module VBlank
         class FadedOutNeverIn
           NAME = :music_faded_out_never_in  # :nodoc:
           PLAIN_NAME = "music faded out and never brought back"  # :nodoc:
+          TOPIC = :sound  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game calls `fade_music_out` and never calls `fade_music_in`. A song that " \

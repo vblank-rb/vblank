@@ -20,6 +20,7 @@ module VBlank
         class PictureUnknown
           NAME = :picture_unknown
           PLAIN_NAME = "a picture that is not there"
+          TOPIC = :sprites
 
           def detect(program)
             pictures = picture_names(program)

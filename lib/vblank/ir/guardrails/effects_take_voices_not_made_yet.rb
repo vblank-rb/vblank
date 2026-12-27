@@ -16,6 +16,7 @@ module VBlank
         class EffectsTakeVoicesNotMadeYet
           NAME = :effects_take_voices_not_made_yet
           PLAIN_NAME = "a sound effect that takes a voice from the song for good, which the console's build does not make yet"
+          TOPIC = :sound
 
           # The consoles whose builds make it.
           MADE = %i[genesis].freeze

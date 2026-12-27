@@ -21,6 +21,7 @@ module VBlank
         class EffectTuneTempoUnknown
           NAME = :effect_tune_tempo_unknown
           PLAIN_NAME = "sound effects on the tempo of a song that has none"
+          TOPIC = :sound
 
           def detect(program)
             return [] unless Tunes.effects_on_tune_tempo?(program)

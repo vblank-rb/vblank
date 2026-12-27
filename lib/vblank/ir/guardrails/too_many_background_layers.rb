@@ -66,6 +66,7 @@ module VBlank
         class TooManyBackgroundLayers
           NAME = :too_many_background_layers
           PLAIN_NAME = "more backgrounds than the console stacks"
+          TOPIC = :backgrounds
 
           def detect(program)
             # A `background` on a bitmap screen is stamped into that screen's one picture

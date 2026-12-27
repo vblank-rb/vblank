@@ -39,6 +39,7 @@ module VBlank
         class OrphanedCondition
           NAME = :orphaned_condition
           PLAIN_NAME = "a test nothing branched on"
+          TOPIC = :data
 
           # @param pending [Array<Condition>] the Conditions built but never used
           # @param thrown_away [Array<Condition>] the tests game code made on a line of their own

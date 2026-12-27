@@ -48,6 +48,7 @@ module VBlank
         class BoxedBackgroundCannotShare
           NAME = :boxed_background_cannot_share
           PLAIN_NAME = "a background held to a box beside something that needs the same part of the display"
+          TOPIC = :backgrounds
 
           def detect(program)
             # A line that only ever shows a background everywhere (held 0, written in the program)

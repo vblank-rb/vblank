@@ -27,6 +27,7 @@ module VBlank
         class BackgroundAcrossTurningScreen
           NAME = :background_across_turning_screen
           PLAIN_NAME = "a background that a turning screen does not keep"
+          TOPIC = :backgrounds
 
           def detect(program)
             return [] unless program.kind == :program && program.described_build.drops_backgrounds_across_turning_screen

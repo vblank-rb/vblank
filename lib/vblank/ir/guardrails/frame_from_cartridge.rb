@@ -101,6 +101,7 @@ module VBlank
         class FrameFromCartridge
           NAME = :frame_from_cartridge
           PLAIN_NAME = "the game loop running from the cartridge"
+          TOPIC = :speed
 
           # What both warnings say of code left in the cartridge.
           SLOWER = "at about two and a half times slower than it could"

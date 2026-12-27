@@ -22,6 +22,7 @@ module VBlank
         class PlayedTextLarge
           NAME = :played_text_large
           PLAIN_NAME = "text the game works out that can be long"
+          TOPIC = :data
 
           # More characters than this is large. A line of words and up to three numbers is under it.
           MOST_SMALL_CHARACTERS = 40

@@ -215,6 +215,7 @@ module VBlank
         class NeedsGameLoop
           NAME = :pixelate_needs_game_loop  # :nodoc:
           PLAIN_NAME = "a pixelate with no frames to run on"  # :nodoc:
+          TOPIC = :effects  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game pixelates the screen with `pixelate_out` or `pixelate_in`, but it has " \
@@ -251,6 +252,7 @@ module VBlank
         class PixelatedOutNeverIn
           NAME = :pixelated_out_never_in  # :nodoc:
           PLAIN_NAME = "a pixelate out with no pixelate in"  # :nodoc:
+          TOPIC = :effects  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game calls `pixelate_out` and never calls `pixelate_in`. The picture stays " \

@@ -319,6 +319,7 @@ module VBlank
         class NeedsGameLoop
           NAME = :menu_needs_game_loop  # :nodoc:
           PLAIN_NAME = "a menu with no frames to run on"  # :nodoc:
+          TOPIC = :backgrounds  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game declares a menu, but it has no `game_loop`. A menu reads the " \

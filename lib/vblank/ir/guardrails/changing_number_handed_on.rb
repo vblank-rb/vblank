@@ -25,6 +25,7 @@ module VBlank
         class ChangingNumberHandedOn
           NAME = :changing_number_handed_on
           PLAIN_NAME = "a number handed on in setup that the game changes later"
+          TOPIC = :data
 
           # @param handed [Array<RubyCompiler::ChangingNumbers::HandedOn>]
           def initialize(handed)

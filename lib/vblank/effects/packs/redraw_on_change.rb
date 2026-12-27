@@ -214,6 +214,7 @@ module VBlank
         class NeverDrawn
           NAME = :redraw_on_change_never_drawn  # :nodoc:
           PLAIN_NAME = "a picture that is never drawn"  # :nodoc:
+          TOPIC = :sprites  # :nodoc:
 
           def detect(program)
             declared(program).filter_map do |routine|

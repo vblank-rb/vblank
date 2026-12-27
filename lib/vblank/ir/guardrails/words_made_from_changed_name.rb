@@ -26,6 +26,7 @@ module VBlank
         class WordsMadeFromChangedName
           NAME = :words_made_from_changed_name
           PLAIN_NAME = "words made in setup from a number that the game changes later"
+          TOPIC = :data
 
           # @param made [Array<RubyCompiler::ReadingVerbs::SetupWordTests::MadeFromChangedName,
           #   RubyCompiler::ReadingVerbs::SetupWordTests::ReadByMethod,

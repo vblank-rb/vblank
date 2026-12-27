@@ -39,6 +39,7 @@ module VBlank
         class SpriteClearedEachFrame
           NAME = :sprite_cleared_each_frame
           PLAIN_NAME = "a sprite cleared every frame"
+          TOPIC = :sprites
 
           # Ops only a sprite's repaint emits — the tell that a sprite lives in a loop.
           SPRITE_OPS = %i[save_region restore_region].freeze

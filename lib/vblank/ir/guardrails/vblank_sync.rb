@@ -37,6 +37,7 @@ module VBlank
         class VblankSync
           NAME = :vblank_sync
           PLAIN_NAME = "a game loop that never waits for the screen"
+          TOPIC = :speed
 
           PROBLEM =
             "This game loop never waits for the screen to refresh. So it runs " \

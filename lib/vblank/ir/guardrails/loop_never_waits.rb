@@ -42,6 +42,7 @@ module VBlank
         class LoopNeverWaits
           NAME = :loop_never_waits
           PLAIN_NAME = "a loop with no wait for the next frame"
+          TOPIC = :speed
 
           # The biggest number the game's arithmetic holds. A `while` has no count of its own,
           # and a loop in the game must be given one.

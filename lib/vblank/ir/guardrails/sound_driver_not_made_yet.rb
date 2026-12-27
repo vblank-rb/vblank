@@ -34,6 +34,7 @@ module VBlank
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"
+          TOPIC = :sound
 
           # A change of the clock to the timer that waits longer for its first wake than the console
           # can count, in seconds.

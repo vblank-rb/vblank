@@ -41,6 +41,7 @@ module VBlank
         class CrowdedSpriteRows
           NAME = :crowded_sprite_rows
           PLAIN_NAME = "a row with more sprites than the console draws"
+          TOPIC = :sprites
 
           # The most ways of showing their pictures that the certain sprites of a row are tried in.
           MOST_POSE_CHOICES = 64

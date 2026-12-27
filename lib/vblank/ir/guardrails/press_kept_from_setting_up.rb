@@ -30,6 +30,7 @@ module VBlank
         class PressKeptFromSettingUp
           NAME = :press_kept_from_setting_up
           PLAIN_NAME = "a button read while the game sets up, and used as it plays"
+          TOPIC = :data
 
           # @param kept [Array<Builder::KeptButton>] one for each line
           def initialize(kept)

@@ -34,6 +34,7 @@ module VBlank
         class ClockNeverAsked
           NAME = :clock_never_asked
           PLAIN_NAME = "the time read without asking for a clock"
+          TOPIC = :console
 
           def detect(program)
             readings = program.walk.select { |node| node.kind == :clock }

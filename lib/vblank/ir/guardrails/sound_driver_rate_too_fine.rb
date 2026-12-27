@@ -23,6 +23,7 @@ module VBlank
         class SoundDriverRateTooFine
           NAME = :sound_driver_rate_too_fine
           PLAIN_NAME = "a sound driver wake rate that cannot be counted exactly"
+          TOPIC = :sound
 
           # The most a runtime keeps a wake or a frame in, in units of the clock.
           MOST_UNITS = 2**31

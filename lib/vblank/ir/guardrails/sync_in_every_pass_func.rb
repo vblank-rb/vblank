@@ -22,6 +22,7 @@ module VBlank
         class SyncInEveryPassFunc
           NAME = :sync_in_every_pass_func
           PLAIN_NAME = "a wait for the screen in every pass"
+          TOPIC = :speed
 
           # +waits+ is a Builder::WaitEveryPass for each such func.
           def initialize(waits)

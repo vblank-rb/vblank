@@ -27,6 +27,7 @@ module VBlank
         class SongInstrumentUnknown
           NAME = :song_instrument_unknown
           PLAIN_NAME = "a song part that plays an instrument the game does not have"
+          TOPIC = :sound
 
           def detect(program)
             declared = program.walk.filter_map { |node| node.name if node.kind == :sample }

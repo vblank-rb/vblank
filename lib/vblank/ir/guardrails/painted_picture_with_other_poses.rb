@@ -37,6 +37,7 @@ module VBlank
         class PaintedPictureWithOtherPoses
           NAME = :painted_picture_with_other_poses
           PLAIN_NAME = "a painted picture beside other poses"
+          TOPIC = :sprites
 
           def detect(program)
             painted = program.walk.filter_map { |node| node.picture if node.kind == :tile_run }

@@ -23,6 +23,7 @@ module VBlank
         class BackgroundHiddenByPaintedScreen
           NAME = :background_hidden_by_painted_screen
           PLAIN_NAME = "a background that a painted screen does not show"
+          TOPIC = :backgrounds
 
           def detect(program)
             return [] unless program.kind == :program

@@ -48,6 +48,7 @@ module VBlank
         class ChannelConflict
           NAME = :channel_conflict
           PLAIN_NAME = "a sound effect and a song that share a voice"
+          TOPIC = :sound
 
           # Which verb plays each voice, and what to call the voice in the message.
           EFFECTS = { beep: "beeps", wave: "wave tones", noise: "noise hits" }.freeze

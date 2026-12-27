@@ -42,6 +42,7 @@ module VBlank
         class BiggerPixelsNotMadeYet
           NAME = :bigger_pixels_not_made_yet
           PLAIN_NAME = "a part of a game that big pixels do not make yet"
+          TOPIC = :backgrounds
 
           def detect(program)
             return [] unless program.kind == :program && program.pixel_size.to_i > 1

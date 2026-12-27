@@ -303,6 +303,7 @@ module VBlank
         class NeedsGameLoop
           NAME = :fade_needs_game_loop  # :nodoc:
           PLAIN_NAME = "a fade with no frames to run on"  # :nodoc:
+          TOPIC = :effects  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game fades the screen with `fade_out`, `fade_in` or `flash_screen`, " \
@@ -362,6 +363,7 @@ module VBlank
         class FadedOutNeverIn
           NAME = :faded_out_never_in  # :nodoc:
           PLAIN_NAME = "a fade out with no fade in"  # :nodoc:
+          TOPIC = :effects  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game calls `fade_out` and never calls `fade_in`. A full fade blends " \

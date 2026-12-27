@@ -19,6 +19,7 @@ module VBlank
         class NameNoVerbTakes
           NAME = :name_no_verb_takes
           PLAIN_NAME = "a name that a verb does not take"
+          TOPIC = :data
 
           # One warning: +verb+ at +line+ can be given +name+ (nil too), which it does not take.
           # A sound verb says what kind of thing it takes (+noun+) and lists them (+taken+). Any

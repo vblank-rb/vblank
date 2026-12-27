@@ -22,6 +22,7 @@ module VBlank
         class HiddenGameMethod
           NAME = :hidden_game_method
           PLAIN_NAME = "a method of the game's with the name of a method of VBlank"
+          TOPIC = :data
 
           # @param hidden [Array<RubyCompiler::GameFiles::HiddenMethod>] one for each name
           def initialize(hidden)

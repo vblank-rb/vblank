@@ -38,6 +38,7 @@ module VBlank
         class DroppedFrameSync
           NAME = :dropped_frame_sync
           PLAIN_NAME = "a dropped wait for the screen"
+          TOPIC = :speed
 
           MESSAGE =
             "This game has a `wait_vblank` straight in its `game_loop` or a scene. " \

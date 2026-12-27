@@ -27,6 +27,7 @@ module VBlank
         class SongNeedsFrames
           NAME = :song_needs_frames
           PLAIN_NAME = "a song with no frames to play on"
+          TOPIC = :sound
 
           MESSAGE =
             "This game plays a song or a sound effect, but it never waits for the screen. " \

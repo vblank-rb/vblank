@@ -70,6 +70,7 @@ module VBlank
         class LightCannotShare
           NAME = :light_cannot_share
           PLAIN_NAME = "a light beside something that needs the same part of the display"
+          TOPIC = :effects
 
           # How the game came to have a light, said the way the author wrote it: an iris gives
           # a game a light as well as `spotlight` does.

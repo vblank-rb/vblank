@@ -21,6 +21,7 @@ module VBlank
         class EffectAtCallOnTimer
           NAME = :effect_at_call_on_timer
           PLAIN_NAME = "a sound effect on a timer started where it is asked"
+          TOPIC = :sound
 
           def detect(program)
             return [] if stamped_at_call?(program)

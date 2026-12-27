@@ -49,6 +49,7 @@ module VBlank
         class BitmapDrawOnTiled
           NAME = :bitmap_draw_on_tiled
           PLAIN_NAME = "drawing the tiled screen cannot show"
+          TOPIC = :backgrounds
 
           # The screen modes this check covers — both paint with tile hardware
           # (backgrounds + sprites), neither has a framebuffer a bitmap draw can land in.

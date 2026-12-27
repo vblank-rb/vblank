@@ -120,6 +120,7 @@ module VBlank
         class NeedsGameLoop
           NAME = :pulse_needs_game_loop  # :nodoc:
           PLAIN_NAME = "a pulse with no frames to run on"  # :nodoc:
+          TOPIC = :effects  # :nodoc:
 
           MESSAGE =  # :nodoc:
             "This game pulses a sprite with `pulse`, but it has no `game_loop`. A pulse " \

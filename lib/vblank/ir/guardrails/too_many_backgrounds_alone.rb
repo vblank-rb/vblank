@@ -31,6 +31,7 @@ module VBlank
         class TooManyBackgroundsAlone
           NAME = :too_many_backgrounds_alone
           PLAIN_NAME = "more than one background shown alone above a row on one screen"
+          TOPIC = :backgrounds
 
           def detect(program)
             Stacking.screenfuls(program).each do |screenful|

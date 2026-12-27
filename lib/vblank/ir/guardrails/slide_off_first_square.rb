@@ -29,6 +29,7 @@ module VBlank
         class SlideOffFirstSquare
           NAME = :slide_off_first_square
           PLAIN_NAME = "a slide on a square part that is not the song's first"
+          TOPIC = :sound
 
           def detect(program)
             program.walk.select { |node| node.kind == :song }.flat_map do |song|

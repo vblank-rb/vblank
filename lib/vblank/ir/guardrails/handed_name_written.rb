@@ -30,6 +30,7 @@ module VBlank
         class HandedNameWritten
           NAME = :handed_name_written
           PLAIN_NAME = "a line that writes to a name and not to the game variable it holds"
+          TOPIC = :data
 
           # @param writes [Array<Builder::HandedNameWrite>] one for each line
           def initialize(writes)

@@ -22,6 +22,7 @@ module VBlank
         class ArrayRoomGuessed
           NAME = :array_room_guessed
           PLAIN_NAME = "an Array whose room the game did not set"
+          TOPIC = :data
 
           # @param rooms [Array<RubyCompiler::ArrayRoom>] each Array the game adds to and did not size
           def initialize(rooms)

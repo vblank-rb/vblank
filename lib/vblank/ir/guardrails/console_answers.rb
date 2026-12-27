@@ -30,6 +30,7 @@ module VBlank
         class ConsoleAnswers
           NAME = :console_answers
           PLAIN_NAME = "something the console cannot do"
+          TOPIC = :console
 
           # +leaves_unmade+ says nothing of what only the console's own build does not make yet,
           # for a program a computer's build plays.

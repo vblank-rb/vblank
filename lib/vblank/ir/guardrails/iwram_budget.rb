@@ -118,6 +118,7 @@ module VBlank
         class IwramBudget
           NAME = :iwram_budget
           PLAIN_NAME = "the #{Messages::PlainWords::QUICK_MEMORY} budget".freeze
+          TOPIC = :speed
 
           # A variable or a list slot is a word: 4 bytes.
           WORD = 4

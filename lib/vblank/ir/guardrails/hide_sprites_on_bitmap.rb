@@ -35,6 +35,7 @@ module VBlank
         class HideSpritesOnBitmap
           NAME = :hide_sprites_on_bitmap
           PLAIN_NAME = "hiding every sprite on a bitmap screen"
+          TOPIC = :sprites
 
           def detect(program)
             modes = Modes.resolve(program)

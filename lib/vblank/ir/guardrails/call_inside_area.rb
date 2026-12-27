@@ -46,6 +46,7 @@ module VBlank
         class CallInsideArea
           NAME = :call_inside_area
           PLAIN_NAME = "a routine called inside an area"
+          TOPIC = :backgrounds
 
           # Every draw op `inside` actually clips on the console — see
           # IR::Backends::GBA::Lowering#draw_area and the framebuffer clip bounds it

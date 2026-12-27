@@ -58,6 +58,7 @@ module VBlank
         class OrphanedExpression
           NAME = :orphaned_expression
           PLAIN_NAME = "a number worked out and thrown away"
+          TOPIC = :data
 
           # @param expressions [Array<Value>] every expression Value the build made
           def initialize(expressions)
