@@ -165,6 +165,11 @@ module VBlank
             CELL_PIECE_BYTES = 256
             # The most of a map copied at once: a quarter of a 64×64 map, half of what a blank holds.
             MAP_PIECE = 2048
+            # The lines of the blank allowed for setting the cell copies going, besides their bytes.
+            CELL_SETUP_LINES = 1
+            # The console's own two tables sent in the blank: the sprite table and the colors.
+            SPRITE_TABLE_BYTES = 544
+            COLOR_TABLE_BYTES = 512
             # A status bar's top row, its layer, whether either changed since the last blank, and the
             # table of lines the copying engine's channel 1 writes TM from (see the top).
             BAR = "rt bar"
@@ -2291,6 +2296,40 @@ module VBlank
               asm.label("rt_upload_cells_done")
             end
 
+            # The blank's copies of a game with a big map: its strips and whole views first, which
+            # go into cells the screen does not show, then the cells the pass changed, in the blank
+            # that sends the sprite table and the scroll. So a changed cell never shows on the old
+            # view a frame before its own comes. Room is asked for the cells and what follows them
+            # at once, and what follows does not ask again (rt_upload_together_reserved). The cells
+            # are counted a quarter over, and CELL_SETUP_LINES more, for setting their copies going.
+            def emit_big_map_and_cells_upload(asm, memory, work)
+              asm.jsr(asm.abs("rt_stream_upload"))
+              bytes = asm.direct(work)
+              asm.lda(asm.abs(memory[CELLS]))
+              asm.bne("rt_upload_big_map_cells")
+              asm.jump("rt_upload_big_map_no_cells")
+              asm.label("rt_upload_big_map_cells")
+              asm.sta(bytes)
+              2.times { asm.asl } # four bytes a cell
+              asm.clc
+              asm.adc(bytes) # and the quarter over
+              asm.clc
+              asm.adc(SPRITE_TABLE_BYTES + (CELL_SETUP_LINES * Blank::BYTES_A_LINE))
+              asm.sta(bytes)
+              asm.lda(asm.abs(memory[Tint::STATE] + Tint::CHANGED))
+              asm.beq("rt_upload_big_map_room")
+              asm.lda(bytes)
+              asm.clc
+              asm.adc(COLOR_TABLE_BYTES)
+              asm.sta(bytes)
+              asm.label("rt_upload_big_map_room")
+              asm.lda(bytes)
+              asm.jsr(asm.abs("rt_blank_room_with_registers"))
+              emit_cells_upload(asm, memory, work)
+              asm.jump("rt_upload_together_reserved")
+              asm.label("rt_upload_big_map_no_cells")
+            end
+
             # The copy in the blank, with the screen on (Blank says how). A map put up goes first, a
             # piece of MAP_PIECE bytes at a time as the blanks have room, with the old picture still
             # up; then the cells changed (#emit_cells_upload); then, together in one blank, the sprite
@@ -2369,20 +2408,23 @@ module VBlank
               emit_scene_tiles_upload(asm, memory, work) if memory.reserved?(SCENE_TILES)
               emit_tile_run_upload(asm, memory, work, tile_runs, held_runs)
 
-              emit_cells_upload(asm, memory, work)
-              # After the cells: a strip rewrites each cell it covers from the map as it is now.
-              asm.jsr(asm.abs("rt_stream_upload")) if big_maps
+              if big_maps
+                emit_big_map_and_cells_upload(asm, memory, work)
+              else
+                emit_cells_upload(asm, memory, work)
+              end
 
               # Together: the sprite table whole, the colours if a fade or a tint moved them, and
               # each layer's map register, for a map just put up, and scroll.
               tint_changed = memory[Tint::STATE] + Tint::CHANGED
               asm.lda(asm.abs(tint_changed))
               asm.beq("rt_upload_together_bytes")
-              asm.lda(512)
+              asm.lda(COLOR_TABLE_BYTES)
               asm.label("rt_upload_together_bytes")
               asm.clc
-              asm.adc(544)
+              asm.adc(SPRITE_TABLE_BYTES)
               asm.jsr(asm.abs("rt_blank_room_with_registers"))
+              asm.label("rt_upload_together_reserved") if big_maps
               asm.stz(asm.abs(h::OAMADDL))
               emit_dma(asm, h::DMA_TO_ONE_PORT, h::OAMDATA, asm.imm(memory[SHADOW_OAM] & 0xFFFF),
                        memory[SHADOW_OAM] >> 16, 544)
