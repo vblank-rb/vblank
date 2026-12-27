@@ -59,7 +59,8 @@ module VBlank
           # the copy of the screen's interrupt it runs meanwhile after the rest, so a plain cartridge's places do not move.
           # +notes_apart+ holds the places the songs' notes apart are read through (Music, "A song's
           # notes apart"), for a try that knows they go apart.
-          def reserve(memory, carries, notes_apart: false)
+          # +map_places_read+ for a try whose code reads where a map is (MapPlaces).
+          def reserve(memory, carries, notes_apart: false, map_places_read: false)
             c = carries
             if c.doubled
               PaintDoubled.reserve(memory, band: c.shown_band,
@@ -75,7 +76,7 @@ module VBlank
                                     tile_runs: c.tile_runs, held_runs: c.held_runs, math_turns: c.math_turns,
                                     bar_covers: c.bar_covers, tile_sizes: c.tile_sizes, scene_tiles: c.scene_tiles,
                                     scene_background_tiles: c.scene_background_tiles, third_layer: c.third_layer, boxes: c.boxes,
-                                    sprites: c.sprites)
+                                    sprites: c.sprites, map_places_read: map_places_read)
             BigMaps.reserve(memory, third_layer: c.third_layer) if c.big_maps
             BackgroundBox.reserve(memory) if c.boxes
             Tint.reserve(memory, changing_colors: c.changing_colors, dims: c.dims, channel_fades: c.channel_fades)
@@ -136,8 +137,8 @@ module VBlank
                                       math_turns: c.math_turns, scene_bars: lowered[:scene_bars], third_layer: c.third_layer,
                                       cells_dropped: lowered[:cells_dropped],
                                       held_hides_sprites: c.held_hides_sprites, sprites_over_picture: c.sprites_over_picture,
-                                      sprites: c.sprites, big_maps: c.big_maps)
-            BigMaps.emit(asm, memory, s.big_maps, s.picture) if c.big_maps
+                                      sprites: c.sprites, big_maps: c.big_maps, map_placing: lowered[:map_placing])
+            BigMaps.emit(asm, memory, s.big_maps, s.picture, lowered[:map_placing]) if c.big_maps
             BackgroundBox.emit(asm, memory, s.picture) if c.boxes
             if c.doubled
               PaintDoubled.emit(asm, memory, s.paint, band: c.shown_band, columns: lowering.paints_columns?)
@@ -234,7 +235,8 @@ module VBlank
               big_tiles: lowering.big_tile_layers, recorded_parts: carries.songs && lowering.recorded_parts?,
               colors_shown: lowering.colors_shown, sprite_depths: !lowering.painted? && !lowering.sprite_depths.empty?,
               sprite_squares: lowering.sprite_squares?,
-              mostly_square: lowering.sprites_mostly_square?, scene_bars: lowering.scene_bars?, cells_dropped: lowering.cells_dropped? }
+              mostly_square: lowering.sprites_mostly_square?, scene_bars: lowering.scene_bars?, cells_dropped: lowering.cells_dropped?,
+              map_placing: lowering.map_placing }
           end
 
           def emit_sound_routines(asm, memory, carries, lowered, counted: false)

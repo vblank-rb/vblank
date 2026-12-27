@@ -31,6 +31,7 @@ require_relative "snes/runtime"
 require_relative "snes/chip_code"
 require_relative "snes/tile_bytes"
 require_relative "snes/art"
+require_relative "snes/map_places"
 require_relative "snes/painted_art"
 require_relative "snes/lowering/picture"
 require_relative "snes/lowering/big_maps"
@@ -147,13 +148,13 @@ module VBlank
         Tried = Data.define(:sprite_squares, :screen_colors, :sprite_colors, :sprite_tiles, :background_tiles,
                             :lean_square_scenes, :small_sprite_scenes, :one_sprite_tile_set, :scene_recordings,
                             :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart, :console_player,
-                            :squares_on_grid, :staggered_columns, :joined_pictures) do
+                            :squares_on_grid, :staggered_columns, :joined_pictures, :map_places_read) do
           # Everything the simple way: a game that fits so builds the bytes it always has.
           def self.first = new(sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                                background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [],
                                one_sprite_tile_set: false, scene_recordings: false, shared_held_lists: false,
                                far_tables: false, shared_pose_tiles: false, notes_apart: false, console_player: false,
-                               squares_on_grid: false, staggered_columns: true, joined_pictures: [])
+                               squares_on_grid: false, staggered_columns: true, joined_pictures: [], map_places_read: [])
         end
 
         # A try that fit: the cartridge, the settings and lowering it was made with, what the
@@ -353,7 +354,7 @@ module VBlank
                                                sprite_tiles: settings.sprite_tiles, background_tiles: settings.background_tiles,
                                                console_player: settings.console_player)
           SoundProgramRefusal.refuse!(program, chip: carries.chip?) unless settings.console_player
-          Runtime.reserve(memory, carries, notes_apart: settings.notes_apart)
+          Runtime.reserve(memory, carries, notes_apart: settings.notes_apart, map_places_read: !settings.map_places_read.empty?)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           memory.keep_scratch_room(Runtime.scratch_bytes(carries, fractions: Lowering.fractions_named?(program)))
           lowering = try.made = Lowering.new(program, memory: memory, sprite_squares: settings.sprite_squares,
@@ -369,7 +370,8 @@ module VBlank
                                                       console_player: settings.console_player,
                                                       squares_on_grid: settings.squares_on_grid,
                                                       staggered_columns: settings.staggered_columns,
-                                                      joined_pictures: settings.joined_pictures, cache: cache)
+                                                      joined_pictures: settings.joined_pictures,
+                                                      map_places_read: settings.map_places_read, cache: cache)
           begin
             game = lowering.sections + lowering.art_sections
           rescue LoweringError => e
@@ -385,6 +387,7 @@ module VBlank
           lowering.refuse_handed_over!
           lowering.refuse_crowded_scenes!
           lowering.refuse_split_past_sprite_table!
+          lowering.refuse_unread_second_places!
           runtime = Runtime.sections(memory, carries, lowering)
           try_findings = [*lowering.sprite_table_findings, *lowering.crowded_scene_findings, *lowering.scene_recording_findings]
           try_findings.concat(routines_without_their_chip(program)) unless carries.chip?
@@ -433,6 +436,7 @@ module VBlank
           # The variables it needed whole are whole from the next try on, and a program has only
           # so many variables, so the tries end (Lowering#place_of).
           when Lowering::VariableHandedOver then settings
+          when MapPlaces::NewSecondPlaces then settings.with(map_places_read: (settings.map_places_read | error.layers).sort)
           when Memory::NearFull then settings.with(far_tables: true) unless settings.far_tables
           when Runtime::Music::NotesApartUnheld then settings.with(notes_apart: true) unless settings.notes_apart
           when Runtime::Sound::TooBig

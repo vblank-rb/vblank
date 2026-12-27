@@ -149,16 +149,16 @@ module VBlank
             end
 
             # The routines. +s+ is their scratch on the direct page and +work+ the picture's.
-            def emit(asm, memory, s, work)
+            def emit(asm, memory, s, work, map_placing)
               emit_prepare(asm, memory, s)
               emit_cell(asm, s)
               emit_gather(asm, memory, s)
-              emit_upload(asm, memory, s)
+              emit_upload(asm, memory, s, map_placing)
               emit_send_column(asm, memory, s)
               emit_send_row(asm, memory, s)
               emit_build_view(asm, memory, s)
-              emit_put_up(asm, memory, s)
-              emit_set_cell(asm, memory, s, work)
+              emit_put_up(asm, memory, s, map_placing)
+              emit_set_cell(asm, memory, s, work, map_placing)
             end
 
             # rt_stream_prepare, JSR at the end of a pass: each layer's plan for the blank.
@@ -626,13 +626,14 @@ module VBlank
             # Direct page: s the table of rows (3 bytes and one), s + 8 the video memory address of
             # the layer's map in use, s + 10 the column or row of the map being sent, s + 12 how
             # many are left, s + 16 a column's strip.
-            def emit_upload(asm, memory, s)
+            def emit_upload(asm, memory, s, map_placing)
               h = Console::SNESHardware
               state = ->(field) { asm.abs_x(memory[STATES] + field) }
               asm.label("rt_stream_upload")
               LAYERS.times do |layer|
                 asm.ldx(layer * STATE_BYTES)
-                asm.lda(Picture::LAYER_MAPS[layer])
+                placed = map_placing.seconds.key?(layer)
+                asm.lda(placed ? asm.abs(Picture.next_map_place(memory, layer)) : Picture::LAYER_MAPS[layer])
                 asm.sta(asm.direct(s + 8))
                 asm.jsr(asm.abs("rt_stream_upload_layer"))
               end
@@ -1169,7 +1170,7 @@ module VBlank
             # end of the pass; the one the layer has already, only with REDRAW. A layer that had no
             # big map starts on its first map, so the whole view goes into the second, clear of the
             # ordinary map at the layer's start that the screen is showing.
-            def emit_put_up(asm, memory, s)
+            def emit_put_up(asm, memory, s, map_placing)
               r = ->(n) { asm.direct(Memory.register(n)) }
               state = ->(field) { asm.abs_x(memory[STATES] + field) }
               layers = memory[Picture::LAYERS]
@@ -1209,6 +1210,7 @@ module VBlank
               asm.lda(state.call(ON))
               asm.bne("rt_stream_up_was_on")
               asm.stz(state.call(SECOND))
+              Picture.emit_call_next_map_place(asm, map_placing)
               asm.label("rt_stream_up_was_on")
               asm.lda(r.call(1))
               asm.inc
@@ -1274,7 +1276,7 @@ module VBlank
             # rt_stream_set_cell(R0 layer, R1 column, R2 row, R3 word, R4 record): the cell written
             # in the map's kept copy, and, where the layer shows that map and the view it holds has
             # the cell, queued for the blank as rt_set_cell's are (rt_cell_queue).
-            def emit_set_cell(asm, memory, s, work)
+            def emit_set_cell(asm, memory, s, work, map_placing)
               r = ->(n) { asm.direct(Memory.register(n)) }
               state = ->(field) { asm.abs_x(memory[STATES] + field) }
               asm.label("rt_stream_set_cell")
@@ -1343,18 +1345,35 @@ module VBlank
               asm.adc(1024)
               asm.sta(asm.direct(work))
               asm.label("rt_stream_set_cell_screen")
-              asm.lda(r.call(0))
-              asm.beq("rt_stream_set_cell_map")
-              asm.lda(Picture::LAYER_MAPS[1] - Picture::LAYER_MAPS[0])
-              asm.label("rt_stream_set_cell_map")
-              asm.clc
-              asm.adc(Picture::LAYER_MAPS[0])
+              emit_stream_cell_map_start(asm, memory, placed: map_placing.read?)
               asm.adc(state.call(SECOND))
               asm.adc(asm.direct(work))
               asm.sta(asm.direct(work))
               asm.jml(asm.long("rt_cell_queue"))
               asm.label("rt_stream_set_cell_done")
               asm.rtl
+            end
+
+            # A, and the carry clear: the word the map of the layer in R0 starts at, for
+            # rt_stream_set_cell. X is the big map's state here, so a place read from MAP_PLACES is
+            # named by the layer.
+            def emit_stream_cell_map_start(asm, memory, placed:)
+              asm.lda(asm.direct(Memory.register(0)))
+              if placed
+                asm.beq("rt_stream_set_cell_first_layer")
+                asm.lda(asm.abs(Picture.next_map_place(memory, 1)))
+                asm.bra("rt_stream_set_cell_map")
+                asm.label("rt_stream_set_cell_first_layer")
+                asm.lda(asm.abs(Picture.next_map_place(memory, 0)))
+                asm.label("rt_stream_set_cell_map")
+                asm.clc
+              else
+                asm.beq("rt_stream_set_cell_map")
+                asm.lda(Picture::LAYER_MAPS[1] - Picture::LAYER_MAPS[0])
+                asm.label("rt_stream_set_cell_map")
+                asm.clc
+                asm.adc(Picture::LAYER_MAPS[0])
+              end
             end
           end
         end

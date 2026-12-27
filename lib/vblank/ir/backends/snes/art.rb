@@ -734,6 +734,12 @@ module VBlank
             tiles_past_shared(own, @background_tiles) || [0, own.first]
           end
 
+          # How many tile places the backgrounds' tiles of any screen reach, and the sprites'.
+          def background_places_taken = places_reached(@background_tiles, @scene_background_stores)
+          def sprite_places_taken = places_reached(@sprite_tiles, @scene_sprite_stores)
+
+          private def places_reached(shared, scenes) = [shared, *scenes.each_value.map(&:first)].map(&:length).max
+
           # The palette kept under +key+, or nil for a list nothing is drawn with.
           def held_palette_of(key) = @held_palettes[key]
 

@@ -290,8 +290,9 @@ module VBlank
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], one_sprite_tile_set: false,
                          chip: false, scene_recordings: false, shared_held_lists: false, shared_pose_tiles: false,
                          console_player: false, squares_on_grid: false, staggered_columns: true, joined_pictures: [],
-                         cache: BuildCache.for(SNES, program))
+                         map_places_read: [], cache: BuildCache.for(SNES, program))
             @program = program
+            @placed_layers = map_places_read
             @chip = chip
             @console_player = console_player
             @shared_pose_tiles = shared_pose_tiles

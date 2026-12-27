@@ -52,6 +52,7 @@ module VBlank
           #   rt_background_put_up   a map onto a layer, from its corner (or keeping its scroll)
           #   rt_background_scroll   where a layer's view sits
           #   rt_set_cell          one cell of a layer's map changed
+          #   rt_map_place_next    a map put up goes to its layer's other place (SNES::MapPlaces)
           #   rt_bar_place         a status bar's top put at a row (a game with a status bar)
           #   rt_bends_prepare     at the end of every pass: the line tables of the backgrounds bent
           #                        row by row, from the rows the game worked out (a game with bends)
@@ -90,6 +91,7 @@ module VBlank
             BG_TILES = 0x0000
             LAYER_MAPS = [0x4000, 0x5000].freeze
             THIRD_LAYER_MAP = 0x3C00
+            LAYER_PLACES = 3 # The layers that can have a map
             # TM's bit for the third layer: a bar there and the sprites over it.
             THIRD_LAYER_SHOWN = 0x04
             SPRITE_TILES = 0x6000
@@ -322,12 +324,91 @@ module VBlank
             # The copying engine's mode bit that reads one place over and over.
             DMA_ONE_SOURCE = 0x08
 
+            # In a game with a layer whose map has a second place (SNES::MapPlaces), an entry for
+            # each layer: where in video memory the next map goes and its cells are written, where
+            # the layer is shown from, and how many words one of its maps takes. The first two
+            # differ from a map's being put up until the blank that points the layer at it. An entry
+            # is as long as the layer's state (LAYER_STATE_BYTES), so one index finds both.
+            MAP_PLACES = "rt map places"
+            MAP_PLACE_BYTES = 16
+            MAP_PLACE_SHOWN = 2
+            MAP_PLACE_WORDS = 4
+
+            # The word +layer+'s own place starts at.
+            def layer_map_start(layer) = layer_maps(true).fetch(layer)
+
+            def next_map_place(memory, layer) = memory[MAP_PLACES] + (layer * MAP_PLACE_BYTES)
+            def shown_map_place(memory, layer) = next_map_place(memory, layer) + MAP_PLACE_SHOWN
+
+            # A map put up on the layer in R0 goes to the place the layer is not showing.
+            def emit_call_next_map_place(asm, placing)
+              return if placing.seconds.empty?
+
+              asm.lda(asm.direct(Memory.register(0)))
+              asm.jsr(asm.abs("rt_map_place_next"))
+            end
+
+            # rt_map_place_next(A = layer), with X kept: the layer's next map goes to the place it
+            # is not showing. The cells queued for the place it had go with it, so a cell changed
+            # before the map was put up still changes it, as one changed after does. R3 is where
+            # the queue ends, R4 the new place, R5 the old one and R6 the words a map there takes.
+            def emit_map_place_next(asm, memory, placing)
+              r = ->(n) { asm.direct(Memory.register(n)) }
+              entry = ->(field) { asm.abs_x(memory[MAP_PLACES] + field) }
+              asm.label("rt_map_place_next")
+              asm.phx
+              placing.seconds.each do |layer, second|
+                other = "rt_map_place_next_not_#{layer}"
+                asm.cmp(layer)
+                asm.bne(other)
+                asm.ldx(layer * MAP_PLACE_BYTES)
+                asm.lda(layer_map_start(layer) + second) # less the one shown, the other one
+                asm.bra("rt_map_place_next_found")
+                asm.label(other)
+              end
+              asm.bra("rt_map_place_next_done")
+              asm.label("rt_map_place_next_found")
+              asm.sec
+              asm.sbc(entry.call(MAP_PLACE_SHOWN))
+              asm.cmp(entry.call(0))
+              asm.beq("rt_map_place_next_done") # put up twice in one pass
+              asm.sta(r.call(4))
+              asm.lda(entry.call(0))
+              asm.sta(r.call(5))
+              asm.lda(r.call(4))
+              asm.sta(entry.call(0))
+              asm.lda(entry.call(MAP_PLACE_WORDS))
+              asm.sta(r.call(6))
+              asm.lda(asm.abs(memory[CELLS]))
+              asm.beq("rt_map_place_next_done")
+              asm.asl # four bytes a cell
+              asm.asl
+              asm.sta(r.call(3))
+              asm.ldx(0)
+              asm.label("rt_map_place_next_cell")
+              asm.lda(memory.indexed(asm, CELL_ENTRIES))
+              asm.sec
+              asm.sbc(r.call(5))
+              asm.cmp(r.call(6))
+              asm.bcs("rt_map_place_next_other_cell")
+              asm.adc(r.call(4)) # carry clear, since the branch passed
+              asm.sta(memory.indexed(asm, CELL_ENTRIES))
+              asm.label("rt_map_place_next_other_cell")
+              4.times { asm.inx }
+              asm.cpx(r.call(3))
+              asm.bcc("rt_map_place_next_cell")
+              asm.label("rt_map_place_next_done")
+              asm.plx
+              asm.rts
+            end
+
             # The maps of the layers a game uses: the third's too in a game with a bar there.
             def layer_maps(third_layer) = third_layer ? [*LAYER_MAPS, THIRD_LAYER_MAP] : LAYER_MAPS
 
             def reserve(memory, bar: false, row_held: false, alone_flag_in_line_table: false, bends: false, scene_bends: false, tile_runs: [], math_turns: false, bar_covers: false,
                         tile_sizes: false, scene_tiles: false, scene_background_tiles: false, held_runs: {}, third_layer: false,
-                        boxes: false, sprites: MOST_SPRITES)
+                        boxes: false, sprites: MOST_SPRITES, map_places_read: false)
+              memory.reserve(MAP_PLACES, LAYER_PLACES * MAP_PLACE_BYTES) if map_places_read
               memory.reserve(ROW_HELD, 2) if row_held
               memory.reserve(ROW_HELD_ALONE, 2) if alone_flag_in_line_table
               memory.reserve(SCENE_TILES, SCENE_TILES_BYTES) if scene_tiles
@@ -386,21 +467,21 @@ module VBlank
                      see_through: nil, sprite_depths: false, big_tiles: 0, sprite_squares: false, mostly_square: false,
                      changing_colors: false,
                      math_turns: false, scene_bars: false, held_runs: {}, third_layer: false, held_hides_sprites: false,
-                     sprites_over_picture: false, cells_dropped: false, sprites: MOST_SPRITES, big_maps: false)
+                     sprites_over_picture: false, cells_dropped: false, sprites: MOST_SPRITES, big_maps: false, map_placing: nil)
               emit_start(asm, memory, painted, see_through, big_tiles, changing_colors, math_turns, third_layer,
-                         sprites_over_picture: sprites_over_picture)
+                         sprites_over_picture: sprites_over_picture, map_placing: map_placing)
               emit_see_through_math(asm, memory) if math_turns
               emit_scene_tiles_noted(asm, memory) if memory.reserved?(SCENE_TILES)
               emit_scene_background_tiles_noted(asm, memory) if memory.reserved?(SCENE_BACKGROUND_TILES)
               emit_sprites(asm, memory, work, sprites: sprites, depths: sprite_depths, squares: sprite_squares,
                                               mostly_square: mostly_square)
-              emit_backgrounds(asm, memory, work, third_layer, cells_dropped, big_maps: big_maps)
+              emit_backgrounds(asm, memory, work, third_layer, cells_dropped, big_maps: big_maps, map_placing: map_placing)
               emit_bar(asm, memory, scene_bars: scene_bars) if bar
               emit_bends_prepare(asm, memory, work, bent, banded) unless bent.empty?
               emit_tile_run_copy(asm, memory, run_scratch) if tile_runs.positive?
               emit_tile_run_straight(asm, memory, run_scratch) if straight_tile_runs
               emit_upload(asm, memory, work, painted, bar, bent, tile_runs, math_turns, scene_bars, held_runs, third_layer,
-                          held_hides_sprites, big_maps: big_maps)
+                          held_hides_sprites, big_maps: big_maps, map_placing: map_placing)
               asm.label("rt_picture_prepare")
               asm.jsr(asm.abs("rt_stream_prepare")) if big_maps
               if painted
@@ -415,7 +496,7 @@ module VBlank
             # The registers, then the tiles and the colours copied in while the screen is off — or,
             # for a +painted+ screen, Runtime::Paint's, and with +sprites_over_picture+ the sprites'.
             def emit_start(asm, memory, painted, see_through = nil, big_tiles = 0, changing_colors = false, math_turns = false,
-                           third_layer = false, sprites_over_picture: false)
+                           third_layer = false, sprites_over_picture: false, map_placing: nil)
               h = Console::SNESHardware
               asm.label("rt_picture_start")
               # WRIO's top bit lets a read of SLHV latch the line the picture is on, which the copy
@@ -444,6 +525,17 @@ module VBlank
               layer_maps(third_layer).each_with_index do |at, layer|
                 asm.lda((at >> 10) << 2)
                 asm.sta(asm.abs(h::BG1SC + layer))
+              end
+              if map_placing&.read?
+                asm.rep(0x20)
+                layer_maps(third_layer).each_with_index do |at, layer|
+                  asm.lda(at)
+                  asm.sta(asm.abs(next_map_place(memory, layer)))
+                  asm.sta(asm.abs(shown_map_place(memory, layer)))
+                  asm.lda(map_placing.words.fetch(layer))
+                  asm.sta(asm.abs(next_map_place(memory, layer) + MAP_PLACE_WORDS))
+                end
+                asm.sep(0x20)
               end
               asm.lda(0x13) # BG1, BG2 and the sprites on the main screen
               asm.sta(asm.abs(h::TM))
@@ -1471,7 +1563,7 @@ module VBlank
             # (the table "art grids") copied onto +layer+ in the next blank, and with +from_corner+
             # its view at the corner. rt_background_scroll(layer, x, y). rt_set_cell(layer, column,
             # row, word): one cell of the layer's map, in the next blank.
-            def emit_backgrounds(asm, memory, work, third_layer = false, cells_dropped = false, big_maps: false)
+            def emit_backgrounds(asm, memory, work, third_layer = false, cells_dropped = false, big_maps: false, map_placing: nil)
               r = ->(n) { Memory.register(n) }
               layers = memory[LAYERS]
 
@@ -1501,6 +1593,7 @@ module VBlank
               end
               asm.lda(1)
               asm.sta(asm.abs_x(layers + LAYER_PENDING))
+              emit_call_next_map_place(asm, map_placing) if map_placing
               asm.lda(asm.direct(r.call(2)))
               asm.beq("rt_background_put_up_done")
               asm.stz(asm.abs_x(layers + LAYER_SCROLL_X))
@@ -1509,7 +1602,8 @@ module VBlank
               asm.label("rt_background_put_up_done")
               asm.rtl
 
-              emit_cells_drop(asm, memory, r, third_layer) if cells_dropped
+              emit_cells_drop(asm, memory, r, third_layer, placed: map_placing&.read?) if cells_dropped
+              emit_map_place_next(asm, memory, map_placing) if map_placing && !map_placing.seconds.empty?
 
               asm.label("rt_background_scroll")
               asm.jsr(asm.abs("rt_layer_state"))
@@ -1555,22 +1649,7 @@ module VBlank
               asm.label("rt_set_cell_below")
               asm.sta(asm.direct(work))
               asm.label("rt_set_cell_top")
-              # The layer's map's start: layer 0's, or layer 1's (or the third's, in a game with it).
-              asm.lda(asm.direct(r.call(0)))
-              asm.beq("rt_set_cell_first")
-              if third_layer
-                asm.cmp(1)
-                asm.beq("rt_set_cell_second")
-                asm.lda(THIRD_LAYER_MAP)
-                asm.clc
-                asm.bra("rt_set_cell_map_start")
-                asm.label("rt_set_cell_second")
-              end
-              asm.lda(LAYER_MAPS[1] - LAYER_MAPS[0])
-              asm.label("rt_set_cell_first")
-              asm.clc
-              asm.adc(LAYER_MAPS[0])
-              asm.label("rt_set_cell_map_start") if third_layer
+              emit_set_cell_map_start(asm, memory, third_layer, placed: map_placing&.read?)
               asm.adc(asm.direct(work))
               asm.sta(asm.direct(work))
               asm.label("rt_cell_queue") # also a big map's (BigMaps): the address in +work+
@@ -1594,15 +1673,52 @@ module VBlank
               asm.rtl
             end
 
+            # A, and the carry clear: the word the map of the layer in R0 starts at, for
+            # rt_set_cell to add the cell's place in the map to.
+            def emit_set_cell_map_start(asm, memory, third_layer, placed:)
+              # Where a map can be in either of two places, it is where MAP_PLACES has it, at the
+              # entry X already finds the layer's state by.
+              if placed
+                asm.lda(asm.abs_x(memory[MAP_PLACES]))
+                asm.clc
+                return
+              end
+
+              # Layer 0's, or layer 1's (or the third's, in a game with it).
+              asm.lda(asm.direct(Memory.register(0)))
+              asm.beq("rt_set_cell_first")
+              if third_layer
+                asm.cmp(1)
+                asm.beq("rt_set_cell_second")
+                asm.lda(THIRD_LAYER_MAP)
+                asm.clc
+                asm.bra("rt_set_cell_map_start")
+                asm.label("rt_set_cell_second")
+              end
+              asm.lda(LAYER_MAPS[1] - LAYER_MAPS[0])
+              asm.label("rt_set_cell_first")
+              asm.clc
+              asm.adc(LAYER_MAPS[0])
+              asm.label("rt_set_cell_map_start") if third_layer
+            end
+
             # rt_cells_drop(map_start): every cell of the layer whose map starts at video RAM word
             # +map_start+ taken out of the queue, the rest kept in their order. A map handed to a
             # background replaces the cells the pass changed on it (Reference#exec_show_map), and the
             # blank copies the queue after the map. A map of the first two layers is at most 0x1000
             # words; the third layer's is one screen, 0x400, and the first layer's map starts right
-            # after it, so its cells are told apart by that smaller size.
-            def emit_cells_drop(asm, memory, r, third_layer)
+            # after it, so its cells are told apart by that smaller size. Where +placed+, R0 is the
+            # layer's entry in MAP_PLACES, which says where its map is and how many words it takes:
+            # the rest of a layer's own place may be another layer's second.
+            def emit_cells_drop(asm, memory, r, third_layer, placed: false)
               asm.label("rt_cells_drop")
-              if third_layer
+              if placed
+                asm.ldx(asm.direct(r.call(0)))
+                asm.lda(asm.abs_x(memory[MAP_PLACES]))
+                asm.sta(asm.direct(r.call(0)))
+                asm.lda(asm.abs_x(memory[MAP_PLACES] + MAP_PLACE_WORDS))
+                asm.sta(asm.direct(r.call(4)))
+              elsif third_layer
                 asm.lda(0x1000)
                 asm.sta(asm.direct(r.call(4))) # how many words of video RAM the map holds
                 asm.lda(asm.direct(r.call(0)))
@@ -1626,7 +1742,7 @@ module VBlank
               asm.lda(memory.indexed(asm, CELL_ENTRIES))
               asm.sec
               asm.sbc(asm.direct(r.call(0)))
-              asm.cmp(third_layer ? asm.direct(r.call(4)) : 0x1000)
+              asm.cmp(placed || third_layer ? asm.direct(r.call(4)) : 0x1000)
               asm.bcc("rt_cells_drop_past") # in the layer's map
               asm.lda(memory.indexed(asm, CELL_ENTRIES))
               asm.pha
@@ -2337,7 +2453,8 @@ module VBlank
             # is Paint's rt_paint_upload. With the screen still off, before the first pass is shown,
             # everything goes at once.
             def emit_upload(asm, memory, work, painted, bar, bent, tile_runs, math_turns = false, scene_bars = false, held_runs = {},
-                            third_layer = false, held_hides_sprites = false, big_maps: false)
+                            third_layer = false, held_hides_sprites = false, big_maps: false, map_placing: nil)
+              seconds = map_placing ? map_placing.seconds : {}
               h = Console::SNESHardware
               layers = memory[LAYERS]
               # The first pass's, with the screen off (Frame switches it on), and every other's.
@@ -2381,7 +2498,7 @@ module VBlank
                 asm.txa
                 asm.lsr # a word of video RAM for every two bytes
                 asm.clc
-                asm.adc(at)
+                asm.adc(seconds.key?(layer) ? asm.abs(next_map_place(memory, layer)) : at)
                 asm.sta(asm.abs(h::VMADDL))
                 asm.txa
                 asm.clc
@@ -2450,10 +2567,22 @@ module VBlank
                 asm.beq(kept)
                 asm.stz(asm.abs(state + LAYER_PENDING))
                 asm.sep(0x20)
-                asm.lda(asm.abs(state + LAYER_SC))
-                asm.ora((at >> 10) << 2)
+                if seconds.key?(layer)
+                  # BGnSC holds the map's word in its top six bits, which are the high byte of a
+                  # place a map can start on.
+                  asm.lda(asm.abs(next_map_place(memory, layer) + 1))
+                  asm.clc
+                  asm.adc(asm.abs(state + LAYER_SC))
+                else
+                  asm.lda(asm.abs(state + LAYER_SC))
+                  asm.ora((at >> 10) << 2)
+                end
                 asm.sta(asm.abs(h::BG1SC + layer))
                 asm.rep(0x20)
+                if seconds.key?(layer)
+                  asm.lda(asm.abs(next_map_place(memory, layer)))
+                  asm.sta(asm.abs(shown_map_place(memory, layer)))
+                end
                 asm.label(kept)
                 # The scroll, each register written twice, its low byte and then its high. The
                 # screen's first row is the console's line 1, not line 0, so a layer shows the map

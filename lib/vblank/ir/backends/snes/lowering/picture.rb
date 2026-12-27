@@ -340,6 +340,7 @@ module VBlank
               @tile_runs = Picture.tile_runs(@program)
               @run_cells = {} # a run's tile's image name -> [tile, palette]
               @stream_records = [] # each big map's record (BigMaps)
+              @map_puts = {} # a layer -> the maps it is given (MapPlaces::Put)
               @stream_firsts = {} # a background's object id -> its first map's record
               @shown_maps = {} # a background's object id -> the number saying which of its maps shows
               @run_places = [] # each run's first tile's word in video RAM
@@ -1774,6 +1775,7 @@ module VBlank
             # made as declared again where a scene is +arriving+. Either way it is then scrolled to
             # where the game has it (SceneryWrites#emit_writes_on_put_up).
             def emit_put_up(bg, keeps_cells: false, arriving: false)
+              record_background_put(bg, arriving: arriving) unless keeps_cells && !big_map?(bg)
               if keeps_cells
                 runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), Build.int(0), Build.int(0)])
                 emit_stream_up(bg, stream_record_shown(bg), 0) if big_map?(bg)
@@ -2047,6 +2049,7 @@ module VBlank
               arrival.scenery.each { |bg| emit_put_up(bg, arriving: true) }
               emit_boxes_forgotten(arrival)
               ((0...@scene_layers).to_a - arrival.scenery.map { |bg| layer_of(bg) }).each do |layer|
+                record_layer_put(layer, grid: empty_grid)
                 runtime_call("rt_background_put_up", [Build.int(layer), Build.int(empty_grid.number), Build.int(1)])
               end
               runtime_call("rt_bar_gone", []) if scene_bars? && arrival.scenery.none?(&:held_to_rows?)
@@ -2073,6 +2076,38 @@ module VBlank
 
             # A grid of nothing, put up on a layer to take down what was there.
             def empty_grid = @empty_grid ||= @art.grid(Array.new(32) { Array.new(32) }, 32, 32)
+
+            # +bg+'s first map given to its layer, where a scene is +arriving+ or not. A scene that can be
+            # left and come back puts a map the game changes up as declared again.
+            def record_background_put(bg, arriving:)
+              return record_layer_put(layer_of(bg), streamed: true) if big_map?(bg)
+
+              again = arriving && @scenes.length > 1 && map_changed_by_game?(bg)
+              record_layer_put(layer_of(bg), grid: grid_of(bg, 0), again: again)
+            end
+
+            def record_layer_put(layer, grid: nil, streamed: false, again: false)
+              (@map_puts[layer] ||= []) << MapPlaces::Put.new(grid: grid, streamed: streamed, again: again)
+            end
+
+            # Where the layers' maps are in video memory, for the runtime (MapPlaces::Placing). Must
+            # be asked for once the game is lowered, its tiles all made.
+            public def map_placing
+              return MapPlaces::Placing.new(read: [], seconds: {}, words: {}) if painted?
+
+              seconds = MapPlaces.second_places(@map_puts, third_layer: @third_layer, sprite_places: @art.sprite_places_taken,
+                                                           background_places: @art.background_places_taken)
+              words = (0...Runtime::Picture::LAYER_PLACES).to_h { |layer| [layer, MapPlaces.words_taken(@map_puts, layer)] }
+              MapPlaces::Placing.new(read: @placed_layers, seconds: seconds, words: words)
+            end
+
+            # A layer with a second place the code was not made to read the place of stops the try.
+            public def refuse_unread_second_places!
+              unread = map_placing.seconds.keys - @placed_layers
+              raise MapPlaces::NewSecondPlaces.new(unread.sort) unless unread.empty?
+            end
+
+            private
 
             # The background's map number +which+ as a grid of cells (SNES::Art#grid).
             def grid_of(bg, which)
@@ -2156,7 +2191,7 @@ module VBlank
 
               address = written_cell_address(node, bg)
               return if address == :outside
-              return emit_cell_queued_at(address, &word_of) if address
+              return emit_cell_queued_written(layer_of(bg), address, &word_of) if address
               return emit_cell_at_written_row(node, bg, &word_of) if cell_at_written_row?(node, bg)
 
               columns, rows = TileMap.size_of(bg.every_map.first)
@@ -2216,6 +2251,14 @@ module VBlank
               row && (0...[rows, 32].min).cover?(row) && columns <= 64 && proven_within?(node.col, 0..0x7FFF)
             end
 
+            # A cell at +address+, known as the game is built, queued: +address+ is in +layer+'s
+            # first place, and where the layer has two, it is queued into the one its map is in.
+            def emit_cell_queued_written(layer, address, &word_of)
+              return emit_cell_queued_at(address, &word_of) unless @placed_layers.include?(layer)
+
+              emit_cell_queued_at(address - map_start_of(layer), in_map_of: layer, &word_of)
+            end
+
             # A cell at a written row and a column worked out as the game runs (#cell_at_written_row?)
             # has the row's start known now (Runtime::Picture.cell_address), so only the column's low
             # half is read, held to the map's width and added, with 1024 more for a column from 32,
@@ -2223,7 +2266,12 @@ module VBlank
             def emit_cell_at_written_row(node, bg, &word_of)
               outside = fresh("cell_outside")
               columns, = TileMap.size_of(bg.every_map.first)
-              start = Runtime::Picture.cell_address(layer_of(bg), 0, folded(node.row), third_layer: @third_layer)
+              layer = layer_of(bg)
+              placed = @placed_layers.include?(layer)
+              start = Runtime::Picture.cell_address(layer, 0, folded(node.row), third_layer: @third_layer)
+              # A layer with two places keeps the cell's place in the map, and takes the map's place
+              # as the cell is queued (#emit_cell_queued_at).
+              start -= map_start_of(layer) if placed
               emit_low_half(node.col, 16)
               unless proven_within?(node.col, 0..(columns - 1))
                 @asm.cmp(columns)
@@ -2237,11 +2285,13 @@ module VBlank
                 @asm.adc(1024 - 32)
                 @asm.label(first_screen)
               end
-              @asm.clc
-              @asm.adc(start)
+              unless placed && start.zero?
+                @asm.clc
+                @asm.adc(start)
+              end
               address = place_of(@cell_column ||= keep_local(:column))
               @asm.sta(at_place(address))
-              emit_cell_queued_at(at_place(address), outside: outside, &word_of)
+              emit_cell_queued_at(at_place(address), outside: outside, in_map_of: (layer if placed), &word_of)
             end
 
             # The cell at +address+ QUEUED for the blank, as rt_set_cell queues one, written here
@@ -2250,8 +2300,10 @@ module VBlank
             # map word goes in the blank, fullsnes "SNES PPU Video Memory", VMADD and VMDATA).
             # +address+ is a number, or where the address is kept. The block gives the word, or nil for
             # the one it leaves in A, and is handed the label to jump to when the cell is to be left
-            # alone, +outside+ where one is given.
-            def emit_cell_queued_at(address, outside: fresh("cell_outside"))
+            # alone, +outside+ where one is given. With +in_map_of+, +address+ is a place in that
+            # layer's map and the map's own place, which the game moves, is added as the cell is
+            # queued, after the block: the block may put another map up.
+            def emit_cell_queued_at(address, outside: fresh("cell_outside"), in_map_of: nil)
               room = fresh("cell_room")
               word = yield outside
               kept = Memory.register(3)
@@ -2265,7 +2317,16 @@ module VBlank
               @asm.asl # four bytes an entry: the address, then the word
               @asm.asl
               @asm.tax
-              @asm.lda(address)
+              # The shifts above leave the carry clear, so each sum below needs no `clc`.
+              if in_map_of.nil?
+                @asm.lda(address)
+              elsif address.is_a?(Integer)
+                @asm.lda(map_place_operand(in_map_of))
+                @asm.adc(address) if address.positive?
+              else
+                @asm.lda(address)
+                @asm.adc(map_place_operand(in_map_of))
+              end
               @asm.sta(@memory.indexed(@asm, Runtime::Picture::CELL_ENTRIES))
               @asm.lda(word || @asm.direct(kept))
               @asm.sta(@memory.indexed(@asm, Runtime::Picture::CELL_ENTRIES, 2))
@@ -2983,8 +3044,18 @@ module VBlank
               return if bg.bar? || !@set_tiles_by_name.key?(bg.name)
 
               @cells_dropped = true
-              runtime_call("rt_cells_drop", [Build.int(Runtime::Picture.cell_address(layer_of(bg), 0, 0, third_layer: @third_layer))])
+              layer = layer_of(bg)
+              # Where the layer's map can be in one of two places, the routine is given the layer's
+              # entry in Runtime::Picture::MAP_PLACES, not the word its map starts at.
+              from = @placed_layers.empty? ? map_start_of(layer) : layer * Runtime::Picture::MAP_PLACE_BYTES
+              runtime_call("rt_cells_drop", [Build.int(from)])
             end
+
+            # The word +layer+'s first place starts at.
+            def map_start_of(layer) = Runtime::Picture.cell_address(layer, 0, 0, third_layer: @third_layer)
+
+            # Where +layer+'s map is now, as the game runs, for a layer that has two places for it.
+            def map_place_operand(layer) = @asm.abs(Runtime::Picture.next_map_place(@memory, layer))
 
             def emit_show_map_on(node, bg)
               which = keep_local(:map)
@@ -3001,6 +3072,7 @@ module VBlank
                   flags = map_changed_by_game?(bg) ? Runtime::BigMaps::REDRAW : 0
                   emit_stream_up(bg, Build.int(first_stream_record(bg) + number), flags)
                 else
+                  record_layer_put(layer_of(bg), grid: grid_of(bg, number), again: map_changed_by_game?(bg))
                   runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, number).number), Build.int(0)])
                 end
                 drop_queued_cells(bg)
