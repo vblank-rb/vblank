@@ -5,6 +5,7 @@ require "vblank/live"
 require "digest"
 require "fileutils"
 require "open3"
+require "ractor_workers"
 require "rbconfig"
 require "stringio"
 require "tmpdir"
@@ -57,6 +58,12 @@ File.singleton_class.prepend(SeedTouchRefused)
 # last round is kept with what the build read, and the next build of the game unchanged starts with
 # all it knew and takes one round. A game that changed is built from nothing.
 class TestKnownSeed < Minitest::Test
+  include RactorWorkers
+
+  # What stands in for KnownSeed.worth_keeping?.
+  KEPT = Ractor.shareable_proc { |*| true }
+  NOT_KEPT = Ractor.shareable_proc { |*| false }
+
   runs_on_the_main_ractor! # sets the folder the seed is kept in, and the logger, for the whole process
 
   def setup
@@ -381,11 +388,17 @@ class TestKnownSeed < Minitest::Test
 
   # Writes the kept last round again after the block changes its list of places.
   private def change_the_kept_places
+    change_what_is_kept do |settled|
+      known = settled.start.known.dup
+      yield known
+      settled.with(start: settled.start.with(known: known))
+    end
+  end
+
+  # Writes what the block makes of the kept last round in its place.
+  private def change_what_is_kept
     path = Dir.glob(File.join(@folder, "*.known")).first
-    settled = Marshal.load(File.binread(path))
-    known = settled.start.known.dup
-    yield known
-    File.binwrite(path, Marshal.dump(settled.with(start: settled.start.with(known: known))))
+    File.binwrite(path, Marshal.dump(yield(Marshal.load(File.binread(path)))))
   end
 
   # --- an unchanged game, and one edited since ---
@@ -498,9 +511,228 @@ class TestKnownSeed < Minitest::Test
         settled = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(reading_past_the_end), options: options).settled_block
         assert_predicate settled, :tried_nil_answers?, "the game's first build tries its read as nil"
 
+        unchanged = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(reading_past_the_end), options: options).settled_block
+        assert_match(/used: the game is unchanged/, @said.string)
+        assert_predicate unchanged, :tried_nil_answers?, "a build from what was kept can be built again to keep less too"
+
         stopping = VBlank::Cartridge::EvaluatedGame.new(settled.stopping_again([]), options: options).settled_block
 
         refute_predicate stopping, :tried_nil_answers?, "kept findings took the stops away again"
+      end
+    end
+  end
+
+  def test_a_last_round_another_vblank_kept_is_not_used
+    first = digest_of_build
+    change_what_is_kept { |settled| settled.with(library: settled.library.merge("files" => "another")) }
+    forget_setup_runs
+
+    assert_equal first, digest_of_build
+    assert_operator setup_runs, :>, 1
+    assert_match(/miss: VBlank changed/, @said.string)
+  end
+
+  # The line that refuses the nil is gone with the file's word, and nothing else of the program is:
+  # only the record of what was read tells the two apart (see the last test).
+  def test_a_read_no_longer_refused_is_nil_as_in_a_build_from_nothing
+    debug = File.join(@folder, "debug")
+    File.write(debug, "on")
+    stopping = digest_of(game_refusing_a_nil_by(debug))
+    File.write(debug, "off")
+
+    edited = digest_of(game_refusing_a_nil_by(debug))
+
+    refute_equal stopping, edited
+    assert_equal cartridge_digest(game_refusing_a_nil_by(debug)), edited
+  end
+
+  private def game_refusing_a_nil_by(debug)
+    VBlank.game("REFUSED", consoles: %i[gba]) do
+      screen :bitmap
+      refusing = File.read(debug) == "on"
+      ys = [4, 5, 6]
+      last = 0
+      t = 0
+      game_loop do
+        t += 1
+        u = ys[t % 4]
+        range = 0...u if refusing # rubocop:disable Lint/UselessAssignment
+        last += u if t % 4 != 3
+        fill_rect last % 200, 10, 8, 8, :white
+      end
+    end
+  end
+
+  # What is kept is one build's answer, so each of these builds has a place of its own for it, and
+  # they do not write over one another in turn.
+  def test_builds_of_one_block_that_differ_each_keep_a_last_round
+    by_count = [2, 3].map { |count| proc { digest_of(game_of_dots(count)) } }
+    by_console = %i[gba gbc].map { |console| proc { recording { build_on(console) } } }
+    by_shortcuts = [[], [:place_checks]].map { |off| proc { recording { settle_with(off) } } }
+
+    [by_count, by_console, by_shortcuts].each do |builds|
+      FileUtils.rm_f(Dir.glob(File.join(@folder, "*.known")))
+      builds.each(&:call)
+
+      assert_equal 2, Dir.glob(File.join(@folder, "*.known")).size
+    end
+  end
+
+  private def game_of_dots(count)
+    VBlank.game("DOTS", consoles: %i[gba]) do
+      screen :bitmap
+      dots = Array.new(count) { |i| SeedDot.new(i, i) }
+      game_loop do
+        dots.each do |dot|
+          dot.x += 1
+          fill_rect dot.x & 127, dot.y, 1, 1, :white
+        end
+      end
+    end
+  end
+
+  private def dot_block
+    proc do
+      screen :tiled
+      ball = SeedBall.new(0)
+      game_loop do
+        ball.x += 1
+        draw_number ball.x, 8, 8, :white, digits: 5
+      end
+    end
+  end
+
+  private def build_on(console)
+    settle(VBlank.game_block(dot_block), VBlank::Cartridge::Options.new.with(console: console, consoles: %i[gba gbc]))
+  end
+
+  private def settle_with(off)
+    settings = VBlank::RubyCompiler::Settings.new(shortcuts: VBlank::RubyCompiler::Shortcuts.without(*off))
+    settle(VBlank::RubyCompiler.game_block(dot_block, settings), VBlank::Cartridge::Options.new.with(console: :gba, consoles: %i[gba]))
+  end
+
+  private def settle(block, options)
+    VBlank::Console.for(options.console).load_lowering
+    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: true) do
+      VBlank::Cartridge::EvaluatedGame.new(block, options: options).settled_block
+    end
+  end
+
+  # A change of such a game's text could not be seen, so nothing is kept to be taken for it.
+  def test_a_game_whose_file_the_record_leaves_out_keeps_no_last_round
+    file = File.join(@folder, "left_out.rb")
+    File.write(file, <<~GAME)
+      VBlank.game("LEFT OUT", consoles: %i[gba]) do
+        screen :bitmap
+        ball = Struct.new(:x).new(0)
+        game_loop do
+          ball.x += 1
+          fill_rect ball.x, 10, 8, 8, :white
+        end
+      end
+    GAME
+    load file
+    recording do
+      VBlank::Live::BuildInputs.leave_out(@folder)
+      build_with_seed(VBlank.registered_games.last)
+    end
+
+    assert_match(/game read 2 times/, @said.string)
+    assert_empty Dir.glob(File.join(@folder, "*.known"))
+  end
+
+  # An object made once as the game plays is found by stopping the build and starting it again, and
+  # what is kept says nothing of it.
+  def test_a_game_that_makes_an_object_once_as_it_plays_keeps_no_last_round
+    runs_file = @runs_file
+    game = VBlank.game("MADE", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :bitmap
+      ball = nil
+      t = 0
+      game_loop do
+        t += 1
+        if t > 3
+          ball ||= SeedBall.new(t)
+          ball.x += 1
+          fill_rect ball.x & 127, 10, 8, 8, :white
+        end
+      end
+    end
+    digest_of(game)
+
+    assert_operator setup_runs, :>, 1
+    assert_empty Dir.glob(File.join(@folder, "*.known"))
+  end
+
+  def test_a_last_round_not_worth_keeping_is_not_kept
+    saved = ENV.fetch("VBLANK_PARALLEL", nil)
+    ENV["VBLANK_PARALLEL"] = "1"
+    [false, true].each do |worth|
+      while_swapped(VBlank::RubyCompiler::KnownSeed, :worth_keeping?, worth ? KEPT : NOT_KEPT) do
+        digest_of_build(forced: false)
+      end
+
+      assert_equal worth ? 1 : 0, Dir.glob(File.join(@folder, "*.known")).size
+    end
+  ensure
+    ENV["VBLANK_PARALLEL"] = saved
+  end
+
+  # --- a kept round that is not the game's build, for a cause no record holds ---
+
+  # A game whose +line+ is built only where +unseen+, a Hash of the test's that no record sees,
+  # says so by the time of a later build.
+  private def game_changed_unseen(unseen)
+    VBlank.game("UNSEEN", consoles: %i[gba]) do
+      screen :bitmap
+      ball = SeedBall.new(0)
+      other = SeedBall.new(3)
+      balls = [SeedBall.new(1), SeedBall.new(2)]
+      game_loop do
+        ball.x += 1
+        fill_rect ball.x & 127, 10, 8, 8, :white
+        other.x += 1 if unseen[:moves]
+        balls[ball.x & 1] = SeedBall.new(ball.x) if unseen[:makes]
+        fill_rect (other.x + balls[0].x) & 127, 30, 8, 8, :red
+      end
+    end
+  end
+
+  def test_a_kept_round_that_finds_something_new_is_thrown_away
+    { moves: /rejected: [1-9]\d* places added/, makes: /rejected: a once or a changing object/ }.each do |change, why|
+      unseen = {}
+      digest_of(game_changed_unseen(unseen))
+      unseen[change] = true
+
+      again = digest_of(game_changed_unseen(unseen))
+
+      assert_match why, @said.string
+      assert_equal cartridge_digest(game_changed_unseen(unseen)), again
+      FileUtils.rm_f(Dir.glob(File.join(@folder, "*.known")))
+    end
+  end
+
+  def test_a_kept_round_that_stops_is_thrown_away_and_the_game_built_from_nothing
+    busy = File.join(@folder, "busy")
+    first = digest_of(game_stopped_by(busy))
+    File.write(busy, "")
+
+    assert_equal first, digest_of(game_stopped_by(busy))
+    assert_match(/rejected: the round stopped with RuntimeError/, @said.string)
+  end
+
+  # A game whose setup stops the first reading after the file +busy+ is made, as a full disk or a
+  # network folder would, and not the next. A command takes the file away, which no record sees.
+  private def game_stopped_by(busy)
+    VBlank.game("STOPS", consoles: %i[gba]) do
+      raise "the disk was busy" if `rm '#{busy}' 2>/dev/null && echo busy`.include?("busy")
+
+      screen :bitmap
+      ball = SeedBall.new(0)
+      game_loop do
+        ball.x += 1
+        fill_rect ball.x, 10, 8, 8, :white
       end
     end
   end
