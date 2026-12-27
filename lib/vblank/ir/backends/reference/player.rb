@@ -112,6 +112,10 @@ module VBlank
             @swings = {}        # ...and where its last one left off, for a vibrato that carries
             @stepping_shapes = {}        # a square voice -> the shapes its note steps through, and its frame (#step_shapes)
             @fm_patches = {}    # an FM voice -> the instrument its last note loaded, forgotten as the tune starts or comes round
+            @chip_patches = {}  # ...and one a play takes (IR::ChipSounds), which no tune forgets
+            @chip_notes = {}    # a voice -> the note a play left sounding on it (ChipNote)
+            @chip_plays = nil   # the sounds a chip makes and the voices they take (IR::ChipSounds::Plays)
+            @frame_seconds = nil
             @swells = {}        # a square voice -> the song's swelling note it holds under the music volume (IR::Tunes::Swell)
             @shape_count = Audio::ShapeClock::START # ...where the count of the frames due to the shapes stands (Audio::ShapeClock)
             @timer = nil                # how the driver counts on the timer clock (TimerCounting), or nil on the blank clock
@@ -133,6 +137,40 @@ module VBlank
           # A `song`, `song_list` or `sound_effect_list` declaration was reached. Gathered up
           # front, like a func body, so naming one declared later still works.
           def declare(node) = @songs[node.name] = node
+
+          # A note a play left sounding: the sound's +name+, and the frames it has left, nil for one
+          # that dies away by itself.
+          ChipNote = Data.define(:name, :frequency, :frames_left, :heard_left)
+
+          # What plays of chip sounds take (IR::ChipSounds), and how long a frame is, which gives a
+          # held note its length.
+          def set_chip_plays(plays, frame_seconds)
+            @chip_plays = plays
+            @frame_seconds = frame_seconds
+          end
+
+          # The sounds the chip's voices are sounding, a play at a time in the order of the voices.
+          def chip_sounding = @chip_notes.sort.filter_map { |_, note| note.name if note.heard_left.positive? }
+
+          # A play of the chip sound +name+ on the next of its voices: the
+          # voice loads the instrument unless it holds it already, and strikes the note.
+          def play_chip_sound(name, volume, frequency, position)
+            channel = @chip_plays.channels.fetch(position)
+            sound = @chip_plays.sounds.fetch(name)
+            unless @chip_patches[channel] == sound.instrument
+              @chip_patches[channel] = sound.instrument
+              @log << [:instrument, channel, sound.instrument]
+            end
+            @log << IR::Tunes.voice_entry(channel, name, frequency, volume)
+            @chip_notes[channel] = ChipNote.new(name: name, frequency: frequency,
+                                                frames_left: sound.held_frames(frequency, @frame_seconds),
+                                                heard_left: sound.recording_frames(frequency, @frame_seconds))
+          end
+
+          # Every note of +name+ keyed off, or of every sound where +name+ is nil.
+          def stop_chip_sound(name)
+            @chip_notes.keys.sort.each { |channel| key_off_chip_note(channel) if name.nil? || @chip_notes[channel].name == name }
+          end
 
           # The channel of a song's first FM part (IR::Tunes.first_fm_channel).
           attr_writer :first_fm_channel
@@ -324,11 +362,31 @@ module VBlank
           # +frames+ frames.
           def finish_frame(frames = 1)
             frames.times do
+              step_chip_notes
               step_swells
               step_wobbles
               step_shapes
             end
             @mixer.record_peak_voices
+          end
+
+          # A frame less left to each held note a play struck, and one with none left keyed off.
+          def step_chip_notes
+            @chip_notes.keys.sort.each do |channel|
+              note = @chip_notes[channel]
+              note = @chip_notes[channel] = note.with(heard_left: note.heard_left - 1)
+              next unless note.frames_left
+
+              if note.frames_left > 1
+                @chip_notes[channel] = note.with(frames_left: note.frames_left - 1)
+              else
+                key_off_chip_note(channel)
+              end
+            end
+          end
+
+          def key_off_chip_note(channel)
+            @log << IR::Tunes.voice_entry(channel, @chip_notes.delete(channel).name, 0, 0)
           end
 
           # The frames of the shapes due on this timer wake.

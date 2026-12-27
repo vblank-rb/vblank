@@ -283,6 +283,7 @@ module VBlank
           over = picture == :painted && IR::SpritesOverPicture.any?(program)
           counted = IR::Frames.counts_from_power_on?(program)
           bends = picture == :tiled && !cache.plan.row_bends.empty?
+          chip_voices = IR::ChipSounds.of(program, Console::GENESIS)&.channels&.size || 0
           Runtime.reserve(memory, picture: picture, colors: colors, sprites_over_picture: over, sound: sound, songs: songs, counted: counted,
                                   music_follows_level: follows_level,
                                   effects: effects, holds_music: Lowering::Sound.holds_music?(program),
@@ -301,7 +302,8 @@ module VBlank
                                   takes_voices: songs && Music.effects_take_voices?(program),
                                   falls: sound && songs && Music.falls?(program), wakes: wakes,
                                   calls: wakes && Lowering::Sound.asks_at_call?(program),
-                                  blank_ticks: Lowering::Sound.requests_held_by_blank?(program))
+                                  blank_ticks: Lowering::Sound.requests_held_by_blank?(program),
+                                  chip_voices: chip_voices)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           lowering = try.made = Lowering.new(program, memory: memory, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                                       streamed: try.settings.streamed,
@@ -323,6 +325,7 @@ module VBlank
                                              wakes: wakes, level_from: (lowering.variables[IR::Tunes::LEVEL] if wakes && follows_level), own_sounds: (songs && Lowering::Sound.own_sounds?(program)), z80_recordings: z80_recordings,
                                              effect_count_at_song_start: count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                              plays: (lowering.recordings_sections if samples),
+                                             chip: (lowering.chip_sections if chip_voices.positive?), chip_voices: chip_voices,
                                              recorded_parts: (lowering.recorded_parts? unless z80_recordings),
                                              backdrop: lowering.backdrop_copied?, sprites_over_picture: over,
                                              scene_backdrops: Lowering::Picture.scene_backdrops?(program, cache.handover),

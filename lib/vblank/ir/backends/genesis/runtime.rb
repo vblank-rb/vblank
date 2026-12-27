@@ -16,6 +16,7 @@ require_relative "runtime/wakes"
 require_relative "runtime/music"
 require_relative "runtime/effects"
 require_relative "runtime/recordings"
+require_relative "runtime/chip_sounds"
 require_relative "runtime/controller_read"
 require_relative "runtime/clock_player"
 require_relative "runtime/clock_effects"
@@ -52,7 +53,7 @@ module VBlank
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
                       second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
                       effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, wakes: nil,
-                      blank_ticks: false, calls: false)
+                      blank_ticks: false, calls: false, chip_voices: 0)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
             if sound
@@ -61,6 +62,7 @@ module VBlank
             end
             Wakes.reserve_held(memory) if blank_ticks
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples
+            ChipSounds.reserve(memory, chip_voices) if chip_voices.positive?
             return unless songs
 
             Music.reserve(memory, follows_level: music_follows_level, effects: effects, holds: holds_music, wobbles: wobbles,
@@ -108,7 +110,7 @@ module VBlank
                          colors: false, sound: false, music: nil, music_level_at: nil, effects: 0, plays: nil, recorded_parts: false,
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
                          poses: false, blocks: false, bends: false, narrow_maps: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
-                         wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false,
+                         wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false, chip: nil, chip_voices: 0,
                          only_channel_fades: false, tick_handlers: false, bound_drawn: false, big_maps: nil)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
@@ -143,13 +145,14 @@ module VBlank
                                            falls: memory.reserved?(Sound::FALL_STEPS), songs: !music.nil?) if wakes && music
             Wakes.emit_held(asm, memory, songs: !music.nil?, effects: effects) if sound && Sound.blank_ticks?(memory)
             Recordings.emit(asm, memory) if plays
+            ChipSounds.emit(asm, memory, chip_voices) if chip
             ClockDriver.emit_start(asm, wakes, level: !level_from.nil?, own_sounds: own_sounds, recordings: z80_recordings) if clock_driver
             ClockDriver.emit_begin(asm) if clock_driver
             ClockDriver.emit_blanks_start(asm) if clock_driver
             emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at), wakes: !wakes.nil? && !music.nil?,
                              clock_driver: clock_driver)
             emit_frame_begins(asm, frame_begins)
-            [entry.section, asm.section, music, *plays].compact
+            [entry.section, asm.section, music, *plays, *chip].compact
           end
 
           # Where Boot puts the second pad's buttons from power-on, in a game that reads it; nil for any other.

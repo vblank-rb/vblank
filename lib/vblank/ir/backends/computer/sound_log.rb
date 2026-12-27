@@ -20,6 +20,7 @@ module VBlank
         # part that reads its wave from there is read back with the wave the file holds.
         class SoundLog
           def initialize(program, start_file: nil)
+            @program = program
             @start_file = start_file
             defined = program.walk.select { |node| node.kind == :define_sound }.to_h { |node| [node.name, node.effect] }
             @effects = program.walk.select { |node| node.kind == :beep }.map { |node| effect_of(node, defined) }.uniq
@@ -200,6 +201,11 @@ module VBlank
             # A note's own waveform, or its own noise bits, after its pitch where it named one.
             when "part_wave" then [:wave, wave_of_part(part_at(numbers[0], numbers[1]), pitch_of(numbers[2]), numbers[3])]
             when "part_noise" then [:noise, hit_of_part(part_at(numbers[0], numbers[1]), pitch_of(numbers[2]), numbers[3])]
+            # A sound an FM chip makes, played by name (runtime_features/mix): the voice, then which
+            # sound, or which play (IR::ChipSounds.rows).
+            when "chip_instrument" then [:instrument, numbers[0], chip_plays.sounds.values[numbers[1]].instrument]
+            when "chip_voice" then Tunes.voice_entry(numbers[0], *IR::ChipSounds.rows(@program, chip_plays).fetch(numbers[1]))
+            when "chip_off" then Tunes.voice_entry(numbers[0], chip_plays.sounds.keys.fetch(numbers[1]), 0, 0)
             when "sample" then [:sample, @recordings.fetch(numbers[0]).name]
             when "stop_sample" then [:stop_sample]
             else raise ArgumentError, "the program printed a sound line nobody reads: #{line}"
@@ -207,6 +213,8 @@ module VBlank
           end
 
           private
+
+          def chip_plays = @chip_plays ||= IR::ChipSounds.of(@program, @program.described_console)
 
           # What a beep sounds like, worked out the interpreter's way (Reference#resolve_effect).
           def effect_of(node, defined)

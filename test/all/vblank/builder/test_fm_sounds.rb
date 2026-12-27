@@ -4,7 +4,8 @@ require "test_helper"
 require "digest"
 
 # `instrument ..., fm:`: a sound of two waves, made with no recording to find. It is rendered
-# once while the game is built, so every console plays it as a recording (Audio::TwoOperatorSound).
+# once while the game is built, and played as that recording (Audio::TwoOperatorSound), except on
+# a console whose FM chip makes it from the same settings.
 class TestFMSounds < Minitest::Test
   Sounds = VBlank::Audio::TwoOperatorSound
 
@@ -35,8 +36,8 @@ class TestFMSounds < Minitest::Test
     end
     i = game_player.run(program, frames: 2)
 
-    assert_includes i.audio, [:sample, :bell]
-    assert_includes i.active_samples, :bell
+    assert_played i.audio, :bell
+    assert_equal [:bell], i.active_samples
     assert_equal Sounds::BUILT_IN.fetch(:bell), sample_of(program).fm
   end
 
@@ -49,7 +50,7 @@ class TestFMSounds < Minitest::Test
 
     played = game_player.run(program, frames: 2).audio
 
-    Sounds::BUILT_IN.size.times { |at| assert_includes played, [:sample, :"it_#{at}"] }
+    Sounds::BUILT_IN.size.times { |at| assert_played played, :"it_#{at}" }
   end
 
   # The longest sounds the settings allow are ones every console takes, DOS with its 60,000
@@ -65,6 +66,18 @@ class TestFMSounds < Minitest::Test
     assert_longest_sound_plays(LONGEST.merge(holds: true, brightness_lasts: 4.0))
   end
 
+  private def chip_console? = VBlank::Console.described(game_console).fm_voices.positive?
+
+  # A console with an FM chip plays the sound on a voice of it, so its log holds the note of that
+  # voice; every other logs the recording.
+  private def assert_played(audio, name)
+    return assert_includes(audio, [:sample, name]) unless chip_console?
+
+    struck = audio.select { |kind, _, who, hz| kind == :voice && who == name && hz.positive? }
+    assert_equal 1, struck.size, "#{name} struck on the chip once"
+    refute_includes audio, [:sample, name]
+  end
+
   private def assert_longest_sound_plays(settings)
     program = built do
       screen :bitmap
@@ -72,7 +85,7 @@ class TestFMSounds < Minitest::Test
       game_loop { wait_vblank }
     end
 
-    assert_includes game_player.run(program, frames: 2).audio, [:sample, :long]
+    assert_played game_player.run(program, frames: 2).audio, :long
     assert_operator sample_of(program).bytes.bytesize, :<=, 60_000
   end
 

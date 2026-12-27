@@ -70,8 +70,12 @@ module VBlank
       def play(*notes, volume: :full)
         raise ArgumentError, "play a note — e.g. #{name}.play(:C4)" if notes.empty?
 
-        @sample.stop if @cuts_last_note
-        notes.each { |note| @sample.play(pitch: note, volume: volume) }
+        @builder.record_cut_stop(@sample) if @cuts_last_note
+        statements = notes.map do |note|
+          @sample.play(pitch: note, volume: volume)
+          @builder.last_recorded_statement
+        end
+        @builder.record_chord(@sample, statements)
         self
       end
 

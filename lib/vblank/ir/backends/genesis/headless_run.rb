@@ -159,7 +159,26 @@ module VBlank
 
           # The recording sounding as the run ended (Reference#active_samples): the cartridge's own
           # count (Runtime::Recordings), at most the one a Genesis plays.
-          def active_samples = @sounding || []
+          def active_samples = (@sounding || []) + (@chiming || [])
+
+          # The plays of the sounds the FM chip makes (IR::ChipSounds) sounding at the moment of
+          # +frame+, one for each voice in order: as the pass's wait ended
+          # (Runtime::ChipSounds::KEPT_BY_PASS), or as it is now for the moment the run ended.
+          private def chiming_at(frame)
+            plays = @built_for && IR::ChipSounds.of(@built_for, Console::GENESIS)
+            return [] unless plays
+
+            voices = plays.channels.size
+            numbers = Array.new(voices) do |position|
+              if frame == :end
+                half(runtime_place(Runtime::ChipSounds::HEARD) + (2 * position)).zero? ? 0 : half(runtime_place(Runtime::ChipSounds::NAME) + (2 * position))
+              else
+                slot = frame % Runtime::Frame::STEPS_KEPT
+                half(runtime_place(Runtime::ChipSounds::KEPT_BY_PASS) + (2 * ((slot * voices) + position)))
+              end
+            end
+            numbers.reject(&:zero?).map { |number| plays.sounds.keys.fetch(number - 1) }
+          end
 
           # A Genesis plays a recording all or nothing, so one sounding is at full
           # (Reference#level_of).
@@ -201,14 +220,18 @@ module VBlank
           # cannot be taken as the pass is found waiting.
           def run(...)
             super.tap do
+              flush_queued_chip_reads
               next unless z80_plays?
 
               # The run ends where pass N + 1 would begin, but the interpreter played N passes: the
               # wakes it has are those before the blank that ends pass N, which its moment counts.
               last_pass = @moments.reverse.find { |moment| moment.frame != :end }&.frame || :end
+              passes = @moments.reject { |moment| moment.frame == :end }
+              @sounds = passes.empty? ? 0 : z80_entries_by_moment(passes.last.frame)
               @moments = @moments.map do |moment|
                 frame = moment.frame == :end ? last_pass : moment.frame
-                moment.with(sounds: z80_entries_by_moment(frame), sounding: z80_recording? ? z80_sounding_at(frame) : moment.sounding)
+                sounding = z80_recording? ? z80_sounding_at(frame) + @chiming_by_pass.fetch(moment.frame, []) : moment.sounding
+                moment.with(sounds: z80_entries_by_moment(frame), sounding: sounding)
               end
               @sounds = @moments.last.sounds
             end
@@ -229,6 +252,7 @@ module VBlank
           def power_on
             start_sound_clock
             start_z80_log
+            @core.take_sound_writes if queued_fm_writes? && !@sound_clock # starts the log
             program = @rom.built.source_program
             @core.plug_in_team_player(six_buttons: Runtime::Frame.reads_six_buttons?(program)) if Runtime::Frame.reads_team_player?(program)
             set_buttons(@held)
@@ -275,7 +299,7 @@ module VBlank
             logged = half(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(logged)
             if !inside_interrupt_handler?
-              keep_chip_read(logged, nil, nil)
+              keep_chip_read_once_written(logged)
             elsif @sound_clock
               defer_chip_read
             end
@@ -313,6 +337,62 @@ module VBlank
           end
 
           def chips_now = [@core.psg_registers, @core.fm_registers.dup]
+
+          # A read of the chips made as a wait found them, in a game whose writes of the FM chip go
+          # through the Z80's queue (every game that plays a recording): the chip holds the writes
+          # still waiting there only once the Z80 has made them. Such a read is kept until those
+          # writes are seen, in order, in the writes the emulator lists (#finish_queued_chip_reads).
+          QueuedChipRead = Data.define(:entries, :chips, :on_68000, :awaited)
+
+          def keep_chip_read_once_written(logged)
+            flush_queued_chip_reads
+            awaited = queued_fm_writes? ? fm_writes_waiting : []
+            return keep_chip_read(logged, nil, nil) if awaited.empty?
+
+            take_sound_writes # those made before now are not the ones awaited
+            @queued_reads << QueuedChipRead.new(entries: logged, chips: chips_now, on_68000: wakes_stepped_on_68000, awaited: awaited)
+          end
+
+          def queued_fm_writes? = playing_recordings? && !z80_plays?
+
+          # The writes of the FM chip in the Z80's queue not made yet, oldest first, as
+          # [register, value], the second part's registers from $100. An entry's first byte is 0 or 2
+          # for the chip's part, and above that for a play (Runtime::Recordings::QUEUE).
+          def fm_writes_waiting
+            queue = Runtime::Recordings
+            mailbox = queue::MAILBOX
+            read = @core.z80_ram_read8(mailbox + queue::QUEUE_READ)
+            count = (@core.z80_ram_read8(mailbox + queue::QUEUE_WRITTEN) - read) % queue::QUEUE_PLACES
+            Array.new(count) { |i| queue::QUEUE + ((read + i) % queue::QUEUE_PLACES) }.filter_map do |at|
+              part = @core.z80_ram_read8(at)
+              next if part >= queue::PLAY_ENTRY
+
+              [@core.z80_ram_read8(at + queue::REGISTER_PAGE) + (part.zero? ? 0 : 0x100), @core.z80_ram_read8(at + queue::VALUE_PAGE)]
+            end
+          end
+
+          # Each read waiting for the queue given the writes of +writes+ it waits for, and kept once
+          # they have all been made.
+          def finish_queued_chip_reads(writes)
+            writes.each do |chip, register, value, _|
+              next unless chip == :fm
+
+              @queued_reads.each do |read|
+                next unless read.awaited.first == [register, value]
+
+                read.awaited.shift
+                read.chips.last.setbyte(register, value)
+              end
+            end
+            flush_queued_chip_reads if @queued_reads.all? { |read| read.awaited.empty? }
+          end
+
+          # The reads still waiting kept with what they have: one whose writes never came holds a
+          # register wrongly, and the check says so.
+          def flush_queued_chip_reads
+            @queued_reads.each { |read| keep_chip_read(read.entries, nil, nil, chips: read.chips, on_68000: read.on_68000) }
+            @queued_reads.clear
+          end
 
           # Whether the emulator stopped inside one of the cartridge's interrupt handlers, which a
           # frame's end can do: a wake logs an entry and writes the chips as separate steps, so the
@@ -1004,6 +1084,8 @@ module VBlank
             @direct_entries = Set.new
             @unheard_entries_dropped = 0
             @sounds = 0
+            @chiming = []
+            @chiming_by_pass = {}
             @audio = []
             @audio_handed = 0
             @chip_reads = []
@@ -1012,6 +1094,7 @@ module VBlank
             @wakes_68000_at_chip_reads = []
             @psg_latch = 0 # the square chip's register its last byte with one went to
             @deferred_chips = nil
+            @queued_reads = []
             @loudest_each_frame = []
             @sound_made = []
           end
@@ -1039,6 +1122,7 @@ module VBlank
             read_sound_entries(@sounds) if sound?
             add_queued_own_sounds if frame == :end
             @sounding = recordings_at(frame)
+            @chiming = @chiming_by_pass[frame] = chiming_at(frame)
             @drops = [half(runtime_place(Runtime::Recordings::DROPS)), half(runtime_place(Runtime::Recordings::DROPS_MUSIC))] if playing_recordings?
             @moments << Moment.new(frame: frame, variables: variables, picture: picture_check_of(picture.shown),
                                    sounds: @sounds, sprites: @sprites, collections: game_state.except(:vars), sounding: active_samples)
@@ -1169,7 +1253,7 @@ module VBlank
             @core.run_frame
             (@sound_clock || @frame_clock)&.read(*@core.take_arrivals)
             read_z80_log
-            take_sound_writes if @sound_clock
+            take_sound_writes if @sound_clock || queued_fm_writes?
             sound = @core.take_audio
             @loudest_each_frame << (sound.map(&:abs).max || 0)
             @sound_made.concat(sound) if @keep_sound
@@ -1177,8 +1261,9 @@ module VBlank
 
           def take_sound_writes
             dropped, writes = @core.take_sound_writes(timed: true)
-            @sound_clock.read_sound_writes(dropped, writes)
-            finish_deferred_chip_read(writes)
+            @sound_clock&.read_sound_writes(dropped, writes)
+            finish_deferred_chip_read(writes) if @sound_clock
+            finish_queued_chip_reads(writes)
             writes.each { |chip, _, value, _| @psg_latch = ChipWrites.latched_after(@psg_latch, value) if chip == :psg }
           end
 

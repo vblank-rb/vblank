@@ -126,6 +126,7 @@ static void rg_hook_sound_frame(void);                           /* the frame be
 static void rg_hook_sound_frame_ended(void);                     /* ...and what follows the tune's frame */
 static void rg_hook_voice_taken_by_game(int32_t voice);          /* a beep, wave or stop_wave took a voice */
 static int32_t rg_hook_own_voices_late(void);                    /* the game's own sound waits for the pass's end */
+static void rg_hook_own_chip_heard(int32_t which);               /* a chip sound's play or stop is heard */
 static int32_t rg_hook_mixed_slice(const int32_t **samples);     /* the newest mixed slice, or 0 for none */
 static int32_t rg_hook_mixed_sample_shift(void);                 /* ...and how far the speaker takes it down */
 static inline void rg_hook_recordings_told(void);               /* the chip told what each mixer voice plays */
@@ -693,9 +694,9 @@ void rg_sound_enabled(void) {
  * where the next frame's samples start: the voice is written as that frame's sound starts, before its
  * wakes. So the whole of the sound is a buffer behind the picture, every part of it alike. A wake
  * exactly on the blank hears the sound first, and has it written before it runs. */
-enum { OWN_BEEP, OWN_WAVE, OWN_STOP_WAVE, OWN_NOISE };
+enum { OWN_BEEP, OWN_WAVE, OWN_STOP_WAVE, OWN_NOISE, OWN_CHIP };
 /* Added to a kept sound's kind once the sound program has heard it and its voice waits. */
-enum { OWN_HEARD = 4 };
+enum { OWN_HEARD = 8 };
 static int32_t *own_kinds, *own_values;
 static int32_t own_count, own_room;
 
@@ -749,6 +750,7 @@ static void write_own_voice(int32_t kind, int32_t which) {
   case OWN_BEEP: write_beep(which); break;
   case OWN_WAVE: write_wave(which); break;
   case OWN_STOP_WAVE: write_stop_wave(); break;
+  case OWN_CHIP: break; /* a chip sound's recording plays on the mixer's voice from where it was asked for */
   default: write_noise(which); break;
   }
 }
@@ -769,6 +771,8 @@ void rg_sound_wave(int32_t which) {
 }
 
 void rg_sound_stop_wave(void) { make_own(OWN_STOP_WAVE, 0); }
+
+void rg_sound_chip(int32_t which) { make_own(OWN_CHIP, which); }
 
 void rg_sound_noise(int32_t which) {
   if (which < 0 || which >= rg_game_hits[0]) rg_fault("there is no hit number %d", (int)which);
@@ -794,6 +798,7 @@ static void play_own_sounds(void) {
       rg_sound_log("stop_wave");
       rg_hook_voice_taken_by_game(RG_WAVE_VOICE);
       break;
+    case OWN_CHIP: rg_hook_own_chip_heard(own_values[i]); break;
     default: rg_sound_log("noise %d", (int)own_values[i]); break;
     }
     if (late) own_kinds[i] += OWN_HEARD;
@@ -955,7 +960,7 @@ void rg_sound_visit_state(void) {
   for (int32_t i = 0; i < own_count; i++) own[2 * i] = own_kinds[i], own[(2 * i) + 1] = own_values[i];
   rg_state_numbers("sound.own", own, own_count * 2);
   for (int32_t i = 0; i < own_count; i++) {
-    if (own[2 * i] < OWN_BEEP || own[2 * i] > OWN_NOISE + OWN_HEARD) rg_state_refuse_damaged("a sound of the game's own is of a kind there is not");
+    if (own[2 * i] < OWN_BEEP || own[2 * i] > OWN_CHIP + OWN_HEARD) rg_state_refuse_damaged("a sound of the game's own is of a kind there is not");
     own_kinds[i] = (int32_t)own[2 * i], own_values[i] = (int32_t)own[(2 * i) + 1];
   }
 

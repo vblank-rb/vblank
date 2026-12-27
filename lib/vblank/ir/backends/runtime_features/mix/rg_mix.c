@@ -81,6 +81,9 @@
 /* Whether the slice is mixed after the frame's wake and shapes, as a blank's handler mixes it
  * (IR::SoundTimeline#mixes_in_blank?), rather than before them. */
 #define MIXES_IN_BLANK (rg_game_mix[14])
+#define CHIP_VOICES (rg_game_mix[15])
+/* A chip sound's recording plays on a voice after the console's own (IR::ChipSounds). */
+#define VOICES_PLAYED (VOICES + CHIP_VOICES)
 
 /* Which part of its shape a note is in, and the frame after it has fallen to nothing, which the
  * voice is held for so it comes free on the same frame the console's does. */
@@ -307,6 +310,74 @@ int32_t rg_mix_start_music_note(int32_t effect, int32_t lane, int32_t rank, cons
   return 1;
 }
 
+/* --- sounds an FM chip makes, played by name (IR::ChipSounds) ---
+ *
+ * The computer's build has no FM chip, so it plays each sound's recording, on a mixer voice kept
+ * for that voice of the chip, and logs what the chip would be written: the interpreter's rule
+ * (Reference::Player#play_chip_sound). Which play takes which voice is settled where it is asked
+ * for; what is logged, at the end of the pass, with the game's other sounds. rg_game_chips is the
+ * channel of the first voice, then for each different play the sound's number, how many frames a
+ * held note lasts (0 for one that dies away by itself) and how many a note counts as sounding. */
+enum { CHIP_VOICES_MOST = 6, CHIP_NUMBERS = 1 + (4 * CHIP_VOICES_MOST), CHIP_ROW_NUMBERS = 3 };
+/* The next voice a play takes, then for each voice: the sound it holds, the sound of the note left
+ * sounding (each from 1, 0 for none), the frames a held note has left and the frames the note still
+ * counts as sounding, as its recording would last. */
+static int32_t chips[CHIP_NUMBERS];
+#define CHIP_NEXT chips[0]
+#define CHIP_HELD(at) chips[1 + (at)]
+#define CHIP_NAMED(at) chips[1 + CHIP_VOICES_MOST + (at)]
+#define CHIP_LEFT(at) chips[1 + (2 * CHIP_VOICES_MOST) + (at)]
+#define CHIP_HEARD(at) chips[1 + (3 * CHIP_VOICES_MOST) + (at)]
+#define CHIP_ROW(row, field) rg_game_chips[1 + ((row) * CHIP_ROW_NUMBERS) + (field)]
+
+void rg_mix_chip_play(int32_t row, int32_t recording, int32_t step, int32_t loudness) {
+  static const int32_t flat[5] = {0, 0, 0, 0, 0};
+  int32_t at = CHIP_NEXT;
+  CHIP_NEXT = (at + 1) % CHIP_VOICES;
+  start_voice(VOICES + at, recording, step, 0, loudness, flat);
+  rg_sound_chip((row * 8) + at);
+}
+
+void rg_mix_chip_stop(int32_t sound, int32_t recording) {
+  for (int32_t at = 0; at < CHIP_VOICES; at++) {
+    if (voices[VOICES + at].recording == recording) voices[VOICES + at].sounding = 0;
+  }
+  rg_sound_chip(-(sound + 1));
+}
+
+static void chip_key_off(int32_t at) {
+  rg_sound_log("chip_off %d %d", (int)(rg_game_chips[0] + at), (int)(CHIP_NAMED(at) - 1));
+  CHIP_NAMED(at) = 0;
+  CHIP_LEFT(at) = 0;
+  CHIP_HEARD(at) = 0;
+}
+
+static void rg_mix_own_chip_heard(int32_t which) {
+  if (which < 0) {
+    for (int32_t at = 0; at < CHIP_VOICES; at++) {
+      if (CHIP_NAMED(at) == -which) chip_key_off(at);
+    }
+    return;
+  }
+  int32_t at = which % 8, row = which / 8;
+  int32_t sound = CHIP_ROW(row, 0), channel = rg_game_chips[0] + at;
+  if (CHIP_HELD(at) != sound + 1) {
+    CHIP_HELD(at) = sound + 1;
+    rg_sound_log("chip_instrument %d %d", (int)channel, (int)sound);
+  }
+  rg_sound_log("chip_voice %d %d", (int)channel, (int)row);
+  CHIP_NAMED(at) = sound + 1;
+  CHIP_LEFT(at) = CHIP_ROW(row, 1);
+  CHIP_HEARD(at) = CHIP_ROW(row, 2);
+}
+
+static void chip_frame(void) {
+  for (int32_t at = 0; at < CHIP_VOICES; at++) {
+    if (CHIP_HEARD(at) > 0) CHIP_HEARD(at)--;
+    if (CHIP_LEFT(at) > 0 && --CHIP_LEFT(at) == 0) chip_key_off(at);
+  }
+}
+
 /* Reference::Mixer#glide_music_note: the note sounding reads on at the row's pitch, at +loudness+, or at
  * its own where that is -1. */
 int32_t rg_mix_glide_music_note(int32_t effect, int32_t lane, const int32_t *sound, int32_t loudness) {
@@ -391,7 +462,7 @@ static void mix_slice(void) {
   if (!slice) rg_fault("no memory for a slice of %d samples", (int)SLICE_SAMPLES);
 
   for (int32_t at = 0; at < SLICE_SAMPLES; at++) slice[at] = 0;
-  for (int32_t i = 0; i < VOICES; i++) {
+  for (int32_t i = 0; i < VOICES_PLAYED; i++) {
     if (voices[i].sounding && !mix_voice_into(&voices[i], slice)) voices[i].sounding = 0;
   }
   int32_t highest = (128 << FULL_DEPTH_SHIFT) - 1;
@@ -404,6 +475,7 @@ static void mix_slice(void) {
 
 static void rg_mix_sound_frame(void) {
   if (!MIXES_IN_BLANK) mix_slice();
+  chip_frame();
 }
 
 /* --- shapes --- */
@@ -557,6 +629,14 @@ static void rg_mix_moment_printed(void) {
     fputc('\n', stdout);
     slices_printed = rg_mix_slices_made();
   }
+  /* The plays of the FM chip's sounds still sounding, the sound's number a voice each. */
+  if (CHIP_VOICES > 0) {
+    printf("chiming");
+    for (int32_t at = 0; at < CHIP_VOICES; at++) {
+      if (CHIP_HEARD(at) > 0) printf(" %d", (int)(CHIP_NAMED(at) - 1));
+    }
+    fputc('\n', stdout);
+  }
   printf("mixing");
   for (int32_t voice = 0; voice < rg_mix_voice_count(); voice++) {
     rg_mix_voice_reading reading;
@@ -587,19 +667,25 @@ static void rg_mix_visit_sound_state(void) {
   tickets = (int32_t)counts[4];
   slices_printed = slices_made; /* the writer's run printed the newest already */
 
-  if (VOICES > VOICES_MOST) rg_fault("the mixer has %d voices, and the most is %d", (int)VOICES, VOICES_MOST);
+  if (VOICES_PLAYED > VOICES_MOST) rg_fault("the mixer has %d voices, and the most is %d", (int)VOICES_PLAYED, VOICES_MOST);
   int64_t numbers[VOICES_MOST * MIX_VOICE_NUMBERS];
-  for (int32_t i = 0; i < VOICES; i++) {
+  for (int32_t i = 0; i < VOICES_PLAYED; i++) {
     const int32_t *fields = (const int32_t *)&voices[i];
     for (int32_t k = 0; k < MIX_VOICE_NUMBERS; k++) numbers[i * MIX_VOICE_NUMBERS + k] = fields[k];
   }
-  rg_state_numbers("mix.voices", numbers, VOICES * MIX_VOICE_NUMBERS);
-  for (int32_t i = 0; i < VOICES; i++) {
+  rg_state_numbers("mix.voices", numbers, VOICES_PLAYED * MIX_VOICE_NUMBERS);
+  for (int32_t i = 0; i < VOICES_PLAYED; i++) {
     int32_t *fields = (int32_t *)&voices[i];
     for (int32_t k = 0; k < MIX_VOICE_NUMBERS; k++) fields[k] = (int32_t)numbers[i * MIX_VOICE_NUMBERS + k];
     if (voices[i].sounding && (voices[i].recording < 0 || voices[i].recording >= rg_game_recordings[0] || voices[i].position < 0))
       rg_state_refuse_damaged("the mixer plays a recording the game does not have");
   }
+
+  int64_t kept[CHIP_NUMBERS];
+  for (int32_t i = 0; i < CHIP_NUMBERS; i++) kept[i] = chips[i];
+  rg_state_numbers("mix.chips", kept, CHIP_NUMBERS);
+  if (kept[0] < 0 || (kept[0] > 0 && kept[0] >= CHIP_VOICES)) rg_state_refuse_damaged("the next chip sound has no voice to take");
+  for (int32_t i = 0; i < CHIP_NUMBERS; i++) chips[i] = (int32_t)kept[i];
 
   int32_t samples = MIXES ? SLICE_SAMPLES : 0;
   if (!slice) slice = calloc((size_t)(samples ? samples : 1), sizeof *slice);

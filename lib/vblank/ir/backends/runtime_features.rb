@@ -135,6 +135,10 @@ module VBlank
           # The frame begins (Reference#advance_frame): every feature's work for the frame, in order.
           # The mixer's slice is made before the tune plays, so the music comes after the mix.
           Hook.new(name: :sound_frame, way: :each, joins: :sound, c_signature: "static void rg_hook_sound_frame(void)"),
+          # A play or a stop of a sound an FM chip makes, asked for on the last pass, is now heard:
+          # +which+ says which (rg_sound.c's OWN_CHIP).
+          Hook.new(name: :own_chip_heard, way: :each, params: %i[which], joins: :sound,
+                   c_signature: "static void rg_hook_own_chip_heard(int32_t which)"),
           # The frame's sound work is done: what has to be moved on after the tune has played (the
           # mixer steps every sounding note's shape).
           Hook.new(name: :sound_frame_ended, way: :each, joins: :sound,

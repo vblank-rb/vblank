@@ -543,9 +543,21 @@ module VBlank
             end
           end
 
+          # A play or stop of a sound an FM chip makes, the entries written by the Player.
+          def play_chip_entry(entry, stamp)
+            kind, name, volume, frequency, position = entry
+            case kind
+            when :chip_play then @player.play_chip_sound(name, volume, frequency, position)
+            when :chip_stop then @player.stop_chip_sound(name)
+            end
+            time_logged(stamp, nil)
+          end
+
           # The game's own sound: +entry+ logged at +stamp+, and +channel+, the voice it takes, no
           # longer moved by a song's note (Player#game_sound_on).
           def play_own_sound(entry, channel, name, pitch, stamp)
+            return play_chip_entry(entry, stamp) if %i[chip_play chip_stop].include?(entry.first)
+
             @log << entry
             @player.game_sound_on(channel) if channel
             voice = channel || Player::NOISE_CHANNEL # a hiss names none, as it moves no song's note

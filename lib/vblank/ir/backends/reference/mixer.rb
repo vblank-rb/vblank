@@ -138,6 +138,7 @@ module VBlank
             @unmixed = [] # [place, voice, start] of each sound of the game's started since the last mix
             @log = log
             @slots = Array.new(Audio::Sound::MIXER_VOICES) # until the clock sets the console's own (#start_clock)
+            @chip_voices = [] # a chip voice -> the recording standing in for its note (#start_chip)
             @endings = {}   # a slot -> how its last note left it free (Place#ended)
             @starts = Hash.new(0) # a slot -> how many notes have started on it (Place#starts)
             @samples = {}   # name -> Assets::Sample
@@ -252,12 +253,7 @@ module VBlank
             started = @named_sounds.start(:sample, node.name, heard: !free.nil? && node.volume != :mute)
             return record_drop unless free
 
-            frequency = Audio::Music::NOTE_FREQUENCIES.fetch(node.pitch || info.note || :C4)
-            back = node.loop ? (info.loop_length.positive? ? info.loop_length : info.length) : 0
-            voice = Voice.new(name: node.name, owner: GAME, volume: node.volume,
-                              ticket: [node.loop ? 1 : 0, @tickets += 1],
-                              **recording_fields(node.name, frequency, back,
-                                                 LOUDNESS.fetch(node.volume, LOUDNESS[:full]), info.envelope))
+            voice = game_voice(node, info, node.loop ? (info.loop_length.positive? ? info.loop_length : info.length) : 0)
             step_shape_at_start(voice) if voice.envelope
             @slots[free] = voice
             @unmixed << [free, voice, started]
@@ -265,6 +261,27 @@ module VBlank
             @on_voice_start&.call(free, voice)
             @places_by_entry[@log.size - 1] = free
             record_peak_voices
+          end
+
+          # A sound the console's sound chip makes (IR::ChipSounds), heard here as its recording on
+          # +chip_voice+, the voice of the chip that plays it: a new note there cuts off the last. It
+          # takes none of the console's voices for recordings, so #sounding leaves it out, and its
+          # note goes into the log as the chip's writes, by the player.
+          def start_chip(node, chip_voice)
+            @named_sounds.start(:sample, node.name, heard: node.volume != :mute)
+            @chip_voices[chip_voice] = game_voice(node, sample_info(node.name), 0)
+          end
+
+          def stop_chip(name)
+            @chip_voices.map! { |voice| voice unless name.nil? || voice&.name == name }
+          end
+
+          private def game_voice(node, info, back)
+            frequency = Audio::Music::NOTE_FREQUENCIES.fetch(node.pitch || info.note || :C4)
+            Voice.new(name: node.name, owner: GAME, volume: node.volume,
+                      ticket: [node.loop ? 1 : 0, @tickets += 1],
+                      **recording_fields(node.name, frequency, back,
+                                         LOUDNESS.fetch(node.volume, LOUDNESS[:full]), info.envelope))
           end
 
           # A sound of the game's whose voice is stopped, or taken by a note, before any of it is
@@ -320,6 +337,7 @@ module VBlank
             @slots.each_with_index do |voice, slot|
               free_slot(slot, RAN_OUT) if voice && !mix_voice(voice, totals, full_totals)
             end
+            @chip_voices.map! { |voice| voice if voice && mix_voice(voice, totals, full_totals) }
             @slices << totals.map { |total| total.clamp(-128, 127) }
             @full_depth_slices << full_totals.map { |total| total.clamp(-32_768, 32_767) } if full_totals
           end

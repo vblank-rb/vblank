@@ -637,6 +637,7 @@ module VBlank
               asm.label("rt_sound_frame_tick")
               asm.jsr(asm.abs_l("rt_recordings_frame")) if samples
               asm.jsr(asm.abs_l("rt_music_frame")) if songs
+              asm.jsr(asm.abs_l("rt_chip_frame")) if ChipSounds.reserved?(memory)
               asm.jsr(asm.abs_l("rt_sound_fades"))
               asm.jsr(asm.abs_l("rt_sound_falls")) if memory.reserved?(FALL_STEPS)
               asm.subq(:w, 1, at.call(TICKS_LEFT))
@@ -666,6 +667,7 @@ module VBlank
               asm.bra("rt_sound_pass_logged_start")
               asm.label("rt_sound_tick")
               asm.jsr(asm.abs_l("rt_music_frame")) if songs
+              asm.jsr(asm.abs_l("rt_chip_frame")) if ChipSounds.reserved?(memory)
               asm.jsr(asm.abs_l("rt_sound_fades"))
               asm.jsr(asm.abs_l("rt_sound_falls")) if memory.reserved?(FALL_STEPS)
               asm.rts
@@ -682,6 +684,7 @@ module VBlank
                 asm.label(label)
               end
               asm.jsr(asm.abs_l("rt_recordings_kept_for_pass")) if samples
+              asm.jsr(asm.abs_l("rt_chip_kept_for_pass")) if ChipSounds.reserved?(memory)
               asm.move(:l, at.call(Frame::PASSES), asm.d(0))
               asm.and(:w, asm.imm(Frame::STEPS_KEPT - 1), asm.d(0))
               asm.lsl(:w, 2, asm.d(0))

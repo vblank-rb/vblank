@@ -62,6 +62,7 @@ module VBlank
           SPU_VOICE_NUMBERS = 24 + 32
           SPU_NUMBERS = 13 + (20 * SPU_VOICE_NUMBERS) # the sound chip's own thirteen, the game's four voices and sixteen for recordings
           MIX_NUMBERS = 5 # the mixer's own counts
+          MIX_CHIP_NUMBERS = 25 # ...and where the sounds an FM chip makes stand (rg_mix.c's CHIP_NUMBERS)
           MIX_VOICE_NUMBERS = 22 # one voice of the mixer
           MUSIC_NUMBERS = 26 # the music's counts and clock, its tempo counts and kept step, and more
           FM_VOICES = 6 # the FM chip's voices, which the music player only logs
@@ -176,6 +177,7 @@ module VBlank
             # newest slice.
             Field.new(name: "mix", count: MIX_NUMBERS, feature: :mix),
             Field.new(name: "mix.voices", count: :mix_voices, feature: :mix),
+            Field.new(name: "mix.chips", count: MIX_CHIP_NUMBERS, feature: :mix),
             Field.new(name: "mix.slice", count: :slice_samples, feature: :mix),
             # The music: the tune wanted, playing and ended, stops asked and seen, held, how far into
             # the tune, the volume its notes were set at, how many notes are held and voices have

@@ -41,6 +41,9 @@ module FMNoteTests
     assert_operator level_of(heard.call(180, 30)), :<, 100, "the last note still sounds"
   end
 
+  # Whether +entry+ of the sound log is a note of the bell starting.
+  private def bell_play?(entry) = entry == [:sample, :bell]
+
   # The frame the interpreter plays each note on, counted as a recording of the cartridge is.
   private def interpreted_frames
     run = VBlank::IR::Backends::Reference.new
@@ -49,11 +52,12 @@ module FMNoteTests
     frames = []
     run.each_vblank do
       frame += 1
-      plays = run.audio.count { |entry| entry == [:sample, :bell] }
+      plays = run.audio.count { |entry| bell_play?(entry) }
       frames << frame if plays > seen
       seen = plays
     end
     run.run(notes_program, frames: 80)
+    assert_equal STARTS.size, frames.size, "the interpreter's notes"
     frames
   end
 

@@ -17,6 +17,8 @@
 /* What the lowering writes (see rg_mix.c for the layouts): how the mix runs, and every recording
  * the game declares, with its bytes. */
 extern const int32_t rg_game_mix[];
+/* The sounds an FM chip makes that the game plays by name (rg_mix.c says the layout). */
+extern const int32_t rg_game_chips[];
 /* A game with a recording that reads its envelope from the start file writes its shape into this
  * table as it starts, and says so before this header (RG_RECORDINGS_WRITABLE). */
 #ifdef RG_RECORDINGS_WRITABLE
@@ -66,6 +68,11 @@ int32_t rg_mix_rescale_music(int32_t lane, int32_t loudness);
 /* The game's `stop`: every voice of the game's sounding recording number +recording+ goes, or
  * every voice of the game's for -1. */
 void rg_mix_stop(int32_t recording);
+
+/* The game's `play` and `stop` of a sound an FM chip makes: play number +row+, heard here as its
+ * recording; and every note of sound number +sound+ keyed off. */
+void rg_mix_chip_play(int32_t row, int32_t recording, int32_t step, int32_t loudness);
+void rg_mix_chip_stop(int32_t sound, int32_t recording);
 
 /*
  * A recording's settings in the file (IR::StartFile::RecordingSettings): the rate it was recorded

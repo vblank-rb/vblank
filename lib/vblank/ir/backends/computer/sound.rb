@@ -181,6 +181,8 @@ module VBlank
           # no step or no way back until the file is read, so the play reads that number from the
           # game's own array of them (#start_file_sound_number).
           def lower_play_sample(node)
+            return lower_chip_play(node) if chip_plays&.play?(node.name)
+
             sample = @sound_log.recording(node.name)
             info = Assets::Sample.of(sample)
             settings = sample.settings_from_file
@@ -439,6 +441,11 @@ module VBlank
 
           # ...and its `stop`, of one recording or, with no name, of every one the game plays.
           def lower_stop_sample(node)
+            if chip_plays&.play?(node.name)
+              return [eval_call("rg_mix_chip_stop", Statements::Int.new(chip_plays.sounds.keys.index(node.name)),
+                                Statements::Int.new(@sound_log.recording_number(node.name)))]
+            end
+
             [eval_call("rg_mix_stop", Statements::Int.new(node.name ? @sound_log.recording_number(node.name) : -1))]
           end
 
@@ -460,7 +467,42 @@ module VBlank
                                 sound::STEP_SHIFT, sound::GAIN_FRACTION, sound::RAMP_SPLIT, envelope::FULL, envelope::SCALE,
                                 sound::LOUDNESS_TO_GAIN, envelope::WHOLE_GAIN_SHIFT,
                                 full_depth? ? Mixing::FULL_DEPTH_SHIFT : 0,
-                                SoundTimeline.of(@program).mixes_in_blank? ? 1 : 0])
+                                SoundTimeline.of(@program).mixes_in_blank? ? 1 : 0,
+                                chip_plays ? chip_plays.channels.size : 0])
+          end
+
+          # What the mixer is told of those sounds (runtime_features/mix/rg_mix.c, rg_game_chips).
+          def chips_table
+            rows = chip_plays ? IR::ChipSounds.rows(@program, chip_plays) : []
+            numbers = rows.flat_map do |name, frequency, _|
+              sound = chip_plays.sounds.fetch(name)
+              frame = @program.described_console.frame_seconds
+              [chip_plays.sounds.keys.index(name), sound.held_frames(frequency, frame) || 0, sound.recording_frames(frequency, frame)]
+            end
+            sound_table("chips", [chip_plays ? chip_plays.channels.first : 0, *numbers])
+          end
+
+          # The sounds the game plays by name on an FM chip, and their voices; nil for none.
+          def chip_plays
+            return @chip_plays if defined?(@chip_plays)
+
+            @chip_plays = IR::ChipSounds.of(@program, @program.described_console)
+          end
+
+          # A play of one: the computer's build has no FM chip, so it plays the recording on a
+          # voice of the mixer kept for it, and logs what the chip would be written
+          # (Reference#exec_chip_play). The row number says which sound, pitch and volume.
+          def lower_chip_play(node)
+            return [] if IR::ChipSounds.volume(node.volume).zero? # a muted play takes no voice
+
+            frequency = IR::ChipSounds.frequency(chip_plays, node.name, node.pitch)
+            row = [node.name, frequency, IR::ChipSounds.volume(node.volume)]
+            number = IR::ChipSounds.rows(@program, chip_plays).index(row)
+            info = Assets::Sample.of(@sound_log.recording(node.name))
+            levels = VBlank::Audio::Sound::MIX_LEVELS
+            [eval_call("rg_mix_chip_play", Statements::Int.new(number), Statements::Int.new(@sound_log.recording_number(node.name)),
+                       Statements::Int.new(Mixing.step(info, frequency, mix_clock.rate)),
+                       Statements::Int.new(levels.fetch(node.volume, levels[:full])))]
           end
 
           # Whether the game mixes at sixteen bits (IR::Mixing.full_depth?).
@@ -706,7 +748,7 @@ module VBlank
           def sound_tables
             # The music is written first: writing it is what finds the rows of note_sounds_table.
             @sound_tables ||= [sound_rules_table, waveform_table, music_table, note_sounds_table, effects_table, beep_table,
-                               wave_table, hit_table, mix_table, *recordings_tables, *song_list_tables, *effect_list_tables,
+                               wave_table, hit_table, mix_table, chips_table, *recordings_tables, *song_list_tables, *effect_list_tables,
                                *spu_tables]
           end
 

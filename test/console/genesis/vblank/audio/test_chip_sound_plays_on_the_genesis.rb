@@ -1,0 +1,240 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "sound_moments_game"
+
+# A sound made with `fm:` played by name, as the Genesis plays it: on a voice of its FM chip. The
+# Genesis's own run holds the chip's registers to the sound log after every pass; the runs that
+# build the game as C, JavaScript or Ruby have no chip, and say only what the interpreter logs.
+class TestChipSoundPlaysOnTheGenesis < Minitest::Test
+  Sounds = VBlank::Audio::TwoOperatorSound
+  FIRST = VBlank::IR::Tunes::FM_CHANNEL
+
+  def test_a_chord_takes_a_voice_a_note_and_loads_each_once
+    log = log_of(frames: 40) do
+      keys = instrument :keys, fm: :electric_piano
+      pass = 0
+      game_loop do
+        pass += 1
+        keys.play(:C4, :E4, :G4) if pass == 2
+        keys.play(:C4, :E4, :G4) if pass == 20
+      end
+    end
+
+    assert_equal [FIRST, FIRST + 1, FIRST + 2, FIRST + 3, FIRST + 4, FIRST + 5], voices_struck(log)
+    assert_equal 6, log.count { |kind,| kind == :instrument }
+    assert_equal [262, 330, 392] * 2, notes_struck(log)
+    refute log.any? { |kind,| kind == :sample }
+  end
+
+  def test_once_every_voice_is_in_use_a_play_cuts_off_the_oldest
+    log = log_of(frames: 40) do
+      bell = instrument :bell, fm: :bell
+      notes = [:C5, :D5, :E5, :F5, :G5, :A5, :B5]
+      pass = 0
+      game_loop do
+        pass += 1
+        notes.each_with_index { |note, at| bell.play(note) if pass == 2 + (at * 3) }
+      end
+    end
+
+    assert_equal [*(FIRST...(FIRST + 6)), FIRST], voices_struck(log)
+  end
+
+  def test_the_volume_is_the_play_volume
+    log = log_of(frames: 10) do
+      bell = instrument :bell, fm: :bell
+      pass = 0
+      game_loop do
+        pass += 1
+        bell.play(:C5, volume: :half) if pass == 2
+      end
+    end
+
+    assert_equal [8], log.filter_map { |kind, _, _, hz, volume| volume if kind == :voice && hz.positive? }
+  end
+
+  def test_a_held_note_stops_after_the_length_of_its_recording
+    log = log_of(frames: 100) do
+      organ = instrument :organ, fm: :organ
+      pass = 0
+      game_loop do
+        pass += 1
+        organ.play(:C4) if pass == 2
+      end
+    end
+
+    offs = log.filter_map { |kind, channel, _, hz| channel if kind == :voice && hz.zero? }
+    assert_equal [FIRST], offs
+  end
+
+  def test_stop_keys_off_the_notes_of_the_instrument
+    log = log_of(frames: 20) do
+      strings = instrument :strings, fm: :strings
+      pass = 0
+      game_loop do
+        pass += 1
+        strings.play(:C4, :E4) if pass == 2
+        strings.stop if pass == 5
+      end
+    end
+
+    assert_equal [FIRST, FIRST + 1], log.filter_map { |kind, channel, _, hz| channel if kind == :voice && hz.zero? }
+  end
+
+  # A game on its sound driver's timer plays the sound as a recording, on the one voice recordings
+  # have, so a new note stops the last.
+  def test_on_a_driver_timer_a_new_note_cuts_off_the_last
+    rate = SoundMomentsGame::WAKES
+    hit = SoundMomentsGame.chime
+    log = log_of(frames: 40) do
+      sound_driver(interrupts_per_second: rate)
+      sound_effects :sfx, { chime: hit }
+      bell = instrument :bell, fm: :bell
+      pass = 0
+      game_loop do
+        pass += 1
+        bell.play(:C5) if pass == 2
+        bell.play(:E5) if pass == 10
+      end
+    end
+
+    heard = log.map(&:first).select { |kind| %i[sample stop_sample].include?(kind) }
+    assert_equal %i[stop_sample sample stop_sample sample], heard
+  end
+
+  # A game, or its test, can ask what is sounding: a sound the chip plays is one of them for as
+  # long as its recording would be on the other consoles, or until it is stopped.
+  def test_a_sound_the_chip_plays_is_sounding_for_as_long_as_its_recording
+    game = VBlank.game("CHIPPLAY", consoles: %i[gba genesis]) do
+      bell = instrument :bell, fm: :bell
+      organ = instrument :organ, fm: :organ
+      frame = 0
+      game_loop do
+        frame += 1
+        bell.play(:C5) if frame == 4
+        organ.play(:C4) if frame == 8
+        organ.stop if frame == 12
+      end
+    end
+    sounding = ->(frames) { game_player.run(game.program(console: :genesis), frames: frames).active_samples }
+
+    assert_equal %i[bell organ], sounding.(10).sort
+    assert_equal %i[bell], sounding.(20)
+    assert_equal %i[bell], sounding.(80)
+    assert_equal [], sounding.(140)
+  end
+
+  # A run can end on the very pass of a play, before the wake that would take it on.
+  def test_a_sound_played_on_the_last_pass_is_sounding
+    game = VBlank.game("CHIPPLAY", consoles: %i[gba genesis]) do
+      bell = instrument :bell, fm: :bell
+      frame = 0
+      game_loop do
+        frame += 1
+        bell.play(:C5, :E5) if frame == 10
+      end
+    end
+
+    assert_equal %i[bell bell], game_player.run(game.program(console: :genesis), frames: 10).active_samples
+  end
+
+  # A sound lasts a number of frames, however many passes of the game loop those are.
+  def test_a_sound_ends_by_the_frame_where_passes_are_longer_than_one
+    game = VBlank.game("CHIPSLOW", consoles: %i[gba genesis]) do
+      bell = instrument :bell, fm: :bell
+      frame = 0
+      game_loop do
+        frame += 1
+        bell.play(:C5) if frame == 2
+        wait_vblank
+        wait_vblank
+        wait_vblank
+      end
+    end
+    program = game.program(console: :genesis)
+
+    assert_equal [:bell], game_player.run(program, frames: 60).active_samples
+    assert_equal [], game_player.run(program, frames: 120).active_samples
+  end
+
+  # The chip's writes go through the sound processor's queue in a game with a recording, and the
+  # Genesis's run holds the chip's registers to the sound log once that queue is empty.
+  def test_a_chord_beside_a_recording_is_written_to_the_chip
+    log = log_of(frames: 40) do
+      keys = instrument :keys, fm: :electric_piano
+      hit = sample :hit, pcm: [40, -40] * 200, rate: 8000
+      pass = 0
+      game_loop do
+        pass += 1
+        hit.play if pass == 2
+        keys.play(:C4, :E4, :G4) if pass == 3
+        keys.play(:D4, :F4, :A4) if pass == 20
+      end
+    end
+
+    assert_equal 6, voices_struck(log).size
+  end
+
+  def test_a_song_of_fm_instruments_beside_a_recording_is_written_to_the_chip
+    log = log_of(frames: 60) do
+      hit = sample :hit, pcm: [40, -40] * 200, rate: 8000
+      lead = VBlank::Audio::TwoOperatorSound::BUILT_IN[:electric_piano].fm_instrument
+      song :tune do
+        tempo 150
+        3.times do |number|
+          voice :"part#{number}", plays: lead do
+            4.times { note :C4, :eighth }
+          end
+        end
+      end
+      play_song :tune
+      pass = 0
+      game_loop do
+        pass += 1
+        hit.play if pass % 8 == 2
+      end
+    end
+
+    assert_operator voices_struck(log).size, :>=, 6
+  end
+
+  # A chord of more notes than the voices a play can have is heard as its first notes, as many as
+  # there are voices.
+  def test_a_chord_larger_than_its_voices_plays_its_first_notes
+    log = log_of(frames: 10) do
+      bell = instrument :bell, fm: :bell
+      pass = 0
+      game_loop do
+        pass += 1
+        bell.play(:C4, :D4, :E4, :F4, :G4, :A4, :B4, :C5) if pass == 2
+      end
+    end
+
+    assert_equal [262, 294, 330, 349, 392, 440], notes_struck(log)
+  end
+
+  def test_a_muted_play_takes_no_voice_and_cuts_nothing_off
+    log = log_of(frames: 20) do
+      bell = instrument :bell, fm: :bell
+      pass = 0
+      game_loop do
+        pass += 1
+        bell.play(:C5) if pass == 2
+        bell.play(:D5, volume: :mute) if pass == 5
+        bell.play(:E5) if pass == 8
+      end
+    end
+
+    assert_equal [FIRST, FIRST + 1], voices_struck(log)
+    assert_empty log.select { |kind, _, _, hz| kind == :voice && hz.zero? }
+  end
+
+  private def log_of(frames:, &block)
+    game = VBlank.game("CHIPPLAY", consoles: %i[gba genesis], &block)
+    game_player.run(game.program(console: :genesis), frames: frames).audio
+  end
+
+  private def voices_struck(log) = log.filter_map { |kind, channel, _, hz| channel if kind == :voice && hz.positive? }
+  private def notes_struck(log) = log.filter_map { |kind, _, _, hz| hz.round if kind == :voice && hz.positive? }
+end

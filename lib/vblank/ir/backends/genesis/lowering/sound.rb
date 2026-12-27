@@ -79,7 +79,7 @@ module VBlank
             # Whether +program+ plays recordings, of its own or as a song's part, and so carries their count and
             # the sound processor's program (Runtime::Recordings).
             def self.samples?(program)
-              program.walk.any? { |node| node.kind == :play_sample } ||
+              plays_samples?(program) ||
                 program.walk.any? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
             end
 
@@ -101,7 +101,98 @@ module VBlank
 
             # Whether the game plays a recording itself (`play_sample`), as the Z80 does in such a
             # game.
-            def self.plays_samples?(program) = program.walk.any? { |node| node.kind == :play_sample }
+            def self.plays_samples?(program)
+              chip = IR::ChipSounds.of(program, Console::GENESIS)
+              program.walk.any? { |node| node.kind == :play_sample && !chip&.play?(node.name) }
+            end
+
+            # The sounds the game plays by name on the FM chip, and their voices; nil for none.
+            def chip_plays
+              return @chip_plays if defined?(@chip_plays)
+
+              @chip_plays = IR::ChipSounds.of(@program, Console::GENESIS)
+            end
+
+            def chip_play?(name) = !!chip_plays&.play?(name)
+
+            def emit_chip_play(node)
+              return if IR::ChipSounds.volume(node.volume).zero? # a muted play takes no voice
+
+              frequency = IR::ChipSounds.frequency(chip_plays, node.name, node.pitch)
+              row = [node.name, frequency, IR::ChipSounds.volume(node.volume)]
+              @chip_rows ||= []
+              @chip_rows << row unless @chip_rows.include?(row)
+              number_chip_entries(row)
+              sound_call("rt_chip_play", [Build.int(@chip_rows.index(row))])
+            end
+
+            # A sound not played by name has no note to stop.
+            def emit_chip_stop(node)
+              number = node.name ? chip_plays.sounds.keys.index(node.name) : Runtime::ChipSounds::ALL
+              sound_call("rt_chip_stop", [Build.int(number)])
+            end
+
+            # The log entries of a play of +row+ on each voice, numbered now that the sounds are
+            # logged by number, and of its note keyed off.
+            def number_chip_entries(row)
+              name, frequency, volume = row
+              chip_plays.channels.each do |channel|
+                chip_entries(channel, name, frequency, volume).each { |entry| sound_entry_number(entry) }
+              end
+            end
+
+            # What the log gets for +name+ on +channel+: its instrument loaded, its note struck, and
+            # the note keyed off.
+            def chip_entries(channel, name, frequency, volume)
+              [[:instrument, channel, chip_plays.sounds.fetch(name).instrument],
+               IR::Tunes.voice_entry(channel, name, frequency, volume),
+               IR::Tunes.voice_entry(channel, name, 0, 0)]
+            end
+
+            # The writes of the chip that +entry+ means, the voice holding the instrument of the
+            # sound it names.
+            def chip_writes(entry)
+              channel = entry[1]
+              patches = entry.first == :voice ? { channel => chip_plays.sounds.fetch(entry[2]).instrument } : {}
+              ChipWrites.for_entry(entry, patches: patches).map { |write| write.drop(1) }
+            end
+
+            # The plays' table ("chip_plays", a row for each), the lists of writes it names, and
+            # what keys a note off ("chip_offs", for each sound and voice).
+            def chip_sections
+              table = M68000.new("chip plays", holds: plays_holding)
+              lists = M68000.new("chip writes", holds: plays_holding)
+              offs = M68000.new("chip offs", holds: plays_holding)
+              table.label("chip_plays")
+              (@chip_rows || []).each_with_index { |row, number| emit_chip_row(table, lists, row, number) }
+              table.data_words(0) if @chip_rows.nil? # a label has to be somewhere
+              offs.label("chip_offs")
+              chip_plays.sounds.each_key do |name|
+                chip_plays.channels.each do |channel|
+                  off = IR::Tunes.voice_entry(channel, name, 0, 0)
+                  offs.data_words(ChipWrites.key_code(ChipWrites.fm_voice(channel)), sound_entry_number(off))
+                end
+              end
+              [table.section, lists.section, offs.section]
+            end
+
+            def emit_chip_row(table, lists, row, number)
+              name, frequency, volume = row
+              sound = chip_plays.sounds.fetch(name)
+              frame = Console::GENESIS.frame_seconds
+              table.data_words(chip_plays.sounds.keys.index(name), sound.held_frames(frequency, frame) || 0,
+                               sound.recording_frames(frequency, frame))
+              chip_plays.channels.each_with_index do |channel, position|
+                chip_entries(channel, name, frequency, volume).first(2).each_with_index do |entry, part|
+                  label = "chip writes #{number} #{position} #{part}"
+                  writes = chip_writes(entry)
+                  lists.label(label)
+                  lists.data_words(writes.size - 1, *writes.flatten)
+                  table.data_longs(label)
+                  table.data_words(sound_entry_number(entry))
+                end
+              end
+            end
 
             # The song table the Z80 reads the game's recordings from, which also knows each play's
             # row.
@@ -373,6 +464,7 @@ module VBlank
             # number from 1), and its log entry: the Z80 logs the play and starts it if its one
             # place is free.
             def emit_play_sample(node)
+              return emit_chip_play(node) if chip_play?(node.name)
               return emit_z80_play_sample(node) if Lowering::Sound.z80_recordings?(@program)
 
               info = Assets::Sample.of(declared_sample(node.name))
@@ -406,6 +498,7 @@ module VBlank
 
             # Reference#exec_stop_sample (Reference::Mixer#stop): the recording's place freed, or the place.
             def emit_stop_sample(node)
+              return emit_chip_stop(node) if chip_play?(node.name)
               return emit_z80_stop_sample(node) if Lowering::Sound.z80_recordings?(@program)
 
               name = node.name ? @samples.keys.index(node.name) : Runtime::Recordings::ALL

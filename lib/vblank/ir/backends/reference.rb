@@ -106,7 +106,7 @@ module VBlank
         def peak_voices = @mixer.peak
 
         # The names of the samples sounding right now — see {Mixer#sounding}.
-        def active_samples = @mixer.sounding
+        def active_samples = @mixer.sounding + @player.chip_sounding
 
         # Every frame's slice of sound, oldest first, each the signed samples the cartridge's
         # mixer writes for that frame (see Mixer#mix). Empty for a program with no recording.
@@ -1223,6 +1223,9 @@ module VBlank
           @timer_handlers = Nodes::OnTimer.of(node)
           timeline = @sound_timeline = IR::SoundTimeline.of(node, @console, mix_lines_before_blank: @mix_lines_before_blank)
           @player.first_fm_channel = IR::Tunes.first_fm_channel(node)
+          @chip_plays = IR::ChipSounds.of(node, @console)
+          @chip_calls = 0 # the plays so far, which says whose voice the next one takes
+          @player.set_chip_plays(@chip_plays, @console.frame_seconds)
           @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
           @sound.move_stamps(@request_stamp_moves, rows: @row_stamp_moves || {}) if @request_stamp_moves
           @sound.move_calls(@sound_call_moves) if @sound_call_moves
@@ -1983,6 +1986,8 @@ module VBlank
         # is a request the sound program plays at the wake that hears it, as it plays a beep
         # (#deliver_recording_call): the cartridge's sound code takes the request at its next wake.
         def exec_play_sample(node)
+          return exec_chip_play(node) if @chip_plays&.play?(node.name)
+
           moved = @recording_call_moves&.shift
           return deliver_recording_call { @mixer.start(node) } if !moved && recording_calls_wait_for_wake?
           return @mixer.start(node) unless moved
@@ -1991,11 +1996,32 @@ module VBlank
         end
 
         def exec_stop_sample(node)
+          return exec_chip_stop(node) if @chip_plays&.play?(node.name)
+
           moved = @recording_call_moves&.shift
           return deliver_recording_call { @mixer.stop(node.name) } if !moved && recording_calls_wait_for_wake?
           return @mixer.stop(node.name) unless moved
 
           @sound.play_here(@screen_frame, moved, with_requests: false) { @mixer.stop(node.name) }
+        end
+
+        # A play of a sound an FM chip makes (IR::ChipSounds): the game writes the chip, so it is
+        # logged as its own sound is. The mixer sounds its recording, which is what the interpreter
+        # is heard to play, and logs none of it.
+        def exec_chip_play(node)
+          volume = IR::ChipSounds.volume(node.volume)
+          return if volume.zero? # a muted play takes no voice and cuts nothing off
+
+          frequency = IR::ChipSounds.frequency(@chip_plays, node.name, node.pitch)
+          position = @chip_calls % @chip_plays.channels.size
+          @chip_calls += 1
+          @mixer.start_chip(node, position)
+          @sound.deliver(:own_sound, [[:chip_play, node.name, volume, frequency, position], nil, node.name, frequency])
+        end
+
+        def exec_chip_stop(node)
+          @mixer.stop_chip(node.name)
+          @sound.deliver(:own_sound, [[:chip_stop, node.name], nil, node.name, nil])
         end
 
         # Whether the game's play and stop of a recording are heard at a wake

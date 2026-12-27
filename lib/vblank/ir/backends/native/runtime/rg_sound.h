@@ -102,6 +102,9 @@ int32_t rg_sound_render_frame(int16_t *left, int16_t *right);
 
 /* One line of the sound log, said the way printf says it, handed to the driver as it happens. */
 void rg_sound_log(const char *format, ...);
+/* A play or stop of a sound an FM chip makes, to be heard at the end of the pass with the game's
+ * own sounds (runtime_features/mix). */
+void rg_sound_chip(int32_t which);
 
 /* Only voice +voice+ is heard from now on — 1 or 2 for a square voice, RG_WAVE_VOICE,
  * RG_NOISE_VOICE — or every voice for 0: how a test listens to one voice at a time. */

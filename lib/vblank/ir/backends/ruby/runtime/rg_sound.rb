@@ -586,7 +586,8 @@ RG_OWN_BEEP = 0
 RG_OWN_WAVE = 1
 RG_OWN_STOP_WAVE = 2
 RG_OWN_NOISE = 3
-RG_OWN_HEARD = 4 # added to a kept sound's kind once it is heard and its voice waits
+RG_OWN_CHIP = 4
+RG_OWN_HEARD = 8 # added to a kept sound's kind once it is heard and its voice waits
 
 def rg_write_beep(which)
   beep = 1 + (which * RG_NUMBERS_PER_BEEP)
@@ -623,7 +624,7 @@ def rg_write_own_voice(kind, which)
   when RG_OWN_BEEP then rg_write_beep(which)
   when RG_OWN_WAVE then rg_write_wave(which)
   when RG_OWN_STOP_WAVE then rg_write_stop_wave
-  else rg_write_noise(which)
+  when RG_OWN_NOISE then rg_write_noise(which) # a chip sound's recording plays on its own mixer voice
   end
 end
 
@@ -643,6 +644,7 @@ def rg_sound_wave(which)
 end
 
 def rg_sound_stop_wave = rg_make_own(RG_OWN_STOP_WAVE, 0)
+def rg_sound_chip(which) = rg_make_own(RG_OWN_CHIP, which)
 
 def rg_sound_noise(which)
   rg_fault("there is no hit number #{which}") if which < 0 || which >= @rg_game_hits[0]
@@ -667,6 +669,7 @@ def rg_play_own_sounds
     when RG_OWN_STOP_WAVE
       rg_sound_log("stop_wave")
       rg_hook_voice_taken_by_game(RG_WAVE_VOICE)
+    when RG_OWN_CHIP then rg_hook_own_chip_heard(which)
     else rg_sound_log("noise #{which}")
     end
     own[0] += RG_OWN_HEARD if late
@@ -799,7 +802,7 @@ end
 def rg_visit_own_sound_fields
   kept = @rg_own_sounds.map { |kind, which| RgOwnSoundFields.new(kind: kind, which: which) }
   kept = rg_state_records("sound.own", kept, RgOwnSoundFields, @rg_own_count)
-  unless kept.all? { |own| own.kind.between?(RG_OWN_BEEP, RG_OWN_NOISE + RG_OWN_HEARD) }
+  unless kept.all? { |own| own.kind.between?(RG_OWN_BEEP, RG_OWN_CHIP + RG_OWN_HEARD) }
     rg_state_refuse_damaged("a sound of the game's own is of a kind there is not")
   end
   @rg_own_sounds = kept.map { |own| [own.kind, own.which] }

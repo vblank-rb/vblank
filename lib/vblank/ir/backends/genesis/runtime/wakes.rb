@@ -316,6 +316,7 @@ module VBlank
               return Z80_OWN_SOUND_ROUTINES.map { |name| own_sound_label(name) } if ClockDriver.plays_songs?
 
               own = OWN_SOUND_ROUTINES.dup
+              own.push("rt_chip_play", "rt_chip_stop") if ChipSounds.reserved?(memory)
               own << "rt_music_stop_wobble" if Music.wobbles?(memory)
               own << "rt_music_stop_shapes" if Music.steps_shapes?(memory)
               own << "rt_music_stop_swell" if Music.swells?(memory)

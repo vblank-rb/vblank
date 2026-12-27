@@ -12,6 +12,11 @@ static void rg_hook_sound_wakes_before_blank(void) {}
 static void rg_hook_sound_frame(void) {}
 #endif
 
+/* No recordings, so no sound of an FM chip played by name. */
+#ifndef RG_HOOK_OWN_CHIP_HEARD_TAKEN
+static void rg_hook_own_chip_heard(int32_t which) { (void)which; }
+#endif
+
 #ifndef RG_HOOK_SOUND_FRAME_ENDED_TAKEN
 static void rg_hook_sound_frame_ended(void) {}
 #endif

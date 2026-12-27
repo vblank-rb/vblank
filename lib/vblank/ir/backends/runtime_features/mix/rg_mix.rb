@@ -82,6 +82,7 @@ def rg_mix_setup
   @rg_mix_drops_music = 0 # the most voices the music held at one of those moments
   @rg_mix_tickets = 0
   @rg_slices_printed = 0 # the slices a windowless run has printed (rg_mix_moment_printed)
+  @rg_mix_chips = Array.new(RG_CHIP_NUMBERS, 0) # rg_mix.c's chips
 end
 
 def rg_mixes = @rg_game_mix[0]
@@ -100,6 +101,9 @@ def rg_whole_gain_shift = @rg_game_mix[12]
 def rg_mix_full_depth_shift = @rg_game_mix[13]
 # rg_mix.c's MIXES_IN_BLANK.
 def rg_mixes_in_blank = @rg_game_mix[14]
+def rg_chip_voice_count = @rg_game_mix[15]
+# rg_mix.c's VOICES_PLAYED: a chip sound's recording plays on a voice after the console's own.
+def rg_mix_voices_played = rg_mix_voice_count + rg_chip_voice_count
 
 # Where recording number +recording+'s numbers start in @rg_game_recordings.
 def rg_recording_numbers(recording)
@@ -182,6 +186,62 @@ end
 def rg_mix_step_shape_at_start(voice)
   rg_mix_step_shape(voice)
   rg_mix_slide_gain(voice, true)
+end
+
+# --- sounds an FM chip makes, played by name (rg_mix.c says how) ---
+RG_CHIP_VOICES_MOST = 6
+RG_CHIP_NUMBERS = 1 + (4 * RG_CHIP_VOICES_MOST)
+RG_CHIP_ROW_NUMBERS = 3
+RG_CHIP_HELD = 1
+RG_CHIP_NAMED = 1 + RG_CHIP_VOICES_MOST
+RG_CHIP_LEFT = 1 + (2 * RG_CHIP_VOICES_MOST)
+RG_CHIP_HEARD = 1 + (3 * RG_CHIP_VOICES_MOST)
+
+def rg_mix_chip_play(row, recording, step, loudness)
+  at = @rg_mix_chips[0]
+  @rg_mix_chips[0] = (at + 1) % rg_chip_voice_count
+  rg_mix_start_voice(rg_mix_voice_count + at, recording, step, 0, loudness, [0, 0, 0, 0, 0], 0)
+  rg_sound_chip((row * 8) + at)
+end
+
+def rg_mix_chip_stop(sound, recording)
+  @rg_mix_voices[rg_mix_voice_count, rg_chip_voice_count].each { |voice| voice.sounding = false if voice.recording == recording }
+  rg_sound_chip(-(sound + 1))
+end
+
+def rg_mix_chip_key_off(at)
+  rg_sound_log("chip_off #{@rg_game_chips[0] + at} #{@rg_mix_chips[RG_CHIP_NAMED + at] - 1}")
+  @rg_mix_chips[RG_CHIP_NAMED + at] = 0
+  @rg_mix_chips[RG_CHIP_LEFT + at] = 0
+  @rg_mix_chips[RG_CHIP_HEARD + at] = 0
+end
+
+def rg_mix_own_chip_heard(which)
+  if which.negative?
+    rg_chip_voice_count.times { |at| rg_mix_chip_key_off(at) if @rg_mix_chips[RG_CHIP_NAMED + at] == -which }
+    return
+  end
+  row, at = which.divmod(8)
+  sound = @rg_game_chips[1 + (row * RG_CHIP_ROW_NUMBERS)]
+  channel = @rg_game_chips[0] + at
+  if @rg_mix_chips[RG_CHIP_HELD + at] != sound + 1
+    @rg_mix_chips[RG_CHIP_HELD + at] = sound + 1
+    rg_sound_log("chip_instrument #{channel} #{sound}")
+  end
+  rg_sound_log("chip_voice #{channel} #{row}")
+  @rg_mix_chips[RG_CHIP_NAMED + at] = sound + 1
+  @rg_mix_chips[RG_CHIP_LEFT + at] = @rg_game_chips[2 + (row * RG_CHIP_ROW_NUMBERS)]
+  @rg_mix_chips[RG_CHIP_HEARD + at] = @rg_game_chips[3 + (row * RG_CHIP_ROW_NUMBERS)]
+end
+
+def rg_mix_chip_frame
+  rg_chip_voice_count.times do |at|
+    @rg_mix_chips[RG_CHIP_HEARD + at] -= 1 if @rg_mix_chips[RG_CHIP_HEARD + at].positive?
+    next unless @rg_mix_chips[RG_CHIP_LEFT + at].positive?
+
+    @rg_mix_chips[RG_CHIP_LEFT + at] -= 1
+    rg_mix_chip_key_off(at) if @rg_mix_chips[RG_CHIP_LEFT + at] == 0
+  end
 end
 
 def rg_mix_play(recording, step, loudness, back, loops)
@@ -353,6 +413,7 @@ end
 
 def rg_mix_sound_frame
   rg_mix_slice if rg_mixes_in_blank == 0
+  rg_mix_chip_frame
 end
 
 # rg_mix.c's mix_slice: one frame's slice of sound.
@@ -363,7 +424,7 @@ def rg_mix_slice
   # frame, so mixing takes no new memory a frame (see rg_sound_frame_buffers).
   samples = rg_slice_samples
   totals = (@rg_mix_totals ||= Array.new(samples, 0)).fill(0)
-  rg_mix_voices_in_use.each do |voice|
+  @rg_mix_voices.first(rg_mix_voices_played).each do |voice|
     voice.sounding = false if voice.sounding && !rg_mix_voice_into(voice, totals)
   end
   highest = (128 << rg_mix_full_depth_shift) - 1
@@ -466,6 +527,10 @@ def rg_mix_moment_printed
     $stdout.write("mix#{rg_mix_newest_slice.map { |sample| " #{sample}" }.join}\n")
     @rg_slices_printed = rg_mix_slices_made
   end
+  if rg_chip_voice_count.positive?
+    chiming = Array.new(rg_chip_voice_count) { |at| @rg_mix_chips[RG_CHIP_NAMED + at] - 1 if @rg_mix_chips[RG_CHIP_HEARD + at].positive? }.compact
+    $stdout.write("chiming#{chiming.map { |number| " #{number}" }.join}\n")
+  end
   sounding = Array.new(rg_mix_voice_count) { |voice| rg_mix_voice_sounding(voice) }.compact
   dropped, music_held = rg_mix_drops
   $stdout.write("mixing#{sounding.flatten.map { |number| " #{number}" }.join}\n" \
@@ -485,7 +550,7 @@ def rg_mix_visit_sound_state
   if rg_mix_voice_count > RG_MIX_VOICES_MOST
     rg_fault("the mixer has #{rg_mix_voice_count} voices, and the most is #{RG_MIX_VOICES_MOST}")
   end
-  numbers = rg_state_numbers("mix.voices", @rg_mix_voices.first(rg_mix_voice_count).flat_map(&:state_numbers))
+  numbers = rg_state_numbers("mix.voices", @rg_mix_voices.first(rg_mix_voices_played).flat_map(&:state_numbers))
   numbers.each_slice(RG_MIX_VOICE_NUMBERS).with_index do |n, i|
     voice = RgMixVoice.new
     voice.state_numbers = n
@@ -494,6 +559,10 @@ def rg_mix_visit_sound_state
     end
     @rg_mix_voices[i] = voice
   end
+
+  kept = rg_state_numbers("mix.chips", @rg_mix_chips)
+  rg_state_refuse_damaged("the next chip sound has no voice to take") if kept[0].negative? || (kept[0].positive? && kept[0] >= rg_chip_voice_count)
+  @rg_mix_chips = kept
 
   samples = rg_mixes != 0 ? rg_slice_samples : 0
   newest = rg_state_numbers("mix.slice", (@rg_mix_slice || Array.new(samples, 0)).first(samples))

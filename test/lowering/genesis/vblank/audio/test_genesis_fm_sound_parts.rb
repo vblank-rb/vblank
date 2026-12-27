@@ -46,6 +46,17 @@ class TestGenesisFMSoundParts < Minitest::Test
     assert_equal [0, 1, 2].map { |at| FM_CHANNEL + at }, run.audio.filter_map { |kind, channel,| channel if kind == :instrument }
   end
 
+  def test_a_sound_played_by_name_is_not_kept_as_a_recording_either
+    held = Sounds::BUILT_IN[:organ].recording.bytes.unpack("c*").map { |sample| sample + 128 }.pack("C*")
+    game = proc do
+      organ = instrument :organ, fm: :organ
+      game_loop { organ.play :C4 }
+    end
+    rom = VBlank.game("FMPLAY", consoles: %i[gba genesis], &game).build_rom(console: :genesis, out: StringIO.new, err: StringIO.new)
+
+    refute rom.bytes.include?(held.byteslice(200, 64)), "the cartridge holds the recording"
+  end
+
   private def checked(program, frames:) = Genesis::CheckedRun.new.run(program, frames: frames)
 
   private def song_game(beside_wave: false, parts: 1)

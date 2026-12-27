@@ -169,6 +169,7 @@ module VBlank
             @declared_lists = []
             @mix_slices = []
             @mixing = []
+            @chiming = []
             @mix_peak = 0
             @mix_drops = [0, 0]
             @audio = []
@@ -336,6 +337,7 @@ module VBlank
             @declared_lists = program.walk.select { |node| node.kind == :list_new }.map(&:name).uniq
             @mix_slices = []
             @mixing = []
+            @chiming = []
             @mix_peak = 0
             @mix_drops = [0, 0]
             @audio = []
@@ -345,6 +347,7 @@ module VBlank
             @screen = nil
             @sprites = []
             @sound_log = SoundLog.new(program, start_file: @handed_file)
+            @chip_plays = IR::ChipSounds.of(program, program.described_console)
             @sound_timeline = SoundTimeline.of(program, program.described_console)
             @drawn_sprites = DrawnSprites.new(program)
             executable = headless_program(program)
@@ -381,7 +384,9 @@ module VBlank
           # #full_depth_sound, and the two names give the same slices here.
           def mixed_sound = @mix_slices.dup
           def full_depth_sound = mixed_sound
-          def active_samples = @mixing.map { |recording, *| recording_name(recording) }
+          # The plays of the sounds an FM chip makes (IR::ChipSounds) still sounding follow the
+          # recordings, a voice each.
+          def active_samples = @mixing.map { |recording, *| recording_name(recording) } + @chiming.map { |sound| @chip_plays.sounds.keys.fetch(sound) }
           def peak_voices = @mix_peak
 
           def level_of(name)
@@ -804,6 +809,8 @@ module VBlank
             @mix_slices << slice.split(" ").drop(1).map { |sample| Integer(sample) } if slice
             mixing = rows.find { |row| row.start_with?("mixing") } or return
 
+            chiming = rows.find { |row| row.start_with?("chiming") }
+            @chiming = chiming ? chiming.split(" ").drop(1).map { |number| Integer(number) } : []
             @mixing = mixing.split(" ").drop(1).map { |number| Integer(number) }.each_slice(6).to_a
             @mix_peak = Integer(rows.find { |row| row.start_with?("mix_peak ") }.split(" ").last)
             @mix_drops = rows.find { |row| row.start_with?("mix_drops ") }.split(" ").drop(1).map { |number| Integer(number) }
