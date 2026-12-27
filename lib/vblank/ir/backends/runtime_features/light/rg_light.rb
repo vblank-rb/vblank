@@ -89,6 +89,25 @@ def rg_shade_switch(on)
   @rg_shade_off = on == 0
 end
 
+# rg_hook_visit_state (Computer::StateFields "light"): the darkness, whether the light shuts out,
+# whether it is switched off, then each row's lit span. The picture a state is read in front of is
+# shown before the light is worked out again, so the state holds it. A state with no light fields
+# keeps the light as it stands.
+def rg_light_visit_state
+  return unless rg_state_holds("light")
+
+  steps, shuts_out, off = rg_state_numbers("light", [@rg_shade_steps, rg_state_flag(@rg_shade_shuts_out), rg_state_flag(@rg_shade_off)])
+  spans = rg_state_numbers("light.spans", @rg_shade_spans.flatten)
+  return unless rg_state_reading
+
+  @rg_shade_steps = steps
+  @rg_shade_shuts_out = shuts_out != 0
+  @rg_shade_off = off != 0
+  @rg_shade_spans = spans.each_slice(2).map(&:dup)
+  rg_light_fill_dim_rows
+  @rg_dim_table_steps = @rg_dim_table_backdrop = -1
+end
+
 # rg_hook_dim_filter (Framebuffer#shade_outside, #lit?): nothing while no light darkens any of the
 # picture, else the filter, its table made again when the steps are not the ones it was made for.
 # For a light that shows nothing outside it, every colour reads as the colour of nothing drawn.

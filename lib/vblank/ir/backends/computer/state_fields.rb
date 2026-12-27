@@ -21,15 +21,15 @@ module VBlank
         # (:sprites_drawn and :sprites_kept, PLACED_SPRITE_NUMBERS each; :sprite_cuts, three a slice; :sprite_places,
         # three for each sprite there is room for), and the sound (:mix_voices, MIX_VOICE_NUMBERS a voice of the
         # mixer; :slice_samples, a slice's samples; :song_parts, two a part of the playing tune;
-        # :held_notes, six a note; :sound_effects, EFFECT_NUMBERS an effect).
+        # :lit_spans (two a line of the screen), :held_notes, six a note; :sound_effects,
+        # EFFECT_NUMBERS an effect).
         # +with_save_memory+ marks a field only a game that reaches save memory keeps, and +feature+
         # one only a game that takes in that runtime feature keeps
         # (RuntimeFeatures; each visits its own through the visit_state hook, in the order the
         # features are joined).
         #
-        # A feature with no field here keeps nothing a frame boundary needs: light works its rows out
-        # again after every wait, before the next picture is read; columns paints and keeps nothing;
-        # faces keeps only tables it works out from the game's colours.
+        # A feature with no field here keeps nothing a frame boundary needs: columns paints and
+        # keeps nothing; faces keeps only tables it works out from the game's colours.
         module StateFields
           # +with_screen_of_its_own+ marks a field only a game given a screen of its own size keeps
           # (Console::Description#screen_of_its_own), so every other game's states read as before.
@@ -118,6 +118,11 @@ module VBlank
             # layer's place, toward white, steps); and where the fade reaches (the whole screen,
             # inside or outside) and its rectangle.
             Field.new(name: "fades", count: 16, feature: :fades),
+            # A light: how dark, whether it shows nothing outside, whether it is switched off; then
+            # where each row's lit span starts and ends. A state saved before these were kept has
+            # neither.
+            Field.new(name: "light", count: 3, feature: :light),
+            Field.new(name: "light.spans", count: :lit_spans, feature: :light),
             # The size of the blocks things are painted in, and of those a painted screen is read in.
             Field.new(name: "pixelation", count: 2, feature: :pixelation),
             # How many times scenery has been put up, and how many tile changes wait.

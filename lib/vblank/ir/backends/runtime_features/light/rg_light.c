@@ -85,6 +85,24 @@ static uint16_t shown_backdrop(void) {
  * while the table is not such a table. */
 static int32_t dim_table_backdrop = -1;
 
+/* rg_hook_visit_state (Computer::StateFields "light"): the darkness, whether the light shuts out,
+ * whether it is switched off, then each row's lit span. The picture a state is read in front of is
+ * shown before the light is worked out again, so the state holds it. A state with no light fields
+ * keeps the light as it stands. */
+static void rg_light_visit_state(void) {
+  if (!rg_state_holds("light")) return;
+  int64_t numbers[] = {shade_steps, shade_shuts_out, shade_off};
+  rg_state_numbers("light", numbers, 3);
+  int64_t spans[RG_SCREEN_HEIGHT * 2];
+  for (int32_t i = 0; i < RG_SCREEN_HEIGHT * 2; i++) spans[i] = shade_spans[i / 2][i % 2];
+  rg_state_numbers("light.spans", spans, RG_SCREEN_HEIGHT * 2);
+  if (!rg_state_reading()) return;
+  shade_steps = (int32_t)numbers[0], shade_shuts_out = numbers[1] != 0, shade_off = numbers[2] != 0;
+  for (int32_t i = 0; i < RG_SCREEN_HEIGHT * 2; i++) shade_spans[i / 2][i % 2] = (int32_t)spans[i];
+  fill_dim_rows();
+  dim_table_steps = dim_table_backdrop = -1;
+}
+
 /* rg_hook_dim_filter (Framebuffer#shade_outside, #lit?): nothing while no light darkens any of the
  * picture, else the filter above, its table made again when the steps are not the ones it was
  * made for. For a light that shows nothing outside it, every colour reads as the colour of nothing

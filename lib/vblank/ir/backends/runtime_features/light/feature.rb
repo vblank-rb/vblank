@@ -4,5 +4,5 @@
 VBlank::IR::Backends::RuntimeFeatures.declare(
   name: :light,
   needed_by: %i[shade_outside],
-  hooks: %i[setup dim_filter]
+  hooks: %i[setup dim_filter visit_state]
 )

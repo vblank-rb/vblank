@@ -44,6 +44,11 @@ int rg_state_reading(void);
 
 /* --- what a part calls for each field it keeps --- */
 
+/* Whether a part is to visit its field +name+: always while the image is written, and while it is
+ * read only where it holds one. For a field added after states were first written, which a state
+ * saved before then does not have. */
+int rg_state_holds(const char *name);
+
 /* Stops the game saying the image is damaged: "This state is damaged: <what>. Load a state that this
  * game wrote." */
 _Noreturn void rg_state_refuse_damaged(const char *what);

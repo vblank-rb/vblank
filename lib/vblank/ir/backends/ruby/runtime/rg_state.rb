@@ -170,6 +170,11 @@ def rg_state_records(name, records, kind, count)
   rg_state_numbers(name, numbers).each_slice(kind.members.length).map { |slice| kind.new(*slice) }
 end
 
+# Whether a part is to visit its field +name+: always while the image is written, and while it is
+# read only where it holds one. For a field added after states were first written, which a state
+# saved before then does not have.
+def rg_state_holds(name) = !rg_state_reading || @rg_state_image.key?(name)
+
 # A field of one number the build wrote as a global: written, or given back from the image.
 def rg_state_number(name, value) = rg_i32(rg_state_numbers(name, [value]).first)
 

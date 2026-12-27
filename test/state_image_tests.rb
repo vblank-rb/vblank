@@ -192,6 +192,54 @@ module StateImageTests
     end
   end
 
+  # A game with a light over its scenery, moving as the game plays: +outside+ is what the light
+  # shows past its circle (`spotlight outside:`).
+  private def light_game(outside)
+    tile = Minitest::Test::SOLID_TILE
+    state_program("STATE12", frame_sync: :manual) do
+      screen :tiled
+      image(:red_t, "#" => :red) { tile }
+      image(:white_t, "#" => :white) { tile }
+      tiles :set, "#" => :red_t, "." => :white_t
+      background :field, tiles: :set, map: Array.new(32) { |row| Array.new(32) { |col| (row + col).odd? ? "#" : "." }.join }
+      light = spotlight at: [20, 40], radius: 30, dark: 80, outside: outside
+      x = 20
+      game_loop do
+        x += 3
+        x = 20 if x > 200
+        light.move_to x, 40
+        wait_vblank
+      end
+    end
+  end
+
+  # The light is worked out in the gap before a frame, so the first picture after a state shows it
+  # only if the state holds it.
+  def test_a_light_comes_back_from_the_state_in_the_first_picture
+    %i[darkened nothing].each do |outside|
+      program = light_game(outside)
+      unbroken, state = unbroken_with_state(program)
+
+      assert_operator unbroken.map(&:last).uniq.length, :>, 20, "the light moves"
+      [state_run, *other_runs].each { |reader| assert_plays_on_from(state, program, unbroken, reader: reader) }
+      assert_runtime_fields(state, VBlank::IR::Backends::Computer::StateFields.kept(save_memory: false, features: %i[light tiled]))
+    end
+  end
+
+  # A state saved before the light was kept has no light fields, and loads all the same.
+  def test_a_state_with_no_light_fields_still_loads
+    program = light_game(:darkened)
+    unbroken, state = unbroken_with_state(program)
+    older = state.lines.reject { |line| line.start_with?("light") }.join
+
+    assert_operator older.length, :<, state.length
+    [state_run, *other_runs].each do |reader|
+      resumed = frames_seen(reader.starting_from_state(older), program, frames: 5, from: STATE_AFTER)
+
+      assert_equal unbroken[STATE_AFTER, 5].map(&:first), resumed.map(&:first)
+    end
+  end
+
   # A game of scenery drawn from tiles: a field scrolled only now and then, shown from its second
   # map since frame 25 and changed a cell at a time since, so after the state the picture shows a
   # scroll, a map and cells the game set before it. On the Advance a second background is held to a

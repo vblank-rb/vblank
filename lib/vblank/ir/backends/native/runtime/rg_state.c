@@ -203,6 +203,8 @@ void rg_state_read(const char *text) {
   forget_image();
 }
 
+int rg_state_holds(const char *name) { return writing_to != NULL || field_read_already(name); }
+
 /* The image's field +name+, holding +count+ numbers. */
 static read_field *field_named(const char *name, int32_t count) {
   for (int32_t i = 0; i < field_count; i++) {
