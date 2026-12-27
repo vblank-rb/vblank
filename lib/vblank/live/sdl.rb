@@ -259,8 +259,9 @@ module VBlank
       # those, so a Genesis game's has C, and the Advance's has no X, Y or C.
       def initialize(title:, scale: nil, width: 240, height: 160, pixel_size: 1, library: nil, menu: true, settings_file: nil,
                      config_dir: nil, caption: nil, state_folder_name: nil, game_controls: nil,
-                     buttons: WindowMenu::ADVANCE_BUTTONS)
+                     buttons: WindowMenu::ADVANCE_BUTTONS, keeper: nil)
         @sdl = self.class.binding_for(library)
+        @keeper = keeper
         @title = title
         @config_dir = config_dir
         @settings_file_asked = settings_file
@@ -332,7 +333,8 @@ module VBlank
         folder = pref_folder(name)
         return nil unless folder
 
-        InputRecorder.new(folder: File.join(folder, InputRecorder::FOLDER), title: @title, on_notice: ->(words) { notice(words) })
+        InputRecorder.new(folder: File.join(folder, InputRecorder::FOLDER), title: @title, on_notice: ->(words) { notice(words) },
+                          keeper: @keeper)
       end
 
       # What records this window's play (Session calls it at each frame), or nil where it records
@@ -1410,7 +1412,7 @@ module VBlank
                                    density: ->(window) { window_density(window) },
                                    present: ->(renderer) { present_recordings(renderer) },
                                    open_url: ->(url) { open_url(url) }, notice: ->(words) { notice(words) },
-                                   start_video: ->(path, source, pack) { start_video(path, source, pack) })
+                                   start_video: ->(path, source, pack, kept) { start_video(path, source, pack, kept) })
       end
 
       def videos_offered? = !@recorder.nil? && !@recordings.nil?
@@ -1437,9 +1439,9 @@ module VBlank
                          record_key: (@player_settings.hotkey_text(key) if @player_settings.hotkey_of(:record)))
       end
 
-      def start_video(path, source, data_pack)
+      def start_video(path, source, data_pack, kept)
         VideoJob.start(path, source: source, out: RecordingList.video_path(path),
-                             ffmpeg: RecordingVideo.find_ffmpeg, data_pack: data_pack)
+                             ffmpeg: RecordingVideo.find_ffmpeg, data_pack: data_pack, kept: kept)
       end
 
       # Makes +child+ a window of the game's that takes its input while it is up: false where the

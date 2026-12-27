@@ -51,14 +51,14 @@ module VBlank
 
       # Starts making the video of the recording at +recording_path+. +source+ is the game's Ruby
       # (LiveGame#source), and +data_pack+ the bytes of the file the game reads as it starts, for a
-      # shell's game.
-      def self.start(recording_path, source:, out:, ffmpeg:, data_pack: nil)
+      # shell's game. +kept+ is whether +source+ is a game kept from an earlier build (KeptGames).
+      def self.start(recording_path, source:, out:, ffmpeg:, data_pack: nil, kept: false)
         if @running && !@running.finished?
           raise RecordingVideo::Failed, "A video is being made already. Wait until it is done, or stop it."
         end
 
         stop_at_exit
-        @running = new(recording_path, source: source, out: out, ffmpeg: ffmpeg, data_pack: data_pack)
+        @running = new(recording_path, source: source, out: out, ffmpeg: ffmpeg, data_pack: data_pack, kept: kept)
       end
 
       # Stops the job that is running, if one is, and waits until it has ended.
@@ -72,7 +72,7 @@ module VBlank
       end
       private_class_method :stop_at_exit
 
-      def initialize(recording_path, source:, out:, ffmpeg:, data_pack:)
+      def initialize(recording_path, source:, out:, ffmpeg:, data_pack:, kept:)
         @recording_path = recording_path
         @out = out
         @frames_done = 0
@@ -82,7 +82,7 @@ module VBlank
         input, @input = IO.pipe
         output, child_output = IO.pipe
         command = [RbConfig.ruby, *("--yjit" if defined?(RubyVM::YJIT)), "-I", LIBRARY, "-e", STARTER, "--",
-                   recording_path, out, ffmpeg]
+                   recording_path, out, ffmpeg, *("kept" if kept)]
         options = Gem.win_platform? ? { new_pgroup: true } : { pgroup: true }
         @pid = Process.spawn(*command, in: input, out: child_output, **options)
         input.close

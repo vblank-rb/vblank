@@ -13,6 +13,8 @@ module VBlank
     #   title Snake
     #   made 2026-12-27 14:03:05
     #   rate 262144 4389           the console's frames a second, as two whole numbers
+    #   data 9f2c...               a shell's game alone: the SHA-256 of the data pack it played with
+    #   game 41ab...               the SHA-256 of the game's Ruby it was played on (KeptGames)
     #   state 412                  and the 412 lines of the state (Backends::Ruby's rg_state_write)
     #   clock 2026 12 27 14 3 5    only when it differs from the one before
     #   17 0 8                     17 frame boundaries in a row, each with the buttons 0 and 8
@@ -42,9 +44,9 @@ module VBlank
       class Writer
         def initialize(file) = @file = file
 
-        def header(title:, made:, frame_rate:)
+        def header(title:, made:, frame_rate:, data: nil, game: nil)
           @file.write("#{FIRST_WORD} #{VERSION}\ntitle #{title.to_s.tr("\n", " ")}\nmade #{made.strftime("%Y-%m-%d %H:%M:%S")}\n" \
-                      "rate #{frame_rate.numerator} #{frame_rate.denominator}\n")
+                      "rate #{frame_rate.numerator} #{frame_rate.denominator}\n#{"data #{data}\n" if data}#{"game #{game}\n" if game}")
         end
 
         def state(text) = @file.write("state #{text.count("\n")}\n#{text}")
@@ -54,6 +56,10 @@ module VBlank
       end
 
       attr_reader :title, :made, :frame_rate, :runs
+
+      # The SHA-256 of the data pack the game played with, nil where it had none, and of the
+      # game's Ruby, nil for a recording made before recordings named it.
+      attr_reader :data, :game
 
       # How many frame boundaries it holds readings for.
       def frames = runs.sum(&:count)
@@ -109,7 +115,10 @@ module VBlank
         @title = header_text(lines, 1, "title")
         @made = header_text(lines, 2, "made")
         @frame_rate = rate_from(header_text(lines, 3, "rate"))
-        4
+        at = 4
+        @data = lines[at].delete_prefix("data ").tap { at += 1 } if lines[at]&.start_with?("data ")
+        @game = lines[at].delete_prefix("game ").tap { at += 1 } if lines[at]&.start_with?("game ")
+        at
       end
 
       def header_text(lines, at, word)

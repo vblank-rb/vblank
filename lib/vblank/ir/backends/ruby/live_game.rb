@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest/sha2"
+
 module VBlank
   module IR
     module Backends
@@ -39,6 +41,15 @@ module VBlank
           # The game's Ruby this game was made from, and the file handed to it (#hand_file), nil for
           # none: what another process needs to make the same game (Live::VideoJob).
           attr_reader :source, :handed_file
+
+          # The SHA-256 of the game's Ruby, and of the file handed to it, nil for none: worked out
+          # once for each game. A recording names them (Live::KeptGames).
+          def source_digest = @source_digest ||= Digest::SHA256.hexdigest(recorded_source)
+
+          # The game's Ruby as it is kept. A game written out as a script holds its Ruby with a line
+          # end more, so it ends here with one, and both have one SHA-256.
+          def recorded_source = @recorded_source ||= @source.sub(/\n*\z/, "\n")
+          def handed_digest = @handed_digest ||= (Digest::SHA256.hexdigest(@handed_file) if @handed_file)
 
           # Which build of the game this is, as its save states name it.
           def build_digest = @game.class::RG_GAME_BUILD
@@ -82,6 +93,7 @@ module VBlank
           # rg_start_file_refusal gives.
           def hand_file(bytes)
             @handed_file = bytes
+            @handed_digest = nil
             @game.rg_start_file_hand(bytes)
             self
           end

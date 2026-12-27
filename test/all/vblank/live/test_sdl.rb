@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "digest"
 require "open3"
 require "rbconfig"
 require "timeout"
@@ -852,6 +853,9 @@ class TestSDL < Minitest::Test
 
   StandInGame = Data.define(:source, :handed_file, :build_digest) do
     def vars = {}
+    def source_digest = Digest::SHA256.hexdigest(source)
+    def handed_digest = handed_file && Digest::SHA256.hexdigest(handed_file)
+    def recorded_source = source
   end
 
   # A video being made, ended as soon as it is looked at once +outcome+ is set.
@@ -881,8 +885,8 @@ class TestSDL < Minitest::Test
       true
     end
 
-    def start_video(path, source, data_pack)
-      (@started ||= []) << [path, source, data_pack]
+    def start_video(path, source, data_pack, kept)
+      (@started ||= []) << [path, source, data_pack, kept]
       @job = StandInJob.new
     end
 
@@ -1213,9 +1217,87 @@ class TestSDL < Minitest::Test
       tap(ENTER)
       show(window)
 
-      path, source, pack = window.started.fetch(0)
+      path, source, pack, = window.started.fetch(0)
       assert_includes path, NEWER
       assert_equal ["the game", "PACK"], [source, pack]
+    end
+  end
+
+  EARLIER = "b" * 64
+
+  OLD_GAME = "the old game"
+  OLD_GAME_SHA = Digest::SHA256.hexdigest(OLD_GAME)
+
+  private def write_earlier_recording(window, name, data: nil, game: OLD_GAME_SHA)
+    File.write(File.join(window.input_recorder.folder, "#{name}.recording"),
+               "vblank-recording 1\ntitle T\nmade #{name[0, 10]} 10:00:00\nrate 60 1\n#{"data #{data}\n" if data}" \
+               "game #{game}\nstate 2\nvblank-state 1\nbuild gba #{EARLIER}\n60 0\nend\n")
+  end
+
+  def test_the_job_is_handed_the_kept_game_of_an_earlier_build
+    with_recordings_window do |window|
+      write_earlier_recording(window, NEWER)
+      VBlank::Live::KeptGames.keep(window.input_recorder.folder, OLD_GAME_SHA, OLD_GAME)
+      open_recordings(window)
+
+      tap(ENTER)
+      show(window)
+
+      _, source, _, kept = window.started.fetch(0)
+      assert_equal ["the old game", true], [source, kept]
+    end
+  end
+
+  def test_a_damaged_kept_game_is_told_and_no_job_starts
+    with_recordings_window do |window|
+      write_earlier_recording(window, NEWER)
+      File.write(File.join(window.input_recorder.folder, "#{OLD_GAME_SHA}.game.rb"), "cut")
+      open_recordings(window)
+
+      tap(ENTER)
+      show(window)
+
+      assert_match(/is damaged, so no video/, window.recordings_screen.dialog_text)
+      assert_nil window.started
+    end
+  end
+
+  def test_a_recording_whose_data_pack_has_changed_is_refused
+    with_recordings_window do |window|
+      write_earlier_recording(window, NEWER, data: "c" * 64)
+      VBlank::Live::KeptGames.keep(window.input_recorder.folder, OLD_GAME_SHA, OLD_GAME)
+      open_recordings(window)
+
+      tap(ENTER)
+      show(window)
+
+      assert_match(/data pack has changed/, window.recordings_screen.dialog_text)
+      assert_nil window.started
+    end
+  end
+
+  # The job itself, not the stand-in: a kept game that cannot be played is told as one.
+  def test_the_video_of_a_kept_game_that_cannot_be_played_is_told_as_one
+    begin
+      VBlank::Live::RecordingVideo.find_ffmpeg
+    rescue VBlank::Live::RecordingVideo::Failed => e
+      skip_for_machine e.message
+    end
+    with_real_recordings_window do |window|
+      FileUtils.mkdir_p(window.input_recorder.folder)
+      window.read_variables_from(StandInGame.new(source: "the game", handed_file: nil, build_digest: "aaaa"))
+      broken = "def broken(\n"
+      write_earlier_recording(window, NEWER, game: Digest::SHA256.hexdigest(broken))
+      VBlank::Live::KeptGames.keep(window.input_recorder.folder, Digest::SHA256.hexdigest(broken), broken)
+      open_recordings(window)
+      tap(ENTER)
+
+      # The guard only catches a job that never ends.
+      Timeout.timeout(60) do
+        show(window) until window.recordings_screen.dialog_text
+      end
+
+      assert_match(/was kept, but this version of VBlank cannot play it/, window.recordings_screen.dialog_text)
     end
   end
 
@@ -1420,6 +1502,39 @@ class TestSDL < Minitest::Test
       show(window)
 
       assert_equal "Stop recording", window.menu_line
+    end
+  end
+
+  # vblank run's window, opened by the window process's own code with only what that process loads.
+  def test_the_window_processs_window_keeps_the_game_a_recording_is_made_on
+    flunk "SDL3 is not installed: #{SDL::INSTALL_LINE}" unless SDL.available?
+
+    name = "vblank-test-window-keeps-#{Process.pid}-#{object_id}"
+    parts = VBlank::IR::Backends::Ruby::SCRIPT_PARTS + VBlank::Live::WindowProcess::RECORDINGS_PARTS +
+            ["vblank/ir/backends/ruby/runtime/rg_window_main.rb"]
+    loaded = parts.flat_map { |part| ["-r", VBlank.root.join("lib", part).to_s] }
+    Dir.mktmpdir do |config|
+      script = <<~RUBY
+        launch = { "title" => "T", "width" => 240, "height" => 160, "pixel_size" => 1, "menu" => true,
+                   "state_folder" => #{name.inspect}, "buttons" => %w[a b start select up down left right l r] }
+        window = VBlankWindow.open_window(launch, { "config-dir": #{config.inspect} })
+        recorder = window.input_recorder
+        recorder.begin_play(Rational(1, 60), VBlank::IR::Backends::Ruby::LiveGame.new("puts 1\\n"))
+        recorder.toggle
+        recorder.boundary(state_loaded: false) { "state\\n" }
+        recorder.end_play
+        puts Dir.children(recorder.folder).grep(/\.game\.rb/).size
+        puts window.folder_for(#{name.inspect})
+        window.close
+      RUBY
+
+      words, = Open3.capture2e(VBlank::IR::Backends::Ruby::PROGRAM_ENVIRONMENT.merge(ENV.to_h.slice("SDL_VIDEODRIVER",
+                                                                                                    "SDL_AUDIODRIVER")),
+                               RUBY, *loaded, "-e", script)
+      count, folder = words.lines(chomp: true).last(2)
+
+      assert_equal "1", count, words
+      FileUtils.rm_rf(folder)
     end
   end
 

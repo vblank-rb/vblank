@@ -133,7 +133,7 @@ module VBlank
         @device = device
         # A match keeps no recording, as it keeps no save states.
         @input_recorder = (device.input_recorder if device.respond_to?(:input_recorder) && !@network)
-        @input_recorder&.begin_play(@frame_seconds)
+        @input_recorder&.begin_play(@frame_seconds, @game)
         # A device that holds the game (a window paused, or with its menu open) is told the play's
         # limit, so a held game still ends it.
         @device.picture_limit = @stop_after_passes if @device.respond_to?(:picture_limit=)

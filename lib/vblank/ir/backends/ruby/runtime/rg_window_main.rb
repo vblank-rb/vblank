@@ -113,7 +113,7 @@ module VBlankWindow
                           height: launch.fetch("height"), pixel_size: launch.fetch("pixel_size"), menu: launch.fetch("menu"),
                           settings_file: options[:"settings-file"] || :usual, config_dir: options[:"config-dir"],
                           state_folder_name: (launch["state_folder"] unless launch["shell"]),
-                          buttons: launch.fetch("buttons").map(&:to_sym))
+                          buttons: launch.fetch("buttons").map(&:to_sym), keeper: VBlank::Live::KeptGames::Keeper.new)
   end
 
   # The match +written+ plays in, hosted or joined as +match+ says, and begun: everybody is in. The

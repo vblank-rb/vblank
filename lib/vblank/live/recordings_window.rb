@@ -160,11 +160,28 @@ module VBlank
       def build_screen(record_key)
         game = @game
         recorder = @recorder
-        list = RecordingList.new(recorder.folder, digest: game.build_digest) { (recorder.path if recorder.recording?) }
+        list = RecordingList.new(recorder.folder, digest: game.build_digest, source_digest: game.source_digest) { (recorder.path if recorder.recording?) }
         RecordingsScreen.new(
           list: list, record_key: record_key, videos: @videos, open_folder: -> { open_folder(recorder) },
-          start_video: ->(path) { @start_video.call(path, game.source, game.handed_file) }
+          start_video: ->(path) { start_video_of(path) }
         )
+      end
+
+      # Starts the video of the recording at +path+, with the running game or the game kept from
+      # when it was recorded (KeptGames.choose).
+      def start_video_of(path)
+        recording = InputRecording.read(path)
+        KeptGames.refuse_changed_pack!(recording, @game.handed_digest)
+        chosen = KeptGames.choose(recording, folder: @recorder.folder, running: @game.source_digest,
+                                             build_matches: recording.digest == @game.build_digest)
+        unless chosen
+          raise RecordingVideo::Failed, "This recording was made on another version of the game, so no video can be made of it."
+        end
+
+        kept = chosen != :running
+        @start_video.call(path, kept ? chosen : @game.source, @game.handed_file, kept)
+      rescue InputRecording::Unreadable, SystemCallError
+        raise RecordingVideo::Failed, "This recording cannot be read, so no video can be made of it."
       end
 
       def read_key(event)

@@ -29,6 +29,7 @@ require_relative "live/bot_device"     # A device with no person, whose buttons 
 require_relative "live/recording"      # Any device, keeping the sound handed to its speaker
 require_relative "live/menu_painting"  # What the menu and the recordings screen draw with
 require_relative "live/recording_list" # The recordings in a folder, read as they are asked for
+require_relative "live/kept_games"     # The games recordings were made on, kept as Ruby
 require_relative "live/video_maker"    # The video a window is making, and why those it could not were not
 require_relative "live/recordings_screen" # The screen that lists recordings and makes videos
 require_relative "live/sdl_painter"    # Boxes and words drawn on an SDL renderer

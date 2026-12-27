@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest/sha2"
 require_relative "../live"
 
 module VBlank
@@ -16,6 +17,16 @@ module VBlank
       # What another build of the game is told, when nothing shows what made the recording.
       OTHER_VERSION = "This recording was made on another version of the game, so it cannot be played."
       STOPPED = "Stopped. No video was made. The recording is as it was."
+      KEPT = "The video is made with the game kept from when the recording was made."
+
+      # The folder vblank run keeps +game+'s recordings in, nil where it cannot be found.
+      def self.recordings_folder(game)
+        states = Live::StateSlots.folder_name(title: game.title, code: game.identifying_code)
+        folder = Live::SDL.pref_folder(states) or return nil
+        File.join(folder, Live::InputRecorder::FOLDER)
+      rescue Live::SDL::Missing
+        nil
+      end
 
       def self.refuse_other_options!(options)
         given = options.to_h.reject { |name, value| OPTIONS.include?(name.to_s) || value.nil? || value == [] }
@@ -25,6 +36,15 @@ module VBlank
         raise Thor::Error, "#{switches} does not go with --recording. A recording holds which buttons are pressed " \
                            "and how long the video is, and its video has its sound. With --recording, use only " \
                            "--out, --console, --set, --slice, --shell and --pack-folder."
+      end
+
+      # The data pack in +folder+, where no build says what it must hold: the caller checks it
+      # against the SHA-256 the recording names.
+      def self.pack_in(folder)
+        path = File.join(folder, Original::ShellFacts::PACK_FILE)
+        File.binread(path) if File.file?(path)
+      rescue SystemCallError => e
+        raise Thor::Error, "The data pack cannot be read: #{e.message}"
       end
 
       # The data pack a shell kept (Live::Shell) for the game of +facts+ (Original::ShellFacts), in
@@ -62,14 +82,43 @@ module VBlank
         @ffmpeg = Live::RecordingVideo.find_ffmpeg
       end
 
+      # Whether it was made by a game with a data pack, which only a shell's recording names.
+      def shell? = !@recording.data.nil?
+
+      # The Ruby kept from when the recording was made, nil where none was or it is damaged. Only
+      # +game+'s own folder of recordings is looked in (Live::KeptGames). It needs no build.
+      def kept_source(game)
+        folder = RecordingFilm.recordings_folder(game)
+        folder && Live::KeptGames.fetch(folder, @recording.game)
+      rescue Live::RecordingVideo::Failed
+        nil # #source_for says so where no other Ruby can make the video
+      end
+
+      # What makes the video now that +game+ is built as +program+ (Live::KeptGames.choose): the
+      # game's Ruby as text, and whether it is the kept one. nil where neither made the recording.
+      def source_for(program, game)
+        running = IR::Backends::Ruby::LiveGame.new(IR::Backends::Ruby.new.live_source(program))
+        matches = Network::Fingerprint.of(program, title: "").digest == @recording.digest
+        chosen = Live::KeptGames.choose(@recording, folder: RecordingFilm.recordings_folder(game),
+                                                    running: running.source_digest, build_matches: matches)
+        return unless chosen
+
+        chosen == :running ? [running.source, false] : [chosen, true]
+      end
+
+      # Refuses a data pack other than the one the recording was made with.
+      def refuse_changed_pack!(data_pack)
+        Live::KeptGames.refuse_changed_pack!(@recording, data_pack && Digest::SHA256.hexdigest(data_pack))
+      end
+
       # Whether the build of +program+ is the one that made the recording.
       def made_by?(program) = Network::Fingerprint.of(program, title: "").digest == @recording.digest
 
-      # Makes the video with the game +program+, handed +data_pack+ where it is a shell's, writing
-      # how far it is to +out+. Ctrl-C stops it.
-      def make(program, out:, data_pack: nil)
-        source = IR::Backends::Ruby.new.live_source(program)
-        job = Live::VideoJob.start(@recording_path, source: source, out: @out, ffmpeg: @ffmpeg, data_pack: data_pack)
+      # Makes the video with +source+, a game's Ruby, +kept+ saying whether it is a kept game's,
+      # handed +data_pack+ where it is a shell's, writing how far it is to +out+. Ctrl-C stops it.
+      def make(source, out:, data_pack: nil, kept: false)
+        job = Live::VideoJob.start(@recording_path, source: source, out: @out, ffmpeg: @ffmpeg,
+                                                    data_pack: data_pack, kept: kept)
         finish(job, out)
       end
 

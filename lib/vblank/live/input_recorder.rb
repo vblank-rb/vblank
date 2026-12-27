@@ -24,23 +24,30 @@ module VBlank
 
       # +folder+ is where recordings go, made when the first one starts; +title+ is the game's.
       # +on_notice+ is told, in words for the player, why a recording could not be made or stopped.
-      def initialize(folder:, title:, on_notice: ->(_words) {})
+      # +keeper+ keeps the game each recording is made on (KeptGames::Keeper), nil to keep none.
+      def initialize(folder:, title:, on_notice: ->(_words) {}, keeper: nil)
         @folder = folder
         @title = title
         @on_notice = on_notice
+        @keeper = keeper
+        @game = nil
         @frame_rate = nil # nil while no play is on, when there is nothing to record
         @starting = false
         @file = nil
       end
 
-      # A play whose console shows a frame every +frame_seconds+ has begun, and can be recorded.
-      def begin_play(frame_seconds)
+      # A play of +game+ (a LiveGame) whose console shows a frame every +frame_seconds+ has begun,
+      # and can be recorded. A recording names the game's Ruby and the data it was handed
+      # (LiveGame#source_digest, #handed_digest).
+      def begin_play(frame_seconds, game = nil)
         @frame_rate = 1 / frame_seconds.to_r
+        @game = game
       end
 
       # The play is over: a recording going on is finished, and nothing starts until the next play.
       def end_play
         stop
+        @keeper&.wait
         @frame_rate = nil
       end
 
@@ -62,6 +69,7 @@ module VBlank
         flush_readings
         @writer.finish
         close_file
+        end_keeping
       rescue SystemCallError, IOError => e
         give_up(e)
       end
@@ -82,6 +90,8 @@ module VBlank
       # game's clock was told it, nil for a device with no clock.
       def read(masks, time)
         return unless @file
+
+        tell_keeping_problem
 
         note_clock(time) if time
         return unless @file
@@ -113,12 +123,26 @@ module VBlank
         @writer = InputRecording::Writer.new(@file)
         @run_masks = @clock = nil
         @run_length = @unflushed = 0
-        @writer.header(title: @title, made: made, frame_rate: @frame_rate)
+        @writer.header(title: @title, made: made, frame_rate: @frame_rate, data: @game&.handed_digest,
+                       game: @game&.source_digest)
         @writer.state(state_text)
+        @keeper&.recording_started(@folder, @game) if @game
       rescue SystemCallError, IOError => e
         give_up(e, starting: true)
         delete_file(@path) if made_file
         @path = path_before
+      end
+
+      def end_keeping
+        return unless @keeper
+
+        @keeper.recording_ended(@folder)
+        tell_keeping_problem
+      end
+
+      def tell_keeping_problem
+        problem = @keeper&.take_problem
+        @on_notice.call(problem) if problem
       end
 
       # A save state loaded while recording goes into the file, and the recording goes on from it.

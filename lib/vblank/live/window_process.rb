@@ -39,7 +39,7 @@ module VBlank
       # (RecordingsScreen, VideoJob). A written-out script carries none of it: a video is made by a
       # process that loads the library, which a script has not got.
       RECORDINGS_PARTS = %w[vblank/messages/outside_program.rb vblank/live/video_work_folder.rb
-                            vblank/live/recording_video.rb vblank/live/video_job.rb vblank/live/recording_list.rb
+                            vblank/live/recording_video.rb vblank/live/video_job.rb vblank/live/recording_list.rb vblank/live/kept_games.rb
                             vblank/live/video_maker.rb vblank/live/recordings_screen.rb vblank/live/recordings_window.rb].freeze
 
       # MATCH_PARTS as the paths of the library's files, for a window that loads them only once its menu

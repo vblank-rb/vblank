@@ -24,13 +24,14 @@ module VBlank
         File.basename(path.b).dup.force_encoding(Encoding::UTF_8).scrub("?").delete_suffix(InputRecorder::EXTENSION)
       end
 
-      # +digest+ is the running game's build (LiveGame#build_digest); the block gives the path being
-      # recorded now, or nil. +names+ gives the files of a folder, for a test of names no test can
-      # make on this computer.
-      def initialize(folder, digest:, names: ->(at) { Dir.children(at) }, &recording_now)
+      # +digest+ is the running game's build (LiveGame#build_digest) and +source_digest+ the SHA-256
+      # of its Ruby; the block gives the path being recorded now, or nil. +names+ gives the files of
+      # a folder, for a test of names no test can make on this computer.
+      def initialize(folder, digest:, source_digest: nil, names: ->(at) { Dir.children(at) }, &recording_now)
         @folder = folder
         @names = names
         @digest = digest
+        @source_digest = source_digest
         @recording_now = recording_now || -> {}
         @read = {}
         @stamps = {}
@@ -85,10 +86,16 @@ module VBlank
         stamp ? [stamp, number.to_i] : [shown, 0]
       end
 
+      # Whether some Ruby at hand can make the video of +recording+ (KeptGames.choose).
+      def playable?(recording)
+        recording.digest == @digest || (!recording.game.nil? && recording.game == @source_digest) ||
+          KeptGames.kept?(@folder, recording.game)
+      end
+
       def row_from(path)
         recording = InputRecording.read(path)
         Row.new(path: path, made: recording.made, seconds: (recording.frames / recording.frame_rate).to_f,
-                status: recording.digest == @digest ? :ready : :other_version)
+                status: playable?(recording) ? :ready : :other_version)
       rescue InputRecording::Unreadable, SystemCallError
         Row.new(path: path, made: nil, seconds: nil, status: :damaged)
       end

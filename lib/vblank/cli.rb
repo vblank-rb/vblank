@@ -946,10 +946,13 @@ module VBlank
 
       vblank run records your play when you press F8. This command makes an MP4
       of one recording, with its sound, at the speed of the console. GAME is the
-      game file that the recording was made with. If the game changed after that,
-      the command cannot make the video. The recordings are in a folder named
-      recordings, in the folder that vblank keeps for the game. On a Mac, that
-      is in ~/Library/Application Support/vblank/.
+      game file that the recording was made with. vblank run keeps the game as
+      each recording starts. If you changed the game after that, this command
+      makes the video with the game kept from then. The recordings are in a
+      folder named recordings, in the folder that vblank keeps for the game. On
+      a Mac, that is in ~/Library/Application Support/vblank/. Leave a recording
+      in that folder until its video is made. vblank removes a kept game that no
+      recording in the folder needs.
 
       The video goes beside the recording, with the same name and .mp4 at the
       end. A video that is there already is not replaced. Only ffmpeg 5.1 or
@@ -1793,7 +1796,8 @@ module VBlank
                                      height: height, pixel_size: built.game.described_console.pixel_size, menu: game.menu?,
                                      settings_file: options[:settings_file] || :usual, config_dir: options[:config_dir],
                                      game_controls: VBlank::IR::ComputerControls.runtime_numbers(built.game.computer_controls),
-                                     buttons: built.game.described_console.buttons)
+                                     buttons: built.game.described_console.buttons,
+                                     keeper: VBlank::Live::KeptGames::Keeper.new)
       build_progress.done
       warn window.settings_problems_message if window.settings_problems_message
       folder = options[:pack_folder] || window.folder_for(shell.folder) or
@@ -2138,7 +2142,7 @@ module VBlank
                                      settings_file: options[:settings_file] || :usual,
                                      config_dir: options[:config_dir], state_folder_name: state_folder_name(game, network),
                                      game_controls: VBlank::IR::ComputerControls.runtime_numbers(program.computer_controls),
-                                     buttons: console.buttons)
+                                     buttons: console.buttons, keeper: VBlank::Live::KeptGames::Keeper.new)
       build_progress.done
       warn window.settings_problems_message if window.settings_problems_message
       say "Playing #{game.title} for the #{console.title} in Ruby #{RUBY_VERSION} with #{jit_in_use}. " \
@@ -2856,17 +2860,53 @@ module VBlank
 
       film = RecordingFilm.new(options[:recording], out: options[:out])
       game = load_game(game_file)
+      refuse_other_console!(film)
       console = options[:console]&.to_sym || (film.console if game.consoles.include?(film.console)) || console_to_play(game)
-      program, shell_facts = options[:shell] ? shell_build_to_film(game, console) : [build_to_film(film, game, console), nil]
-      refuse_other_build!(film, program, game, console)
-      pack = RecordingFilm.kept_pack(shell_facts, options[:pack_folder]) if shell_facts
-      film.make(program, data_pack: pack, out: $stdout)
+      source, pack, kept = kept_without_build(film, game) || built_to_film(film, game, console)
+      say RecordingFilm::KEPT if kept
+      film.make(source, data_pack: pack, kept: kept, out: $stdout)
     rescue VBlank::Live::RecordingVideo::Failed, VBlank::Live::InputRecording::Unreadable,
            VBlank::Original::CopyError => e
       raise Thor::Error, e.message
     rescue VBlank::IR::Backends::Ruby::RuntimeGap => e
       raise Thor::Error, "VBlank cannot play #{game.title} as Ruby yet, so it cannot make its video. The game needs " \
                          "a part of VBlank that does not work in Ruby yet: #{e.part}."
+    end
+
+    def refuse_other_console!(film)
+      given = options[:console]&.to_sym
+      return if given.nil? || given == film.console
+
+      raise Thor::Error, "This recording was made on #{console_in_sentence(film.console)}. Leave out --console, or " \
+                         "write --console #{film.console}."
+    end
+
+    # The source, data pack and whether it is kept, for a recording whose game was kept and needs
+    # nothing of today's game file but its title and code, so the file does not have to build. nil
+    # where a build is needed: no kept game, or a shell's recording with no --pack-folder, since
+    # the folder a shell keeps its pack in is named from what a build reads.
+    def kept_without_build(film, game)
+      return unless film.shell? == (options[:shell] ? true : false) && (!film.shell? || options[:pack_folder])
+
+      source = film.kept_source(game) or return
+      pack = RecordingFilm.pack_in(options[:pack_folder]) if film.shell?
+      film.refuse_changed_pack!(pack)
+      [source, pack, true]
+    end
+
+    # The source, data pack and whether it is kept, once today's game file is built.
+    def built_to_film(film, game, console)
+      program, shell_facts = options[:shell] ? shell_build_to_film(game, console) : [build_to_film(film, game, console), nil]
+      source, kept = film.source_for(program, game)
+      unless source
+        found = other_build(film, game, console)
+        raise Thor::Error, other_build_message(found) if found || !film.shell? || options[:shell]
+
+        raise Thor::Error, "This recording was made with vblank run --shell. Add --shell."
+      end
+      pack = RecordingFilm.kept_pack(shell_facts, options[:pack_folder]) if shell_facts
+      film.refuse_changed_pack!(pack)
+      [source, pack, kept]
     end
 
     # The game's program for the video of a recording. A recording made with --shell can be filmed
@@ -2888,13 +2928,6 @@ module VBlank
       [built.game, built.facts]
     rescue ArgumentError, VBlank::BuildError => e
       raise build_stopped(e)
-    end
-
-    def refuse_other_build!(film, program, game, console)
-      return if film.made_by?(program)
-
-      found = other_build(film, game, console)
-      raise Thor::Error, other_build_message(found)
     end
 
     # Whether the other build of +game+, with --shell or without it, made the recording: true,

@@ -908,7 +908,7 @@ class TestRecordingVideo < Minitest::Test
       before = File.binread(path)
       words = Interrupted.new(-> {})
 
-      error = assert_raises(Thor::Error) { film.make(game, out: words) }
+      error = assert_raises(Thor::Error) { film.make(game_source(game), out: words) }
 
       assert_match(/No video was made/, error.message)
       assert_nothing_made(folder, path, before)
@@ -921,7 +921,7 @@ class TestRecordingVideo < Minitest::Test
       video = RecordingVideo.video_path(path)
       words = Interrupted.new(-> { sleep 0.01 until File.exist?(video) })
 
-      film.make(game, out: words)
+      film.make(game_source(game), out: words)
 
       assert_includes words.string, "Video: #{video}"
     end
@@ -1018,6 +1018,27 @@ class TestRecordingVideo < Minitest::Test
 
       refute ok
       assert_match(/made with vblank run --shell\. Add --shell\./, words)
+
+      words, ok = film_here(port_file(folder, "original"), "--recording", path)
+
+      refute ok
+      assert_match(/made with vblank run --shell\. Add --shell\./, words)
+
+      # A shell's game that has changed since, which neither build of it now made.
+      changed = File.join(folder, "changed.recording")
+      File.write(changed, File.read(path).gsub(/^(build \S+) \S+$/) { "#{Regexp.last_match(1)} #{"e" * 64}" }
+                                        .sub(/^game .*\n/, ""))
+      words, ok = film_here(port_file(folder, "original"), "--recording", changed)
+
+      refute ok
+      assert_match(/made with vblank run --shell\. Add --shell\./, words)
+
+      other = File.join(folder, "other.recording")
+      File.write(other, File.read(path).sub(/^data .*$/, "data #{"d" * 64}"))
+      words, ok = film_here(file, "--recording", other, "--shell", "--pack-folder", kept)
+
+      refute ok
+      assert_match(/data pack has changed/, words)
 
       words, ok = film_here(file, "--recording", path, "--shell", "--pack-folder", folder)
 

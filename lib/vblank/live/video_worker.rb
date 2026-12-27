@@ -9,10 +9,14 @@ module VBlank
     # closing tells it to stop.
     module VideoWorker
       NICENESS = 10 # How much lower than usual this process's priority is
+      # A kept game is the Ruby of an earlier build run by today's library. Where what it asks of
+      # the library has changed, it stops with one of Ruby's own errors.
+      KEPT_GAME_FAILED = "The game that made this recording was kept, but this version of VBlank cannot play it. " \
+                         "Make the video with the version of VBlank that made the recording."
 
       def self.main(arguments)
         lower_process_priority
-        recording_path, out, ffmpeg = arguments
+        recording_path, out, ffmpeg, kept = arguments
         report = $stdout.dup
         report.sync = true
         $stdout.reopen($stderr) # a game that prints must not put a line among these
@@ -31,8 +35,10 @@ module VBlank
         report.puts "failed #{JSON.generate(e.message)}"
       rescue Errno::EPIPE
         nil # whoever asked has gone, and the video's part was removed on the way here
-      rescue StandardError => e
-        report.puts "failed #{JSON.generate("The video was not made. #{e.class}: #{e.message}")}"
+      rescue StandardError, ScriptError => e
+        warn "#{e.class}: #{e.message}" if kept
+        words = kept ? KEPT_GAME_FAILED : "The video was not made. #{e.class}: #{e.message}"
+        report.puts "failed #{JSON.generate(words)}"
       end
 
       # Whether +input+ has been closed by whoever holds its other end, which is how this process is
