@@ -39,7 +39,7 @@ module VBlank
       end
 
       def known_present?(given)
-        @builder.shortcuts.proved?(:not_nil) { @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted) && !origin_written_since?(noted) } }
+        @builder.shortcuts.proved?(:not_nil) { @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted, placing: true) && !origin_written_since?(noted) } }
       end
 
       # May what +noted+, a copy, was made from have been written since the copy was made? Only

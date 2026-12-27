@@ -51,4 +51,39 @@ class TestSpriteTurnAndSizeMadeByAScene < Minitest::Test
       end
     end
   end
+
+  # The scene reads the sprite above its line, so it is walked once ahead (RubyCompiler::Rehearsal),
+  # and the turn and the size are variables the build makes there, where the first verb asks.
+  def test_a_sprite_made_again_below_the_lines_that_change_it_has_everything_back
+    agrees("turn, size and place back at the line", reads: %i[angle size x y seen], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      angle = x = y = seen = pass = 0
+      size = 1.0
+      b = nil
+      scene :only do
+        pass += 1
+        if b
+          b.turn 30
+          b.scale 2.0
+          b.x += 3
+          b.y += 4
+          angle = b.angle
+          size = b.scale
+          x = b.x
+          y = b.y
+        end
+        if pass.odd?
+          b = sprite :dot, at: [40, 30]
+          seen += b.angle + b.x + b.y
+        end
+      end
+      mode = 0
+      game_loop do
+        case mode
+        when 0 then call :only
+        end
+      end
+    end
+  end
 end

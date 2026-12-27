@@ -180,6 +180,10 @@ module VBlank
       # The variable that says whether the sprite is shown.
       def shown_variable = @active # :nodoc:
 
+      # The variables a `sprite` line's `at:` starts, across and then down: where the sprite is, and
+      # where it was last drawn.
+      def place_variables = [[@x_var, @old_x], [@y_var, @old_y]] # :nodoc:
+
       # The scene this sprite was declared inside, or nil for one every scene shows.
       attr_reader :scene # :nodoc:
 

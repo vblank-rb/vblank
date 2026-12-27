@@ -887,6 +887,18 @@ AnswerScaled = Struct.new(:hp, :x) do
   end
 end
 
+# Makes its own sprite the first time it is shown, on a line every ship runs.
+class AnswerShownShip
+  def initialize(game) = (@game, @pic = game, nil)
+
+  def show_at(left)
+    @pic = @game.sprite :dot, at: [left, 9] unless @pic
+    @pic.x += 1
+  end
+
+  def across = @pic.x
+end
+
 # A part of the game whose method rolls into a number the game block keeps.
 class AnswerRoller
   def initialize(game) = @game = game

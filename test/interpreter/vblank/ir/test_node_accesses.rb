@@ -316,6 +316,16 @@ class TestNodeAccesses < Minitest::Test
     end
   end
 
+  # A kind listed as one that only draws, or that places a sprite, is taken to change no variable.
+  def test_the_kinds_taken_to_change_no_variable_declare_none
+    (VBlank::IR::Unchanging::ONLY_DRAWING + VBlank::IR::Unchanging::PLACING).each do |kind|
+      node = Nodes.by_kind.fetch(kind).allocate
+
+      assert_empty node.own_variables_written, "#{kind} writes no variable"
+      assert_empty node.own_lists_written, "#{kind} writes no list"
+    end
+  end
+
   def test_a_value_adds_what_it_reads_to_the_statement_holding_it
     set = program(set(:x, add_of(var_ref(:y), list_get(:items, var_ref(:at))))).children.first
 

@@ -50,6 +50,12 @@ module VBlank
       ONLY_DRAWING = %i[pixel fill_rect draw_rect_at blit blit_pose draw_text draw_digit clear_screen
                         draw_column_at fill_face set_tile].freeze
 
+      # What a line that makes a sprite or a background adds to the program beside the variables it
+      # sets. None changes a variable. They are not among the lines .leaves_variables? passes, since
+      # such a line also starts the thing's variables at power-on, from the numbers it is handed: a
+      # copy of one of those is needed there, past what the statements around it show.
+      PLACING = %i[object backing_buffer bitmap table background place_bar].freeze
+
       # The statements that change one item of a list, and no variable: a list is no variable, and
       # an item past its end stops the game.
       LIST_ITEM_WRITES = %i[list_set].freeze
@@ -99,9 +105,11 @@ module VBlank
 
       # Does +statement+, and everything it holds, leave what +reads+ (Reads) names alone? Yes only
       # with a proof, as in .left_alone_by?: a list is left alone by a change to an item of another, or by an item put
-      # at the end of another.
-      def self.reads_left_alone_by?(statement, reads)
+      # at the end of another. A caller that asks only whether a value may have changed, and leaves
+      # out no copy, passes the lines that place a sprite or a background too (+placing+).
+      def self.reads_left_alone_by?(statement, reads, placing: false)
         statement.walk.all? do |node|
+          next true if placing && PLACING.include?(node.kind)
           next !reads.lists.include?(node.name) if LIST_GROWERS.include?(node.kind)
 
           leaves_variables?(node, reads.variables) && !(LIST_ITEM_WRITES.include?(node.kind) && reads.lists.include?(node.name))

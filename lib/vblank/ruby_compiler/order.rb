@@ -201,8 +201,10 @@ module VBlank
         @reading_live = was
       end
 
-      # May a statement recorded since +taken+ was taken have changed what it reads?
-      def written_since?(taken)
+      # May a statement recorded since +taken+ was taken have changed what it reads? A caller that
+      # leaves out no copy for the answer passes a line that places a sprite or a background too
+      # (+placing+, IR::Unchanging::PLACING).
+      def written_since?(taken, placing: false)
         return true if @loops.any? { |frame| frame.played && taken.loops.none? { |each| each.equal?(frame) } }
 
         since = @builder.recorded_after(taken.mark)
@@ -210,7 +212,7 @@ module VBlank
         return false if since.empty?
 
         reads = played_nodes(taken.value).map { |node| IR::Unchanging.reads(node) { |list| @builder.compiled_list?(list) } }
-        reads.any?(&:nil?) || @builder.on_way_here(since).any? { |statement| reads.any? { |each_reads| !IR::Unchanging.reads_left_alone_by?(statement, each_reads) } }
+        reads.any?(&:nil?) || @builder.on_way_here(since).any? { |statement| reads.any? { |each_reads| !IR::Unchanging.reads_left_alone_by?(statement, each_reads, placing: placing) } }
       end
 
       # The IR trees a played value is worked out by.

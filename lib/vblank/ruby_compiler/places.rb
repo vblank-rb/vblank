@@ -1093,6 +1093,9 @@ module VBlank
         @made.find { |made, path| path.first == :body && Places.same?(made, object) }&.last
       end
 
+      # Has a line of game code made an object known by +path+ (#note_made)?
+      def made_at?(path) = @made.any? { |_made, made_path| made_path == path }
+
       # A place that holds one of several parts was asked for the part a scene or `func` body
       # makes at +key+ ([:body, routine, name, file, line]) where the walk has not made it: in
       # the same body before the line, or in a body

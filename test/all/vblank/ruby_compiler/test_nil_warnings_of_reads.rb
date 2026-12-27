@@ -16,6 +16,48 @@ class TestNilWarningsOfReads < Minitest::Test
     refute_match(/can stop as it plays/, warnings_of(&array_game))
   end
 
+  # A sprite was just given to `b`, and none of the lines between changes a variable of the game's.
+  def test_a_sprite_read_below_the_line_that_makes_it_is_not_warned_of
+    %i[background sprite].each do |between|
+      said = warnings_of do
+        screen :tiled
+        image(:dot, "#" => :white) { "########\n" * 8 }
+        tiles :ground, "g" => :dot
+        b = nil
+        seen = 0
+        func :make do
+          b.x += 1 if b && held(:up)
+          b = sprite :dot, at: [30, 30]
+          background :field, tiles: :ground, map: ["g"] if between == :background
+          sprite :dot, at: [50, 30] if between == :sprite
+          seen = b.x
+        end
+        game_loop { call :make }
+      end
+
+      refute_match(/can stop as it plays/, said, between.to_s)
+    end
+  end
+
+  # The near miss: a line between can give `b` nil again.
+  def test_a_sprite_a_line_between_can_set_to_nil_is_warned_of
+    said = warnings_of do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      b = nil
+      seen = 0
+      func :make do
+        b.x += 1 if b && held(:up)
+        b = sprite :dot, at: [30, 30]
+        b = nil if held(:down)
+        seen = b.x
+      end
+      game_loop { call :make }
+    end
+
+    assert_match(/can stop as it plays.*for nil/, said)
+  end
+
   # The near miss: `v` is nil by the game's own `nil` and by a read past the end, on one line.
   def test_a_line_that_both_kinds_of_nil_reach_is_warned_of
     said = warnings_of do

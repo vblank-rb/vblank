@@ -1358,8 +1358,9 @@ module VBlank
       # line: set again each pass, a sprite that changes picture every few passes never would.
       beat = @animations.flat_map { |animation| [animation[:pose], animation[:tick]] }
       last = nil
-      @boot_inits.drop(booted).each do |start|
-        next unless start.kind == :set && !beat.include?(start.var)
+      starts = line_starts_of(sprite, booted)
+      starts.each do |start|
+        next if beat.include?(start.var)
 
         last = record_statement(start.copy)
         (@sprite_start_again ||= []) << last
@@ -1367,8 +1368,12 @@ module VBlank
       return unless last
 
       (@remade_sprites ||= []) << RemadeSprite.new(after: last, prefix: sprite.state_variable_prefix,
-                                                   booted: @boot_inits.size)
+                                                   line_variables: starts.to_set(&:var))
     end
+
+    # The power-on statements a `sprite` line gave the variables of +sprite+, +booted+ being
+    # #boot_count before the line. An internal hook, not a verb.
+    def line_starts_of(_sprite, booted) = @boot_inits.drop(booted).select { |start| start.kind == :set }
 
     # A `sprite` line in a branch the game plays made +sprite+. An internal hook of
     # RubyCompiler::Walk, not a verb.
@@ -1393,15 +1398,16 @@ module VBlank
     end
 
     # The sprite line a body runs again: the statement that ends the sprite's start state, the start
-    # of the names of the sprite's own variables, and how many boot statements existed once the line
-    # was made.
-    RemadeSprite = Data.define(:after, :prefix, :booted)
+    # of the names of the sprite's own variables, and those of them the line itself starts.
+    RemadeSprite = Data.define(:after, :prefix, :line_variables)
 
     # Puts the start of each turn, size, colours and layer a game gave a sprite a body makes after
     # the statements of its line (#record_sprite_start_again). Runs before #emit_boot_inits.
     def finish_remade_sprites
       (@remade_sprites || []).each do |remade|
-        starts = @boot_inits.drop(remade.booted).select { |start| start.kind == :set && start.var.to_s.start_with?(remade.prefix) }
+        starts = @boot_inits.select do |start|
+          start.kind == :set && start.var.start_with?(remade.prefix) && !remade.line_variables.include?(start.var)
+        end
         parent = remade.after.parent
         at = parent&.children&.index { |child| child.equal?(remade.after) } or next
         starts.reverse_each do |start|
@@ -1480,7 +1486,9 @@ module VBlank
     # A table of words a viewer's sums read, at the top of the program. Returns its name.
     private def declare_viewer_table(name, values)
       (@table_values ||= {})[name] = values
-      @program.add_child(Build.table(name, values, width: :word, signed: true))
+      table = Build.table(name, values, width: :word, signed: true)
+      @program.add_child(table)
+      @pinned_declarations << table
       name
     end
 

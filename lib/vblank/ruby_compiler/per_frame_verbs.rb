@@ -2949,7 +2949,7 @@ module VBlank
       # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, what
       # is known not to be nil, and how many errors of lines left out are kept.
       UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted, :recorded,
-                             :starts, :free_locals, :call_locals, :sprites)
+                             :starts, :free_locals, :call_locals, :sprites, :rehearsed)
 
       # How many tests from one line can wait unused before the build stops. Setup is Ruby, which
       # takes a test on a game number as true, so a `while` on one never ends and builds one a turn.
@@ -2965,7 +2965,8 @@ module VBlank
                                    @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size,
                                    @ruby_compiler_statements_recorded, @boot_inits.size,
                                    @ruby_compiler_free_locals.transform_values(&:dup),
-                                   @ruby_compiler_call_locals.map(&:size), @declared_sprites&.size.to_i)
+                                   @ruby_compiler_call_locals.map(&:size), @declared_sprites&.size.to_i,
+                                   @ruby_compiler_rehearsal&.step_count.to_i)
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
       # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
@@ -2991,6 +2992,7 @@ module VBlank
         truncate_expression_logs(mark.expressions)
         @pending_conditions.replace(mark.conditions)
         forget_present_since(mark)
+        @ruby_compiler_rehearsal&.rewind(mark.rehearsed)
       end
 
       # Gives back the variables that calls in a walk taken back were lent for their locals
@@ -3044,8 +3046,7 @@ module VBlank
       # Walks the bodies noted as ones that read a place before the line that gives it a handle they
       # make, or that read the handles each other make (Rehearsal), a first time, once, before any
       # body is built for real. What they record is taken back, and the handles they made are handed
-      # to the walks that follow (#rehearsed_handle). A sprite's declaration is made once where the
-      # verb ran, so it is put back into its body (#add_rehearsed_declarations).
+      # to the walks that follow, with what each line that made one recorded (#rehearsed_handle).
       def rehearse_bodies(default_screen_mode)
         return if @ruby_compiler_rehearsal
 
@@ -3065,32 +3066,105 @@ module VBlank
           names.each { |name| emit_routine_body(name, @functions.fetch(name), default_screen_mode) }
         end
         rehearsal.keep_declarations((recorded_after(mark.statements) || []).select { |node| node.kind == :func })
-        undo_to(mark)
+        # Closed first: taking the bodies back must not drop the lines kept from them.
         rehearsal.replay!
+        undo_to(mark)
       end
 
       # The name a routine's walk is given (Walk#routine) for the `func` or `scene` named +name+ in
       # the list of functions.
       def routine_of_function(name) = name.to_s.delete_prefix("_scene_").to_sym
 
-      # The answer of the verb called at +key+ in a walk, +made+ computing it: where bodies are
-      # rehearsed, the handle the first walk made, in the walks after it.
-      def rehearsed_handle(key, &made)
+      # The answer of the verb called at +key+ in a walk, +made+ computing it, handed +given+ and
+      # the settings +words+. Where bodies are rehearsed, the first walk keeps each line that makes
+      # a handle, and the walks after it put that line back in place of running the verb.
+      def rehearsed_handle(key, given, words, &made)
         rehearsal = @ruby_compiler_rehearsal or return made.call
-        return made.call.tap { |handle| rehearsal.note_made(key, handle) if Rehearsal.handle?(handle) } if rehearsal.recording?
+        return keep_made_line(rehearsal, key, &made) if rehearsal.recording?
 
-        rehearsal.next_made(key) || made.call
+        line = rehearsal.next_made(key) or return made.call
+        put_back_line(line, given, words)
       end
 
-      # Puts into the body being built the declarations of the handles its rehearsal made.
+      # What a line records is what it appends, whatever its verb: its statements, those the console
+      # runs at power-on, and names in the lists beside the program (#lists_added_to_by_lines).
+      private def keep_made_line(rehearsal, key)
+        mark = statement_mark
+        booted = @boot_inits.size
+        listed = lists_added_to_by_lines.map(&:size)
+        handle = yield
+        return handle unless Rehearsal.handle?(handle)
+
+        starts = @boot_inits.drop(booted).select { |start| start.kind == :set }.map(&:copy)
+        added = lists_added_to_by_lines.zip(listed).map { |list, size| list.drop(size) }
+        rehearsal.note_made(key, Rehearsal::MadeLine.new(handle: handle, statements: recorded_after(mark) || [],
+                                                         starts: starts, listed: added))
+        handle
+      end
+
+      # Puts +line+ back where the walk that stays reaches it, handed +given+ and +words+ this time.
+      #
+      # A sprite's place is written from the numbers in this walk's `at:`. Any other line handed a
+      # number the game works out may have recorded a statement that reads what the walk ahead
+      # worked it out in, which is gone: only what it declares is put back.
+      private def put_back_line(line, given, words)
+        sprite = line.handle.respond_to?(:place_variables)
+        whole = sprite || !played_number_in?([given, words])
+        (whole ? line.statements : line.declarations).each { |node| place_kept_statement(node) }
+        return line.handle unless whole
+
+        lists_added_to_by_lines.zip(line.listed) { |list, added| list.concat(added - list) }
+        start_sprite_at(line, words[:at]) if sprite
+        line.handle
+      end
+
+      private def place_kept_statement(node, at: nil)
+        body = @container_stack.last
+        at ? body.insert_child(at, node) : body.add_child(node)
+        note_later_reader(node)
+      end
+
+      # The lists a line adds names to beside the program, each of which #undo_to takes back from.
+      private def lists_added_to_by_lines = [@sprite_objects, @hud_objects, declared_sprites]
+
+      # Is there a number the game keeps, or a test, anywhere in +given+?
+      private def played_number_in?(given)
+        case given
+        when DSL::Value then true
+        when Array then given.any? { |each| played_number_in?(each) }
+        when Hash then given.each_value.any? { |each| played_number_in?(each) }
+        else false
+        end
+      end
+
+      # Starts the sprite +line+ made at +place+, at power-on and where the line runs
+      # (#line_starts_of), with the rest of its start as the line first made it.
+      private def start_sprite_at(line, place)
+        across, down = place
+        moved = line.handle.place_variables.zip([across, down]).each_with_object({}) do |(names, number), all|
+          names.compact.each { |name| all[name] = DSL::Value.node_for(number) }
+        end
+        starts = line.starts.map { |start| moved.key?(start.var) ? IR::Build.set(start.var, moved.fetch(start.var)) : start.copy }
+        @boot_inits.map! { |start| start.kind == :set && moved.key?(start.var) ? IR::Build.set(start.var, moved.fetch(start.var)) : start }
+        (@ruby_compiler_line_starts ||= {}.compare_by_identity)[line.handle] = starts
+      end
+
+      def line_starts_of(sprite, booted) = @ruby_compiler_line_starts&.fetch(sprite, nil) || super
+
+      # Puts into the body being built the declarations its rehearsal made that no kept line did.
       def add_rehearsed_declarations
         body = @container_stack.last
         return unless body.kind == :func
 
-        @ruby_compiler_rehearsal&.declarations_of(body.name)&.each do |node|
-          body.add_child(node)
-          note_later_reader(node)
-        end
+        @ruby_compiler_rehearsal&.declarations_of(body.name)&.each { |node| place_kept_statement(node) }
+      end
+
+      # Puts at the top of the body just built the declarations of lines it did not reach.
+      def add_unplaced_declarations
+        body = @container_stack.last
+        return unless body.kind == :func && @ruby_compiler_rehearsal
+
+        @ruby_compiler_rehearsal.unplaced_declarations_of(body.name).each_with_index { |node, at| place_kept_statement(node, at: at) }
       end
 
       # Drops the routines #hoist_into_routine made after the first +kept+: the calls to them were
@@ -4016,6 +4090,7 @@ module VBlank
             builder.add_rehearsed_declarations if routine
             builder.note_routine_walk(builder.recording_routine_name)
             builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
+            builder.add_unplaced_declarations if routine
           end
           nil
         end

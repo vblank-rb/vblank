@@ -1203,7 +1203,9 @@ module VBlank
         note_second_name(node, name, given, field: true)
         refuse_routine_change_outside!(node, object) if @builder.walking_unpacking_routine? && !object.equal?(@builder)
         @builder.note_routine_use(:ivar, name, place(node), of: object, node: node)
+        note_handle_made_by_body(node, name, given, named_anyway: true, owner: object)
         written = @places.write_field(object, name, place(node), first_answer_method: first_answer_method(name))
+        @builder.hide_sprite_until_made(given) if @played_depth.positive? && @builder.sprite_made_in_branch?(given) && written.or_nil?
         answer = assigned(written.write(given, place(node)), given)
         note_known_field(object, name, given, node)
         answer

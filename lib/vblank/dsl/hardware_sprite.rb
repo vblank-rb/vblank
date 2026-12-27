@@ -92,6 +92,9 @@ module VBlank
       # The variable that says whether the sprite is shown.
       def shown_variable = @active # :nodoc:
 
+      # The variables a `sprite` line's `at:` starts, across and then down.
+      def place_variables = [[@x_var], [@y_var]] # :nodoc:
+
       # The object node itself, for the build to read where the sprite sits — its layer, its
       # scene — when it puts sprites in an order (see Builder#draw_in_order).
       attr_reader :object_node # :nodoc:

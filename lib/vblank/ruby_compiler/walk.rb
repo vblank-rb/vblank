@@ -842,14 +842,21 @@ module VBlank
       # A handle that setup's local is set to (+named_anyway+) is named by its line where only the
       # builder's list of declared sprites reaches it: that place changes with the order the bodies
       # are walked in, and the line does not.
-      def note_handle_made_by_body(node, name, given, named_anyway: false)
+      #
+      # So is one that a field of +owner+ is set to, with the path to the object: a line of a method
+      # runs for each object the method is called on, and makes each a handle of its own. A second
+      # handle the line makes for one field (a round of a loop, a helper called twice) has no name,
+      # and a place that would have to name it is refused.
+      def note_handle_made_by_body(node, name, given, named_anyway: false, owner: nil)
         return unless @routine && given.class.name.to_s.start_with?("VBlank::DSL::") && !given.is_a?(DSL::Value)
+        return if owner && !(owned_by = @places.path_of(owner))
         found = @places.path_of(given)
         return if found && !(named_anyway && found.first == :self)
         return if @places.body_made_path(given)
 
         line = node.location.start_line
-        @places.note_made(given, [:body, @routine, name, File.basename(@found.file), line])
+        path = [:body, @routine, owned_by ? [owned_by, name].freeze : name, File.basename(@found.file), line]
+        @places.note_made(given, path) unless owned_by && @places.made_at?(path)
       end
 
       # Is the local at +depth+, set now for the first time (+slot+ is nil), one made in the side of
@@ -2694,7 +2701,7 @@ module VBlank
           return picked_value_call(node, receiver, name, given, words) if [*given, *words.values].any?(Kinds::State)
 
           applied = -> { @builder.noting_verb_error { naming_game_line(node, name, given + words.values) { Calls.apply(receiver, name, given, words) } } }
-          @routine && receiver.equal?(@builder) && !library_walk? ? @builder.rehearsed_handle([@routine, @found.file, node.location.start_offset], &applied) : applied.call
+          @routine && receiver.equal?(@builder) && !library_walk? ? @builder.rehearsed_handle([@routine, @found.file, node.location.start_offset], given, words, &applied) : applied.call
         end
         answer = if receiver.equal?(@builder) && !library_walk?
                    giving_numbers_by_name(node, name, arguments, keywords, &run)

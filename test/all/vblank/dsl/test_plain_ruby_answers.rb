@@ -12496,4 +12496,135 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # A scene that reads the sprite its own line makes below is walked once ahead, and the line's verb
+  # does not run again in the walk that stays (RubyCompiler::Rehearsal). The line is a new sprite
+  # each time it runs all the same.
+  def test_a_sprite_a_scene_moves_above_its_own_line_is_made_again_each_pass
+    agrees("sprite moved above the line that makes it", reads: %i[x], passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      x = 0
+      b = nil
+      scene :only do
+        b.x += 1 if b
+        x = b.x if b
+        b = sprite :dot, at: [40, 30]
+      end
+      mode = 0
+      game_loop do
+        case mode
+        when 0 then call :only
+        end
+      end
+    end
+  end
+
+  # The walk ahead and the walk that stays work the place out in variables of their own, and the
+  # place read is the last sprite's, which the walk ahead does not know of.
+  def test_a_sprite_line_that_places_it_beside_the_last_one_follows_it
+    agrees("sprite made beside the one the line made before", reads: %i[x n], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      x = n = 0
+      b = nil
+      scene :only do
+        n += 1
+        x = b.x + n if b
+        b = sprite :dot, at: [x, 30]
+      end
+      mode = 0
+      game_loop do
+        case mode
+        when 0 then call :only
+        end
+      end
+    end
+  end
+
+  # A number the line works its place out in is kept for the sprite, whatever comes after the line.
+  def test_a_sprite_a_method_makes_each_pass_stands_where_its_line_works_out
+    agrees("a sprite made by a method each pass", reads: %i[x], passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = x = 0
+      def made_at(across) = sprite(:dot, at: [across, 20])
+      game_loop do
+        pass += 1
+        s = made_at(pass * 2)
+        s.x += 1
+        x = s.x
+      end
+    end
+  end
+
+  # Each `unless` reads its sprite above the line that makes it, one kept in a local and one in a
+  # field. The bodies are walked in another order from one build to the next, and each sprite is
+  # still the one its own line makes.
+  def test_a_local_and_a_field_each_made_unless_set_hold_their_own_sprites
+    agrees("a local and a field, each made once", reads: %i[a b], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      a = b = 0
+      foe = nil
+      @me = nil
+      func :make do
+        foe = sprite :dot, at: [30, 9] unless foe
+        @me = sprite :dot, at: [60, 50] unless @me
+        foe.x += 1
+        @me.x += 2
+        a = foe.x
+        b = @me.x
+      end
+      game_loop { call :make }
+    end
+  end
+
+  # One line of a method makes a sprite for each object it is called on.
+  def test_a_field_a_method_makes_unless_set_holds_each_objects_own_sprite
+    agrees("one line, a sprite for each object", reads: %i[a b], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      a = b = 0
+      ship = AnswerShownShip.new(self)
+      foe = AnswerShownShip.new(self)
+      func :make do
+        ship.show_at 30
+        foe.show_at 60
+        a = ship.across
+        b = foe.across
+      end
+      game_loop { call :make }
+    end
+  end
+
+  # The picture and the hiding are TestWalkedAheadLines', the turn and the size
+  # TestSpriteTurnAndSizeMadeByAScene's.
+  def test_a_sprite_made_again_below_the_lines_that_move_it_has_its_place_back
+    agrees("place back at the line", reads: %i[x y seen], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      x = y = seen = pass = 0
+      b = nil
+      scene :only do
+        pass += 1
+        if b
+          b.x += 3
+          b.y += 4
+          x = b.x
+          y = b.y
+        end
+        if pass.odd?
+          b = sprite :dot, at: [40, 30]
+          seen += b.x + b.y
+        end
+      end
+      mode = 0
+      game_loop do
+        case mode
+        when 0 then call :only
+        end
+      end
+    end
+  end
 end
