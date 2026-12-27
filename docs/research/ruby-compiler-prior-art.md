@@ -39,6 +39,7 @@ their titles. Another 50 or so are about Ruby that was refused and need not have
 | 12 | What runs after a line | Control flow successors | 60 | 0 | Weaker: a trace for the rest |
 | 13 | A trial walk, taken back | Backtracking, tentative parsing | 100 | 1 | Our own |
 | 14 | A method that calls itself | Hybrid stack model | 450 | 0 | Standard, with two changes |
+| 15 | Which reads gave a refused line its nil | [Backward program slicing][39] | 90 | 0 | Standard, over data alone |
 
 The bugs of 10 include every slow, large or memory-hungry build, since reading code again was a
 common cause. Mending 10 was tried and set aside (below), so it is not on the shortlist.
@@ -547,3 +548,4 @@ How deep the calls may go is a sum over the smallest return stack, not a setting
 [36]: https://sdcc.sourceforge.net/doc/sdccman.pdf
 [37]: https://cc65.github.io/doc/cc65.html
 [38]: https://github.com/pypy/pypy/blob/main/rpython/translator/transform.py
+[39]: https://faculty.cc.gatech.edu/~harrold/6340/cs6340_fall2009/Readings/tip94.pdf

@@ -43,8 +43,11 @@ module VBlank
         first = tables.values.first
         site = nil_answer_site(node, name)
         if @builder.nil_answer_site?(site) && !sure_place?(first, given)
-          @builder.nil_answers.note_met(site)
-          return read_record_or_nil(node, array, tables, given).tap { |record| record.nil_spot ||= site if record.is_a?(Kinds::Made) }
+          @builder.nil_slice.note_given(site)
+          return read_record_or_nil(node, array, tables, given).tap do |record|
+            @builder.nil_slice.note_read(site, record)
+            record.nil_spot ||= site if record.is_a?(Kinds::Made)
+          end
         end
 
         at = array_place(node, first, given) { no_record_message(node, name) } or return nil

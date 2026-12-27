@@ -406,7 +406,7 @@ module VBlank
         given = slot_of_setup_object(given, node) if room_object?(given)
         given = changing_array_room(given, node) || given
         given = narrowed(given)
-        @builder.nil_answers.note_met(given) if or_nil?(given) || given.is_a?(ArrayRoom)
+        @builder.nil_slice.note_given(given) if or_nil?(given) || given.is_a?(ArrayRoom)
         given.is_a?(Kinds::Made) || given.is_a?(PooledArray) ? taken(given) : given
       end
 

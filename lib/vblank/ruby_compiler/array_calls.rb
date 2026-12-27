@@ -817,7 +817,8 @@ module VBlank
 
       # +answer+, which may be nil, is what the read known by +site+ gives.
       def note_nil_answer(answer, site)
-        @builder.nil_answers.note_met(site)
+        @builder.nil_slice.note_given(site)
+        @builder.nil_slice.note_read(site, answer)
         @builder.nil_answers.note(answer.handle, site) if answer.is_a?(Kinds::OrNil) && answer.handle.is_a?(DSL::Value)
         answer
       end

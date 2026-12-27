@@ -23,7 +23,7 @@ module VBlank
     # A build is read again for many things, so a read left unproven is tried as nil from the next
     # reading on (Places::NilTriedEarly), and one first met once the build has settled is tried
     # then. Some lines take no value that may be nil yet, such as the end of a Range. Where one
-    # refuses a game that has settled, the reads whose answers it was given (#met_by) stop the game
+    # refuses a game that has settled, the reads whose nil it was given (NilSlice) stop the game
     # again, and it is built once more (RubyCompiler.stop_again). So no game is refused for a try,
     # and a read that keeps its stop stops in plain words where Ruby has nil. It never goes on with
     # a wrong number.
@@ -51,14 +51,8 @@ module VBlank
         @asked = Set.new
         @unproven = Hash.new(0)
         @open_reads = {}
-        @met = []
-        @refused = Set.new
         @named = Set.new
         @refused_as_nil = Set.new
-        # An error is found again only while something still holds it, so one the build has
-        # dropped goes with its backtrace. Keys are compared with `eql?`, as a Hash's are, so two
-        # errors of a game's own class that defines it can be taken for one.
-        @met_by_error = ObjectSpace::WeakKeyMap.new
         @variables_lent = Hash.new(0)
       end
 
@@ -103,31 +97,6 @@ module VBlank
         since = mark.container.children.reverse_each.take_while { |statement| !statement.equal?(opened.last) }
         @unproven[site] -= 1 if since.all? { |statement| unseen?(statement, name) }
       end
-
-      # The line being walked was given +met+: the site of a read, a value or an Array.
-      def note_met(met) = @met << met
-
-      # Runs the block, the walk of one line. What stops it is found again by what the line was
-      # given (#note_error_kept).
-      def walking_line
-        outside = @met
-        @met = []
-        yield
-      rescue StandardError => e
-        @met_by_error[e] ||= @met
-        raise
-      ensure
-        @met = outside
-      end
-
-      # +error+ is told of the game: the reads whose answers its line was given are #refused.
-      def note_error_kept(error) = @refused.merge(met_by(error))
-
-      # The sites of the reads whose answers a refused line was given.
-      attr_reader :refused
-
-      # The sites of the reads whose answers the line that +error+ stopped was given.
-      def met_by(error) = (@met_by_error[error] || []).flat_map { |met| met.is_a?(Array) ? [met] : sites_of(met) }
 
       # +value+ was put in +target+: a variable's handle, or the name of a list.
       def flow(value, target)
@@ -174,8 +143,8 @@ module VBlank
 
       # The sites of the reads whose answer +value+ may be.
       def sites_of(value)
-        spots = value.is_a?(ArrayRoom) ? [[:array, value.array.__id__], *value.list_names.map { |name| [:list, name] }] : [spot_of(value)].compact
-        spots.empty? ? [] : (sites | spots.select { |spot| spot.first == :nil_answer }).select { |site| reaches?(site, spots) }
+        spot = spot_of(value) or return []
+        (sites | [spot].select { |each| each.first == :nil_answer }).select { |site| reaches?(site, [spot]) }
       end
 
       private

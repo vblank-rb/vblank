@@ -23,6 +23,7 @@ require_relative "ruby_compiler/thing_reference"   # A local that holds a thing 
 require_relative "ruby_compiler/choices"          # The places that hold one of several objects
 require_relative "ruby_compiler/loop_rounds"      # What the walk notes of the loops it is inside
 require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
+require_relative "ruby_compiler/nil_slice"        # Which reads tried as nil give the nil a line refused
 require_relative "ruby_compiler/nil_sources"      # Whether a number's nil is only ever a read past the end
 require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold
 require_relative "ruby_compiler/state_flow"       # The same followed through the finished program, Arrays too
@@ -343,6 +344,15 @@ module VBlank
       # nil; and the reads it has tried.
       attr_reader :stops_kept, :tried
 
+      # For each variable and list, the reads tried as nil whose nil an earlier reading brought to
+      # it (NilSlice#noted_after).
+      def nil_notes = @nil_notes || {}
+
+      def noting(nil_notes)
+        @nil_notes = nil_notes
+        self
+      end
+
       # The refusal of the reading before, which this one was asked for after, or nil.
       attr_reader :refusal
 
@@ -543,7 +553,8 @@ module VBlank
     # +error+: the reads that the refused lines were given stop the game again, or every read where
     # no line names one.
     def stop_again(block, builder, error)
-      stops = (builder.nil_answers.refused | builder.nil_answers.met_by(error)).to_set { |site| Places::NilStopSite.new(site: site) }
+      behind = builder.nil_slice.behind(error, builder.program, tried: tried_after_settle(block), noted: block.nil_notes)
+      stops = behind.map { |site| Places::NilStopSite.new(site: site) }.to_set
       block.stopping_again(stops - block.known).after_refusal(builder.kept_error || error)
     end
 
@@ -553,9 +564,21 @@ module VBlank
     # so the build stops there, with the refusal that asked for it.
     def next_reading(block, builder, again)
       following = again || next_build(block, builder) or return
+      note_nil_sources(block, builder, following)
       return following unless following.after_reading_of(block).read_already?
 
       raise following.refusal || IR::InvariantError.new("the game would be read again as it was read before")
+    end
+
+    def tried_after_settle(block) = (block.tried || []).to_set(&:site)
+
+    # Carries on to +following+ what the reading of +block+ on +builder+, and those before it,
+    # noted of where each read tried after the settle sent its nil (NilSlice#noted_after).
+    def note_nil_sources(block, builder, following)
+      return unless following.is_a?(GameBlock) && block.is_a?(GameBlock)
+
+      tried = tried_after_settle(block)
+      following.noting(tried.empty? || !compiling?(builder) ? block.nil_notes : builder.nil_slice.noted_after(builder.program, tried, block.nil_notes))
     end
 
     # #settle, for a build whose program may still be unshaped (Builder#shaping_put_off?). Where

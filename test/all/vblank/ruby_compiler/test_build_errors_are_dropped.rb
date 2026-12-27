@@ -33,9 +33,9 @@ class TestBuildErrorsAreDropped < Minitest::Test
   end
 
   def test_an_error_nothing_else_holds_is_not_held_for_what_its_line_was_given
-    answers = VBlank::RubyCompiler::NilAnswers.new
+    slice = VBlank::RubyCompiler::NilSlice.new
     100.times do
-      answers.walking_line { raise ArgumentError, "dropped where it was caught" }
+      slice.walking_line { raise ArgumentError, "dropped where it was caught" }
     rescue ArgumentError
       nil
     end

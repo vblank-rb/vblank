@@ -177,7 +177,7 @@ module VBlank
       # too deep goes on to the walk around: kept here, a method that calls itself twice would be walked again at
       # every depth.
       def line_statement(line)
-        return @builder.nil_answers.walking_line { statement(line) } if library_walk? || @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
+        return @builder.nil_slice.walking_line { statement(line) } if library_walk? || @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
 
         rewriting = lambda do |error|
           cut_where_code_is_stale(
@@ -185,7 +185,7 @@ module VBlank
           )
         end
         left_out = @builder.keeping_walk_error(passing: Refused::TooDeep, rewriting: rewriting) do
-          @builder.nil_answers.walking_line { statement(line) }
+          @builder.nil_slice.walking_line { statement(line) }
         end
         note_locals_left_out(line) if left_out
       end

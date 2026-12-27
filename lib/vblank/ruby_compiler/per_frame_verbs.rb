@@ -679,6 +679,7 @@ module VBlank
         @made_arrays = MadeArrays.new(self, @ruby_compiler_places)
         @array_pools = ArrayPools.new(self, @ruby_compiler_places)
         @nil_answers = NilAnswers.new
+        @nil_slice = NilSlice.new
         @ruby_compiler_past_end_sets = {}.compare_by_identity
         @ruby_compiler_nil_stops = []
         @choices = Choices.new(self, @ruby_compiler_places)
@@ -1639,7 +1640,7 @@ module VBlank
         raise unless e.is_a?(Refused) || verb_error?(e)
         raise if e.is_a?(Refused::EndsWalk) || (passing && e.is_a?(passing))
 
-        @nil_answers.note_error_kept(e)
+        @nil_slice.note_error_kept(e)
         e = rewriting.call(e) if rewriting
         # A keeper of a whole routine: what follows the refused call in it was not walked.
         e = e.cut_short_routine if rewriting.nil? && e.is_a?(Refused)
@@ -2370,6 +2371,9 @@ module VBlank
       # The reads of an Array where Ruby may give nil, and what the game does with what they give
       # (NilAnswers).
       attr_reader :nil_answers
+
+      # Which of them can give the nil a refused line was handed (NilSlice).
+      attr_reader :nil_slice
 
       # The places that hold one of several objects (Choices).
       attr_reader :choices
