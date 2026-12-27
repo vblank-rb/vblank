@@ -765,7 +765,8 @@ class TestRecordingVideo < Minitest::Test
   # Where `vblank film` writes how far it is. The first time it writes that every frame is done it
   # runs the block, then stops the program as Ctrl-C does.
   class Interrupted < StringIO
-    def initialize(&before)
+    # +before+ is not a block: StringIO.new warns when it is given one.
+    def initialize(before)
       super()
       @before = before
     end
@@ -798,7 +799,7 @@ class TestRecordingVideo < Minitest::Test
     with_recording do |game, path, folder, tools|
       film = recording_film(path, stages(tools, join: "sleep 3; echo v > \"$out\""))
       before = File.binread(path)
-      words = Interrupted.new { nil }
+      words = Interrupted.new(-> {})
 
       error = assert_raises(Thor::Error) { film.make(game, out: words) }
 
@@ -811,7 +812,7 @@ class TestRecordingVideo < Minitest::Test
     with_recording do |game, path, _folder, tools|
       film = recording_film(path, stages(tools, join: "sleep 1; echo v > \"$out\""))
       video = RecordingVideo.video_path(path)
-      words = Interrupted.new { sleep 0.01 until File.exist?(video) }
+      words = Interrupted.new(-> { sleep 0.01 until File.exist?(video) })
 
       film.make(game, out: words)
 
