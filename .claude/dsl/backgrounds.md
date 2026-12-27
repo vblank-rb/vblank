@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## Maps of any size
 
-A map can be any size. Up to 64×64 cells (512×512 pixels, more than four screenfuls) the console holds the whole map, and the map comes round at the edge of the grid that holds it. A bigger map, or maps of different sizes on one background, stay in the cartridge and the cells come into view as the view moves: a level 300 cells wide is one map, written like any other and scrolled like any other. Past the edge of such a map there are no cells, so the view shows the backdrop and the layers behind. `set_tile`, `show_map` and `walls:` work on it. Turning it and `scroll_each_row` on it are friendly errors, since both reach past the cells round the view.
+A map can be any size. Up to 64×64 cells (512×512 pixels, more than four screenfuls) the console holds the whole map. Past the right edge of such a map the view shows its left edge again, and past the bottom edge the top again. A map that is not 32 or 64 cells wide or tall has empty cells up to the next of those sizes first. A bigger map, or maps of different sizes on one background, stay in the cartridge and the cells come into view as the view moves: a level 300 cells wide is one map, written like any other and scrolled like any other. Past the edge of such a map there are no cells, so the view shows the backdrop and the layers behind. `set_tile`, `show_map` and `walls:` work on it. Turning it and `scroll_each_row` on it are friendly errors, since both reach past the cells round the view.
 
 What each console does today:
 
