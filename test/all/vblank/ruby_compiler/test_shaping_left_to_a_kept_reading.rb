@@ -68,18 +68,7 @@ class TestShapingLeftToAKeptReading < Minitest::Test
   # A check of the compiler's refuses this game at the end of the reading that would try the read,
   # and it is asked of the shaped program.
   def test_a_game_refused_at_the_end_of_a_reading_is_shaped_though_it_has_reads_to_try
-    Ractor.current[:ruby_compiler_early_tries] = false
-
     assert_equal 1, readings_shaped_of_a_refused_game
-  ensure
-    Ractor.current[:ruby_compiler_early_tries] = nil
-  end
-
-  # Where the read was tried before the reading that settles, the refusal may be the try's doing, so
-  # the game is read once more with the read stopping it, and refused in the same words. Only a
-  # build that fails pays for that reading.
-  def test_a_game_refused_with_a_read_tried_early_is_read_once_more
-    assert_equal 2, readings_shaped_of_a_refused_game
   end
 
   # A game refused for a `var` line's number held twice, with a read of +xs+ to try: how many of its

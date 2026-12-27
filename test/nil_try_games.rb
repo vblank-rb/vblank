@@ -1,69 +1,10 @@
 # frozen_string_literal: true
 
-# Games where a read past an Array's end is tried as nil before the build has settled, and then has
-# to stop the game after all. Ruby raises on the refused line, or has nil where the console cannot
-# keep it, so each stops with the words of the read. They are played (test_nil_answers.rb), and
-# their cartridges are held to those of a build that tries no read early.
-module EarlyTryGames
-  # A read in each stage is tried and then refused at the end of a Range, and each stage runs only
-  # once the one before has, so the build sees one more of them a reading.
-  def self.refused_a_stage_at_a_time
-    proc do
-      items = [1, 2, 3]
-      at = sum = 0
-      r0 = r1 = r2 = r3 = r4 = r5 = r6 = r7 = r8 = 0
-      v0 = v1 = v2 = v3 = v4 = v5 = v6 = v7 = v8 = 0
-      game_loop do
-        at += 1
-        if r8 == 1
-          (0..v7).each { |n| sum += n } if at < 0
-          v8 = items[(at + 8) % 5]
-        end
-        if r7 == 1
-          (0..v6).each { |n| sum += n } if at < 0
-          v7 = items[(at + 7) % 5]
-          r8 = 1
-        end
-        if r6 == 1
-          (0..v5).each { |n| sum += n } if at < 0
-          v6 = items[(at + 6) % 5]
-          r7 = 1
-        end
-        if r5 == 1
-          (0..v4).each { |n| sum += n } if at < 0
-          v5 = items[(at + 5) % 5]
-          r6 = 1
-        end
-        if r4 == 1
-          (0..v3).each { |n| sum += n } if at < 0
-          v4 = items[(at + 4) % 5]
-          r5 = 1
-        end
-        if r3 == 1
-          (0..v2).each { |n| sum += n } if at < 0
-          v3 = items[(at + 3) % 5]
-          r4 = 1
-        end
-        if r2 == 1
-          (0..v1).each { |n| sum += n } if at < 0
-          v2 = items[(at + 2) % 5]
-          r3 = 1
-        end
-        if r1 == 1
-          (0..v0).each { |n| sum += n } if at < 0
-          v1 = items[(at + 1) % 5]
-          r2 = 1
-        end
-        if r0 == 1
-          v0 = items[at % 5]
-          r1 = 1
-        end
-        r0 = 1
-      end
-    end
-  end
-
-  # A read tried early, and one the game asks about only as it settles: `w.nil?` of what the read
+# Games where a read past an Array's end is tried as nil and then has to stop the game after all.
+# Ruby raises on the refused line, or has nil where the console cannot keep it, so each stops with
+# the words of the read (test_nil_answers.rb).
+module NilTryGames
+  # A read the game asks about only as it settles: `w.nil?` of what the read
   # of `xs` past its end gave the pass before. +s+ is 18 after eight passes.
   def self.asked_about_late
     proc do

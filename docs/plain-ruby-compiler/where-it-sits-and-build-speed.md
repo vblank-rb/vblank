@@ -58,6 +58,10 @@ Each was built and measured before it was dropped. Read this before you try one 
 |---|---|
 | Run every large loop of a known count as a loop the game runs, in place of writing it out | A number the build had known was then worked out by the console, in 32 bits and small fractions, so some games played wrong with no message. Where the work depends on the round's number, a pass cost 2 to 49 times as much. |
 | Do that only where a round records the same code as the one before it | Right and no slower, and too small a gain. On a small board game it cut the build's instructions by 14% on the Advance and by nothing on the Super Nintendo or the Genesis, where the loop it could reach has one and two rounds. |
+| Try a read past an end as nil from the first reading that meets it, before the build settles | A later reading could prove the read inside its Array, and its "may be nil" stayed. Giving a refused try up cost more readings than the tries saved. On the Advance a small board game took 15 readings and 818 billion instructions, against 10 and 662 with each read tried once the build has settled, and another game 11 and 657 against 8 and 514. Told from the start which reads must stop, the board game would take 6 and 463. Small games that read past an end usually pay one or two readings for this. Of the larger games measured, one went from 5 readings to 6 and one from 3 to 5, each with the same cartridge. |
+| On a refused early try, go back only to before the first one and keep what was learnt since | It made another cartridge for the board game, and took 18 readings and 1,026 billion instructions. |
+| Try no read as nil | The board game took 5 readings and 376 billion instructions, but games that Ruby plays on stopped. |
+| Go on reading after a class is found to need a room, in place of stopping there | It saved one reading at most. |
 
 
 ## Why it replaced the source rewrite

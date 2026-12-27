@@ -2,7 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
-require "early_try_games"
+require "nil_try_games"
 
 # A part that reads an Array for the game.
 class NilAnswerKeeper
@@ -327,8 +327,8 @@ class TestNilAnswers < Minitest::Test
       end
     end
 
-    # One build that tried early, then one that tried once the build had settled.
-    assert_equal 2, Ractor.current[:nil_answers_refusals] / COMPILER.size
+    # The one build that tried the read, once the build had settled.
+    assert_equal 1, Ractor.current[:nil_answers_refusals] / COMPILER.size
   ensure
     Ractor.current[:nil_answers_refusals] = nil
   end
@@ -384,46 +384,6 @@ class TestNilAnswers < Minitest::Test
     end
 
     assert_equal [2, 2], [in_a_row, nested]
-  end
-
-  # A read found while the build still has something else to find gives nil from the next build on,
-  # which is built for that anyway, and is not left to a build of its own once all else is found.
-  def test_a_read_is_tried_in_the_build_after_the_one_that_meets_it
-    builds = built_times do
-      items = [10, 20, 30]
-      at = 0
-      game_loop do
-        at += 1
-        _unread = items[at % 4]
-      end
-    end
-
-    assert_equal 2, builds
-  end
-
-  # The same where the first build ends early, at a `case` over a state it has not yet seen change.
-  def test_a_read_met_by_a_build_that_ends_early_is_tried_in_the_next
-    builds = built_times do
-      items = [10, 20, 30]
-      at = 0
-      state = :title
-      scene :title do
-        at += 1
-        _unread = items[at % 4]
-        state = :over if at == 50
-      end
-      scene :over do
-        state = :title
-      end
-      game_loop do
-        case state
-        when :title then call :title
-        when :over then call :over
-        end
-      end
-    end
-
-    assert_equal 2, builds
   end
 
   # A read written straight into a call that refuses a value that may be nil is not tried: the try
@@ -499,82 +459,57 @@ class TestNilAnswers < Minitest::Test
     end
   end
 
-  # A build refused at a line of its own tries no read after the reading that met the line, so it is
-  # refused as soon as with no tries: the build an author sees most while writing.
-  def test_a_game_refused_at_a_line_of_its_own_is_read_as_often_as_with_no_tries
-    game = proc do
-      screen :bitmap
-      items = [10, 20, 30]
-      xs = [3, 1, 2]
-      at = 0
+  # So the sharing is followed to its end: a read that shares a place only with a read picked for
+  # that is picked too.
+  def test_a_read_two_places_from_a_tried_one_gives_nil_too
+    agrees("an item read put where one that shares with a tried nil is", reads: %i[at a b], passes: 6) do
+      xs = [1, 2, 3]
+      at = a = b = 0
+      p = [0]
+      q = [0]
       game_loop do
         at += 1
-        _unread = items[at % 4]
-        ys = xs.sort_by { |x| x * at }
-        draw_number ys[0], 0, 0, :white
+        a = xs[at]
+        v = xs[at + 1]
+        p[0] = v
+        a = v
+        b = v
+        w = xs[at + 2]
+        q[0] = w
+        b = w
       end
     end
-    early = readings_of_a_refused_game(&game)
-    Ractor.current[:ruby_compiler_early_tries] = false
-
-    assert_equal readings_of_a_refused_game(&game), early
-  ensure
-    Ractor.current[:ruby_compiler_early_tries] = nil
-  end
-
-  private def readings_of_a_refused_game(&game)
-    builds = RubyAnswers::Builds.new
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      built_program(:compiled) do
-        builds << :built
-        instance_exec(&game)
-      end
-    end
-    assert_match(/sort_by/, error.message)
-    builds.count
-  end
-
-  # Early tries get one chance: the first refused sends the build back to read as if none was made,
-  # so it is read at most as often again as it had been.
-  def test_tries_refused_one_after_another_cost_one_round_of_readings
-    early = built_times(&EarlyTryGames.refused_a_stage_at_a_time)
-    Ractor.current[:ruby_compiler_early_tries] = false
-    without = built_times(&EarlyTryGames.refused_a_stage_at_a_time)
-
-    assert_operator early, :<=, without * 2
-  ensure
-    Ractor.current[:ruby_compiler_early_tries] = nil
   end
 
   def test_a_refused_try_gives_no_other_read_a_stop
-    agrees("a read beside a refused one", reads: %i[sum at], passes: 8, on: COMPILER, &EarlyTryGames.refused_read_beside_one_that_is_popped)
+    agrees("a read beside a refused one", reads: %i[sum at], passes: 8, on: COMPILER, &NilTryGames.refused_read_beside_one_that_is_popped)
   end
 
-  # A read tried before the build settles that then has to stop the game leaves nothing behind it:
-  # what the build learnt while it was tried goes too (EarlyTryGames).
+  # A read tried as nil that then has to stop the game leaves nothing behind it: what the build
+  # learnt while it was tried goes too (NilTryGames).
   def test_a_refused_try_kept_in_a_local_stops_at_the_read
-    stops("a refused try kept in a local", /has no such item/, passes: 6, on: COMPILER, &EarlyTryGames.kept_in_a_local)
+    stops("a refused try kept in a local", /has no such item/, passes: 6, on: COMPILER, &NilTryGames.kept_in_a_local)
   end
 
   def test_a_refused_try_kept_in_a_member_stops_at_the_read
-    stops("a refused try kept in a member", /has no such item/, passes: 6, on: COMPILER, &EarlyTryGames.kept_in_a_member)
+    stops("a refused try kept in a member", /has no such item/, passes: 6, on: COMPILER, &NilTryGames.kept_in_a_member)
   end
 
   def test_a_try_refused_by_a_line_a_later_build_walks_is_taken_back
     stops("a try refused on a line walked later", /has no such item/, passes: 6, on: COMPILER,
-          &EarlyTryGames.refused_on_a_line_walked_later)
+          &NilTryGames.refused_on_a_line_walked_later)
   end
 
   def test_a_try_put_in_an_array_by_a_line_a_later_build_walks_is_taken_back
     stops("a try put in an Array on a line walked later", /has no such item/, passes: 6, on: COMPILER,
-          &EarlyTryGames.put_in_an_array_on_a_line_walked_later)
+          &NilTryGames.put_in_an_array_on_a_line_walked_later)
   end
 
   # A build that must keep less in work memory stops every read past an end but one the game asks
   # about (EvaluatedGame#with_less_in_work_memory), and it may find that one only as it settles.
   def test_a_build_that_keeps_less_still_finds_a_read_asked_about_late
     options = answer_options(console: :gba)
-    block = game_block_for(:compiled, EarlyTryGames.asked_about_late)
+    block = game_block_for(:compiled, NilTryGames.asked_about_late)
     settled = VBlank::Cartridge::EvaluatedGame.new(block, options: options).settled_block
     assert_predicate settled, :tried_nil_answers?, "the game tries no read, so it says nothing here"
 

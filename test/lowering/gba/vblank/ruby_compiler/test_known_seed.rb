@@ -441,16 +441,16 @@ class TestKnownSeed < Minitest::Test
     end
   end
 
-  # The read the kept places try is refused by the line the edit adds, so the seeded round stops and
-  # the game is built from nothing.
-  def test_a_kept_try_that_an_edit_refuses_builds_the_game_from_nothing
+  # The kept places try no read, so a line the edit adds that takes no nil refuses nothing of
+  # theirs: the read is tried after the seeded round, as in a build from nothing.
+  def test_a_line_that_takes_no_nil_added_to_an_edited_game_builds_as_from_nothing
     path = File.join(@folder, "refused_try.rb")
     digest_of(written_game(path, "w = xs[k % 4]\n s += 1", 0))
     edited = written_game(path, "w = xs[k % 4]\n s += 1\n (0..w).each { |n| s += n } if k < 3", 100)
     forget_what_was_logged
     seeded = digest_of(edited)
 
-    assert_match(/\[known seed\] rejected/, @said.string)
+    assert_match(/\[known seed\] used: \d+ places, one round/, @said.string)
     assert_equal digest_with_no_seed(edited), seeded
   end
 

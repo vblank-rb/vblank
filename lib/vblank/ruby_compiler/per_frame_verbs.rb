@@ -1029,9 +1029,6 @@ module VBlank
       # it before and after, since what follows an error in that block is a result of it.
       def kept_error_count = @ruby_compiler_kept_errors.size
 
-      # Has a line been refused in this build, by the walk or by a verb it ran?
-      def line_refused? = !@ruby_compiler_kept_errors.empty?
-
       # The first error kept after +count+ of them, or nil where there is none.
       def kept_error_after(count) = @ruby_compiler_kept_errors[count]
 
