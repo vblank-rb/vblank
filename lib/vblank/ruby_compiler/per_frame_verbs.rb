@@ -675,6 +675,7 @@ module VBlank
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity
         @array_tables = ArrayTables.new(self)
+        @array_facts = ArrayFacts.new
         @made_arrays = MadeArrays.new(self, @ruby_compiler_places)
         @array_pools = ArrayPools.new(self, @ruby_compiler_places)
         @nil_answers = NilAnswers.new
@@ -2335,7 +2336,7 @@ module VBlank
 
       # The tables of the Arrays that per-frame code never changes, read at a place the game works
       # out (ArrayTables).
-      attr_reader :array_tables
+      attr_reader :array_tables, :array_facts
 
       # Refuses a read of an Array as a table where the game changes the Array. Once the build is
       # settled, every line that reads an Array known to change reads its room, but one walked as

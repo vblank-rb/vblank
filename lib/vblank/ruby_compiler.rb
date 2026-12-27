@@ -33,6 +33,7 @@ require_relative "ruby_compiler/made_arrays"      # The Arrays that per-frame co
 # Must load after array_room and nil_places: an Array of a pool is an ArrayRoom, and its place a Kinds::Variable.
 require_relative "ruby_compiler/array_pools"      # The places that hold one of several Arrays
 require_relative "ruby_compiler/row_liveness"     # Which rows of a pool hold Arrays the game can still reach
+require_relative "ruby_compiler/array_facts"      # What a whole Array holds, asked of its items once
 require_relative "ruby_compiler/array_table"      # What an Array per-frame code never changes is on the console
 require_relative "ruby_compiler/path_search"      # One search for where setup's objects are, asked of many
 require_relative "ruby_compiler/kept_items"       # The items of Hashes that `||=` keeps

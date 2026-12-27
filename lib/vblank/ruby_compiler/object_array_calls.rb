@@ -11,11 +11,13 @@ module VBlank
 
       # Does +array+, one setup made that the game has not changed so far, hold the game's objects, which a read at a
       # place the game works out finds in their room?
-      def objects?(array) = array.any? { |item| Kinds::MadeVariable.keepable?(item) }
+      def objects?(array) = @builder.array_facts.fetch(array, :objects) { array.any? { |item| Kinds::MadeVariable.keepable?(item) } }
 
       # Does +array+ hold only handles setup made (sprites, backgrounds), at least two, and nil?
       def handles?(array)
-        array.count { |item| Kinds.read_only_handle?(item) } > 1 && array.all? { |item| item.nil? || Kinds.read_only_handle?(item) }
+        @builder.array_facts.fetch(array, :handles) do
+          array.count { |item| Kinds.read_only_handle?(item) } > 1 && array.all? { |item| item.nil? || Kinds.read_only_handle?(item) }
+        end
       end
 
       # The handle of +array+ at +given+, asked by +name+: one of several. Where the build does not

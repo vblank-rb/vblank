@@ -32,14 +32,15 @@ module VBlank
       attr_reader :written
 
       # +items+ is the table of what the items hold (ArrayTables::Contents), and +absent+ of which are nil, or nil.
-      def initialize(builder, array, kind, items:, absent:, written:)
+      # +holds_nil+ is whether any item is nil.
+      def initialize(builder, array, kind, items:, absent:, holds_nil:, written:)
         @builder = builder
         @array = array
         @kind = kind
         @items = items
         @absent = absent
         @written = written
-        @or_nil = array.any?(&:nil?) && kind != :words
+        @or_nil = holds_nil && kind != :words
         @words = array.uniq if kind == :words
       end
 
@@ -152,11 +153,12 @@ module VBlank
         made = @made[array]
         # Setup may have changed the Array since another line read it.
         made = @made[array] = make(array, yield, written, place) unless made&.held.eql?(array)
-        ArrayTable.new(@builder, array, made.kind, items: made.items, absent: made.absent, written: written)
+        ArrayTable.new(@builder, array, made.kind, written: written,
+                                                   items: made.items, absent: made.absent, holds_nil: made.holds_nil)
       end
 
-      # What was made of an Array: what it +held+, the +kind+ of that, and its tables.
-      Made = Data.define(:held, :kind, :items, :absent)
+      # What was made of an Array: what it +held+, its +kind+, its tables, and whether it holds nil.
+      Made = Data.define(:held, :kind, :items, :absent, :holds_nil)
 
       # Each Array a line of this build reads as a table, with the first place that does.
       def arrays_read = @read
@@ -183,9 +185,10 @@ module VBlank
 
       def make(array, kind, written, place)
         label = written[/\w+/] || "items"
-        nil_beside = !ArrayTable::NIL_IN_ITEM.include?(kind) && array.any?(&:nil?)
+        holds_nil = array.any?(&:nil?)
+        nil_beside = !ArrayTable::NIL_IN_ITEM.include?(kind) && holds_nil
         Made.new(held: array.dup.freeze, kind: kind, items: contents(array.map { |item| number_of(item, kind, place) }, kind, label),
-                 absent: nil_beside ? contents(array.map { |item| item.nil? ? 1 : 0 }, :number, label) : nil)
+                 absent: nil_beside ? contents(array.map { |item| item.nil? ? 1 : 0 }, :number, label) : nil, holds_nil: holds_nil)
       end
 
       def contents(values, kind, label)

@@ -569,8 +569,10 @@ module VBlank
       # holds one kind of item, so a read of such an Array is of its room, which keeps a kind beside
       # each item (ArrayRoom#mixed?).
       def items_of_mixed_kinds?(array)
-        kinds = array.compact.to_set { |item| ArrayRoom.kind_of_item(item) }
-        kinds.size > 1 && kinds <= Kinds::MIXABLE_KINDS
+        @builder.array_facts.fetch(array, :mixed_kinds) do
+          kinds = array.compact.to_set { |item| ArrayRoom.kind_of_item(item) }
+          kinds.size > 1 && kinds <= Kinds::MIXABLE_KINDS
+        end
       end
 
       # How a message names the Array that the call at +node+ asks: as the line wrote it.

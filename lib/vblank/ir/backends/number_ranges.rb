@@ -700,8 +700,13 @@ module VBlank
           -(1 << (bits - 1))..((1 << (bits - 1)) - 1)
         end
 
-        # Reference#value_of_table_get: one of the table's entries, whatever the index.
+        # Reference#value_of_table_get: one of the table's entries, whatever the index. Asked at
+        # each read of the table, and worked out once: a table may be a whole level.
         def table_range(name)
+          (@table_ranges ||= {}).fetch(name) { @table_ranges[name] = range_of_entries(name) }
+        end
+
+        def range_of_entries(name)
           values = @tables[name]&.values
           return nil unless values.is_a?(Array) && !values.empty? && values.all?(Integer)
 
