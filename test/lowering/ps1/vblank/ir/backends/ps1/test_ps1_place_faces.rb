@@ -1,0 +1,293 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "place_games"
+
+# The rules the PlayStation draws a place's faces by when its maths chip turns the corners
+# (PS1::PlaceFaces), worked out in Ruby alone: what the graphics chip is sent for each face, and
+# that two faces sharing an edge never leave a gap between them. The corners worked out by hand are
+# for the PlayStation's screen, 320 by 240, seen 90 degrees across: a point one whole to the side at
+# two wholes ahead lands 80 pixels from the middle.
+class TestPS1PlaceFaces < Minitest::Test
+  PS1 = VBlank::IR::Backends::PS1
+  Reference = VBlank::IR::Backends::Reference
+  Stance = VBlank::IR::PlaceDrawing::Stance
+  ONE = 1 << 16
+
+  # Keeps what the interpreter hands a console's own way of drawing places.
+  class Recorder
+    attr_reader :requests
+
+    def initialize = @requests = []
+    def draw_place(_screen, request) = @requests << request
+  end
+
+  WHITE = Ractor.make_shareable(Array.new(64, 0x7FFF))
+  # What the screen holds under the faces of the edge tests, so a pixel they miss shows it.
+  UNDER = 0x001F
+
+  # A game drawing one place of +points+ and +faces+ (each the numbers of its corners' points),
+  # every face's picture 8 by 8 laid corner to corner unless +on_picture+ says otherwise.
+  def self.game(points, faces, picture: PlaceGames::TILE, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]],
+                both_sides: false, at: nil, facing: nil, slot_change: false, near: 0.25)
+    listed = faces.map { |corners| { points: corners, picture: :tile, on_picture: on_picture.first(corners.length) } }
+    VBlank.game("PLACE FACES", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: picture
+      image :other, width: 8, height: 8, data: picture if slot_change
+      place :shape, points: points, faces: listed, pictures: slot_change ? %i[tile other] : []
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop do
+        change_picture :shape, slot: :tile, to: :other if slot_change && pressed(:start)
+        draw_place :shape, seen_by: eye, perspective: :none, near: near, both_sides: both_sides, at: at, facing: facing
+      end
+    end
+  end
+
+  SQUARE_POINTS = Ractor.make_shareable([[-1.0, 1.0, 2.0], [1.0, 1.0, 2.0], [1.0, -1.0, 2.0], [-1.0, -1.0, 2.0]])
+
+  # The rules for +game+, and what its one drawing asked for.
+  def rules_and_request(game)
+    program = game.program(console: :ps1)
+    recorder = Recorder.new
+    Reference.new.draw_places_with(recorder).run(program, frames: 1)
+    [PS1::PlaceFaces.new(program), recorder.requests.last]
+  end
+
+  def sent(game)
+    rules, request = rules_and_request(game)
+    rules.triangles(request)
+  end
+
+  # +request+ with its viewer moved to +spot+, three numbers of wholes.
+  def seen_from(request, spot)
+    request.with(viewer: Stance.new(spot: spot.map { |number| (number * ONE).round }, arrows: request.viewer.arrows))
+  end
+
+  # ### What the chip is sent
+
+  # The chip draws a face of four corners as two triangles, given its corners in the order 1, 0, 2,
+  # 3, so that the two are the halves either side of the diagonal from corner 0 to corner 2.
+  def test_a_square_face_is_sent_as_the_chips_two_halves_of_it
+    c0, c1, c2, c3 = [[80, 40, 0, 0], [240, 40, 8, 0], [240, 200, 8, 8], [80, 200, 0, 8]]
+
+    assert_equal([[c1, c0, c2], [c0, c2, c3]], sent(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]])).map(&:corners))
+  end
+
+  def test_the_square_is_drawn_where_its_corners_land_with_its_picture
+    rules, request = rules_and_request(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]]))
+    screen = Reference::Framebuffer.new(width: 320, height: 240, fill: UNDER)
+    rules.draw_place(screen, request)
+
+    assert_equal PlaceGames.tile(0, 0), screen.pixel(80, 40)
+    assert_equal PlaceGames.tile(7, 7), screen.pixel(225, 185)
+    assert_equal [UNDER] * 4, [screen.pixel(79, 40), screen.pixel(80, 39), screen.pixel(240, 199), screen.pixel(239, 200)]
+  end
+
+  # A face seen from behind is left out, and one drawn from both sides is not.
+  def test_a_face_seen_from_behind_is_left_out_unless_both_sides_are_drawn
+    assert_empty sent(self.class.game(SQUARE_POINTS, [[3, 2, 1, 0]]))
+    assert_equal 2, sent(self.class.game(SQUARE_POINTS, [[3, 2, 1, 0]], both_sides: true)).length
+  end
+
+  # A point nearer than the near limit is marked behind it, and one the chip cannot put on a screen,
+  # past the 1023 pixels it holds, is marked to be worked out by the processor. Every other is the
+  # pixel it lands on.
+  def test_a_point_behind_or_past_the_chips_reach_is_marked
+    rules, request = rules_and_request(self.class.game([[0.0, 0.0, -1.0], [1.0, 1.0, 2.0], [20.0, 0.0, 1.0], [0.0, 0.0, 0.125]],
+                                                       [[0, 1, 2, 3]]))
+    behind, plain, far_aside, too_near = rules.kept_points(request)
+
+    assert_equal %i[behind limited behind], [behind.mark, far_aside.mark, too_near.mark]
+    assert_equal [nil, 240, 40], [plain.mark, plain.x, plain.y]
+  end
+
+  # A face with a corner past the box the chip can draw across is cut to the box, which lies far
+  # outside the screen, so no triangle sent is wider or taller than the chip draws.
+  def test_a_face_with_a_corner_past_the_box_is_cut_to_the_box
+    wall = [[-5.0, 3.0, 1.0], [5.0, 3.0, 1.0], [5.0, -3.0, 1.0], [-5.0, -3.0, 1.0]]
+    left, top, right, bottom = PS1::PlaceFaces::BOX
+    triangles = sent(self.class.game(wall, [[0, 1, 2, 3]]))
+
+    refute_empty triangles
+    triangles.each do |triangle|
+      xs, ys = triangle.corners.map { |corner| corner.first(2) }.transpose
+
+      assert_operator xs.min, :>=, left
+      assert_operator xs.max, :<=, right
+      assert_operator ys.min, :>=, top
+      assert_operator ys.max, :<=, bottom
+    end
+    assert_equal [1023, 511], [right - left, bottom - top]
+  end
+
+  # A face with a corner in the middle of one of its sides is a triangle with four corners. Its
+  # first half is nothing but that side, which rounds to a sliver either way round, so the face is
+  # told front or back by both halves together: it is drawn from wherever the viewer stands, and
+  # the same face turned the other way from nowhere.
+  def test_a_face_with_a_corner_in_a_side_is_told_front_or_back_by_the_whole_of_it
+    a, b, c = [[-1.0, 1.0, 2.0], [1.3, -0.7, 2.5], [-1.0, -1.0, 2.0]]
+    middle = a.zip(b).map { |from, to| (from + to) / 2 }
+    drawn_from = lambda do |face|
+      rules, request = rules_and_request(self.class.game([a, middle, b, c], [face]))
+      (0...200).count do |step|
+        triangles = rules.triangles(seen_from(request, [step * 0.001, step * 0.0007, 0.0]))
+        triangles.any? { |triangle| area(triangle) > 1000 }
+      end
+    end
+
+    assert_equal 200, drawn_from.call([0, 1, 2, 3])
+    assert_equal 0, drawn_from.call([2, 1, 0, 3]), "the face was drawn from behind"
+  end
+
+  # A face that is not flat can have one half turned to the viewer and a larger one turned away.
+  # It is turned the way the two together are, as the other consoles tell it.
+  def test_a_face_that_is_not_flat_and_mostly_turned_away_is_left_out
+    warped = [[-1.0, 1.0, 2.0], [1.0, 1.0, 2.0], [1.0, -1.0, 2.0], [4.5, 1.5, 3.0]]
+
+    assert_empty sent(self.class.game(warped, [[0, 1, 2, 3]]))
+    assert_equal 2, sent(self.class.game(warped, [[3, 2, 1, 0]])).length
+  end
+
+  # A face whose four corners are not in one plane, which a game can declare: sent as its two halves
+  # from the front, and left out from behind.
+  def test_a_face_that_is_not_flat_is_sent_as_its_two_halves
+    warped = [[-1.0, 1.0, 2.0], [1.0, 1.0, 3.0], [1.0, -1.0, 2.0], [-1.0, -1.0, 3.0]]
+
+    assert_equal 2, sent(self.class.game(warped, [[0, 1, 2, 3]])).length
+    assert_empty sent(self.class.game(warped, [[3, 2, 1, 0]]))
+  end
+
+  # A shape drawn where the game puts it is the shape declared there, pixel for pixel; one turned
+  # to face another way likewise; and one wholly out of view sends nothing.
+  def test_a_shape_put_at_a_spot_is_the_shape_declared_there
+    at_origin = SQUARE_POINTS.map { |x, y, _| [x, y, 0.0] }
+    declared = sent(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]]))
+
+    assert_equal declared.map(&:corners), sent(self.class.game(at_origin, [[0, 1, 2, 3]], at: [0.0, 0.0, 2.0])).map(&:corners)
+    quarter = { right: [0, 1, 0], up: [-1, 0, 0], ahead: [0, 0, 1] }
+    turned = sent(self.class.game(at_origin, [[0, 1, 2, 3]], at: [0.0, 0.0, 2.0], facing: quarter))
+
+    assert_equal [[80, 40], [80, 200], [240, 40], [240, 200]], turned.flat_map { |each| each.corners.map { |corner| corner.first(2) } }.uniq.sort
+    assert_empty sent(self.class.game(at_origin, [[0, 1, 2, 3]], at: [0.0, 0.0, -9.0]))
+  end
+
+  # ### Edges two faces share
+
+  # A wall of two faces that lean on each other: the left one inside the box, the right one reaching
+  # past it, so the chip draws the first from its own corners and the second is cut to the box. The
+  # edge they share runs off the bottom of the screen to a corner that the viewer's moves carry
+  # across the box's line.
+  WALL = Ractor.make_shareable([[-3.0, 2.0, 2.0], [0.1, 2.0, 2.0], [-0.6, -3.19, 2.0], [-3.0, -2.5, 2.0], [6.45, 2.0, 2.0],
+                                [3.0, -2.5, 2.0]])
+
+  def test_no_gap_along_an_edge_shared_across_the_boxs_line
+    rules, request = rules_and_request(self.class.game(WALL, [[0, 1, 2, 3], [1, 4, 5, 2]], picture: WHITE))
+    spots = (0...60).map { |step| [(step % 7) * 0.0031, -0.012 + (step * 0.0004), 0.0] }
+
+    assert_no_gap(rules, request.with(clip: [60, 140, 220, 240]), spots)
+  end
+
+  # A floor of two faces whose shared edge runs from far ahead to behind the viewer, so both are cut
+  # at the near limit, each going round that edge the other way.
+  FLOOR = Ractor.make_shareable([[-8.0, -1.0, 6.0], [0.3, -1.0, 6.0], [-0.2, -1.0, -2.0], [-8.0, -1.0, -2.0], [8.0, -1.0, 6.0],
+                                 [8.0, -1.0, -2.0]])
+
+  def test_no_gap_along_an_edge_shared_through_the_near_limit
+    rules, request = rules_and_request(self.class.game(FLOOR, [[0, 1, 2, 3], [1, 4, 5, 2]], picture: WHITE))
+    spots = (0...60).map { |step| [(step % 11) * 0.0137, 0.0, step * 0.0131] }
+
+    assert_no_gap(rules, request.with(clip: [60, 155, 260, 240]), spots)
+  end
+
+  # The same floor with the near side of one face only behind the viewer: that face is cut, its
+  # neighbour is the chip's, and the edge between them is whole on both.
+  HALF_CUT_FLOOR = Ractor.make_shareable([[-8.0, -1.0, 6.0], [0.3, -1.0, 6.0], [-0.2, -1.0, 1.0], [-1.0, -1.0, -2.3],
+                                          [2.0, -1.0, 6.0], [1.5, -1.0, 1.0]])
+
+  def test_no_gap_along_an_edge_between_a_cut_face_and_a_whole_one
+    rules, request = rules_and_request(self.class.game(HALF_CUT_FLOOR, [[0, 1, 2, 3], [1, 4, 5, 2]], picture: WHITE))
+    spots = (0...60).map { |step| [(step % 11) * 0.0137, 0.0, step * 0.0031] }
+
+    assert_no_gap(rules, request.with(clip: [120, 150, 190, 200]), spots)
+  end
+
+  # A narrow floor cut at a near limit far enough ahead that the cut is on the screen. The two faces
+  # go round the edge they share opposite ways, and both work its cut out from the end in front: one
+  # corner, not two a pixel apart.
+  CUT_FLOOR = Ractor.make_shareable([[-0.9, -1.0, 6.0], [0.1, -1.0, 6.0], [-0.3, -1.0, -2.3], [-0.9, -1.0, -2.3],
+                                     [0.9, -1.0, 6.0], [0.9, -1.0, -2.3]])
+
+  def test_two_faces_cut_the_edge_they_share_at_one_corner
+    rules, request = rules_and_request(self.class.game(CUT_FLOOR, [[0, 1, 2, 3], [1, 4, 5, 2]], near: 2.0))
+    apart = (0...200).reject do |step|
+      triangles = rules.triangles(seen_from(request, [(step % 17) * 0.0029, 0.0, step * 0.0019]))
+      corners = triangles.flat_map(&:corners).map { |corner| corner.first(2) }
+      cut_row = corners.map(&:last).max
+      corners.filter_map { |x, y| x if y == cut_row }.uniq.length == 3
+    end
+
+    assert_empty apart, "the two faces cut their edge apart from #{apart.length} of 200 places"
+  end
+
+  # A window's edge cuts across the shared edge: the drawing area holds both faces to it.
+  def test_no_gap_along_a_shared_edge_in_a_window
+    rules, request = rules_and_request(self.class.game(WALL, [[0, 1, 2, 3], [1, 4, 5, 2]], picture: WHITE))
+    (0...20).each do |step|
+      window = [100 + (step % 5), 50 + step, 190 - (step % 3), 110 + step]
+
+      assert_no_gap(rules, request.with(clip: window), [[step * 0.0031, step * 0.0017, 0.0]])
+    end
+  end
+
+  # ### The records the chip's loop reads
+
+  # A record holds where its corners' points are kept, in the order 1, 0, 2, 3, eight bytes a point
+  # past a first one kept for no point; the picture's window; the command; the corners' places on
+  # the picture, with the colour table by the first and the page by the second; and the face's
+  # number.
+  def test_a_record_is_the_faces_corners_texels_and_picture
+    rules, request = rules_and_request(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]]))
+    picture = PS1::PlaceFaces::Picture.new(width: 8, height: 8, window: 0xE2000000, table: 0x1234_0000, page: 0x0056_0000)
+
+    assert_equal [[0x0008_0010, 0x0020_0018, 0xE2000000, 0x2D00_0000, 0x1234_0008, 0x0056_0000, 0x0800_0808, 0]],
+                 rules.records(request.line.place, faces: request.faces, pictures: [picture])
+  end
+
+  # A face the loop cannot send as it is names the point kept for no point, so it is always handed
+  # to the slower way: one whose picture the game changes, and one whose picture runs further than
+  # the chip's texels reach.
+  def test_a_face_the_loop_cannot_send_names_no_point
+    picture = PS1::PlaceFaces::Picture.new(width: 8, height: 8, window: 0, table: 0, page: 0)
+    [{ slot_change: true }, { on_picture: [[0, 0], [264, 0], [264, 8], [0, 8]] }].each do |settings|
+      rules, request = rules_and_request(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], **settings))
+      record = rules.records(request.line.place, faces: request.faces, pictures: [picture, picture]).first
+
+      assert_equal [0, 0], record.first(2), "#{settings.keys.first}"
+    end
+  end
+
+  # A face going the slow way is still drawn, its picture the one its slot shows.
+  def test_a_face_whose_picture_the_game_changes_is_still_drawn
+    refute_empty sent(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], slot_change: true))
+  end
+
+  private def area(triangle)
+    (ax, ay), (bx, by), (cx, cy) = triangle.corners.map { |corner| corner.first(2) }
+    (((bx - ax) * (cy - ay)) - ((cx - ax) * (by - ay))).abs
+  end
+
+  # Draws the request from each of +spots+ on a screen of UNDER, and finds no pixel of UNDER left
+  # inside its clip, which the faces cover.
+  private def assert_no_gap(rules, request, spots)
+    left, top, right, bottom = request.clip
+    screen = Reference::Framebuffer.new(width: 320, height: 240, fill: UNDER)
+    spots.each do |spot|
+      (top...bottom).each { |y| (left...right).each { |x| screen.set_pixel(x, y, UNDER) } }
+      rules.draw_place(screen, seen_from(request, spot))
+      gaps = (top...bottom).flat_map { |y| (left...right).filter_map { |x| [x, y] if screen.pixel(x, y) == UNDER } }
+
+      assert_empty gaps.first(5), "seen from #{spot}: #{gaps.length} pixels showed through"
+    end
+  end
+end

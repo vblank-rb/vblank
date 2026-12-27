@@ -327,16 +327,7 @@ module VBlank
                                                height: picture.height, levels: shade ? shade.level_count : 0,
                                                box: @clip_box)
               drawing_area = [held[0], held[1], held[2] - 1, held[3] - 1]
-              triangles.each do |triangle|
-                @polygon_fill.fill(triangle.corners, drawing_area) do |x, y, u, v, c|
-                  at = (((v & (picture.height - 1)) * picture.width) + (u & (picture.width - 1))) * 2
-                  color = pixels.getbyte(at) | (pixels.getbyte(at + 1) << 8)
-                  next if picture.transparent && color == picture.transparent
-
-                  color = PolygonFill.modulated(color, c) if c
-                  screen.set_pixel(x, y, color)
-                end
-              end
+              triangles.each { |triangle| @polygon_fill.paint(screen, triangle.corners, drawing_area, picture, pixels) }
             end
           end
         end

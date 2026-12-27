@@ -45,6 +45,7 @@ require_relative "ps1/headless_run"
 require_relative "ps1/column_shapes"    # The shapes a stretched column is drawn as
 require_relative "ps1/polygon_fill" # the chip's fill of a triangle, the answer key the checked run draws faces with
 require_relative "ps1/semi_transparency" # the chip's mix of a see-through texel, the answer key the checked run mixes with
+require_relative "ps1/place_faces" # the rules of the maths chip's face loop, in Ruby, for its records and checked run
 require_relative "ps1/checked_run"
 
 module VBlank
