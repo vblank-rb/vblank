@@ -65,8 +65,16 @@ class TestSNESBigMapRefusals < Minitest::Test
     message = refusal(&TestSNESBigMapRefusals.changed_maps([[300, 100], [300, 100]]))
 
     assert_match(/:map0 \(30000 cells\) and .*:map1 \(30000 cells\)/, message)
-    assert_match(/55,000 cells/, message)
+    assert_match(/32,768 cells fit in one half, and about 23,000 in the other/, message)
     refute_match(/A list is the usual cause/, message)
+  end
+
+  # A map is in one half of work memory or the other, so two can be too big for the pair of them
+  # while the cells of both would fit in all.
+  def test_two_changed_maps_that_need_a_half_each_are_refused
+    message = refusal(&TestSNESBigMapRefusals.changed_maps([[170, 150], [170, 150]]))
+
+    assert_match(/:map1 \(25500 cells\)/, message)
   end
 
   # One changed map takes a half of work memory, and a second of 23,000 cells fits in what the

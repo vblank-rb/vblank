@@ -11,7 +11,7 @@ What each console does today:
 
 - **Game Boy Advance**: yes. `held: true` on such a map is refused.
 - **Game Boy Color**: yes, up to 255 cells each way, and as far as the work memory holds a map the game changes.
-- **Super Nintendo**: yes, up to 8192 cells each way. A map `set_tile` changes has at most 32,768 cells, and the changed maps of a game share the work memory with its lists: about 55,000 cells of them fit in a game that keeps little else. A big map on the third layer (a background held above a row beside two others) is refused.
+- **Super Nintendo**: yes, up to 8192 cells each way. The maps `set_tile` changes are kept in work memory, in two halves, and no map is in both: one half holds 32,768 cells of them, and the other, which the game's lists use too, about 23,000. A big map on the third layer (a background held above a row beside two others) is refused.
 - **DOS**: yes.
 - **Sega Genesis** and **PlayStation**: not yet.
 

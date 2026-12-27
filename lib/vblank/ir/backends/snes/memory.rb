@@ -349,9 +349,10 @@ module VBlank
 
             maps = @changed_maps.map { |name, cells| "the map of background :#{name} (#{cells} cells)" }
             "The game changes #{maps.join(' and ')} with `set_tile`, so work RAM keeps a copy of " \
-              "#{maps.length > 1 ? 'each' : 'it'}, two bytes a cell. Changed maps of about 55,000 cells " \
-              "in all fit, with no more than 32,768 cells in one map. To fix this, make a changed map " \
-              "smaller, or change no cell of one of them, or give the game's lists smaller capacities."
+              "#{maps.length > 1 ? 'each' : 'it'}, two bytes a cell. Work RAM is in two halves and no " \
+              "map is in both: changed maps of 32,768 cells fit in one half, and about 23,000 in the " \
+              "other. To fix this, make a changed map smaller, or change no cell of one of them, or " \
+              "give the game's lists smaller capacities."
           end
         end
       end
