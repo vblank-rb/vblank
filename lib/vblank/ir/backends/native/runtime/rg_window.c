@@ -148,6 +148,10 @@ static settings now;
  * from the file every game shares. */
 static settings owned;
 
+/* The value of the file's hotkey.record line. A window that records keeps that key in this file;
+ * this one records nothing, so the line is kept as it was read and written back to the same file. */
+static char record_hotkey_value[256];
+
 /* What is not: it is how the window is at this moment. */
 static int paused, step_owed, fast_held, changes;
 static int panels[RG_PANEL_COUNT];
@@ -277,7 +281,10 @@ int rg_window_settings_due(uint64_t now_ns) {
 int rg_window_settings_unwritten(void) { return unwritten; }
 void rg_window_mark_settings_written(void) { unwritten = 0; }
 void rg_window_mark_settings_write_failed(void) { quiet_since_ns = 0; }
-void rg_window_mark_settings_inherited(void) { memset(&owned, 0, sizeof owned); }
+void rg_window_mark_settings_inherited(void) {
+  memset(&owned, 0, sizeof owned);
+  record_hotkey_value[0] = '\0';
+}
 
 void rg_window_set_problems(const char *text) {
   snprintf(problems_read, sizeof problems_read, "%s", text);
@@ -774,6 +781,7 @@ void rg_window_use_defaults(void) {
   fill_starting_pads(&now);
   for (int s = 0; s < RG_WINDOW_PADS_A_BUTTON; s++) now.pad[OTHER_Y_ROW][s] = RG_NO_PAD;
   memset(&owned, 0, sizeof owned);
+  record_hotkey_value[0] = '\0';
   paused = step_owed = fast_held = changes = 0;
   memset(panels, 0, sizeof panels);
   unwritten = 0;
@@ -955,6 +963,7 @@ size_t rg_window_settings_text(char *out, size_t room, rg_settings_part part) {
   LINE("\n# Keys the window keeps for itself. A console button cannot use one of them.\n");
   for (int h = 0; h < RG_HOTKEY_COUNT; h++)
     if (all || owned.hotkeys[h]) LINE("hotkey.%s = %s\n", hotkey_kinds[h].setting, rg_window_key_name(now.hotkeys[h]));
+  if (record_hotkey_value[0]) LINE("hotkey.record = %s\n", record_hotkey_value);
 #undef LINE
   return used;
 }
@@ -1135,7 +1144,8 @@ int rg_window_settings_read(const char *text, char *problems, size_t room) {
     } else if (strncmp(name, "hotkey.", 7) == 0) {
       int hotkey = hotkey_with_setting(name + 7);
       int key = equal_ignoring_case(value, "none") ? RG_NO_KEY : key_named(value);
-      if (hotkey < 0) PROBLEM("there is no hotkey called \"%s\".", name + 7);
+      if (equal_ignoring_case(name + 7, "record")) snprintf(record_hotkey_value, sizeof record_hotkey_value, "%s", value);
+      else if (hotkey < 0) PROBLEM("there is no hotkey called \"%s\".", name + 7);
       else if (key == RG_NO_KEY && !equal_ignoring_case(value, "none")) PROBLEM("\"%s\" is not a key's name, so \"%s\" keeps the key it had.", value, hotkey_kinds[hotkey].name);
       else set_as_own(&candidate, &candidate.hotkeys[hotkey], key);
     } else {

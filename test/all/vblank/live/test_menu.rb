@@ -155,6 +155,91 @@ class TestMenu < Minitest::Test
 
   # --- what it has a window draw ---
 
+  # --- recording ---
+
+  private def hotkey_lines(records:)
+    controls = VBlank::Live::Settings.new(key_names: Menu::NumberedKeys.new, records: records)
+    menu = Menu.new(controls: controls)
+    menu.toggle
+    4.times { menu.press(:right) }
+    assert_equal "Hotkeys", menu.open_heading
+    drawn_words(menu).map(&:text)
+  end
+
+  def test_the_record_hotkey_is_listed_only_where_the_window_records
+    assert_includes hotkey_lines(records: true), "Record"
+    refute_includes hotkey_lines(records: false), "Record"
+  end
+
+  private def record_dots(menu, **options)
+    menu.drawing(width: 720, height: 480, density: 1.0, **options)
+        .grep(WindowMenu::Box).select { |box| box.color == WindowMenu::RECORD_DOT_COLOR }
+  end
+
+  def test_a_red_dot_is_drawn_at_the_top_right_while_recording
+    menu = Menu.new
+    assert_empty record_dots(menu)
+
+    dot, = record_dots(menu, recording: true)
+    assert_equal [WindowMenu::RECORD_DOT_SIZE] * 2, [dot.width, dot.height]
+    assert_equal dot.width / 2, dot.radius
+    assert_operator dot.x + dot.width, :>, 700
+    assert_operator dot.y, :<, 20
+  end
+
+  # The status box and its lines of words, of a drawing with +options+.
+  private def status_box(menu = Menu.new, **options)
+    drawn = menu.drawing(width: 720, height: 480, density: 1.0, **options)
+    box = drawn.grep(WindowMenu::Box).find { |each| each.color == WindowMenu::COLORS.fetch(:status) }
+    [box, drawn.grep(WindowMenu::Words)]
+  end
+
+  private def word_start(words) = words.letters.map { |letter| letter.to.first }.min
+
+  def test_the_status_box_is_drawn_as_ever_with_no_recording
+    box, words = status_box(frame_rate: 60)
+
+    assert_equal 720 - WindowMenu::SIZES.fetch(:status_gap), box.x + box.width
+    assert_equal WindowMenu::SIZES.fetch(:status_gap), box.y
+    assert_in_delta box.x + WindowMenu::SIZES.fetch(:status_pad), word_start(words.first), 2
+  end
+
+  def test_the_dot_is_in_the_status_box_before_the_first_line
+    plain, = status_box(frame_rate: 60)
+    box, words = status_box(recording: true, frame_rate: 60)
+    dot, = record_dots(Menu.new, recording: true, frame_rate: 60)
+
+    assert_equal [plain.y, plain.height, plain.x + plain.width], [box.y, box.height, box.x + box.width]
+    assert_equal dot.width + WindowMenu::SIZES.fetch(:status_pad), box.width - plain.width
+    assert_equal box.x + WindowMenu::SIZES.fetch(:status_pad), dot.x
+    assert_in_delta box.y + WindowMenu::SIZES.fetch(:status_pad) + (WindowMenu::SIZES.fetch(:status_line) / 2.0),
+                    dot.y + (dot.height / 2.0), 1
+    assert_in_delta dot.x + dot.width + WindowMenu::SIZES.fetch(:status_pad), word_start(words.first), 2
+  end
+
+  def test_the_second_line_of_the_box_starts_under_the_first_lines_words
+    _, words = status_box(recording: true, frame_rate: 60, held: true)
+    dot, = record_dots(Menu.new, recording: true, frame_rate: 60, held: true)
+
+    assert_equal ["60 fps", "PAUSED"], words.map(&:text)
+    assert_in_delta word_start(words[0]), word_start(words[1]), 2
+    assert_operator word_start(words[1]), :>, dot.x + dot.width
+  end
+
+  def test_the_dot_is_alone_with_no_box_when_there_is_nothing_to_say
+    box, words = status_box(recording: true)
+
+    assert_nil box
+    assert_empty words
+  end
+
+  def test_the_dot_sits_under_the_bar_of_an_open_menu
+    menu = opened
+    dot, = record_dots(menu, recording: true)
+
+    assert_operator dot.y, :>=, WindowMenu::SIZES.fetch(:bar)
+  end
+
   # The Keys heading, on the line of the console button at +place+.
   private def on_key_line(menu, place)
     menu.toggle

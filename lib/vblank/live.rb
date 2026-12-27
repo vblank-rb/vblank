@@ -15,6 +15,10 @@ require_relative "../vblank"
 require_relative "live/yjit"           # Ruby's compiler of hot methods, turned on for a game played here
 require_relative "live/lateness"       # Which passes ran longer than a frame, and how much was garbage collection
 require_relative "live/rate"           # How fast play went: passes and frames a second
+require_relative "live/write_failure"  # Why a file could not be written, in words for the player
+require_relative "live/input_recording" # A play kept as its buttons and clock, after the state it began from
+require_relative "live/input_recorder"  # What the window and session record a play with
+require_relative "live/input_replay"    # A recording played again with no window
 require_relative "live/session"        # The game played a pass at a time through a device
 require_relative "live/headless"       # A device with no screen, whose clock a test moves
 require_relative "live/bot_device"     # A device with no person, whose buttons a bot chooses

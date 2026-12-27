@@ -457,6 +457,24 @@ class TestNativeWindow < Minitest::Test
     assert_equal written, out.drop(1).join("\n").sub(/\n--- \d+\z/, "\n")
   end
 
+  # The window that records keeps its key for that in the same file. This one cannot record, so it
+  # passes the line by and writes it back.
+  def test_the_record_hotkeys_line_is_kept_and_not_complained_of
+    out = ask("read\nhotkey.record = none\n.", "set_volume 50", "write")
+
+    assert_equal "0 problems", out.first
+    assert_includes out, "hotkey.record = none"
+  end
+
+  def test_a_games_file_keeps_its_own_record_line_and_no_other
+    shared = ask("read\nhotkey.record = Q\n.", "mark_inherited", "read\nscale = 5\n.", "write_own")
+    own = ask("read\nhotkey.record = Q\n.", "mark_inherited", "read\nHotkey.Record = R\n.", "write_own")
+
+    refute_includes shared.join("\n"), "hotkey.record"
+    assert_includes own, "hotkey.record = R"
+    refute_includes own, "hotkey.record = Q"
+  end
+
   def test_a_line_names_one_setting_and_leaves_the_others_as_they_were
     assert_equal ["0 problems", "40", "5"], ask("set_volume 40", "read\nscale = 5\n.", "volume", "scale")
   end

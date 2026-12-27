@@ -49,7 +49,7 @@ module VBlank
         File.binwrite(writing, text)
         File.rename(writing, path)
       rescue SystemCallError => e
-        raise CannotWrite, "The state cannot be written to #{path} (#{e.message})."
+        raise CannotWrite, "The state cannot be written. #{WriteFailure.sentence(e, @folder)}"
       end
 
       # The state in +slot+, or nil when it holds none.

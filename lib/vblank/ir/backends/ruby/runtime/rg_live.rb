@@ -19,6 +19,7 @@ require "zlib"
 # when the game is played alone.
 def rg_live_main(player, match_seed = nil, local_player = nil)
   @rg_live = player
+  @rg_recorder = (player.input_recorder if player.respond_to?(:input_recorder))
   @rg_match_seed = match_seed
   @rg_local_player = local_player
   @rg_crowd_watch = (player if player.respond_to?(:crowded_row) && !RG_CROWDED_ROWS_ALLOWED)
@@ -41,7 +42,10 @@ end
 # cannot read its own sound, and the picture is built here only to be handed over (a read the game
 # makes of its screen catches up on any repaint owed, as the interpreter's own reads do).
 def rg_driver_wait_vblank
-  rg_live_serve_state_request
+  state_loaded = rg_live_serve_state_request
+  # A recording (Live::InputRecorder) takes the state here, after any save or load and before this
+  # frame's sound is made.
+  @rg_recorder.boundary(state_loaded: state_loaded) { rg_state_write } if @rg_recorder&.recording?
   rg_live_mix_match_seed
   left, right = rg_sound_render_frame if @rg_live.sound_wanted?
   rg_frame_begins
@@ -55,7 +59,8 @@ end
 # rg_headless_state_at_boundary): as the game's frame ends, before its sound is made and the next frame
 # begins. That is the one moment every routine is stopped at its wait, so a state written now is the
 # game whole, and one read back puts the game where it was. A state this build cannot read is
-# refused before anything changes, in the words the runtime gives, and the game plays on.
+# refused before anything changes, in the words the runtime gives, and the game plays on. Gives back
+# true where a state was read in, and nil otherwise.
 def rg_live_serve_state_request
   request = @rg_live.take_state_request
   return if request.nil?
@@ -68,10 +73,14 @@ def rg_live_serve_state_request
   return if text.nil?
 
   problem = rg_state_header_problem(text)
-  return @rg_live.state_refused(problem) if problem
+  if problem
+    @rg_live.state_refused(problem)
+    return
+  end
 
   rg_state_read(text)
   @rg_live.state_loaded(request.slot)
+  true
 end
 
 # The match's seed goes into the game's random numbers once, at the end of the first pass, which is

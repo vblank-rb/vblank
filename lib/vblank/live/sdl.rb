@@ -241,6 +241,9 @@ module VBlank
       # a game's save) where the menu keeps save states: StateSlots.folder_name says it. Left out, the
       # window has no Save or Load in its menu and no F5 or F9, as in a match with other players.
       #
+      # A window that offers save states records play too: F8 starts and stops a recording, into the
+      # folder's recordings (InputRecorder).
+      #
       # +game_controls+ is the keys and gamepad buttons the game adds to the layout, as the list of
       # numbers the game is built with (LiveGame#controls), nil for none: Settings says what is done
       # with them.
@@ -284,6 +287,7 @@ module VBlank
         end
         @states = states_in(state_folder_name) if menu && state_folder_name
         @save_file = save_file_in(state_folder_name) if state_folder_name
+        @recorder = recorder_in(state_folder_name) if menu && state_folder_name
         make_menu(scale)
         @sdl.SDL_SetWindowFullscreen(@window, 1) if @settings.fullscreen
       end
@@ -321,6 +325,17 @@ module VBlank
         StateSlots.new(folder: folder) if folder
       end
 
+      private def recorder_in(name)
+        folder = pref_folder(name)
+        return nil unless folder
+
+        InputRecorder.new(folder: File.join(folder, InputRecorder::FOLDER), title: @title, on_notice: ->(words) { notice(words) })
+      end
+
+      # What records this window's play (Session calls it at each frame), or nil where it records
+      # none.
+      def input_recorder = @recorder
+
       # The file the game's save memory is kept in, in the folder the states are kept in; nil with no
       # folder (a match with other players).
       attr_reader :save_file
@@ -332,6 +347,9 @@ module VBlank
         return false unless @has_menu
 
         @states = states_in(name)
+        @recorder&.end_play
+        @recorder = recorder_in(name)
+        @player_settings.records = !@recorder.nil?
         @menu.states = @states
         @save_file = save_file_in(name)
         !@states.nil?
@@ -340,6 +358,9 @@ module VBlank
       # Stops offering them again, as the shell's window does when its game ends.
       def withdraw_states
         @states = nil
+        @recorder&.end_play
+        @recorder = nil
+        @player_settings.records = false
         @menu.states = nil
         @save_file = nil
       end
@@ -696,6 +717,7 @@ module VBlank
       # The window goes, and SDL with it, with any change to the settings written first. Closing
       # twice does nothing more.
       def close
+        @recorder&.end_play
         write_settings if @player_settings&.unwritten?
         @pads.each_value { |pad| @sdl.SDL_CloseGamepad(pad) }
         @pads = {}
@@ -870,6 +892,7 @@ module VBlank
 
       # The menu over the picture, the window at +scale+.
       def make_menu(scale)
+        @player_settings.records = !@recorder.nil?
         @menu = Menu.new(settings: @player_settings.window.with(scale: scale), picture: [@shown_width, @shown_height],
                          controls: @player_settings,
                          scales: WindowMenu::SCALES.min..[largest_scale_that_fits, scale].max, states: @states)
@@ -1031,14 +1054,16 @@ module VBlank
       # the window is the wrong shape), which is put aside while the menu draws and put back after.
       def draw_menu_and_status
         notice = notice_shown
+        recording = @recorder&.recording?
         return unless held? || @fast_forward || @settings.frame_rate || @settings.frame_time || @menu.variables_open? ||
-                      @menu.messages_shown? || notice
+                      @menu.messages_shown? || notice || recording
 
         width, height = output_size
         drawing = @menu.drawing(width: width, height: height, density: pixel_density, held: held?,
                                 fast_forward: (@settings.fast_forward_speed if @fast_forward && !held?),
                                 frame_rate: (@frame_rate if @settings.frame_rate),
-                                frame_work: (@frame_work if @settings.frame_time), variables: game_variables, notice: notice)
+                                frame_work: (@frame_work if @settings.frame_time), variables: game_variables, notice: notice,
+                                recording: recording)
         upload_menu_letters
         @sdl.SDL_SetRenderLogicalPresentation(@renderer, 0, 0, LOGICAL_PRESENTATION_DISABLED)
         begin
@@ -1348,6 +1373,8 @@ module VBlank
           @menu.toggle unless repeat
         elsif @states && QUICK_KEYS.key?(scancode)
           @menu.ask_state(QUICK_KEYS[scancode], WindowMenu::QUICK_SLOT) unless repeat
+        elsif hotkey == :record
+          @recorder&.toggle unless repeat
         elsif @menu.open? && MENU_KEYS.key?(scancode)
           @kept_from_game << scancode
           press_menu(MENU_KEYS[scancode]) unless repeat && MENU_KEYS[scancode] == :enter

@@ -101,6 +101,10 @@ module VBlank
       # Whether this play runs the full collection after setup: asked for, and not uncapped.
       def collects_garbage? = @collect_garbage
 
+      # The device's recorder of this play (InputRecorder), or nil where it records nothing: the
+      # game asks for it as it starts, and calls it at each frame boundary.
+      attr_reader :input_recorder
+
       # Plays once, on +device+, until it asks to stop or the game ends, and gives back how fast it
       # went (Rate). A game that does something its rules refuse (a push onto a full list) stops
       # the play with IR::ProgramError, in the words the interpreter would use.
@@ -113,9 +117,11 @@ module VBlank
         rate = Rate.new(passes: @passes, frames: @frames, seconds: @frame_began - @started - @seconds_paused,
                         stopped_itself: !stopped_on.nil?, lateness: @uncapped ? nil : @lateness.lateness,
                         setup_passes: @setup.passes, setup_frames: @setup.frames, setup_seconds: @setup.seconds)
+        @input_recorder&.end_play # before the last picture is held, where no more is read
         hold_last_picture(stopped_on) if stopped_on && @keep_last_picture
         rate
       ensure
+        @input_recorder&.end_play
         write_save_file_if_unwritten
         @network&.leave
       end
@@ -125,6 +131,9 @@ module VBlank
       # each frame.
       def begin_play(device)
         @device = device
+        # A match keeps no recording, as it keeps no save states.
+        @input_recorder = (device.input_recorder if device.respond_to?(:input_recorder) && !@network)
+        @input_recorder&.begin_play(@frame_seconds)
         # A device that holds the game (a window paused, or with its menu open) is told the play's
         # limit, so a held game still ends it.
         @device.picture_limit = @stop_after_passes if @device.respond_to?(:picture_limit=)
@@ -180,9 +189,10 @@ module VBlank
         leave_pause_out_of_pacing
         return nil if @device.stop? || @passes == @stop_after_passes
 
-        read_computer_clock
+        time = read_computer_clock
         held = @device.held_buttons(@passes)
         masks = @network ? exchange_buttons(held) : @pass_buttons.masks(held)
+        @input_recorder.read(masks, time) if @input_recorder&.recording?
         @pass_began = @device.now
         @collection_began = LatenessTally.collection_clock
         masks
@@ -238,7 +248,11 @@ module VBlank
       # with none, such as Headless, leaves the game's clock as it is, so a test never reads the time of
       # the machine it runs on.
       def read_computer_clock
-        @game.read_clock(@device.computer_time) if @device.respond_to?(:computer_time)
+        return unless @device.respond_to?(:computer_time)
+
+        time = @device.computer_time
+        @game.read_clock(time)
+        time
       end
 
       def write_save_file_if_unwritten

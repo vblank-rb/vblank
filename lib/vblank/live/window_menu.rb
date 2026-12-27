@@ -90,7 +90,9 @@ module VBlank
 
       # The console's buttons and the window's hotkeys, in Settings::BUTTONS's and HOTKEYS's order.
       BUTTON_NAMES = %w[A B Select Start Right Left Up Down R L X Y C L2 R2].freeze
-      HOTKEY_NAMES = ["Pause", "Step one frame", "Show frame rate", "Fullscreen", "Mute", "Show menu", "Fast forward"].freeze
+      HOTKEY_NAMES = ["Pause", "Step one frame", "Show frame rate", "Fullscreen", "Mute", "Show menu", "Fast forward", "Record"].freeze
+      # Record's place among them: only a window that records lists it (headings).
+      RECORD_HOTKEY_PLACE = HOTKEY_NAMES.index("Record")
 
       # The most times the picture's size a window can be made. A frontend may set fewer: the most
       # that fits on the screen it is on.
@@ -203,16 +205,32 @@ module VBlank
 
       # The headings a window shows: Keys has a line for each of the console's +buttons+ (by their
       # names in IR::Buttons::NAMES), so a Genesis game's window lists C and no Select, and +states+
-      # false leaves out Save and Load. +match+ true puts MATCH_HEADING after Game. A line keeps its
+      # false leaves out Save and Load. +records+ true lists the
+      # Record hotkey. +match+ true puts MATCH_HEADING after Game. A line keeps its
       # +place+ among every button's.
-      def self.headings(states: true, buttons: ADVANCE_BUTTONS, match: false)
+      def self.headings(states: true, buttons: ADVANCE_BUTTONS, match: false, records: false)
         shown = states ? HEADINGS : HEADINGS.reject(&:states?)
         shown = [shown.first, MATCH_HEADING, *shown.drop(1)] if match
         shown.map do |heading|
-          lines = heading.lines.select { |line| line.kind != :button || buttons.include?(IR::Buttons::NAMES.fetch(line.place)) }
+          lines = heading.lines.select do |line|
+            case line.kind
+            when :button then buttons.include?(IR::Buttons::NAMES.fetch(line.place))
+            when :hotkey then records || line.place != RECORD_HOTKEY_PLACE
+            else true
+            end
+          end
           lines.length == heading.lines.length ? heading : heading.with(lines: lines)
         end
       end
+
+      # The red dot shown while play is recorded, in points. It sits in the status box where that
+      # shows, and alone in the corner with a white rim round it, so it shows on a red picture too.
+      # They are not among SIZES and COLORS, which the desktop build takes whole into its C, and it
+      # records nothing.
+      RECORD_DOT_SIZE = 12
+      RECORD_DOT_RIM = 2
+      RECORD_DOT_COLOR = Ractor.make_shareable([235, 45, 45, 255])
+      RECORD_DOT_RIM_COLOR = Ractor.make_shareable([255, 255, 255, 255])
 
       # The keys, by name; each frontend knows which of its own keys and buttons each name is. F1
       # opens and closes the menu, as in the desktop build, and so does the key above Tab, which a

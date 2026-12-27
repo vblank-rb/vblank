@@ -249,14 +249,16 @@ module VBlank
       # on a Retina screen). Gives WindowMenu::Box and WindowMenu::Words, back to front.
       #
       # +notice+ is a line for the player (a player left the match), said in the corner under the rest.
+      # +recording+ puts a red dot before the first line of the corner's words, or alone in the corner
+      # when there are none.
       def drawing(width:, height:, density:, held: false, fast_forward: nil, frame_rate: nil, frame_work: nil, variables: [],
-                  variables_dropped: 0, notice: nil)
+                  variables_dropped: 0, notice: nil, recording: false)
         @out = []
         @density = density
         @font = Graphics::MenuFont.load
         top = @open ? size(:bar) : 0
         draw_variables(top, variables, variables_dropped) if @variables_open
-        draw_status(width, top, held, fast_forward, frame_rate, frame_work, notice)
+        draw_status(width, top, held, fast_forward, frame_rate, frame_work, notice, recording)
         draw_message(@told_title, [@told], width, told_width(width)) { |high| height - size(:message_gap) - high } if @told
         if @problems
           draw_message(@problems_title, problems_texts, width, problems_width(width)) { |high| (height - high) / 2 }
@@ -343,7 +345,7 @@ module VBlank
       # The headings shown, for the states, the console's buttons and the match offered now, from the
       # first heading.
       def show_headings
-        @headings = WindowMenu.headings(states: @states ? true : false, match: !@match_most.nil?,
+        @headings = WindowMenu.headings(states: @states ? true : false, match: !@match_most.nil?, records: @controls.records?,
                                         buttons: IR::Buttons::NAMES.select { |button| @controls.console_has?(button) })
         @heading = 0
         @row = -1
@@ -692,7 +694,7 @@ module VBlank
 
       # What the window is doing, in a see-through box in the top right corner, under the bar when
       # the menu is open.
-      def draw_status(width, top, held, fast_forward, frame_rate, frame_work, notice)
+      def draw_status(width, top, held, fast_forward, frame_rate, frame_work, notice, recording)
         said = []
         said << ["#{frame_rate} fps", :text] if frame_rate
         said << ["#{frame_work} ms of work a frame", :text] if frame_work
@@ -700,15 +702,37 @@ module VBlank
         elsif fast_forward then said << ["FAST FORWARD #{fast_forward}x", :fast]
         end
         said << [notice, :text] if notice
-        return if said.empty?
+        if said.empty?
+          draw_lone_record_dot(width, top) if recording
+          return
+        end
 
         pad = size(:status_pad)
         line = size(:status_line)
-        wide = said.map { |text, _| width_of(text) }.max + (2 * pad)
+        dot = pixels(WindowMenu::RECORD_DOT_SIZE)
+        indent = recording ? dot + pad : 0 # the dot's room, kept on every line so the words line up
+        wide = said.map { |text, _| width_of(text) }.max + indent + (2 * pad)
         x = width - wide - size(:status_gap)
         y = top + size(:status_gap)
         add_box(x, y, wide, (said.size * line) + (2 * pad), size(:corner), :status)
-        said.each_with_index { |(text, color_name), index| add_words(text, x + pad, y + pad + (index * line), color_name) }
+        add_round(x + pad, y + pad + ((line - dot) / 2), dot, WindowMenu::RECORD_DOT_COLOR) if recording
+        said.each_with_index { |(text, color_name), index| add_words(text, x + pad + indent, y + pad + (index * line), color_name) }
+      end
+
+      # The red dot of a recording with no status box to sit in: in the top right corner under
+      # +top+, with a white rim so it shows over any picture.
+      def draw_lone_record_dot(width, top)
+        dot = pixels(WindowMenu::RECORD_DOT_SIZE)
+        rim = pixels(WindowMenu::RECORD_DOT_RIM)
+        outer = dot + (2 * rim)
+        x = width - outer - size(:status_gap)
+        y = top + size(:status_gap)
+        add_round(x, y, outer, WindowMenu::RECORD_DOT_RIM_COLOR)
+        add_round(x + rim, y + rim, dot, WindowMenu::RECORD_DOT_COLOR)
+      end
+
+      def add_round(x, y, across, fill)
+        @out << WindowMenu::Box.new(x: x, y: y, width: across, height: across, radius: across / 2.0, color: fill)
       end
     end
   end

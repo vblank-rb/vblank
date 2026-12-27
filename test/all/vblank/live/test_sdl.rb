@@ -792,6 +792,58 @@ class TestSDL < Minitest::Test
     refute_includes SDL.libraries(windows: false), "SDL3.dll"
   end
 
+  # F8 records, in a window that keeps a folder for the game: a recording starts at the next frame
+  # boundary, into the folder's recordings.
+  def test_f8_starts_and_stops_a_recording_in_the_games_folder
+    name = "vblank-test-recordings #{Process.pid}"
+    window = open_window(state_folder_name: name)
+    recorder = window.input_recorder
+    recorder.begin_play(Rational(1, 60))
+    refute recorder.recording?
+
+    press_key(65)
+    window.show(Array.new(240 * 160, 0), 240, 160)
+    assert recorder.recording?
+    recorder.boundary(state_loaded: false) { "state\n" }
+    assert_equal File.join(window.folder_for(name), "recordings"), File.dirname(recorder.path)
+
+    press_key(65)
+    window.show(Array.new(240 * 160, 0), 240, 160)
+    refute recorder.recording?
+  ensure
+    FileUtils.rm_rf(window.folder_for(name)) if window
+    window&.close
+  end
+
+  def test_a_window_with_no_folder_for_the_game_records_nothing
+    window = open_window
+    press_key(65)
+    window.show(Array.new(240 * 160, 0), 240, 160)
+
+    assert_nil window.input_recorder
+  ensure
+    window&.close
+  end
+
+  def test_a_window_records_only_between_offer_and_withdraw
+    name = "vblank-test-recordings #{Process.pid}"
+    window = open_window
+    assert window.offer_states(name)
+    recorder = window.input_recorder
+    recorder.begin_play(Rational(1, 60))
+    press_key(65)
+    window.show(Array.new(240 * 160, 0), 240, 160)
+    recorder.boundary(state_loaded: false) { "state\n" }
+
+    window.withdraw_states
+    assert_nil window.input_recorder
+    refute recorder.recording?
+    assert_predicate VBlank::Live::InputRecording.read(recorder.path), :complete?
+  ensure
+    FileUtils.rm_rf(window.folder_for(name)) if window
+    window&.close
+  end
+
   private
 
   # A window one picture big, or the size a settings file says when it is given one.

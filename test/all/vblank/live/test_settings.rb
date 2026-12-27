@@ -12,7 +12,7 @@ class TestSettings < Minitest::Test
   # SDL's names for the keys these tests use, by scancode.
   NAMES = { 4 => "A", 6 => "C", 16 => "M", 17 => "N", 19 => "P", 20 => "Q", 22 => "S", 26 => "W", 27 => "X", 29 => "Z", 40 => "Return",
             41 => "Escape", 42 => "Backspace", 43 => "Tab", 44 => "Space", 54 => ",", 58 => "F1", 60 => "F3",
-            68 => "F11", 79 => "Right", 80 => "Left", 81 => "Down", 82 => "Up", 229 => "Right Shift" }.freeze
+            65 => "F8", 68 => "F11", 79 => "Right", 80 => "Left", 81 => "Down", 82 => "Up", 229 => "Right Shift" }.freeze
 
   # Names keys as NAMES does, and finds a key by its name in any case.
   class Names
@@ -359,6 +359,66 @@ class TestSettings < Minitest::Test
 
     assert_match(/\AC is used for both Y and C/, Settings.new(key_names: Names.new, buttons: %i[a b y c]).read(file).first)
     assert_empty fresh.read(file)
+  end
+
+  # --- the Record hotkey, only in a window that records ---
+
+  def test_a_window_that_does_not_record_has_no_record_hotkey
+    settings = fresh
+
+    assert_nil settings.hotkey_of_key(65)
+    refute_match(/record/, settings.text)
+    assert_nil settings.bind_key(:a, 1, 65), "F8 is free to be a button"
+  end
+
+  def test_a_window_that_records_keeps_f8_for_it
+    settings = Settings.new(key_names: Names.new, records: true)
+
+    assert_equal :record, settings.hotkey_of_key(65)
+    assert_match(/hotkey for "Record"/, settings.bind_key(:a, 1, 65))
+    refute_match(/record/, settings.text, "the file the desktop build reads too gets no line until it changes")
+  end
+
+  def test_a_changed_record_key_is_written_and_read_back
+    settings = Settings.new(key_names: Names.new, records: true)
+    settings.bind_hotkey(:record, 20)
+    assert_includes settings.text, "hotkey.record = Q\n"
+
+    read = Settings.new(key_names: Names.new, records: true)
+    assert_empty read.read(settings.text)
+    assert_equal :record, read.hotkey_of_key(20)
+  end
+
+  def test_record_turned_off_stays_off_in_the_file_every_game_shares
+    settings = Settings.new(key_names: Names.new, records: true)
+    assert_empty settings.read("hotkey.record = none\n")
+
+    assert_includes settings.text, "hotkey.record = none\n"
+  end
+
+  def test_a_games_own_file_keeps_record_set_back_to_f8
+    settings = Settings.new(key_names: Names.new, records: true)
+    settings.read("hotkey.record = Q\n")
+    settings.mark_inherited
+    settings.bind_hotkey(:record, 65)
+    own = settings.text(own_only: true)
+
+    again = Settings.new(key_names: Names.new, records: true)
+    again.read("hotkey.record = Q\n")
+    again.mark_inherited
+    again.read(own)
+    assert_equal :record, again.hotkey_of_key(65)
+    assert_includes again.text(own_only: true), "hotkey.record = F8\n"
+  end
+
+  # A shell's window starts to record only once its game plays.
+  def test_a_window_that_starts_to_record_leaves_a_button_its_key
+    settings = fresh
+    settings.bind_key(:a, 1, 65)
+    settings.records = true
+
+    assert_equal :a, settings.button_of_key(65)
+    assert_nil settings.hotkey_of_key(65)
   end
 
   private

@@ -51,8 +51,10 @@ module VBlank
       HOTKEYS = Ractor.make_shareable([
         Hotkey.new("Pause", :pause, 19), Hotkey.new("Step one frame", :step, 17),
         Hotkey.new("Show frame rate", :frame_rate, 60), Hotkey.new("Fullscreen", :fullscreen, 68),
-        Hotkey.new("Mute", :mute, 16), Hotkey.new("Show menu", :menu, 58), Hotkey.new("Fast forward", :fast_forward, 43)
+        Hotkey.new("Mute", :mute, 16), Hotkey.new("Show menu", :menu, 58), Hotkey.new("Fast forward", :fast_forward, 43), Hotkey.new("Record", :record, 65)
       ])
+      # The hotkeys of a window that records nothing.
+      HOTKEYS_WITHOUT_RECORD = Ractor.make_shareable(HOTKEYS.reject { |hotkey| hotkey.setting == :record })
 
       # A gamepad's buttons, in SDL's order: each one's place here is SDL's number for it. Its two
       # triggers come after them, at the windows' own numbers (IR::ComputerControls::PADS), since SDL
@@ -88,12 +90,16 @@ module VBlank
       # every game shares never gives one game's keys to the others. This is rg_window.c's
       # add_game_controls.
       #
+      # +records+ is whether the window records play (InputRecorder). One that does not has no Record
+      # hotkey: nothing lists it, and its key is free for a button.
+      #
       # +buttons+ are the console's (Console::Description#buttons), the Advance's when left out. Only
       # they are read, shown and checked for a key two of them share: a button the console lacks
       # keeps what it has, in the window and in the file, for a game of a console that has it. This
       # is rg_window.c's rg_window_use_console_buttons.
-      def initialize(key_names:, game_controls: nil, buttons: WindowMenu::ADVANCE_BUTTONS)
+      def initialize(key_names:, game_controls: nil, buttons: WindowMenu::ADVANCE_BUTTONS, records: false)
         @key_names = key_names
+        @records = records
         @console_buttons = BUTTONS.select { |button| buttons.include?(button.setting) }
         # Where this console's Y starts on a gamepad, the line it is kept under, and the line of the
         # other consoles' Y, written back as it was read (IR::ComputerControls).
@@ -110,6 +116,19 @@ module VBlank
         fill_starting_pads(@now)
         @owned = {} # the settings the file being written to holds for itself (#mark_inherited)
         @unwritten = false
+      end
+
+      def records? = @records
+
+      # A window that starts to record, as a shell's does once its game plays. A button or another
+      # hotkey that has the Record key keeps it, and Record has none.
+      def records=(records)
+        @records = records
+        key = @now[[:hotkey, :record]]
+        return unless records && key
+
+        taken = button_of_key(key) || HOTKEYS_WITHOUT_RECORD.any? { |hotkey| hotkey_of(hotkey.setting) == key }
+        @now[[:hotkey, :record]] = nil if taken
       end
 
       # The window's own settings, as the menu shows and changes them.
@@ -151,7 +170,7 @@ module VBlank
 
       # The console button a key is, or the hotkey; nil for neither.
       def button_of_key(key) = key && @console_buttons.find { |button| keys_of(button.setting).include?(key) }&.setting
-      def hotkey_of_key(key) = key && HOTKEYS.find { |hotkey| hotkey_of(hotkey.setting) == key }&.setting
+      def hotkey_of_key(key) = key && listed_hotkeys.find { |hotkey| hotkey_of(hotkey.setting) == key }&.setting
 
       # --- choosing keys and gamepad buttons, as rg_window.c's rg_window_bind_* and rg_window_capture_* ---
 
@@ -255,7 +274,7 @@ module VBlank
       end
 
       def reset_hotkeys
-        HOTKEYS.each { |hotkey| change([:hotkey, hotkey.setting], button_of_key(hotkey.key) ? nil : hotkey.key) }
+        listed_hotkeys.each { |hotkey| change([:hotkey, hotkey.setting], button_of_key(hotkey.key) ? nil : hotkey.key) }
         @notice = nil
       end
 
@@ -327,7 +346,12 @@ module VBlank
         end
         lines << "" << "# Keys the window keeps for itself. A console button cannot use one of them."
         HOTKEYS.each do |hotkey|
-          lines << "hotkey.#{hotkey.setting} = #{key_name(hotkey_of(hotkey.setting))}" if all || @owned[[:hotkey, hotkey.setting]]
+          # Record's line is written wherever this file owns the setting and nowhere else, so a
+          # file nobody set it in gets no line for a hotkey the desktop build does not have.
+          every = all && hotkey.setting != :record
+          next unless every || @owned[[:hotkey, hotkey.setting]]
+
+          lines << "hotkey.#{hotkey.setting} = #{key_name(hotkey_of(hotkey.setting))}"
         end
         "#{lines.join("\n")}\n"
       end
@@ -548,8 +572,13 @@ module VBlank
       # Whether +name+ (a settings hash's key) is a key, gamepad button or hotkey of one of +kinds+
       # that this window reads: a hotkey, or a button of the console.
       def in_console?(name, kinds)
-        name.is_a?(Array) && kinds.include?(name.first) && (name.first == :hotkey || console_has?(name[1]))
+        return false unless name.is_a?(Array) && kinds.include?(name.first)
+
+        name.first == :hotkey ? (@records || name[1] != :record) : console_has?(name[1])
       end
+
+      # The hotkeys this window has.
+      def listed_hotkeys = @records ? HOTKEYS : HOTKEYS_WITHOUT_RECORD
 
       # The game's keys and gamepad buttons taken out of +from+, wherever they are on the button the
       # game gave them to (a second gamepad button only: the first is the player's choice).
@@ -586,7 +615,7 @@ module VBlank
       # whose it is.
       def key_slots
         @console_buttons.flat_map { |button| Array.new(KEYS_A_BUTTON) { |slot| [[:key, button.setting, slot], button.name] } } +
-          HOTKEYS.map { |hotkey| [[:hotkey, hotkey.setting], hotkey.name] }
+          listed_hotkeys.map { |hotkey| [[:hotkey, hotkey.setting], hotkey.name] }
       end
 
       def refuse_escape
