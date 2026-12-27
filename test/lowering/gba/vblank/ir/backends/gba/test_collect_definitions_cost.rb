@@ -10,18 +10,16 @@ class TestCollectDefinitionsCost < Minitest::Test
   RUBY = RbConfig.ruby
   LIB = VBlank.root.join("lib").to_s
 
-  # A game with an Array, lowered three times, counting the walks of the whole program that find
-  # which lists are read at written places, and which a frame touches.
+  # A game with an Array, not lowered before, lowered three times, counting the walks of the whole
+  # program that find which lists are read at written places, and which a frame touches.
   COUNT_WALKS = <<~SCRIPT
     require "vblank"
     require "vblank/ir/backends/gba"
-    require "stringio"
-    built = VBlank.game("TWICE", consoles: %i[gba]) do
+    program = VBlank.game("TWICE", consoles: %i[gba]) do
       shown = [1, 2, 3]
       total = 0
       game_loop { total += shown[1] }
-    end.build_rom(console: :gba, profile: false, out: StringIO.new, err: StringIO.new)
-    program = built.source_program
+    end.program
     walks = Hash.new(0)
     trace = TracePoint.new(:call) do |called|
       walks[called.method_id] += 1 if %i[lists_read_at_written_slots touched_lists_of].include?(called.method_id)
@@ -36,8 +34,8 @@ class TestCollectDefinitionsCost < Minitest::Test
 
     assert_predicate status, :success?, output
     written, touched = output.lines.last(2).map(&:to_i)
-    assert_operator written, :<=, 1, "the lists read at written places were looked for again"
-    assert_operator touched, :<=, 1, "the lists a frame touches were looked for again"
+    assert_equal 1, written, "the lists read at written places are looked for once"
+    assert_equal 1, touched, "the lists a frame touches are looked for once"
   end
 
   private
