@@ -52,6 +52,24 @@ class TestAttribution < Minitest::Test
     assert_equal [6, 2, 2], [inner.instructions, inner.jumps, inner.times]
   end
 
+  # A statement in a statement in a statement: the innermost one's code and jumps are its own, and
+  # neither of the two around it is charged for them, or charged less by them twice.
+  def test_each_of_three_nested_statements_is_charged_its_own_jumps
+    middle = Statement.new(:when, nil, "game.rb:3")
+    @counts.measure_statement(@outer) do
+      emit(2, jumps: 1)
+      @counts.measure_statement(middle) do
+        emit(3, jumps: 1)
+        @counts.measure_statement(@inner) { emit(4, jumps: 2) }
+      end
+      emit(1)
+    end
+
+    charged = [@outer, middle, @inner].map { |node| @counts.emitted[node].then { |count| [count.instructions, count.jumps] } }
+
+    assert_equal [[3, 1], [3, 1], [4, 2]], charged
+  end
+
   def test_the_statements_inside_a_stretch_of_code_in_the_order_they_were_lowered
     lower_nested(before: 2)
     first_end = @code.pos

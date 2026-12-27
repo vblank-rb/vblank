@@ -29,6 +29,37 @@ class TestAttributionCost < Minitest::Test
     puts counts.emitted[inner].times
   SCRIPT
 
+  # Where one statement of 1,000 is asked about, how many times the start of one is read, counted
+  # once the statements have been put in order for the first question.
+  COUNT_SPANS_READ = <<~SCRIPT
+    require "vblank"
+    require "vblank/ir/backends/gba"
+    Code = Struct.new(:pos, :branches)
+    Statement = Struct.new(:kind, :name, :source)
+    code = Code.new(0, 0)
+    counts = VBlank::IR::Backends::GBA::Attribution.new(code)
+    1000.times { |at| counts.measure_statement(Statement.new(:nop, nil, "game.rb:\#{at}")) { code.pos += 4 } }
+    counts.statements_within(0..4)
+    read = 0
+    trace = TracePoint.new(:c_call) { |called| read += 1 if called.method_id == :from }
+    found = trace.enable { counts.statements_within(2000..2004) }
+    puts read
+    puts found.size
+  SCRIPT
+
+  # A build asks for the statements of every routine, so reading each statement for each question
+  # costs the routines times the statements.
+  def test_a_question_reads_few_of_the_statements_outside_its_stretch
+    output, status = Open3.capture2e(RUBY, "-I", LIB, "-e", COUNT_SPANS_READ)
+
+    assert_predicate status, :success?, output
+    read, found = output.lines.last(2).map(&:to_i)
+    assert_equal 1, found
+    # A search by halves reads about ten starts of 1,000, then those inside and one past them.
+    assert_operator read, :<, 30, "statements outside the stretch are read"
+    assert_operator read, :>, 0, "nothing was counted"
+  end
+
   def test_measuring_a_node_makes_only_what_is_kept_of_it
     output, status = Open3.capture2e(RUBY, "-I", LIB, "-e", COUNT_OBJECTS_MADE)
 
