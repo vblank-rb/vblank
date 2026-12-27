@@ -52,7 +52,8 @@ with a measurement showing the compiler is the slow part after those.
 
 ## Tried and set aside
 
-Each was built and measured before it was dropped. Read this before you try one again.
+Read this before you try one again. Each was built and measured before it was dropped, but for a row that
+says it was not built.
 
 | what | why it was set aside |
 |---|---|
@@ -62,6 +63,10 @@ Each was built and measured before it was dropped. Read this before you try one 
 | On a refused early try, go back only to before the first one and keep what was learnt since | It made another cartridge for the board game, and took 18 readings and 1,026 billion instructions. |
 | Try no read as nil | The board game took 5 readings and 376 billion instructions, but games that Ruby plays on stopped. |
 | Go on reading after a class is found to need a room, in place of stopping there | It saved one reading at most. |
+| Follow "may be nil" along the writes a reading recorded, in place of one step of it a reading | Not built. It saves one reading of the board game's ten, and it can mark a place the walk would not, which changes cartridges. |
+| After a read is stopped, drop only the facts that came from it, in place of all of them | Not built. One reading at most, and a fact kept after it stops holding is the fault that sank the early tries. |
+| Stop a read at the first reading that refuses it, without waiting for one that finds nothing new | Not built. One reading, and it can stop reads that a settled build would not. |
+| Keep the program's nodes by kind, and its routines by name, until a write | It saved 1.6% of the board game's build on the Advance, with the same bytes, and 5% was asked of it. It saved 3.3% with writes to lists unwatched, which is not safe. Most of a walk's cost is the work done at each node, which an index keeps. |
 
 
 ## Why it replaced the source rewrite
