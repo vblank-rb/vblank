@@ -38,10 +38,10 @@ class TestPS1PlaceFloorPace < Minitest::Test
   # cost tests (test/lowering/gba/vblank/ir/test_place_geometry_cost.rb). In perspective every face
   # costs a divide's worth more at each corner, and the near faces are cut into squares.
   #
-  # In perspective the processor is at work for nearly all of its four frames, so a change that costs
-  # the floor a few thousand cycles a pass takes it to five: the profile's lines for the runtime and
-  # for the face statements say where they went.
-  MOST_FRAMES = { none: 1, every_8_pixels: 4 }.freeze
+  # In perspective the nearer faces, cut into squares the slower way, are most of the cost. Where
+  # the floor takes a frame more than this, the profile's lines for the runtime and for the face
+  # statements say where the cycles went.
+  MOST_FRAMES = { none: 1, every_8_pixels: 2 }.freeze
 
   GAMES = MOST_FRAMES.keys.to_h { |perspective| [perspective, floor_game(perspective)] }
 

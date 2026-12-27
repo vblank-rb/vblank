@@ -93,8 +93,8 @@ module VBlank
           # Music, with its +effects+ and the address of its music volume (+music_level_at+) if it
           # sets one; +samples+ whether it plays recordings, so carries Recordings, which reads the
           # game's table "recording_plays". +place_loop+ is which of PlaceLoop's loops the game
-          # calls (its SIDES), none for a game none of whose lines it draws. +tiled+ is, for a game
-          # whose screen is drawn from tiles, what Tiles draws it with (Tiles::Screen), and nil for
+          # calls (its VARIANTS), none for a game none of whose lines it draws. +tiled+ is, for a
+          # game whose screen is drawn from tiles, what Tiles draws it with (Tiles::Screen), nil for
           # any other, and +colors+ whether its colours change as it runs, so carries Colors, which
           # reads the game's tables of colours; +collides+ whether it asks whether two sprites'
           # pixels touch, so carries Collide; +by_number+ whether its painted screen is drawn by
@@ -157,8 +157,8 @@ module VBlank
 
           # The sections of a game that fills faces, the face routines last (#sections): the
           # reciprocal table, and the maths chip's loop where the game calls it.
-          def face_sections(memory, sides)
-            loop = sides.empty? ? [] : [PlaceLoop.section(memory, sides: sides)]
+          def face_sections(memory, variants)
+            loop = variants.empty? ? [] : [PlaceLoop.section(memory, variants: variants)]
             [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *loop, Faces.section(memory)]
           end
 

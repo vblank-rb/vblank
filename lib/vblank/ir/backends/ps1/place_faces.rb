@@ -17,14 +17,30 @@ module VBlank
         # BEHIND. A point the chip could not work out, past the 1023 pixels it holds either way or
         # past the depth it holds, is marked LIMITED (its FLAG register says so).
         #
-        # A face whose four corners have no mark and lie in the BOX is sent to the graphics chip as
-        # one quadrangle from its own corners, its picture's places read from its record. The chip
+        # A face whose four corners have no mark and lie in the BOX, and in perspective is far
+        # enough to be one piece, is sent to the graphics chip as one quadrangle from its own
+        # corners, its picture's places read from its record. The chip
         # draws a quadrangle as two triangles, its first three corners and its last three (psx-spx,
         # "GPU Render Polygon Commands"), so the corners are given in the order 1, 0, 2, 3 to make
         # the triangles the face's halves either side of the diagonal from corner 0 to corner 2.
         #
         # Any other face goes the slower way: cut at the near limit, its marked corners worked out
-        # by the processor, then clipped to the BOX and sent as triangles (PS1::FacePieces).
+        # by the processor, then clipped to the BOX and sent as triangles, in perspective cut into
+        # cells (PS1::FacePieces).
+        #
+        # ### When a face in perspective is one piece
+        #
+        # The chip steps a picture straight across a triangle, so a face whose depth changes a lot
+        # for its size bends its picture; FacePieces cuts such a face into cells. The question it
+        # asks of each face takes a divide a corner, so the loop asks a cheaper one that is never
+        # easier to pass: is every corner at least as far ahead as a depth worked out from the
+        # face's size when the program is built (.one_piece_depth)? A face that passes is one the
+        # cells rule would send whole, from wherever the viewer sees it; one it would send whole
+        # can still fail, and goes the slower way.
+        #
+        # The depth allows for where on the screen a face can be: a corner further to the side
+        # moves further across the screen as its depth changes. So a face with every corner in
+        # the drawing's window passes from nearer than one that only lies in the BOX.
         #
         # ### Why two faces sharing an edge meet
         #
@@ -52,16 +68,21 @@ module VBlank
         # draws any quadrangle (psx-spx, "GPU Render Polygon Commands"). The other consoles fill
         # the four corners as one polygon.
         class PlaceFaces
-          # The most a triangle's corners may be apart, across and down, for the chip to draw it
-          # (psx-spx, "GPU Render Polygon Commands").
-          MOST_TRIANGLE_WIDTH = 1023
-          MOST_TRIANGLE_HEIGHT = 511
+          MOST_TRIANGLE_WIDTH = FacePieces::MOST_TRIANGLE_WIDTH
+          MOST_TRIANGLE_HEIGHT = FacePieces::MOST_TRIANGLE_HEIGHT
 
           # The screen widened to the most the chip draws across, the same each side:
           # [left, top, right, bottom] in pixels, each a line a corner may lie on.
           BOX_LEFT = -((MOST_TRIANGLE_WIDTH - Console::PLAYSTATION.screen_size[0] + 1) / 2)
           BOX_TOP = -((MOST_TRIANGLE_HEIGHT - Console::PLAYSTATION.screen_size[1] + 1) / 2)
           BOX = [BOX_LEFT, BOX_TOP, BOX_LEFT + MOST_TRIANGLE_WIDTH, BOX_TOP + MOST_TRIANGLE_HEIGHT].freeze
+
+          # The screen itself, which every drawing's window is inside.
+          SCREEN = [0, 0, *Console::PLAYSTATION.screen_size].freeze
+
+          # How far a corner on a whole pixel can be from where the face's edges put it, as two
+          # corners' rounding adds to what a face reaches across the screen (.one_piece_depth).
+          ROUNDING_PIXELS = 2
 
           # A kept point is two words, and a record names a corner's by how many bytes into the kept
           # points it is, in sixteen bits. The first is kept for no point: a face that names it goes
@@ -90,6 +111,10 @@ module VBlank
           KeptPoint = Data.define(:mark, :x, :y, :depth, :turned) do
             def behind? = mark == :behind
           end
+
+          # A shape's points as a drawing turns them: the fraction bits they were packed with, each
+          # packed point (+vectors+, three numbers), and each kept point (KeptPoint).
+          Turned = Data.define(:bits, :vectors, :points)
 
           # What a record holds of a picture: its size, its texture window, and its colour table and
           # page as a triangle's corners carry them (the high halves of their words).
@@ -137,14 +162,13 @@ module VBlank
           end
 
           # Why the chip's loop does not draw the `draw_place` +line+ of a shape of +points+ (three
-          # numbers each), empty where it does. +:faces+, +:pack+, +:lit+ and +:perspective+ are
-          # what the line asks for and the loop does not do yet; +:points+, +:size+ and +:near+ are
-          # what the chip cannot hold; +:numbers+ is a faces table, +faces+, naming what the place
-          # does not have (.face_numbers_out_of_range?).
+          # numbers each), empty where it does. +:faces+, +:pack+ and +:lit+ are what the line
+          # asks for and the loop does not do yet; +:points+, +:size+ and +:near+ are what the
+          # chip cannot hold; +:numbers+ is a faces table, +faces+, naming what the place does
+          # not have (.face_numbers_out_of_range?).
           def self.slow_reasons(line, points, faces)
             view = line.view
             asked = { faces: line.faces, pack: line.faces_used, lit: line.lit,
-                      perspective: view.perspective != Nodes::FillFace::PERSPECTIVE_NONE,
                       points: points.length / PlaceDrawing::POINT_STRIDE > MOST_POINTS,
                       numbers: face_numbers_out_of_range?(line, points, faces) }
             reasons = asked.filter_map { |reason, holds| reason if holds }
@@ -174,6 +198,44 @@ module VBlank
 
           # The middle of the ball holding +points+, which a shape's points are measured from.
           def self.middle_of(points) = PlaceDrawing::Reach.around(points.each_slice(3).to_a).middle
+
+          # How far ahead every corner of a face must be for it to be one piece in perspective, its
+          # corners +vectors+ (three numbers each, with +bits+ fraction bits), seen through +view+
+          # with every corner in +region+ ([left, top, right, bottom] in pixels): a depth as the
+          # chip gives it.
+          #
+          # The cells rule (FacePieces.one_cell?) allows the change of nearness across a face,
+          # times its reach across the screen in pixels, up to a number of pixels times four. With
+          # D the furthest two corners are apart and z the depth of the nearest, the nearness
+          # changes by at most D / z of its least. And two corners reach across the screen at most
+          # f D sqrt(1 + t * t) / z pixels, f the focal length in pixels and t how far to the side
+          # a corner of +region+ is for each step ahead: a corner moves across the screen both as
+          # it moves to the side and as it comes nearer. So the depth is D over the largest D / z
+          # for which (D / z) (f D sqrt(1 + t * t) / z + rounding) stays within the pixels
+          # allowed. It is worked out only when the program is built, and put in the face's
+          # record, so the interpreter's drawer and the cartridge read one number.
+          def self.one_piece_depth(vectors, view, bits, region)
+            focal = view.focal.fdiv(PlaceDrawing::SUBPIXEL)
+            sides = [[view.middle_x, region[0], region[2]], [view.middle_y, region[1], region[3]]]
+            side = sides.map do |middle, low, high|
+              at = middle.fdiv(PlaceDrawing::SUBPIXEL)
+              [(low - at).abs, (high - at).abs].max / focal
+            end.max
+            reach = focal * Math.sqrt(1 + (side * side))
+            allowed = 1 << (2 + FacePieces.off_pixels_shift(view.perspective))
+            root = Math.sqrt((ROUNDING_PIXELS**2) + (4 * reach * allowed))
+            ratio = (root - ROUNDING_PIXELS) / (2 * reach) # the largest D / z
+            apart = vectors.combination(2).map { |a, b| a.zip(b).sum { |m, n| (m - n)**2 } }
+            furthest = Math.sqrt(apart.max)
+            depth = (furthest + 2) / ratio # two more for the corners' own rounding
+            (depth * (1 + (1.0 / 128))).ceil + 2 # and room for the chip's and the divide's rounding
+          end
+
+          # One over how far ahead a corner +depth+ of the chip's ahead is, its points packed with
+          # +bits+, as a corner of a face in perspective carries it (PlaceDrawing#nearness).
+          def self.nearness(depth, bits)
+            Int32.div_fix(1 << 16, Int32.shift_left(depth, 16 - bits), 26)
+          end
 
           # A fraction with sixteen bits, +number+, as one with +bits+, rounded to the nearest.
           def self.rounded(number, bits) = (number + (1 << (15 - bits))) >> (16 - bits)
@@ -239,35 +301,98 @@ module VBlank
 
           # The triangles the chip is sent for +request+, in order.
           def triangles(request)
-            bits, kept = turn_points(request, viewer_in_shape(request))
+            turned = turn_points(request, viewer_in_shape(request))
             count = request.faces.length / PlaceDrawing::FACE_STRIDE
-            (0...count).flat_map { |number| face_triangles(request, Face.read(request.faces, number), kept, bits) }
+            faces = (0...count).map { |number| Face.read(request.faces, number) }
+            faces.flat_map { |face| face_triangles(request, face, turned) }
           end
 
           # Every point of +request+'s shape as the drawing keeps it (KeptPoint), in the points'
           # order.
-          def kept_points(request) = turn_points(request, viewer_in_shape(request)).last
+          def kept_points(request) = turn_points(request, viewer_in_shape(request)).points
 
-          # The records the loop reads, eight words a face: +faces+ the place's faces table,
-          # +pictures+ a Picture for each of the place's pictures in order.
+          # Does the loop send face +number+ of +request+ as one quadrangle from its own corners:
+          # every corner in the BOX with no mark, and far enough to be one piece in perspective?
+          def one_piece?(request, number)
+            turned = turn_points(request, viewer_in_shape(request))
+            face = Face.read(request.faces, number)
+            picture = request.pictures[picture_number(request, face)].first
+            sent_as_one?(request, face, shape_of(picture), turned)
+          end
+
+          # The records +line+'s loop reads, eight words a face: +faces+ its place's faces table,
+          # +points+ its points and +pictures+ a Picture for each of its pictures in order.
           #
           # Words 0 and 1: the corners' kept points, 1 and 0 then 2 and 3, a half each. Word 2: the
           # texture window. Word 3: the command. Word 4: corner 1's texel, with the colour table.
-          # Word 5: corner 0's, with the page. Word 6: corners 2 and 3. Word 7: the face's number in
-          # its high half.
-          def records(place, faces:, pictures:)
+          # Word 5: corner 0's, with the page. Word 6: corners 2 and 3. Word 7: in perspective,
+          # one less than the depths the face is one piece from (.one_piece_depth): with every
+          # corner in the window in its low half, and anywhere in the BOX in its high one.
+          def records(line, faces:, points:, pictures:)
+            vectors = packed_vectors(line.view, points)
             (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
               face = Face.read(faces, number)
               picture = pictures.fetch(face.slot)
-              sent_as_is = !always_clipped?(place, face, picture)
+              sent_as_is = !always_clipped?(line.place, face, picture)
               c0, c1, c2, c3 = face.points.map { |point| sent_as_is ? (point + 1) * KEPT_POINT_BYTES : 0 }
               t0, t1, t2, t3 = texels(face, picture).map { |u, v| u | (v << 8) }
+              window, box = vectors ? one_piece_depths(line.view, face, vectors) : [0, 0]
               [c1 | (c0 << 16), c2 | (c3 << 16), picture.window, RECORD_COMMAND,
-               t1 | picture.table, t0 | picture.page, t2 | (t3 << 16), number << 16]
+               t1 | picture.table, t0 | picture.page, t2 | (t3 << 16), window | (box << 16)]
             end
           end
 
           private
+
+          # What a drawing through +view+ packs +points+ to, a vector each, and the bits of it, or
+          # nil for a view with no perspective.
+          def packed_vectors(view, points)
+            return if view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
+
+            bits = self.class.point_bits(points, near: view.near, focal: view.focal)
+            [packed(points, self.class.middle_of(points), bits), bits]
+          end
+
+          # The depths +face+ is one piece from, as its record holds them: in the window and in the
+          # BOX, each one less, and held to the most the chip gives, which no corner then passes.
+          def one_piece_depths(view, face, packed)
+            vectors, bits = packed
+            corners = face.points.map { |point| vectors[point] }
+            [SCREEN, BOX].map do |region|
+              (self.class.one_piece_depth(corners, view, bits, region) - 1).clamp(0, 0xFFFF)
+            end
+          end
+
+          # A picture's size alone, as the rules read it where no record is made.
+          def shape_of(picture)
+            Picture.new(width: picture.width, height: picture.height, window: 0, table: 0, page: 0)
+          end
+
+          def picture_number(request, face)
+            (face.slot + request.slots[face.slot]).clamp(0, request.pictures.length - 1)
+          end
+
+          # Is +face+, showing +picture+, sent as one quadrangle from its own corners?
+          def sent_as_one?(request, face, picture, turned)
+            corners = face.points.map { |point| turned.points[point] }
+            return false if always_clipped?(request.line.place, face, picture)
+            return false unless corners.all? { |corner| drawable_by_chip?(corner) }
+            return true if request.view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
+
+            far_enough?(request, face, corners, turned)
+          end
+
+          def far_enough?(request, face, corners, turned)
+            window, box = one_piece_depths(request.view, face, [turned.vectors, turned.bits])
+            nearest = corners.map(&:depth).min
+            return true if nearest > box
+
+            left, top, right, bottom = request.clip
+            in_window = lambda do |corner|
+              corner.x.between?(left, right) && corner.y.between?(top, bottom)
+            end
+            nearest > window && corners.all?(&in_window)
+          end
 
           def clip_within(clip, area)
             [[clip[0], area[0]].max, [clip[1], area[1]].max, [clip[2], area[2]].min, [clip[3], area[3]].min]
@@ -294,16 +419,14 @@ module VBlank
             whole.map { |u, v| [[u - base_u, 255].min, [v - base_v, 255].min] }
           end
 
-          def face_triangles(request, face, kept, bits)
-            number = face.slot + request.slots[face.slot]
-            number = number.clamp(0, request.pictures.length - 1)
-            picture = request.pictures[number].first
-            corners = face.points.map { |point| kept[point] }
-            shape = Picture.new(width: picture.width, height: picture.height, window: 0, table: 0, page: 0)
-            if !always_clipped?(request.line.place, face, shape) && corners.all? { |corner| drawable_by_chip?(corner) }
+          def face_triangles(request, face, turned)
+            number = picture_number(request, face)
+            shape = shape_of(request.pictures[number].first)
+            corners = face.points.map { |point| turned.points[point] }
+            if sent_as_one?(request, face, shape, turned)
               quad_triangles(request.view, corners, texels(face, shape), number)
             else
-              clipped_triangles(request, face, corners, shape, number, bits)
+              clipped_triangles(request, face, corners, shape, number, turned.bits)
             end
           end
 
@@ -337,9 +460,10 @@ module VBlank
             list = clipped_corners(request.view, face, corners, bits)
             return [] if list.length < 3
 
-            FacePieces.triangles(corners: list, edges: request.clip, spans: Nodes::FillFace::PERSPECTIVE_NONE,
-                                 width: picture.width, height: picture.height, box: BOX)
-                      .map { |triangle| SentTriangle.new(picture: number, corners: triangle.corners) }
+            pieces = FacePieces.triangles(corners: list, edges: request.clip,
+                                          spans: request.view.perspective, width: picture.width,
+                                          height: picture.height, box: BOX)
+            pieces.map { |triangle| SentTriangle.new(picture: number, corners: triangle.corners) }
           end
 
           # The corners a slower face is cut to, as the corner list holds them ([x, y, u, v, w,
@@ -349,36 +473,46 @@ module VBlank
             if corners.none?(&:mark)
               return [] unless front?(view, corners)
 
-              return corners.zip(uvs).map { |corner, uv| [corner.x * 16, corner.y * 16, *uv, 0, 0] }
+              return corners.zip(uvs).map do |corner, uv|
+                [corner.x * 16, corner.y * 16, *uv, nearness_of(view, corner.depth, bits), 0]
+              end
             end
 
             list = cut_at_near(view, corners, uvs, bits)
             view.both_sides == 1 || polygon_area(list).positive? ? list : []
           end
 
+          def nearness_of(view, depth, bits)
+            return 0 if view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
+
+            self.class.nearness(depth, bits)
+          end
+
           def cut_at_near(view, corners, uvs, bits)
             near = self.class.near_depth(view.near, bits)
             (0...PlaceDrawing::CORNERS).flat_map do |k|
               after = (k + 1) % PlaceDrawing::CORNERS
-              here = corners[k].behind? ? [] : [screen_corner(view, corners[k], uvs[k])]
+              here = corners[k].behind? ? [] : [screen_corner(view, corners[k], uvs[k], bits)]
               next here if corners[k].behind? == corners[after].behind?
 
               front, back = corners[k].behind? ? [after, k] : [k, after]
-              here + [cut_corner(view, corners[front].turned, corners[back].turned, uvs[front], uvs[back], near)]
+              ends = [corners[front].turned, corners[back].turned]
+              here + [cut_corner(view, *ends, uvs[front], uvs[back], near, bits)]
             end
           end
 
-          def screen_corner(view, corner, uv)
+          def screen_corner(view, corner, uv, bits)
             x, y = corner.mark ? screen_position(view, *corner.turned) : [corner.x * 16, corner.y * 16]
-            [x, y, *uv, 0, 0]
+            [x, y, *uv, nearness_of(view, corner.turned[2], bits), 0]
           end
 
           # The corner where the edge from a corner in front to one behind crosses the near limit.
-          def cut_corner(view, front, back, front_uv, back_uv, near)
+          def cut_corner(view, front, back, front_uv, back_uv, near, bits)
             share = Int32.div_fix(Int32.sub(near, front[2]), Int32.sub(back[2], front[2]), 16)
             between = ->(from, to) { Int32.add(from, Int32.mul_fix(Int32.sub(to, from), share, 16)) }
             x, y = screen_position(view, between.call(front[0], back[0]), between.call(front[1], back[1]), near)
-            [x, y, between.call(front_uv[0], back_uv[0]), between.call(front_uv[1], back_uv[1]), 0, 0]
+            [x, y, between.call(front_uv[0], back_uv[0]), between.call(front_uv[1], back_uv[1]),
+             nearness_of(view, near, bits), 0]
           end
 
           # Where the processor puts a turned point on the screen, in sixteenths of a pixel.
@@ -419,18 +553,23 @@ module VBlank
             numbers.zip(arrow).reduce(0) { |sum, (number, part)| Int32.add(sum, Int32.mul_fix(number, part, 16)) }
           end
 
-          # The shape's points turned by the chip for +viewer+: [the fraction bits they were packed
-          # with, a KeptPoint for each].
+          # The shape's points turned by the chip for +viewer+ (Turned).
           def turn_points(request, viewer)
             view = request.view
             bits = self.class.point_bits(request.points, near: view.near, focal: view.focal)
             middle = self.class.middle_of(request.points)
             chip = configured_gte(view, viewer, middle, bits)
             near = self.class.near_depth(view.near, bits)
-            kept = request.points.each_slice(3).map do |point|
-              turn_point(chip, point.zip(middle).map { |at, mid| self.class.rounded(at - mid, bits) }, near)
+            vectors = packed(request.points, middle, bits)
+            turned = vectors.map { |vector| turn_point(chip, vector, near) }
+            Turned.new(bits: bits, vectors: vectors, points: turned)
+          end
+
+          # +points+ measured from +middle+ with +bits+ fraction bits, as the chip takes them.
+          def packed(points, middle, bits)
+            points.each_slice(PlaceDrawing::POINT_STRIDE).map do |point|
+              point.zip(middle).map { |at, mid| self.class.rounded(at - mid, bits) }
             end
-            [bits, kept]
           end
 
           # The chip with the matrix, the translation and the screen set for a drawing: the matrix's

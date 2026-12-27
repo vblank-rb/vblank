@@ -14,6 +14,10 @@ class TestPS1FaceNumbers < Minitest::Test
   # own, and routines with loops, run before the place is drawn and after.
   CROWD = 300
 
+  # The wall has a face far off to the side, which makes its shape too big for the maths chip
+  # (PS1::PlaceFaces.slow_reasons), so the face drawing whose numbers these are draws it, not the
+  # chip's loop.
+
   def self.game
     turns = PlaceGames.spins(false)
     VBlank.game("FACE NUMBERS", consoles: [:ps1]) do
@@ -29,6 +33,8 @@ class TestPS1FaceNumbers < Minitest::Test
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
         face point(-1.0, -1.0, 2.0), point(1.0, -1.0, 2.0), point(1.0, -1.0, 4.0), point(-1.0, -1.0, 4.0),
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+        face point(1000.0, 1.0, 2.0), point(1001.0, 1.0, 2.0), point(1001.0, 0.0, 2.0),
+             point(1000.0, 0.0, 2.0), picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
       end
       spins = table :spins, turns, width: :word
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
@@ -62,7 +68,7 @@ class TestPS1FaceNumbers < Minitest::Test
     main, quick = rom.built.memory_areas
     numbers = face_drawing_number_names(rom.built.source_program)
 
-    refute_empty numbers & (main.claims + quick.claims).map(&:name), "the face drawing keeps no number of a loop, so this shows nothing"
+    refute_empty numbers & quick.claims.map(&:name), "the face drawing keeps no number of a loop, so this shows nothing"
     assert_empty numbers & main.claims.map(&:name), "face drawing numbers left to main RAM"
   end
 

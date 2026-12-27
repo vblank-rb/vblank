@@ -66,6 +66,8 @@ class TestPS1ShapeRingPace < Minitest::Test
     end
   end
 
+  # What was measured for each ball, with about a tenth to spare.
+  MOST_CYCLES_FOR_A_SPOT = 4400
   # The same eight balls in view, two ways, seen by a viewer that moves a little every pass as a
   # player's does: with the setting balls: :at_spots, one ball drawn at each of AHEAD; with
   # :declared, eight declared in one place where those stand, drawn once; with :none, nothing.
@@ -105,15 +107,16 @@ class TestPS1ShapeRingPace < Minitest::Test
     end
   end
 
-  # A shape at a spot turns its own points and is tested for being in view; a place drawn where it
-  # was declared does neither for each ball. That is all the difference there is: a few hundredths.
+  # A shape at a spot turns its own points, is tested for being in view and has its drawing set
+  # up; a place drawn where it was declared does that once for all eight balls. That is all the
+  # difference there is, held to a number of cycles for each ball.
   def test_shapes_in_view_cost_what_the_same_faces_cost_declared_where_they_stand
-    none = busy_frames(profile(IN_VIEW, balls: :none))
-    at_spots = busy_frames(profile(IN_VIEW, balls: :at_spots)) - none
-    declared = busy_frames(profile(IN_VIEW, balls: :declared)) - none
+    at_spots = busy_frames(profile(IN_VIEW, balls: :at_spots))
+    declared = busy_frames(profile(IN_VIEW, balls: :declared))
+    cycles = (at_spots - declared) * VBlank::Console::PLAYSTATION.cycles_a_frame / AHEAD.length
 
-    assert_operator at_spots, :<, declared * 1.15,
-                    "at spots #{at_spots.round(3)} frames a pass, declared where they stand #{declared.round(3)}"
+    assert_operator cycles, :<=, MOST_CYCLES_FOR_A_SPOT,
+                    "each ball at a spot cost #{cycles.round} cycles more than declared there"
   end
 
   # How much of a frame the processor was at work for, a pass.

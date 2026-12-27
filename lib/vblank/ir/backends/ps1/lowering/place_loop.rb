@@ -13,13 +13,14 @@ module VBlank
           #
           # The data made for them: a record for each line; a place's points packed as the chip
           # reads them, for each number of fraction bits a line of it packs them with; its faces'
-          # records (PlaceFaces#records), for each list of pictures; and in RAM, the points as the
-          # last drawing turned them.
+          # records (PlaceFaces#records), for each list of pictures, and in perspective for each
+          # view its lines see it through, since the depths a face is one piece from depend on the
+          # view; and in RAM, the points as the last drawing turned them.
           module PlaceLoop
             # Which of Runtime::PlaceLoop's loops the lines written so far call for, or none.
-            def loop_sides
-              sides = loop_lines.keys.map { |line| line.view.both_sides == 1 ? :both_sides : :one_side }
-              Runtime::PlaceLoop::SIDES.keys & sides
+            def loop_variants
+              variants = loop_lines.keys.map { |line| Runtime::PlaceLoop::Variant.of(line.view) }
+              Runtime::PlaceLoop::VARIANTS & variants
             end
 
             private
@@ -101,8 +102,9 @@ module VBlank
               bits = PlaceFaces.point_bits(points, near: view.near, focal: view.focal)
               distance = PlaceFaces.projection_distance(view.focal)
               points_label = packed[[line.place, bits]] ||= "place points #{packed.length}"
-              records_key = [line.place, line.pictures.to_a]
-              records_label = records[records_key] ||= "place records #{records.length}"
+              key = records_key(line, bits)
+              made = { label: "place records #{records.length}", line: line }
+              records_label = records[key] ||= made
               slots = @lists.fetch(PlaceDrawing.name_of(line.place, :slots))
               raise LoweringError, "a place's slots are not words" unless slots.slot_bytes == 4
 
@@ -114,12 +116,23 @@ module VBlank
                 shift: 16 - bits, points: points_label, points_end: "#{points_label} end",
                 kept: kept_points_address(line.place),
                 faces: table_label(PlaceDrawing.name_of(line.place, :faces)),
-                records: records_label, records_end: "#{records_label} end",
+                records: records_label[:label], records_end: "#{records_label[:label]} end",
                 slots: slots.address + Runtime::Lists::HEADER,
                 pictures: face_picture_lists.fetch([line.pictures.to_a, nil]),
                 last_picture: line.pictures.to_a.length - 1, middle_x: view.middle_x,
                 middle_y: view.middle_y, focal: distance * PlaceDrawing::SUBPIXEL,
-                both_sides: view.both_sides }.fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
+                both_sides: view.both_sides,
+                spans: view.perspective }.fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
+            end
+
+            # What makes two lines read the same records: their place and pictures, and in
+            # perspective what the depths in them are worked out from.
+            def records_key(line, bits)
+              view = line.view
+              straight = view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
+              seen = [bits, view.middle_x, view.middle_y, view.focal, view.perspective]
+              seen = [] if straight
+              [line.place, line.pictures.to_a, seen]
             end
 
             # A place's points rounded up to a whole number of the threes the chip turns at a time.
@@ -151,9 +164,7 @@ module VBlank
                 asm.data_words(*loop_line_words(line, packed, records))
               end
               packed.each { |(place, bits), label| emit_packed_points(asm, label, place, bits) }
-              records.each do |(place, pictures), label|
-                emit_face_records(asm, label, place, pictures)
-              end
+              records.each_value { |made| emit_face_records(asm, made[:label], made[:line]) }
               [asm.section]
             end
 
@@ -174,16 +185,18 @@ module VBlank
               asm.data_words(*Array.new(6, 0))
             end
 
-            def emit_face_records(asm, label, place, names)
-              pictures = names.map do |name|
+            def emit_face_records(asm, label, line)
+              pictures = line.pictures.to_a.map do |name|
                 picture = face_pictures.fetch([name, nil])
                 window, table, page, = face_record(picture)
                 PlaceFaces::Picture.new(width: picture.width, height: picture.height, window: window,
                                         table: table, page: page)
               end
-              faces = table_values(PlaceDrawing.name_of(place, :faces))
+              faces = table_values(PlaceDrawing.name_of(line.place, :faces))
+              points = table_values(PlaceDrawing.name_of(line.place, :points))
               asm.label(label)
-              asm.data_words(*place_faces.records(place, faces: faces, pictures: pictures).flatten)
+              records = place_faces.records(line, faces: faces, points: points, pictures: pictures)
+              asm.data_words(*records.flatten)
               asm.label("#{label} end")
             end
           end

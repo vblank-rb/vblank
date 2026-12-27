@@ -165,11 +165,11 @@ class TestPS1PlacePartsPace < Minitest::Test
   # tenth with where each build's code falls in the cache.
   MOST = {
     still_floor_straight: { turning: 3, dividing: 55, choosing: 270, filling: 110 },
-    still_floor_in_perspective: { turning: 0, dividing: 70, choosing: 2200, filling: 2070 },
+    still_floor_in_perspective: { turning: 3, dividing: 140, choosing: 420, filling: 700 },
     floor_straight: { turning: 80, dividing: 60, choosing: 280, filling: 120 },
-    floor_in_perspective: { turning: 1600, dividing: 930, choosing: 2700, filling: 2600 },
+    floor_in_perspective: { turning: 80, dividing: 165, choosing: 445, filling: 820 },
     ring_straight: { turning: 90, dividing: 5, choosing: 365, filling: 155 },
-    ring_in_perspective: { turning: 1740, dividing: 850, choosing: 4270, filling: 1740 },
+    ring_in_perspective: { turning: 85, dividing: 5, choosing: 405, filling: 145 },
     rooms_straight: { points: 1800, choosing: 2640, filling: 2150 },
     rooms_in_perspective: { points: 2350, choosing: 3190, filling: 7580 }
   }.freeze
@@ -197,6 +197,14 @@ class TestPS1PlacePartsPace < Minitest::Test
 
   def test_floor_drawn_in_perspective
     assert_within_budget(:floor_in_perspective, PS1PlaceParts.measure(MOVING.fetch(:every_8_pixels), passes: 60))
+  end
+
+  # The faces far enough to be one piece go the loop's fast way, as a straight floor's do; the
+  # nearer ones are cut into cells the slower way, and are what most of this is.
+  def test_a_moving_floor_drawn_in_perspective_costs_no_more_than_1700_cycles_a_face
+    measured = PS1PlaceParts.measure(MOVING.fetch(:every_8_pixels), passes: 60)
+
+    assert_operator measured.drawing / measured.faces, :<=, 1700
   end
 
   def test_ring_of_shapes_drawn_straight = assert_within_budget(:ring_straight, ring(:none))

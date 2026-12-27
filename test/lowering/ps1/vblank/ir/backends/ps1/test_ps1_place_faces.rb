@@ -30,7 +30,8 @@ class TestPS1PlaceFaces < Minitest::Test
   # A game drawing one place of +points+ and +faces+ (each the numbers of its corners' points),
   # every face's picture 8 by 8 laid corner to corner unless +on_picture+ says otherwise.
   def self.game(points, faces, picture: PlaceGames::TILE, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]],
-                both_sides: false, at: nil, facing: nil, slot_change: false, near: 0.25)
+                both_sides: false, at: nil, facing: nil, slot_change: false, near: 0.25,
+                perspective: :none)
     listed = faces.map { |corners| { points: corners, picture: :tile, on_picture: on_picture.first(corners.length) } }
     VBlank.game("PLACE FACES", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
@@ -40,7 +41,8 @@ class TestPS1PlaceFaces < Minitest::Test
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
         change_picture :shape, slot: :tile, to: :other if slot_change && pressed(:start)
-        draw_place :shape, seen_by: eye, perspective: :none, near: near, both_sides: both_sides, at: at, facing: facing
+        draw_place :shape, seen_by: eye, perspective: perspective, near: near, at: at,
+                           facing: facing, both_sides: both_sides
       end
     end
   end
@@ -281,14 +283,16 @@ class TestPS1PlaceFaces < Minitest::Test
 
   # A record holds where its corners' points are kept, in the order 1, 0, 2, 3, eight bytes a point
   # past a first one kept for no point; the picture's window; the command; the corners' places on
-  # the picture, with the colour table by the first and the page by the second; and the face's
-  # number.
+  # the picture, with the colour table by the first and the page by the second; and, without
+  # perspective, nothing more.
   def test_a_record_is_the_faces_corners_texels_and_picture
     rules, request = rules_and_request(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]]))
     picture = PS1::PlaceFaces::Picture.new(width: 8, height: 8, window: 0xE2000000, table: 0x1234_0000, page: 0x0056_0000)
 
-    assert_equal [[0x0008_0010, 0x0020_0018, 0xE2000000, 0x2D00_0000, 0x1234_0008, 0x0056_0000, 0x0800_0808, 0]],
-                 rules.records(request.line.place, faces: request.faces, pictures: [picture])
+    record = [0x0008_0010, 0x0020_0018, 0xE2000000, 0x2D00_0000, 0x1234_0008, 0x0056_0000,
+              0x0800_0808, 0]
+
+    assert_equal [record], records_of(rules, request, [picture])
   end
 
   # A face the loop cannot send as it is names the point kept for no point, so it is always handed
@@ -298,7 +302,7 @@ class TestPS1PlaceFaces < Minitest::Test
     picture = PS1::PlaceFaces::Picture.new(width: 8, height: 8, window: 0, table: 0, page: 0)
     [{ slot_change: true }, { on_picture: [[0, 0], [264, 0], [264, 8], [0, 8]] }].each do |settings|
       rules, request = rules_and_request(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], **settings))
-      record = rules.records(request.line.place, faces: request.faces, pictures: [picture, picture]).first
+      record = records_of(rules, request, [picture, picture]).first
 
       assert_equal [0, 0], record.first(2), "#{settings.keys.first}"
     end
@@ -307,6 +311,106 @@ class TestPS1PlaceFaces < Minitest::Test
   # A face going the slow way is still drawn, its picture the one its slot shows.
   def test_a_face_whose_picture_the_game_changes_is_still_drawn
     refute_empty sent(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], slot_change: true))
+  end
+
+  # ### In perspective
+
+  def test_the_loop_takes_a_line_in_perspective
+    assert taken?(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], perspective: :every_16_pixels))
+  end
+
+  # Every face the loop sends in one piece is one the cells rule would send whole
+  # (FacePieces.one_cell?), so it bends its picture no more than that rule allows: faces of every
+  # size and lean, flat and not, anywhere in front that the box holds.
+  def test_a_face_sent_in_one_piece_bends_no_more_than_the_cells_rule
+    %i[every_16_pixels every_pixel].each do |perspective|
+      game = self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], perspective: perspective)
+      rules, request = rules_and_request(game)
+      random = Random.new(7)
+      whole = cut = 0
+      bent = (0...6000).reject do
+        drawing = request.with(points: any_face(random), faces: LISTED_FACE)
+        next (cut += 1) || true unless rules.one_piece?(drawing, 0)
+
+        whole += 1
+        one_cell?(rules, drawing)
+      end
+
+      assert_empty bent, "#{perspective}: #{bent.length} of #{whole} in one piece bend too far"
+      assert_operator whole, :>, 500, "#{perspective}: the faces tried are nearly all cut"
+      assert_operator cut, :>, 500, "#{perspective}: nearly every face tried is one piece"
+    end
+  end
+
+  # A far face goes in one piece, and a face close to the viewer does not.
+  def test_a_far_face_goes_in_one_piece_and_a_near_one_in_cells
+    ahead = lambda do |distance|
+      points = [[-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]].map { |x, y| [x, y, distance] }
+      game = self.class.game(points, [[0, 1, 2, 3]], perspective: :every_16_pixels)
+      rules, request = rules_and_request(game)
+      rules.one_piece?(request, 0)
+    end
+
+    assert ahead.call(8.0)
+    refute ahead.call(1.0)
+  end
+
+  # The largest face there is, the whole box, with its nearness changing as much as it is held
+  # to from its top to its bottom: the sums its slopes are worked out by stay inside a word.
+  def test_the_largest_faces_slopes_stay_inside_a_word
+    left, top, right, bottom = PS1::PlaceFaces::BOX.map { |line| line * 16 }
+    far = 1 << 20
+    near = far * 17
+    face = [[left, top, 0, 0, far], [right, top, 0, 0, far],
+            [right, bottom, 0, 0, near], [left, bottom, 0, 0, near]]
+    change = PS1::FacePieces::MOST_NEARNESS_CHANGE
+    places_down = (bottom - top) >> PS1::FacePieces::PLACE_SHIFT
+    down = (change << PS1::FacePieces::SLOPE_SHIFT) / places_down
+
+    assert_equal [0, down], PS1::FacePieces.nearness_slopes(face)
+  end
+
+  # One face of the four points, its picture's corners as #game lays them.
+  LISTED_FACE = Ractor.make_shareable(
+    [0, 0, 0, 0, 0, 1, 8 << 16, 0, 0, 2, 8 << 16, 8 << 16, 0, 3, 0, 8 << 16, 0]
+  )
+
+  # The points of a face somewhere in front: a square of some size turned any way, at any depth
+  # and as far to a side as the box reaches, and one in four with a corner out of its plane.
+  private def any_face(random)
+    depth = 0.5 * (80.0**random.rand)
+    middle = [depth * random.rand(-3.0..3.0), depth * random.rand(-1.5..1.5), depth]
+    across, down = two_arrows(random)
+    half = 0.125 * (16.0**random.rand)
+    corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map do |right, under|
+      middle.zip(across, down).map { |at, a, d| at + (half * ((right * a) + (under * d))) }
+    end
+    corners[2] = corners[2].map { |at| at + random.rand(-half..half) } if random.rand(4).zero?
+    corners.flatten.map { |number| (number * ONE).round }
+  end
+
+  # Two arrows one long, square to each other, pointing any way.
+  private def two_arrows(random)
+    any = -> { Array.new(3) { random.rand(-1.0..1.0) } }
+    unit = ->(arrow) { arrow.map { |part| part / Math.sqrt(arrow.sum { |n| n * n }) } }
+    first = unit.call(any.call)
+    other = any.call
+    along = first.zip(other).sum { |a, b| a * b }
+    [first, unit.call(other.zip(first).map { |part, a| part - (along * a) })]
+  end
+
+  # Would the cells rule send the face of +drawing+, whole on the screen or not, as one piece?
+  private def one_cell?(rules, drawing)
+    view = drawing.view
+    bits = PS1::PlaceFaces.point_bits(drawing.points, near: view.near, focal: view.focal)
+    corners = rules.kept_points(drawing).first(4).map do |point|
+      [point.x * 16, point.y * 16, 0, 0, PS1::PlaceFaces.nearness(point.depth, bits)]
+    end
+    PS1::FacePieces.one_cell?(corners, drawing.view.perspective)
+  end
+
+  private def records_of(rules, request, pictures)
+    rules.records(request.line, faces: request.faces, points: request.points, pictures: pictures)
   end
 
   private def area(triangle)

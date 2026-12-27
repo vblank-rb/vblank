@@ -96,10 +96,12 @@ module VBlank
           MOST_CORNERS = 24
 
           # The sides a cell a face in perspective is cut into may have each way, as powers of two of
-          # pixels (#cell_side_shifts): from the least, 8, to the most, 512, which is wider than the
-          # screen, so a face given it that way is not cut that way at all.
+          # pixels (#cell_side_shifts): from the least, 8, to the most, 1,024. The most is longer
+          # than any face the chip is sent, clipped to a box 1,023 wide (MOST_TRIANGLE_WIDTH)
+          # and 511 tall, so a face given it that way is not cut that way at all. A face that is one
+          # cell is therefore sent whole, however much of that box it covers.
           LEAST_CELL_SHIFT = 3
-          MOST_CELL_SHIFT = 9
+          MOST_CELL_SHIFT = 10
 
           # How far the place on the picture a cell shows may be off on the screen by #cell_side_shifts'
           # sum, as a power of two of pixels: four, and two for a face the interpreter works out at every
@@ -124,11 +126,23 @@ module VBlank
           # How far Newell's sums are moved up before the divide makes them slopes with SLOPE_BITS.
           SLOPE_SHIFT = SLOPE_BITS - NEARNESS_CHANGE_BITS + 4 - PLACE_SHIFT
 
-          # Must hold for #nearness_slopes and #cell_side_shifts: Newell's sums over a face on the screen,
-          # its places in quarter pixels and its shares held, moved up SLOPE_SHIFT places, and a slope times
-          # the most side each way, added, each stay a positive word.
-          screen_places = (Console::PLAYSTATION.screen_size.max * 16) >> PLACE_SHIFT
-          raise "a face's Newell sums overflow a word" unless ((4 * MOST_NEARNESS_CHANGE * screen_places) << SLOPE_SHIFT) < (1 << 31)
+          # The most a triangle's corners may be apart, across and down, for the chip to draw it
+          # (psx-spx, "GPU Render Polygon Commands"), and so the widest and tallest clip box.
+          MOST_TRIANGLE_WIDTH = 1023
+          MOST_TRIANGLE_HEIGHT = 511
+
+          # Must hold for #nearness_slopes: Newell's sum over a face in the widest clip box, its
+          # places in quarter pixels and its shares held, moved up SLOPE_SHIFT places, stays a
+          # positive word. The sum is twice an area, the places one way by the shares, so at most
+          # twice the box's width by the most share; the sums on the way to it may wrap, which
+          # leaves it the same. It fits by about a part in a thousand: a box a pixel wider would
+          # not.
+          box_places = (MOST_TRIANGLE_WIDTH * 16) >> PLACE_SHIFT
+          unless ((2 * MOST_NEARNESS_CHANGE * box_places) << SLOPE_SHIFT) < (1 << 31)
+            raise "a face's Newell sums overflow a word"
+          end
+          # Must hold for #cell_side_shifts: a slope times the most side each way, added, stays a
+          # positive word.
           raise "a cell's sum overflows a word" unless (2 * MOST_SLOPE) << MOST_CELL_SHIFT < (1 << 31)
 
           # The bits of fraction in the share of an edge a cut is along.
@@ -249,14 +263,10 @@ module VBlank
           # pixels allowed with those bits. A sum past that before it is multiplied by the longer side
           # fails at once, which keeps the product inside a word.
           def cell_side_shifts(face, spans)
-            least_x, most_x = face.map { |corner| corner[X] }.minmax
-            least_y, most_y = face.map { |corner| corner[Y] }.minmax
-            across = Int32.sub(most_x, least_x)
-            down = Int32.sub(most_y, least_y)
-            off = spans == 1 ? EVERY_PIXEL_OFF_PIXELS_SHIFT : OFF_PIXELS_SHIFT
-            longer = Int32.shift_right([across, down].max, 4)
-            return [MOST_CELL_SHIFT, MOST_CELL_SHIFT] if Int32.mul(nearness_change(face), longer) <= Int32.shift_left(1, NEARNESS_CHANGE_BITS + 2 + off)
+            return [MOST_CELL_SHIFT, MOST_CELL_SHIFT] if one_cell?(face, spans)
 
+            across, down = reach(face)
+            off = off_pixels_shift(spans)
             slope_x, slope_y = nearness_slopes(face)
             bound = Int32.shift_left(1, SLOPE_BITS + 2 + off)
             within = lambda do |across_shift, down_shift|
@@ -283,6 +293,24 @@ module VBlank
             end
             best || [LEAST_CELL_SHIFT, LEAST_CELL_SHIFT]
           end
+
+          # Is +face+ one cell, sent as it is (#cell_side_shifts's first question)?
+          def one_cell?(face, spans)
+            longer = Int32.shift_right(reach(face).max, 4)
+            allowed = Int32.shift_left(1, NEARNESS_CHANGE_BITS + 2 + off_pixels_shift(spans))
+            Int32.mul(nearness_change(face), longer) <= allowed
+          end
+
+          # How far the corners of +face+ reach, across and down, in sixteenths.
+          def reach(face)
+            [X, Y].map do |number|
+              least, most = face.map { |corner| corner[number] }.minmax
+              Int32.sub(most, least)
+            end
+          end
+
+          # How many pixels a picture in perspective with +spans+ may be off by, as a power of two.
+          def off_pixels_shift(spans) = spans == 1 ? EVERY_PIXEL_OFF_PIXELS_SHIFT : OFF_PIXELS_SHIFT
 
           # The least shift, from LEAST_CELL_SHIFT to MOST_CELL_SHIFT, whose side cuts a reach of +reach+
           # sixteenths into one cell (#cells_along). A greater one cuts it the same way, and its side, held
@@ -315,10 +343,9 @@ module VBlank
           # the plane's: by Newell's sums round the corners, nx = the sum of y e' - y' e, ny of e x'
           # - e' x and nz of x y' - x' y (twice the face's area), each corner and the next, the
           # slopes -nx / nz and -ny / nz. The places are the corners' in quarter pixels
-          # (PLACE_SHIFT), in the clip box once the face is clipped. With the screen for the box
-          # every product and sum stays inside a word (the check at the top of the module); a face
-          # in perspective cut to a wider box needs them sized again. A face of no area has no
-          # slope.
+          # (PLACE_SHIFT), in the clip box once the face is clipped. In the widest box every sum
+          # still comes out inside a word (the check at the top of the module). A face of no area
+          # has no slope.
           def nearness_slopes(face)
             least = face.map { |corner| corner[NEARNESS] }.min
             over = [Int32.shift_right(least, NEARNESS_CHANGE_BITS), 1].max

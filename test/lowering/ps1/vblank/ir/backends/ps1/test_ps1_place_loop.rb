@@ -277,6 +277,98 @@ class TestPS1PlaceLoop < Minitest::Test
     PS1::PlaceFaces.new(program).kept_points(requests.first)
   end
 
+  # ### In perspective, where a face far enough goes the fast way and a nearer one is cut into cells
+
+  # A floor of small faces, from behind the viewer to far off: +across+ faces by +deep+, each
+  # +side+ wholes square, a whole below the eye.
+  def self.tiles(across, deep, side)
+    points = (0..deep).flat_map do |row|
+      z = ((deep - row) * side) - 1.0
+      (0..across).map { |column| [(column - (across / 2.0)) * side, -1.0, z] }
+    end
+    faces = (0...deep).flat_map do |row|
+      (0...across).map do |column|
+        at = (row * (across + 1)) + column
+        [at, at + 1, at + across + 2, at + across + 1]
+      end
+    end
+    [points, faces]
+  end
+
+  # Lines drawn in perspective, each with the others of its settings.
+  def self.deep(*lines) = lines.map { |line| { perspective: :every_16_pixels, **line } }
+
+  def test_a_floor_in_perspective
+    points, faces = self.class.tiles(8, 12, 1.5)
+    %i[every_16_pixels every_8_pixels every_pixel].each do |perspective|
+      assert_loop_draws_as_interpreter(points: points, faces: faces, step: [0.11, 0.07], frames: 8,
+                                       lines: [{ perspective: perspective }])
+    end
+  end
+
+  def test_near_walls_and_floor_in_perspective
+    faces = [SQUARE_FACE, FLOOR_FACE, SQUARE_FACE, WALL_FACE]
+    assert_loop_draws_as_interpreter(points: FLOOR_AND_WALLS, faces: faces, step: [0.07, 0.04],
+                                     lines: self.class.deep({}), frames: 16)
+  end
+
+  def test_a_window_and_both_sides_in_perspective
+    points, faces = self.class.tiles(6, 8, 2.0)
+    lines = self.class.deep({ window: [60, 120, 260, 220] },
+                            { both_sides: true, at: [0.0, 3.0, 4.0] })
+    assert_loop_draws_as_interpreter(points: points, faces: faces, lines: lines,
+                                     step: [0.09, 0.05], frames: 8)
+  end
+
+  # A floor far wider than a small window: many of its faces are far enough to be one piece
+  # only with every corner in the window, and some of them are partly or wholly outside it.
+  def test_faces_about_as_far_as_one_piece_in_and_out_of_a_window
+    points, faces = self.class.tiles(20, 8, 2.0)
+    assert_loop_draws_as_interpreter(points: points, faces: faces, step: [0.09, 0.05], frames: 8,
+                                     lines: self.class.deep({ window: [100, 80, 220, 200] }))
+  end
+
+  # Lines of one place with and without perspective, and one drawn from both sides: every loop.
+  def test_lines_in_perspective_and_straight
+    faces = [SQUARE_FACE, FLOOR_FACE, WALL_FACE]
+    lines = [{ perspective: :none },
+             { perspective: :every_16_pixels, window: [0, 120, 320, 240] },
+             { perspective: :every_8_pixels, both_sides: true, window: [0, 0, 160, 120] }]
+    assert_loop_draws_as_interpreter(points: FLOOR_AND_WALLS, faces: faces, lines: lines,
+                                     step: [0.07, 0.04], frames: 8)
+  end
+
+  def test_a_floor_past_the_chips_reach_in_perspective
+    floor = [[-40.0, -1.0, 4.0], [40.0, -1.0, 4.0], [40.0, -1.0, -3.0], [-40.0, -1.0, -3.0]]
+    assert_loop_draws_as_interpreter(points: floor, lines: self.class.deep({}), step: [0.07, 0.0])
+  end
+
+  # Walls seen square on, or nearly, two wholes ahead: the left and right edges, half the height,
+  # and how much farther the right edge is. They are from about 500 pixels wide to past the widest
+  # box the chip draws across, 1,023, and up to past its tallest, 511. A wall this nearly square on
+  # is one cell, sent whole however wide it is.
+  WIDE_WALLS = Ractor.make_shareable(
+    [[-3.0, 3.45, 0.5, 0.0], [-3.0, 3.45, 0.5, 0.05], [-3.2, 3.2, 3.2, 0.0],
+     [-6.0, 6.0, 1.0, 0.0], [-6.5, 6.5, 3.5, 0.0]]
+  )
+
+  def test_a_wide_wall_seen_square_on_in_perspective
+    WIDE_WALLS.each do |left, right, high, lean|
+      wall = [[left, high, 2.0], [right, high, 2.0 + lean], [right, -high, 2.0 + lean],
+              [left, -high, 2.0]]
+      %i[every_16_pixels every_pixel].each do |perspective|
+        assert_loop_draws_as_interpreter(points: wall, frames: 3, step: [0.013, 0.0],
+                                         lines: [{ perspective: perspective }])
+      end
+    end
+  end
+
+  def test_a_face_that_is_not_flat_in_perspective
+    warped = [[-1.0, 1.0, 3.0], [1.0, 1.0, 5.0], [1.0, -1.0, 3.0], [-1.0, -1.0, 5.0]]
+    assert_loop_draws_as_interpreter(points: warped, step: [0.15, 0.0], frames: 10,
+                                     lines: [{ perspective: :every_8_pixels }])
+  end
+
   # The loop's picture is compared like any other: a fill with its rule a pixel out fails the run.
   class ShiftedFill < PS1::PolygonFill
     def paint(screen, corners, area, picture, pixels)

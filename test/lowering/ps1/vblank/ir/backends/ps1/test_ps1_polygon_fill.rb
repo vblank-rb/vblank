@@ -33,7 +33,11 @@ class TestPS1PolygonFill < Minitest::Test
   # pass over this one through a window whose top is row 79, though the interpreter's fill, which takes
   # a row only when the face covers its middle, draws nothing there.
   def test_a_face_reaching_halfway_into_its_windows_first_row_fills_that_row
-    screen = PS1::CheckedRun.new.run(PlaceGames.strip_reaching_into_window_row, frames: 2).screen
+    game = PlaceGames.strip_reaching_into_window_row
+    rules = PS1::PlaceFaces.new(game)
+    refute rules.lines.any? { |line| rules.takes?(line) }, "the maths chip would place the corners its own way"
+
+    screen = PS1::CheckedRun.new.run(game, frames: 2).screen
 
     refute_equal VBlank::Testing.shown(:black), screen.pixel(120, 79)
     assert_equal VBlank::Testing.shown(:black), screen.pixel(120, 80)

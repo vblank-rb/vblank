@@ -10,8 +10,6 @@ module VBlank
         faces: "It draws a list of faces (`faces:`).",
         pack: "Its place is read from a data pack with `faces_used:`.",
         lit: "It is drawn lit. Give it `lit: false` to draw it the faster way.",
-        perspective: "It is drawn in perspective. Give it `perspective: :none` to draw it the " \
-                     "faster way.",
         points: "Its place has too many points.",
         numbers: "A face names a point or a picture that the place does not have. Check the " \
                  "data that the pack unpacks.",

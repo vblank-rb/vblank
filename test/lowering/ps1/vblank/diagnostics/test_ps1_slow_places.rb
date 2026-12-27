@@ -31,15 +31,15 @@ class TestPS1SlowPlaces < Minitest::Test
   end
 
   def test_a_line_drawn_the_faster_way_is_not_named
-    refute_match(/slower way/, notes(built(2.0, [{ perspective: :none }])))
+    refute_match(/slower way/, notes(built(2.0, [{ perspective: :none }, {}])))
   end
 
   def test_each_slower_line_is_named_with_why
-    said = notes(built(2.0, [{ perspective: :none }, {}]))
+    said = notes(built(2.0, [{}, { faces: [0] }]))
 
     assert_match(/slower way: 1 line\b/, said)
     assert_match(/test_ps1_slow_places\.rb:\d+ +lines\.each/, said)
-    assert_match(/perspective: :none/, said)
+    assert_match(/`faces:`/, said)
   end
 
   def test_a_shape_too_big_is_told_how_big_it_can_be
@@ -50,9 +50,9 @@ class TestPS1SlowPlaces < Minitest::Test
   end
 
   def test_the_same_as_data
-    rom = built(2.0, [{}])
+    rom = built(2.0, [{ faces: [0] }])
     lines = VBlank::Diagnostics::BuildNotes.as_json(rom).fetch(:slow_places)
 
-    assert_equal ["perspective"], lines.first.fetch(:why)
+    assert_equal ["faces"], lines.first.fetch(:why)
   end
 end

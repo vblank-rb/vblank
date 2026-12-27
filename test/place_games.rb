@@ -688,6 +688,10 @@ module PlaceGames
       place :wall do
         face point(-1.0, 1.0, 55.0), point(1.0, 1.0, 55.0), point(1.0, 0.25, 55.0), point(-1.0, 0.25, 55.0),
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+        # Far behind the viewer, so it draws nothing: it makes the place too big for the
+        # PlayStation's maths chip, whose console then fills the strip by its statements.
+        face point(-600.0, 1.0, -300.0), point(600.0, 1.0, -300.0), point(600.0, 0.25, -300.0),
+             point(-600.0, 0.25, -300.0), picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
       end
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
