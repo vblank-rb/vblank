@@ -1082,9 +1082,11 @@ module VBlank
         groups.transform_values! { |items| make_array(node, items) }.tap { |made| @builder.note_hash_made_in_walk(made) }
       end
 
-      # The items of the Arrays that the blocks of `flat_map` gave, joined.
+      # The items of the Arrays that the blocks of `flat_map` gave, joined. An Array written out
+      # with a value the game works out is a PlayedArray, whose items are each Taken as they were.
       def joined_items(node, arrays)
         arrays.flat_map do |each|
+          each = each.items if each.is_a?(Walk::PlayedArray)
           refuse_not_built!(node, "`flat_map` given a block that gives something other than an Array") unless each.instance_of?(Array)
           refuse_not_built!(node, "`flat_map` given a block that gives a value the game works out") if each.any? { |item| played?(item) }
           each

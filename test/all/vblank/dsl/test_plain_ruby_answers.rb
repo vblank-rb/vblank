@@ -5775,6 +5775,44 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # An Array the build knows, whose block gives what the game works out: the items are as they
+  # were as each block ran, as Ruby keeps them.
+  def test_flat_map_of_a_known_array_given_values_the_game_works_out
+    agrees("the number as it was when the block ran", reads: %i[m n s], passes: 5, on: COMPILER) do
+      m = n = s = 0
+      r = [0]
+      game_loop do
+        s += 1
+        r = [1, 2].flat_map { |v| [v, s, v + s] } if s.odd?
+        s += 10
+        m = (100 * r.size) + r.sum
+        n = r.last
+      end
+    end
+    agrees("a block that changes what it gives", reads: %i[m n], passes: 4, on: COMPILER) do
+      m = n = s = 0
+      r = [0]
+      game_loop do
+        r = [5, 7].flat_map do |v|
+          s += 1
+          [v, s]
+        end
+        m = (1000 * r[1]) + r[3]
+        n = r.sum
+      end
+    end
+    agrees("a nil beside a value the game works out", reads: %i[m n], passes: 4, on: COMPILER) do
+      m = n = s = 0
+      r = [0]
+      game_loop do
+        s += 1
+        r = [1, 2].flat_map { |v| [nil, s + v] } if s.odd?
+        m = (10 * r.size) + (r[0].nil? ? 1 : 0)
+        n = r.last
+      end
+    end
+  end
+
   # A name that holds one of several Arrays, one of them a copy sorted or cut to a count the
   # build knows.
   def test_a_copy_cut_to_a_count_the_build_settles
