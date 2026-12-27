@@ -686,7 +686,8 @@ module VBlank
       # background's edge shows what a scroll there shows. A status bar and the letters of
       # `draw_text` and `draw_number` stay where they are, as the part of the screen that holds the
       # score, and so does a sprite declared `fixed: true`, and a turning background, which turns
-      # about a point and does not scroll.
+      # about a point and does not scroll. The sprites of an Array of things `drawn_as` pictures
+      # move too: `fixed: true` is for one `sprite`, so none of an Array's can stay still.
       #
       # In a game with both kinds of screen there is still one camera, and it moves whichever
       # screen is up, each in that screen's own way. Where one screen left it is where the next
@@ -757,7 +758,9 @@ module VBlank
         add_camera_to_scrolls_in_place(moved)
         cameras.each { |node| keep_camera(node, moved) }
         across, down = @sprite_camera
-        @program.walk.select { |node| moved_by_tiled_camera_object?(node) }.each do |object|
+        # A drawn Array's sprites are declared before the game starts, apart from the tree.
+        trees = [@program, *@boot_inits]
+        trees.flat_map { |tree| tree.walk.select { |node| moved_by_tiled_camera_object?(node) } }.each do |object|
           object.x = Build.binop(:-, object.x, Build.var_ref(across))
           object.y = Build.binop(:-, object.y, Build.var_ref(down))
         end

@@ -179,7 +179,9 @@ end would cut the walk short (or, newest first, carry it past where it ends).
 hardware sprite at its x and y: `<<` shows one, a removal hides it, and the console composites them.
 Each thing then also has a collision box (its x and y plus the picture's size), so
 `s.overlaps?(other)`, the screen-edge tests (`s.off_screen?`, `s.below_bottom?` and the rest) and
-`s.clamp_to_screen` work for each. `drawn_as` on a Struct with no `x` or `y` is refused. An Array
+`s.clamp_to_screen` work for each. `camera` moves these sprites as it moves every sprite, and the
+numbers the game keeps do not change; `fixed: true` is for one `sprite`, so none of an Array's can
+stay still. `drawn_as` on a Struct with no `x` or `y` is refused. An Array
 made inside a `scene` belongs to the scene: its sprites show only while that scene is active.
 
 **Such an Array holds one kind of thing**, so keep an Array for each kind. A number or `nil` in it
