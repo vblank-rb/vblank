@@ -233,6 +233,11 @@ module CompilerFaults
           "sharing.each { |site| add_spots_reached(site, held) }", "", "nil_answers"),
     fault("a read stops the game though a line shown before its use is Ruby's to play", "nil_answers",
           "@unproven[site] -= 1 if since.all? { |statement| unseen?(statement, name) }", "@unproven[site] -= 1", "nil_answers"),
+    fault("a place one side of || shows is not nil is taken as not nil", "nil_calls",
+          "known.product(others).filter_map do |one, other|", "(known + others).filter_map do |one, other|\n          next one unless choice_of(one.value)",
+          "nil_operators"),
+    fault("a place both sides of || show is not nil is taken as maybe nil", "nil_calls",
+          "next one unless several", "next unless several", "either_test_narrows_cost"),
     fault("an answer put in a place is not followed there", "kinds", "@builder.nil_answers.flow(value, @handle)", "", "nil_answers"),
     # Order of evaluation.
     fault("the right side of && runs whatever the left gave", "branches", "unless acts?(written) || (made?(@self) && @self.building?)", "unless made?(@self) && @self.building?",

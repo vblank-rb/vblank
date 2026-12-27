@@ -122,11 +122,13 @@ module VBlank
         tested(one | other, held: known_of_either(known_by(one).held, known_by(other).held), failed: known_by(one).failed + known_by(other).failed)
       end
 
-      # What +known+ and +others+ say of one place that is one of several objects, where one or the
-      # other holds: the members of both.
+      # What +known+ and +others+ say where one or the other holds: of each place both speak of,
+      # that it is not nil, and for one that is one of several objects, the members of both.
       def known_of_either(known, others)
         known.product(others).filter_map do |one, other|
-          next unless choice_of(one.value) && choice_of(other.value) && same_place?(one.value, other.value)
+          several = choice_of(one.value)
+          next unless !several == !choice_of(other.value) && same_place?(one.value, other.value)
+          next one unless several
 
           members = [*choice_of(one.value).members, *choice_of(other.value).members].uniq(&:first).sort_by(&:first)
           or_nil = [one, other].any? { |each| !proves_present?(each.value) }
