@@ -756,11 +756,10 @@ module VBlank
             # The label of the table of +bg+'s map number +which+, made with the art (#picture_sections).
             def grid_label(bg, which) = (@grids[[bg.object_id, which]] ||= ["tiles grid #{@grids.length}", bg, which]).first
 
-            # SceneryWrites#for_background for a change made on a plane. Where scenes each put
-            # a background of their own on one plane, the change to a scene's background is made
-            # only while its scene is up: the plane holds another's until then, and the scene
-            # comes back with its background as declared (Reference#take_over), with the scroll
-            # the game holds written again (#emit_writes_on_put_up).
+            # SceneryWrites#for_background for a scroll, which moves a plane. Where scenes each put
+            # a background of their own on one plane, a scene's background is scrolled only while
+            # its scene is up: the plane holds another's until then, and the scene comes back with
+            # the scroll the game holds written again (#emit_writes_on_put_up).
             def for_background_on_plane(node)
               for_background(node) do |bg|
                 next yield(bg) unless plane_shared_by_scenes?(bg)
@@ -826,7 +825,7 @@ module VBlank
                 written = PickedTile.written(node, number)
                 return written && emit_set_tile(written)
               end
-              for_background_on_plane(node) { |bg| emit_set_tile_of(bg, node) }
+              for_background_change(node) { |bg| emit_set_tile_of(bg, node) }
             end
 
             def emit_set_tile_of(bg, node)
