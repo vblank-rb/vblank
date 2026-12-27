@@ -117,9 +117,11 @@ module VBlank
           @strip = strip_rows
           @digits = ("0".."9").to_h { |digit| [digit, drawn_words(digit)] }
           @frame_word = drawn_words("frame ")
-          @ffmpeg = IO.popen([@commands.fetch(FFMPEG), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                              "-s", "#{@width}x#{LABEL_STRIP_HEIGHT + @picture_height}", "-r", @frame_rate.to_s, "-i", "-",
-                              "-pix_fmt", "yuv420p", "-c:v", "libx264", @out], "wb")
+          command = VideoEncoding.picture_pipe(
+            @commands.fetch(FFMPEG), pixel_format: "rgb24", width: @width,
+            height: LABEL_STRIP_HEIGHT + @picture_height, rate: @frame_rate, out: @out
+          )
+          @ffmpeg = IO.popen(command, "wb")
         end
 
         # One frame's pixels: the strip with the frame's number, then the pictures a row at a time,

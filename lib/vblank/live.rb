@@ -19,6 +19,9 @@ require_relative "live/write_failure"  # Why a file could not be written, in wor
 require_relative "live/input_recording" # A play kept as its buttons and clock, after the state it began from
 require_relative "live/input_recorder"  # What the window and session record a play with
 require_relative "live/input_replay"    # A recording played again with no window
+require_relative "live/video_work_folder" # The folder a video is made in, removed after
+require_relative "live/recording_video" # A recording made into an MP4 with its sound
+require_relative "live/video_job"      # A video made in a Ractor, one at a time
 require_relative "live/session"        # The game played a pass at a time through a device
 require_relative "live/headless"       # A device with no screen, whose clock a test moves
 require_relative "live/bot_device"     # A device with no person, whose buttons a bot chooses

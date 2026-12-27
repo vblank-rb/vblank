@@ -23,6 +23,7 @@ require_relative "diagnostics/clipping"          # Sound cut off at the most a m
 require_relative "diagnostics/sound_names"       # Which effects a cartridge started each frame, and its song, by name
 require_relative "diagnostics/played_cartridge_file" # A reader's cartridge file and its emulator, shut in order
 require_relative "diagnostics/verifier"          # Real pixels and real sound read back through the emulator
+require_relative "diagnostics/video_encoding"    # How ffmpeg is asked for an MP4
 require_relative "diagnostics/film"              # A film of one cartridge running, or two side by side, as an MP4
 require_relative "diagnostics/film_reel"         # A film's pictures put together and handed to ffmpeg as they arrive
 require_relative "diagnostics/film_cartridge"    # One side of a film, brought to its first frame with a save folder of its own

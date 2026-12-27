@@ -58,6 +58,14 @@ module VBlank
       # How many frame boundaries it holds readings for.
       def frames = runs.sum(&:count)
 
+      # The console of the build that made it, as its first state names it; nil where it has none.
+      def console = build_words&.first&.to_sym
+
+      # Which build of the game made it: the digest its first state names (Network::Fingerprint).
+      def digest = build_words&.last
+
+      private def build_words = runs.first&.state&.match(/\Avblank-state \d+\nbuild (\S+) (\S+)\n/)&.captures
+
       # Whether it was stopped, rather than cut off where its program was.
       def complete? = @complete
 

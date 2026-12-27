@@ -470,9 +470,9 @@ module VBlank
       # they are, not made again. The sound is exactly as long as the pictures.
       def add_sound(pictures, film_sound, dir, out)
         wav = film_sound.write_wav(File.join(dir, "sound.wav"))
-        system(@commands.fetch(FFMPEG), "-y", "-loglevel", "error", "-stream_loop", (film_sound.showings - 1).to_s,
-               "-i", pictures, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-               out, exception: true)
+        system(*VideoEncoding.join(@commands.fetch(FFMPEG), pictures: pictures, sound: wav, out: out,
+                                   picture_input: ["-stream_loop", (film_sound.showings - 1).to_s]),
+               exception: true)
       end
 
       def refuse_bad_sides!(sides)

@@ -731,6 +731,17 @@ module VBlank
         @sdl.SDL_Quit
       end
 
+      # The folder the operating system keeps for vblank and +name+, made if it is not there; nil
+      # when it cannot be made. It opens no window.
+      def self.pref_folder(name, sdl: binding_for(nil))
+        found = sdl.SDL_GetPrefPath("vblank", name)
+        return nil if found.null?
+
+        path = found.to_s
+        sdl.SDL_free(found)
+        path
+      end
+
       # The binding: SDL3's functions as Ruby methods, made the first time a window is asked for
       # and kept for each library file, one set for each Ractor (Fiddle's handles are its own).
       def self.binding_for(library)
@@ -943,14 +954,7 @@ module VBlank
 
       # The folder the operating system keeps for vblank and +name+, as SDL finds it and makes it if
       # it is not there; nil when it cannot be made.
-      def pref_folder(name)
-        found = @sdl.SDL_GetPrefPath("vblank", name)
-        return nil if found.null?
-
-        path = found.to_s
-        @sdl.SDL_free(found)
-        path
-      end
+      def pref_folder(name) = SDL.pref_folder(name, sdl: @sdl)
 
       # How many of the screen's pixels a point of the window is: two on a Retina screen.
       def pixel_density = [@sdl.SDL_GetWindowPixelDensity(@window), 1.0].max

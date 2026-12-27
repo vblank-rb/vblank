@@ -939,8 +939,35 @@ module VBlank
 
       A film says its own presses, frames and pictures. With a film, use only
       --sound, --out, --console and --on.
+
+      A video of a recording
+
+        vblank film pong.rb --recording FILE
+
+      vblank run records your play when you press F8. This command makes an MP4
+      of one recording, with its sound, at the speed of the console. GAME is the
+      game file that the recording was made with. If the game changed after that,
+      the command cannot make the video. The recordings are in a folder named
+      recordings, in the folder that vblank keeps for the game. On a Mac, that
+      is in ~/Library/Application Support/vblank/.
+
+      The video goes beside the recording, with the same name and .mp4 at the
+      end. A video that is there already is not replaced. Only ffmpeg 5.1 or
+      later is necessary. Ctrl-C stops the work. While it works, it needs free
+      space beside the video, about 690 MB for each hour of the recording.
+
+        --recording FILE         The recording. Use only --out, --console,
+                                 --set, --slice, --shell and --pack-folder
+                                 with it.
+        --shell                  The recording was made with vblank run
+                                 --shell. The data pack that play made is
+                                 read, so play the game once first.
+        --pack-folder DIR        With --shell, the folder of the data pack.
     TEXT
     options_for_playing
+    option :recording, banner: "FILE"
+    option :shell, type: :boolean
+    option :pack_folder, banner: "DIR"
     option :frames, banner: "N"
     option :beside, banner: "OTHER"
     option :sound, type: :string, banner: "WHICH", lazy_default: VBlank::Diagnostics::FilmSound::EVERY_SIDE
@@ -951,6 +978,13 @@ module VBlank
       # The words are read by now. A film's code or a game's can require minitest/autorun
       # (vblank/testing does), which reads ARGV as the process exits and would refuse the options.
       ARGV.clear
+      return film_recording(target) if options[:recording]
+
+      if options[:shell] || options[:pack_folder]
+        raise Thor::Error, "--shell and --pack-folder go with --recording. To film a port's shell from its first " \
+                           "start, write a film file (Diagnostics::FilmShell)."
+      end
+
       build = lambda do |file|
         game = load_game(file)
         say "Building #{game.title} - Please wait."
@@ -2805,6 +2839,88 @@ module VBlank
       sliced
     rescue ArgumentError => e
       raise Thor::Error, e.message
+    end
+
+    # `vblank film GAME --recording FILE` (RecordingFilm).
+    def film_recording(game_file)
+      require_relative "cli/recording_film"
+      RecordingFilm.refuse_other_options!(options)
+      unless game_file
+        raise Thor::Error, "--recording needs the game that the recording was made with. Write: " \
+                           "vblank film GAME --recording FILE"
+      end
+
+      if options[:pack_folder] && !options[:shell]
+        raise Thor::Error, "--pack-folder is where a shell keeps its data pack. Add --shell, or take it out."
+      end
+
+      film = RecordingFilm.new(options[:recording], out: options[:out])
+      game = load_game(game_file)
+      console = options[:console]&.to_sym || (film.console if game.consoles.include?(film.console)) || console_to_play(game)
+      program, shell_facts = options[:shell] ? shell_build_to_film(game, console) : [build_to_film(film, game, console), nil]
+      refuse_other_build!(film, program, game, console)
+      pack = RecordingFilm.kept_pack(shell_facts, options[:pack_folder]) if shell_facts
+      film.make(program, data_pack: pack, out: $stdout)
+    rescue VBlank::Live::RecordingVideo::Failed, VBlank::Live::InputRecording::Unreadable,
+           VBlank::Original::CopyError => e
+      raise Thor::Error, e.message
+    rescue VBlank::IR::Backends::Ruby::RuntimeGap => e
+      raise Thor::Error, "VBlank cannot play #{game.title} as Ruby yet, so it cannot make its video. The game needs " \
+                         "a part of VBlank that does not work in Ruby yet: #{e.part}."
+    end
+
+    # The game's program for the video of a recording. A recording made with --shell can be filmed
+    # on a machine that cannot build the game without it, so that case names the flag.
+    def build_to_film(film, game, console)
+      program_to_run(game, console: console)
+    rescue Thor::Error, VBlank::Original::CopyError
+      shell = other_build(film, game, console)
+      raise Thor::Error, "This recording was made with vblank run --shell. Add --shell." if shell
+
+      raise
+    end
+
+    # The shell of +game+: its program and its Original::ShellFacts.
+    def shell_build_to_film(game, console)
+      say "Building #{game.title} as a shell - Please wait."
+      built = VBlank::Original::Shell.build(game, console: console, settings: given_settings, progress: build_progress)
+      build_progress.done
+      [built.game, built.facts]
+    rescue ArgumentError, VBlank::BuildError => e
+      raise build_stopped(e)
+    end
+
+    def refuse_other_build!(film, program, game, console)
+      return if film.made_by?(program)
+
+      found = other_build(film, game, console)
+      raise Thor::Error, other_build_message(found)
+    end
+
+    # Whether the other build of +game+, with --shell or without it, made the recording: true,
+    # false, or nil where this machine cannot make that build.
+    def other_build(film, game, console)
+      quiet = StringIO.new
+      other = if options[:shell]
+                game.checked_program(err: quiet, settings: given_settings, console: console, for_computer: true)
+              else
+                VBlank::Original::Shell.build(game, console: console, settings: given_settings, err: quiet).game
+              end
+      film.made_by?(other)
+    rescue ArgumentError, VBlank::BuildError, VBlank::Original::CopyError
+      nil
+    end
+
+    def other_build_message(found)
+      if options[:shell]
+        return "This recording was made with vblank run without --shell. Leave out --shell." if found
+        return RecordingFilm::OTHER_VERSION unless found.nil?
+
+        "#{RecordingFilm::OTHER_VERSION} It can also be a recording of vblank run without --shell, which this " \
+          "computer cannot build to make sure. To try it, leave out --shell."
+      else
+        found ? "This recording was made with vblank run --shell. Add --shell." : RecordingFilm::OTHER_VERSION
+      end
     end
 
     # --- a build that stopped ---
