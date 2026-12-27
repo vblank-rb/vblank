@@ -307,8 +307,9 @@ module VBlank
           def size_after_pass(pass) = @passes.fetch(pass - 1)
 
           # Whether the log has taken pass +pass+'s sounds yet: its wait has reached the place the
-          # log is counted at.
-          def counted?(pass) = @passes.size >= pass
+          # log is counted at. Passes are counted from 1, so a game that runs off its end before
+          # its first wait has no pass counted.
+          def counted?(pass) = pass.positive? && @passes.size >= pass
 
           # Whether the game makes any sound at all: a game that does not is not watched.
           def any? = !@tables.empty? || !@notes.empty?
