@@ -660,6 +660,7 @@ module VBlank
       # order the kind reads in.
       def toggle_field(fields, name, wanted)
         return fields if wanted == fields.include?(name)
+        return [name] if fields.empty?
 
         keep = wanted ? fields + [name] : fields - [name]
         self.class.tags.each_key.select { |declared| keep.include?(declared) }
