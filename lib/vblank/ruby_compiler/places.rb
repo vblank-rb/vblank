@@ -108,7 +108,7 @@ module VBlank
       # [name, what setup left in it] (KeptNames). The builder makes some of its own as setup calls
       # its verbs, which are not the game's.
       def game_block_fields(named)
-        names = (named & @builder.instance_variables) - @builders_own
+        names = (named & @builder.instance_variables).reject { |name| @builders_own.include?(name) }
         names.map { |name| [name, Places.field_start(@builder, name)] }
       end
 
@@ -504,7 +504,7 @@ module VBlank
         @chosen_entry_labels = {} # what the game writes for a Hash's entry that has a chosen name
         @chosen_made = Set.new
         # What the builder holds before the game's setup runs is VBlank's own.
-        @builders_own = builder.instance_variables
+        @builders_own = builder.instance_variables.to_set.freeze
       end
 
       # +name+, for a variable that is no setup local's, or a name like it where one of a game block's is
@@ -2312,10 +2312,13 @@ module VBlank
       # Is +value+ an object of the game's own: none of Ruby's core values or collections, and none
       # of VBlank's?
       def game_part?(value)
-        return false if [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Array, Hash, Set,
-                         Range].any? { |kind| value.is_a?(kind) }
-
-        !value.class.name.to_s.start_with?("VBlank::")
+        # Asked of every name the builder holds, on each look through what setup holds, so it
+        # makes no object. The kinds the builder holds most of are asked first.
+        case value
+        when Hash, Array, NilClass, Numeric, Set, TrueClass, FalseClass, String, Symbol, Proc, Module, Method, Range
+          false
+        else !value.class.name.to_s.start_with?("VBlank::")
+        end
       end
 
       # The steps from a local of a game block to +target+, nearest first, or nil.
@@ -2621,7 +2624,7 @@ module VBlank
           next unless ::Kernel === object # an object with no Kernel holds nothing that can be read
 
           seen[object] = true
-          parts(object).each do |step, part|
+          each_changing_part(object) do |step, part|
             next if skip && skip.first.equal?(object) && skip.last == step
             next queue << part unless matching.call(part)
 
@@ -3096,6 +3099,23 @@ module VBlank
           return [] if object.class.name.to_s.start_with?("VBlank::")
 
           object.instance_variables.map { |name| [name, Places.field_start(object, name)] }
+        end
+      end
+
+      # Gives the block what #parts lists, less the numbers, Symbols, nil, true and false, which
+      # hold nothing and are no number a game works out. An Array is gone through in place, so a
+      # long one of plain numbers costs no object. It can be a recording of many thousands, gone
+      # through on every look, so the loop is a `while`: YJIT compiles the whole of it, where a
+      # block that `each_with_index` calls costs several times as much for each item.
+      private def each_changing_part(object)
+        return parts(object).each { |step, part| yield step, part unless unchanging?(part) } unless object.instance_of?(::Array)
+        return if object.all?(::Integer) # asked in C, item by item, at under half the cost of the loop
+
+        at = 0
+        while at < object.length
+          part = object[at]
+          yield at, part unless ::Integer === part || unchanging?(part)
+          at += 1
         end
       end
 
