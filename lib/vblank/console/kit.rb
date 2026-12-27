@@ -113,6 +113,14 @@ module VBlank
       # (IR::Backends.console_build). The Advance's loads with the library.
       def load_lowering = nil
 
+      # What a checked run of the console (#checked_run) does not compare yet, in words that end a
+      # sentence, or nil where it compares it all.
+      def uncompared_in_checked_run = nil
+
+      # What a test is checked on where the run does not compare it all, in words that follow
+      # "checked on its", or nil where it compares it all.
+      def compared_in_checked_run = nil
+
       # Whether the console's build makes +program+'s mixed sound in the blank's handler, where the
       # console would otherwise make it at the display's first line
       # (Description#mix_lines_before_blank): the game's rows are fed to the display by its per-line
@@ -433,6 +441,9 @@ module VBlank
       CONSOLE_SETTINGS = %i[code maker fast_cartridge fast_code stack_room profile].freeze
 
       def builder = Cartridge::AdvanceBuild
+      def checked_run = IR::Backends::GBA::CheckedRun
+      def uncompared_in_checked_run = "the picture, the sprites and the sound"
+      def compared_in_checked_run = "numbers and saves"
       def console_settings = CONSOLE_SETTINGS
       def refuse_unusable_settings!(said) = Cartridge::AdvanceBuild.refuse_unusable_settings!(said)
       def cartridge = Cartridge::ROM
@@ -458,9 +469,9 @@ module VBlank
       def ring_lists(program) = IR::Backends::GBA.shifted_lists(program)
     end
 
-    # The kit of a console whose lowering is checked by a run of its own: its cartridge is made by
-    # a lowering of the console's own, and a test run plays that cartridge in the emulator and holds
-    # it to the interpreter after every pass. What such a console has besides the rest:
+    # The kit of a console whose cartridge is made by a lowering of its own, and checked by a run of
+    # its own: a test run plays that cartridge in the emulator and holds it to the interpreter after
+    # every pass. What such a console has besides the rest:
     #
     #   lowering     the backend that lowers a program to its cartridge (IR::Backends::GBC, say),
     #                which answers build(program, title:)
@@ -469,14 +480,14 @@ module VBlank
     #                (Testing::CartridgeCheckedPlayer)
     #
     # Its build is the one every such console shares (Cartridge::LoweredBuild), handed this kit.
-    class CheckedKit < Kit
+    class LoweredKit < Kit
       def builder = Cartridge::LoweredBuild.new(self)
       def checked_run = lowering::CheckedRun
       def load_lowering = lowering
     end
 
     # The Game Boy Color's.
-    class ColorKit < CheckedKit
+    class ColorKit < LoweredKit
       def answers = Answers::Color
       def answers_page = answers.reference(not_yet: IR::Backends::GBC::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends.console_build(:GBC, title: title)
@@ -524,7 +535,7 @@ module VBlank
 
     # The Super Nintendo's. Its cartridges play in bsnes rather than libmgba, through
     # ruby-snes-emulator, which keeps battery-backed RAM in a file of its own kind.
-    class SNESKit < CheckedKit
+    class SNESKit < LoweredKit
       # The sound chip's eight voices, by the numbers its registers give them (fullsnes, "SNES APU
       # DSP Voices"): :voice0 to :voice7. Each plays a recording. Set here, not in the reader of a
       # running cartridge (Diagnostics::SNESProbe), since a data pack's key reads this file and
@@ -628,7 +639,7 @@ module VBlank
     # The Sega Genesis's. Its cartridges play in Genesis Plus GX, through ruby-genesis-emulator,
     # which keeps no battery-backed RAM in a file of its own: a Genesis cartridge's save memory
     # is the emulator's save RAM, which the gem writes to a file as it shuts the core (SAVE_FILE).
-    class GenesisKit < CheckedKit
+    class GenesisKit < LoweredKit
       def answers = Answers::Genesis
       def answers_page = answers.reference(not_yet: IR::Backends::Genesis::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends.console_build(:Genesis, title: title)
@@ -678,7 +689,7 @@ module VBlank
 
     # The PlayStation's. Its programs play in Beetle PSX, through ruby-ps1-emulator. A program is a PS-X
     # EXE, and a game's saves will go on a memory card (the lowering does not make saves yet).
-    class PS1Kit < CheckedKit
+    class PS1Kit < LoweredKit
       def answers = Answers::PS1
       def answers_page = answers.reference(not_yet: IR::Backends::PS1::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends.console_build(:PS1, title: title)
@@ -698,7 +709,7 @@ module VBlank
 
     # DOS's. Its programs play in DOSBox, through ruby-dos-emulator. A program is an MZ EXE, and a game's
     # saves go in a file beside it (IR::Backends::DOS::Runtime::Saving).
-    class DOSKit < CheckedKit
+    class DOSKit < LoweredKit
       # WHAT A DOS GAME CAN ASK FOR besides the plain build, as variants
       # (`variants: { dos: :mode_x }`): the same PC and the same game. Two are screens of another
       # size. The card draws nothing for a game, so what changes is the picture's size, and with it

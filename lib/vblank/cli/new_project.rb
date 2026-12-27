@@ -113,9 +113,6 @@ module VBlank
       # Whether the game is for a console that libmgba plays, so needs ruby-gba-emulator.
       def needs_mgba? = consoles.intersect?(%i[gba gbc])
 
-      # Whether `rake test:consoles` can check a console of the game on its own build.
-      def checks_consoles? = consoles.any? { |console| VBlank::Console.for(console).is_a?(VBlank::Console::CheckedKit) }
-
       # The reference page of each of the game's consoles, as a path in the installed gem.
       def console_pages
         console_titles.map { |title| ".claude/dsl/#{title.downcase.tr(' ', '-')}.md" }

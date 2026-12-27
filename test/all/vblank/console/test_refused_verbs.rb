@@ -104,7 +104,7 @@ class TestRefusedVerbs < Minitest::Test
   # A console lists a routine's code exactly where its answers say `dump_func` works: the answer
   # decides, and the kit names what does the listing.
   def test_a_console_lists_a_routine_exactly_where_its_answers_say_it_does
-    VBlank::Console.kits.grep(VBlank::Console::CheckedKit).each do |kit|
+    VBlank::Console.kits.grep(VBlank::Console::LoweredKit).each do |kit|
       assert_equal kit.answers.answer(:dump_func).works?, !kit.routine_lister.nil?, kit.title
     end
   end

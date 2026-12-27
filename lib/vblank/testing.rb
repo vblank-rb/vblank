@@ -440,8 +440,7 @@ module VBlank
     # wants them all on the main Ractor before a test starts, since a Ractor cannot load one.
     def self.load_every_build
       VBlank::IR::Autoloads.load_all
-      checked = VBlank::Console.kits.grep(VBlank::Console::CheckedKit)
-      checked.each { CartridgeCheckedPlayer.for(_1.name) }
+      VBlank::Console.kits.each { CartridgeCheckedPlayer.for(_1.name) }
     end
   end
 end

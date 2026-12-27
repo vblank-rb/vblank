@@ -96,7 +96,7 @@ class TestGameSuite < Minitest::Test
 
       assert passed, out
       assert_match(/^  Game Boy Color: 1 test checked, \d+ not checked, 0 failed\./, out)
-      assert_match(/^  Game Boy Advance: no test checked, \d+ not checked\. It has no checked run yet\./, out)
+      assert_match(/^  Game Boy Advance: 1 test checked on its numbers and saves, \d+ not checked, 0 failed\./, out)
     end
   end
 

@@ -107,7 +107,8 @@ class TestConsolesTask < Minitest::Test
     out, passed = check(WALKS, NO_PLAY)
 
     assert passed, out
-    assert_match(/^  Game Boy Advance: no test checked, 2 not checked\. It has no checked run yet\./, out)
+    assert_match(/^  Game Boy Advance: 1 test checked on its numbers and saves, 1 not checked, 0 failed\./, out)
+    assert_match(/^    Not compared yet on the Game Boy Advance: the picture, the sprites and the sound\./, out)
     assert_match(/^  Game Boy Color: 1 test checked, 1 not checked, 0 failed\./, out)
     assert_match(/^ +1  this test has no `play`\./, out)
     assert_match(/^ +1  picture :walked not compared with an approved picture/, out)
@@ -134,7 +135,7 @@ class TestConsolesTask < Minitest::Test
     out, passed = check(NO_PLAY)
 
     refute passed, out
-    assert_match(/Nothing was checked on the Game Boy Color, so this run proves nothing there\./, out)
+    assert_match(/Nothing was checked on the Game Boy Advance and the Game Boy Color, so this run proves nothing there\./, out)
   end
 
   def test_a_named_console_where_nothing_was_checked_fails_though_another_was_checked
@@ -160,11 +161,11 @@ class TestConsolesTask < Minitest::Test
     assert_match(/^  Game Boy Color: 1 test checked/, out)
   end
 
-  def test_a_game_for_the_advance_alone_has_nothing_to_check
+  def test_a_game_for_the_advance_alone_is_checked_there
     out, passed = check(WALKS, env: { "GAME_CONSOLES" => "gba" })
 
-    refute passed, out
-    assert_match(/Nothing can be checked on the Game Boy Advance: it has no checked run yet\./, out)
+    assert passed, out
+    assert_match(/^  Game Boy Advance: 1 test checked on its numbers and saves, 0 not checked, 0 failed\./, out)
   end
 
   # A file every Ruby of the run loads first, whose emulator of the Color will not load.

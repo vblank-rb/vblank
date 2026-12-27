@@ -18,7 +18,7 @@ class TestSuitesSplit < Minitest::Test
              VBlank::IR::Backends::Ruby::HeadlessRun, VBlank::IR::Backends::GBC::HeadlessRun,
              # Every console whose own cartridge a run plays: its player, and the checked run it
              # is made from.
-             *VBlank::Console.kits.grep(VBlank::Console::CheckedKit).flat_map do |kit|
+             *VBlank::Console.kits.flat_map do |kit|
                [VBlank::Testing::CartridgeCheckedPlayer.for(kit.name), kit.checked_run]
              end].freeze
   # SNES::HeadlessRun is left out: it also takes `watch_picture:`, which only the Super Nintendo

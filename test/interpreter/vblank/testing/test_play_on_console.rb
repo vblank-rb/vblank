@@ -181,14 +181,11 @@ class TestPlayOnConsole < Minitest::Test
     assert_equal 2, console_plays_checked
   end
 
-  def test_the_advance_is_not_checked
+  def test_the_advance_is_checked_like_the_others
     @console = :gba
-    skipped = assert_raises(Minitest::Skip) do
-      play(PlayConsoleGames::WALKER) { wait frames: 1 }
-    end
+    play(PlayConsoleGames::WALKER) { wait frames: 1 }
 
-    assert VBlank::Testing::NotCheckedOnConsole === skipped
-    assert_includes skipped.message, "Game Boy Advance"
+    assert_equal 1, console_plays_checked
   end
 
   def test_a_game_that_does_not_name_the_console_is_not_checked

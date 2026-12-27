@@ -483,14 +483,13 @@ class TestNewProject < Minitest::Test
     end
   end
 
-  # `rake test:consoles` is written where a console of the game has a checked run to play on.
-  def test_the_project_checks_each_console_where_one_can_be_checked
-    { "gbc" => true, "gba" => false }.each do |console, checks|
+  def test_the_project_checks_each_console_of_the_game
+    %w[gbc gba].each do |console|
       project("checkers", "--consoles", console) do |folder, _out, _dir|
         written = %w[Rakefile README.md AGENTS.md].to_h { |file| [file, File.read(File.join(folder, file))] }
 
-        assert_equal checks, written["Rakefile"].include?("VBlank::Testing::ConsolesTask"), console
-        %w[README.md AGENTS.md].each { |file| assert_equal checks, written[file].include?("rake test:consoles"), file }
+        assert_includes written["Rakefile"], "VBlank::Testing::ConsolesTask", console
+        %w[README.md AGENTS.md].each { |file| assert_includes written[file], "rake test:consoles", file }
       end
     end
   end

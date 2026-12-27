@@ -5,7 +5,7 @@ require "test_helper"
 # The stand-ins a test is handed on the run of a console whose own cartridge is played, in place of
 # the interpreter (CartridgeHeadlessRun, and each console's run on top of it).
 class TestCartridgeHeadlessRun < Minitest::Test
-  RUNS = [*VBlank::Console.kits.grep(VBlank::Console::CheckedKit).map { |kit| kit.lowering::HeadlessRun },
+  RUNS = [*VBlank::Console.kits.grep(VBlank::Console::LoweredKit).map { |kit| kit.lowering::HeadlessRun },
           VBlank::IR::Backends::GBA::HeadlessRun].freeze
 
   # Every question a test can ask the interpreter is one each console's run has a method for, an

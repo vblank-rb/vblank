@@ -22,9 +22,8 @@ module VBlank
     # ### What is not checked
     #
     # A test that cannot be checked on the console is skipped as NotCheckedOnConsole, and never
-    # passes there: on the Advance, which has no checked run; for a game that does not name the
-    # console; for a press on a controller the console does not have; and where the cartridge's
-    # run cannot answer for the game.
+    # passes there: for a game that does not name the console; for a press on a controller the
+    # console does not have; and where the cartridge's run cannot answer for the game.
     module ConsolePlay
       MOST_TRIES = 4
 
@@ -54,14 +53,10 @@ module VBlank
       def cartridge_player(console) = CartridgeCheckedPlayer.for(console)
 
       def refuse_uncheckable_console!(console, game)
-        title = Console.described(console).title
-        unless Console.for(console).is_a?(Console::CheckedKit)
-          not_checked_on!(console, "it has no checked run yet. `rake test` plays this test on the model.")
-        end
         return if game.consoles.include?(console)
 
-        not_checked_on!(console, "the game does not name it. To check it on the #{title}, add :#{console} " \
-                                 "to the game's `consoles:`.")
+        not_checked_on!(console, "the game does not name it. To check it on the #{Console.described(console).title}, " \
+                                 "add :#{console} to the game's `consoles:`.")
       end
 
       def not_checked_on!(console, why)
@@ -238,7 +233,7 @@ module VBlank
       def state_difference_after(console, playing, read, outcome)
         return unless outcome.state
 
-        uncompared = IR::Backends::RunComparison.uncompared_variables(read.source_program)
+        uncompared = cartridge_player(console).uncompared_variables(read.source_program)
         difference = cartridge_player(console).game_state_difference(playing.game.game_state, outcome.state,
                                                                      uncompared: uncompared)
         "how the play ended: #{difference}" if difference

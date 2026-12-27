@@ -40,7 +40,7 @@ module VBlank
       def self.load_console!(console)
         Diagnostics::Emulator.available? # what every suite loads, ahead of a test's Ractor
         load_emulator(console)
-        CartridgeCheckedPlayer.for(console) if Console.for(console).is_a?(Console::CheckedKit)
+        CartridgeCheckedPlayer.for(console)
       rescue LoadError, StandardError => e
         raise unless emulator_unusable?(e)
 

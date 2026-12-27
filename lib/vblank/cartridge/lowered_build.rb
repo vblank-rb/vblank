@@ -4,7 +4,7 @@ module VBlank
   module Cartridge
     # The cartridge of a console whose lowering is checked by a run of its own — the Game Boy
     # Color's, the Super Nintendo's, the Genesis's and the PlayStation's — made from a checked
-    # program by the lowering its kit names (Console::CheckedKit#lowering). One build serves every
+    # program by the lowering its kit names (Console::LoweredKit#lowering). One build serves every
     # such console: the lowering is what differs, and the kit names it.
     #
     # The build lowers the program, adds what the lowering found to the build's findings, and lists

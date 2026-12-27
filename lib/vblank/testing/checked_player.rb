@@ -247,7 +247,7 @@ module VBlank
 
     # The same, on the run of a console whose own cartridge is played — the Game Boy Color's, the
     # Super Nintendo's: the game built as that console's cartridge and played in the emulator (the
-    # checked run its kit names, Console::CheckedKit#checked_run), checked against the interpreter
+    # checked run its kit names, Console::Kit#checked_run), checked against the interpreter
     # after every pass, each test's program played as a program for that console. One player
     # serves every such console, made from its kit (CartridgeCheckedPlayer.for).
     #
@@ -270,7 +270,6 @@ module VBlank
 
       def self.make_player(console)
         kit = Console.for(console)
-        raise KeyError, "key not found: #{console.inspect}" unless kit.is_a?(Console::CheckedKit)
         raise BuildError, player_not_made_message(kit) unless Ractor.main?
 
         player = Class.new(kit.checked_run) { include CartridgeCheckedPlayer }

@@ -25,8 +25,8 @@ module VBlank
     # the same presses then play that console's cartridge in its emulator, compared on every pass
     # (ConsolePlay). CONSOLE=gbc checks one console.
     #
-    # The consoles are the ones the Rakefile names, and any other with a checked run that a played
-    # game names. The run ends with what it checked on each console, and what it did not and why.
+    # The consoles are the ones the Rakefile names, and any other that a played game names. The run
+    # ends with what it checked on each console, and what it did not and why.
     # It fails where a test fails, and where nothing was checked on a console.
     #
     # A console's run is rake's own test task (TestTask), so TEST= and TESTOPTS= are taken as for
@@ -63,11 +63,8 @@ module VBlank
 
       private
 
-      # Every console there is a checked run for.
-      def checkable_consoles = Console::KITS.keys.select { |console| Console.for(console).is_a?(Console::CheckedKit) }
-
       def define_tasks
-        checkable_consoles.each { |console| define_console_run(console) }
+        Console::KITS.each_key { |console| define_console_run(console) }
         namespace :test do
           desc "Check the tests' plays on each console's own build (CONSOLE= for one console)"
           task(:consoles) { check_consoles }
@@ -87,16 +84,14 @@ module VBlank
 
       def check_consoles
         chosen = chosen_consoles
-        abort(nothing_to_check_message(chosen)) if (chosen & checkable_consoles).empty?
-
-        reports = run_consoles(chosen & checkable_consoles, add_games: !Lowering.named_console(ENV))
+        reports = run_consoles(chosen.dup, add_games: !Lowering.named_console(ENV))
         unnamed = Lowering.named_console(ENV) ? [] : games_consoles(reports.values) - consoles
         print_counts(chosen | unnamed, reports, unnamed)
         refuse_unproved_run!(reports)
       end
 
-      # The run of each console in +queue+, and, where +add_games+, of each other console with a
-      # checked run that a played game names. Gives each run's report by console.
+      # The run of each console in +queue+, and, where +add_games+, of each other console that a
+      # played game names. Gives each run's report by console.
       def run_consoles(queue, add_games:)
         reports = {}
         until queue.empty?
@@ -104,7 +99,7 @@ module VBlank
           reports[console] = run_console(console)
           next unless add_games
 
-          queue.concat((games_consoles([reports[console]]) & checkable_consoles) - reports.keys - queue)
+          queue.concat(games_consoles([reports[console]]) - reports.keys - queue)
         end
         reports
       end
@@ -127,17 +122,10 @@ module VBlank
 
       def chosen_consoles
         named = Lowering.named_console(ENV) or return consoles
-        return [named] if consoles.include?(named) || checkable_consoles.include?(named)
-
-        abort "#{Lowering::CONSOLE_SETTING} is #{named}, and the game is for #{consoles.join(', ')}."
+        [named]
       end
 
       def titles_in_words(chosen) = chosen.map { |console| Console.for(console).title }.join(" and the ")
-
-      def nothing_to_check_message(chosen)
-        "Nothing can be checked on the #{titles_in_words(chosen)}: it has no checked run yet. `rake test` " \
-          "plays the tests on the model. If your game names another console, add it to t.consoles."
-      end
 
       # One console's run: its counts, and whether it passed; nil where it wrote no counts.
       def run_console(console)
@@ -177,16 +165,14 @@ module VBlank
       end
 
       def print_console_counts(console, reports)
-        title = Console.for(console).title
-        unless reports.key?(console)
-          total = reports.values.compact.map { |report| tests_counted(report) }.max
-          $stdout.puts "  #{title}: no test checked#{", #{total} not checked" if total}. It has no checked run yet."
-          return
-        end
+        kit = Console.for(console)
+        title = kit.title
         report = reports[console] or return $stdout.puts("  #{title}: the run did not finish.")
 
-        $stdout.puts "  #{title}: #{tests_words(report['checked'])} checked, #{report['not_checked'].values.sum} " \
+        $stdout.puts "  #{title}: #{checked_words(report['checked'], kit)}, #{report['not_checked'].values.sum} " \
                      "not checked, #{report['failed']} failed."
+        missing = kit.uncompared_in_checked_run
+        $stdout.puts "    Not compared yet on the #{title}: #{missing}." if missing
         report["not_checked"].sort_by { |reason, count| [-count, reason] }.each do |reason, count|
           $stdout.puts format("  %5d  %s", count, reason.delete_prefix("Not checked on the #{title}: "))
         end
@@ -197,9 +183,15 @@ module VBlank
         $stdout.puts format("  %5d  picture not compared: add `wait frames: 1` to the play", unshown) if unshown.positive?
       end
 
-      def tests_counted(report) = report["checked"] + report["failed"] + report["not_checked"].values.sum
-
       def tests_words(count) = count == 1 ? "1 test" : "#{count} tests"
+
+      # How many tests passed their check, and on what, where the console's run does not compare
+      # all a test can read.
+      def checked_words(count, kit)
+        words = "#{tests_words(count)} checked"
+        compared = kit.compared_in_checked_run or return words
+        "#{words} on #{count == 1 ? 'its' : 'their'} #{compared}"
+      end
     end
   end
 end
