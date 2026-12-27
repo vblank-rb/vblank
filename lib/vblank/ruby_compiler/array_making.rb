@@ -292,13 +292,24 @@ module VBlank
       def room_as_played(record, kinds)
         refuse_kept_kinds!(record.node, kinds)
         if (pool = pool_of_made(record))
-          return pool.made_row(record, nil)
+          return row_as_played(pool, record, kinds)
         end
         made = @builder.made_arrays
         room = made.make_room(record, kinds)
         made.note_room([], room) unless made.in_room?(record.site)
         room.empty
         room
+      end
+
+      # The row of +pool+ for the Array of +record+, empty. The pool is told the kind in +kinds+
+      # first: a copy puts its items in with no written item to give it, and a pool of no kind
+      # takes its Arrays to hold nothing, so their sizes would not be kept.
+      private def row_as_played(pool, record, kinds)
+        if kinds.first && !pool.kind_proven?
+          pool.learn_kind(kinds.first)
+          @places.note_array_kind(pool.stand_for_all)
+        end
+        pool.made_row(record, nil)
       end
 
       # `Array.new(count) { |at| ... }` at +node+.

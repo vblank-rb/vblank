@@ -207,13 +207,26 @@ module VBlank
         return taken(copy) if copy.equal?(room)
 
         sort_numbers_of(node, copy, biggest_first: name == :max)
-        keep = @builder.hidden_variable(:copy)
-        keep.write_value(count)
-        (copy.size < count).open_branch
-        keep.write_value(copy.size)
-        @builder.close_branch
+        keep = kept_count_of(copy, count)
         copy.truncate(keep)
         taken(copy)
+      end
+
+      # How many items +copy+ keeps when cut to +count+, in a variable: all of them where it holds
+      # fewer. The build settles which where it knows both numbers.
+      private def kept_count_of(copy, count)
+        keep = @builder.hidden_variable(:copy)
+        keep.write_value(count)
+        fewer = copy.size < count
+        case fewer
+        when true then keep.write_value(copy.size)
+        when false then keep
+        else
+          fewer.open_branch
+          keep.write_value(copy.size)
+          @builder.close_branch
+        end
+        keep
       end
 
       # `min(count)` or `max(count)` of +room+, an Array of objects: a new Array of the same
@@ -237,11 +250,7 @@ module VBlank
         @builder.repeat(size) { |at| copy.push(room.read(at), place(node)) }
         sort_by_comparison(node, copy, nil)
         reverse_items(node, copy) if name == :max
-        keep = @builder.hidden_variable(:copy)
-        keep.write_value(count)
-        (copy.size < count).open_branch
-        keep.write_value(copy.size)
-        @builder.close_branch
+        keep = kept_count_of(copy, count)
         @builder.repeat(copy.size - keep) { |at| copy.let_go_at(keep + at) }
         copy.truncate(keep)
         taken(copy)

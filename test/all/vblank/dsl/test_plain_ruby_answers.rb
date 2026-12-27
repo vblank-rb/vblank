@@ -5726,6 +5726,147 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A name that holds one of several Arrays, each a copy made as the game plays: each is empty
+  # where it is made.
+  def test_copies_made_as_the_game_plays_in_one_name
+    agrees("a sorted copy, or a cut one, in one name", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        t = q.sort
+        t = q.min(1) if s == 3
+        m += t[0] + (10 * t.size)
+        n += t.sum
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("sorted copies of two Arrays in one name", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        p = [3, s, 1, 7]
+        t = q.sort
+        t = p.sort if s == 3
+        m += t[0] + (10 * t.size)
+        n += t.sum
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("flat_map of two Arrays in one name", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        p = [3, s, 1, 7]
+        t = q.flat_map { |v| [v, s] }
+        t = p.flat_map { |v| [v] } if s == 3
+        m += t.size
+        n += t.sum
+        m %= 1009
+        n %= 1009
+      end
+    end
+  end
+
+  # A name that holds one of several Arrays, one of them a copy sorted or cut to a count the
+  # build knows.
+  def test_a_copy_cut_to_a_count_the_build_settles
+    agrees("a name given a sorted or cut copy, or neither", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        r = [9, s, 2, 4]
+        q = [3, s, 1]
+        t = r
+        t = q.sort if q.size < 6
+        t = q.min(1) if s == 3
+        m += t[0] + t.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("min(1) of the Array a name shares", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        t = q
+        t = q.min(1) if s == 3
+        m += t[0] + t.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("max(2) of another Array", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        r = [9, 8, 2, s]
+        t = r
+        t = q.max(2) if q.size < 6
+        m += t[0] + t.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("max(2) of an Array sorted on some passes", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        r = [9, 8, 2, s]
+        t = r
+        r = r.sort if s.even?
+        t = q.max(2) if s == 1
+        m += t[0] + t.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("max(2) beside an Array that grows", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        r = [9, 8, 2, s]
+        t = r
+        t = q.max(2) if s == 1
+        n += t.size
+        q << 4 if s == 2
+        m += t[0] + q.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+    agrees("sort or min(1) over a shared name", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = n = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        q = [3, s, 1]
+        t = q
+        t = q.sort if s < 9
+        t = q.min(1) if s == 1
+        m += t[0] + t.size
+        m %= 1009
+        n %= 1009
+      end
+    end
+  end
+
   def test_a_nested_target_written_through_a_receiver
     agrees("(xs[1], a), b and (ps[0].x, a), b", reads: %i[m n a b], passes: 4) do
       xs = [3, 1, 4]
