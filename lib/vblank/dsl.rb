@@ -58,6 +58,7 @@ require_relative "dsl/song_list"
 require_relative "dsl/sound_effect_list"
 require_relative "dsl/background_cell_blocks" # A block of a background's cells changed in one line
 require_relative "dsl/background_list_colors" # What a list's colours are for one background, worked out once
+require_relative "dsl/background_tile_lists"  # A background's keys, tile numbers and walls, listed in plain Ruby
 require_relative "dsl/background"
 require_relative "dsl/pack_cells"          # The cells a background from the data pack may be written later
 require_relative "dsl/status_bar"

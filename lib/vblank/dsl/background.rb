@@ -26,6 +26,7 @@ module VBlank
     class Background
       include BackgroundCellBlocks
       include BackgroundListColors
+      include BackgroundTileLists
 
       Build = IR::Build
 
@@ -213,10 +214,10 @@ module VBlank
                                "out. Each area names its tiles by its own keys. To fix this, give set_tile a key of the " \
                                "tileset, written in the program."
         end
-        held = @area_tiles.select { |area| area.tile_index.key?(tile) }
-        raise ArgumentError, unknown_tile_message(tile, keys: @area_tiles.flat_map { |area| area.tile_index.keys }.uniq) if held.empty?
+        held = areas_with_key(tile)
+        raise ArgumentError, unknown_tile_message(tile, keys: keys_of_every_area) if held.empty?
 
-        by_number = held.group_by { |area| area.tile_index.fetch(tile) }
+        by_number = areas_by_tile_number(held, tile)
         if by_number.one? && held.length == @area_tiles.length
           write_tile_number(col, row, by_number.keys.first, now)
           return self
@@ -306,7 +307,7 @@ module VBlank
       # the keys each time, since the wall goes with the tile: six tests for 43 tiles, and one
       # `set_tile` for each of them in the cartridge.
       def set_tile_picked_by(col, row, number, now) # :nodoc:
-        keys = @tile_index.reject { |_, index| index.nil? }.keys
+        keys = keys_naming_tiles
         unless walls_follow_tiles?
           kept = read_again_alike?(number.node) ? number : number.step_copy(:cell_number)
           return set_tile_picked(col, row, kept, keys, now: now)
@@ -361,7 +362,7 @@ module VBlank
       # Called by PackCells, for a cell written as the original's own cell number. +now+ is #set_tile's.
       def set_tile_picked(col, row, number, keys, from: 0, now: nil) # :nodoc:
         refuse_on_bitmap_screen!("set_cell", instead: "Draw over the spot with `blit`")
-        tiles = keys.map { |key| key && @tile_index.fetch(key) }
+        tiles = tile_numbers_of(keys)
         cell_col = number_read_twice(col, :cell_col)
         cell_row = number_read_twice(row, :cell_row)
         return self if past_written_map?(cell_col, cell_row)
@@ -428,10 +429,7 @@ module VBlank
 
         refuse_now_not_flag!("set_cell", now)
 
-        told = @area_pack_cells.each_with_index.select do |cells, _|
-          cells && (!word.is_a?(Integer) || cells.writes?(word))
-        end
-        told = [@area_pack_cells.each_with_index.find { |cells, _| cells }] if told.empty? # its refusal names the cell
+        told = areas_told_cell(word)
         # One area is the only map there is, always showing, so its cell needs no test.
         if map_count == 1
           told.first.first.write(self, Value.whole(col), Value.whole(row), Value.whole(word), now: now || nil)
@@ -1200,16 +1198,6 @@ module VBlank
         raise ArgumentError, refusal unless @declared_in
 
         @builder.note_painted_change(@declared_in, refusal + Messages::AuthorSource.at_author_line)
-      end
-
-      # Every map's walls, one grid after another, a byte a cell. A map with no walls of its
-      # own contributes a grid of zeros rather than being left out, so finding a map's walls
-      # stays arithmetic on where the first one starts — the same bargain the maps themselves
-      # make (see Builder#finalize_background_maps).
-      def flat_walls
-        @solid_cells.flat_map do |grid|
-          (0...rows).flat_map { |r| (0...cols).map { |c| grid&.dig(r, c) ? 1 : 0 } }
-        end
       end
 
       # The table #solid_lookup reads the walls from, declared as it is asked for.
