@@ -65,6 +65,60 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
     refute_match(/__/, said)
   end
 
+  # A local of a method is the method's own, and Ruby leaves it as it was too. The build keeps it
+  # in a variable where it must, which no line of the game can mean.
+  def test_a_local_of_a_method_handed_on_and_written_says_nothing
+    said = build_warnings do
+      def ahead(x, toward)
+        toward = 0 if x > 100
+        x + toward
+      end
+
+      def walk(x)
+        toward = 1
+        toward = -1 if x > 3
+        ahead(x, toward)
+      end
+      x = 0
+      game_loop { x = walk(x) }
+    end
+
+    refute_match(/`toward`/, said)
+  end
+
+  def test_the_answer_of_a_method_handed_on_and_written_says_nothing
+    said = build_warnings do
+      def way(x) = x > 3 ? -1 : 1
+
+      def ahead(x, toward)
+        toward = 0 if x > 100
+        x + toward
+      end
+      x = 0
+      game_loop { x = ahead(x, way(x)) }
+    end
+
+    refute_match(/`toward`/, said)
+  end
+
+  def test_a_local_of_a_method_taken_apart_by_a_block_and_written_says_nothing
+    said = build_warnings do
+      def walk(x)
+        toward = 1
+        toward = -1 if x > 3
+        [[toward, 2]].each do |way, at|
+          way += at
+          x += way
+        end
+        x
+      end
+      x = 0
+      game_loop { x = walk(x) }
+    end
+
+    refute_match(/`way`/, said)
+  end
+
   def test_a_local_taken_from_a_hash_and_written_is_said
     said = build_warnings do
       states = { left: var(:left_state, 0) } # `var`: a number kept in a Hash

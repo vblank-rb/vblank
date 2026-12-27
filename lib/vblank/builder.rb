@@ -2119,6 +2119,10 @@ module VBlank
     # can leave it out where nothing reads it. Nothing outside the pass names one.
     def note_pass_local(name) = (@pass_locals ||= []) << name
 
+    # Was +name+ noted by #note_pass_local? The compiler asks before it warns of a line that
+    # leaves a variable as it was.
+    def pass_local_noted?(name) = @pass_locals&.include?(name)
+
     # The pass local +name+ stays even where nothing reads it: a changing word
     # (`write_value`, or one ending in `!`) was asked of it, and RubyCompiler::VarCopies reads the
     # finished program's sets of it to refuse a change Ruby would make elsewhere.

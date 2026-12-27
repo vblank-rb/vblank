@@ -580,7 +580,7 @@ module VBlank
       # new number: the name moves on and the variable stays as it was, which the build warns of
       # (IR::Guardrails::Checks::HandedNameWritten). +node+ is the block, where the first write is.
       def note_handed_name_written(node, name, held)
-        return if library_walk? || !held.is_a?(DSL::Value) || !held.handle?
+        return if library_walk? || !games_own_variable?(held)
 
         write = first_local_write(node.body, name)
         @builder.record_handed_name_write(name, held.name, source: place(write || node))
@@ -593,7 +593,7 @@ module VBlank
         return if library_walk?
 
         taken = (@locals_taken_from_calls ||= {}.compare_by_identity)[scope] ||= {}
-        if slot.nil? && given.is_a?(DSL::Value) && given.handle? && node.is_a?(Prism::LocalVariableWriteNode) &&
+        if slot.nil? && games_own_variable?(given) && node.is_a?(Prism::LocalVariableWriteNode) &&
            node.value.is_a?(Prism::CallNode) && node.value.receiver
           taken[name] = given.name
         elsif taken.key?(name)

@@ -953,13 +953,19 @@ module VBlank
       # new number: the name moves on and the variable stays as it was, which the build warns of
       # (IR::Guardrails::Checks::HandedNameWritten).
       def note_handed_parameter_written(name, given)
-        # A variable the build made (a local's, or one a routine takes an argument in) is none of
-        # the game's, and a warning could not name it.
-        return if library_walk? || !given.is_a?(DSL::Value) || !given.handle? || given.hidden?
-        return if @builder.variables_between_calls.include?(given.name)
+        return if library_walk?
 
         write = first_local_write(@found.node.body, name)
-        @builder.record_handed_name_write(name, given.name, source: place(write)) if write
+        @builder.record_handed_name_write(name, given.name, source: place(write)) if write && games_own_variable?(given)
+      end
+
+      # Is +given+ a variable the game keeps for itself, which a line that gives a new number to a
+      # name holding it can have meant to change? One the build made is not: the variable a local of
+      # a method or of the pass is kept in, a call's answer, or one a routine takes an argument in.
+      # Ruby leaves those as they were too, and no line of the game names one.
+      def games_own_variable?(given)
+        given.is_a?(DSL::Value) && given.handle? && !given.hidden? &&
+          !@builder.variables_between_calls.include?(given.name) && !@builder.pass_local_noted?(given.name)
       end
 
       # The names a method's `*` and `**` have as locals when written with no name, which a bare
