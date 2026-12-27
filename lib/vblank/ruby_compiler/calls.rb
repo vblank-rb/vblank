@@ -64,9 +64,13 @@ module VBlank
       # sends a call of a private method written with a receiver there, and `respond_to_missing?`
       # says which names it answers (a thing of a pool has a field called `field`, which its
       # private `field` hides).
+      #--
+      # respond_to_missing? is asked first: it answers for few names, and `private_methods` makes a
+      # list of hundreds.
+      #++
       def answers_by_method_missing?(receiver, name)
-        receiver.private_methods.include?(name) &&
-          receiver.__send__(:respond_to_missing?, name, false) # rubocop:disable VBlank/ReachAround -- respond_to_missing? is private
+        receiver.__send__(:respond_to_missing?, name, false) && # rubocop:disable VBlank/ReachAround -- respond_to_missing? is private
+          receiver.private_methods.include?(name)
       end
 
       # Is +method+ written in a library file the compiler reads as written? Such a verb is walked
