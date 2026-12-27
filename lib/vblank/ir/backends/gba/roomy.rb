@@ -84,7 +84,14 @@ module VBlank
           #
           # A timer's handler counts too, although a frame does not reach it: it is run by
           # the console many times a second, which is the same thing said another way.
+          #
+          # Asked by each lowering of a program and by each choice of what goes in quick memory, so
+          # it is worked out once for a program. What it gives is read and never changed.
           def self.touched_every_frame(program)
+            program.cached([:touched_every_frame]) { touched_lists_of(program) }
+          end
+
+          def self.touched_lists_of(program)
             bodies = program.walk.select { |n| n.kind == :func }.to_h { |n| [n.name, n] }
             roots = program.walk.select { |n| [:loop, :on_timer].include?(n.kind) }
             seen = Set.new

@@ -2089,7 +2089,9 @@ module VBlank
                    end
             [turn, -node.capacity, declared]
           end.map(&:first)
-          @lists.written_slot_lists = Lists.lists_read_at_written_slots(program)
+          @lists.written_slot_lists = program.cached([:lists_read_at_written_slots]) do
+            Lists.lists_read_at_written_slots(program)
+          end
           # A list scenes declare with different capacities is made anew at each one
           # (Reference#exec_list_new): it keeps room for the most, and the one it holds now in a
           # number of its own (Lists#capacity_var).
