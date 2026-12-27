@@ -649,6 +649,27 @@ class TestTestsAndLoops < Minitest::Test
     assert_equal 19, game_player.run(built_program(&game), frames: 12)[:m]
   end
 
+  # So does a String in a loop the game runs that reads no local of setup before those lines.
+  def test_a_string_given_in_a_loop_the_game_runs_is_the_one_read_next
+    game = proc do
+      m = 0
+      passes = 0
+      game_loop do
+        word = "a"
+        while !held(:a)
+          word = word == "a" ? "bb" : "a"
+          if passes < 4
+            m += word.size
+            passes += 1
+          end
+          wait_vblank
+        end
+      end
+    end
+
+    assert_equal 6, game_player.run(built_program(&game), frames: 12)[:m]
+  end
+
   # A `break` in a loop or a block inside ends that one, so nothing here leaves the outer
   # `loop do` either.
   def test_a_loop_do_whose_breaks_all_end_inner_loops_runs_as_the_game_plays

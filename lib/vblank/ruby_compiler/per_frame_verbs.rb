@@ -798,10 +798,10 @@ module VBlank
       # it has none.
       def hash_made_site(hash) = (site = @ruby_compiler_hashes_made&.fetch(hash, nil)) == true ? nil : site
 
-      # The walk (Walk) that is writing or reading a local of setup now, or nil.
+      # The walk (Walk) that last wrote a local, or read one of setup, or nil.
       attr_reader :walking_body
 
-      # Notes +walk+ as the one writing or reading a local of setup now.
+      # Notes +walk+ as the one writing a local, or reading one of setup, now.
       def note_walking_body(walk) = @walking_body = walk
 
       # Was +hash+ made by the walk (#note_hash_made_in_walk)?

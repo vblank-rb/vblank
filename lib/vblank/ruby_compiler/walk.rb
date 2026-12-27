@@ -814,6 +814,7 @@ module VBlank
       # +given+ written into the local +name+, +depth+ scopes out, and what the assignment gives
       # (Order#assigned).
       def write_local(node, name, depth, given)
+        @builder.note_walking_body(self)
         refuse_array_given_in_tick!(node, given) unless pass_local?(depth)
         note_array_replacing(node, given) unless pass_local?(depth)
         note_handle_made_by_body(node, name, given, named_anyway: true) unless pass_local?(depth)
