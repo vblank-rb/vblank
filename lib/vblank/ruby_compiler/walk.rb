@@ -30,6 +30,7 @@ module VBlank
     class Walk
       include Branches
       include Loops
+      include GuardNext
       include Methods
       include SelfCallingMethods
       include HandleNumbers

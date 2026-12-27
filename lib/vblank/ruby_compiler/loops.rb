@@ -2215,11 +2215,12 @@ module VBlank
       # one, is called as the loop opens.
       def counted_loop(node, block, rounds, answer = Answer.new(refusal: NO_LOOP_VALUE))
         promote_written!(node, block)
+        body = without_next(block.body)
         @builder.repeat(rounds.count) do |at|
           yield if block_given?
           below_rounds(rounds, at) do
             in_played_loop(answer, runs_once: known_rounds?(rounds)) do
-              gated_round(rounds, at) { in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) } }
+              gated_round(rounds, at) { in_scope(block_locals(block, round_values(block, rounds, at))) { body && statement(body) } }
             end
           end
         end

@@ -69,6 +69,7 @@ require_relative "ruby_compiler/setup_handles"    # A handle of the library walk
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
 require_relative "ruby_compiler/known_fields"     # The numbers fields of parts hold after a line set them
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
+require_relative "ruby_compiler/guard_next"       # A walk's `next if` as a test
 require_relative "ruby_compiler/held_by"          # Whether an object keeps another, for SetupParts
 require_relative "ruby_compiler/setup_parts"      # Which part a local of setup belongs to
 require_relative "ruby_compiler/machine_reads"    # A read of the machine stops a call worked out in Ruby

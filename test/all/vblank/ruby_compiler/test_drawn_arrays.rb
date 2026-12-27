@@ -1001,8 +1001,6 @@ class TestDrawnArrays < Minitest::Test
                                       proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| drops.clear; drops << DrawnDrop.new(drop.x + 1, 2, 1) } } }],
     "a break in a walk" => [/`break` in a walk of an Array drawn as sprites/,
                             proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| break if drop.x > 0 } } }],
-    "a next in a walk" => [/`next` in a walk of an Array drawn as sprites/,
-                           proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| next if drop.x > 0 } } }],
     "a shift inside its own walk" => [/`shift` on the Array `drops` of things drawn as sprites, inside a walk of it/,
                                       proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| drops.shift if drop.x > 0 } } }],
     "a delete_if inside its own walk" => [/`delete_if` on the Array `drops` of things drawn as sprites, inside a walk of it/,

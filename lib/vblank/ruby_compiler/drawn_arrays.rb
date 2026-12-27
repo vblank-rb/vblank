@@ -834,13 +834,26 @@ module VBlank
                 deleted = truth(block_answer(node, block, [thing]))
                 deleted.is_a?(DSL::Condition) ? deleted.record_branch { instance.remove } : (deleted && instance.remove)
               else
-                in_scope(block_locals(block, [thing, *position])) { block.body && statement(block.body) }
+                in_scope(block_locals(block, [thing, *position])) { walk_thing_body(block.body) }
               end
             end
             position&.write_increase(1)
           end
         end
         name == :reject! ? nil : array
+      end
+
+      private
+
+      # One thing's run of +written+, the block of a walk. A `next` that is no test (#without_next)
+      # leaves a loop of one round round the body, so what the walk does after each thing is still
+      # done: the count of `each_with_index`, and the step on to a thing the body added.
+      def walk_thing_body(written)
+        body = without_next(written)
+        return unless body
+        return statement(body) unless jump_of_block?(body, Prism::NextNode)
+
+        in_one_round_loop { statement(body) }
       end
     end
   end
