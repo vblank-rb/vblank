@@ -1,0 +1,297 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "pack_place_games"
+require "place_games"
+require "tmpdir"
+
+# A place's faces drawn by the maths chip's loop (PS1::Runtime::PlaceLoop), played in Beetle PSX
+# and checked against the interpreter, which draws them by the same rules written in Ruby
+# (PS1::PlaceFaces): every pixel of every pass. Each game here is one a different way through the
+# loop goes wrong in.
+class TestPS1PlaceLoop < Minitest::Test
+  PS1 = VBlank::IR::Backends::PS1
+  WALL = PlaceGames::WALL
+  HALF_CUT_FLOOR = PlaceGames::HALF_CUT_FLOOR
+
+  STRIPES = Ractor.make_shareable(Array.new(64) { |k| k.even? ? 0x7FFF : 0x001F })
+
+  # A floor running from far ahead to behind the viewer, whose face is cut at the near limit; a
+  # square the chip draws from its own corners; and a wall past the box the chip draws across,
+  # which lies over that square. The slow faces go to the chip's port between the fast ones in the
+  # list, so each must come out in its turn: the wall over the square before it.
+  FLOOR_AND_WALLS = Ractor.make_shareable(
+    [[-9.0, -1.0, 8.0], [9.0, -1.0, 8.0], [9.0, -1.0, -3.0], [-9.0, -1.0, -3.0], # the floor
+     [-1.0, 1.0, 4.0], [1.0, 1.0, 4.0], [1.0, -1.0, 4.0], [-1.0, -1.0, 4.0],     # the square
+     [-20.0, 3.0, 2.0], [0.2, 3.0, 2.0], [0.2, -0.3, 2.0], [-20.0, -0.3, 2.0]]   # the wall
+  )
+  FLOOR_FACE = [0, 1, 2, 3].freeze
+  SQUARE_FACE = [4, 5, 6, 7].freeze
+  WALL_FACE = [8, 9, 10, 11].freeze
+
+  # A square one whole to each side, at +z+ wholes ahead.
+  def self.square(z) = [[-1.0, 1.0, z], [1.0, 1.0, z], [1.0, -1.0, z], [-1.0, -1.0, z]]
+
+  # A game drawing one place of +points+ and +faces+ (each its corners' point numbers) by the lines
+  # +lines+ (each draw_place's own settings), the viewer moved by +step+ each pass.
+  def self.game(points: square(3.0), faces: [[0, 1, 2, 3]], lines: [{}], step: [0.0, 0.0],
+                changes_picture: false)
+    corners = [[0, 0], [8, 0], [8, 8], [0, 8]]
+    listed = faces.map { |numbers| { points: numbers, picture: :tile, on_picture: corners } }
+    VBlank.game("PLACE LOOP", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: STRIPES
+      image :other, width: 8, height: 8, data: STRIPES.reverse if changes_picture
+      place :shape, points: points, faces: listed, pictures: changes_picture ? %i[tile other] : []
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      passes = 0
+      game_loop do
+        passes += 1
+        eye.move :left, by: step[0]
+        eye.move :ahead, by: step[1]
+        eye.move :up, by: step.fetch(2, 0.0)
+        change_picture :shape, slot: :tile, to: :other if changes_picture && passes == 3
+        clear_screen :black
+        lines.each { |line| draw_place :shape, seen_by: eye, perspective: :none, **line }
+      end
+    end
+  end
+
+  # Is every line of +game+ drawn by the loop, so that the check below is of the loop?
+  private def assert_drawn_by_the_loop(game)
+    rules = PS1::PlaceFaces.new(game.program(console: :ps1))
+
+    refute_empty rules.lines
+    assert(rules.lines.all? { |line| rules.takes?(line) })
+  end
+
+  # A game of +settings+ (.game), played +frames+ frames with every pass checked.
+  private def assert_loop_draws_as_interpreter(frames: 6, **settings)
+    game = self.class.game(**settings)
+    assert_drawn_by_the_loop(game)
+    PS1::CheckedRun.new.run(game.program(console: :ps1), frames: frames)
+    pass
+  end
+
+  def test_a_face_ahead_drawn_the_fast_way
+    assert_loop_draws_as_interpreter
+  end
+
+  def test_shapes_put_at_spots_and_turned
+    quarter = { right: [0, 1, 0], up: [-1, 0, 0], ahead: [0, 0, 1] }
+    lines = [{ at: [-2.0, 0.0, 6.0] }, { at: [2.0, 0.5, 5.0], facing: quarter }]
+    assert_loop_draws_as_interpreter(points: self.class.square(0.0), lines: lines, step: [0.1, 0.0])
+  end
+
+  def test_a_face_seen_from_behind_and_from_both_sides
+    assert_loop_draws_as_interpreter(faces: [[3, 2, 1, 0], [0, 1, 2, 3]])
+    assert_loop_draws_as_interpreter(faces: [[3, 2, 1, 0]], lines: [{ both_sides: true }])
+  end
+
+  def test_a_window_and_a_line_outside_it
+    assert_loop_draws_as_interpreter(lines: [{ window: [100, 70, 180, 130] }], step: [0.05, 0.0])
+    assert_loop_draws_as_interpreter(lines: [{ window: [0, 0, 40, 40] }])
+  end
+
+  # Two faces that share an edge, the edge swept by a walking viewer across the box's line, the
+  # near limit and a window's edge. The rules in Ruby leave no gap there (test_ps1_place_faces),
+  # so the cartridge, the same to the pixel, leaves none.
+  def test_faces_sharing_an_edge
+    faces = [[0, 1, 2, 3], [1, 4, 5, 2]]
+    window = { window: [100, 50, 190, 110] }
+    [[WALL, {}], [WALL, window], [HALF_CUT_FLOOR, {}]].each do |points, line|
+      assert_loop_draws_as_interpreter(points: points, faces: faces, lines: [line],
+                                       step: [0.004, 0.003], frames: 14)
+    end
+  end
+
+  def test_slow_faces_and_fast_ones_in_turn
+    faces = [SQUARE_FACE, FLOOR_FACE, SQUARE_FACE, WALL_FACE]
+    assert_loop_draws_as_interpreter(points: FLOOR_AND_WALLS, faces: faces, step: [0.07, 0.04],
+                                     frames: 16)
+  end
+
+  # Four faces around the viewer that run from behind it to two wholes ahead: a wall at each side,
+  # a floor and a ceiling. Each is cut at the near limit, and starts just outside a small window,
+  # past one side of it each. A viewer that slides brings them in a pixel at a time, so a face
+  # passed over as out of view while any of it is in view shows.
+  TUBE = Ractor.make_shareable(
+    [[-1.0, 0.5, 2.0], [-1.0, 0.5, -1.0], [-1.0, -0.5, -1.0], [-1.0, -0.5, 2.0], # left
+     [1.0, 0.5, -1.0], [1.0, 0.5, 2.0], [1.0, -0.5, 2.0], [1.0, -0.5, -1.0],     # right
+     [-0.5, -0.7, 2.0], [0.5, -0.7, 2.0], [0.5, -0.7, -1.0], [-0.5, -0.7, -1.0], # floor
+     [-0.5, 0.7, -1.0], [0.5, 0.7, -1.0], [0.5, 0.7, 2.0], [-0.5, 0.7, 2.0]]     # ceiling
+  )
+
+  def test_faces_cut_at_the_near_limit_as_they_come_into_view
+    faces = Array.new(4) { |k| Array.new(4) { |corner| (k * 4) + corner } }
+    line = { window: [100, 70, 220, 170], both_sides: true }
+    [[0.02, 0.0, 0.01], [-0.02, 0.0, -0.01]].each do |step|
+      assert_loop_draws_as_interpreter(points: TUBE, faces: faces, lines: [line], step: step,
+                                       frames: 24)
+    end
+  end
+
+  # A floor wider than the chip can put on a screen, running behind the viewer: its corners ahead
+  # are past the chip's reach and those behind are marked so, and it is still on the screen.
+  def test_a_floor_past_the_chips_reach_and_behind_the_viewer
+    floor = [[-40.0, -1.0, 4.0], [40.0, -1.0, 4.0], [40.0, -1.0, -3.0], [-40.0, -1.0, -3.0]]
+    assert_loop_draws_as_interpreter(points: floor, step: [0.07, 0.0])
+  end
+
+  # More faces than the list of drawing commands holds, so it is sent in the middle of a place,
+  # and a slow face after it waits for it.
+  def test_more_faces_than_one_list_holds
+    squares = Array.new((2 * list_holds_faces) + 7, SQUARE_FACE)
+    faces = [FLOOR_FACE, *squares, WALL_FACE, SQUARE_FACE]
+    assert_loop_draws_as_interpreter(points: FLOOR_AND_WALLS, faces: faces, step: [0.07, 0.04],
+                                     frames: 8)
+  end
+
+  # A slow face, then just as many fast ones as fill the list, then a slow face: the list is sent
+  # as the loop comes to that last one, which must wait for it.
+  def test_a_slow_face_as_the_list_has_just_been_sent
+    faces = [FLOOR_FACE, *Array.new(list_holds_faces, SQUARE_FACE), WALL_FACE]
+    assert_loop_draws_as_interpreter(points: FLOOR_AND_WALLS, faces: faces, frames: 4)
+  end
+
+  # Two lists' worth between the two slow faces: the list is back where it was when the first
+  # slow face waited for it, and the last one must wait again.
+  def test_a_slow_face_as_the_list_has_been_sent_twice_over
+    faces = [FLOOR_FACE, *Array.new(2 * list_holds_faces, SQUARE_FACE), WALL_FACE]
+    assert_loop_draws_as_interpreter(points: FLOOR_AND_WALLS, faces: faces, frames: 4)
+  end
+
+  # A place read from a data pack can name a point or a picture it does not have, which is the
+  # player's file and not the game's to check: it is held to the last one, and the game plays.
+  def test_a_data_packs_numbers_past_the_places_are_held_to_the_last
+    Dir.mktmpdir do |folder|
+      program = self.class.pack_game_with_numbers_past_the_places(folder)
+      PS1::CheckedRun.new.run(program, frames: 4)
+      assert_equal [[:numbers]], PS1::PlaceFaces.new(program).slow_lines.map(&:reasons)
+    end
+  end
+
+  # The made-up room of PackPlaceGames, unlit and with every face of its slot drawn, its first
+  # face showing a picture it does not list and its second a point past the most it can have.
+  def self.pack_game_with_numbers_past_the_places(folder)
+    copy = PackPlaceGames.copy_bytes
+    faces = PackPlaceGames::PARTS[:faces]
+    row = VBlank::IR::PlaceDrawing::FACE_STRIDE * 4
+    copy[faces, 4] = [5000].pack("l<")
+    copy[faces + row + 4, 4] = [40].pack("l<")
+    path = File.join(folder, "made_up_level.bin")
+    File.binwrite(path, copy)
+    from = VBlank::Original::Game.new(
+      title: "Made Up Level", setting: "MADE_UP_LEVEL", env: { "MADE_UP_LEVEL" => path },
+      platform: :pc, settings_file: File.join(folder, "made_up_level.yml"),
+      releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(copy), "size" => copy.bytesize } }
+    )
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      pack = PackPlaceGames.room_pack(self, from)
+      screen :bitmap, tear_free: true
+      image :rock, width: 8, height: 8, colors: pack[:palette], places: pack[:walls].pixels(0, 64)
+      image :moss, width: 8, height: 8, colors: pack[:palette],
+                   places: pack[:walls].pixels(64, 64)
+      place :room, points: pack[:points], faces: pack[:faces], pictures: %i[rock moss]
+      eye = viewer :eye, at: [0.0, 0.25, -0.5]
+      game_loop do
+        clear_screen :black
+        draw_place :room, seen_by: eye, both_sides: true, perspective: :none
+        eye.turn :left, by: 2
+        wait_vblank
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # How many faces the loop puts in an empty list before it sends it.
+  private def list_holds_faces
+    list = PS1::Runtime::DrawList
+    (list.limit_bytes(list::LIST_BYTES) / PS1::Runtime::PlaceLoop::NODE_BYTES) + 1
+  end
+
+  # Two lines of one place with near limits of their own, seen by a viewer that stands still: the
+  # points turned for the first are marked by its limit, and are not the second's.
+  def test_two_lines_of_a_place_with_near_limits_of_their_own
+    wedge = [[-2.0, 1.0, 6.0], [2.0, 1.0, 1.0], [2.0, -1.0, 1.0], [-2.0, -1.0, 6.0]]
+    assert_loop_draws_as_interpreter(points: wedge, lines: [{ near: 0.25 }, { near: 2.0 }])
+  end
+
+  # A triangle with four corners, one in the middle of a side: the half the loop tests first is
+  # that side alone, with no area, and the face is seen all the same.
+  def test_a_face_whose_first_half_has_no_area
+    points = [[-1.0, 1.0, 2.0], [0.0, 0.0, 2.0], [1.0, -1.0, 2.0], [-1.0, -1.0, 2.0]]
+    assert_loop_draws_as_interpreter(points: points)
+  end
+
+  # The same face turned the other way is not seen, though the half the loop could test alone is
+  # a side with no area: beside one drawn, the screen holds only the one.
+  def test_a_face_with_no_area_in_one_half_seen_from_behind
+    points = [[-1.0, 1.0, 2.0], [0.15, 0.06, 2.25], [1.3, -0.88, 2.5], [-1.0, -1.0, 2.0]]
+    faces = [[0, 1, 2, 3], [2, 1, 0, 3]]
+    assert_loop_draws_as_interpreter(points: points, faces: faces, step: [0.005, 0.0035],
+                                     frames: 16)
+    assert_loop_draws_as_interpreter(points: points, faces: [faces.last], step: [0.005, 0.0035],
+                                     frames: 16)
+  end
+
+  def test_a_face_that_is_not_flat
+    warped = [[-1.0, 1.0, 3.0], [1.0, 1.0, 5.0], [1.0, -1.0, 3.0], [-1.0, -1.0, 5.0]]
+    assert_loop_draws_as_interpreter(points: warped, step: [0.15, 0.0], frames: 10)
+  end
+
+  def test_a_face_whose_picture_the_game_changes
+    assert_loop_draws_as_interpreter(changes_picture: true)
+  end
+
+  # Two faces five wholes ahead, one with a corner a row above the box the chip draws across and
+  # one with a corner a row below it. Each is cut to the box, which rounds where its edges cross,
+  # so a box test a row out, which would send either as it is, shows along an edge on the screen.
+  ROWS_PAST_THE_BOX = Ractor.make_shareable(
+    [[-6.0625, 8.03125, 5.0], [3.0, 2.0, 5.0], [3.0, -2.0, 5.0], [-3.0, 0.0, 5.0],
+     [-3.0, 2.0, 5.0], [3.0, 0.0, 5.0], [3.0, -2.0, 5.0], [-9.0, -8.0, 5.0]]
+  )
+
+  def test_a_corner_a_row_past_the_box
+    faces = [[0, 1, 2, 3], [4, 5, 6, 7]]
+    line = { both_sides: true }
+    rows = kept_points(self.class.game(points: ROWS_PAST_THE_BOX, faces: faces, lines: [line]))
+    _, top, _, bottom = PS1::PlaceFaces::BOX
+
+    assert_equal [top - 1, bottom + 1], [rows[0].y, rows[7].y], "the corners are not on the rows"
+    faces.each do |face|
+      assert_loop_draws_as_interpreter(points: ROWS_PAST_THE_BOX, faces: [face], lines: [line])
+    end
+  end
+
+  # The points of +game+'s place as its one drawing keeps them on the first pass.
+  private def kept_points(game)
+    program = game.program(console: :ps1)
+    requests = []
+    recorder = Object.new
+    recorder.define_singleton_method(:takes?) { |_| true }
+    recorder.define_singleton_method(:draw_place) { |_, request| requests << request }
+    VBlank::IR::Backends::Reference.new.draw_places_with(recorder).run(program, frames: 1)
+    PS1::PlaceFaces.new(program).kept_points(requests.first)
+  end
+
+  # The loop's picture is compared like any other: a fill with its rule a pixel out fails the run.
+  class ShiftedFill < PS1::PolygonFill
+    def paint(screen, corners, area, picture, pixels)
+      super(screen, corners.map { |x, y, u, v| [x + 1, y, u, v] }, area, picture, pixels)
+    end
+  end
+
+  def test_a_fill_a_pixel_out_is_caught
+    game = self.class.game
+    assert_drawn_by_the_loop(game)
+    checked = PS1::CheckedRun.new.use_polygon_fill(ShiftedFill.new)
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      checked.run(game.program(console: :ps1), frames: 4)
+    end
+
+    assert_match(/picture differs/, error.message)
+  end
+end

@@ -19,7 +19,7 @@ module VBlank
 
             def emit_faces_statement(node)
               case node.kind
-              when :draw_place then emit_children(node)
+              when :draw_place then emit_place_line(node)
               when :fill_face then emit_fill_face(node)
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
@@ -62,8 +62,9 @@ module VBlank
               end
             end
 
-            # The pictures' records and each list of pictures, as a section for the Linker. Made after the
-            # textures have their places (#paint_sections).
+            # The pictures' records and each list of pictures, as a section for the Linker, and what
+            # the maths chip's loop reads (PlaceLoop). Made after the textures have their places
+            # (#paint_sections).
             def face_sections
               return [] unless fills_faces?
 
@@ -76,27 +77,30 @@ module VBlank
                 tables.label(label)
                 tables.data_words(names.map { |name| face_pictures.fetch([name, shading]).label })
               end
-              [tables.section]
+              [tables.section, *place_loop_sections]
             end
 
             private
 
-            # The list a place's drawing hands each face's corners in, kept in the scratchpad where the runtime
-            # reads a face's corners (Runtime::Faces::CORNERS_LIST_OFFSET_BYTES), or nil for none. The drawing
-            # puts every corner of every face drawn there, and the fill reads them all back: in main RAM, which
-            # has no cache, each number written and read again waits on the bus, and the fill copied every
-            # corner's six into the scratchpad first. Kept there, they are written and read in the scratchpad
-            # and copied not at all. A list is kept there only where it is the one list every fill is handed,
-            # of words and no longer than a face's corners: rt_face_corners copies any other list's corners
-            # into those slots, which would change the kept list under the game. A game drawing two places
-            # hands two lists, so keeps neither there. Nor is a list the game takes items from the front of,
-            # since rt_face_corners reads such a list's items one by one into those same slots.
+            # The list a place's drawing hands each face's corners in, kept in the scratchpad where
+            # the runtime reads a face's corners (Runtime::Faces::CORNERS_LIST_OFFSET_BYTES), or nil
+            # for none. The drawing puts every corner of every face drawn there, and the fill reads
+            # them all back: in main RAM, which has no cache, each number written and read again
+            # waits on the bus, and the fill copied every corner's six into the scratchpad first.
+            # Kept there, they are written and read in the scratchpad and copied not at all. A list
+            # is kept there only where it is the one list every fill is handed, of words and no
+            # longer than a face's corners: rt_face_corners copies any other list's corners into
+            # those slots, which would change the kept list under the game. A game drawing two
+            # places hands two lists, so keeps neither there. Nor is a list the game takes items
+            # from the front of, since rt_face_corners reads such a list's items one by one into
+            # those same slots. Nor where the maths chip's loop draws a place, which writes a face's
+            # corners there itself.
             def corners_list_in_face
               return @corners_list_in_face if defined?(@corners_list_in_face)
 
               room = Nodes::FillFace::MOST_CORNERS * Nodes::FillFace::CORNER_NUMBERS
               handed = @program.walk.select { |node| node.kind == :fill_face }.map(&:corners).uniq
-              name = handed.first if handed.length == 1
+              name = handed.first if handed.length == 1 && !place_faces.takes_any?
               list = name && @declared_lists[name]
               fits = list && LoweringPlan::SLOT_BYTES.fetch(list.width) == 4 && list.capacity <= room &&
                      !@lists_dropped_from_front.include?(name)

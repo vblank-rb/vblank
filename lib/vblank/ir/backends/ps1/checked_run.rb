@@ -19,6 +19,11 @@ module VBlank
         # the near limit, where each corner lands, `screen_spot` — is still the interpreter's own, and the
         # whole picture is still compared, every pixel with none let off.
         #
+        # A `draw_place` line the maths chip's loop draws is the one thing drawn whole by the
+        # console's rules in Ruby: the statements under it run as ever but for the calls that draw
+        # faces, and PlaceFaces draws them (Reference#draw_places_with). `screen_spot` stays the
+        # interpreter's.
+        #
         # So is the mix of a see-through layer. The chip mixes in five bits a channel (SemiTransparency), and
         # the interpreter widens to eight first, so the interpreter is told to mix the chip's way: which pixels
         # are mixed, with what, at which shares, stays its own.
@@ -29,7 +34,8 @@ module VBlank
 
           def initialize(save: SaveImage.new)
             super
-            @faces = FacesByChip.new(PolygonFill.new)
+            @polygon_fill = PolygonFill.new
+            @faces = FacesByChip.new(@polygon_fill)
             @columns = ColumnsByChip.new(PolygonFill.new, ColumnShapes)
           end
 
@@ -38,6 +44,7 @@ module VBlank
           # test hands it a model with a rule wrong, to show the check catches one, or a box its
           # program was built with. Returns self.
           def use_polygon_fill(polygon_fill, clip_box: FacePieces::SCREEN_BOX)
+            @polygon_fill = polygon_fill
             @faces = FacesByChip.new(polygon_fill, clip_box: clip_box)
             @columns = ColumnsByChip.new(polygon_fill, ColumnShapes)
             self
@@ -52,12 +59,19 @@ module VBlank
 
           private
 
+          # The drawer of the lines the maths chip's loop draws, made from the program.
+          def build_before_playing(program)
+            @place_faces = PlaceFaces.new(program, polygon_fill: @polygon_fill)
+            super
+          end
+
           # The faces filled the chip's way, and a see-through layer mixed the chip's way, besides
           # the frames setting up took (CartridgeCheck). And for a game on a driver's timer, the
           # sound played on to where the console is read at the end
           # (HeadlessRun#read_end_of_timer_run).
           def prepare_interpreter(interpreter)
             super
+            interpreter.draw_places_with(@place_faces)
             interpreter.fill_faces_with(@faces)
             interpreter.fill_columns_with(@columns)
             interpreter.mix_see_through_with(SemiTransparency)

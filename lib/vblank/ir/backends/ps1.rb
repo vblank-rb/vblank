@@ -22,6 +22,7 @@ require_relative "ps1/adpcm"
 require_relative "ps1/sound_memory"
 require_relative "ps1/spu_writes" # what each sound is on the sound chip, before the runtime that writes it
 require_relative "ps1/music" # the song table, before the player that reads it
+require_relative "ps1/place_faces" # the chip's face loop's rules, before the runtime writing it
 require_relative "ps1/runtime"
 require_relative "ps1/spu_tables" # the sound chip's numbers and loops a computer's build made as the PlayStation plays
 require_relative "ps1/texture_memory"
@@ -34,6 +35,7 @@ require_relative "ps1/lowering/big_maps"  # A map bigger than a plane, brought i
 require_relative "ps1/lowering/picture"
 require_relative "ps1/lowering/collision"
 require_relative "ps1/lowering/faces"
+require_relative "ps1/lowering/place_loop"  # Lines the maths chip's loop draws
 require_relative "ps1/lowering/sound"
 require_relative "ps1/lowering/shown_sort"
 require_relative "ps1/lowering"
@@ -45,7 +47,6 @@ require_relative "ps1/headless_run"
 require_relative "ps1/column_shapes"    # The shapes a stretched column is drawn as
 require_relative "ps1/polygon_fill" # the chip's fill of a triangle, the answer key the checked run draws faces with
 require_relative "ps1/semi_transparency" # the chip's mix of a see-through texel, the answer key the checked run mixes with
-require_relative "ps1/place_faces" # the rules of the maths chip's face loop, in Ruby, for its records and checked run
 require_relative "ps1/checked_run"
 
 module VBlank
@@ -141,6 +142,7 @@ module VBlank
           pixelates = Lowering::Paint.pixelates?(program)
           colors = by_number || Lowering::Picture.changes_colors?(program)
           counted = IR::Frames.counts_from_power_on?(program)
+          place_faces = PlaceFaces.new(program)
           Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, sound: sound, counted: counted,
                                   songs: songs, follows_level: follows_level, effects: effects, timer: !timer.nil?,
                                   effects_at_once: timer&.effects_at_once,
@@ -155,7 +157,8 @@ module VBlank
                                   tiles: Lowering::Picture.tiled?(program),
                                   colors: colors, by_number: by_number, over_picture: over_picture, camera: camera,
                                   pixelates: pixelates,
-                                  pads: Runtime::Pads.pads_read(program))
+                                  pads: Runtime::Pads.pads_read(program),
+                                  place_loop: place_faces.takes_any?)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           Runtime::Tiles.reserve_plane_mixes(memory) if Lowering::Picture.mixes_see_through?(program)
           Runtime::Tiles.reserve_front_memory(memory, **Lowering::Picture.front_parts(program))
@@ -165,6 +168,7 @@ module VBlank
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
                                              faces: lowering.fills_faces?, gte: lowering.draws_places?,
+                                             place_loop: lowering.loop_sides,
                                              sound: sound, songs: songs, effects: effects,
                                              timer: timer, effects_cut_notes: IR::Tunes.effects_cut_notes?(program),
                                              music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level), samples: samples,

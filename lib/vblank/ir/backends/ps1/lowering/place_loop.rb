@@ -1,0 +1,194 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class PS1
+        class Lowering
+          # A `draw_place` line the maths chip's loop draws (PlaceFaces.slow_reasons). The
+          # statements under it are written as ever, the viewer handed over and the drawings
+          # counted, but where they call the place's drawing routine, what the line has worked out
+          # is handed to rt_place_draw (Runtime::PlaceLoop) with the line's record. A place whose
+          # every line goes that way makes none of its drawing routines. Mixed into Lowering.
+          #
+          # The data made for them: a record for each line; a place's points packed as the chip
+          # reads them, for each number of fraction bits a line of it packs them with; its faces'
+          # records (PlaceFaces#records), for each list of pictures; and in RAM, the points as the
+          # last drawing turned them.
+          module PlaceLoop
+            # Which of Runtime::PlaceLoop's loops the lines written so far call for, or none.
+            def loop_sides
+              sides = loop_lines.keys.map { |line| line.view.both_sides == 1 ? :both_sides : :one_side }
+              Runtime::PlaceLoop::SIDES.keys & sides
+            end
+
+            private
+
+            def place_faces = (@place_faces ||= PlaceFaces.new(@program))
+
+            # The routines the program needs: those it reaches, less the drawing of a place whose
+            # every line the loop draws, and what only that calls.
+            def routines_made
+              replaced = place_faces.lines.group_by(&:place).filter_map do |place, lines|
+                PlaceDrawing.name_of(place, :draw) if lines.all? { |line| place_faces.takes?(line) }
+              end
+              return @plan.called if replaced.empty?
+
+              roots = [@program, *@tick_handlers.values, *@plan.row_bends.nodes]
+              @plan.called & Reach.routines_called_from(@program, roots, without: replaced)
+            end
+
+            def emit_place_line(node)
+              outer = @line_drawn_by_loop
+              @line_drawn_by_loop = (node if place_faces.takes?(node))
+              emit_children(node)
+              @line_drawn_by_loop = outer
+            end
+
+            # Is a call of +target+ the call the loop draws in place of?
+            def drawn_by_loop?(target)
+              line = @line_drawn_by_loop
+              line && target == PlaceDrawing.name_of(line.place, :draw)
+            end
+
+            # What +line+ works out as it runs, put where rt_place_draw reads it
+            # (Runtime::PlaceLoop's ARROWS_OFFSET_BYTES on), and the call.
+            def emit_loop_drawing(line)
+              loop = Runtime::PlaceLoop
+              stack = runtime_place(Runtime::Faces::FILL_STACK)
+              variable = ->(part) { PlaceDrawing.name_of(line.place, part) }
+              arrows = PlaceDrawing::VIEWER_PARTS.drop(PlaceDrawing::AXES.length)
+              arrows.each_with_index do |part, i|
+                emit_load_variable(variable.call(:"viewer_#{part}"))
+                emit_store_word(:v0, stack + loop::ARROWS_OFFSET_BYTES + (i * 4))
+              end
+              middle = PlaceFaces.middle_of(table_values(variable.call(:points)))
+              PlaceDrawing::AXES.zip(middle).each_with_index do |(axis, mid), i|
+                emit_load_variable(variable.call(:"viewer_#{axis}"))
+                @asm.li(:t0, mid)
+                @asm.subu(:v0, :t0, :v0)
+                emit_store_word(:v0, stack + loop::FROM_OFFSET_BYTES + (i * 4))
+              end
+              PlaceDrawing::CLIP_EDGES.each_with_index do |edge, i|
+                emit_load_variable(variable.call(:"clip_#{edge}"))
+                emit_store_word(:v0, stack + loop::CLIP_OFFSET_BYTES + (i * 4))
+              end
+              emit_load_variable(variable.call(:drawing))
+              emit_store_word(:v0, stack + loop::COUNT_OFFSET_BYTES)
+              @asm.la(:a0, loop_line_label(line))
+              call_routine("rt_place_draw")
+            end
+
+            def loop_lines = (@loop_lines ||= {}.compare_by_identity)
+
+            # The label of +line+'s record, its pictures made textures the first time.
+            def loop_line_label(line)
+              loop_lines[line] ||= begin
+                pictures = line.pictures.to_a
+                pictures.each { |name| register_face_picture(name, nil) }
+                face_picture_lists[[pictures, nil]] ||= "face picture list #{face_picture_lists.length}"
+                "place line #{loop_lines.length}"
+              end
+            end
+
+            def table_values(name) = @tables.fetch(name).values
+
+            # A line's record (Runtime::PlaceLoop::LINE_FIELDS), with the labels of its packed
+            # points and its faces' records, which #place_loop_sections makes.
+            def loop_line_words(line, packed, records)
+              view = line.view
+              points = table_values(PlaceDrawing.name_of(line.place, :points))
+              bits = PlaceFaces.point_bits(points, near: view.near, focal: view.focal)
+              distance = PlaceFaces.projection_distance(view.focal)
+              points_label = packed[[line.place, bits]] ||= "place points #{packed.length}"
+              records_key = [line.place, line.pictures.to_a]
+              records_label = records[records_key] ||= "place records #{records.length}"
+              slots = @lists.fetch(PlaceDrawing.name_of(line.place, :slots))
+              raise LoweringError, "a place's slots are not words" unless slots.slot_bytes == 4
+
+              half_pixel = PlaceDrawing::SUBPIXEL / 2
+              { stretch: (view.focal << 12) / distance, distance: distance,
+                offset_x: (view.middle_x + half_pixel) << 12,
+                offset_y: (view.middle_y + half_pixel) << 12,
+                near: PlaceFaces.near_depth(view.near, bits), rounding: 1 << (15 - bits),
+                shift: 16 - bits, points: points_label, points_end: "#{points_label} end",
+                kept: kept_points_address(line.place),
+                faces: table_label(PlaceDrawing.name_of(line.place, :faces)),
+                records: records_label, records_end: "#{records_label} end",
+                slots: slots.address + Runtime::Lists::HEADER,
+                pictures: face_picture_lists.fetch([line.pictures.to_a, nil]),
+                last_picture: line.pictures.to_a.length - 1, middle_x: view.middle_x,
+                middle_y: view.middle_y, focal: distance * PlaceDrawing::SUBPIXEL,
+                both_sides: view.both_sides }.fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
+            end
+
+            # A place's points rounded up to a whole number of the threes the chip turns at a time.
+            def turned_point_count(place)
+              points = table_values(PlaceDrawing.name_of(place, :points))
+              count = points.length / PlaceDrawing::POINT_STRIDE
+              (count + 2) / 3 * 3
+            end
+
+            # Where the loop keeps +place+'s turned points (Runtime::PlaceLoop's kept points): the
+            # two words of what they were turned for, the point that is no point's, then each
+            # point's two.
+            def kept_points_address(place)
+              key = Runtime::PlaceLoop::KEPT_KEY_BYTES
+              bytes = key + ((turned_point_count(place) + 1) * PlaceFaces::KEPT_POINT_BYTES)
+              @memory.reserve("the kept points of the place #{place}", bytes) + key
+            end
+
+            # The lines' records, and the points and faces they read, made once the textures have
+            # their places.
+            def place_loop_sections
+              return [] if loop_lines.empty?
+
+              asm = R3000.new("place loop data", holds: TABLES_HOLDING)
+              packed = {}
+              records = {}
+              loop_lines.each do |line, label|
+                asm.label(label)
+                asm.data_words(*loop_line_words(line, packed, records))
+              end
+              packed.each { |(place, bits), label| emit_packed_points(asm, label, place, bits) }
+              records.each do |(place, pictures), label|
+                emit_face_records(asm, label, place, pictures)
+              end
+              [asm.section]
+            end
+
+            # +place+'s points from its middle with +bits+ fraction bits, two words each as the chip
+            # takes a vector, the last repeated to a whole three, and three more past the end, which
+            # the chip turns while the loop reads the last three's answers.
+            def emit_packed_points(asm, label, place, bits)
+              points = table_values(PlaceDrawing.name_of(place, :points))
+              middle = PlaceFaces.middle_of(points)
+              vectors = points.each_slice(PlaceDrawing::POINT_STRIDE).map do |point|
+                x, y, z = point.zip(middle).map { |at, mid| PlaceFaces.rounded(at - mid, bits) }
+                [((y & 0xFFFF) << 16) | (x & 0xFFFF), z]
+              end
+              vectors += [vectors.last] * (turned_point_count(place) - vectors.length)
+              asm.label(label)
+              asm.data_words(*vectors.flatten)
+              asm.label("#{label} end")
+              asm.data_words(*Array.new(6, 0))
+            end
+
+            def emit_face_records(asm, label, place, names)
+              pictures = names.map do |name|
+                picture = face_pictures.fetch([name, nil])
+                window, table, page, = face_record(picture)
+                PlaceFaces::Picture.new(width: picture.width, height: picture.height, window: window,
+                                        table: table, page: page)
+              end
+              faces = table_values(PlaceDrawing.name_of(place, :faces))
+              asm.label(label)
+              asm.data_words(*place_faces.records(place, faces: faces, pictures: pictures).flatten)
+              asm.label("#{label} end")
+            end
+          end
+        end
+      end
+    end
+  end
+end

@@ -18,7 +18,8 @@ require "lowering/ps1/vblank/ir/backends/ps1/test_ps1_many_rooms_pace"
 # - +choosing+: the place's other routines, which go through the faces, read their corners, pass over
 #   the ones that draw nothing and cut at the near limit.
 # - +filling+: the runtime's face routines, which clip to the screen, cut into squares in perspective
-#   and send to the graphics chip, its waits on the chip included.
+#   and send to the graphics chip, and the list of drawing commands sent to the chip, their waits on
+#   the chip included.
 #
 # `screen_spot` draws nothing and is counted apart, and so is the game's own code.
 module PS1PlaceParts
@@ -104,8 +105,14 @@ module PS1PlaceParts
     return routine_part(routine.delete_prefix("routine ")) if routine.start_with?("routine ")
 
     case routine
+    # The maths chip's loop (PS1::Runtime::PlaceLoop): its setting of the chip and turning of the
+    # points; the faces gone through, the usual one sent to the drawing list as it goes; and a
+    # face cut at the near limit.
+    when /\Art_place_(draw|edge|turn($|_(?!d)))/ then :turning
+    when /\Art_place_(cut|area|position|landing)/ then :dividing
+    when /\Art_place_/ then :choosing
     when /\Art_div_fix/ then :dividing
-    when /\Art_(face|fill_face|gp0)/, /\Art_draw_list_drawn_wait/ then :filling
+    when /\Art_(face|fill_face|gp0)/, /\Art_draw_list_/ then :filling
     when /\Art_(sleep|stopped)/ then :waiting
     when "main", /\Art_list/ then :game
     else :other
@@ -157,11 +164,11 @@ class TestPS1PlacePartsPace < Minitest::Test
   # screen_spot, so their difference would hide a dearer point routine, and it moves more than a
   # tenth with where each build's code falls in the cache.
   MOST = {
-    still_floor_straight: { turning: 0, dividing: 60, choosing: 2050, filling: 1230 },
+    still_floor_straight: { turning: 3, dividing: 55, choosing: 270, filling: 110 },
     still_floor_in_perspective: { turning: 0, dividing: 70, choosing: 2200, filling: 2070 },
-    floor_straight: { turning: 1550, dividing: 570, choosing: 2500, filling: 1660 },
+    floor_straight: { turning: 80, dividing: 60, choosing: 280, filling: 120 },
     floor_in_perspective: { turning: 1600, dividing: 930, choosing: 2700, filling: 2600 },
-    ring_straight: { turning: 1660, dividing: 430, choosing: 3930, filling: 1370 },
+    ring_straight: { turning: 90, dividing: 5, choosing: 365, filling: 155 },
     ring_in_perspective: { turning: 1740, dividing: 850, choosing: 4270, filling: 1740 },
     rooms_straight: { points: 1800, choosing: 2640, filling: 2150 },
     rooms_in_perspective: { points: 2350, choosing: 3190, filling: 7580 }
@@ -178,6 +185,14 @@ class TestPS1PlacePartsPace < Minitest::Test
 
   def test_floor_drawn_straight
     assert_within_budget(:floor_straight, PS1PlaceParts.measure(MOVING.fetch(:none), passes: 60))
+  end
+
+  # The maths chip's face loop (PS1::Runtime::PlaceLoop) turns, chooses and sends a face for a
+  # fraction of what the processor's own routines took to turn and fill one.
+  def test_a_moving_floor_drawn_straight_costs_no_more_than_a_thousand_cycles_a_face
+    measured = PS1PlaceParts.measure(MOVING.fetch(:none), passes: 60)
+
+    assert_operator measured.drawing / measured.faces, :<=, 1000
   end
 
   def test_floor_drawn_in_perspective

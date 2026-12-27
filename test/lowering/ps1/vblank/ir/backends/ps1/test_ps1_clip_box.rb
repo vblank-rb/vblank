@@ -20,7 +20,8 @@ class TestPS1ClipBox < Minitest::Test
   WIDE_BOX = [-352, -136, 671, 375].freeze
 
   # Walls and a floor that run off every side of the screen, the floor on past the wide box, seen by
-  # a viewer turning a little each pass so their edges cross the screen's at many places.
+  # a viewer turning a little each pass so their edges cross the screen's at many places. Drawn from
+  # a list of faces, which the maths chip's loop does not draw (it has a box of its own).
   def self.overhanging_faces(perspective)
     VBlank.game("CLIP BOX", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
@@ -40,7 +41,7 @@ class TestPS1ClipBox < Minitest::Test
         passes += 1
         eye.turn :left, by: 3.7
         clear_screen :black
-        draw_place :room, seen_by: eye, perspective: perspective
+        draw_place :room, seen_by: eye, perspective: perspective, faces: [0, 1, 2]
       end
     end.program(console: :ps1)
   end

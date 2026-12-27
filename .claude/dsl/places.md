@@ -51,10 +51,10 @@ one, **right**, **up** and **ahead**). Worked example: `test/console/gba/vblank/
   costs, a small part of a second for a place of about a thousand faces on any console. Drawn whole,
   a floor of about a thousand faces, half of them out of view, draws at least eight times a second on
   the Advance with `perspective: :none` (`PlaceGames.big_floor`, held by a cost test), and takes several
-  frames a drawing in perspective; on the PlayStation it takes four frames a drawing without perspective
-  and five with `:every_8_pixels` (held by a cost test too). The faces out of view cost little (see "How
-  it is drawn"). A game of that size still does best drawing only the faces it can see (`faces:` and
-  `window:` below).
+  frames a drawing in perspective; on the PlayStation it takes one frame a drawing without perspective
+  and four with `:every_8_pixels` (held by a cost test too). The faces out of view cost little (see
+  "How it is drawn"). A game of that size still does best drawing only the faces it can see (`faces:`
+  and `window:` below).
 - **A place from the data pack**, as a port reads a level from the player's copy (`original.md`):
   `place :mine, points: pack[:points], faces: pack[:faces], faces_used: pack[:sizes].number(0),
   pictures: %i[rock moss lava], shading: :fade`. `points:` and `faces:` are slots of numbers
@@ -319,7 +319,8 @@ For work on VBlank itself: the classes named here are VBlank's own, and a game r
 The same on every lowering: the turn, the cut and the projection are statements
 the lowering makes like any other (`IR::PlaceDrawing`, fractions with sixteen bits through `mul_fix`
 and `div_fix`), and only the fill of a face, of three to eight corners, is written by hand for each
-(`Reference#exec_fill_face` is the rule every one follows). So the interpreter and every build draw the same pixels.
+(`Reference#exec_fill_face` is the rule every one follows). So the interpreter and every build draw the same
+pixels (but for the PlayStation's faster way, under "Each console").
 Each point is turned and put on the screen once, however many faces share it, and once for all the
 drawings and `screen_spot`s in a row seen from the same viewer with the same `view_angle:` and `inside`
 area, and with the same `near:` or a farther one than the first (`IR::PlaceDrawing::TURN_PARTS`); a
@@ -372,3 +373,14 @@ names the fill "filling the faces of a place with their pictures".
 The Advance and the PlayStation draw a place, lit or not (their pages say how). The Game Boy Color, the Super
 Nintendo and the Sega Genesis refuse `draw_place` in plain words (see their pages); `screen_spot` works
 on all four.
+
+**The PlayStation's faster way.** A `draw_place` line with `perspective: :none`, not lit (a place
+with no `shading:`, or `lit: false`) and with no `faces:` is drawn by the console's maths chip, many
+times as fast. The chip draws each face the console's own way, so a corner can land a pixel from
+where the other consoles put it, and a face whose four points are not in one plane is drawn as two
+flat halves, either side of the diagonal from its first corner. The chip holds a place of a limited
+size: a point can lie up to 64 wholes from the middle of the place (the middle of the ball that
+holds its points) at the default `near:` and `view_angle:`, and a farther `near:` takes a bigger
+place (256 wholes at `near: 1.0`). Every other line is drawn the slower way, and `rom.profile` names
+it with the reason. The two ways can put a shared edge a pixel apart: where faces of a line drawn one
+way meet faces of a line drawn the other, a pixel between them can show what lies behind.

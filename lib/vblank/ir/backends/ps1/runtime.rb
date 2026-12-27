@@ -14,6 +14,7 @@ require_relative "runtime/big_maps"  # A plane as a ring round the view of a big
 require_relative "runtime/colors"
 require_relative "runtime/collide"
 require_relative "runtime/faces"
+require_relative "runtime/place_loop"  # A place's faces drawn with the maths chip
 require_relative "runtime/sound"
 require_relative "runtime/driver_timer"
 require_relative "runtime/sound_clock"
@@ -56,14 +57,15 @@ module VBlank
           # sprites over it (+over_picture+) or a camera (+camera+), each shown from pages of its
           # own; and Frame's count of the frames setting up took for one that reads how many frames
           # it has shown since power-on (+counted+); and the places of the pads it reads (+pads+,
-          # Pads.pads_read).
+          # Pads.pads_read). +place_loop+ is whether the maths chip's loop draws a place's line.
           def reserve(memory, faces:, sound: false, songs: false, follows_level: false, effects: 0, holds_music: false, notes: {},
                       samples: false, recorded_pans: false, glides: false, tiles: false, colors: false, by_number: false,
                       over_picture: false, camera: false, pixelates: false, counted: false, pads: 1, timer: false,
                       effects_at_once: nil,
                       counts_shape_frames: false, stamps_calls: false,
-                      keeps_step: false)
+                      keeps_step: false, place_loop: false)
             Faces.reserve(memory) if faces
+            PlaceLoop.reserve(memory) if place_loop
             Frame.reserve(memory, counted: counted)
             Pads.reserve(memory, pads: pads)
             Paint.reserve(memory, shown_apart: by_number || over_picture, camera: camera, pixelates: pixelates)
@@ -80,20 +82,23 @@ module VBlank
             EffectsAtOnce.reserve(memory) if effects_at_once && effects.positive?
           end
 
-          # The runtime's sections: the entry point, then everything else, and for a game that fills faces the
-          # reciprocal table and then the face routines last (Faces.section), so the game's own routines filling
-          # faces, which the game's sections start with, follow them straight on. +main+ is the label of the
-          # game's main routine; +frame_begins+ the label of the game's routine run at each frame
-          # boundary (its timers moving on), or nil for none. +faces+ is whether the game fills the
-          # faces of a place, so carries Faces and its table; +sound+ whether it makes sound, so carries
-          # Sound, its loops in sound memory first copied there (the game's section "sound_memory"); +songs+
-          # whether it plays songs, so carries Music, with its +effects+ and the address of its music volume
-          # (+music_level_at+) if it sets one; +samples+ whether it plays recordings, so carries Recordings,
-          # which reads the game's table "recording_plays". +tiled+ is, for a game whose screen is drawn
-          # from tiles, what Tiles draws it with (Tiles::Screen), and nil for any other, and +colors+ whether
-          # its colours change as it runs, so carries Colors, which reads the game's tables of colours;
-          # +collides+ whether it asks whether two sprites' pixels touch, so carries Collide; +by_number+ whether its
-          # painted screen is drawn by number (PS1::PaintedNumbers), so is copied onto the screen as each pass ends;
+          # The runtime's sections: the entry point, then everything else, and for a game that fills
+          # faces the reciprocal table and then the face routines last (Faces.section), so the
+          # game's own routines filling faces, which the game's sections start with, follow them
+          # straight on. +main+ is the label of the game's main routine; +frame_begins+ the label of
+          # the game's routine run at each frame boundary (its timers moving on), or nil for none.
+          # +faces+ is whether the game fills the faces of a place, so carries Faces and its table;
+          # +sound+ whether it makes sound, so carries Sound, its loops in sound memory first copied
+          # there (the game's section "sound_memory"); +songs+ whether it plays songs, so carries
+          # Music, with its +effects+ and the address of its music volume (+music_level_at+) if it
+          # sets one; +samples+ whether it plays recordings, so carries Recordings, which reads the
+          # game's table "recording_plays". +place_loop+ is which of PlaceLoop's loops the game
+          # calls (its SIDES), none for a game none of whose lines it draws. +tiled+ is, for a game
+          # whose screen is drawn from tiles, what Tiles draws it with (Tiles::Screen), and nil for
+          # any other, and +colors+ whether its colours change as it runs, so carries Colors, which
+          # reads the game's tables of colours; +collides+ whether it asks whether two sprites'
+          # pixels touch, so carries Collide; +by_number+ whether its painted screen is drawn by
+          # number (PS1::PaintedNumbers), so is copied onto the screen as each pass ends;
           # +over_picture+ whether it shows sprites over its painted screen, so is copied onto the
           # screen as each pass ends and has the pass's sprites drawn over the copy. +camera+
           # whether it moves the camera, so what is shown is a copy of the page from where the
@@ -101,12 +106,14 @@ module VBlank
           # in blocks is a copy too (PaintedBlocks). +count_at+ is where a game that reads how many
           # frames it has shown since power-on keeps that count, which then counts setting up too
           # (Boot#emit), and nil for any other. +disc+ is whether it keeps tables in groups on a
-          # disc, so carries Disc. +channel_fades+ is whether it fades by steps of a channel
-          # (`fade ..., by:`), which Colors then works out too.
+          # disc, so carries Disc. +channel_fades+ is whether it fades by steps of a channel (`fade
+          # ..., by:`), which Colors then works out too.
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false,
-                       channel_fades: false, camera: false, columns: false, pixelates: false, gte: false)
+                       channel_fades: false, camera: false, columns: false, pixelates: false,
+                       gte: false,
+                       place_loop: [])
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             Frame.reserve_interrupt_stack(memory) if faces
@@ -145,7 +152,14 @@ module VBlank
             # screen it starts on keeps. Its `screen` lines and scenes ask for two as tiles come up.
             emit_start(asm, sound: sound, tiles: !tiled.nil? && !tiled.crosses)
             emit_frame_begins(asm, frame_begins)
-            [asm.section, *(faces ? [Faces.reciprocals_section(Lowering::TABLES_HOLDING), Faces.section(memory)] : [])]
+            [asm.section, *(faces ? face_sections(memory, place_loop) : [])]
+          end
+
+          # The sections of a game that fills faces, the face routines last (#sections): the
+          # reciprocal table, and the maths chip's loop where the game calls it.
+          def face_sections(memory, sides)
+            loop = sides.empty? ? [] : [PlaceLoop.section(memory, sides: sides)]
+            [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *loop, Faces.section(memory)]
           end
 
           # The runtime's sections placed after the game's: for a game that fills faces (+faces+), the routine

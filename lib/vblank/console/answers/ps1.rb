@@ -94,7 +94,9 @@ module VBlank
                                 "copies nothing."),
           shading: works("a shading is data in the program."),
           screen_spot: works("the processor turns and projects the point, as the drawing of a place does."),
-          draw_place: works("the processor turns and projects every corner, as the other consoles do. The graphics chip " \
+          draw_place: works("it draws as on the other consoles. The PlayStation's maths chip turns and projects " \
+                            "the corners for a line that it can take, and the processor does this for the other " \
+                            "lines. `rom.profile` lists the slower lines and tells you why. The graphics chip " \
                             "fills each face, by its own rules. Thus some pixels of a face's picture are one pixel or " \
                             "one picture pixel away from where the other consoles put them. In perspective, the " \
                             "processor cuts a face into rectangles, and the picture is exact at the corners of each " \

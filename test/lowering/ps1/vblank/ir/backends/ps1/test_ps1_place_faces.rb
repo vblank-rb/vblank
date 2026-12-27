@@ -19,6 +19,7 @@ class TestPS1PlaceFaces < Minitest::Test
     attr_reader :requests
 
     def initialize = @requests = []
+    def takes?(_line) = true
     def draw_place(_screen, request) = @requests << request
   end
 
@@ -158,8 +159,8 @@ class TestPS1PlaceFaces < Minitest::Test
     assert_empty sent(self.class.game(warped, [[3, 2, 1, 0]]))
   end
 
-  # A shape drawn where the game puts it is the shape declared there, pixel for pixel; one turned
-  # to face another way likewise; and one wholly out of view sends nothing.
+  # A shape drawn where the game puts it is the shape declared there, pixel for pixel, and one
+  # turned to face another way likewise.
   def test_a_shape_put_at_a_spot_is_the_shape_declared_there
     at_origin = SQUARE_POINTS.map { |x, y, _| [x, y, 0.0] }
     declared = sent(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]]))
@@ -169,7 +170,45 @@ class TestPS1PlaceFaces < Minitest::Test
     turned = sent(self.class.game(at_origin, [[0, 1, 2, 3]], at: [0.0, 0.0, 2.0], facing: quarter))
 
     assert_equal [[80, 40], [80, 200], [240, 40], [240, 200]], turned.flat_map { |each| each.corners.map { |corner| corner.first(2) } }.uniq.sort
-    assert_empty sent(self.class.game(at_origin, [[0, 1, 2, 3]], at: [0.0, 0.0, -9.0]))
+  end
+
+  # ### How big a shape the chip turns
+  #
+  # A point is packed in sixteen bits a way from its shape's middle, so the finer the bits the
+  # smaller the shape; and a near limit close to the viewer needs fine ones, or the chip overflows
+  # as it divides. At the near limit and view angle a line has when it gives none, a point may lie
+  # 64 from the middle.
+
+  # A square +across+ wholes wide, its middle ten wholes ahead.
+  def wide_square(across)
+    half = across / 2.0
+    [[-half, 1.0, 10.0], [half, 1.0, 10.0], [half, -1.0, 10.0], [-half, -1.0, 10.0]]
+  end
+
+  # Does the chip's loop draw the one line of +game+?
+  def taken?(game)
+    program = game.program(console: :ps1)
+    PS1::PlaceFaces.new(program).takes?(program.walk.find { |node| node.kind == :draw_place })
+  end
+
+  def test_a_shape_up_to_128_across_is_turned_by_the_chip
+    assert taken?(self.class.game(wide_square(127.0), [[0, 1, 2, 3]]))
+    refute taken?(self.class.game(wide_square(130.0), [[0, 1, 2, 3]]))
+  end
+
+  def test_a_nearer_limit_further_off_takes_a_bigger_shape
+    assert taken?(self.class.game(wide_square(500.0), [[0, 1, 2, 3]], near: 1.0))
+    refute taken?(self.class.game(wide_square(520.0), [[0, 1, 2, 3]], near: 1.0))
+  end
+
+  # A large shape's far corners still land where they should.
+  def test_a_shape_120_across_lands_its_corners
+    points = [[-60.0, 60.0, 60.0], [60.0, 60.0, 60.0], [60.0, -60.0, 60.0], [-60.0, -60.0, 60.0]]
+    game = self.class.game(points, [[0, 1, 2, 3]])
+    corners = sent(game).flat_map(&:corners).map { |corner| corner.first(2) }.uniq.sort
+
+    assert taken?(game)
+    assert_equal [[0, -40], [0, 280], [320, -40], [320, 280]], corners
   end
 
   # ### Edges two faces share
@@ -178,8 +217,7 @@ class TestPS1PlaceFaces < Minitest::Test
   # past it, so the chip draws the first from its own corners and the second is cut to the box. The
   # edge they share runs off the bottom of the screen to a corner that the viewer's moves carry
   # across the box's line.
-  WALL = Ractor.make_shareable([[-3.0, 2.0, 2.0], [0.1, 2.0, 2.0], [-0.6, -3.19, 2.0], [-3.0, -2.5, 2.0], [6.45, 2.0, 2.0],
-                                [3.0, -2.5, 2.0]])
+  WALL = PlaceGames::WALL
 
   def test_no_gap_along_an_edge_shared_across_the_boxs_line
     rules, request = rules_and_request(self.class.game(WALL, [[0, 1, 2, 3], [1, 4, 5, 2]], picture: WHITE))
@@ -202,8 +240,7 @@ class TestPS1PlaceFaces < Minitest::Test
 
   # The same floor with the near side of one face only behind the viewer: that face is cut, its
   # neighbour is the chip's, and the edge between them is whole on both.
-  HALF_CUT_FLOOR = Ractor.make_shareable([[-8.0, -1.0, 6.0], [0.3, -1.0, 6.0], [-0.2, -1.0, 1.0], [-1.0, -1.0, -2.3],
-                                          [2.0, -1.0, 6.0], [1.5, -1.0, 1.0]])
+  HALF_CUT_FLOOR = PlaceGames::HALF_CUT_FLOOR
 
   def test_no_gap_along_an_edge_between_a_cut_face_and_a_whole_one
     rules, request = rules_and_request(self.class.game(HALF_CUT_FLOOR, [[0, 1, 2, 3], [1, 4, 5, 2]], picture: WHITE))

@@ -70,6 +70,12 @@ module VBlank
       def var_addresses = @built&.variables
       def source_program = @built&.source_program
 
+      # The `draw_place` lines the maths chip's loop does not draw, for a profile
+      # (Diagnostics::SlowPlaces).
+      def slow_place_lines
+        @built ? IR::Backends::PS1::PlaceFaces.new(@built.source_program).slow_lines : []
+      end
+
       # The game's title as the header holds it.
       def title = header_title.delete("\0").rstrip
 

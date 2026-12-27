@@ -1,0 +1,1188 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class PS1
+        module Runtime
+          # A place's faces drawn with the maths chip (the GTE): the chip turns the shape's points
+          # and tells which way each face is turned, and each face goes to the graphics chip as one
+          # textured quadrangle in the list of drawing commands (Runtime::DrawList). PS1::PlaceFaces
+          # is the same rules written in Ruby, which the checked run holds this code to, pixel for
+          # pixel.
+          #
+          # ### What a game's `draw_place` line hands over
+          #
+          # A record of the numbers the line fixes (LINE_FIELDS), in the program's data, and what
+          # it works out as it runs, put at the bottom of FILL_STACK: the viewer's arrows, the
+          # shape's middle measured from the viewer, the window, and the count of drawings
+          # (IR::PlaceDrawing's drawing variable), which says whether the points turned last time
+          # are still good.
+          #
+          # ### A drawing
+          #
+          # The window is held to the area drawing is held to. The matrix and the translation are
+          # worked out and given to the chip. Every point is turned, three at a time, and kept:
+          # where it lands (SXY) and how far ahead it is (SZ), or a mark. The kept points stay
+          # good while the same line draws with the count of drawings unmoved, and are not turned
+          # again then. Then the faces are gone through a run at a time, a run being as many as the
+          # list has room for, so no face asks for room of its own.
+          #
+          # A face's record names its corners' kept points, in the order 1, 0, 2, 3: the graphics
+          # chip draws a quadrangle as two triangles, its first three corners and its last three
+          # (psx-spx, "GPU Render Polygon Commands"), so this order makes them the face's halves
+          # either side of the diagonal from corner 0 to corner 2.
+          #
+          # A face with a marked corner, or one outside PlaceFaces::BOX, takes the slower way
+          # (rt_place_slow): cut at the near limit, its corners worked out, and filled by
+          # rt_fill_face, clipped to the box. That goes to the chip's port, so the list is sent and
+          # drawn first, and the faces come out in the order they are gone through.
+          module PlaceLoop
+            # The record of a `draw_place` line, a word each, in this order.
+            LINE_FIELDS = %i[stretch distance offset_x offset_y near rounding shift points
+                             points_end kept faces records records_end slots pictures
+                             last_picture middle_x middle_y focal both_sides].freeze
+
+            # A face's record (PlaceFaces#records) and its node in the drawing list: a header, the
+            # picture's window, and the nine words of a textured quadrangle.
+            RECORD_BYTES = 32
+            NODE_BYTES = 44
+            NODE_HEADER = ((NODE_BYTES / 4) - 1) << 24
+
+            # A kept point's mark in place of where it lands. No point that lands has 4000h in its
+            # high half, since the chip holds each way to -400h..3FFh (psx-spx, "SXY"), and each
+            # mark is outside the box.
+            BEHIND = 0x4000_0000
+            LIMITED = 0x4000_4000
+            MARK_HIGH = 0x4000
+
+            # How far past the window's side, in pixels, a face cut at the near limit must lie
+            # before it is passed over uncut: more than the rounding of its cut corners moves them.
+            OUT_OF_VIEW_MARGIN = 8
+
+            # The window's sides as .emit_out_of_view_rejected asks of them: the window's corner
+            # that names it (0 the near one, 1 the far one), the axis of a turned corner it bounds
+            # (0 across, 1 down), and whether a corner is past it below that edge or above it.
+            VIEW_SIDES = Ractor.make_shareable([
+              [1, 1, :above], [0, 0, :below], [1, 0, :above], [0, 1, :below]
+            ])
+
+            # A corner is put in the box by one test of both halves at once: its x made a number
+            # from nought by flipping the top bit, then the bias added, which leaves x less the
+            # box's left in the low half and y less its top in the high one, and any bit of
+            # BOX_MASK set means outside.
+            BOX_BIAS = ((-PlaceFaces::BOX_TOP - 1) << 16) | (0x8000 - PlaceFaces::BOX_LEFT)
+            BOX_MASK = ((0xFFFF & ~PlaceFaces::MOST_TRIANGLE_HEIGHT) << 16) |
+                       (0xFFFF & ~PlaceFaces::MOST_TRIANGLE_WIDTH)
+
+            # The two words before a place's kept points, from the first of them.
+            KEPT_KEY_BYTES = 8
+            KEPT_LINE_OFFSET_BYTES = -8
+            KEPT_COUNT_OFFSET_BYTES = -4
+
+            # The words the loop keeps across a call of rt_fill_face, in the scratchpad.
+            PLACE = "place loop"
+            LINE_OFFSET_BYTES = 0
+            RUN_END_OFFSET_BYTES = 4
+            FAR_OFFSET_BYTES = 8
+            END_OFFSET_BYTES = 12
+            NEXT_OFFSET_BYTES = 16
+            RUN_OFFSET_BYTES = 20
+            PORT_CURSOR_OFFSET_BYTES = 24
+            BYTES = 28
+
+            # What a line hands over, at the bottom of FILL_STACK: nothing else is there between
+            # one statement and the next, and it is read before the first face is filled.
+            ARROWS_OFFSET_BYTES = 0
+            FROM_OFFSET_BYTES = 36
+            CLIP_OFFSET_BYTES = 48
+            COUNT_OFFSET_BYTES = 64
+
+            # What the slower way keeps as it works a face out, in FILL_STACK too, and read before
+            # it has rt_fill_face use it.
+            SXY_OFFSET_BYTES = 0
+            POINT_OFFSET_BYTES = 16
+            TURNED_OFFSET_BYTES = 32
+            TURNED_BYTES = 16
+            ENTRY_OFFSET_BYTES = 96
+            BEHIND_OFFSET_BYTES = 100
+            CORNER_OFFSET_BYTES = 104
+            MADE_OFFSET_BYTES = 108
+            SHARE_OFFSET_BYTES = 112
+            FRONT_OFFSET_BYTES = 116
+            BACK_OFFSET_BYTES = 120
+            POSITION_RETURN_OFFSET_BYTES = 124
+            CUT_RETURN_OFFSET_BYTES = 128
+            DOWN_OFFSET_BYTES = 132
+            AHEAD_OFFSET_BYTES = 136
+            ACROSS_OFFSET_BYTES = 140
+            SLOW_BYTES = 144
+
+            unless SLOW_BYTES <= Faces::FILL_STACK_BYTES &&
+                   COUNT_OFFSET_BYTES < Faces::FILL_STACK_BYTES
+              raise "the face loop's numbers do not fit in FILL_STACK"
+            end
+
+            # The registers of the game's that the loop keeps and gives back.
+            SAVED_REGISTERS = %i[ra s0 s1 s2 s3 s4 s5 s6 s7].freeze
+
+            # The two loops: one that leaves out faces seen from behind, and one for a place drawn
+            # from both sides.
+            SIDES = Ractor.make_shareable({ one_side: "", both_sides: "_both" })
+
+            module_function
+
+            def line_offset(field) = LINE_FIELDS.index(field) * 4
+
+            def reserve(memory)
+              memory.reserve_scratchpad(PLACE, BYTES)
+              return if Memory.scratchpad?(memory[PLACE])
+
+              raise LoweringError, "#{PLACE} is not in the scratchpad"
+            end
+
+            # The loop's routines, a section of their own after the face routines'. +sides+ is which
+            # of SIDES the game draws with.
+            def section(memory, sides:)
+              asm = R3000.new("runtime place loop", gte: true)
+              places = Places.new(
+                face: Memory.distance_from_scratchpad(memory[Faces::FACE]),
+                stack: Memory.distance_from_scratchpad(memory[Faces::FILL_STACK]),
+                place: Memory.distance_from_scratchpad(memory[PLACE]),
+                state: DrawList::StatePlace.for_address(memory[DrawList::STATE_BLOCK])
+              )
+              emit_draw_routine(asm, memory, places, sides)
+              sides.each { |side| emit_loop(asm, memory, places, side) }
+              emit_finished(asm, places)
+              emit_turn_singly(asm)
+              emit_slow_routine(asm, places)
+              emit_cut_face(asm, places)
+              emit_send_face(asm, memory, places)
+              emit_cut_corner_routine(asm, places)
+              emit_position_routine(asm, places)
+              asm.section
+            end
+
+            # Where the loop's words are: distances from fp, and the drawing list's state.
+            Places = Data.define(:face, :stack, :place, :state)
+
+            # rt_place_draw: a0 = the line's record. The window, the matrix, the points, and on into
+            # the loop.
+            def emit_draw_routine(asm, memory, places, sides)
+              asm.label("rt_place_draw")
+              asm.addiu(:sp, :sp, -4 * SAVED_REGISTERS.length)
+              SAVED_REGISTERS.each_with_index { |register, i| asm.sw(register, i * 4, :sp) }
+              asm.sw(:a0, places.place + LINE_OFFSET_BYTES, :fp)
+              asm.move(:s7, :a0)
+              emit_window_held(asm, memory, places)
+              emit_matrix(asm, places)
+              emit_points_turned(asm, places)
+              emit_drawing_set(asm, memory, places)
+              emit_loop_registers(asm, places, sides)
+            end
+
+            # The line's window held to the area drawing is held to, as rt_fill_face holds a face's
+            # edges, and on to the end where it holds nothing.
+            def emit_window_held(asm, memory, places)
+              area = ->(offset) { Runtime.at(memory, Paint::AREA) + offset }
+              edges = [[0, Paint::AREA_LEFT_OFFSET_BYTES, :later],
+                       [4, Paint::AREA_TOP_OFFSET_BYTES, :later],
+                       [8, Paint::AREA_RIGHT_OFFSET_BYTES, :earlier],
+                       [12, Paint::AREA_BOTTOM_OFFSET_BYTES, :earlier]]
+              edges.each do |edge, area_edge, keep|
+                kept = "rt_place_draw_edge#{edge}"
+                asm.lw(:t0, places.stack + CLIP_OFFSET_BYTES + edge, :fp)
+                asm.lw(:t1, area.call(area_edge), :gp)
+                keep == :later ? asm.slt(:t2, :t0, :t1) : asm.slt(:t2, :t1, :t0)
+                asm.beq(:t2, :zero, kept)
+                asm.move(:t0, :t1)
+                asm.label(kept)
+                asm.sw(:t0, places.stack + CLIP_OFFSET_BYTES + edge, :fp)
+              end
+              [[0, 8], [4, 12]].each do |low, high|
+                asm.lw(:t0, places.stack + CLIP_OFFSET_BYTES + low, :fp)
+                asm.lw(:t1, places.stack + CLIP_OFFSET_BYTES + high, :fp)
+                asm.slt(:t2, :t0, :t1)
+                asm.beq(:t2, :zero, "rt_place_done")
+              end
+            end
+
+            # The chip's matrix, translation and screen (PlaceFaces#configured_gte): the rows are
+            # the viewer's right and down arrows, each stretched by what H leaves of the focal
+            # length, and its ahead arrow, with twelve bits of fraction; the translation is the
+            # shape's middle as the viewer sees it, in the fraction the points are packed with.
+            def emit_matrix(asm, places)
+              arrow = lambda do |row, axis|
+                places.stack + ARROWS_OFFSET_BYTES + (((row * 3) + axis) * 4)
+              end
+              asm.lw(:s0, line_offset(:stretch), :s7)
+              elements = [%i[s1 s2 s3], %i[s4 s5 s6], %i[t4 t5 t6]]
+              elements.each_with_index do |row_registers, row|
+                row_registers.each_with_index do |into, axis|
+                  asm.lw(:t0, arrow.call(row, axis), :fp)
+                  asm.nop
+                  asm.subu(:t0, :zero, :t0) if row == 1 # down is up turned over
+                  if row == 2
+                    asm.addiu(into, :t0, 8)
+                  else
+                    Faces.emit_mul_fix(asm, into, :t0, :s0, 16)
+                    asm.addiu(into, into, 8)
+                  end
+                  asm.sra(into, into, 4)
+                end
+              end
+              pairs = [[:s1, :s2, :rt11_12], [:s3, :s4, :rt13_21], [:s5, :s6, :rt22_23],
+                       [:t4, :t5, :rt31_32]]
+              pairs.each do |low, high, register|
+                asm.andi(:t0, low, 0xFFFF)
+                asm.sll(:t1, high, 16)
+                asm.or(:t0, :t0, :t1)
+                asm.ctc2(:t0, register)
+              end
+              asm.ctc2(:t6, :rt33)
+              emit_translation(asm, places, arrow)
+              { offset_x: :ofx, offset_y: :ofy, distance: :h }.each do |field, register|
+                asm.lw(:t0, line_offset(field), :s7)
+                asm.nop
+                asm.ctc2(:t0, register)
+              end
+              asm.ctc2(:zero, :dqa)
+              asm.ctc2(:zero, :dqb)
+            end
+
+            def emit_translation(asm, places, arrow)
+              asm.lw(:s1, line_offset(:rounding), :s7)
+              asm.lw(:s2, line_offset(:shift), :s7)
+              %i[trx try trz].each_with_index do |register, row|
+                asm.move(:t7, :zero)
+                3.times do |axis|
+                  asm.lw(:t2, places.stack + FROM_OFFSET_BYTES + (axis * 4), :fp)
+                  asm.lw(:t3, arrow.call(row, axis), :fp)
+                  asm.nop
+                  asm.subu(:t3, :zero, :t3) if row == 1
+                  Faces.emit_mul_fix(asm, :t1, :t2, :t3, 16)
+                  asm.addu(:t7, :t7, :t1)
+                end
+                Faces.emit_mul_fix(asm, :t7, :t7, :s0, 16) unless row == 2
+                asm.addu(:t7, :t7, :s1)
+                asm.srav(:t7, :t7, :s2)
+                asm.ctc2(:t7, register)
+              end
+            end
+
+            # The shape's points turned, three at a time (RTPT), unless they are the ones kept: the
+            # two words before the kept points name the line and the count of drawings they were
+            # turned for, since two lines of a place may see it through different views. The kept
+            # point before the first is no point's: its mark sends a face that names it the slower
+            # way.
+            #
+            # The next three are read while the chip works on the last. A point nearer than the
+            # near limit, or one the chip could not work out (FLAG bit 31; psx-spx, "FLAG"), sends
+            # its three back to be turned one at a time (rt_place_turn_singly).
+            def emit_points_turned(asm, places)
+              points = %i[t0 t1 t2 t3 t4 t5]
+              vectors = %i[vxy0 vz0 vxy1 vz1 vxy2 vz2]
+              asm.lw(:s2, line_offset(:kept), :s7)
+              asm.lw(:t0, places.stack + COUNT_OFFSET_BYTES, :fp)
+              asm.lw(:t1, KEPT_COUNT_OFFSET_BYTES, :s2)
+              asm.lw(:t2, KEPT_LINE_OFFSET_BYTES, :s2)
+              asm.bne(:t0, :t1, "rt_place_turn_all")
+              asm.beq(:t2, :s7, "rt_place_turned")
+              asm.label("rt_place_turn_all")
+              asm.sw(:t0, KEPT_COUNT_OFFSET_BYTES, :s2)
+              asm.sw(:s7, KEPT_LINE_OFFSET_BYTES, :s2)
+              asm.li(:t0, LIMITED)
+              asm.sw(:t0, 0, :s2)
+              asm.lw(:s0, line_offset(:points), :s7)
+              asm.lw(:s1, line_offset(:points_end), :s7)
+              asm.lw(:s4, line_offset(:near), :s7)
+              asm.addiu(:s2, :s2, PlaceFaces::KEPT_POINT_BYTES)
+              points.each_with_index { |register, i| asm.lw(register, i * 4, :s0) }
+              asm.nop
+              points.zip(vectors) { |register, vector| asm.mtc2(register, vector) }
+              asm.nop
+              asm.nop
+              asm.gte(GTE.command_word(:rtpt))
+              asm.label("rt_place_turn")
+              points.each_with_index { |register, i| asm.lw(register, 24 + (i * 4), :s0) }
+              asm.cfc2(:t6, :flag)
+              asm.mfc2(:t7, :sz1)
+              asm.mfc2(:t8, :sz2)
+              asm.mfc2(:t9, :sz3)
+              asm.subu(:t7, :t7, :s4)
+              asm.subu(:t8, :t8, :s4)
+              asm.subu(:t9, :t9, :s4)
+              asm.or(:t6, :t6, :t7)
+              asm.or(:t6, :t6, :t8)
+              asm.or(:t6, :t6, :t9)
+              asm.bltz(:t6, "rt_place_turn_singly") { asm.addiu(:s0, :s0, 24) }
+              %i[sxy0 sz1 sxy1 sz2 sxy2 sz3].each_with_index do |register, i|
+                asm.swc2(register, i * 4, :s2)
+              end
+              asm.label("rt_place_turn_next")
+              points.zip(vectors) { |register, vector| asm.mtc2(register, vector) }
+              asm.addiu(:s2, :s2, 3 * PlaceFaces::KEPT_POINT_BYTES)
+              asm.nop
+              asm.gte(GTE.command_word(:rtpt))
+              asm.bne(:s0, :s1, "rt_place_turn")
+              # Waits for the last command, which turns a spare three past the end.
+              asm.cfc2(:t0, :flag)
+              asm.label("rt_place_turned")
+            end
+
+            # What rt_fill_face draws a face of the loop's with, and the drawing area and the
+            # drawing offset: the window on the page drawn into, and every corner moved down to
+            # that page (GP0 E5h), so the kept points stay good as the page changes.
+            def emit_drawing_set(asm, memory, places)
+              h = Console::PS1Hardware
+              face = places.face
+              edges = %i[t0 t1 t2 t3]
+              edges.each_with_index do |register, i|
+                asm.lw(register, places.stack + CLIP_OFFSET_BYTES + (i * 4), :fp)
+              end
+              asm.nop
+              [Faces::LEFT_OFFSET_BYTES, Faces::TOP_OFFSET_BYTES,
+               Faces::RIGHT_OFFSET_BYTES, Faces::BOTTOM_OFFSET_BYTES]
+                .zip(edges) { |offset, register| asm.sw(register, face + offset, :fp) }
+              [Faces::SPANS_OFFSET_BYTES, Faces::LIGHT_FLOOR_OFFSET_BYTES,
+               Faces::CORNER_Y_ADD_OFFSET_BYTES]
+                .each { |offset| asm.sw(:zero, face + offset, :fp) }
+              emit_clip_box(asm, face, PlaceFaces::BOX)
+              asm.sw(:zero, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
+
+              asm.lw(:t4, Runtime.at(memory, Paint::PAGE_Y), :gp)
+              asm.nop
+              asm.addu(:t5, :t1, :t4)
+              asm.sll(:t5, :t5, 10)
+              asm.or(:a0, :t5, :t0)
+              asm.lui(:t6, h::GP0_DRAWING_AREA_TOP_LEFT >> 16)
+              asm.or(:a0, :a0, :t6)
+              asm.addu(:t7, :t3, :t4)
+              asm.addiu(:t7, :t7, -1)
+              asm.sll(:t7, :t7, 10)
+              asm.addiu(:t8, :t2, -1)
+              asm.or(:t7, :t7, :t8)
+              asm.lui(:t6, h::GP0_DRAWING_AREA_BOTTOM_RIGHT >> 16)
+              asm.or(:s1, :t7, :t6)
+              asm.sll(:t8, :t4, 11)
+              asm.lui(:t6, h::GP0_DRAWING_OFFSET >> 16)
+              asm.or(:s2, :t8, :t6)
+              DrawList.emit_command(asm, 3)
+              asm.sw(:s1, DrawList.word_offset_bytes(1), :t1)
+              asm.sw(:s2, DrawList.word_offset_bytes(2), :t1)
+            end
+
+            # The box rt_fill_face clips to, +box+ [left, top, right, bottom] in pixels. Changes t9.
+            def emit_clip_box(asm, face, box)
+              edges = [Faces::CLIP_LEFT_OFFSET_BYTES, Faces::CLIP_TOP_OFFSET_BYTES,
+                       Faces::CLIP_RIGHT_OFFSET_BYTES, Faces::CLIP_BOTTOM_OFFSET_BYTES]
+              edges.zip(box) do |offset, line|
+                asm.li(:t9, line * 16)
+                asm.sw(:t9, face + offset, :fp)
+              end
+            end
+
+            # The loop's registers, and on into the run of the side the line draws.
+            #
+            # s0 the face's record, ra where the run ends, s1 the node's header, s2 the kept points,
+            # s3 the next node in the list, s4 the sign bits of both halves, s5 the box's bias, s6
+            # its mask, s7 and at the window's near and far corners with the bias.
+            def emit_loop_registers(asm, places, sides)
+              asm.lw(:a0, places.place + LINE_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.lw(:s0, line_offset(:records), :a0)
+              asm.lw(:t0, line_offset(:records_end), :a0)
+              asm.lw(:s2, line_offset(:kept), :a0)
+              asm.lw(:t9, line_offset(:both_sides), :a0)
+              asm.sw(:t0, places.place + END_OFFSET_BYTES, :fp)
+              asm.li(:s1, NODE_HEADER)
+              asm.li(:s4, 0x8000_8000)
+              asm.li(:s5, BOX_BIAS)
+              asm.li(:s6, BOX_MASK)
+              emit_biased_corner(asm, places, :s7, 0)
+              emit_biased_corner(asm, places, :t0, 8)
+              asm.sw(:t0, places.place + FAR_OFFSET_BYTES, :fp)
+              go = lambda do |side|
+                suffix = SIDES.fetch(side)
+                %w[next run].zip([NEXT_OFFSET_BYTES, RUN_OFFSET_BYTES]) do |label, offset|
+                  asm.la(:t0, "rt_place_#{label}#{suffix}")
+                  asm.sw(:t0, places.place + offset, :fp)
+                end
+                asm.j("rt_place_run#{suffix}")
+              end
+              return go.call(sides.first) if sides.length == 1
+
+              asm.bne(:t9, :zero, "rt_place_go_both")
+              go.call(:one_side)
+              asm.label("rt_place_go_both")
+              go.call(:both_sides)
+            end
+
+            # The window's corner at +offset+ (0 its near one, 8 its far one) with the box's bias,
+            # into +into+, as the loop compares it with a corner that has the bias. Changes t1.
+            def emit_biased_corner(asm, places, into, offset)
+              asm.lw(into, places.stack + CLIP_OFFSET_BYTES + offset, :fp)
+              asm.lw(:t1, places.stack + CLIP_OFFSET_BYTES + offset + 4, :fp)
+              asm.addiu(into, into, -PlaceFaces::BOX_LEFT)
+              asm.addiu(:t1, :t1, -PlaceFaces::BOX_TOP)
+              asm.sll(:t1, :t1, 16)
+              asm.or(into, into, :t1)
+            end
+
+            # One side's loop: a run of as many faces as the list has room for, the faces, and the
+            # list sent when it has no room for more.
+            def emit_loop(asm, memory, places, side)
+              suffix = SIDES.fetch(side)
+              emit_run(asm, places, suffix)
+              emit_face(asm, suffix, culls: side == :one_side)
+              emit_after_run(asm, memory, places, suffix)
+            end
+
+            def emit_run(asm, places, suffix)
+              asm.label("rt_place_run#{suffix}")
+              asm.lui(:t0, places.state.high)
+              asm.lw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
+              asm.lw(:t1, places.state.at(DrawList::LIMIT_OFFSET_BYTES), :t0)
+              asm.lw(:at, places.place + FAR_OFFSET_BYTES, :fp)
+              asm.subu(:t1, :t1, :s3)
+              asm.bltz(:t1, "rt_place_full#{suffix}")
+              # The nodes that fit, each starting no further than the list's limit, and as many
+              # records.
+              asm.li(:t2, NODE_BYTES)
+              asm.divu(:t1, :t2)
+              asm.mflo(:t1)
+              asm.addiu(:t1, :t1, 1)
+              asm.sll(:t1, :t1, 5)
+              asm.lw(:t2, places.place + END_OFFSET_BYTES, :fp)
+              asm.addu(:ra, :s0, :t1)
+              asm.sltu(:t3, :t2, :ra)
+              asm.beq(:t3, :zero, "rt_place_run_start#{suffix}")
+              asm.move(:ra, :t2)
+              asm.label("rt_place_run_start#{suffix}")
+              asm.beq(:s0, :ra, "rt_place_finished")
+              asm.b("rt_place_face#{suffix}")
+            end
+
+            # The usual face: its four kept points read, whole in the box and marked nowhere, not
+            # wholly outside the window, turned this way, and put in the list as a node.
+            def emit_face(asm, suffix, culls:)
+              asm.label("rt_place_face#{suffix}")
+              asm.lw(:t0, 0, :s0)
+              asm.lw(:t1, 4, :s0)
+              asm.andi(:t2, :t0, 0xFFFF)
+              asm.srl(:t3, :t0, 16)
+              asm.andi(:t4, :t1, 0xFFFF)
+              asm.srl(:t5, :t1, 16)
+              corners = %i[t2 t3 t4 t5]
+              corners.each { |register| asm.addu(register, register, :s2) }
+              corners.each { |register| asm.lw(register, 0, register) }
+              biased = %i[t6 t7 t8 t9]
+              if culls
+                asm.mtc2(:t3, :sxy0)
+                asm.mtc2(:t4, :sxy1)
+              end
+              corners.zip(biased) { |corner, register| asm.xori(register, corner, 0x8000) }
+              emit_third_point(asm) if culls
+              biased.each { |register| asm.addu(register, register, :s5) }
+              asm.gte(GTE.command_word(:nclip)) if culls
+              asm.or(:t0, :t6, :t7)
+              asm.or(:t1, :t8, :t9)
+              asm.or(:t0, :t0, :t1)
+              asm.and(:t0, :t0, :s6)
+              asm.mfc2(:t1, :mac0) if culls
+              asm.bne(:t0, :zero, "rt_place_slow") { asm.addiu(:s0, :s0, RECORD_BYTES) }
+              # The area the corners go round, above nought clockwise: the face is seen
+              # (PlaceFaces#front?).
+              if culls
+                asm.blez(:t1, "rt_place_next#{suffix}") { asm.subu(:a2, :t6, :s7) }
+              else
+                asm.subu(:a2, :t6, :s7)
+              end
+              # Wholly left of or above the window's near corner, or right of or below its far one:
+              # nothing of it can be drawn.
+              asm.subu(:a3, :at, :t6)
+              %i[t7 t8 t9].each do |corner|
+                asm.subu(:t0, corner, :s7)
+                asm.and(:a2, :a2, :t0)
+                asm.subu(:t0, :at, corner)
+                asm.and(:a3, :a3, :t0)
+              end
+              asm.or(:a2, :a2, :a3)
+              asm.and(:a2, :a2, :s4)
+              asm.bne(:a2, :zero, "rt_place_next#{suffix}")
+              emit_node(asm)
+              asm.bne(:s0, :ra, "rt_place_face#{suffix}") { asm.addiu(:s3, :s3, NODE_BYTES) }
+            end
+
+            # The third point NCLIP is given, after corners 0 and 2: corner 0 moved by the way from
+            # corner 1 to corner 3, so that the area is the whole face's. The corners have the sign
+            # bit of their low half turned over (t6 corner 1, t7 corner 0, t9 corner 3), which
+            # keeps the low half's sum from reaching into the high one for any corner the chip
+            # works out; a face with a corner it does not goes the slower way, whatever this gives.
+            def emit_third_point(asm)
+              asm.subu(:t1, :t9, :t6)
+              asm.addu(:t1, :t1, :t7)
+              asm.xori(:t1, :t1, 0x8000)
+              asm.mtc2(:t1, :sxy2)
+            end
+
+            # The face's node at s3, its words from the record and its corners in t2 to t5.
+            def emit_node(asm)
+              record = ->(word) { (word * 4) - RECORD_BYTES }
+              asm.lw(:t6, record.call(2), :s0) # the texture window
+              asm.lw(:t7, record.call(3), :s0) # the command
+              asm.lw(:t8, record.call(4), :s0) # corner 1's texel, and the colour table
+              asm.lw(:t9, record.call(5), :s0) # corner 0's, and the page
+              asm.lw(:t1, record.call(6), :s0) # corners 2's and 3's
+              asm.addiu(:t0, :s3, NODE_BYTES)
+              asm.or(:t0, :t0, :s1)
+              asm.sw(:t0, 0, :s3)
+              %i[t6 t7 t2 t8 t3 t9 t4 t1].each_with_index do |register, i|
+                asm.sw(register, 4 + (i * 4), :s3)
+              end
+              asm.srl(:t1, :t1, 16)
+              asm.sw(:t5, 36, :s3)
+              asm.sw(:t1, 40, :s3)
+            end
+
+            # The end of a run: the end of the faces, or a list with no room, which is sent (or,
+            # held back, goes on into its region) and filled from where it starts again.
+            def emit_after_run(asm, memory, places, suffix)
+              asm.lw(:t0, places.place + END_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.beq(:s0, :t0, "rt_place_finished")
+              asm.label("rt_place_full#{suffix}")
+              asm.lui(:t0, places.state.high)
+              asm.sw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
+              # The list sent may be on its way still: a face that goes to the port next waits.
+              asm.sw(:zero, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
+              held_back = memory.reserved?(DrawList::HELD_BACK)
+              asm.jal(held_back ? "rt_draw_list_held_back_go_on" : "rt_draw_list_send")
+              asm.b("rt_place_run#{suffix}")
+
+              asm.label("rt_place_next#{suffix}")
+              asm.bne(:s0, :ra, "rt_place_face#{suffix}")
+              asm.lw(:t0, places.place + END_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.beq(:s0, :t0, "rt_place_finished")
+              asm.b("rt_place_full#{suffix}")
+            end
+
+            # The faces done: the list's cursor kept, the chip given back its own window, drawing
+            # area and offset, rt_fill_face its clip box, and the game its registers.
+            def emit_finished(asm, places)
+              h = Console::PS1Hardware
+              asm.label("rt_place_finished")
+              asm.lui(:t0, places.state.high)
+              asm.sw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
+              DrawList.emit_command(asm, 4) { asm.lui(:a0, h::GP0_TEXTURE_WINDOW >> 16) }
+              [h::GP0_DRAWING_AREA_TOP_LEFT,
+               h::GP0_DRAWING_AREA_BOTTOM_RIGHT | (h::VRAM_WIDTH - 1) |
+                 ((h::VRAM_HEIGHT - 1) << 10),
+               h::GP0_DRAWING_OFFSET].each_with_index do |word, i|
+                asm.li(:t0, word)
+                asm.sw(:t0, DrawList.word_offset_bytes(i + 1), :t1)
+              end
+              chip = places.face + Faces::CHIP_OFFSET_BYTES
+              Faces::CHIP_WORDS.times { |which| asm.sw(:zero, chip + (which * 4), :fp) }
+              emit_clip_box(asm, places.face, Faces.clip_box)
+              asm.label("rt_place_done")
+              SAVED_REGISTERS.each_with_index { |register, i| asm.lw(register, i * 4, :sp) }
+              asm.jr(:ra) { asm.addiu(:sp, :sp, 4 * SAVED_REGISTERS.length) }
+            end
+
+            # rt_place_turn_singly: the three points before s0 turned one at a time (RTPS), each
+            # kept as where it lands, or marked. The next three wait in t0 to t5.
+            def emit_turn_singly(asm)
+              asm.label("rt_place_turn_singly")
+              3.times do |k|
+                keep = "rt_place_turn_keep#{k}"
+                lands = "rt_place_turn_lands#{k}"
+                asm.lw(:a0, -24 + (k * 8), :s0)
+                asm.lw(:a1, -20 + (k * 8), :s0)
+                asm.nop
+                asm.mtc2(:a0, :vxy0)
+                asm.mtc2(:a1, :vz0)
+                asm.nop
+                asm.nop
+                asm.gte(GTE.command_word(:rtps))
+                asm.mfc2(:a0, :sz3)
+                asm.li(:a1, BEHIND)
+                asm.slt(:a2, :a0, :s4)
+                asm.bne(:a2, :zero, keep)
+                asm.cfc2(:a2, :flag)
+                asm.nop
+                asm.bgez(:a2, lands)
+                asm.li(:a1, LIMITED)
+                asm.b(keep)
+                asm.label(lands)
+                asm.mfc2(:a1, :sxy2)
+                asm.nop
+                asm.label(keep)
+                asm.sw(:a1, k * 8, :s2)
+                asm.sw(:a0, (k * 8) + 4, :s2)
+              end
+              asm.b("rt_place_turn_next")
+            end
+
+            # rt_place_slow: the face before s0, the slower way. Its points are read by their
+            # numbers from the place's faces table, so a record that names no kept point is read
+            # like any other.
+            def emit_slow_routine(asm, places)
+              stack = places.stack
+              stride = PlaceDrawing::FACE_STRIDE * 4
+              raise "a face's row is not #{stride} bytes" unless stride == 68
+
+              asm.label("rt_place_slow")
+              emit_all_behind_passed_over(asm, places)
+              asm.sw(:ra, places.place + RUN_END_OFFSET_BYTES, :fp)
+              asm.lw(:t0, -4, :s0)
+              asm.lw(:a3, places.place + LINE_OFFSET_BYTES, :fp)
+              asm.srl(:t0, :t0, 16)
+              asm.sll(:t1, :t0, 6)
+              asm.sll(:t2, :t0, 2)
+              asm.addu(:t1, :t1, :t2)
+              asm.lw(:t2, line_offset(:faces), :a3)
+              asm.nop
+              asm.addu(:a1, :t1, :t2)
+              asm.sw(:a1, stack + ENTRY_OFFSET_BYTES, :fp)
+              asm.move(:a0, :zero) # nought once every corner's kept word is found to be BEHIND
+              asm.move(:a2, :zero) # one once a corner is found marked
+              asm.li(:t3, BEHIND)
+              PlaceDrawing::CORNERS.times do |k|
+                asm.lw(:t4, 4 + (k * PlaceDrawing::CORNER_FIELDS * 4), :a1)
+                asm.nop
+                asm.sw(:t4, stack + POINT_OFFSET_BYTES + (k * 4), :fp)
+                asm.addiu(:t4, :t4, 1)
+                asm.sll(:t4, :t4, 3)
+                asm.addu(:t4, :t4, :s2)
+                asm.lw(:v0, 0, :t4)
+                asm.nop
+                asm.sw(:v0, stack + SXY_OFFSET_BYTES + (k * 4), :fp)
+                asm.xor(:v1, :v0, :t3)
+                asm.or(:a0, :a0, :v1)
+                asm.srl(:v1, :v0, 16)
+                asm.xori(:v1, :v1, MARK_HIGH)
+                asm.sltiu(:v1, :v1, 1)
+                asm.or(:a2, :a2, :v1)
+              end
+              asm.beq(:a0, :zero, "rt_place_reject")
+              asm.bne(:a2, :zero, "rt_place_cut")
+              emit_whole_slow_face(asm, places)
+              emit_reject(asm, places)
+            end
+
+            # A face with all four corners behind the near limit draws nothing and is passed over
+            # before anything of it is read: a place seen from inside has many, the floor under
+            # and behind the viewer. The fast path's registers t2 to t5 still hold the four kept
+            # words, and only BEHIND four times over gives BEHIND both anded and ored.
+            def emit_all_behind_passed_over(asm, places)
+              asm.and(:v0, :t2, :t3)
+              asm.and(:v1, :t4, :t5)
+              asm.and(:v0, :v0, :v1)
+              asm.or(:v1, :t2, :t3)
+              asm.or(:a0, :t4, :t5)
+              asm.or(:v1, :v1, :a0)
+              asm.lui(:a0, BEHIND >> 16)
+              asm.xor(:v0, :v0, :a0)
+              asm.xor(:v1, :v1, :a0)
+              asm.or(:v0, :v0, :v1)
+              asm.bne(:v0, :zero, "rt_place_slow_read")
+              asm.lw(:t0, places.place + NEXT_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.jr(:t0)
+              asm.label("rt_place_slow_read")
+            end
+
+            # A face with no marked corner and one outside the box: the side test the loop makes,
+            # then its corners as rt_fill_face takes them, each a whole pixel in sixteenths.
+            def emit_whole_slow_face(asm, places)
+              stack = places.stack
+              asm.lw(:t0, line_offset(:both_sides), :a3)
+              asm.nop
+              asm.bne(:t0, :zero, "rt_place_whole")
+              [[0, :sxy0], [1, :sxy1], [2, :sxy2]].each do |k, register|
+                asm.lw(:v0, stack + SXY_OFFSET_BYTES + (k * 4), :fp)
+                asm.nop
+                asm.mtc2(:v0, register)
+              end
+              asm.nop
+              asm.nop
+              asm.gte(GTE.command_word(:nclip))
+              asm.mfc2(:t1, :mac0)
+              asm.nop
+              asm.lw(:v0, stack + SXY_OFFSET_BYTES + 8, :fp)
+              asm.lw(:v1, stack + SXY_OFFSET_BYTES + 12, :fp)
+              asm.nop
+              asm.mtc2(:v0, :sxy1)
+              asm.mtc2(:v1, :sxy2)
+              asm.nop
+              asm.nop
+              asm.gte(GTE.command_word(:nclip))
+              asm.mfc2(:t2, :mac0)
+              asm.nop
+              asm.addu(:t2, :t2, :t1)
+              asm.blez(:t2, "rt_place_reject")
+              asm.label("rt_place_whole")
+              asm.lw(:a1, stack + ENTRY_OFFSET_BYTES, :fp)
+              PlaceDrawing::CORNERS.times do |k|
+                asm.lw(:v0, stack + SXY_OFFSET_BYTES + (k * 4), :fp)
+                asm.lw(:a0, uv_offset(k), :a1)
+                asm.lw(:a2, uv_offset(k) + 4, :a1)
+                asm.sll(:t3, :v0, 16)
+                asm.sra(:t3, :t3, 12)
+                asm.sra(:t4, :v0, 16)
+                asm.sll(:t4, :t4, 4)
+                corner = places.face + Faces::CORNERS_OFFSET_BYTES + (k * Faces::LIST_CORNER_BYTES)
+                [:t3, :t4, :a0, :a2, :zero, :zero].each_with_index do |register, i|
+                  asm.sw(register, corner + (i * 4), :fp)
+                end
+              end
+              asm.b("rt_place_send") { asm.addiu(:v0, :zero, PlaceDrawing::CORNERS) }
+            end
+
+            # Where the faces table keeps corner +k+'s place on the picture, from the face's row.
+            def uv_offset(k) = 8 + (k * PlaceDrawing::CORNER_FIELDS * 4)
+
+            # A face passed over the slower way: the loop's run goes on as it was.
+            def emit_reject(asm, places)
+              asm.label("rt_place_reject")
+              asm.lw(:ra, places.place + RUN_END_OFFSET_BYTES, :fp)
+              asm.lw(:at, places.place + FAR_OFFSET_BYTES, :fp)
+              asm.lw(:t0, places.place + NEXT_OFFSET_BYTES, :fp)
+              asm.jr(:t0)
+            end
+
+            # rt_place_cut: a face with a marked corner. Every corner turned again with the chip's
+            # matrix (MVMVA), which gives where it is to the viewer (MAC1 to MAC3), then the face
+            # cut at the near limit as PlaceFaces#cut_at_near cuts it.
+            def emit_cut_face(asm, places)
+              stack = places.stack
+              asm.label("rt_place_cut")
+              asm.lw(:a3, places.place + LINE_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.lw(:t0, line_offset(:points), :a3)
+              asm.move(:a2, :zero) # a bit for each corner behind
+              asm.move(:t2, :zero) # above nought once a turned number is past sixteen bits
+              asm.li(:t4, 0x8000)
+              PlaceDrawing::CORNERS.times do |k|
+                asm.lw(:t1, stack + POINT_OFFSET_BYTES + (k * 4), :fp)
+                asm.nop
+                asm.sll(:t1, :t1, 3)
+                asm.addu(:t1, :t1, :t0)
+                asm.lw(:v0, 0, :t1)
+                asm.lw(:v1, 4, :t1)
+                asm.nop
+                asm.mtc2(:v0, :vxy0)
+                asm.mtc2(:v1, :vz0)
+                asm.nop
+                asm.nop
+                asm.gte(GTE.command_word(:mvmva))
+                asm.mfc2(:v0, :mac1)
+                asm.mfc2(:v1, :mac2)
+                asm.mfc2(:a0, :mac3)
+                turned = stack + TURNED_OFFSET_BYTES + (k * TURNED_BYTES)
+                [:v0, :v1, :a0].each_with_index do |register, i|
+                  asm.sw(register, turned + (i * 4), :fp)
+                  asm.addu(:t3, register, :t4)
+                  asm.srl(:t3, :t3, 16)
+                  asm.or(:t2, :t2, :t3)
+                end
+                asm.lw(:v0, stack + SXY_OFFSET_BYTES + (k * 4), :fp)
+                asm.li(:v1, BEHIND)
+                asm.xor(:v0, :v0, :v1)
+                asm.sltiu(:v0, :v0, 1)
+                asm.sll(:v0, :v0, k)
+                asm.or(:a2, :a2, :v0)
+              end
+              asm.sw(:a2, stack + BEHIND_OFFSET_BYTES, :fp)
+              asm.sw(:zero, stack + CORNER_OFFSET_BYTES, :fp)
+              asm.sw(:zero, stack + MADE_OFFSET_BYTES, :fp)
+              emit_out_of_view_rejected(asm, places)
+              emit_cut_corners(asm, places)
+              emit_area_test(asm, places)
+            end
+
+            # A face whose four turned corners all lie past one side of the window draws nothing,
+            # and is passed over with no divide: a side of the view is a plane through the viewer,
+            # so a face with its corners past it, behind the near limit or in front, is past it
+            # everywhere. A corner X across and Z ahead is past the side that lands on E pixels
+            # from the middle where H * X is beyond E * Z, H the chip's distance to the screen
+            # (PlaceFaces.projection_distance). a3 = the line, t2 nought where every turned
+            # number is in sixteen bits, so that neither product overflows; a face with one
+            # that is not is cut as any other. The window is read as the loop holds it, with the
+            # box's bias: its near corner in s7, its far one at FAR_OFFSET_BYTES. The copy on
+            # the stack at CLIP_OFFSET_BYTES lies under the turned corners by now.
+            def emit_out_of_view_rejected(asm, places)
+              stack = places.stack
+              asm.bne(:t2, :zero, "rt_place_cut_in_view")
+              asm.lw(:t3, line_offset(:distance), :a3)
+              VIEW_SIDES.each_with_index do |(corner, axis, past), side|
+                emit_view_side_pixel(asm, places, corner, axis, past)
+                PlaceDrawing::CORNERS.times do |k|
+                  turned = stack + TURNED_OFFSET_BYTES + (k * TURNED_BYTES)
+                  asm.lw(:t5, turned + (axis * 4), :fp)
+                  asm.lw(:t6, turned + 8, :fp)
+                  asm.nop
+                  asm.mult(:t3, :t5)
+                  asm.mflo(:t5)
+                  # A multiply within two instructions of reading LO is not sound (MIPS I).
+                  asm.nop
+                  asm.nop
+                  asm.mult(:t4, :t6)
+                  asm.mflo(:t6)
+                  past == :below ? asm.slt(:t7, :t5, :t6) : asm.slt(:t7, :t6, :t5)
+                  asm.beq(:t7, :zero, "rt_place_cut_side#{side}")
+                end
+                asm.b("rt_place_reject")
+                asm.label("rt_place_cut_side#{side}")
+              end
+              asm.label("rt_place_cut_in_view")
+            end
+
+            # t4 = E, the pixel from the view's middle a corner is past a side beyond: the side's
+            # edge of the window, moved out by the margin. Changes t5.
+            def emit_view_side_pixel(asm, places, corner, axis, past)
+              if corner.zero?
+                asm.move(:t4, :s7)
+              else
+                asm.lw(:t4, places.place + FAR_OFFSET_BYTES, :fp)
+              end
+              middle = axis.zero? ? :middle_x : :middle_y
+              asm.lw(:t5, line_offset(middle), :a3)
+              axis.zero? ? asm.andi(:t4, :t4, 0xFFFF) : asm.srl(:t4, :t4, 16)
+              asm.sra(:t5, :t5, 4)
+              asm.subu(:t4, :t4, :t5)
+              # The middle's pixel rounded down leaves E a pixel large on the side below.
+              margin = past == :below ? -OUT_OF_VIEW_MARGIN - 1 : OUT_OF_VIEW_MARGIN
+              box = axis.zero? ? PlaceFaces::BOX_LEFT : PlaceFaces::BOX_TOP
+              asm.addiu(:t4, :t4, box + margin)
+            end
+
+            # Round the corners: each one in front kept, and a new one where an edge crosses the
+            # near limit, always worked out from the end in front.
+            def emit_cut_corners(asm, places)
+              stack = places.stack
+              asm.label("rt_place_cut_next")
+              asm.lw(:t0, stack + CORNER_OFFSET_BYTES, :fp)
+              asm.lw(:t1, stack + BEHIND_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.srlv(:t1, :t1, :t0)
+              asm.andi(:t1, :t1, 1)
+              asm.bne(:t1, :zero, "rt_place_cut_edge")
+              asm.sll(:t2, :t0, 2)
+              asm.addu(:t2, :t2, :fp)
+              asm.lw(:v0, stack + SXY_OFFSET_BYTES, :t2)
+              asm.nop
+              asm.srl(:v1, :v0, 16)
+              asm.xori(:v1, :v1, MARK_HIGH)
+              asm.bne(:v1, :zero, "rt_place_cut_chip_corner")
+              # A corner the chip could not put on the screen: the processor does.
+              asm.sll(:t2, :t0, 4)
+              asm.addu(:t2, :t2, :fp)
+              asm.lw(:a0, stack + TURNED_OFFSET_BYTES, :t2)
+              asm.lw(:a1, stack + TURNED_OFFSET_BYTES + 4, :t2)
+              asm.lw(:a2, stack + TURNED_OFFSET_BYTES + 8, :t2)
+              asm.jal("rt_place_position")
+              asm.b("rt_place_cut_keep")
+              asm.label("rt_place_cut_chip_corner")
+              asm.sra(:v1, :v0, 16)
+              asm.sll(:v1, :v1, 4)
+              asm.sll(:v0, :v0, 16)
+              asm.sra(:v0, :v0, 12)
+              asm.label("rt_place_cut_keep")
+              asm.lw(:t0, stack + CORNER_OFFSET_BYTES, :fp)
+              asm.lw(:t2, stack + ENTRY_OFFSET_BYTES, :fp)
+              asm.sll(:t0, :t0, 4)
+              asm.addu(:t2, :t2, :t0)
+              asm.lw(:a0, uv_offset(0), :t2)
+              asm.lw(:a1, uv_offset(0) + 4, :t2)
+              asm.nop
+              emit_corner_appended(asm, places)
+
+              # The edge to the next corner: cut where one end is behind and the other is not.
+              asm.label("rt_place_cut_edge")
+              asm.lw(:t0, stack + CORNER_OFFSET_BYTES, :fp)
+              asm.lw(:t1, stack + BEHIND_OFFSET_BYTES, :fp)
+              asm.addiu(:a1, :t0, 1)
+              asm.andi(:a1, :a1, 3) # the corner after
+              asm.srlv(:t2, :t1, :t0)
+              asm.andi(:t2, :t2, 1)
+              asm.srlv(:t3, :t1, :a1)
+              asm.andi(:t3, :t3, 1)
+              asm.beq(:t2, :t3, "rt_place_cut_advance")
+              asm.move(:a0, :t0)
+              asm.beq(:t2, :zero, "rt_place_cut_from_front")
+              # This corner is behind, so the one after is in front.
+              asm.move(:a0, :a1)
+              asm.move(:a1, :t0)
+              asm.label("rt_place_cut_from_front")
+              asm.jal("rt_place_cut_corner")
+              asm.label("rt_place_cut_advance")
+              asm.lw(:t0, stack + CORNER_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.addiu(:t0, :t0, 1)
+              asm.slti(:t1, :t0, PlaceDrawing::CORNERS)
+              asm.bne(:t1, :zero, "rt_place_cut_next") do
+                asm.sw(:t0, stack + CORNER_OFFSET_BYTES, :fp)
+              end
+            end
+
+            # A corner (v0, v1 on the screen in sixteenths; a0, a1 on the picture) put after those
+            # made so far in FACE, where rt_fill_face reads them. Changes t0 and t1.
+            def emit_corner_appended(asm, places)
+              asm.lw(:t0, places.stack + MADE_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.sll(:t1, :t0, 3)
+              asm.addiu(:t0, :t0, 1)
+              asm.sw(:t0, places.stack + MADE_OFFSET_BYTES, :fp)
+              asm.sll(:t0, :t1, 1)
+              asm.addu(:t1, :t1, :t0) # the corners before, 24 bytes each
+              asm.addu(:t1, :t1, :fp)
+              base = places.face + Faces::CORNERS_OFFSET_BYTES
+              [:v0, :v1, :a0, :a1, :zero, :zero].each_with_index do |register, i|
+                asm.sw(register, base + (i * 4), :t1)
+              end
+            end
+
+            # A face of fewer than three corners draws nothing, and neither does one seen from
+            # behind: the sum round its corners (PlaceFaces#polygon_area) nought or less.
+            def emit_area_test(asm, places)
+              base = places.face + Faces::CORNERS_OFFSET_BYTES
+              asm.lw(:t0, places.stack + MADE_OFFSET_BYTES, :fp)
+              asm.lw(:a3, places.place + LINE_OFFSET_BYTES, :fp)
+              asm.slti(:t1, :t0, 3)
+              asm.bne(:t1, :zero, "rt_place_reject")
+              asm.lw(:t1, line_offset(:both_sides), :a3)
+              asm.sll(:t8, :t0, 3)
+              asm.sll(:t2, :t0, 4)
+              asm.addu(:t8, :t8, :t2) # the corners' bytes
+              asm.bne(:t1, :zero, "rt_place_cut_seen")
+              asm.addiu(:a3, :fp, base)
+              asm.addu(:t8, :t8, :a3) # past the last corner
+              asm.lw(:a0, 0, :a3)
+              asm.lw(:a1, 4, :a3)
+              asm.move(:a2, :zero)
+              asm.label("rt_place_area_next")
+              asm.lw(:t0, 0, :a3)
+              asm.lw(:t1, 4, :a3)
+              asm.addiu(:t6, :a3, Faces::LIST_CORNER_BYTES)
+              asm.bne(:t6, :t8, "rt_place_area_after")
+              asm.addiu(:t6, :fp, base)
+              asm.label("rt_place_area_after")
+              asm.lw(:t2, 0, :t6)
+              asm.lw(:t3, 4, :t6)
+              asm.subu(:t0, :t0, :a0)
+              asm.subu(:t1, :t1, :a1)
+              asm.subu(:t2, :t2, :a0)
+              asm.subu(:t3, :t3, :a1)
+              Faces.emit_mul_fix(asm, :t4, :t0, :t3, 8)
+              Faces.emit_mul_fix(asm, :t5, :t2, :t1, 8)
+              asm.subu(:t4, :t4, :t5)
+              asm.addu(:a2, :a2, :t4)
+              asm.addiu(:a3, :a3, Faces::LIST_CORNER_BYTES)
+              asm.bne(:a3, :t8, "rt_place_area_next")
+              asm.blez(:a2, "rt_place_reject")
+              asm.label("rt_place_cut_seen")
+              asm.lw(:v0, places.stack + MADE_OFFSET_BYTES, :fp)
+              asm.b("rt_place_send")
+            end
+
+            # A face whose v0 corners in FACE all lie left of the window, or all right of it, above
+            # or below, draws nothing, since the chip's drawing area holds it to the window: passed
+            # over, it costs neither the fill nor the wait for the list. Keeps v0.
+            def emit_outside_window_rejected(asm, places)
+              face = places.face
+              bounds = %i[a0 a1 a2 a3]
+              [Faces::LEFT_OFFSET_BYTES, Faces::TOP_OFFSET_BYTES,
+               Faces::RIGHT_OFFSET_BYTES, Faces::BOTTOM_OFFSET_BYTES]
+                .zip(bounds) { |offset, register| asm.lw(register, face + offset, :fp) }
+              bounds.each { |register| asm.sll(register, register, 4) }
+              # Right of the left edge, below the top, left of the right, above the bottom.
+              seen = %i[t3 t4 t5 t6]
+              seen.each { |register| asm.move(register, :zero) }
+              asm.addiu(:t7, :fp, face + Faces::CORNERS_OFFSET_BYTES)
+              asm.move(:v1, :v0)
+              asm.label("rt_place_window_next")
+              asm.lw(:t1, 0, :t7)
+              asm.lw(:t2, 4, :t7)
+              asm.addiu(:t7, :t7, Faces::LIST_CORNER_BYTES)
+              asm.slt(:t0, :a0, :t1)
+              asm.or(:t3, :t3, :t0)
+              asm.slt(:t0, :a1, :t2)
+              asm.or(:t4, :t4, :t0)
+              asm.slt(:t0, :t1, :a2)
+              asm.or(:t5, :t5, :t0)
+              asm.slt(:t0, :t2, :a3)
+              asm.addiu(:v1, :v1, -1)
+              asm.bne(:v1, :zero, "rt_place_window_next") { asm.or(:t6, :t6, :t0) }
+              asm.and(:t3, :t3, :t4)
+              asm.and(:t3, :t3, :t5)
+              asm.and(:t3, :t3, :t6)
+              asm.beq(:t3, :zero, "rt_place_reject")
+            end
+
+            # rt_place_send: the face whose v0 corners are in FACE, filled by rt_fill_face with the
+            # picture its slot shows. The list is sent and drawn first where faces have gone into
+            # it since the last face sent this way, since rt_fill_face sends to the chip's port.
+            def emit_send_face(asm, memory, places)
+              stack = places.stack
+              face = places.face
+              asm.label("rt_place_send")
+              emit_outside_window_rejected(asm, places)
+              asm.sw(:v0, face + Faces::COUNT_OFFSET_BYTES, :fp)
+              asm.lw(:a1, stack + ENTRY_OFFSET_BYTES, :fp)
+              asm.lw(:a3, places.place + LINE_OFFSET_BYTES, :fp)
+              # The picture's number: the face's slot, and how far along from it the slot's list
+              # says, held to the pictures there are.
+              asm.lw(:t0, 0, :a1)
+              asm.lw(:t1, line_offset(:slots), :a3)
+              asm.sll(:t2, :t0, 2)
+              asm.addu(:t2, :t2, :t1)
+              asm.lw(:t2, 0, :t2)
+              asm.nop
+              asm.addu(:t0, :t0, :t2)
+              asm.bgez(:t0, "rt_place_send_from_first")
+              asm.move(:t0, :zero)
+              asm.label("rt_place_send_from_first")
+              asm.lw(:t1, line_offset(:last_picture), :a3)
+              asm.nop
+              asm.slt(:t2, :t1, :t0)
+              asm.beq(:t2, :zero, "rt_place_send_to_last")
+              asm.move(:t0, :t1)
+              asm.label("rt_place_send_to_last")
+              asm.lw(:t1, line_offset(:pictures), :a3)
+              asm.sll(:t0, :t0, 2)
+              asm.addu(:t0, :t0, :t1)
+              asm.lw(:t0, 0, :t0)
+              asm.nop
+              asm.sw(:t0, face + Faces::PICTURE_OFFSET_BYTES, :fp)
+
+              asm.lui(:t0, places.state.high)
+              asm.sw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
+              asm.lw(:t1, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.beq(:s3, :t1, "rt_place_send_fill")
+              asm.sw(:zero, DrawList.face_window_offset_bytes(memory), :fp)
+              asm.label("rt_place_send_fill")
+              asm.jal("rt_fill_face")
+              # The list may have been sent, so the run is worked out afresh.
+              asm.lui(:t0, places.state.high)
+              asm.lw(:t1, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
+              asm.lw(:t0, places.place + RUN_OFFSET_BYTES, :fp)
+              asm.sw(:t1, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
+              asm.jr(:t0)
+            end
+
+            # rt_place_cut_corner: a0 = the corner in front, a1 = the one behind. The corner where
+            # the edge between them crosses the near limit, put after those made so far
+            # (PlaceFaces#cut_corner).
+            def emit_cut_corner_routine(asm, places)
+              stack = places.stack
+              asm.label("rt_place_cut_corner")
+              asm.sw(:ra, stack + CUT_RETURN_OFFSET_BYTES, :fp)
+              asm.sw(:a0, stack + FRONT_OFFSET_BYTES, :fp)
+              asm.sw(:a1, stack + BACK_OFFSET_BYTES, :fp)
+              asm.lw(:a3, places.place + LINE_OFFSET_BYTES, :fp)
+              asm.sll(:t0, :a0, 4)
+              asm.addu(:t0, :t0, :fp)
+              asm.sll(:t2, :a1, 4)
+              asm.addu(:t2, :t2, :fp)
+              asm.lw(:t1, stack + TURNED_OFFSET_BYTES + 8, :t0)
+              asm.lw(:t2, stack + TURNED_OFFSET_BYTES + 8, :t2)
+              asm.lw(:t3, line_offset(:near), :a3)
+              asm.nop
+              asm.subu(:a0, :t3, :t1)
+              asm.subu(:a1, :t2, :t1)
+              asm.jal("rt_div_fix") { asm.addiu(:a2, :zero, 16) }
+              asm.sw(:v0, stack + SHARE_OFFSET_BYTES, :fp)
+              asm.lw(:t0, stack + FRONT_OFFSET_BYTES, :fp)
+              asm.lw(:t2, stack + BACK_OFFSET_BYTES, :fp)
+              asm.sll(:t0, :t0, 4)
+              asm.addu(:t0, :t0, :fp)
+              asm.sll(:t2, :t2, 4)
+              asm.addu(:t2, :t2, :fp)
+              [[:a0, 0], [:a1, 4]].each do |into, part|
+                asm.lw(into, stack + TURNED_OFFSET_BYTES + part, :t0)
+                asm.lw(:t3, stack + TURNED_OFFSET_BYTES + part, :t2)
+                asm.nop
+                asm.subu(:t3, :t3, into)
+                Faces.emit_mul_fix(asm, :t4, :t3, :v0, 16)
+                asm.addu(into, into, :t4)
+              end
+              asm.lw(:a3, places.place + LINE_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.lw(:a2, line_offset(:near), :a3)
+              asm.jal("rt_place_position")
+
+              asm.lw(:t0, stack + FRONT_OFFSET_BYTES, :fp)
+              asm.lw(:t2, stack + BACK_OFFSET_BYTES, :fp)
+              asm.lw(:t3, stack + ENTRY_OFFSET_BYTES, :fp)
+              asm.lw(:t5, stack + SHARE_OFFSET_BYTES, :fp)
+              asm.sll(:t0, :t0, 4)
+              asm.addu(:t0, :t0, :t3)
+              asm.sll(:t2, :t2, 4)
+              asm.addu(:t2, :t2, :t3)
+              [[:a0, 0], [:a1, 4]].each do |into, part|
+                asm.lw(into, uv_offset(0) + part, :t0)
+                asm.lw(:t3, uv_offset(0) + part, :t2)
+                asm.nop
+                asm.subu(:t3, :t3, into)
+                Faces.emit_mul_fix(asm, :t4, :t3, :t5, 16)
+                asm.addu(into, into, :t4)
+              end
+              emit_corner_appended(asm, places)
+              asm.lw(:ra, stack + CUT_RETURN_OFFSET_BYTES, :fp)
+              asm.jr(:ra)
+            end
+
+            # rt_place_position: a0 across, a1 down and a2 ahead of the viewer. v0 and v1 = where
+            # the processor puts the point on the screen, in sixteenths of a pixel
+            # (PlaceFaces#screen_position).
+            def emit_position_routine(asm, places)
+              stack = places.stack
+              asm.label("rt_place_position")
+              asm.sw(:ra, stack + POSITION_RETURN_OFFSET_BYTES, :fp)
+              asm.sw(:a1, stack + DOWN_OFFSET_BYTES, :fp)
+              asm.sw(:a2, stack + AHEAD_OFFSET_BYTES, :fp)
+              asm.move(:a1, :a2)
+              asm.jal("rt_div_fix") { asm.addiu(:a2, :zero, 16) }
+              emit_landing(asm, places, :middle_x)
+              asm.sw(:v0, stack + ACROSS_OFFSET_BYTES, :fp)
+              asm.lw(:a0, stack + DOWN_OFFSET_BYTES, :fp)
+              asm.lw(:a1, stack + AHEAD_OFFSET_BYTES, :fp)
+              asm.jal("rt_div_fix") { asm.addiu(:a2, :zero, 16) }
+              emit_landing(asm, places, :middle_y)
+              asm.move(:v1, :v0)
+              asm.lw(:v0, stack + ACROSS_OFFSET_BYTES, :fp)
+              asm.lw(:ra, stack + POSITION_RETURN_OFFSET_BYTES, :fp)
+              asm.jr(:ra)
+            end
+
+            # v0, an offset over how far ahead, made a place on the screen from +middle+, held to
+            # PlaceDrawing::LANDING_LIMIT either side of the screen's corner. Changes t0 to t3, t9
+            # and a3.
+            def emit_landing(asm, places, middle)
+              asm.lw(:a3, places.place + LINE_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.lw(:t0, line_offset(:focal), :a3)
+              asm.lw(:t1, line_offset(middle), :a3)
+              asm.nop
+              Faces.emit_mul_fix(asm, :v0, :v0, :t0, 16)
+              asm.addu(:v0, :v0, :t1)
+              limits = [[PlaceDrawing::LANDING_LIMIT, :most], [-PlaceDrawing::LANDING_LIMIT, :least]]
+              limits.each do |limit, which|
+                kept = "rt_place_landing_#{middle}_#{which}"
+                asm.li(:t2, limit)
+                which == :most ? asm.slt(:t3, :t2, :v0) : asm.slt(:t3, :v0, :t2)
+                asm.beq(:t3, :zero, kept)
+                asm.move(:v0, :t2)
+                asm.label(kept)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

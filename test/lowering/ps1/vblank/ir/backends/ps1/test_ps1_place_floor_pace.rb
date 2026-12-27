@@ -41,7 +41,7 @@ class TestPS1PlaceFloorPace < Minitest::Test
   # In perspective the processor is at work for nearly all of its four frames, so a change that costs
   # the floor a few thousand cycles a pass takes it to five: the profile's lines for the runtime and
   # for the face statements say where they went.
-  MOST_FRAMES = { none: 3, every_8_pixels: 4 }.freeze
+  MOST_FRAMES = { none: 1, every_8_pixels: 4 }.freeze
 
   GAMES = MOST_FRAMES.keys.to_h { |perspective| [perspective, floor_game(perspective)] }
 

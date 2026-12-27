@@ -44,6 +44,13 @@ module VBlank
         # rest away. The chip's NCLIP gives the area of one triangle, so the loop asks it for
         # the triangle of corner 0, corner 2 and the point as far from corner 0 as corner 3 is
         # from corner 1.
+        #
+        # ### A face that is not flat
+        #
+        # A game can give a face four corners that do not lie in one plane. The chip draws it as
+        # its two halves, each flat, either side of the diagonal from corner 0 to corner 2, as it
+        # draws any quadrangle (psx-spx, "GPU Render Polygon Commands"). The other consoles fill
+        # the four corners as one polygon.
         class PlaceFaces
           # The most a triangle's corners may be apart, across and down, for the chip to draw it
           # (psx-spx, "GPU Render Polygon Commands").
@@ -63,9 +70,10 @@ module VBlank
           MOST_POINTS = ((1 << 16) / KEPT_POINT_BYTES) - 2
 
           # The fraction bits a shape's points are packed with, measured from its middle in signed
-          # sixteen bits: at least the fewest, which reaches as far as a place does, and more only
-          # where the near limit needs it, to the most the chip's numbers hold.
-          LEAST_BITS = 10
+          # sixteen bits. The preferred count is taken where the shape and the near limit allow it:
+          # fewer for a bigger shape, and more for a near limit so close that the chip would
+          # overflow on a point just in front of it.
+          PREFERRED_BITS = 10
           MOST_BITS = 12
 
           # A record's command: a quadrangle, opaque, with a picture shown as it is (psx-spx, "GPU
@@ -108,11 +116,61 @@ module VBlank
             middle = middle_of(points)
             extent = points.each_slice(3).flat_map { |point| point.zip(middle).map { |at, mid| (at - mid).abs } }.max
             fitting = MOST_BITS.downto(0).find { |bits| rounded(extent, bits) <= 0x7FFF }
-            needed = (0..MOST_BITS).find { |bits| near_depth(near, bits) * 2 > projection_distance(focal) }
+            needed = fewest_bits(near: near, focal: focal)
             return unless fitting && needed && needed <= fitting
 
-            [fitting, [needed, LEAST_BITS].max].min
+            [fitting, [needed, PREFERRED_BITS].max].min
           end
+
+          # The fewest fraction bits at which the chip can divide for every point in front of the
+          # near limit +near+, seen with the focal length +focal+, or nil where none serves.
+          def self.fewest_bits(near:, focal:)
+            distance = projection_distance(focal)
+            (0..MOST_BITS).find { |bits| near_depth(near, bits) * 2 > distance }
+          end
+
+          # How far a shape's points may lie from its middle along any one axis, in wholes, for the
+          # near limit +near+ and the focal length +focal+, or nil where the chip cannot turn any.
+          def self.reach(near:, focal:)
+            bits = fewest_bits(near: near, focal: focal)
+            (1 << 15) >> bits if bits
+          end
+
+          # Why the chip's loop does not draw the `draw_place` +line+ of a shape of +points+ (three
+          # numbers each), empty where it does. +:faces+, +:pack+, +:lit+ and +:perspective+ are
+          # what the line asks for and the loop does not do yet; +:points+, +:size+ and +:near+ are
+          # what the chip cannot hold; +:numbers+ is a faces table, +faces+, naming what the place
+          # does not have (.face_numbers_out_of_range?).
+          def self.slow_reasons(line, points, faces)
+            view = line.view
+            asked = { faces: line.faces, pack: line.faces_used, lit: line.lit,
+                      perspective: view.perspective != Nodes::FillFace::PERSPECTIVE_NONE,
+                      points: points.length / PlaceDrawing::POINT_STRIDE > MOST_POINTS,
+                      numbers: face_numbers_out_of_range?(line, points, faces) }
+            reasons = asked.filter_map { |reason, holds| reason if holds }
+            reasons << :near unless fewest_bits(near: view.near, focal: view.focal)
+            fits = point_bits(points, near: view.near, focal: view.focal)
+            reasons << :size unless fits || reasons.last == :near
+            reasons
+          end
+
+          # Does a face of the table +faces+ name a point or a picture the place of +line+ does not
+          # have? Only a data pack's can, its numbers being the player's file's: the drawing holds
+          # each to the last one as it reads it (PlaceDrawing), which the loop does not do.
+          def self.face_numbers_out_of_range?(line, points, faces)
+            point_numbers = 0...(points.length / PlaceDrawing::POINT_STRIDE)
+            picture_numbers = 0...line.pictures.to_a.length
+            (0...(faces.length / PlaceDrawing::FACE_STRIDE)).any? do |number|
+              face = Face.read(faces, number)
+              !picture_numbers.cover?(face.slot) ||
+                !face.points.all? { |point| point_numbers.cover?(point) }
+            end
+          end
+
+          # A `draw_place` line the loop does not draw, for a profile to name: the call in the
+          # game, why (.slow_reasons), and how far from its middle a shape's points may lie at the
+          # line's near limit (.reach).
+          SlowLine = Data.define(:source, :reasons, :reach)
 
           # The middle of the ball holding +points+, which a shape's points are measured from.
           def self.middle_of(points) = PlaceDrawing::Reach.around(points.each_slice(3).to_a).middle
@@ -127,13 +185,42 @@ module VBlank
           # up. What is left over goes into the matrix's rows across and down.
           def self.projection_distance(focal) = (focal + PlaceDrawing::SUBPIXEL - 1) / PlaceDrawing::SUBPIXEL
 
-          # +program+ is the game's: which of a place's pictures it changes as it runs is read from it.
-          # +polygon_fill+ fills the triangles as the chip does.
+          # The program's `draw_place` lines, in the order written.
+          attr_reader :lines
+
+          # +program+ is the game's: its places' points, and which of their pictures it changes as
+          # it runs, are read from it. +polygon_fill+ fills the triangles as the chip does.
           def initialize(program, polygon_fill: PolygonFill.new)
             @polygon_fill = polygon_fill
+            @lines = program.walk.select { |node| node.kind == :draw_place }
+            tables = program.walk.select { |node| node.kind == :table }
+            @tables = tables.to_h { |node| [node.name, node.values] }
             @changed_slots = program.walk.select { |node| node.kind == :list_set }
                                     .group_by(&:name)
                                     .transform_values { |writes| writes.map { |write| write.index.kind == :int && write.index.value } }
+          end
+
+          # Does the loop draw the `draw_place` +line+ (.slow_reasons)?
+          def takes?(line) = reasons_of(line).empty?
+
+          def takes_any? = lines.any? { |line| takes?(line) }
+
+          # The lines the loop does not draw (SlowLine), in the order written.
+          def slow_lines
+            lines.filter_map do |line|
+              reasons = reasons_of(line)
+              next if reasons.empty?
+
+              SlowLine.new(source: line.source, reasons: reasons,
+                           reach: self.class.reach(near: line.view.near, focal: line.view.focal))
+            end
+          end
+
+          private def reasons_of(line)
+            points, faces = %i[points faces].map do |part|
+              @tables.fetch(PlaceDrawing.name_of(line.place, part))
+            end
+            self.class.slow_reasons(line, points, faces)
           end
 
           # Draws one `draw_place` on +screen+ (a Reference::Framebuffer), held to its window and to
@@ -152,10 +239,7 @@ module VBlank
 
           # The triangles the chip is sent for +request+, in order.
           def triangles(request)
-            viewer = viewer_in_shape(request)
-            return [] if request.stance && !in_view?(request.view, viewer, request.points)
-
-            bits, kept = turn_points(request, viewer)
+            bits, kept = turn_points(request, viewer_in_shape(request))
             count = request.faces.length / PlaceDrawing::FACE_STRIDE
             (0...count).flat_map { |number| face_triangles(request, Face.read(request.faces, number), kept, bits) }
           end
@@ -333,33 +417,6 @@ module VBlank
 
           def dot(numbers, arrow)
             numbers.zip(arrow).reduce(0) { |sum, (number, part)| Int32.add(sum, Int32.mul_fix(number, part, 16)) }
-          end
-
-          # May the ball round a shape put somewhere show any of it
-          # (PlaceDrawing#in_view_statements)?
-          def in_view?(view, viewer, points)
-            reach = PlaceDrawing::Reach.around(points.each_slice(3).to_a)
-            from = reach.middle.zip(viewer.spot).map { |mid, spot| Int32.sub(mid, spot) }
-            turned = viewer.arrows.map { |arrow| dot(from, arrow) }
-            stretched = viewer.arrows.map do |arrow|
-              Int32.mul_fix(reach.radius, arrow.reduce(0) { |sum, part| Int32.add(sum, part.abs) }, 16)
-            end
-            return false if turned[2] < Int32.sub(view.near, stretched[2])
-
-            PlaceDrawing::REACH_PLANE_SIGNS.all? { |side, sign| inside_plane?(view, side, sign, turned, stretched) }
-          end
-
-          def inside_plane?(view, side, sign, turned, stretched)
-            edge = PlaceDrawing::OUTCODE_EDGES.find { |outcode_edge| outcode_edge.side == side }
-            across = edge.axis == :x
-            part, middle = across ? [0, view.middle_x] : [1, view.middle_y]
-            line = (view.to_h.fetch(side) * PlaceDrawing::SUBPIXEL) + edge.sixteenths
-            outward = across ? sign : -sign
-            distance = (outward.positive? ? line - middle : middle - line) + PlaceDrawing::REACH_MARGIN
-            sideways = Int32.mul_fix(turned[part], view.focal, 16)
-            sideways = -sideways if sign.negative?
-            past = Int32.sub(sideways, Int32.mul_fix(turned[2], distance, 16))
-            past <= Int32.add(Int32.mul_fix(stretched[part], view.focal, 16), Int32.mul_fix(stretched[2], distance, 16))
           end
 
           # The shape's points turned by the chip for +viewer+: [the fraction bits they were packed

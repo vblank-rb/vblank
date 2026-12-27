@@ -57,14 +57,15 @@ module VBlank
       def routines(program, also: []) = routines_called_from(program, [program, *also])
 
       # Every routine of +program+ the statements under +roots+ call, however deep, in the order the
-      # routines were declared.
-      def routines_called_from(program, roots)
+      # routines were declared. Those named in +without+ are passed over, with what only they call:
+      # a lowering that draws what they draw its own way makes none of them.
+      def routines_called_from(program, roots, without: [])
         funcs = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
         reached = []
         waiting = routines_named(statements_from(*roots))
         until waiting.empty?
           name = waiting.shift
-          next if reached.include?(name) || !funcs.key?(name)
+          next if reached.include?(name) || without.include?(name) || !funcs.key?(name)
 
           reached << name
           waiting.concat(routines_named(statements_under(funcs.fetch(name))))

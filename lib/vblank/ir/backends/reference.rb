@@ -987,11 +987,14 @@ module VBlank
           self
         end
 
-        # Draw each place the way a console does, not by the framework's own statements: +drawer+ is
-        # handed the screen and a PlaceDrawing::Request, everything one `draw_place` asks for worked
-        # out as its line runs, and draws it; the statements under the line are not run. A console
-        # that turns a place's corners with a chip of its own has its checked run tell the
-        # interpreter so. `screen_spot` is worked out as ever. Returns self.
+        # Draw places the way a console does, not by the framework's own statements. +drawer+ is
+        # asked of each `draw_place` line whether it takes it (takes?(line)); for one it does, the
+        # statements under the line run as ever except the calls that draw faces, and then the
+        # drawer is handed the screen and a PlaceDrawing::Request (draw_place(screen, request)),
+        # everything the line asks for worked out. A shape the line passes over whole, being out
+        # of view, is not handed over. A console that turns a place's corners with a chip of its
+        # own has its checked run tell the interpreter so. `screen_spot` is worked out as ever.
+        # Returns self.
         def draw_places_with(drawer)
           @place_drawer = drawer
           self
@@ -1690,6 +1693,9 @@ module VBlank
         end
 
         def exec_call(node)
+          # A call that draws faces, made for a line a drawer has taken (#exec_draw_place).
+          return @place_reached = true if @calls_drawn_by_drawer&.include?(node.target)
+
           call_func(node.target)
         end
 
@@ -4633,9 +4639,15 @@ module VBlank
         # itself, so that is all there is to do, unless a console's own drawer draws places
         # (#draw_places_with).
         def exec_draw_place(node)
-          return @place_drawer.draw_place(@screen, place_request(node)) if @place_drawer
+          return node.children.each { |child| exec(child) } unless @place_drawer&.takes?(node)
 
+          outer = @calls_drawn_by_drawer
+          parts = %i[draw face_drawing]
+          @calls_drawn_by_drawer = parts.map { |part| PlaceDrawing.name_of(node.place, part) }
+          @place_reached = false
           node.children.each { |child| exec(child) }
+          @calls_drawn_by_drawer = outer
+          @place_drawer.draw_place(@screen, place_request(node)) if @place_reached
         end
 
         # What +node+ asks for as its line runs, for a drawer of the console's own.

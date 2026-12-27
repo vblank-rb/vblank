@@ -212,6 +212,7 @@ module VBlank
           include BigMaps
           include Collision
           include Faces
+          include PlaceLoop
           include Sound
           include ShownSort
 
@@ -225,11 +226,11 @@ module VBlank
             @funcs = @plan.funcs
             @tick_handlers = @plan.tick_handlers
             @timers = @plan.timers
-            @called = @plan.called
             @declared_lists = @plan.declared_lists
             @tables = @plan.tables
             @handover = @plan.handover
             @scenes = @plan.scenes
+            @called = routines_made
             @lists = {}
             @slot_places = {} # where a pool's lists keep their slots, by list (#place_pools)
             @lists_dropped_from_front = program.walk.filter_map { |node| node.name if node.kind == :list_drop && node.from == :front }.uniq
@@ -760,6 +761,8 @@ module VBlank
 
           def emit_call(node)
             raise LoweringError, "the routine #{node.target.inspect} is called and never declared" unless @funcs.key?(node.target)
+            return emit_loop_drawing(@line_drawn_by_loop) if drawn_by_loop?(node.target)
+
             return call_routine(self.class.routine_label(node.target)) unless @held_walk
 
             # The game's routines use the saved registers unsaved, so a held walk's are kept on the stack

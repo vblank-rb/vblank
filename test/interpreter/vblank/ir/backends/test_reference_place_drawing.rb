@@ -4,14 +4,19 @@ require "test_helper"
 require "place_games"
 
 # A console draws a place its own way by handing the interpreter a drawer
-# (Reference#draw_places_with): each `draw_place` then gives the drawer everything the line asks
-# for, worked out as it runs, and the framework's own statements for it are not run.
+# (Reference#draw_places_with): each `draw_place` line the drawer takes then gives it everything
+# the line asks for, worked out as it runs, in place of the calls that draw the faces.
 class TestReferencePlaceDrawing < Minitest::Test
-  # A drawer that keeps what it is handed and paints nothing.
+  # A drawer that keeps what it is handed and paints nothing, taking every line unless told not to.
   class Recorder
     attr_reader :requests
 
-    def initialize = @requests = []
+    def initialize(takes: true)
+      @takes = takes
+      @requests = []
+    end
+
+    def takes?(_line) = @takes
     def draw_place(_screen, request) = @requests << request
   end
 
@@ -88,11 +93,40 @@ class TestReferencePlaceDrawing < Minitest::Test
     refute_nil asked.shading
   end
 
-  def test_the_statements_under_the_line_are_not_run
+  def test_the_faces_of_a_line_the_drawer_takes_are_left_to_it
     ran = VBlank::IR::Backends::Reference.new.draw_places_with(Recorder.new)
                                           .run(GAME.program(console: :ps1), frames: 2)
 
     assert_equal VBlank::Testing.shown(:black), ran.screen.pixel(120, 60)
+  end
+
+  def test_a_line_the_drawer_does_not_take_is_drawn_by_its_statements
+    recorder = Recorder.new(takes: false)
+    interpreter = VBlank::IR::Backends::Reference.new.draw_places_with(recorder)
+    ran = interpreter.run(GAME.program(console: :ps1), frames: 2)
+
+    assert_empty recorder.requests
+    refute_equal VBlank::Testing.shown(:black), ran.screen.pixel(120, 60)
+  end
+
+  # A shape put wholly behind the viewer is passed over by the line's own statements.
+  def test_a_shape_out_of_view_is_not_handed_to_the_drawer
+    recorder = Recorder.new
+    behind = VBlank.game("BEHIND", consoles: %i[gba ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      place :wall do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0),
+             point(-1.0, -1.0, 0.0),
+             picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+      end
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop { draw_place :wall, seen_by: eye, at: [0.0, 0.0, -9.0] }
+    end
+    interpreter = VBlank::IR::Backends::Reference.new.draw_places_with(recorder)
+    interpreter.run(behind.program(console: :ps1), frames: 2)
+
+    assert_empty recorder.requests
   end
 
   def test_without_a_drawer_the_statements_draw_the_place

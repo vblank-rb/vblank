@@ -15,6 +15,21 @@ module PlaceGames
   # The colour of the picture's pixel +across+, +down+.
   def self.tile(across, down) = TILE[(down * 8) + across]
 
+  # Two faces of a wall that share an edge, one inside the box a face can be drawn across and one
+  # reaching past it, the edge running off the bottom of the screen. Each face's corners are point
+  # numbers [0, 1, 2, 3] and [1, 4, 5, 2].
+  WALL = Ractor.make_shareable([
+    [-3.0, 2.0, 2.0], [0.1, 2.0, 2.0], [-0.6, -3.19, 2.0],
+    [-3.0, -2.5, 2.0], [6.45, 2.0, 2.0], [3.0, -2.5, 2.0]
+  ])
+
+  # A floor of two faces, the near side of one behind the viewer, so that one is cut at the near
+  # limit and its neighbour is not. Its faces' points are numbered as WALL's.
+  HALF_CUT_FLOOR = Ractor.make_shareable([
+    [-8.0, -1.0, 6.0], [0.3, -1.0, 6.0], [-0.2, -1.0, 1.0],
+    [-1.0, -1.0, -2.3], [2.0, -1.0, 6.0], [1.5, -1.0, 1.0]
+  ])
+
   # The see-through colour of the games' pictures that have some, a magenta no other picture here
   # holds; and what those games clear the screen to, not black, since a number the screen keeps
   # free for see-through, written by mistake, would show black.
