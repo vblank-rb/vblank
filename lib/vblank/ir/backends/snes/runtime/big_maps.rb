@@ -192,6 +192,7 @@ module VBlank
                 asm.sta(asm.direct(s + 4))
                 asm.jsr(asm.abs("rt_stream_cell"))
                 asm.sta(state.call(field))
+                emit_scroll_held(asm, s, state, field, asm.abs(layers + scroll), asm.abs(high + half), at.call("kept_#{half}"))
               end
               asm.lda(state.call(VALID))
               asm.branch_long(:beq, at.call("whole"))
@@ -227,6 +228,25 @@ module VBlank
               asm.ldx(layer * STATE_BYTES)
               asm.jsr(asm.abs("rt_stream_build_view"))
               asm.label(at.call("done"))
+            end
+
+            # A view held short of where the game has it (A = its cell, CELL_LEAST or CELL_MOST) has
+            # the layer scrolled there too. The layer's two maps come round every 64 cells, so
+            # scrolled where the game has it, the screen would show cells the view never drew. All
+            # of them are off the map either way, so the held place shows the same nothing.
+            def emit_scroll_held(asm, s, state, field, scroll, high, kept)
+              asm.cmp(CELL_LEAST & 0xFFFF)
+              asm.beq("#{kept}_held")
+              asm.cmp(CELL_MOST)
+              asm.bne(kept)
+              asm.label("#{kept}_held")
+              asm.ldy(state.call(SHIFT))
+              asm.jsr(asm.abs("rt_stream_cell_pixels"))
+              asm.lda(asm.direct(s))
+              asm.sta(scroll)
+              asm.lda(asm.direct(s + 2))
+              asm.sta(high)
+              asm.label(kept)
             end
 
             # The columns past the edge the view moved toward, and the rows.
@@ -327,6 +347,21 @@ module VBlank
               asm.rts
               asm.label("rt_stream_cell_least")
               asm.lda(CELL_LEAST & 0xFFFF)
+              asm.rts
+
+              # rt_stream_cell_pixels: the pixel the cell A starts at, cells being 1 << Y pixels,
+              # its low half at s and its high half at s + 2.
+              asm.label("rt_stream_cell_pixels")
+              asm.sta(asm.direct(s))
+              asm.stz(asm.direct(s + 2))
+              asm.cmp(0x8000)
+              asm.bcc("rt_stream_cell_pixels_doubled")
+              asm.dec(asm.direct(s + 2))
+              asm.label("rt_stream_cell_pixels_doubled")
+              asm.asl(asm.direct(s))
+              asm.rol(asm.direct(s + 2))
+              asm.dey
+              asm.bne("rt_stream_cell_pixels_doubled")
               asm.rts
             end
 

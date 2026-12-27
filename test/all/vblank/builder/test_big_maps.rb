@@ -477,6 +477,25 @@ class TestBigMaps < Minitest::Test
     [5, 7, 10, 13, 18].each { |frames| assert_backends_agree(prog, frames: frames, name: "BIGSB") }
   end
 
+  # A view put far off a map, tens of screens past any edge, shows nothing of it, whatever was on
+  # the screen before.
+  def test_a_view_put_far_off_a_big_map_shows_nothing_of_it
+    test = self
+    spots = [[400, 300], [-10_000, 0], [400, 300], [170_000, 0], [400, 300], [0, -10_000], [400, 300], [0, 170_000],
+             [-10_000, -10_000], [-10_008, -10_020], [400, 300]]
+    prog = program do
+      screen :tiled
+      test.tileset(self)
+      ground = background :ground, tiles: :ground, map: test.scrambled(140, 120)
+      pass = 0
+      game_loop do
+        pass += 1
+        spots.each_with_index { |(x, y), at| ground.scroll_to(x, y) if pass == (at * 3) + 1 }
+      end
+    end
+    (0...spots.length).each { |at| assert_backends_agree(prog, frames: (at * 3) + 3, name: "BIGFAR") }
+  end
+
   # +map+, its view put at each of REPEAT_SPOTS in turn.
   private def jumps_on(map)
     test = self
