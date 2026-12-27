@@ -1324,7 +1324,14 @@ module VBlank
             # cell a test of its place and a call to note it, and written as five blocks it takes a
             # small part of one, the blank writing a word a cell
             # (test/lowering/genesis/vblank/ir/backends/genesis/test_genesis_cell_blocks.rb).
-            def emit_set_tile_block(node) = for_background(node) { |bg| emit_set_tile_block_of(bg, node) }
+            def emit_set_tile_block(node)
+              # A big map's cells are changed one by one, each with a test of its own where it needs
+              # one (#emit_set_tile), so the block has none around them.
+              bg = background_declared_for(node)
+              return node.children.each { |child| statement(child) } if bg && big_map?(bg)
+
+              for_background_change(node) { |own| emit_set_tile_block_of(own, node) }
+            end
 
             def emit_set_tile_block_of(bg, node)
               # A big map's cells are changed one by one (BigMaps).
@@ -1401,7 +1408,7 @@ module VBlank
                 written = PickedTile.written(node, number)
                 return written && emit_set_tile(written)
               end
-              for_background(node) { |bg| emit_set_tile_of(bg, node) }
+              for_background_change(node) { |bg| emit_set_tile_of(bg, node) }
             end
 
             def emit_set_tile_of(bg, node)
@@ -1526,7 +1533,7 @@ module VBlank
 
             # Reference#exec_show_map: a number naming no map leaves the cells alone; the view stays
             # where it was.
-            def emit_show_map(node) = for_background(node) { |bg| emit_show_map_of(bg, node) }
+            def emit_show_map(node) = for_background_change(node) { |bg| emit_show_map_of(bg, node) }
 
             def emit_show_map_of(bg, node)
               return emit_show_big_map(bg, node) if big_map?(bg)
