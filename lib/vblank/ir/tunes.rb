@@ -902,6 +902,17 @@ module VBlank
         fastest_tick_rate(program, songs)
       end
 
+      # Whether no two wakes in a row of +program+'s sound driver can both tick a song: each
+      # song ticks at most half as often as the driver wakes, and no song's start sets the
+      # count close to its next tick.
+      def song_ticks_wakes_apart?(program)
+        wakes = effect_interrupt_rate(program) or return false
+        sounds = effects(program)
+        declared_songs(program).reject { |song| sounds.include?(song.name) }.all? do |song|
+          !song.tick_count_at_song_start && song.tick_rates.to_a.all? { |_, rate| Rational(rate) * 2 <= wakes }
+        end
+      end
+
       # How many times a second the sound effects' timer ticks, or nil for none: the one rate every
       # effect of the game has (Builder#sound_effects holds them to one).
       def effect_timer_rate(program)

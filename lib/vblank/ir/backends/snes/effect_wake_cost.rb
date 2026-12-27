@@ -69,6 +69,16 @@ module VBlank
         # Such a game works its voices out first too, from its song's parts alone (SoundProgram's
         # voice_writes_planned), so the same sums hold it, with no asks, looks or effects walked.
         #
+        # ### A song's parts read ahead
+        #
+        # A wake ends by reading the song's parts due at the next one. Where a timer wakes the
+        # program and no two wakes in a row tick a song (IR::Tunes.song_ticks_wakes_apart?), a
+        # part is played and read in one wake only where it has notes on neighbouring ticks. Any
+        # other part is one or the other, and reading it costs less than playing it, so the sum
+        # charges its playing alone. A part whose notes are read as the game starts can have them
+        # anywhere. Where two wakes in a row can tick a song, the sum charges every part's read.
+        # A recorded lane's reading is counted by frame (LaneWake).
+        #
         # ### The cycles
         #
         # Each figure but WAKE_CYCLES's margin is the program's cost of one step, measured in bsnes
@@ -356,7 +366,8 @@ module VBlank
             new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape),
                               walked: envelopes.filter_map { |envelope| envelope.walk&.first }.max, chip: envelopes.any?(&:chip),
                               recording_voices: Music.recording_voices(program).size, keeps_last: IR::Tunes.keeps_last_request?(program),
-                              timer: timer, rows: IR::Tunes.row_request_count(program), at_once: at_once, running: running)
+                              timer: timer, rows: IR::Tunes.row_request_count(program), at_once: at_once, running: running,
+                              ticks_apart: !timer.nil? && IR::Tunes.song_ticks_wakes_apart?(program))
           end
 
           # The most rows the pitch table of +songs+ can have (CompactSongs), without the build
@@ -403,18 +414,20 @@ module VBlank
           # (one turn of asks a mark, replacing the one before it), +timer+ the game's TimerClock where its driver names
           # one (the wake is held to its tick) and +rows+ how many places of the game ask a request at a screen row, each
           # of which can be a turn of asks of its own before one wake (Runtime::SoundRows sends it in a word apart).
+          # +ticks_apart+ for a driver no two of whose wakes in a row tick a song ("A song's parts read ahead").
           # +at_once+ is the most effects of no group running at once (Audio::SoundDriver's +effects_at_once+), nil for no cap.
           # +running+ names the numbers, in rank order, of the effects of no group a capped wake works, where the sum is wanted for one
           # such set (a test of the bound's); nil takes the set that costs the most (#dearest_free_numbers).
           # A wake then works at most that many of them, so the sum takes the ones that cost the most (#dearest_free_numbers) and
           # leaves the others in the few instructions an effect not running costs. The asks, the words and the places stay the game's whole.
           def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: nil, chip: false,
-                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0, at_once: nil, running: nil, lane_wake: nil)
+                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0, at_once: nil, running: nil, lane_wake: nil,
+                         ticks_apart: false)
             given_running = running
             @lane_wake = lane_wake.is_a?(LaneWake) ? lane_wake : nil
             @lane_wake_sums = []
             options = { levels: levels, enveloped: enveloped, shaped: shaped, walked: walked, chip: chip, recording_voices: recording_voices,
-                        keeps_last: keeps_last, timer: timer, rows: rows, lane_wake: @lane_wake || EVERY_LANE }
+                        keeps_last: keeps_last, timer: timer, rows: rows, lane_wake: @lane_wake || EVERY_LANE, ticks_apart: ticks_apart }
             @tick_cycles = timer && (timer.target * CYCLES_A_COUNT)
             @enveloped = enveloped
             @shaped = shaped
@@ -519,7 +532,9 @@ module VBlank
             by_frame = (steps ? STEPS : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             by_frame += slides ? SLIDE_STEP : 0
             stepped = (by_frame * frames) + (counted ? SHAPE_COUNT : 0)
-            read_ahead = READ_AHEAD + (song_parts.to_i * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
+            parts_read = ticks_apart ? tunes.map { |song| parts_with_neighbouring_notes(song) }.max.to_i : song_parts.to_i
+            read_ahead = READ_AHEAD + (parts_read * READ_AHEAD_PART)
+            read_ahead += [square_parts(tunes), parts_read].min * READ_AHEAD_FADE if fades || alone
             read_ahead += places_ahead_cycles if @places.positive?
             read_ahead += blank_work_cycles if @tick_cycles && @places.positive?
             stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0) + (@pans ? STEP_PLACE_PAN : 0))) if shaped && !@tick_cycles
@@ -1009,6 +1024,22 @@ module VBlank
           def fade_write_cycles(songs, sides: false)
             kinds = songs.flat_map { |song| song.voices.map { |part| IR::Tunes.part_kind(part) } }
             (square_parts(songs) * (KEY_WRITE_FADE + (sides ? KEY_WRITE_FADE_SIDES : 0))) + (kinds.include?(:wave) ? KEY_WRITE_FADE_LOOKED : 0)
+          end
+
+          # How many of the console's voice parts of +song+ a wake can both play and read
+          # ("A song's parts read ahead"): after a part's last tick comes the one it goes back to.
+          def parts_with_neighbouring_notes(song)
+            once = IR::Tunes.plays_once?(song)
+            song.voices.count do |part|
+              next false if IR::Tunes.part_kind(part) == :recorded
+              next true if part.from_file
+
+              turn = part.own_loop
+              last = turn ? turn.end_frame : song.total_frames
+              back = turn ? turn.from_frame : (IR::Tunes.loop_frame(song) unless once)
+              ticks = part.events.map(&:first).to_set
+              ticks.any? { |tick| ticks.include?(tick + 1 == last && back ? back : tick + 1) }
+            end
           end
 
           # The most square voices one of +songs+ plays on.

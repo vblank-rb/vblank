@@ -204,6 +204,17 @@ class TestSNESSlowSoundWakes < Minitest::Test
     assert_wakes_keep_time(plain_driver_game(effects: 6, asked: ->(pass) { pass.between?(20, 56) }), frames: 90)
   end
 
+  # No part here has notes on neighbouring ticks, and no two wakes in a row tick the song, so no
+  # wake both plays a part and reads it, and the build's sum does not warn of a game whose wakes
+  # keep time.
+  def test_a_game_whose_parts_have_no_notes_on_neighbouring_ticks_is_not_warned_about
+    built = plain_driver_game(effects: 3, fade: false, asked: ->(pass) { pass == ASKED_AT })
+    program = built.program(console: :snes)
+
+    assert_empty warnings(program)
+    assert_wakes_keep_time(built, frames: 90)
+  end
+
   # A song on two parts, and one effect written at 960 ticks a second, asked every thirteenth
   # pass, on a driver the game gives no rate.
   private def fast_effect_game
@@ -229,6 +240,35 @@ class TestSNESSlowSoundWakes < Minitest::Test
 
   def test_an_effect_written_faster_than_the_consoles_own_rate_keeps_the_wakes_in_time
     assert_wakes_keep_time(fast_effect_game, frames: 90)
+  end
+
+  # Two songs in turn, each on four parts with a note on every tick, so a wake that plays the
+  # parts reads them all again for the next.
+  private def every_tick_game
+    keys = %i[C4 E4 G4 C5]
+    tunes = %i[first second].each_with_index.to_h do |name, turn|
+      parts = %i[tone tone wave noise].each_with_index.map do |kind, number|
+        note = Score::Note.new(at: 0, key: keys[(turn + number) % 4], length: 1)
+        Score::Part.new(notes: [note], **(kind == :tone ? {} : { plays: kind }))
+      end
+      [name, Score.new(tempo: 150, ticks_per_beat: 4, parts: parts)]
+    end
+    VBlank.game("EVERY TICK", consoles: %i[snes]) do
+      screen :bitmap
+      sound_driver interrupts_per_second: Rational(8000, 49)
+      music = songs :music, tunes
+      music.play :first
+      pass = 0
+      game_loop do
+        pass += 1
+        music.play :second if pass % 22 == 11
+        music.play :first if (pass % 22).zero?
+      end
+    end
+  end
+
+  def test_parts_with_a_note_on_every_tick_are_warned_about_where_their_reads_overrun_the_wake
+    assert_match(/can fall behind/, warnings(every_tick_game.program(console: :snes)).first&.message.to_s)
   end
 
   # Six effects started again on every pass, over four parts, can still run past a period of the
