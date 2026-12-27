@@ -283,14 +283,14 @@ class TestGBASoundDriverTimer < Minitest::Test
     error = build_refused(driver: { interrupts_per_second: 1/5r })
 
     assert_match(/0\.2 times a second/, error.message)
-    assert_match(/`interrupts_per_second:` of 0\.26 or more/, error.message)
+    assert_match(/`interrupts_per_second:` of a whole number from 1 to 477\./, error.message)
   end
 
   def test_a_first_wake_too_late_for_a_timer_is_refused_with_the_moments_that_work
     error = build_refused(driver: { interrupts_per_second: 90, first_wake_at: 6 })
 
     assert_match(/first wake/, error.message)
-    assert_match(/`first_wake_at:` of 4\.01 or less/, error.message)
+    assert_match(%r{`first_wake_at:` of 401 / 100r or less}, error.message)
   end
 
   # Ten minutes on, a timer whose period is worked out each wake and never re-armed from where the

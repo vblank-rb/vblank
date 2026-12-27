@@ -20,7 +20,8 @@ class TestSoundDriverRateTooFineGuardrail < Minitest::Test
     assert_equal 1, findings.length
     assert findings.first.error?
     assert_match(/wakes 54\.577 times a second/, findings.first.message)
-    assert_match(/use 54\.576995 wakes a second/, findings.first.message)
+    advised = findings.first.message[%r{`interrupts_per_second:` (\d+ / \d+)r\.}, 1]
+    assert_equal Rational(53_693_175, 983_806), Rational(advised.delete(" "))
   end
 
   def test_a_whole_number_of_wakes_a_second_is_quiet

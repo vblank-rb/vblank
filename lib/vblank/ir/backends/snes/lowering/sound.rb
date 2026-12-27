@@ -256,21 +256,9 @@ module VBlank
                 songs_in_one_tempo?(program)
             end
 
-            # The fastest tempo of any song or sound effect of +program+, in ticks a second. A
-            # `song` block is laid out in frames, a tick a sixtieth of a second
-            # (IR::Tunes.song_wake_steps).
-            def self.fastest_tick_rate(program)
-              IR::Tunes.declared_songs(program).flat_map do |song|
-                if song.timer_rate then [song.timer_rate]
-                elsif song.laid_in_ticks then song.tick_rates.map(&:last)
-                else [VBlank::Audio::Score::FRAME_RATE]
-                end
-              end.max
-            end
-
             # Whether a song or sound effect ticks faster than the timer wakes. The sound program
             # walks one tick a wake, and the count it keeps for a song holds less than one.
-            def self.ticks_past_wakes?(program) = fastest_tick_rate(program) > IR::Tunes.effect_interrupt_rate(program)
+            def self.ticks_past_wakes?(program) = IR::Tunes.fastest_tick_rate(program) > IR::Tunes.effect_interrupt_rate(program)
 
             # Whether every song the game plays (not its effects) keeps one tempo, so the song count adds one step
             # while it plays: a song with stretches of tempo would add another from the tick it reaches.

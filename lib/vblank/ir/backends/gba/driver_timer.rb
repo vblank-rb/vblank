@@ -648,11 +648,10 @@ module VBlank
           def refuse_rate_too_slow!(console, timeline)
             return if @whole.between?(1, 0xFFFE)
 
-            slowest = Rational(console.cycles_a_second, 0xFFFE * CYCLES_A_COUNT).ceil(2)
             raise LoweringError,
                   "The sound driver wakes #{IR::Tunes.timer_rate_words(timeline.wakes_a_second)}. A timer of the " \
                   "Game Boy Advance cannot wait that long between two wakes. To fix this, give `sound_driver` an " \
-                  "`interrupts_per_second:` of #{slowest.to_f} or more."
+                  "`interrupts_per_second:` of a whole number from 1 to #{IR::Tunes.highest_interrupt_rate(console)}."
           end
 
           # The timer is started at blank 1, so its first period is what is left from there.
@@ -663,7 +662,7 @@ module VBlank
             raise LoweringError,
                   "The sound driver's first wake is #{(first / console.cycles_a_second).to_f.round(2)} seconds after " \
                   "the game starts. A timer of the Game Boy Advance cannot wait that long. To fix this, give " \
-                  "`sound_driver` a `first_wake_at:` of #{latest.to_f} or less."
+                  "`sound_driver` a `first_wake_at:` of #{IR::Tunes.rate_literal(latest)} or less."
           end
 
           def registers = REG_TM0CNT_L + (4 * @timer)

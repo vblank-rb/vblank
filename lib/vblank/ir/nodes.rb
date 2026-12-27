@@ -2044,6 +2044,12 @@ module VBlank
 
         def array_names = @array_names || {}
 
+        # Whether the sound effects were laid out a tick on each wake of the sound driver, so
+        # they follow its rate. No part of what the program does, so it is not an operand.
+        attr_writer :effects_laid_on_wakes
+
+        def effects_laid_on_wakes? = @effects_laid_on_wakes == true
+
         # The line the game declared a list or a pool on, by [:list or :pool, its name], where the
         # statement that makes it is stamped with another line (Builder#note_collection_line). No
         # part of what the program does, so it is not an operand.
@@ -2077,6 +2083,7 @@ module VBlank
           super.tap do |made|
             made.game_folder = game_folder
             made.array_names = array_names
+            made.effects_laid_on_wakes = effects_laid_on_wakes?
             made.collection_lines = collection_lines
             made.array_parts = array_parts
             made.fixed_width_lists = fixed_width_lists

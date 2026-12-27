@@ -733,7 +733,7 @@ module VBlank
           # needs a smaller unit than that holds is refused. Every build of the game refuses it in
           # the same words (Guardrails::Checks::SoundDriverRateTooFine runs before a lowering does).
           def refuse_wake_clock_too_fine!(_clock)
-            text = Guardrails::Checks::SoundDriverRateTooFine.refusal_text(SoundTimeline.of(@program), @program.described_console)
+            text = Guardrails::Checks::SoundDriverRateTooFine.refusal_text(SoundTimeline.of(@program), @program)
             raise LoweringError, text if text
           end
 

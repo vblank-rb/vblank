@@ -73,7 +73,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
 
     assert_equal 1, found.size
     assert_match(/96 ticks a second/, found.first)
-    assert_match(%r{Rational\(8000, 83\)}, found.first)
+    assert_match(%r{8000 / 83r}, found.first)
     refute_match(/can play that habit/, found.first)
   end
 

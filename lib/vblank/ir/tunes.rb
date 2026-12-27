@@ -877,6 +877,31 @@ module VBlank
       # with three places of a fraction where it has one.
       def timer_rate_words(rate) = "#{rate.denominator == 1 ? rate.to_i : rate.to_f.round(3)} times a second"
 
+      # +rate+ as a game writes it, for a message that asks for one: a whole number, or a fraction
+      # (`8000 / 17r`). A decimal point is refused, so a message never names one.
+      def rate_literal(rate) = rate.denominator == 1 ? rate.numerator.to_s : "#{rate.numerator} / #{rate.denominator}r"
+
+      # The fastest tempo of any song or sound effect of +program+, in ticks a second, or nil for a
+      # game with none. A `song` block is laid out in frames, a tick a sixtieth of a second
+      # (#song_wake_steps).
+      def fastest_tick_rate(program, songs = declared_songs(program))
+        songs.flat_map do |song|
+          rates = [song.timer_rate, *(song.tick_rates if song.laid_in_ticks)&.map(&:last)].compact
+          rates.empty? ? [VBlank::Audio::Score::FRAME_RATE] : rates
+        end.max
+      end
+
+      # ...of the ticks the sound driver's wake rate has to keep up with: an effect laid out on
+      # the wakes (Builder#lay_effects_on_wakes) follows whatever rate the driver has.
+      def fastest_driver_tick_rate(program)
+        songs = declared_songs(program)
+        if program.effects_laid_on_wakes?
+          sounds = effects(program)
+          songs = songs.reject { |song| sounds.include?(song.name) }
+        end
+        fastest_tick_rate(program, songs)
+      end
+
       # How many times a second the sound effects' timer ticks, or nil for none: the one rate every
       # effect of the game has (Builder#sound_effects holds them to one).
       def effect_timer_rate(program)
@@ -890,6 +915,10 @@ module VBlank
       # at sixty frames. Each tick's notes are a pass over the effects, and on a console that
       # strikes them inside the frame, a short list its sound unit keeps until their time comes.
       MOST_TICKS_A_FRAME = 8
+
+      # The most whole interrupts a second whose frames on +console+ hold no more than
+      # MOST_TICKS_A_FRAME.
+      def highest_interrupt_rate(console) = (MOST_TICKS_A_FRAME / driver_seconds_a_frame(console)).floor
 
       # How many ticks the frames hold at most with +step+ (#effect_clock_step).
       def most_ticks_a_frame(step) = (step + CLOCK_MODULUS - 1) / CLOCK_MODULUS

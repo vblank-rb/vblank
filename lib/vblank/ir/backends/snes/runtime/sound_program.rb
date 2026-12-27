@@ -2339,8 +2339,8 @@ module VBlank
             # interpreter's is (IR::SoundTimeline#first_wake). The blank's mark only hands over what
             # the pass asked for; the next wake picks it up (Reference::SoundProgram, "The order at one
             # moment").
-            TIMER_COUNTS_A_SECOND = 8000
-            MOST_TIMER_TARGET = 256
+            TIMER_COUNTS_A_SECOND = Console::SNESHardware::SOUND_TIMER_COUNTS_A_SECOND
+            MOST_TIMER_TARGET = Console::SNESHardware::SOUND_TIMER_MOST_COUNTS
 
             # The timer a program wakes on: the divider timer 0 counts to between two wakes (+target+), and
             # what the effects' tempo count adds each wake, in 65536ths of a tick (+effect_step+,

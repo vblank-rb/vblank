@@ -57,7 +57,8 @@ module VBlank
             found << fast_tempo_reason(program) if Lowering::Sound.ticks_past_wakes?(program)
             unless Runtime::SoundProgram.timer_clock(program)
               return found.unshift("The timer is not one the sound unit can make. Its rate must divide the 8000 counts a second of the sound unit's timer " \
-                                   "into a whole number of counts, and its first wake must fall where the sound unit can place it.")
+                                   "into a whole number of counts, and its first wake must fall where the sound unit can place it." \
+                                   "#{countable_rate_mend(program)}")
             end
             found << "A song changes its tempo. The sound program counts the timer with one steady tempo for each song." unless Lowering::Sound.songs_in_one_tempo?(program)
             return found unless found.empty?
@@ -65,9 +66,21 @@ module VBlank
             ["The sound driver's habits (the effects' count at a song's start, or silent music that stops ticks) are not a set the sound program plays."]
           end
 
+          # The nearest rate that builds, where the game's own is not a whole number of the
+          # timer's counts, or nothing where only the first wake is at fault.
+          def self.countable_rate_mend(program)
+            rate = IR::Tunes.effect_interrupt_rate(program)
+            counts = Runtime::SoundProgram::TIMER_COUNTS_A_SECOND / Rational(rate)
+            return "" if counts.denominator == 1 && counts.between?(1, Runtime::SoundProgram::MOST_TIMER_TARGET)
+
+            console = program.described_console
+            near = Console.for(console.name).sound_rate_near(rate, program, most: IR::Tunes.highest_interrupt_rate(console))
+            " Set `interrupts_per_second:` to #{IR::Tunes.rate_literal(near)}."
+          end
+
           # What Lowering::Sound.ticks_past_wakes? found, with what mends it in this game.
           def self.fast_tempo_reason(program)
-            ticks = Lowering::Sound.fastest_tick_rate(program)
+            ticks = IR::Tunes.fastest_tick_rate(program)
             wakes = IR::Tunes.effect_interrupt_rate(program)
             "A song or sound effect has #{number_in_words(ticks)} ticks a second, and the timer wakes " \
               "#{number_in_words(wakes)} times a second. The sound program plays one tick a wake. #{fast_tempo_mend(program, ticks, wakes)}"
@@ -79,14 +92,18 @@ module VBlank
           # timer does.
           def self.fast_tempo_mend(program, ticks, wakes)
             counts = (Runtime::SoundProgram::TIMER_COUNTS_A_SECOND / Rational(ticks)).floor
-            return "No timer wakes that often. Lower the tempo." if counts.zero?
+            most = IR::Tunes.highest_interrupt_rate(program.described_console)
+            fewest = (Runtime::SoundProgram::TIMER_COUNTS_A_SECOND / Rational(most)).ceil
+            return "No timer that a build takes wakes that often. Lower the tempo." if counts < fewest
 
-            timer = "Rational(#{Runtime::SoundProgram::TIMER_COUNTS_A_SECOND}, #{counts})"
+            second = Runtime::SoundProgram::TIMER_COUNTS_A_SECOND
+            timer = IR::Tunes.rate_literal(Rational(second, counts))
+            others = " Any #{second} / Nr with N from #{fewest} to #{counts} also works." if counts > fewest
             if block_songs_past?(program, wakes)
               "A `song` block always has #{VBlank::Audio::Score::FRAME_RATE} ticks a second. Set `interrupts_per_second:` to " \
-                "#{timer}. A smaller second number also works."
+                "#{timer}.#{others}"
             else
-              "Lower the tempo, or set `interrupts_per_second:` to #{timer}. A smaller second number also works."
+              "Lower the tempo, or set `interrupts_per_second:` to #{timer}.#{others}"
             end
           end
 

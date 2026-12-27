@@ -536,6 +536,7 @@ module VBlank
       # Every effect's song node laid out again for a timer of +wakes_a_second+ (Audio::Score#tick_once_per_wake),
       # in ticks of one wake each.
       private def lay_effects_on_wakes(wakes_a_second)
+        @program.effects_laid_on_wakes = true
         @effect_layouts.each do |effect|
           song = laid_song(effect.score, effect.score.tick_once_per_wake(wakes_a_second), effect.member)
           node = effect.node

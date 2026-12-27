@@ -85,6 +85,7 @@ module VBlank
               return driver_on_blank_plan(program, timeline, songs) if timeline.driver_on_blank?
 
               wakes = timeline.wakes_a_second
+              refuse_wakes_too_far_apart!(program, wakes)
               delay_cycles = clock_delays_of(program).map { |delay| timeline.switched_delay_cycles(delay) }
               clock = timeline.wake_clock(delays: delay_cycles)
               Plan.new(clock: clock,
@@ -100,6 +101,22 @@ module VBlank
                        walks_several: walks_several?(program, songs, wakes),
                        shape_step: (program.described_console.sound_shape_step(wakes) if IR::Tunes.steps_by_frame?(program)),
                        lines_held_before_blank: lines_held_before_blank(program))
+            end
+
+            # A wake keeps the whole ticks of its song's count and its effects' count in a byte
+            # (#emit_load_step), and a part of a tick left over can carry one more into it, so
+            # a driver that wakes too seldom for a tempo is refused.
+            def self.refuse_wakes_too_far_apart!(program, wakes)
+              fastest = IR::Tunes.fastest_driver_tick_rate(program)
+              return if fastest.nil? || Rational(fastest) / wakes <= MOST_SONG_TICKS_A_WAKE
+
+              console = program.described_console
+              range = Console.for(console.name).sound_rate_range_text(program, most: IR::Tunes.highest_interrupt_rate(console))
+              raise GBC::LoweringError,
+                    "The sound driver wakes #{IR::Tunes.timer_rate_words(wakes)}. Between two wakes, a song or " \
+                    "sound effect moves #{(Rational(fastest) / wakes).ceil} ticks. The #{console.title} counts " \
+                    "#{MOST_SONG_TICKS_A_WAKE} at most. To fix this, give `sound_driver` an `interrupts_per_second:` " \
+                    "of #{range}."
             end
 
             # What a driver on the blank keeps for requests with a moment inside a frame, at a row
@@ -283,6 +300,7 @@ module VBlank
             # The most counts a wait for the first wake after a change of the clock can have: LEFT
             # holds one more than the whole counts in it.
             MOST_WAIT_COUNTS = 65_534
+            MOST_SONG_TICKS_A_WAKE = 255 # A byte
             # The most counts the timer is set for at once: a wait longer than this is taken in
             # pieces.
             MOST_COUNTS = 200

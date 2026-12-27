@@ -51,22 +51,20 @@ module VBlank
             "The sound effects are on a timer and tick #{Tunes.timer_rate_words(rate)}. The " \
               "#{console.title} shows #{(1 / console.frame_seconds).to_f.round(2)} frames a second, so the timer " \
               "ticks up to #{Tunes.most_ticks_a_frame(step)} times in one frame. A frame can play " \
-              "#{Tunes::MOST_TICKS_A_FRAME} ticks at most, which is #{highest_rate(console)} times a second or less. " \
+              "#{Tunes::MOST_TICKS_A_FRAME} ticks at most, which is #{Tunes.highest_interrupt_rate(console)} times a second or less. " \
               "To fix this, give the sound effects a slower `tempo:` or fewer `ticks_per_beat:`."
           end
 
           # ...and where the game names a driver's interrupt, each of which a frame plays as a pass.
           def interrupt_message(program, console, interrupts, step)
             owner = Tunes.effects(program).empty? ? "The sound driver has" : "The sound effects have"
+            range = Console.for(console.name).sound_rate_range_text(program, most: Tunes.highest_interrupt_rate(console))
+            mend = range ? "give `interrupts_per_second:` #{range}" : "give the songs and sound effects a slower `tempo:`"
             "#{owner} `interrupts_per_second:` #{Tunes.timer_rate_words(interrupts)}. The " \
               "#{console.title} shows #{(1 / console.frame_seconds).to_f.round(2)} frames a second, so up to " \
               "#{Tunes.most_ticks_a_frame(step)} interrupts come in one frame. A frame can play " \
-              "#{Tunes::MOST_TICKS_A_FRAME} at most. To fix this, give `interrupts_per_second:` " \
-              "#{highest_rate(console)} or less."
+              "#{Tunes::MOST_TICKS_A_FRAME} at most. To fix this, #{mend}."
           end
-
-          # The highest whole number of interrupts a second whose frames hold no more than the most.
-          def highest_rate(console) = (Tunes::MOST_TICKS_A_FRAME / Tunes.driver_seconds_a_frame(console)).floor
         end
       end
     end

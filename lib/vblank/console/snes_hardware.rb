@@ -117,6 +117,11 @@ module VBlank
       STAT77 = 0x213E
       STAT78 = 0x213F
 
+      # Timer 0 of the sound unit counts 8000 a second, and a wake comes each time it has counted
+      # to the number written to it, 1 to 256 (0 stands for 256) (fullsnes, "SNES APU Timers").
+      SOUND_TIMER_COUNTS_A_SECOND = 8000
+      SOUND_TIMER_MOST_COUNTS = 256
+
       # The sound processor's four ports (APUIO0-3), the mailboxes between the console and the
       # sound unit.
       APUIO0 = 0x2140

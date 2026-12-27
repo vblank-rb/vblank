@@ -68,7 +68,7 @@ class TestEffectTimerTooFastGuardrail < Minitest::Test
     assert_equal 1, findings.length
     assert findings.first.error?
     assert_match(/sound driver has `interrupts_per_second:` 500 times a second/, findings.first.message)
-    assert_match(/`interrupts_per_second:` 477 or less/, findings.first.message)
+    assert_match(/`interrupts_per_second:` a whole number from 1 to 477\./, findings.first.message)
     refute_match(/sound effects/, findings.first.message)
   end
 

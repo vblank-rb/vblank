@@ -48,7 +48,7 @@ class TestSNESSoundProgramRefused < Minitest::Test
 
     error = assert_raises(VBlank::IR::Backends::SNES::LoweringError) { SNES.new.build(program) }
     assert_match(/96 ticks a second/, error.message)
-    assert_match(%r{Rational\(8000, 83\)}, error.message)
+    assert_match(%r{8000 / 83r}, error.message)
   end
 
   # A `song` block moves a tick a sixtieth of a second, so wakes slower than that fall behind it.
@@ -59,13 +59,13 @@ class TestSNESSoundProgramRefused < Minitest::Test
     assert_match(/60 ticks a second/, error.message)
   end
 
-  # The advice builds when followed: the timer it names, and any with a smaller second number.
+  # The advice builds when followed: the timer it names, and each second number it allows.
   def test_the_timer_the_refusal_names_builds_the_game
     tune = chime(tempo: 240, length: 8)
-    [83, 82].each do |counts|
+    [83, 82, 17].each do |counts|
       assert SNES.new.build(game(rate: Rational(8000, counts), tune: tune)), counts.to_s
     end
-    assert_match(/A smaller second number also works/, refusal(game(rate: Rational(8000, 133), tune: tune)))
+    assert_match(%r{Any 8000 / Nr with N from 17 to 83 also works}, refusal(game(rate: Rational(8000, 133), tune: tune)))
   end
 
   # A `song` block has 60 ticks a second at any tempo, so only the timer can mend it.
@@ -74,7 +74,7 @@ class TestSNESSoundProgramRefused < Minitest::Test
 
     refute_match(/lower the tempo/i, said)
     assert_match(/A `song` block always has 60 ticks a second/, said)
-    assert_match(%r{Rational\(8000, 133\)}, said)
+    assert_match(%r{8000 / 133r}, said)
     assert SNES.new.build(game(rate: Rational(8000, 133), recorded: true))
   end
 

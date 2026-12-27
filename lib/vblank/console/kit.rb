@@ -136,6 +136,34 @@ module VBlank
       # stamps a request where the cartridge hears it.
       def holds_sound_requests_to_pass_end?(_program) = true
 
+      # The wakes a second a build message asks for in place of +rate+
+      # (IR::Guardrails::Checks::SoundDriverRateTooFine): the nearest to it that this console's
+      # builds take, at most +most+ a second and fast enough for +program+'s ticks. A whole number
+      # of wakes is one every build counts, so a rate too slow is answered with one.
+      def sound_rate_near(rate, program, most:)
+        near = [rate, Rational(most)].min
+        fewest = fewest_sound_wakes(program)
+        near < fewest ? Rational(fewest) : near
+      end
+
+      # The rates this console's builds take for +program+, up to +most+ wakes a second, in a
+      # build message's words; nil where none keeps up with its ticks.
+      def sound_rate_range_text(program, most:)
+        fewest = fewest_sound_wakes(program)
+        "a whole number from #{fewest} to #{most}" if fewest <= most
+      end
+
+      # The most ticks of a song or effect one wake of the sound driver walks, or nil for no limit.
+      def wake_tick_limit = description.sound_most_ticks_a_wake
+
+      # The fewest whole wakes a second, one at least, that keep up with +program+'s ticks.
+      private def fewest_sound_wakes(program)
+        ticks = IR::Tunes.fastest_driver_tick_rate(program)
+        return 1 unless ticks && wake_tick_limit
+
+        [(Rational(ticks) / wake_tick_limit).ceil, 1].max
+      end
+
       # The `effects_at_once:` a game is given where it names none and the console's sound program
       # cannot start all +program+'s effects in one wake of its sound driver's timer, or nil to
       # leave it as it is.
@@ -489,6 +517,9 @@ module VBlank
     # The Game Boy Color's.
     class ColorKit < LoweredKit
       def answers = Answers::Color
+
+      # A wake keeps its song's and effects' whole ticks in a byte.
+      def wake_tick_limit = IR::Backends::GBC::Runtime::DriverTimer::MOST_SONG_TICKS_A_WAKE
       def answers_page = answers.reference(not_yet: IR::Backends::GBC::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends.console_build(:GBC, title: title)
       def cartridge = Cartridge::GBCROM
@@ -548,6 +579,37 @@ module VBlank
       def proven_widths(program)
         ranges = IR::Backends::NumberRanges.new(program, readings_whole: true)
         ranges.variables_within(IR::Backends::NumberRanges::HALF).to_h { |name| [name, :half] }
+      end
+
+      # Its sound program wakes on a timer of the sound unit, so a rate is that timer's counts a
+      # second divided by a whole number of counts
+      # (IR::Backends::SNES::Runtime::SoundProgram.timer_clock). It plays one tick a wake, so the
+      # rate is also no slower than the fastest song or effect ticks.
+      def sound_rate_near(rate, program, most:)
+        a_second = SNESHardware::SOUND_TIMER_COUNTS_A_SECOND
+        fewest = fewest_sound_timer_counts(most)
+        counts = (a_second / Rational(rate)).round
+        Rational(a_second, counts.clamp(fewest, [longest_sound_timer_counts(program), fewest].max))
+      end
+
+      def sound_rate_range_text(program, most:)
+        fewest = fewest_sound_timer_counts(most)
+        longest = longest_sound_timer_counts(program)
+        return if longest < fewest
+
+        "#{SNESHardware::SOUND_TIMER_COUNTS_A_SECOND} / Nr, with N a whole number from #{fewest} to #{longest}"
+      end
+
+      # The fewest counts between two wakes that keep them at +most+ a second or under.
+      private def fewest_sound_timer_counts(most) = (SNESHardware::SOUND_TIMER_COUNTS_A_SECOND / Rational(most)).ceil
+
+      # The most counts between two wakes that keep a tick a wake for +program+, and that the
+      # timer can make.
+      private def longest_sound_timer_counts(program)
+        ticks = IR::Tunes.fastest_driver_tick_rate(program)
+        return SNESHardware::SOUND_TIMER_MOST_COUNTS unless ticks
+
+        [(SNESHardware::SOUND_TIMER_COUNTS_A_SECOND / Rational(ticks)).floor, SNESHardware::SOUND_TIMER_MOST_COUNTS].min
       end
 
       # One wake of its sound program must end inside the frame's budget
