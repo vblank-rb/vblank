@@ -992,7 +992,6 @@ module VBlank
         # A trailing comma (`first, = pair`) is a rest that takes nothing: the targets before it
         # take the first items.
         rest = node.rest.is_a?(Prism::SplatNode) ? node.rest : nil
-        targets = [*node.lefts, *node.rights]
         receivers = node.lefts.map { |target| target_receiver(target) }
         rest_receiver = target_receiver(rest.expression) if rest&.expression
         receivers += node.rights.map { |target| target_receiver(target) }
