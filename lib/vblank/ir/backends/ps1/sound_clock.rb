@@ -18,6 +18,19 @@ module VBlank
         # wake clock stood, and the labels take no bytes. An arrival is stamped as the processor is
         # about
         # to run the instruction at its label.
+        #
+        # ### An instruction an interrupt stopped
+        #
+        # An interrupt that comes as the processor is about to run an instruction stops it before
+        # it runs, and the handler goes back to it afterwards (psx-spx, "COP0 - Exception
+        # Handling": EPC holds the instruction not yet run). The emulator records it both times.
+        # So the instruction after each one watched is watched too: the processor gets there only
+        # when the one before it ran, and one recorded again first never ran and is taken back. The
+        # pad's answers raise such interrupts just after a blank, where a pass's wait ends.
+        #
+        # Must not count a watched jump whose code runs with interrupts on: one stopped at the
+        # instruction after it (its delay slot) runs again, and reads as two. Only `rt_halt` can be
+        # one, and only its first arrival is read.
         class SoundClock
           # One place the processor reached: its kind (KINDS), the console's clock (the processor's
           # own
@@ -71,6 +84,8 @@ module VBlank
                                   .merge(Runtime::SoundClock::HERE.to_h { |routine| [routine, Watch.new(:sound_called, [])] })
                                   .freeze
 
+          INSTRUCTION_BYTES = 4 # An R3000 instruction, so the next one is this far on
+
           # +code+ is where each label of the program went (Places#code), +place+ the address of a
           # runtime place by its name, and +watched+ the labels watched.
           def initialize(code, place, watched: WATCHED)
@@ -78,6 +93,8 @@ module VBlank
             @places = place
             @arrivals = []
             @counts = Hash.new(0)
+            # The last arrival at each watched address the processor has not been seen to go past.
+            @unconfirmed = {}
             @raises = []
             @spu_writes = []
           end
@@ -95,8 +112,13 @@ module VBlank
           # Every write to the sound chip's registers, as [register, value, clock], oldest first.
           attr_reader :spu_writes
 
-          # What the emulator is told to watch: each address, with the RAM words kept at it.
-          def watches = @watched.transform_values { |watch| watch.places.map { |name| @places.call(name) } }
+          # What the emulator is told to watch: each address, with the RAM words kept at it, and the
+          # instruction after each.
+          def watches
+            kept = @watched.transform_values { |watch| watch.places.map { |name| @places.call(name) } }
+            @watched.each_key { |address| kept[address + INSTRUCTION_BYTES] ||= [] }
+            kept
+          end
 
           # Reads what Core#take_arrivals gave: how many arrivals were dropped, and +records+
           # ([address, clock, word, word] each), oldest first. An order of arrivals with some lost
@@ -108,11 +130,7 @@ module VBlank
                                                  "#{dropped}; play fewer frames to check the order of the wakes"
             end
 
-            records.each do |address, clock, *words|
-              watch = @watched.fetch(address & 0x1FFF_FFFF)
-              @arrivals << Arrival.new(watch.kind, clock, words.first(watch.places.size))
-              @counts[watch.kind] += 1
-            end
+            records.each { |address, clock, *words| note_arrival(address & 0x1FFF_FFFF, clock, words) }
             self
           end
 
@@ -136,6 +154,29 @@ module VBlank
 
             @raises.concat(raises)
             self
+          end
+
+          private
+
+          # One record of the emulator's: an arrival at a watched +address+, the proof that the
+          # instruction before it ran, or both.
+          def note_arrival(address, clock, words)
+            @unconfirmed.delete(address - INSTRUCTION_BYTES)
+            watch = @watched[address] or return
+
+            take_back(@unconfirmed.delete(address))
+            arrival = Arrival.new(watch.kind, clock, words.first(watch.places.size))
+            @arrivals << arrival
+            @counts[watch.kind] += 1
+            @unconfirmed[address] = arrival
+          end
+
+          # Removes an arrival whose instruction never ran, where there is one.
+          def take_back(arrival)
+            return unless arrival
+
+            @arrivals.delete_at(@arrivals.rindex { |kept| kept.equal?(arrival) })
+            @counts[arrival.kind] -= 1
           end
         end
       end
