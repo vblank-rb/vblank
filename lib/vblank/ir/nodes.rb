@@ -671,7 +671,7 @@ module VBlank
         kind :backing_buffer
         declaration!
         category :data
-        operands name: :name, width: :int, height: :int
+        operands name: :name, width: :int, height: :int, restored_only_after_save: :flag
         accesses_nothing
       end
 

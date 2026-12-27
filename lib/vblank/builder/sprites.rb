@@ -338,7 +338,7 @@ module VBlank
         # it captures the real scenery. A `clear_screen` after it, or a fill written to
         # cover the whole screen, is the one thing that is safe to draw later — see
         # #finalize_sprite_clears.)
-        record(Build.backing_buffer(buffer, width: width, height: height))
+        record(Build.backing_buffer(buffer, width:, height:, restored_only_after_save: true))
 
         handle = DSL::Sprite.new(self, x: pos_x, y: pos_y, old_x: old_x, old_y: old_y,
                                   active: active, buffer: buffer, hitbox: box, pixel_perfect: hitbox.nil?,
@@ -969,7 +969,7 @@ module VBlank
         end
         off, len, frame = setup_clip_animation(id, clips, durations)
 
-        record(Build.backing_buffer(buffer, width: width, height: height))
+        record(Build.backing_buffer(buffer, width:, height:, restored_only_after_save: true))
         handle = DSL::Sprite.new(self, x: pos_x, y: pos_y, old_x: old_x, old_y: old_y,
                                   active: active, buffer: buffer, hitbox: box, pixel_perfect: hitbox.nil?,
                                   name: name, image: nil, poses: poses, facing_dirs: {},

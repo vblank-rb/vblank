@@ -1195,8 +1195,12 @@ module VBlank
       # screen. It's how a moving object leaves no trail: before it's drawn, save
       # the pixels it's about to cover; when it moves away, paint them back. A
       # definition — it reserves the buffer but draws nothing on its own.
-      def backing_buffer(name, width:, height:)
-        Nodes.build(:backing_buffer, name: name, width: width, height: height)
+      #
+      # A restore before any save puts nothing back. +restored_only_after_save+ is for a buffer
+      # whose every restore comes after a save, as a sprite's does, so that need not be checked.
+      def backing_buffer(name, width:, height:, restored_only_after_save: false)
+        Nodes.build(:backing_buffer, name: name, width: width, height: height,
+                                     restored_only_after_save: restored_only_after_save)
       end
 
       # Copy the buffer-sized patch of the screen at (x, y) into the named backing

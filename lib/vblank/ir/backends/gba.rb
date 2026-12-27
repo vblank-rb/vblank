@@ -1248,6 +1248,7 @@ module VBlank
           @framebuffer.emit_clear_remembered_column_step # no stretched column has worked out a step yet
           @drawing.emit_late_pages_at_power_on # what the game's own screen does with a late page
           @picture_group_copying.emit_clear_groups_at_power_on # no picture group wanted or up yet
+          @lists.emit_clear_saved_flags # nothing saved to put back yet
           @sprite_drawing.emit_sprites_shown_at_power_on # no frame without sprites asked for yet
           @sprite_drawing.emit_held_table_at_power_on # no sprite left out of a full table yet
           @sprite_drawing.emit_no_scene_colors_sent # no scene's sprite colours sent yet
@@ -2056,7 +2057,8 @@ module VBlank
               # Reserve the save-under patch's RAM once, up front, so a save/restore
               # anywhere in the tree already knows its address. Nothing is emitted
               # when the declaration is reached inline — it's pure reservation.
-              @lists.register_backing(node.name, node.width, node.height)
+              @lists.register_backing(node.name, node.width, node.height,
+                                      restored_only_after_save: node.restored_only_after_save)
             when :layers
               # The stack of depths the picture is built from, backmost first. Things
               # name a layer wherever they're declared, so the order has to be known

@@ -2045,14 +2045,26 @@ module VBlank
             backing_region_unsupported_in_buffered! if @lowering.mode == :buffered
             info = @lists.backing_info(node.buffer)
             emit_rect_row_dma(node.x, node.y, info.width, info.height, info.base, vram: :src)
+            @primitives.store_word_immediate(1, info.saved) if info.saved
           end
 
           # Put a saved patch back on the screen: stream the RAM buffer INTO VRAM, just
-          # like a blit but sourced from the backing store instead of a ROM image.
+          # like a blit but sourced from the backing store instead of a ROM image. A buffer nothing
+          # was saved in has nothing to put back.
           def emit_restore_region(node)
             backing_region_unsupported_in_buffered! if @lowering.mode == :buffered
             info = @lists.backing_info(node.buffer)
+            nothing = @emitter.gensym
+            emit_jump_if_nothing_saved(info.saved, nothing) if info.saved
             emit_rect_row_dma(node.x, node.y, info.width, info.height, info.base, vram: :dest)
+            @emitter.place_label(nothing)
+          end
+
+          def emit_jump_if_nothing_saved(saved, label)
+            @emitter.emit_number(TMP, saved)
+            @emitter.emit(ASM.ldr(ACC, TMP))
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, label, cond: :eq)
           end
 
           # Copy the rows of a run-time-positioned width×height rectangle between the

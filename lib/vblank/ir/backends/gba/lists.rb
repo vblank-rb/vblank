@@ -1042,15 +1042,17 @@ module VBlank
                     "a `list #{name.inspect}, capacity: N` must run first")
           end
 
-          # Where a backing buffer is and how big: +width+ and +height+ in pixels, +base+ its address.
-          BackingBuffer = Data.define(:width, :height, :base)
+          # Where a backing buffer is and how big: +width+ and +height+ in pixels, +base+ its
+          # address, and +saved+ the address of a word that is nought until something is saved in
+          # it. nil for a buffer only ever restored after a save, which needs no word.
+          BackingBuffer = Data.define(:width, :height, :base, :saved)
 
           # Reserve a backing buffer's RAM: a width×height block of 16-bit pixels in
           # the same IWRAM the variables live in. Allocated once per name during the
           # definitions pass; the block is padded to a whole word so the next
           # allocation stays word-aligned. A name declared twice with a different size
           # is a contradiction.
-          def register_backing(name, width, height)
+          def register_backing(name, width, height, restored_only_after_save:)
             if (existing = @backing[name])
               return if existing.width == width && existing.height == height
 
@@ -1060,7 +1062,18 @@ module VBlank
             end
 
             base = @memory.alloc(((width * height * 2) + 3) & ~3, Memory::Purpose.framework("the backing buffer #{name}")) # bytes, rounded up to a word
-            @backing[name] = BackingBuffer.new(width: width, height: height, base: base)
+            unless restored_only_after_save
+              purpose = Memory::Purpose.framework("whether #{name} holds a saved patch")
+              saved = @memory.alloc(4, purpose)
+            end
+            @backing[name] = BackingBuffer.new(width:, height:, base:, saved:)
+          end
+
+          # No backing buffer holds a patch at power-on. A restore that copied its memory as it
+          # stands would paint whatever is there, which is black in an emulator.
+          def emit_clear_saved_flags
+            saved_flags = @backing.values.filter_map(&:saved)
+            saved_flags.each { |address| @primitives.store_word_immediate(0, address) }
           end
 
           # A backing buffer's layout, or a friendly error if it was never declared.

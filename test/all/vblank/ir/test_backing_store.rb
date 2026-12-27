@@ -21,6 +21,18 @@ module BackingStoreGames
       halt
     )
   end
+
+  # A restore with no save before it, over a green square.
+  private def restore_with_nothing_saved
+    program(
+      screen(:bitmap),
+      clear_screen(:blue),
+      backing_buffer(:under, width: 8, height: 8),
+      fill_rect(10, 10, 8, 8, :green),
+      restore_region(:under, int(10), int(10)),
+      halt
+    )
+  end
 end
 
 # The backing-store primitive: save the pixels under a patch of the screen, draw
@@ -53,14 +65,7 @@ class TestBackingStore < Minitest::Test
 
   def test_a_restore_before_any_save_does_nothing
     # No save_region ran, so there's nothing to put back — the green stays.
-    s = game_player.run(program(
-      screen(:bitmap),
-      clear_screen(:blue),
-      backing_buffer(:under, width: 8, height: 8),
-      fill_rect(10, 10, 8, 8, :green),
-      restore_region(:under, int(10), int(10)),
-      halt
-    )).screen
+    s = game_player.run(restore_with_nothing_saved).screen
     assert_equal Color.resolve(:green), s.pixel(12, 12), "an unsaved restore shouldn't paint anything"
   end
 
