@@ -953,10 +953,10 @@ module VBlank
       # new number: the name moves on and the variable stays as it was, which the build warns of
       # (IR::Guardrails::Checks::HandedNameWritten).
       def note_handed_parameter_written(name, given)
-        return if library_walk?
+        return if library_walk? || !games_own_variable?(given)
 
         write = first_local_write(@found.node.body, name)
-        @builder.record_handed_name_write(name, given.name, source: place(write)) if write && games_own_variable?(given)
+        @builder.record_handed_name_write(name, given.name, source: place(write)) if write
       end
 
       # Is +given+ a variable the game keeps for itself, which a line that gives a new number to a
