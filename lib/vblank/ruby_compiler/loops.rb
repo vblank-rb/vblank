@@ -2246,7 +2246,13 @@ module VBlank
 
         raise Refused.at(place(node), "`for` over an Array of values the game works out",
                          why: "A `for` loop walks an Array the game keeps, or one whose values are all written. `each` walks this one.",
-                         fix: "To fix this, write `#{node.collection.slice.lines.first.strip}.each do |#{node.index.slice}|`.")
+                         fix: "To fix this, write `#{collection_to_call_each_on(node.collection)}.each do |#{node.index.slice}|`.")
+      end
+
+      # The collection of a `for`, as it can stand before `.each`.
+      private def collection_to_call_each_on(node)
+        text = source_on_one_line(node)
+        stands_alone?(node) ? text : "(#{text})"
       end
 
       # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.

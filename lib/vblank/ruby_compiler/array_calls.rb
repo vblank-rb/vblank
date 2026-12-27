@@ -1354,30 +1354,184 @@ module VBlank
       # any `fill` of an Array that has no list of its own.
       def refuse_fill!(node, room, arguments)
         written = node.receiver&.slice
-        value, *places = node.arguments&.arguments&.map(&:slice)
+        value, *places = node.arguments&.arguments
+        value = value && source_on_one_line(value)
+        texts = [value, written, *places.map(&:slice)]
+        # A block parameter that the value or a place names too would hide it.
+        round = name_not_in(texts, %w[i at n place])
         if arguments.size > 1
+          fill = FillAdvice.new(written: written, value: value, size: (room.known_size if room.instance_of?(ArrayRoom)),
+                                from_name: name_not_in(texts, %w[from start first_at]), to_name: name_not_in(texts, %w[to stop last_at]),
+                                lines: [])
+          range = filled_places(fill, arguments, places)
+          loop = "#{fill.lines.join}#{range}.each { |#{round}| #{written}[#{round}] = #{value} }" if range
           refuse_not_built_with_fix!(node, "`fill` with a place or a Range",
                                      why: "`fill` here takes one value and sets every item the Array holds.",
-                                     fix: "To fix this, set each item: write `#{filled_places(written, arguments, places)}.each { |i| #{written}[i] = #{value} }`.")
+                                     fix: loop ? "To fix this, set each item: write `#{loop}`." : "This `fill` is not built: set each item by its place.")
         end
         return if room.instance_of?(ArrayRoom)
 
         refuse_not_built_with_fix!(node, "`fill` on an Array made as the game plays, or on a place that holds one of several Arrays,",
                                    why: "`fill` here sets an Array the game keeps.",
-                                   fix: "To fix this, set each item: write `#{written}.each_index { |i| #{written}[i] = #{value} }`.")
+                                   fix: "To fix this, set each item: write `#{written}.each_index { |#{round}| #{written}[#{round}] = #{value} }`.")
       end
 
-      # The Range of places that `fill` of +written+ sets, as a game writes it. +values+ are the
-      # arguments of the call and +places+ their text after the value: a start, a start and a
-      # length, or a Range.
-      def filled_places(written, values, places)
-        start, length = places
-        return "(#{start})" if values[1].is_a?(Range)
-        return "(#{start}...#{written}.size)" unless length
+      # What the advice for one `fill` is written with: +written+ and +value+ as the game has them,
+      # the +size+ of the Array where the build knows it, the names a place may be given, and the
+      # statements that go before the loop (+lines+).
+      FillAdvice = Data.define(:written, :value, :size, :from_name, :to_name, :lines)
 
-        first, count = values[1], values[2]
-        stop = first.is_a?(Integer) && count.is_a?(Integer) ? first + count : "#{start} + #{length}"
-        "(#{start}...#{stop})"
+      private def name_not_in(texts, names) = names.find { |name| texts.none? { |text| text&.match?(/\b#{name}\b/) } } || "#{names.first}_at"
+
+      # The Range of places that +fill+ sets, as a game writes it, or nil where a place written as a
+      # number is not shown to be inside the Array (#places_inside?). +values+ are the arguments of
+      # the call and +places+ the nodes of those after the value: a start, a start and a length, or
+      # a Range. A place left out is the start or the end of the Array, and one below nought counts
+      # back from the end, as Ruby's `fill` has it.
+      def filled_places(fill, values, places)
+        first, count = places
+        if count.nil?
+          bare = unparenthesized(first)
+          return filled_range(fill, values[1], bare) if bare.is_a?(Prism::RangeNode) || values[1].is_a?(Range)
+          # A Range the game works out, kept in a name: it is walked as it stands.
+          return "(#{source_on_one_line(bare)})" if values[1].is_a?(Walk::PlayedRange)
+        end
+        return unless places_inside?(fill.size, values[1], values[2])
+
+        start = first.is_a?(Prism::NilNode) ? "0" : filled_place(fill, first, values[1], fill.from_name)
+        return "(#{start}...#{fill.written}.size)" if count.nil? || count.is_a?(Prism::NilNode)
+
+        from = first.is_a?(Prism::NilNode) ? 0 : values[1]
+        return "(#{start}...#{from + values[2]})" if from.is_a?(Integer) && !from.negative? && values[2].is_a?(Integer)
+
+        length = source_on_one_line(count)
+        length = "(#{length})" unless stands_alone?(count)
+        "(#{start}...#{start} + #{length})"
+      end
+
+      # Are the places given to `fill` as numbers inside an Array of +size+ items, nil where the
+      # build does not know it? +start+ is a number, a Range or a place the game works out, which
+      # is taken to be inside, and +length+ the same or nil. Past the end Ruby's `fill` adds items,
+      # and before the start it begins at the first item, and a loop over places does neither.
+      private def places_inside?(size, start, length)
+        return range_inside?(size, start.begin, start.end, start.exclude_end?) if start.is_a?(Range)
+
+        start ||= 0
+        from = start if start.is_a?(Integer)
+        if from&.negative?
+          return false unless size && from + size >= 0
+
+          from += size
+        end
+        # With a length, a start written as a number has to be shown inside the Array.
+        return false if from && !length.nil? && !(size && from <= size)
+
+        !length.is_a?(Integer) || (!size.nil? && (from || 0) + length <= size)
+      end
+
+      # The same for the two ends of a Range: +first+ and +last+ are numbers, nil where left out,
+      # or something the game works out.
+      private def range_inside?(size, first, last, open)
+        first, last = [first, last].map do |place|
+          next place unless place.is_a?(Integer) && place.negative?
+          return false unless size && place + size >= 0
+
+          place + size
+        end
+        return !size.nil? && last + (open ? 0 : 1) <= size && (!first.is_a?(Integer) || first <= size) if last.is_a?(Integer)
+
+        last.nil? || !first.is_a?(Integer) || (!size.nil? && first <= size)
+      end
+
+      # The number written at +node+, an end of a Range, or nil where the end is left out, or
+      # +node+ itself where the game works it out.
+      private def number_written(node)
+        case node
+        when nil, Prism::NilNode then nil
+        when Prism::IntegerNode then node.value
+        else node
+        end
+      end
+
+      # The places of a Range given to `fill`, written at the call (+node+) or kept by the game.
+      private def filled_range(fill, range, node)
+        if node.is_a?(Prism::RangeNode)
+          bounds = range.is_a?(Range) ? [range.begin, range.end] : [number_written(node.left), number_written(node.right)]
+          return unless range_inside?(fill.size, *bounds, node.exclude_end?)
+
+          first = node.left ? filled_place(fill, node.left, bounds[0], fill.from_name) : "0"
+          last = node.right && filled_place(fill, node.right, bounds[1], fill.to_name)
+          open = node.exclude_end?
+        else
+          return unless range_inside?(fill.size, range.begin, range.end, range.exclude_end?)
+
+          first = filled_number(fill.written, range.begin) || "0"
+          last = filled_number(fill.written, range.end)
+          open = range.exclude_end?
+        end
+        return "(#{first}...#{fill.written}.size)" unless last
+
+        "(#{first}#{open ? '...' : '..'}#{last})"
+      end
+
+      # One place of `fill`, the node +node+ whose value is +value+, as it can stand in a Range. A
+      # place the game works out that can be below nought counts back from the end, so it is kept
+      # in +name+ and the size is added to it there.
+      private def filled_place(fill, node, value, name)
+        return filled_number(fill.written, value) if value.is_a?(Integer)
+        return filled_number(fill.written, node.value) if node.is_a?(Prism::IntegerNode)
+
+        text = source_on_one_line(node)
+        return stands_alone?(node) ? text : "(#{text})" if written_never_below_nought?(node)
+
+        fill.lines << "#{name} = #{text}; #{name} += #{fill.written}.size if #{name} < 0; "
+        name
+      end
+
+      private def filled_number(written, number) = number && (number.negative? ? "#{written}.size - #{-number}" : number.to_s)
+
+      # Does the source of +node+ show a number that is never below nought? A name, or any other
+      # call, can be below it.
+      private def written_never_below_nought?(node)
+        case node
+        when Prism::IntegerNode then node.value >= 0
+        when Prism::ParenthesesNode then written_never_below_nought?(unparenthesized(node))
+        when Prism::StatementsNode then node.body.size == 1 && written_never_below_nought?(node.body.first)
+        when Prism::ElseNode then written_never_below_nought?(node.statements)
+        when Prism::IfNode then written_never_below_nought?(node.statements) && written_never_below_nought?(node.subsequent)
+        when Prism::CallNode then call_never_below_nought?(node)
+        else false
+        end
+      end
+
+      private def call_never_below_nought?(node)
+        given = node.arguments&.arguments || []
+        case node.name
+        when :size, :length, :count, :abs then true
+        when :% then given.first.is_a?(Prism::IntegerNode) && given.first.value.positive?
+        when :+, :* then written_never_below_nought?(node.receiver) && written_never_below_nought?(given.first)
+        else false
+        end
+      end
+
+      private def unparenthesized(node)
+        inside = node.body if node.is_a?(Prism::ParenthesesNode)
+        inside.is_a?(Prism::StatementsNode) && inside.body.size == 1 ? unparenthesized(inside.body.first) : node
+      end
+
+      # +node+'s own source, on one line.
+      def source_on_one_line(node) = node.slice.lines.map(&:strip).join(" ")
+
+      # Can +node+'s source stand beside the dots of a Range, or before a call with no parentheses?
+      # A name, a number, a literal Array, or a call with its arguments in parentheses can.
+      def stands_alone?(node)
+        case node
+        when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
+             Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::IntegerNode, Prism::ArrayNode, Prism::ParenthesesNode
+          true
+        when Prism::CallNode then node.arguments.nil? || !node.opening_loc.nil?
+        else false
+        end
       end
 
       def sort_of_numbers?(receiver, name, arguments)

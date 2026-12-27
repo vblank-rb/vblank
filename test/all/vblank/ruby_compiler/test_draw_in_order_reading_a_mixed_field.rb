@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
+require "stringio"
 
 # `draw_in_order` of Arrays of Structs whose block reads a field that holds a whole number in one
 # thing and a fraction in another. Reading such a field keeps the thing's place in a variable of
@@ -52,6 +53,15 @@ class TestDrawInOrderReadingAMixedField < Minitest::Test
     seen = pixels_seen(&ordered_game)
 
     assert_equal 2, seen.drop(2).uniq.size, "each of the two is in front on some pass"
+  end
+
+  # The field holds no true or false anywhere, so no pass can stop at that side of the read.
+  def test_the_block_warns_of_no_stop_for_true_or_false
+    warnings = StringIO.new
+
+    VBlank.build("ORDERED", console: game_console, out: nil, err: warnings, &ordered_game)
+
+    refute_match(/true or false/, warnings.string)
   end
 
   def test_a_block_that_writes_the_field_is_refused

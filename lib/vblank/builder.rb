@@ -877,6 +877,7 @@ module VBlank
       finalize_present_lists
       finalize_pool_stacking
       finalize_draw_orders # after the pools: a pool's numbers are copied with its things
+      mark_flag_stops_unreached # a `draw_in_order` block is recorded just above, and can stop too
       finalize_tiled_camera # before the scrolls: it makes a scroll write for every background it moves
       finalize_background_scrolls
       finalize_status_bars
@@ -992,6 +993,7 @@ module VBlank
     # A build from plain Ruby has stops to mark once every line is walked
     # (RubyCompiler::PerFrameVerbs#mark_checked_stops).
     def mark_checked_stops; end
+    def mark_flag_stops_unreached; end
 
     # Where the game keeps the value of each of its author's names, for a build from plain Ruby
     # (RubyCompiler::PerFrameVerbs#named_state_table); nil for a game with none to tell.

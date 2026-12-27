@@ -6276,7 +6276,7 @@ class TestPlainRubyAnswers < Minitest::Test
         m = xs[1]
       end
     end
-    refused("fill with a place the game works out and a length", /write `\(m\.\.\.m \+ 2\)\.each \{ \|i\| xs\[i\] = 7 \}`/) do
+    refused("fill with a place the game works out and a length", /write `from = m; from \+= xs\.size if from < 0; \(from\.\.\.from \+ 2\)\.each \{ \|i\| xs\[i\] = 7 \}`/) do
       xs = [3, 1, 4]
       m = 0
       game_loop do
@@ -6300,6 +6300,214 @@ class TestPlainRubyAnswers < Minitest::Test
         xs << 2
         xs.fill(9)
         m += xs[1]
+      end
+    end
+  end
+
+  # What a `fill` refusal says to write, for places counted from the end, left out or worked out.
+  def test_what_fill_refusals_say_to_write_for_places_counted_from_the_end_or_left_out
+    agrees("the places each refusal names", reads: %i[m n], passes: 4) do
+      xs = [3, 1, 4, 1, 5]
+      ys = [2, 7, 1, 8, 2]
+      m = n = k = 0
+      game_loop do
+        k += 1
+        (xs.size - 1...xs.size).each { |i| xs[i] = k }
+        (1..xs.size - 1).each { |i| xs[i] += 1 }
+        (1...xs.size).each { |i| xs[i] += k }
+        (0..2).each { |i| xs[i] += 2 }
+        (0...2).each { |i| xs[i] += 3 }
+        ((k > 1 ? 1 : 2)...xs.size).each { |i| xs[i] += 4 }
+        (xs.size - 3...xs.size - 3 + 2).each { |i| xs[i] += 5 }
+        (1...xs.size - 1).each { |i| xs[i] += 6 }
+        i = k + 1
+        (1...ys.size).each { |at| ys[at] = i }
+        m = xs[0] + (xs[1] * 100) + (xs[2] * 10_000)
+        n = xs[3] + (xs[4] * 100) + (ys[0] * 10_000) + (ys[4] * 100_000)
+      end
+    end
+    agrees("the places each refusal names, the game working them out", reads: %i[m n], passes: 5) do
+      xs = [3, 1, 4, 1, 5]
+      m = n = k = 0
+      game_loop do
+        k += 1
+        j = (k % 2) + 1
+        r = (j..3)
+        (r).each { |i| xs[i] += k }
+        ((j - 1)...(j - 1) + (j + 1)).each { |i| xs[i] += 2 }
+        (j...xs.size).each { |i| xs[i] += 3 }
+        m = xs[0] + (xs[1] * 100) + (xs[2] * 10_000)
+        n = xs[3] + (xs[4] * 100)
+      end
+    end
+    refused("fill with a Range of worked-out ends kept in a name", /write `\(r\)\.each \{ \|i\| xs\[i\] = 9 \}`/) do
+      xs = [3, 1, 4]
+      k = m = 0
+      game_loop do
+        k += 1
+        r = (k..2)
+        xs.fill(9, r)
+        m = xs[1]
+      end
+    end
+    refused("fill with a length a test picks", /write `\(1\.\.\.1 \+ \(k > 1 \? 1 : 2\)\)\.each/) do
+      xs = [3, 1, 4]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs.fill(9, 1, k > 1 ? 1 : 2)
+        m = xs[1]
+      end
+    end
+    { "xs.fill(9, -1)" => "(xs.size - 1...xs.size).each { |i| xs[i] = 9 }",
+      "xs.fill(9, 1..-1)" => "(1..xs.size - 1).each { |i| xs[i] = 9 }",
+      "xs.fill(9, 1..)" => "(1...xs.size).each { |i| xs[i] = 9 }",
+      "xs.fill(9, ..2)" => "(0..2).each { |i| xs[i] = 9 }",
+      "xs.fill(9, nil, 2)" => "(0...2).each { |i| xs[i] = 9 }",
+      "xs.fill(9, -3, 2)" => "(xs.size - 3...xs.size - 3 + 2).each { |i| xs[i] = 9 }" }.each do |call, advice|
+      refused(call, /write `#{Regexp.escape(advice)}`/) do
+        xs = [3, 1, 4, 1, 5]
+        m = 0
+        game_loop do
+          case call
+          in "xs.fill(9, -1)" then xs.fill(9, -1)
+          in "xs.fill(9, 1..-1)" then xs.fill(9, 1..-1)
+          in "xs.fill(9, 1..)" then xs.fill(9, 1..)
+          in "xs.fill(9, ..2)" then xs.fill(9, ..2)
+          in "xs.fill(9, nil, 2)" then xs.fill(9, nil, 2)
+          in "xs.fill(9, -3, 2)" then xs.fill(9, -3, 2)
+          end
+          m = xs[1]
+        end
+      end
+    end
+    refused("fill from a place a test picks", /write `\(\(k > 1 \? 1 : 2\)\.\.\.xs\.size\)\.each/) do
+      xs = [3, 1, 4]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs.fill(9, k > 1 ? 1 : 2)
+        m = xs[1]
+      end
+    end
+    refused("fill with a value named i", /write `\(1\.\.\.xs\.size\)\.each \{ \|at\| xs\[at\] = i \}`/) do
+      xs = [3, 1, 4]
+      i = m = 0
+      game_loop do
+        i += 1
+        xs.fill(i, 1)
+        m = xs[1]
+      end
+    end
+  end
+
+  # A place the game works out can be below nought, where Ruby's `fill` counts from the end.
+  def test_what_fill_refusals_say_to_write_for_a_place_the_game_works_out_below_nought
+    agrees("the places the refusal names", reads: %i[m n], passes: 5) do
+      xs = [3, 1, 4, 1, 5]
+      ys = [3, 1, 4, 1, 5]
+      m = n = j = 0
+      game_loop do
+        j = (j + 1) % 4
+        from = -j
+        from += xs.size if from < 0
+        (from...xs.size).each { |i| xs[i] += 1 }
+        start = -j
+        start += ys.size if start < 0
+        (start..ys.size - 1).each { |i| ys[i] += 2 }
+        m = xs[0] + (xs[1] * 100) + (xs[4] * 10_000)
+        n = ys[0] + (ys[1] * 100) + (ys[4] * 10_000)
+      end
+    end
+    { "xs.fill(9, -j)" => "from = -j; from += xs.size if from < 0; (from...xs.size).each { |i| xs[i] = 9 }",
+      "xs.fill(9, -j..-1)" => "from = -j; from += xs.size if from < 0; (from..xs.size - 1).each { |i| xs[i] = 9 }" }.each do |call, advice|
+      refused(call, /write `#{Regexp.escape(advice)}`/) do
+        xs = [3, 1, 4, 1, 5]
+        m = j = 0
+        game_loop do
+          j += 1
+          case call
+          in "xs.fill(9, -j)" then xs.fill(9, -j)
+          in "xs.fill(9, -j..-1)" then xs.fill(9, -j..-1)
+          end
+          m = xs[1]
+        end
+      end
+    end
+  end
+
+  # A `fill` whose places, written as numbers, are not all inside the Array gets no loop to write:
+  # Ruby adds items past the end there, or starts at the first item, which a loop over places
+  # does not do.
+  def test_fill_refusals_of_places_outside_the_array_write_no_code
+    ["xs.fill(9, 3, 9)", "xs.fill(9, 3..11)", "xs.fill(9, -2, 5)", "xs.fill(9, 5, 2)", "xs.fill(9, -7, 4)",
+     "xs.fill(9, -7)", "xs.fill(9, -7..2)", "xs.fill(9, 6, j)", "xs.fill(9, j, 9)", "xs.fill(9, j..11)"].each do |call|
+      refused(call, /\A(?!.*write `).*`fill` with a place or a Range.*This `fill` is not built: set each item by its place\./m) do
+        xs = [3, 1, 4, 1, 5]
+        m = j = 0
+        game_loop do
+          j += 1
+          case call
+          in "xs.fill(9, 3, 9)" then xs.fill(9, 3, 9)
+          in "xs.fill(9, 3..11)" then xs.fill(9, 3..11)
+          in "xs.fill(9, -2, 5)" then xs.fill(9, -2, 5)
+          in "xs.fill(9, 5, 2)" then xs.fill(9, 5, 2)
+          in "xs.fill(9, -7, 4)" then xs.fill(9, -7, 4)
+          in "xs.fill(9, -7)" then xs.fill(9, -7)
+          in "xs.fill(9, -7..2)" then xs.fill(9, -7..2)
+          in "xs.fill(9, 6, j)" then xs.fill(9, 6, j)
+          in "xs.fill(9, j, 9)" then xs.fill(9, j, 9)
+          in "xs.fill(9, j..11)" then xs.fill(9, j..11)
+          end
+          m = xs[1]
+        end
+      end
+    end
+    refused("fill of an Array made as the game plays, with a length", /\A(?!.*write `).*set each item by its place\./m) do
+      m = 0
+      game_loop do
+        m += 1
+        xs = [m, 1, 4]
+        xs << 2
+        xs.fill(9, 1, 2)
+        m += xs[1]
+      end
+    end
+  end
+
+  # The same places given to Ruby's own `fill` set the same items.
+  def test_what_fill_refusals_say_to_write_sets_what_fill_sets
+    (0..5).each do |j|
+      filled = [3, 1, 4, 1, 5].fill(7, -j)
+      written = [3, 1, 4, 1, 5]
+      from = -j
+      from += written.size if from < 0
+      (from...written.size).each { |i| written[i] = 7 }
+      assert_equal filled, written, "fill(7, -#{j})"
+    end
+  end
+
+  def test_for_over_an_array_written_on_two_lines
+    refused("for over an Array written on two lines", /write `\[9, s\]\.each do \|v\|`/) do
+      m = s = 0
+      game_loop do
+        s += 1
+        for v in [9,
+                  s]
+          m += v
+        end
+      end
+    end
+  end
+
+  def test_for_over_a_call_with_no_parentheses_is_told_in_them
+    refused("for over a call with no parentheses", /write `\(Array\.new 2, s\)\.each do \|v\|`/) do
+      m = s = 0
+      game_loop do
+        s += 1
+        for v in Array.new 2, s
+          m += v
+        end
       end
     end
   end

@@ -3325,6 +3325,7 @@ module VBlank
       # A place of whole numbers and fractions keeps the byte beside it that a place of true or
       # false and numbers keeps, so its code has a side for true or false. Where the game gives no
       # place true or false, no pass runs that side, and the build does not warn of its stop.
+      # Also asked by Builder#finalize_program, of the stops recorded after #mark_checked_stops.
       def mark_flag_stops_unreached
         return if @ruby_compiler_flag_bytes
 
