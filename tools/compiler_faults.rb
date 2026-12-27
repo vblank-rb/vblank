@@ -107,7 +107,7 @@ module CompilerFaults
     fault("not nil is still known after the place tested is written", "nil_calls",
           "held: known.held.reject { |asked| written_since?(asked) }", "held: known.held", "nil_places"),
     fault("not nil is still known after the lines that proved it are taken back", "per_frame_verbs",
-          "@pending_conditions.replace(mark.conditions)\n        @ruby_compiler_present = mark.present.dup", "@pending_conditions.replace(mark.conditions)", "nil_places"),
+          "@pending_conditions.replace(mark.conditions)\n        forget_present_since(mark)", "@pending_conditions.replace(mark.conditions)", "nil_places"),
     fault("two kinds of the build's own variables are known by one name", "bounded_names",
           "maker.path, maker.lineno,", "maker.path,", "rounds_of_bounds"),
     fault("variables a line makes for two things are known by one name", "bounded_names",

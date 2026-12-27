@@ -2342,7 +2342,10 @@ module VBlank
 
       # The tables of the Arrays that per-frame code never changes, read at a place the game works
       # out (ArrayTables).
-      attr_reader :array_tables, :array_facts
+      attr_reader :array_tables
+
+      # What whole Arrays hold, asked of their items once (ArrayFacts).
+      attr_reader :array_facts
 
       # Refuses a read of an Array as a table where the game changes the Array. Once the build is
       # settled, every line that reads an Array known to change reads its room, but one walked as

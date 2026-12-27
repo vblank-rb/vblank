@@ -14,15 +14,15 @@ module VBlank
     # in itself, so the same items are the same answers. An object's answer can change while the
     # Array holds it (a Struct frozen later in setup), so an Array with one is asked every time.
     class ArrayFacts
-      def initialize = @kept = {}.compare_by_identity
+      def initialize = @items_and_answers = {}.compare_by_identity
 
       # The block's answer to +question+ of +array+, kept while the Array holds what it did.
       def fetch(array, question)
-        held, answers = @kept[array]
+        held, answers = @items_and_answers[array]
         unless held&.eql?(array)
           held = array.dup.freeze
           answers = ({} if held.all? { |item| unchanging?(item) })
-          @kept[array] = [held, answers]
+          @items_and_answers[array] = [held, answers]
         end
         return yield unless answers
 
