@@ -7,6 +7,7 @@ require_relative "runtime/frame"
 require_relative "runtime/blank"
 require_relative "runtime/lists"
 require_relative "runtime/picture"
+require_relative "runtime/big_maps"
 require_relative "runtime/background_box"
 require_relative "runtime/paint"
 require_relative "runtime/paint_doubled"
@@ -75,6 +76,7 @@ module VBlank
                                     bar_covers: c.bar_covers, tile_sizes: c.tile_sizes, scene_tiles: c.scene_tiles,
                                     scene_background_tiles: c.scene_background_tiles, third_layer: c.third_layer, boxes: c.boxes,
                                     sprites: c.sprites)
+            BigMaps.reserve(memory, third_layer: c.third_layer) if c.big_maps
             BackgroundBox.reserve(memory) if c.boxes
             Tint.reserve(memory, changing_colors: c.changing_colors, dims: c.dims, channel_fades: c.channel_fades)
             Chip.reserve(memory, extra_buttons: c.extra_buttons, controllers: c.controllers) if c.chip?
@@ -134,7 +136,8 @@ module VBlank
                                       math_turns: c.math_turns, scene_bars: lowered[:scene_bars], third_layer: c.third_layer,
                                       cells_dropped: lowered[:cells_dropped],
                                       held_hides_sprites: c.held_hides_sprites, sprites_over_picture: c.sprites_over_picture,
-                                      sprites: c.sprites)
+                                      sprites: c.sprites, big_maps: c.big_maps)
+            BigMaps.emit(asm, memory, s.big_maps, s.picture) if c.big_maps
             BackgroundBox.emit(asm, memory, s.picture) if c.boxes
             if c.doubled
               PaintDoubled.emit(asm, memory, s.paint, band: c.shown_band, columns: lowering.paints_columns?)
@@ -158,7 +161,8 @@ module VBlank
               Saving.emit_list_moves(asm, saving, lists) if lowering.moves_lists_to_save?
             end
             emit_sound_routines(asm, memory, c, lowered, counted: counted)
-            emit_start(asm, chip: c.chip?, sound: c.sound, opening_recordings: lowered[:opening_recordings], interrupt_on: !counted)
+            emit_start(asm, chip: c.chip?, sound: c.sound, opening_recordings: lowered[:opening_recordings], interrupt_on: !counted,
+                            stream_copies: c.big_maps)
             emit_frame_begins(asm, lowering.frame_begins)
             chip_paint = c.painted && c.chip? ? [ChipFill.section, ChipBlit.section] : []
             if c.sound
@@ -185,7 +189,7 @@ module VBlank
 
           # The runtime's scratch on the direct page, one part for each routine that works there,
           # nil for a part the cartridge does not carry.
-          Scratch = Data.define(:int32, :pad, :tap, :blank, :lists, :picture, :tile_runs, :paint, :tint, :collide, :saving)
+          Scratch = Data.define(:int32, :pad, :tap, :blank, :lists, :picture, :tile_runs, :paint, :tint, :collide, :saving, :big_maps)
 
           # The scratch #sections works in, taken from +memory+'s direct page, for a cartridge that
           # carries +carries+, with the fractions' part where +fractions+.
@@ -197,7 +201,8 @@ module VBlank
                         tile_runs: (Picture.run_scratch(memory) if c.tile_runs.length.positive?),
                         paint: (Paint.scratch(memory) if c.doubled || c.painted),
                         tint: Tint.scratch(memory), collide: (Collide.scratch(memory) if c.collides),
-                        saving: (Saving.scratch(memory) if c.saves))
+                        saving: (Saving.scratch(memory) if c.saves),
+                        big_maps: (BigMaps.scratch(memory) if c.big_maps))
           end
 
           # How many bytes of the direct page #sections TAKES for its scratch, for a cartridge that
@@ -265,8 +270,9 @@ module VBlank
           # +interrupt_on+ is false for a game that counts frames from power-on, whose interrupt
           # was switched on as soon as work RAM was cleared (Boot#emit), so the frames all this
           # takes are counted too.
-          def emit_start(asm, chip: false, sound: false, opening_recordings: nil, interrupt_on: true)
+          def emit_start(asm, chip: false, sound: false, opening_recordings: nil, interrupt_on: true, stream_copies: false)
             asm.label("rt_start")
+            asm.jsl(asm.long(BigMaps::START_LABEL)) if stream_copies
             asm.jsl(asm.long("rt_chip_start")) if chip
             asm.jsl(asm.long("rt_sound_start")) if sound
             emit_opening_recordings(asm, opening_recordings) if opening_recordings

@@ -783,6 +783,12 @@ module VBlank
             at
           end
 
+          # The word of a map showing +cell+, [tile, palette] or [tile, palette, true] for one in
+          # front of the sprites, or nought for none.
+          def self.cell_word(cell)
+            cell ? cell[0] | (cell[1] << PALETTE_SHIFT) | (cell[2] ? CELL_IN_FRONT : 0) : 0
+          end
+
           # The map +cells+ ([tile, palette] or nil, by row and column) made into the console's grid
           # of +columns+ × +rows+ cells, and its number. A cell given as [tile, palette, true] has
           # the priority bit (CELL_IN_FRONT).
@@ -793,8 +799,7 @@ module VBlank
                 32.times do |row|
                   32.times do |column|
                     cell = cells.dig((screen_row * 32) + row, (screen_column * 32) + column)
-                    word = cell ? cell[0] | (cell[1] << PALETTE_SHIFT) | (cell[2] ? CELL_IN_FRONT : 0) : 0
-                    bytes << [word].pack("v")
+                    bytes << [Art.cell_word(cell)].pack("v")
                   end
                 end
               end

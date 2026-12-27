@@ -123,6 +123,7 @@ module VBlank
           include Sound
           include Chip
           include ShownSort
+          include BigMaps
 
           VALUE_KINDS = (%i[
             int var_ref binop neg bit_not absolute clamped mul_fix div_fix shift_right held pressed pulled list_get
@@ -383,6 +384,7 @@ module VBlank
             @scene = keep_local(:scene, start: -1) unless @scenes.empty?
             keep_timer_numbers
             keep_bar_shown_early_note
+            keep_shown_maps
             keep_background_color_choices
             keep_sprite_color_choices
             keep_scene_tiles_up

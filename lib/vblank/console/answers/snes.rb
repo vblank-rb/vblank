@@ -206,7 +206,10 @@ module VBlank
                             "With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. This build does not make it yet with a sprite behind a background, in a see-through layer, or on a background held above a row beside two others. " \
                             "two backgrounds at a time, and a status bar or a background held above a row beside " \
                             "them. A screen with three backgrounds and neither among them is refused before the " \
-                            "build. The backgrounds are scrolled and changed as on the Advance. `above_row:` " \
+                            "build. The backgrounds are scrolled and changed as on the Advance. A map bigger than " \
+                            "64×64 cells, or maps of different sizes, are brought into view as the view moves, up to " \
+                            "8,192 cells each way, and 32,768 cells for a map `set_tile` changes. A big map on the " \
+                            "third layer is refused: that layer's map holds one screen. `above_row:` " \
                             "keeps a background to the rows above that row, and takes no processor time as the " \
                             "screen is drawn. A game with it cannot have a status bar yet. With `alone: true`, the " \
                             "console shows only that background and the sprites above the row, so its see-through " \

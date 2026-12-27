@@ -53,6 +53,12 @@ module VBlank
             # (Runtime::Picture's rt_bar_place).
             def self.status_bar?(program) = program.walk.any? { |node| node.kind == :background && node.bar? }
 
+            # Whether a background of the game has a map brought into view as the view moves
+            # (BigMaps): a status bar never scrolls, so it has none.
+            def self.big_maps?(program)
+              program.walk.any? { |node| node.kind == :background && node.streams? && !node.bar? }
+            end
+
             # WHETHER +program+ PUTS A BACKGROUND HELD TO SOME ROWS ON THE THIRD LAYER (Nodes::Background#held_to_rows?:
             # a status bar, or a background held above a row, which the line table switches,
             # Runtime::Picture's BAR_TABLE): some screen shows it beside two other
@@ -339,6 +345,9 @@ module VBlank
               @pose_tables = {}
               @tile_runs = Picture.tile_runs(@program)
               @run_cells = {} # a run's tile's image name -> [tile, palette]
+              @stream_records = [] # each big map's record (BigMaps)
+              @stream_firsts = {} # a background's object id -> its first map's record
+              @shown_maps = {} # a background's object id -> the number saying which of its maps shows
               @run_places = [] # each run's first tile's word in video RAM
               @held_strips = [] # each strip of the runs held in the cartridge (Picture.held_runs)
             end
@@ -370,7 +379,7 @@ module VBlank
                   refuse_unmade!("background tiles of #{bg.tile_w}×#{bg.tile_h}")
                 end
                 refuse_unmade_walking!(bg) if bg.several_sets?
-                refuse_unmade!("a background whose maps are of different sizes or too big to hold") if bg.streams?
+                refuse_big_map_too_big!(bg) if streamed?(bg)
               end
             end
 
@@ -1216,7 +1225,7 @@ module VBlank
               [tables, *pieces, *bytes_section("art background tiles", @art.background_tile_data(power_on_background_key)),
                *bytes_section("art sprite tiles", @art.sprite_tile_data(opening_scene)), *scene_sprite_tile_sections,
                *scene_background_tile_sections, *area_tile_sections,
-               *@art.grids.map { |grid| bytes_section(grid_label(grid.number), grid.bytes) },
+               *@art.grids.map { |grid| bytes_section(grid_label(grid.number), grid.bytes) }, *stream_sections,
                *(painted? ? paint_sections : []), *collision_sections]
             end
 
@@ -1767,16 +1776,23 @@ module VBlank
 
             # +keeps_cells+ puts it up keeping the cells its layer holds: nothing is copied, and the
             # view goes to the corner as rt_background_put_up leaves it. Otherwise its declared map
-            # is copied. Either way it is then scrolled to where the game has it
-            # (SceneryWrites#emit_writes_on_put_up).
-            def emit_put_up(bg, keeps_cells: false)
+            # is copied, or, for a big map, drawn at the end of the pass (BigMaps), from its copy
+            # made as declared again where a scene is +arriving+. Either way it is then scrolled to
+            # where the game has it (SceneryWrites#emit_writes_on_put_up).
+            def emit_put_up(bg, keeps_cells: false, arriving: false)
               if keeps_cells
                 runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), Build.int(0), Build.int(0)])
+                emit_stream_up(bg, stream_record_shown(bg), 0) if streamed?(bg)
               else
                 # A walking background goes up in its first area, whose colours come in again since a
                 # scene taking over has just copied its own over them.
                 emit_area_up(bg, area_key(bg, 0), colors_always: true) if bg.several_sets?
-                runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, 0).number), Build.int(1)])
+                if streamed?(bg)
+                  emit_stream_copy(bg, 0) if arriving && changed_by_game?(bg)
+                  emit_stream_up(bg, stream_record_shown(bg), Runtime::BigMaps::TO_CORNER | Runtime::BigMaps::REDRAW)
+                else
+                  runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, 0).number), Build.int(1)])
+                end
               end
               # A status bar is placed at the top it was declared with, which the writes below move
               # to the row the game keeps where it has moved it, and covers sprites as that bar was
@@ -1897,6 +1913,8 @@ module VBlank
             # What a background on the third layer cannot be yet.
             def refuse_unmade_third_layer!(held)
               words = third_layer_refusal_words(held)
+              refuse_unmade!("#{words} with a map bigger than 32×32 cells, or maps of different sizes. The third " \
+                             "layer's map holds one screen of 32×32 cells, too few to scroll a bigger one") if streamed?(held)
               refuse_unmade!("#{words} drawn from 16×16 tiles") unless held.tile_w == 8
               # The two windows are the two ordinary layers' (Runtime::BackgroundBox). A background
               # only hidden whole (`hide`) is a box with nothing in it here, so it needs one too.
@@ -2031,7 +2049,8 @@ module VBlank
               emit_tile_sizes_for(arrival)
               emit_scene_colors(scene, arrival)
               arrival.map_choices.each { |var| store_number(place_of(var), 0) }
-              arrival.scenery.each { |bg| emit_put_up(bg) }
+              emit_first_maps_shown(arrival.scenery)
+              arrival.scenery.each { |bg| emit_put_up(bg, arriving: true) }
               emit_boxes_forgotten(arrival)
               ((0...@scene_layers).to_a - arrival.scenery.map { |bg| layer_of(bg) }).each do |layer|
                 runtime_call("rt_background_put_up", [Build.int(layer), Build.int(empty_grid.number), Build.int(1)])
@@ -2106,6 +2125,11 @@ module VBlank
             def emit_scroll_background(node) = for_background(node) { |bg| emit_scroll_background_on(node, bg) }
 
             def emit_scroll_background_on(node, bg)
+              # A status bar sits where its top puts it (rt_bar_place). One with maps of different
+              # sizes is written a place of its own each frame nonetheless, as a background with a
+              # big map is, and that write is not its scroll.
+              return if bg.bar?
+
               runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), node.x, node.y])
             end
 
@@ -2133,12 +2157,30 @@ module VBlank
             # gives back, or, where it gives back nil, the one it leaves in A; the block is handed the
             # label to jump to when the cell is to be left alone.
             def emit_cell_noted(node, bg, &word_of)
+              return emit_stream_cell(node, bg, &word_of) if streamed?(bg)
+              return emit_cell_noted_by_map(node, bg, &word_of) if bg.streams?
+
               address = written_cell_address(node, bg)
               return if address == :outside
               return emit_cell_queued_at(address, &word_of) if address
               return emit_cell_at_written_row(node, bg, &word_of) if cell_at_written_row?(node, bg)
 
               columns, rows = TileMap.size_of(bg.every_map.first)
+              emit_cell_checked(node, bg, columns, rows, &word_of)
+            end
+
+            # +node+'s column and row, each kept and checked against a map +columns+ by +rows+, the
+            # cell then set by rt_set_cell (#emit_cell_noted).
+            def emit_cell_checked(node, bg, columns, rows)
+              outside, column, row = emit_cell_place_kept(node, columns, rows)
+              word = yield outside
+              emit_set_cell_call(layer_of(bg), column, row, word)
+              @asm.label(outside)
+            end
+
+            # +node+'s column and row worked out and kept, going past the cell where either is off a map
+            # +columns+ by +rows+: [the label to go to for that, the column's variable, the row's].
+            def emit_cell_place_kept(node, columns, rows)
               # One pair for every cell the game changes, each used only until its cell is noted: a
               # pair each ran a game of many changed cells out of memory.
               column = @cell_column ||= keep_local(:column)
@@ -2150,9 +2192,7 @@ module VBlank
               outside = fresh("cell_outside")
               emit_jump_unless_below(column, columns, outside)
               emit_jump_unless_below(row, rows, outside)
-              word = yield outside
-              emit_set_cell_call(layer_of(bg), column, row, word)
-              @asm.label(outside)
+              [outside, column, row]
             end
 
             # A cell at a column and row written in the program, as a status bar's letters are, has
@@ -2706,6 +2746,8 @@ module VBlank
             # Whether every map of +bg+ fills the console's whole grid of cells, each a tile with no
             # see-through pixel, so whatever its scroll it covers every pixel of the screen.
             def covers_screen?(bg)
+              return false if bg.streams? # a big map does not come round: past its edge there is nothing
+
               bg.every_map.all? do |map|
                 columns, rows = TileMap.grid(map)
                 map.length == rows && map.all? do |row|
@@ -2959,7 +3001,14 @@ module VBlank
                 other = fresh("not_map")
                 jump_unless(Build.binop(:==, Build.var_ref(which), Build.int(number)), other)
                 emit_area_up(bg, area_key(bg, bg.map_sets.fetch(number))) if bg.several_sets?
-                runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, number).number), Build.int(0)])
+                store_number(place_of(shown_map_variable(bg)), number) if bg.streams?
+                if streamed?(bg)
+                  emit_stream_copy(bg, number)
+                  flags = changed_by_game?(bg) ? Runtime::BigMaps::REDRAW : 0
+                  emit_stream_up(bg, Build.int(first_stream_record(bg) + number), flags)
+                else
+                  runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, number).number), Build.int(0)])
+                end
                 drop_queued_cells(bg)
                 @asm.brl(done)
                 @asm.label(other)

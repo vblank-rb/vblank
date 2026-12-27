@@ -381,7 +381,7 @@ module VBlank
                      see_through: nil, sprite_depths: false, big_tiles: 0, sprite_squares: false, mostly_square: false,
                      changing_colors: false,
                      math_turns: false, scene_bars: false, held_runs: {}, third_layer: false, held_hides_sprites: false,
-                     sprites_over_picture: false, cells_dropped: false, sprites: MOST_SPRITES)
+                     sprites_over_picture: false, cells_dropped: false, sprites: MOST_SPRITES, big_maps: false)
               emit_start(asm, memory, painted, see_through, big_tiles, changing_colors, math_turns, third_layer,
                          sprites_over_picture: sprites_over_picture)
               emit_see_through_math(asm, memory) if math_turns
@@ -389,14 +389,15 @@ module VBlank
               emit_scene_background_tiles_noted(asm, memory) if memory.reserved?(SCENE_BACKGROUND_TILES)
               emit_sprites(asm, memory, work, sprites: sprites, depths: sprite_depths, squares: sprite_squares,
                                               mostly_square: mostly_square)
-              emit_backgrounds(asm, memory, work, third_layer, cells_dropped)
+              emit_backgrounds(asm, memory, work, third_layer, cells_dropped, big_maps: big_maps)
               emit_bar(asm, memory, scene_bars: scene_bars) if bar
               emit_bends_prepare(asm, memory, work, bent, banded) unless bent.empty?
               emit_tile_run_copy(asm, memory, run_scratch) if tile_runs.positive?
               emit_tile_run_straight(asm, memory, run_scratch) if straight_tile_runs
               emit_upload(asm, memory, work, painted, bar, bent, tile_runs, math_turns, scene_bars, held_runs, third_layer,
-                          held_hides_sprites)
+                          held_hides_sprites, big_maps: big_maps)
               asm.label("rt_picture_prepare")
+              asm.jsr(asm.abs("rt_stream_prepare")) if big_maps
               if painted
                 asm.jml(asm.long("rt_paint_prepare"))
               elsif !bent.empty?
@@ -1418,11 +1419,54 @@ module VBlank
               asm.ldx(asm.direct(spare))
             end
 
+            # A map put up whole takes its layer back from a big map (BigMaps). R0 is the layer, as
+            # rt_background_put_up is handed it.
+            def emit_big_map_off(asm, memory)
+              states = memory[BigMaps::STATES]
+              asm.lda(asm.direct(Memory.register(0)))
+              asm.cmp(BigMaps::LAYERS)
+              asm.bcs("rt_background_put_up_no_big_map")
+              asm.ldx(0)
+              asm.cmp(0)
+              asm.beq("rt_background_put_up_big_map")
+              asm.ldx(BigMaps::STATE_BYTES)
+              asm.label("rt_background_put_up_big_map")
+              asm.stz(asm.abs_x(states + BigMaps::ON))
+              asm.stz(asm.abs_x(states + BigMaps::PLAN))
+              asm.label("rt_background_put_up_no_big_map")
+            end
+
+            # A big map's view is followed past 16 bits of scroll, so the high halves are kept too:
+            # those of rt_background_scroll(layer, x, y), and nought for a map put up at its corner.
+            def emit_scroll_high_kept(asm, memory)
+              high = memory[BigMaps::SCROLL_HIGH]
+              emit_scroll_high_index(asm)
+              [1, 2].each do |register|
+                asm.lda(asm.direct(Memory.register(register) + 2))
+                asm.sta(asm.abs_x(high + ((register - 1) * 2)))
+              end
+            end
+
+            def emit_scroll_high_zeroed(asm, memory)
+              high = memory[BigMaps::SCROLL_HIGH]
+              emit_scroll_high_index(asm)
+              asm.stz(asm.abs_x(high))
+              asm.stz(asm.abs_x(high + 2))
+            end
+
+            # X = where layer R0's high halves are along theirs.
+            def emit_scroll_high_index(asm)
+              asm.lda(asm.direct(Memory.register(0)))
+              asm.asl
+              asm.asl
+              asm.tax
+            end
+
             # BACKGROUNDS. rt_background_put_up(layer, grid, from_corner): the grid numbered +grid+
             # (the table "art grids") copied onto +layer+ in the next blank, and with +from_corner+
             # its view at the corner. rt_background_scroll(layer, x, y). rt_set_cell(layer, column,
             # row, word): one cell of the layer's map, in the next blank.
-            def emit_backgrounds(asm, memory, work, third_layer = false, cells_dropped = false)
+            def emit_backgrounds(asm, memory, work, third_layer = false, cells_dropped = false, big_maps: false)
               r = ->(n) { Memory.register(n) }
               layers = memory[LAYERS]
 
@@ -1433,6 +1477,7 @@ module VBlank
               asm.rts
 
               asm.label("rt_background_put_up")
+              emit_big_map_off(asm, memory) if big_maps
               asm.jsr(asm.abs("rt_layer_state"))
               asm.lda(asm.direct(r.call(1)))
               asm.asl
@@ -1455,6 +1500,7 @@ module VBlank
               asm.beq("rt_background_put_up_done")
               asm.stz(asm.abs_x(layers + LAYER_SCROLL_X))
               asm.stz(asm.abs_x(layers + LAYER_SCROLL_Y))
+              emit_scroll_high_zeroed(asm, memory) if big_maps
               asm.label("rt_background_put_up_done")
               asm.rtl
 
@@ -1466,6 +1512,7 @@ module VBlank
               asm.sta(asm.abs_x(layers + LAYER_SCROLL_X))
               asm.lda(asm.direct(r.call(2)))
               asm.sta(asm.abs_x(layers + LAYER_SCROLL_Y))
+              emit_scroll_high_kept(asm, memory) if big_maps
               asm.rtl
 
               # The cell's address: the map's start, the screen of 32×32 it is in (the second across,
@@ -1521,6 +1568,7 @@ module VBlank
               asm.label("rt_set_cell_map_start") if third_layer
               asm.adc(asm.direct(work))
               asm.sta(asm.direct(work))
+              asm.label("rt_cell_queue") # also a big map's (BigMaps): the address in +work+
               # Into the queue. A full queue stops the game, saying so (Frame::CELLS_FULL): the cell
               # would otherwise never reach the screen.
               asm.lda(asm.abs(memory[CELLS]))
@@ -2250,7 +2298,7 @@ module VBlank
             # is Paint's rt_paint_upload. With the screen still off, before the first pass is shown,
             # everything goes at once.
             def emit_upload(asm, memory, work, painted, bar, bent, tile_runs, math_turns = false, scene_bars = false, held_runs = {},
-                            third_layer = false, held_hides_sprites = false)
+                            third_layer = false, held_hides_sprites = false, big_maps: false)
               h = Console::SNESHardware
               layers = memory[LAYERS]
               # The first pass's, with the screen off (Frame switches it on), and every other's.
@@ -2322,6 +2370,8 @@ module VBlank
               emit_tile_run_upload(asm, memory, work, tile_runs, held_runs)
 
               emit_cells_upload(asm, memory, work)
+              # After the cells: a strip rewrites each cell it covers from the map as it is now.
+              asm.jsr(asm.abs("rt_stream_upload")) if big_maps
 
               # Together: the sprite table whole, the colours if a fade or a tint moved them, and
               # each layer's map register, for a map just put up, and scroll.

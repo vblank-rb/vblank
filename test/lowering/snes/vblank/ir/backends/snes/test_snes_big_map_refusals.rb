@@ -1,0 +1,64 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "stringio"
+
+# What a big map (a map bigger than 64×64 cells, or maps of different sizes) cannot be on the Super
+# Nintendo, each refused in words naming the hardware it lacks. What one can be is in
+# test/console/snes/vblank/builder/test_big_maps_on_the_super_nintendo.rb.
+class TestSNESBigMapRefusals < Minitest::Test
+  private def refusal(&block)
+    game = VBlank.game("BIGREFUSED", consoles: %i[snes], &block)
+    assert_raises(VBlank::BuildError) do
+      game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
+    end.message
+  end
+
+  # A column of red and green tiles for +builder+ to draw its maps with.
+  def self.tileset(builder)
+    builder.instance_eval do
+      image(:green_tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      tiles :ground, "#" => :green_tile
+    end
+  end
+
+  def test_a_map_wider_than_the_build_holds_is_refused
+    message = refusal do
+      screen :tiled
+      TestSNESBigMapRefusals.tileset(self)
+      background :level, tiles: :ground, map: ["#" * 8200]
+      game_loop { }
+    end
+
+    assert_match(/more than 8192 cells across or down/, message)
+  end
+
+  # A changed map is kept in work memory, which holds 64K of it.
+  def test_a_changed_map_bigger_than_work_memory_keeps_is_refused
+    message = refusal do
+      screen :tiled
+      TestSNESBigMapRefusals.tileset(self)
+      level = background :level, tiles: :ground, map: Array.new(200) { "#" * 200 }
+      game_loop { level.set_tile 1, 1, "#" }
+    end
+
+    assert_match(/`set_tile`/, message)
+    assert_match(/128K of work memory/, message)
+  end
+
+  # The third layer's map is one screen of 32×32 cells, with no room for the columns a view scrolled
+  # across a big map shows.
+  def test_a_big_map_on_the_third_layer_is_refused
+    message = refusal do
+      screen :tiled
+      TestSNESBigMapRefusals.tileset(self)
+      layers :back, :middle, :front
+      layer(:back) { background :sky, tiles: :ground, map: ["#"] * 8 }
+      layer(:middle) { background :hills, tiles: :ground, map: ["#"] * 8 }
+      layer(:front) { background :score, tiles: :ground, map: Array.new(100) { "#" * 100 }, above_row: 32 }
+      game_loop { }
+    end
+
+    assert_match(/third layer's map holds one screen of 32×32 cells/, message)
+  end
+end
