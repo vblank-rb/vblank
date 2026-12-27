@@ -43,6 +43,9 @@ module VBlank
             STATE = "rt state" # RUNNING, HALTED or WENT_WRONG
             WAITING = "rt waiting" # 1 while the game waits for its next frame's buttons
             PASSES = "rt passes" # Passes of the game loop ended, 32 bits
+            # In a game with timers, the low half of PASSES once the timers have moved on for that
+            # pass, for a reader of the run (HeadlessRun#waiting?).
+            TIMERS_MOVED = "rt timers moved on"
             SHOWN = "rt shown" # The pass whose picture the console shows, 32 bits
             HELD = "rt held" # The buttons held through the pass, a bit each in IR::Buttons's order
             SEEN = "rt seen"
@@ -266,6 +269,9 @@ module VBlank
             # LAST_PASS, in a game whose tick handler waits (LoweringPlan#keeps_last_pass_number?).
             def reserve_last_pass(memory) = memory.reserve(LAST_PASS, 4)
 
+            # TIMERS_MOVED, in a game with timers.
+            def reserve_timers_moved(memory) = memory.reserve(TIMERS_MOVED, 2)
+
             # The routines that end a pass and start the next: the interrupt, the wait, the buttons,
             # stopping and going wrong. +sound+ for a game that makes sound, whose wait ends in
             # Sound's rt_sound_frame; +samples+ for one that plays recordings, whose interrupt reads
@@ -278,7 +284,8 @@ module VBlank
               emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory), ticks: Sound.blank_ticks?(memory),
                                          clock_driver: ClockDriver.wanted? && !samples && Wakes.queued?(memory))
               emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), held: Sound.blank_ticks?(memory),
-                                                                     tick_handlers: tick_handlers, samples: samples)
+                                                                     tick_handlers: tick_handlers, samples: samples,
+                                                                     timers: memory.reserved?(TIMERS_MOVED))
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory), samples: samples)
               emit_buttons(asm, memory, at, six_buttons, samples: samples)
               emit_stopping(asm, at, memory, samples: samples)
@@ -383,12 +390,13 @@ module VBlank
             # Where requests wait in the queue (+held+), a timer's handler asks after the queue was
             # applied, since it runs as part of what moves on here. With +tick_handlers+ the queue
             # is applied again, so a sound made on a tick is heard at the tick, not a pass later.
-            def emit_wait(asm, at, sound, numbered, held: false, tick_handlers: false, samples: false)
+            def emit_wait(asm, at, sound, numbered, held: false, tick_handlers: false, samples: false, timers: false)
               asm.label("rt_wait_vblank")
               emit_apply_held_requests(asm, at, "rt_wait_vblank_nothing_held") if held
               asm.addq(:l, 1, at.call(PASSES))
               asm.jsr(asm.abs_l("rt_frame_begins_unless_last"))
               emit_apply_held_requests(asm, at, "rt_wait_vblank_no_tick_asks") if held && tick_handlers
+              asm.move(:w, at.call(PASSES, 2), at.call(TIMERS_MOVED)) if timers
               asm.jsr(asm.abs_l("rt_tint_prepare"))
               asm.jsr(asm.abs_l("rt_picture_prepare"))
               asm.move(:w, asm.imm(1), at.call(WAITING))

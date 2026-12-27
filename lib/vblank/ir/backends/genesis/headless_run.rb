@@ -1082,6 +1082,11 @@ module VBlank
             return logged_by_pass(frame) unless frame == :end
             return sounds unless state == runtime::Frame::RUNNING && passes.positive? && sounds_counted?(passes - 1)
 
+            # Counted again, where the arrivals that say what was moved on are read: the pass can be
+            # found before it waits (#counted_not_shown?), and a blank's frame of the music can
+            # come in between.
+            sounds = half(runtime_place(Runtime::Sound::LOGGED))
+            read_sound_entries(sounds)
             from = logged_by_pass(passes - 1)
             left_out = on_timer? ? wake_entry_numbers(from, sounds) : blank_tick_entry_numbers(from, sounds)
             sounds - drop_entries_of_unended_pass(left_out, passes - 1)
@@ -1238,7 +1243,21 @@ module VBlank
           def write32(address, value) = @core.wram_write32(address, value)
 
           def state = half(runtime_place(Runtime::Frame::STATE))
-          def waiting? = half(runtime_place(Runtime::Frame::WAITING)) == 1
+
+          # Whether the game is in a pass's wait, at its end. A wait works out the pass's picture
+          # before it marks itself as waiting, which for a big map's view or a bent screen's lines
+          # is long, so a frame can end in between: the pass is counted and not yet shown.
+          def waiting? = half(runtime_place(Runtime::Frame::WAITING)) == 1 || counted_not_shown?
+
+          # A pass counted and not yet shown, with nothing of the game's left to move: after the
+          # count only its timers move, and a game that has timers notes when they have
+          # (Frame::TIMERS_MOVED).
+          def counted_not_shown?
+            return false unless shown_pass < passes
+
+            moved = @places.runtime[Runtime::Frame::TIMERS_MOVED] or return true
+            half(moved) == (passes & 0xFFFF)
+          end
 
           # FAULT: what went wrong (a word), the list's place (a long), and two numbers that show
           # how (a long each).

@@ -310,6 +310,7 @@ module VBlank
           game = lowering.sections
           music = (lowering.music_section if songs)
           Runtime::Music.reserve_kind_notes(memory) if songs && lowering.kind_notes?
+          Runtime::Frame.reserve_timers_moved(memory) if lowering.frame_begins
           runtime = Runtime.sections(memory, main: Lowering::MAIN, registers: lowering.register_count,
                                              frame_begins: lowering.frame_begins, picture: picture,
                                              columns: lowering.plane_size.first, collision: lowering.collides?, fractions: lowering.fractions?,
