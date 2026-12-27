@@ -49,10 +49,42 @@ class TestIRGuardrailNumberPast32Bits < Minitest::Test
         t = ((t * 0x100000001B3) + 7) & 0xFFFF
         t = (t + (10**10)) & 0xFF
         t = (t + 3) & 0xFFFFFFFFFF
+        t = (-(t + 0x200000000) | (t << 2) ^ 5) & 0xFF
+        t = ((t * 0x100000001B3) - 1) % 65_536
       end
     end
 
     refute_match(/does not fit/, warnings)
+  end
+
+  # A mask keeps only the low bits of a sum or a product, which the low bits of the number give.
+  # Past a divide, a shift down or a remainder by any other number, the bits it keeps are not the
+  # ones of the whole number.
+  def test_a_mask_past_a_step_that_reads_the_high_bits_still_warns
+    warnings = build_warnings do
+      screen :bitmap
+      t = 1
+      u = 1
+      v = 1
+      game_loop do
+        t = ((t * 10_000_000_000) / 1_000_000) & 0xFFFF
+        u = ((u + 20_000_000_000) >> 3) & 0xFF
+        v = (v + 30_000_000_000) % 1000
+      end
+    end
+
+    %w[10000000000 20000000000 30000000000].each { |number| assert_match(/#{number} does not fit/, warnings) }
+  end
+
+  # A number from 2147483648 reads as below zero in a test, so the words do not offer it.
+  def test_the_words_offer_the_numbers_that_read_as_written
+    warnings = build_warnings do
+      screen :bitmap
+      t = 0
+      game_loop { t = 10_000_000_000 }
+    end
+
+    assert_match(/from -2147483648 to 2147483647\./, warnings)
   end
 
   def test_a_number_of_32_bits_with_no_sign_and_one_only_the_build_reads_are_not_warned_about
