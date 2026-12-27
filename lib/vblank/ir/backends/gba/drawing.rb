@@ -1429,6 +1429,28 @@ module VBlank
             @emitter.place_label(skip)
           end
 
+          # On a tear-free screen the camera is shown with the page painted with it, at the next
+          # flip (ScreenEffects#emit_camera_axis). A stopped game has no next flip, so the camera
+          # is written as it stops, in the gap below the picture. The line being drawn is polled
+          # rather than waited for through an interrupt: a game can halt inside a timer's handler,
+          # where no interrupt arrives to end that wait. Uses ACC and TMP.
+          def emit_camera_shown_at_stop
+            return unless @layout.camera_at_flip
+
+            @primitives.load_var(ACC, MODE_STATE)
+            @emitter.emit(ASM.cmp_imm(ACC, MODE_BUFFERED))
+            skip = @emitter.gensym
+            @emitter.emit_branch(:bcond, skip, cond: :ne)
+            drawing = @emitter.gensym
+            @emitter.emit_number(TMP, REG_VCOUNT)
+            @emitter.place_label(drawing)
+            @emitter.emit(ASM.load_halfword(ACC, TMP))
+            @emitter.emit(ASM.cmp_imm(ACC, SCREEN_HEIGHT))
+            @emitter.emit_branch(:bcond, drawing, cond: :lo) # lines 0 to 159 are the picture
+            @effects.emit_camera_shown_with_page
+            @emitter.place_label(skip)
+          end
+
           # Present the page just drawn and start drawing the other one — the page
           # flip, run once per frame at the vblank boundary. Toggle the DISPCNT bit
           # that selects the shown page (so the finished page becomes visible), then

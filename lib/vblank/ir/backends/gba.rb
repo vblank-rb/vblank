@@ -1313,13 +1313,18 @@ module VBlank
           emit_divide_fix_routine # and the one for dividing numbers that hold a fraction
           # Where a checked build's game halts or goes wrong; the game's sprite rows a sending hid in a
           # border are copied in once the picture it ran into is drawn.
-          @bookkeeping&.emit_stopping(frames: @uses_vblank, pass_over: -> { @palette_shadow.emit_pass_ended_for_stop }) do
+          stopping = lambda do
+            @palette_shadow.emit_pass_ended_for_stop
+            @drawing.emit_camera_shown_at_stop
+          end
+          @bookkeeping&.emit_stopping(frames: @uses_vblank, pass_over: stopping) do
             @sprite_drawing.emit_game_rows_back_at_stop(wait: false)
           end
           # Where a push onto a full list stops the game, from any memory.
           @fault_stops.emit_fault_routine(before: -> { @audio.emit_own_sounds_pass_ended }) do
             @palette_shadow.emit_pass_ended_for_stop
             @rumble.emit_stop
+            @drawing.emit_camera_shown_at_stop
             @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
           end
           # The interrupt dispatcher itself, reached only via the vector. When it was worth
@@ -1490,6 +1495,7 @@ module VBlank
           @audio.emit_requests_published_at_stop # ...and the sound program hears what it asked for
           return @bookkeeping.emit_halt if @bookkeeping
 
+          @drawing.emit_camera_shown_at_stop
           @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
           @emit.note_pass_wait(:halted)
           @statements.emit_halt(node)
