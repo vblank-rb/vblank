@@ -6189,6 +6189,153 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_step_given_its_limit_by_name_or_given_none
+    agrees("step by: and to:", reads: %i[n m], passes: 4) do
+      n = m = s = 0
+      game_loop do
+        s = (s + 2) % 8
+        n = m = 0
+        0.step(by: 2, to: 6) do |i|
+          next if i == s
+
+          n += i
+        end
+        0.step(to: s, by: 3).each { |i| m += i + 1 }
+        1.step(by: nil, to: 3) { |i| m += i * 10 }
+      end
+    end
+    agrees("step with no limit, left by break", reads: %i[n m], passes: 6) do
+      n = m = s = 0
+      game_loop do
+        s = (s + 1) % 6
+        n = m = 0
+        1.step do |i|
+          break if i > s
+
+          n += i
+        end
+        s.step(by: 2) do |i|
+          break if i > 7
+
+          m += i
+        end
+      end
+    end
+  end
+
+  # Ruby reads a `step`'s limit and step once, so a round that changes what they were read from
+  # changes no other round.
+  def test_step_reads_its_limit_and_step_once
+    agrees("a step from a local, changed in the block", reads: %i[m n k], passes: 5) do
+      m = n = k = s = 0
+      game_loop do
+        s = (s + 1) % 5
+        d = s + 1
+        1.step(20, d) do |i|
+          d += 1
+          m += i
+        end
+        e = s + 1
+        (1..20).step(e) do |i|
+          e += 1
+          n += i
+        end
+        f = s + 1
+        1.step(by: f, to: 20) do |i|
+          f += 1
+          k += i
+        end
+        m %= 1009
+        n %= 1009
+        k %= 1009
+      end
+    end
+    agrees("a step with no limit, its step changed in the block", reads: %i[m n k], passes: 5) do
+      m = n = k = s = 0
+      xs = [3, 1, 4]
+      game_loop do
+        s = (s + 1) % 5
+        d = s + 1
+        1.step(by: d) do |i|
+          d += 1
+          m += i
+          break if i > 9
+        end
+        xs[1] = s + 1
+        1.step(by: xs[1]) do |i|
+          xs[1] += 1
+          n += i
+          break if i > 9
+        end
+        e = -(s + 1)
+        1.step(by: e) do |i|
+          e -= 1
+          k += i * i
+          break if i < -9
+        end
+        m %= 1009
+        n %= 1009
+        k %= 1009
+      end
+    end
+    agrees("a step's limit changed in the block", reads: %i[m n], passes: 5) do
+      m = n = s = 0
+      game_loop do
+        s = (s + 1) % 5
+        e = s + 3
+        1.step(e) do |i|
+          e += 1
+          m += i
+        end
+        t = s + 2
+        0.step(to: t, by: 1) do |i|
+          t += 1
+          n += i
+        end
+        m %= 1009
+        n %= 1009
+      end
+    end
+  end
+
+  def test_a_step_of_nought_stops_or_is_refused
+    stops("a step of 0 the game works out, with no end", /step can't be 0/, passes: 3) do
+      m = s = 0
+      game_loop do
+        s += 1
+        1.step(by: s - s) do
+          m += 1
+          break
+        end
+      end
+    end
+    refused("a written step of 0 with no end", /stops every time it plays.*step can't be 0 \(ArgumentError\)/m) do
+      m = 0
+      game_loop do
+        1.step(by: 0) do
+          m += 1
+          break
+        end
+      end
+    end
+    refused("a written step of 0 with an end", /A step of 0.*To fix this, give `step` a step above or below 0/m) do
+      m = 0
+      game_loop { 1.step(9, 0) { m += 1 } }
+    end
+    refused("a step of a String", /`step` given a String.*To fix this, give `step` whole numbers/m) do
+      m = 0
+      game_loop { 1.step(by: "2", to: 8) { |i| m += i } }
+    end
+    refused("a step of a fraction", /A step of a fraction.*To fix this/m) do
+      m = 0
+      game_loop { 1.step(9, 0.5) { m += 1 } }
+    end
+    refused("step given another keyword", /keywords other than `to:` and `by:`.*To fix this, give `step` only `to:`/m) do
+      m = 0
+      game_loop { 1.step(to: 9, every: 2) { m += 1 } }
+    end
+  end
+
   def test_next_in_a_ruby_loop_inside_a_game_loop
     agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5

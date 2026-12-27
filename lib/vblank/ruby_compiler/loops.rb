@@ -846,6 +846,7 @@ module VBlank
           return walk_array(node, receiver, node.name, block)
         end
         receiver, name = bytes_walk_of(receiver, node.name, arguments)
+        arguments = step_arguments(node, receiver, arguments, keywords) if name == :step
         walked = counted_walk(node, name, receiver, arguments)
         return hash_fetch_with_block(node, receiver, arguments, block) if hash_fetch_with_block?(node, receiver, arguments)
         return hash_block_walk(node, receiver, block) if walked.nil? && hash_block_walk?(node, receiver, arguments, keywords)
@@ -1255,7 +1256,8 @@ module VBlank
         receiver = receiver_or_stop(inner, settled(taken(receiver_value(inner, :step)), inner), :step)
         given, keywords = arguments(inner)
         refuse_not_built!(inner, "`step` given a value that may be nil") if given.any? { |each_given| or_nil?(each_given) }
-        rounds = keywords.empty? && (receiver.instance_of?(Range) || receiver.is_a?(Integer)) && counted_walk(inner, :step, receiver, given)
+        given = step_arguments(inner, receiver, given, keywords)
+        rounds = (receiver.instance_of?(Range) || receiver.is_a?(Integer)) && counted_walk(inner, :step, receiver, given)
         refuse_not_built!(inner, "`step` on #{Kinds::Variable.class_words(receiver)}, walked by `each`,") unless rounds
 
         known_or_counted(node, node.block, rounds, receiver)
@@ -1649,7 +1651,7 @@ module VBlank
         in [:Integer, :times] then Rounds.new(count: receiver, values: ->(at) { [at] })
         in [:Integer, :upto] then span(node, receiver, arguments.first, 1)
         in [:Integer, :downto] then span(node, receiver, arguments.first, -1)
-        in [:Integer, :step] then span(node, receiver, arguments[0], arguments[1] || 1)
+        in [:Integer, :step] then step_span(node, receiver, *arguments)
         in [:Range, :step] then range_span(node, receiver, arguments.first)
         in [:Range, _] then range_span(node, receiver, 1, with_index: name == :each_with_index)
         in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, at) })
@@ -1698,11 +1700,70 @@ module VBlank
         Rounds.new(count: letters.size, values: ->(at) { [letters.fetch(at)] })
       end
 
+      # The limit and the step a `step` is given, by place, as `to:` and `by:`, or one of each.
+      def step_arguments(node, receiver, arguments, keywords)
+        refuse_step_of_nil!(node) if arguments.size == 2 && arguments[1].nil?
+        return arguments if keywords.empty?
+
+        named_twice = keywords.keys.any? { |key| arguments.size > %i[to by].index(key).to_i }
+        if receiver.instance_of?(Range) || (keywords.keys - %i[to by]).any? || named_twice
+          raise Refused.at(place(node), "`step` given keywords other than `to:` and `by:` alone",
+                           why: "Ruby takes a limit and a step, each once.",
+                           fix: "To fix this, give `step` only `to:` and `by:`, or give its two numbers by place.")
+        end
+        refuse_not_built!(node, "`step` given a value that may be nil") if keywords.values.any? { |given| or_nil?(given) }
+        [keywords.fetch(:to) { arguments[0] }, keywords.fetch(:by) { arguments[1] }]
+      end
+
+      # Ruby takes a nil step left out as `by:` and not as the second number.
+      def refuse_step_of_nil!(node)
+        raise Refused.at(place(node), "`step` given nil as its step", why: "Ruby raises a TypeError for it.",
+                         fix: "To fix this, leave the step out to step by 1.")
+      end
+
+      # `from.step(to, by)`, either one left out: with no +to+ the walk has no end.
+      def step_span(node, from, to = nil, by = nil)
+        by ||= 1
+        refuse_step_of_no_number!(node, from, to, by)
+        to.nil? ? endless_span(node, from, by) : span(node, from, to, by)
+      end
+
+      def refuse_step_of_no_number!(node, *given)
+        odd = given.compact.find { |each| !(each.is_a?(Numeric) || played?(each) || Fractions.fraction?(each)) }
+        return unless odd
+
+        raise Refused.at(place(node), "`step` given #{Kinds::Variable.class_words(odd)}",
+                         why: "A step counts in numbers, and Ruby raises an ArgumentError for this.",
+                         fix: "To fix this, give `step` whole numbers.")
+      end
+
+      def refuse_step_of_fraction!(node)
+        raise Refused.at(place(node), "A step of a fraction", why: "The console counts the rounds of a walk in whole numbers.",
+                         fix: "To fix this, step by a whole number, and divide in the block.")
+      end
+
+      # Stops the game as Ruby's ArgumentError does where the step +by+ is 0.
+      def record_stop_on_step_of_zero(node, by)
+        message = "#{place(node)}: step can't be 0 (ArgumentError)"
+        return (by == 0).record_branch { @builder.record_stop(message) } if played?(by) # rubocop:disable Style/NumericPredicate -- the game's test
+
+        @builder.record_stop(message) if by.zero?
+      end
+
+      # A number a walk reads once, as Ruby reads a `step`'s: kept in a variable where the game
+      # works it out, so a round that changes what it was read from changes no other round.
+      def read_once(node, name, given)
+        played?(given) ? Kinds::Variable.made(@builder, name, given, place(node)).read : given
+      end
+
       # From +from+ to +to+ by +by+: the count Ruby's `step` goes round, and each round's value.
       def span(node, from, to, by)
         return span_by_played(node, from, to, by) if played?(by)
-        refuse_not_built!(node, "A step of 0") if by.zero?
-        refuse_not_built!(node, "A step of a fraction") unless by.is_a?(Integer) && !(from.is_a?(Float) || to.is_a?(Float))
+        if by.zero?
+          raise Refused.at(place(node), "A step of 0", why: "Ruby raises \"step can't be 0\" there.",
+                           fix: "To fix this, give `step` a step above or below 0.")
+        end
+        refuse_step_of_fraction!(node) unless by.is_a?(Integer) && !(from.is_a?(Float) || to.is_a?(Float))
         unless played?(from) || played?(to)
           count = by.positive? ? ((to - from).div(by) + 1) : ((from - to).div(-by) + 1)
           # A walk from 0 by 1 is the loop's own number, which a read of an Array at it needs no
@@ -1718,19 +1779,19 @@ module VBlank
       # (to - from).div(by) + 1 times, or none where that is below 1, and a step of 0 stops the
       # game with Ruby's words.
       def span_by_played(node, from, to, by)
-        refuse_not_built!(node, "A step of a fraction") if [from, to, by].any? { |given| Fractions.fraction?(given) || given.is_a?(Float) }
-        message = "#{place(node)}: step can't be 0 (ArgumentError)"
-        (by == 0).record_branch { @builder.record_stop(message) } # rubocop:disable Style/NumericPredicate -- the game's test
-        start = played?(from) ? Kinds::Variable.made(@builder, :from, from, place(node)).read : from
+        refuse_step_of_fraction!(node) if [from, to, by].any? { |given| Fractions.fraction?(given) || given.is_a?(Float) }
+        record_stop_on_step_of_zero(node, by)
+        start = read_once(node, :from, from)
+        step = read_once(node, :by, by)
         reach = apply(node, to, :-, [start], {})
-        goes = apply(node, apply(node, reach, :div, [by], {}), :+, [1], {})
+        goes = apply(node, apply(node, reach, :div, [step], {}), :+, [1], {})
         count = apply(node, goes, :clamp, [0, IR::Int32::MAX], {})
-        Rounds.new(count: count, values: ->(at) { [apply(node, start, :+, [apply(node, at, :*, [by], {})], {})] })
+        Rounds.new(count: count, values: ->(at) { [apply(node, start, :+, [apply(node, at, :*, [step], {})], {})] })
       end
 
       # A span with a played end: its start kept, as Ruby works it out once, and its count.
       def span_played(node, from, to, by)
-        start = played?(from) ? Kinds::Variable.made(@builder, :from, from, place(node)).read : from
+        start = read_once(node, :from, from)
         reach = by.positive? ? apply(node, to, :-, [start], {}) : apply(node, start, :-, [to], {})
         # The compiler's own sum, so floor division whatever the game set for its `/`.
         count = apply(node, apply(node, reach, :div, [by.abs], {}), :+, [1], {})
@@ -1740,23 +1801,29 @@ module VBlank
       # The rounds of a walk with no end from +from+, as many as the game's whole numbers hold: Ruby
       # goes on until the block leaves with `break`, and no game plays that many rounds in a pass.
       # The start is kept as Ruby works it out once, and each round adds its place in the walk.
-      def endless_span(node, from)
+      def endless_span(node, from, by = 1)
         # Ruby cannot walk from a fraction and stops the game in these words.
         if from.is_a?(Float) || Fractions.fraction?(from)
           @builder.record_stop("#{place(node)}: can't iterate from Float (TypeError)")
           return Rounds.new(count: 0, values: ->(_at) { [0] })
         end
 
-        start = played?(from) ? Kinds::Variable.made(@builder, :from, from, place(node)).read : from
-        Rounds.new(count: IR::Int32::MAX, values: ->(at) { [apply(node, start, :+, [at], {})] })
+        refuse_step_of_fraction!(node) if Fractions.fraction?(by) || by.is_a?(Float)
+        record_stop_on_step_of_zero(node, by)
+        return Rounds.new(count: 0, values: ->(_at) { [0] }) if !played?(by) && by.zero?
+
+        start = read_once(node, :from, from)
+        step = read_once(node, :by, by)
+        values = ->(at) { [apply(node, start, :+, [step.equal?(1) ? at : apply(node, at, :*, [step], {})], {})] }
+        Rounds.new(count: IR::Int32::MAX, values: values)
       end
 
       def refuse_endless_walk_without_break!(node)
-        raise Refused.at(place(node), "A walk of a Range with no end that the build stopped counting after " \
+        raise Refused.at(place(node), "A walk with no end that the build stopped counting after " \
                                       "#{MOST_ROUNDS_OF_ENDLESS_WALK} rounds",
                          why: "Ruby goes on with such a walk until a `break` leaves it. The build works the walk out, " \
                               "and a walk with no `break` would never end.",
-                         fix: "To fix this, give the Range an end, or move the `break` to an earlier round.")
+                         fix: "To fix this, give the walk an end, or move the `break` to an earlier round.")
       end
 
       def range_span(node, range, by, with_index: false)

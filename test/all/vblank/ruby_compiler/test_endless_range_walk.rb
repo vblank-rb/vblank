@@ -52,7 +52,7 @@ class TestEndlessRangeWalk < Minitest::Test
   # Ruby would go on for ever. A walk that records nothing is worked out while the game is built,
   # so one with no `break` would hang the build: it is refused, naming its line.
   def test_a_walk_with_no_break_that_the_build_would_go_round_for_ever_is_refused
-    refused("(1..).each with no break", /A walk of a Range with no end that the build stopped counting after 25000 rounds/, on: :compiled) do
+    refused("(1..).each with no break", /A walk with no end that the build stopped counting after 25000 rounds/, on: :compiled) do
       m = 0
       game_loop do
         m += 1
