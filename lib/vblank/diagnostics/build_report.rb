@@ -260,9 +260,27 @@ module VBlank
                               what, format_bytes(area.used), format_bytes(area.capacity), format_bytes(area.free),
                               storage_note(area))
           screen_lines(area, printer)
+          scene_places_line(area, printer)
         end
         object_count_lines(video.objects, printer)
       end
+
+      # How the scenes have the sprite memory and the sprite colors between them. A scene that has
+      # to take turns can show for a frame as another scene is entered, or beside it.
+      def scene_places_line(area, printer)
+        return unless area.scene_pictures
+
+        printer.puts "      Between scenes: pictures #{SCENE_PLACES_WORDS.fetch(area.scene_pictures)}, " \
+                     "colors #{SCENE_PLACES_WORDS.fetch(area.scene_colors)}"
+        Array(area.scene_sharing).each do |one, other|
+          printer.puts "      :#{one} and :#{other} are up in one pass and share places, so one can be drawn " \
+                       "with the other's"
+        end
+      end
+
+      SCENE_PLACES_WORDS = { apart: "kept apart", shared: "take turns",
+                             partly_apart: "kept apart for scenes that can be up together",
+                             together_apart: "kept apart for scenes up together from the start" }.freeze
 
       # Each scene's share of the sprite memory, said for a scene with rooms that sprites share or
       # with room it could give back. The line above is the fullest scene's, and the fullest is

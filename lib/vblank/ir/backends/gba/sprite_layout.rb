@@ -90,9 +90,16 @@ module VBlank
           # +tile_sets+ is how many tiles each set of sprite tiles the game loads holds, by its name.
           # Each set's room is kept for the whole game, ahead of every sprite, since the game's loads
           # are the only copy of what it holds: a scene that wrote over it could not put it back.
+          #
+          # +starts+ is the unit each scene's own pictures start at, by scene, or nil for scenes that
+          # all take turns in one place, after the pictures every screen shows.
           def initialize(nodes:, pictures:, one_frame:, blobs:, painted: {}, grouped: nil, first_tile: 0, tile_sets: {},
-                         &record)
+                         starts: nil, &record)
             @art = ObjectArt.new(blobs.data_blobs, first_unit: first_tile)
+            @first_tile = first_tile
+            @starts = starts
+            @scene_starts = {}  # scene -> the unit its own pictures start at
+            @scene_spans = {}   # scene -> the units its own pictures take
             @tile_sets = tile_sets
             @tile_set_rooms = {} # a set of sprite tiles -> the unit its room starts at
             @pictures = pictures
@@ -114,7 +121,10 @@ module VBlank
             lay_out(nodes)
           end
 
-          attr_reader :sprites, :scene_art, :repeats, :shared_rooms, :group_bases, :tile_set_rooms
+          attr_reader :sprites, :scene_art, :repeats, :shared_rooms, :group_bases, :tile_set_rooms, :scene_spans
+
+          # The unit after the pictures every screen shows.
+          def resident_end = @art.resident_end
 
           def fits?(capacity) = bytes <= capacity
           def bytes = @art.bytes
@@ -123,6 +133,9 @@ module VBlank
           # How many tiles the pictures every screen shows take, from the first: each scene's own
           # start after them.
           def resident_tiles = @art.resident_units
+
+          # The first tile of +scene+'s own pictures, counted as #resident_tiles is.
+          def own_tiles_from(scene) = @scene_starts.fetch(scene) - @first_tile
 
           # The scene whose pictures, with the ones every screen shows, need the most sprite
           # memory — or nothing, for a game whose sprites all belong to every screen.
@@ -154,10 +167,12 @@ module VBlank
             by_scene.each do |scene, in_scene|
               next if scene.nil?
 
-              @art.begin_scene
+              @scene_starts[scene] = @starts&.fetch(scene) || @art.resident_end
+              @art.begin_scene(from: @scene_starts.fetch(scene))
               @painted_rooms = resident_rooms.dup
               reserve_group_rooms(scene)
               place_screen(in_scene)
+              @scene_spans[scene] = @scene_starts.fetch(scene)...@art.next_unit
               @scene_bytes[scene] = @art.bytes_so_far
               @scene_art[scene] = @art.end_scene
             end

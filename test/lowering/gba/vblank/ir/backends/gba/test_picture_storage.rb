@@ -157,14 +157,15 @@ class TestPictureStorage < Minitest::Test
     builder.program
   end
 
-  # The number, said plainly: eight pictures over two scenes take what four do, because only
-  # one scene's are needed at a time.
-  def test_a_scenes_pictures_cost_one_scenes_worth
+  # The number, said plainly: where both scenes' pictures fit at once, each scene keeps places of
+  # its own, so that neither is drawn with the other's as one takes over. Where they do not fit
+  # (below), one scene's worth is all there is.
+  def test_scenes_whose_pictures_fit_together_keep_places_of_their_own
     one = built_sprite_bytes(scene_art_program(1))
     four = built_sprite_bytes(scene_art_program(4))
 
-    assert_equal 128, one, "one 16x16 picture per scene, and the two scenes share the room"
-    assert_equal 4 * 128, four, "four each, still one scene's worth"
+    assert_equal 2 * 128, one, "one 16x16 picture per scene, each with a place of its own"
+    assert_equal 2 * 4 * 128, four, "four each"
   end
 
   private def built_sprite_bytes(program)

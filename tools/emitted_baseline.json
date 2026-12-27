@@ -86,7 +86,7 @@
       "data": 5436
     },
     "dive": {
-      "code": 59240,
+      "code": 56396,
       "data": 0
     },
     "everywhere": {
@@ -194,7 +194,7 @@
       "data": 555
     },
     "hero": {
-      "code": 78616,
+      "code": 77384,
       "data": 0
     },
     "hero@snes": {
@@ -262,7 +262,7 @@
       "data": 3322
     },
     "meadow": {
-      "code": 35096,
+      "code": 34472,
       "data": 0
     },
     "pacman": {
@@ -430,7 +430,7 @@
       "data": 3977
     },
     "shmup": {
-      "code": 37240,
+      "code": 36436,
       "data": 0
     },
     "snake": {

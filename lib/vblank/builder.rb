@@ -913,6 +913,7 @@ module VBlank
       refuse_func_named_like_case_scene!
       refuse_scene_declared_after_hash!
       finalize_name_dispatches
+      mark_unreached_scene_picks # every arm of every dispatch is in place
       finalize_pool_walks
       finalize_pool_colors
       verify_targets_defined!
@@ -2878,6 +2879,21 @@ module VBlank
         [target, [var, found.filter_map { |node, value| value if node.var == var }.uniq.freeze].freeze]
       end
     end
+
+    # Marks on each dispatch of scenes the scenes its variable never holds the name of, where more
+    # than one variable picks scenes: a `call` of a name has an arm for every scene, and two
+    # scenes can be up together only where two lines can pick them.
+    def mark_unreached_scene_picks
+      picks = scene_picks
+      return if picks.map(&:var).uniq.size < 2
+
+      forget_pick_flow
+      picks.each do |node|
+        never = node.clauses.map(&:last).uniq.reject { |target| pick_reaches?(node, target) }
+        node.unreached_scenes = never.freeze unless never.empty?
+      end
+    end
+    private :mark_unreached_scene_picks
 
     # Can the dispatch +node+ pick +_target+, which it has an arm for? The plain Ruby compiler
     # makes a dispatch over every scene, whose variable may never hold some of their names.

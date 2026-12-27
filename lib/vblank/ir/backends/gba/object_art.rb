@@ -59,9 +59,10 @@ module VBlank
             @peak = @units
           end
 
-          # A scene's art goes over the room the last scene's used.
-          def begin_scene
-            @units = @resident_units
+          # A scene's art starts at unit +from+: where the always-there art ends, over the room
+          # other scenes' art uses, or past the art of the scenes it must not share with.
+          def begin_scene(from: @resident_units)
+            @units = @scene_start = from
             @at = @resident.dup
             @scene_blobs = []
           end
@@ -76,9 +77,12 @@ module VBlank
             at
           end
 
-          # What the always-there art and the scene being laid out come to together, which is
-          # what that scene has to fit into.
-          def bytes_so_far = (@units - @first_unit) * 32
+          # What the always-there art and the scene being laid out come to together.
+          def bytes_so_far = (@resident_units - @first_unit + @units - @scene_start) * 32
+
+          # The unit after the last one used so far, and after the always-there art.
+          def next_unit = @units
+          def resident_end = @resident_units
 
           # ...and this is what it has to send when it takes over: each blob, where it
           # goes, and how many units it is.

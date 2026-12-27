@@ -24,6 +24,10 @@ module VBlank
           # scene ran last (see #emit_return_on_arrival_pass).
           MARKERS = { scenery: :_scene_scenery, art: :_scene_art, pass: :_scene_pass, backdrop: :_scene_backdrop }.freeze
 
+          # Which scenes' pictures and colors are still in memory, a bit each
+          # (ScreenLayout#scene_copy).
+          COPIES_IN_PLACE = :_scene_copies_in_place
+
           def initialize(emitter:, primitives:)
             @emitter = emitter
             @primitives = primitives
@@ -41,6 +45,44 @@ module VBlank
               yield
               @primitives.store_word_immediate(number, @primitives.var_addr(MARKERS.fetch(marker)))
             end
+          end
+
+          # Run the block, +scene+'s copy of its sprite pictures and colors, where they are not in
+          # memory already, and note the scene up either way. A scene whose ScreenLayout::SceneCopy
+          # has no bit is copied each time it takes over.
+          def emit_once_art_copied(scene)
+            copy = @layout.screen.scene_copy(scene)
+            unless copy.bit
+              return emit_once_on_arrival(:art, scene) do
+                yield
+                emit_copies_replaced(copy.replaces)
+              end
+            end
+
+            kept = @emitter.gensym
+            @primitives.load_var(ACC, COPIES_IN_PLACE)
+            @emitter.emit(ASM.tst_imm(ACC, 1 << copy.bit))
+            @emitter.emit_branch(:bcond, kept, cond: :ne)
+            yield
+            emit_copies_replaced(copy.replaces, set: 1 << copy.bit)
+            @emitter.place_label(kept)
+            @primitives.store_word_immediate(scene_number(scene), @primitives.var_addr(MARKERS.fetch(:art)))
+          end
+
+          # Run the block's code only while +scene+'s pictures and colors are in memory.
+          def emit_if_art_in_place(scene, &)
+            copy = @layout.screen.scene_copy(scene)
+            return emit_if_scene_up(:art, scene, &) unless copy.bit
+
+            emit_unless_art_bit(copy.bit, clear: true, &)
+          end
+
+          # ...and the other way round.
+          def emit_unless_art_in_place(scene, &)
+            copy = @layout.screen.scene_copy(scene)
+            return emit_unless_scene_up(:art, scene, &) unless copy.bit
+
+            emit_unless_art_bit(copy.bit, clear: false, &)
           end
 
           # Run the block's code only while +scene+'s +marker+ things are the ones up — for work
@@ -89,6 +131,7 @@ module VBlank
           def emit_clear_used_markers
             emit_clear_marker(:scenery) if scenery_by_scene?
             emit_clear_marker(:art) if @layout.screen.scene_art?
+            @primitives.store_word_immediate(0, @primitives.var_addr(COPIES_IN_PLACE)) if @layout.screen.keeps_scene_copies?
           end
 
           # The same at power-on, and the note of which scene ran last as well: none has yet.
@@ -165,6 +208,29 @@ module VBlank
           end
 
           private
+
+          # Clear the bits of the scenes a copy wrote over, and set those of the scene it copied.
+          def emit_copies_replaced(replaces, set: 0)
+            return if replaces.zero? && set.zero?
+
+            @primitives.load_var(ACC, COPIES_IN_PLACE)
+            unless replaces.zero?
+              @emitter.emit_number(TMP, replaces)
+              @emitter.emit(ASM.bic_reg(ACC, ACC, TMP))
+            end
+            @emitter.emit(ASM.orr_imm(ACC, ACC, set)) unless set.zero?
+            @primitives.store_var(ACC, COPIES_IN_PLACE)
+          end
+
+          # Run the block's code where +bit+ is set in the note, with +clear+, or clear without it.
+          def emit_unless_art_bit(bit, clear:)
+            @primitives.load_var(ACC, COPIES_IN_PLACE)
+            @emitter.emit(ASM.tst_imm(ACC, 1 << bit))
+            skip = @emitter.gensym
+            @emitter.emit_branch(:bcond, skip, cond: clear ? :eq : :ne)
+            yield
+            @emitter.place_label(skip)
+          end
 
           # The number +scene+'s notes hold, counting from 1 in the order scenes are first met.
           def scene_number(scene) = (@numbers[scene] ||= @numbers.size + 1)

@@ -59,6 +59,172 @@ class TestSpriteMemoryMap < Minitest::Test
   private def screens(memory) = memory.screens.to_h { |screen| [screen.scene, screen] }
   private def placed(screen, sprite) = screen.sprites.find { |entry| entry.sprite == sprite }
 
+  # A game of the scenes given by name, each with so many sprites of a picture of its own, picked
+  # as the block says in its game loop. Returns the cartridge and what its build report prints.
+  private def scenes_of(counts, &loop_of)
+    art = ->(number) { TestSpriteMemoryMap.art(number) }
+    rom = VBlank.build("SCENES", console: :gba, out: StringIO.new, err: StringIO.new) do
+      screen :tiled
+      PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
+      drawn = 0
+      counts.each do |name, count|
+        theirs = PICTURES[drawn, count]
+        drawn += count
+        scene(name) do
+          theirs.each_with_index { |picture, n| sprite :"#{name}_#{n}", facing: { still: picture }, at: [n * 8, 40] }
+        end
+      end
+      instance_exec(&loop_of)
+    end
+    said = StringIO.new
+    VBlank::Diagnostics::BuildReport.render(rom, out: said)
+    [rom, said.string]
+  end
+
+  private def one_of_two
+    proc do
+      state = 0
+      game_loop do
+        state += 1 if pressed(:a)
+        call({ 0 => :left, 1 => :right }, number: :state)
+      end
+    end
+  end
+
+  def test_scenes_that_fit_together_keep_places_of_their_own
+    rom, said = scenes_of({ left: 4, right: 4 }, &one_of_two)
+
+    left, right = screens(rom.sprite_memory).values_at(:left, :right)
+    assert_equal [0, 4 * TILES], [left.own_from, right.own_from]
+    assert_equal [:apart, :apart], [rom.sprite_memory.scene_pictures, rom.sprite_memory.scene_colors]
+    assert_equal 8 * TILES * 32, rom.sprite_memory.used
+    assert_match(/Between scenes: pictures kept apart, colors kept apart/, said)
+  end
+
+  # Sixteen pictures are all of the console's sprite memory, so two scenes of sixteen each fit
+  # only by taking turns, as they did before scenes kept places of their own.
+  def test_scenes_that_each_fill_sprite_memory_still_take_turns
+    rom, said = scenes_of({ left: 16, right: 16 }, &one_of_two)
+
+    left, right = screens(rom.sprite_memory).values_at(:left, :right)
+    assert_equal [0, 0], [left.own_from, right.own_from]
+    assert_equal [16 * TILES * 32] * 2, [left.used, right.used]
+    assert_equal :shared, rom.sprite_memory.scene_pictures
+    assert_match(/Between scenes: pictures take turns/, said)
+  end
+
+  # :left and :right are picked by one variable and :top by another, so only :top must keep
+  # apart from them: there is room for that and not for three places.
+  def test_scenes_that_cannot_all_keep_apart_keep_apart_from_those_up_with_them
+    rom, = scenes_of({ left: 7, right: 7, top: 7, bottom: 0 }) do
+      state = 0
+      hud = :top
+      game_loop do
+        state += 1 if pressed(:a)
+        call({ 0 => :left, 1 => :right }, number: :state)
+        hud = :bottom if state == 9
+        call hud
+      end
+    end
+
+    left, right, top = screens(rom.sprite_memory).values_at(:left, :right, :top)
+    assert_equal [0, 0, 7 * TILES], [left.own_from, right.own_from, top.own_from]
+    assert_equal :partly_apart, rom.sprite_memory.scene_pictures
+  end
+
+  # :mode picks :play and :over, and :hud picks :clock, on two lines that each name a scene by a
+  # variable. Only :play and :over take turns, so there is room for :clock apart from both.
+  private def play_over_and_clock(order)
+    scenes_of(order) do
+      mode = :play
+      hud = :clock
+      t = 0
+      game_loop do
+        t += 1
+        mode = :over if t == 9
+        hud = :blank if t == 99
+        call mode
+        call hud
+      end
+    end
+  end
+
+  def test_scenes_picked_by_name_on_two_lines_keep_apart_only_from_those_up_with_them
+    [{ play: 4, clock: 4, over: 12, blank: 0 }, { play: 4, over: 12, clock: 4, blank: 0 }].each do |order|
+      rom, = play_over_and_clock(order)
+      placed = screens(rom.sprite_memory).values_at(:play, :clock, :over).map(&:own_from)
+
+      assert_equal :partly_apart, rom.sprite_memory.scene_pictures, order.inspect
+      assert_equal 0, placed[0], order.inspect
+      assert_equal 0, placed[2], order.inspect
+      assert_equal 12 * TILES, placed[1], order.inspect
+    end
+  end
+
+  # :over comes only after :clock may have gone, so it may meet :clock and may not. There is no
+  # room to keep it apart, and the two up from the first pass keep apart all the same.
+  def test_scenes_up_together_from_the_start_keep_apart_where_all_that_may_be_cannot
+    rom, said = scenes_of({ play: 4, clock: 4, over: 16, blank: 0 }) do
+      mode = :play
+      hud = :clock
+      t = 0
+      game_loop do
+        t += 1
+        call mode
+        call hud
+        mode = :over if t == 9
+        hud = :blank if t == 9
+      end
+    end
+
+    assert_equal :together_apart, rom.sprite_memory.scene_pictures
+    play, clock, over = screens(rom.sprite_memory).values_at(:play, :clock, :over).map(&:own_from)
+    assert_equal [[0, 4 * TILES], 0], [[play, clock].sort, over]
+    assert_match(/Between scenes: pictures kept apart for scenes up together from the start/, said)
+  end
+
+  def test_two_scenes_up_in_one_pass_that_share_are_named_in_the_report
+    _, said = both_at_once(9)
+
+    assert_match(/:play and :clock are up in one pass and share places, so one can be drawn with the other's/, said)
+  end
+
+  private def both_at_once(count)
+    scenes_of({ play: count, clock: count, blank: 0 }) do
+      mode = :play
+      hud = :clock
+      t = 0
+      game_loop do
+        t += 1
+        call mode
+        call hud
+        mode = :blank if t == 99
+        hud = :blank if t == 99
+      end
+    end
+  end
+
+  # A border is drawn from the last group of sprite colors. Two scenes of eight pictures of
+  # fifteen colors each take all sixteen groups together, so one table of them would draw over
+  # the border's.
+  def test_scenes_keep_their_colors_out_of_the_borders_group
+    inks = Array.new(16) { |n| Array.new(64) { |at| Color.rgb(n * 2, at % 15, 20) } }
+    rom = VBlank.build("BORDERED", console: :gba, consoles: %i[gbc gba], variant: :color_screen,
+                                   out: StringIO.new, err: StringIO.new) do
+      screen :tiled
+      inks.each_with_index { |data, n| image :"ink_#{n}", width: 8, height: 8, data: data }
+      scene(:left) { 8.times { |n| sprite :"one_#{n}", facing: { still: :"ink_#{n}" }, at: [n * 8, 0] } }
+      scene(:right) { 8.times { |n| sprite :"two_#{n}", facing: { still: :"ink_#{n + 8}" }, at: [n * 8, 80] } }
+      state = 0
+      game_loop do
+        state += 1 if pressed(:a)
+        call({ 0 => :left, 1 => :right }, number: :state)
+      end
+    end
+
+    assert_equal :shared, rom.sprite_memory.scene_colors
+  end
+
   def test_every_scene_lists_its_sprites_and_the_ones_up_in_every_scene
     playing, menu = screens(harbor.sprite_memory).values_at(:playing, :menu)
 

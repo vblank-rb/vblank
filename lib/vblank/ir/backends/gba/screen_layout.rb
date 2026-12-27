@@ -251,9 +251,10 @@ module VBlank
           # +group_at+ is where the group of sixteen its sprites read sits in the console's
           # table of sprite colours — the list's alone, since the colours are written into it
           # as the game runs. +source_var+ is the variable holding where the set in force
-          # starts. +scene+ is the scene whose table of sprite colours the group is in, or nil
-          # when it is in the one every scene shows.
-          ChangingColors = Data.define(:blob, :count, :group_at, :source_var, :scene)
+          # starts. +table+ is the name of the scene's table of sprite colours that holds the
+          # group, written only while that table is in; nil when it is in a table nothing sends
+          # again.
+          ChangingColors = Data.define(:blob, :count, :group_at, :source_var, :table)
 
           # The backdrop, where it follows a list (IR::Nodes::ColorList#backdrop_place): +name+ is the
           # list's, and +blob+ the one colour the backdrop is in each set the list can hold, laid end
@@ -521,7 +522,8 @@ module VBlank
           # tint, a scene sending its own — can put the set in force back.
           def obj_recolor_restore_banks
             lent = @lending ? @lending.banks.each_index.map { |k| [@lending.group_at(k), @lending.source_var(k), 0, nil] } : []
-            @color_lists.each_value.map { |list| [list.group_at, list.source_var, 0, list.scene] } + lent
+            own = @color_lists.each_value.map { |list| [list.group_at, list.source_var, 0, list.table] }
+            own + lent
           end
 
           attr_reader :color_lists # name -> where a changing list of sprite colours landed (see ChangingColors)
@@ -555,6 +557,12 @@ module VBlank
           # What +scene+ sends as it takes over (see SceneSend). A scene with nothing of its
           # own, or no scene at all, sends nothing.
           def scene_send(scene) = @scene_sends.fetch(scene, NOTHING_SENT)
+
+          # +scene+'s SceneCopy: whether it is left in memory as others are copied in (#scene_copies).
+          def scene_copy(scene) = scene_copies.fetch(scene, SceneCopy.new(bit: nil, replaces: 0))
+
+          # Is any scene left in memory as others are copied in?
+          def keeps_scene_copies? = scene_copies.each_value.any?(&:bit)
 
           # Each pool whose poses go into sprite memory as they are first shown, by the blob of its
           # pictures (see PoseSends). Empty in a game with none.
@@ -595,6 +603,10 @@ module VBlank
           # by +value+ in the variable that picks it, and the table's blob.
           ScenePickedColors = Data.define(:scene, :value, :blob)
 
+          # The sprite color tables a build takes: the table each scene's sprites read, with every
+          # screen's under nil, and the name each scene's table is sent under as it is entered.
+          ObjectTables = Data.define(:banks, :sent)
+
           # The sprite colour tables sent with the sprites (see
           # SpriteDrawing#emit_scene_colors_on_change), and the one variable that picks their scenes.
           # Only in a game whose loop writes the frame's sprites, and where every scene sending a
@@ -632,11 +644,15 @@ module VBlank
           end
 
           # Every way each scene is reached: [variable, value] for each scene dispatch clause naming it,
-          # nil for each call by name.
-          def scene_reaches
+          # nil for each call by name. With +skip_unreached+, an arm whose scene the variable never
+          # holds the name of is left out.
+          def scene_reaches(skip_unreached: false)
             @program.walk.each_with_object(Hash.new { |hash, scene| hash[scene] = [] }) do |node, reached|
               case node.kind
-              when :case then node.clauses.each { |value, target| reached[target] << [node.var, value] }
+              when :case
+                node.clauses.each do |value, target|
+                  reached[target] << [node.var, value] unless skip_unreached && node.unreached_scenes&.include?(target)
+                end
               when :call then reached[node.target] << nil
               when :call_one_of then node.targets.each { |target| reached[target] << nil }
               end
@@ -2260,21 +2276,26 @@ module VBlank
             # ...and a sprite whose poses are copied in by their groups keeps its places: its
             # pictures are already in sprite memory only while their groups are up.
             sets.reject! { |set| set.sprites.any?(&:grouped?) }
-            loop do
-              @sprite_art = SpriteLayout.new(nodes: nodes, pictures: @obj_pictures, painted: painted,
-                                             one_frame: one_frame, blobs: blobs, first_tile: first_sprite_tile,
-                                             grouped: @grouped_pictures,
-                                             tile_sets: @sprite_tile_sets.transform_values(&:count)) do |pictures, placed|
+            lay_out = lambda do |into, starts|
+              SpriteLayout.new(nodes: nodes, pictures: @obj_pictures, painted: painted,
+                               one_frame: one_frame, blobs: into, first_tile: first_sprite_tile,
+                               grouped: @grouped_pictures, starts: starts,
+                               tile_sets: @sprite_tile_sets.transform_values(&:count)) do |pictures, placed|
                 object_record(pictures, slot: slot_of.fetch(pictures.name),
                                         affine_slot: affine_of[pictures.name], **placed)
               end
+            end
+            loop do
+              @sprite_art = lay_out.call(blobs, nil)
               break if @sprite_art.fits?(sprite_memory_capacity)
 
               set = pick_set_for_one_frame(sets, one_frame) or sprite_memory_full!(nodes)
               set.names.each { |name| @blobs.delete(:"__obj_tiles_#{name}") }
               one_frame.merge(set.names)
             end
+            give_scenes_own_pictures(nodes, blobs, lay_out)
             @objects = @sprite_art.sprites
+            @painted_sprite_scenes = painted.keys.to_h { |name| [nodes.find { |node| node.name == name }.scene, true] }
             @sprite_art.tile_set_rooms.each do |set, unit|
               @sprite_tiles_vram[set] = [obj_tile_vram_offset + (unit * 32), @sprite_tile_sets.fetch(set).count]
             end
@@ -2344,6 +2365,159 @@ module VBlank
             best if best&.bytes_freed_by_one_frame(scene)&.positive?
           end
 
+          # Scenes take turns in sprite memory, and a scene's pictures are copied in as it is
+          # entered, while the last scene's sprites are still on the screen: for a frame they are
+          # drawn with the new pictures, and two scenes up at once show one scene's pictures for
+          # both. So where there is room each scene's pictures keep places of their own, from those
+          # of the scenes #scene_place_tiers names. +lay_out+ lays the sprites out into the blobs
+          # given, each scene's from the unit given.
+          def give_scenes_own_pictures(nodes, blobs, lay_out)
+            scenes = nodes.filter_map(&:scene).uniq
+            return if scenes.size < 2
+
+            @scene_pictures = :shared
+            measure = lambda do |starts|
+              lay_out.call(SpriteLayout::Blobs.new(data_blobs: {}, codecs: {}), starts)
+            end
+            turns = measure.call(nil)
+            # A picture of 256 colours starts on an even unit, so a scene is measured there as well
+            # as where the pictures every screen shows end.
+            base = turns.resident_end
+            even = base.even? ? turns : measure.call(scenes.to_h { |scene| [scene, base + 1] })
+            sizes = scenes.to_h { |scene| [scene, [turns.scene_spans.fetch(scene).size, even.scene_spans.fetch(scene).size]] }
+            scene_place_tiers(scenes).each do |places, apart|
+              starts = scene_starts_apart(sizes, base, apart)
+              next unless measure.call(starts).fits?(sprite_memory_capacity)
+
+              @sprite_art = lay_out.call(blobs, starts)
+              return @scene_pictures = places
+            end
+          end
+
+          # Which scenes keep places apart, most first, by the name the build report reads: all of
+          # them, those that can be up together, those up together from the first pass.
+          def scene_place_tiers(scenes)
+            tiers = { apart: ->(_scene, _other) { true } }
+            { partly_apart: scenes_up_together, together_apart: scenes_up_together_from_start }.each do |places, apart|
+              tiers[places] = apart if scenes.combination(2).any? { |scene, other| apart.call(scene, other) }
+            end
+            tiers
+          end
+
+          # The most scenes every order of placing is tried for.
+          MOST_SCENES_EVERY_ORDER = 7
+
+          # Where each scene's pictures start so that no two scenes +apart+ picks share a unit.
+          # +sizes+ is each scene's size in units where it starts at +base+, the end of the pictures
+          # every screen shows, and where it starts on an even unit.
+          #
+          # Each scene in turn takes the first place that is clear of the scenes it must not share
+          # with. The order decides how much that takes, so for a few scenes every order is tried
+          # and the least taken, and for more the biggest scenes are placed first. The order starts
+          # from the sizes and names, never from how the game declared the scenes.
+          def scene_starts_apart(sizes, base, apart)
+            order = sizes.keys.sort_by { |scene| [-sizes.fetch(scene).first, scene.to_s] }
+            orders = order.size > MOST_SCENES_EVERY_ORDER ? [order] : order.permutation
+            best = nil
+            orders.each do |tried|
+              spans = place_in_order(tried, sizes, base, apart)
+              top = spans.each_value.map(&:end).max
+              best = [top, spans] if best.nil? || top < best.first
+            end
+            best.last.transform_values(&:begin)
+          end
+
+          def place_in_order(order, sizes, base, apart)
+            order.each_with_object({}) do |scene, spans|
+              others = spans.filter_map { |other, span| span if apart.call(scene, other) }
+              at_base, on_even = sizes.fetch(scene)
+              tries = [base...(base + at_base)] +
+                      others.map { |span| span.end + (span.end & 1) }.sort.map { |start| start...(start + on_even) }
+              spans[scene] = tries.find { |span| others.none? { |other| spans_meet?(span, other) } }
+            end
+          end
+
+          def spans_meet?(one, other) = one.begin < other.end && other.begin < one.end
+
+          # A test of two scenes: can one's sprites be on the screen as the other runs? A scene runs
+          # where a line picks it, the variable of that line holding its value, or calls it by name.
+          # So two scenes picked by one value of one variable can be up together, and so can two
+          # picked by two variables. A scene called by name may be up with any other; a scene
+          # nothing calls is never up.
+          def scenes_up_together
+            ways = scene_reaches(skip_unreached: true)
+            lambda do |scene, other|
+              ways.fetch(scene, []).product(ways.fetch(other, [])).any? { |one, two| picked_at_once?(one, two) }
+            end
+          end
+
+          def picked_at_once?(one, two) = one.nil? || two.nil? || one.first != two.first || one.last == two.last
+
+          # A test of two scenes: are both up from the first pass?
+          def scenes_up_together_from_start
+            up = scenes_up_on_first_pass
+            ->(scene, other) { up.include?(scene) && up.include?(other) }
+          end
+
+          # The scenes certain to run on the first pass: each picked by a line of the game loop
+          # itself, by a variable nothing before that line has written, so it still holds the value
+          # it started with.
+          def scenes_up_on_first_pass
+            loop_node = @program.children.find { |node| node.kind == :loop } or return []
+            starts = IR::Movement.start_values(@program)
+            routines = @program.children.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+            written = Set.new
+            loop_node.children.each_with_object([]) do |statement, up|
+              if statement.kind == :case && !written.include?(statement.var)
+                up.concat(statement.clauses.filter_map { |value, target| target if value == starts[statement.var] })
+              end
+              written.merge(IR::Movement.written_by(statement))
+              IR::Movement.written_below(statement, routines, Set.new) { |name| written << name }
+            end.uniq
+          end
+
+          # A scene's pictures and colors stay in the console's memory until a scene that uses the
+          # same places is copied in. +bit+ is the scene's bit in the note of which are still there,
+          # or nil for one copied in each time it takes over; +replaces+ is the bits its copy
+          # clears.
+          SceneCopy = Data.define(:bit, :replaces)
+
+          # The most scenes the note has bits for.
+          MOST_SCENES_KEPT = 32
+
+          # A scene is kept where some other scene's copy leaves it alone, and the other way round.
+          # One with a picture the game paints never is, since its list can change while its scene
+          # is away.
+          def scene_copies
+            @scene_copies ||= begin
+              sending = @scene_sends.select { |_scene, send| send.art || send.obj_palette }.keys.sort_by(&:to_s)
+              kept = sending.reject { |scene| painted_in_scene?(scene) }.select do |scene|
+                sending.any? { |other| other != scene && !copy_replaces?(other, scene) && !copy_replaces?(scene, other) }
+              end.first(MOST_SCENES_KEPT)
+              sending.to_h do |scene|
+                replaces = kept.each_with_index.sum { |other, bit| other != scene && copy_replaces?(scene, other) ? 1 << bit : 0 }
+                [scene, SceneCopy.new(bit: kept.index(scene), replaces: replaces)]
+              end
+            end
+          end
+
+          def painted_in_scene?(scene) = @painted_sprite_scenes&.key?(scene) || handover.arrival(scene).painted_pictures.any?
+
+          # Does the copy of +scene+ write over pictures or colors that +other+ draws from?
+          def copy_replaces?(scene, other)
+            spans = [scene, other].map { |name| @sprite_art&.scene_spans&.[](name) }
+            return true if spans.all? && spans_meet?(*spans)
+
+            tables = [scene, other].map { |name| (@scene_sends.fetch(name, NOTHING_SENT).obj_palette unless scene_colors_picked?(name)) }
+            tables.all? && tables.first != tables.last
+          end
+
+          # The pairs of scenes up from the first pass that share places, as [name, name].
+          def scenes_up_together_sharing
+            scenes_up_on_first_pass.combination(2).select { |scene, other| copy_replaces?(scene, other) || copy_replaces?(other, scene) }
+                                   .map { |pair| pair.map { |scene| IR::Modes.strip_scene_prefix(scene).to_sym } }
+          end
+
           # The least sprite memory each scene could need, by scene as SpriteLayout#screens returns
           # them: laid out again with every set of pictures kept to one frame at a time where that
           # is smaller than the set kept whole. Only the report reads it, so nothing of this layout
@@ -2372,7 +2546,7 @@ module VBlank
                                                             used: bytes, room_bytes: rooms,
                                                             least_needed: [fewest, bytes].min,
                                                             sprites: sprite_map(scene, objects, sent),
-                                                            own_from: scene ? @sprite_art.resident_tiles : 0,
+                                                            own_from: scene ? @sprite_art.own_tiles_from(scene) : 0,
                                                             picture_groups: @grouped_pictures.map_entries(scene, @sprite_art.group_bases))
             end
           end
@@ -2631,7 +2805,8 @@ module VBlank
               lend_spare_groups(nodes)
             end
             nodes.each { |node| recolor_banks_fit!(node) }
-            place_changing_color_lists(homes)
+            scene_palettes = give_scenes_own_colors(nodes, homes, scene_palettes)
+            place_changing_color_lists(homes, scene_palettes)
 
             # Every table the same length, so walking the one on screen (a tint, a fade that moves
             # the colours) is the same walk whichever it is.
@@ -2655,7 +2830,7 @@ module VBlank
           # border's are, and is told so rather than drawn in the border's colours.
           def refuse_sprite_colors_over_border!(units)
             return unless @border_tiles.positive?
-            return if units <= BorderSprites::COLOR_GROUP * PaletteBanks::BANK_SIZE
+            return if units <= border_first_color
 
             raise VBlank::BuildError,
                   "The game's sprites use #{units} places of the console's #{PaletteBanks::CAPACITY} sprite colors. " \
@@ -2674,6 +2849,99 @@ module VBlank
                                                          lists: homes.select { |_name, home| home == scene }.keys)
               [scene, :"__obj_palette_scene_#{index}"]
             end
+          end
+
+          # A scene's table of sprite colors is sent as the scene is entered, so for a frame the
+          # last scene's sprites are drawn in the new colors. Where the colors of every scene fit
+          # together, one table holds them all and nothing is sent; failing that, a table holds the
+          # colors of each group of scenes up together (#scene_place_tiers). Takes and returns the
+          # name each scene's table is sent under. A game that lends groups of colors to its lists
+          # is laid out as it was.
+          def give_scenes_own_colors(nodes, homes, scene_palettes)
+            scenes = scene_palettes.keys
+            return scene_palettes if scenes.size < 2
+
+            @scene_colors = :shared
+            return scene_palettes if @lending
+
+            together = lay_out_grouped_tables(nodes, homes, {})
+            if together
+              @scene_colors = :apart
+              return use_object_tables(together)
+            end
+
+            scene_place_tiers(scenes).except(:apart).each do |places, apart|
+              groups = scene_groups(scenes, apart)
+              next unless groups.any? { |group| group.size > 1 }
+
+              grouped = lay_out_grouped_tables(nodes, homes, groups.each_with_index.to_h do |group, index|
+                [:"__obj_palette_group_#{index}", group]
+              end)
+              next unless grouped
+
+              @scene_colors = places
+              return use_object_tables(grouped)
+            end
+            scene_palettes
+          end
+
+          # +scenes+ parted so that any two +apart+ picks are in one part.
+          def scene_groups(scenes, apart)
+            scenes.each_with_object([]) do |scene, found|
+              joined, rest = found.partition { |group| group.any? { |other| apart.call(scene, other) } }
+              found.replace(rest + [joined.flatten + [scene]])
+            end
+          end
+
+          # The tables where the colors of each of +groups+ (by the name its table is sent under)
+          # are laid together, or where no group is given one table of every sprite's colors. nil
+          # where they do not fit, or a sprite now stored the small way would be stored the big way.
+          def lay_out_grouped_tables(nodes, homes, groups)
+            everywhere = groups.empty? ? nodes : nodes.reject(&:scene)
+            base_lists = homes.select { |_name, scene| groups.empty? || scene.nil? }.keys
+            base = object_banks(everywhere, lists: base_lists)
+            banks = Hash.new(base)
+            banks[nil] = base
+            sent = {}
+            groups.each do |name, group|
+              in_group = nodes.select { |node| group.include?(node.scene) }
+              lists = homes.select { |_list, home| group.include?(home) }.keys
+              table = object_banks(in_group, after: base, lists: lists)
+              group.each do |scene|
+                banks[scene] = table
+                sent[scene] = name
+              end
+            end
+            return unless tables_as_small?(nodes, homes, banks)
+
+            ObjectTables.new(banks: @obj_banks.keys.to_h { |scene| [scene, banks[scene]] }, sent: sent)
+          rescue SpriteColorsOverflow
+            nil
+          end
+
+          # Is every picture and list that is stored the small way under the tables laid out already
+          # still so under +banks+, and do the tables stay clear of a border's colors?
+          def tables_as_small?(nodes, homes, banks)
+            return false if @border_tiles.positive? &&
+                            banks.values.any? { |table| table.entries.size > border_first_color }
+
+            pictures = nodes.all? do |node|
+              keys = [node.name, *node.recolors.each_index.map { |index| recolor_key(node, index) }]
+              keys.all? { |key| stored_as_small?(node, key, banks[node.scene]) }
+            end
+            pictures && homes.all? { |name, scene| banks[scene].placement(color_list_key(name)).narrow? }
+          end
+
+          def stored_as_small?(node, key, table)
+            laid = @obj_banks.fetch(node.scene)
+            !laid.known?(key) || !laid.placement(key).narrow? || table.placement(key).narrow?
+          end
+
+          def border_first_color = BorderSprites::COLOR_GROUP * PaletteBanks::BANK_SIZE
+
+          def use_object_tables(tables)
+            @obj_banks = tables.banks
+            tables.sent
           end
 
           # More lists than groups: the lists that borrow a group as the game runs, numbered.
@@ -2759,13 +3027,19 @@ module VBlank
           end
 
           # Lay each changing list's sets out in the cartridge and record where its group landed.
-          def place_changing_color_lists(homes)
+          # A list goes with the table that holds its group (+sent+ is the name each scene's table
+          # goes under): sending that table puts the declared colors back, so the list is written
+          # again after it, and another table holds other colors in that group, so the list is
+          # written only while its own is in. A table nothing sends holds the group for good, so
+          # the list is written as it changes, whichever scene is up.
+          def place_changing_color_lists(homes, sent)
             homes.each do |name, scene|
               node = @color_list_nodes.fetch(name)
               bank = @obj_banks.fetch(scene).placement(color_list_key(name)).bank
               @color_lists[name] = ChangingColors.new(blob: color_sets_blob(name), count: node.recolors.length,
                                                       group_at: OBJ_PALETTE + (bank * PaletteBanks::BANK_SIZE * 2),
-                                                      source_var: IR::Nodes::ColorList.source_var(name), scene: scene)
+                                                      source_var: IR::Nodes::ColorList.source_var(name),
+                                                      table: sent[scene])
             end
           end
 
@@ -3509,6 +3783,8 @@ module VBlank
                                            saved: sprite_memory_saved(objects), shared: shared,
                                            one_frame: one_frame, repeats: @sprite_art.repeats,
                                            screens: sprite_screens_report(objects, least),
+                                           scene_pictures: @scene_pictures, scene_colors: @scene_colors,
+                                           scene_sharing: (scenes_up_together_sharing if @scene_pictures || @scene_colors),
                                            start: SpriteDrawing::OBJ_TILE_BASE)
           end
 

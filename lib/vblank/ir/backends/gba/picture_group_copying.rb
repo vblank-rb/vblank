@@ -65,7 +65,7 @@ module VBlank
           def emit_routine(plan)
             return emit_bring_groups_up(plan) unless plan.scene
 
-            @scene_entry.emit_if_scene_up(:art, plan.scene) { emit_bring_groups_up(plan) }
+            @scene_entry.emit_if_art_in_place(plan.scene) { emit_bring_groups_up(plan) }
           end
 
           # At power-on no group is wanted and none is up, whatever the memory held: the game names

@@ -837,6 +837,13 @@ module VBlank
                  framework_writes: :numbers_put_back
 
         def callees = clauses.map(&:last)
+
+        # The scenes this dispatch has an arm for and its variable never holds the name of, or nil.
+        # A lowering reads it to tell which scenes can be up together. No part of what the program
+        # does, so it is not an operand.
+        attr_accessor :unreached_scenes
+
+        def copy = super.tap { |made| made.unreached_scenes = unreached_scenes }
       end
 
       class Chance

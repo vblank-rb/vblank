@@ -926,7 +926,9 @@ module VBlank
           # #emit_with_layers_held_for_art).
           def emit_with_layers_held_for_sending(on, name)
             art_follows = art_held?(name)
-            @scene_entry.emit_unless_scene_up(:art, name) { @sprite_drawing.emit_hide_game_rows } if art_follows && @layout.border
+            if art_follows && @layout.border
+              @scene_entry.emit_unless_art_in_place(name) { @sprite_drawing.emit_hide_game_rows }
+            end
             @background_drawing.emit_layers_off_for_sending(SCENE_SEND_DISPLAY)
             yield
             @primitives.load_var(ACC, SCENE_SEND_DISPLAY)
@@ -939,7 +941,7 @@ module VBlank
             @primitives.store_var(ACC, SCENE_SEND_DISPLAY)
             @emitter.emit_number(ACC, 1)
             @primitives.store_var(ACC, SCENE_ART_FOLLOWS)
-            @scene_entry.emit_if_scene_up(:art, name) do
+            @scene_entry.emit_if_art_in_place(name) do
               @emitter.emit_number(ACC, 0)
               @primitives.store_var(ACC, SCENE_ART_FOLLOWS)
               @primitives.load_var(ACC, SCENE_SEND_DISPLAY)
@@ -1144,7 +1146,7 @@ module VBlank
               return
             end
 
-            @scene_entry.emit_once_on_arrival(:art, name) do
+            @scene_entry.emit_once_art_copied(name) do
               emit_with_layers_held_for_art(name) do
                 # Its colours first: the groups its sprites name are this scene's now (see
                 # ScreenLayout#build_shared_object_palette). A scene the scene dispatch picks has them

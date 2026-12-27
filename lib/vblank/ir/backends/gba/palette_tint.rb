@@ -182,11 +182,20 @@ module VBlank
           # Does the sprite table this build walks change as scenes take over?
           def scene_obj_tables? = @layout.screen.scene_obj_palettes?
 
+          # Is the sprite table in the console kept track of? A walk reads it, and a list of
+          # colors of one scene's table is written only while that table is in.
+          def records_obj_table?
+            scene_obj_tables? && (!!@palette_tint || lists_of_scene_tables?)
+          end
+
+          # Does a list of colors that changes hold its group in one scene's table?
+          def lists_of_scene_tables? = @layout.screen.color_lists.each_value.any?(&:table)
+
           # Record which sprite table is in the console now, at power-on or on a change of screen,
           # where the one every screen shows has just been sent. Nothing for a build that never
-          # walks a table, or has only the one.
+          # asks which is in (#records_obj_table?).
           def emit_record_obj_palette_source(blob)
-            return unless @palette_tint && scene_obj_tables?
+            return unless records_obj_table?
 
             @emitter.emit_load_data_address(ACC, blob)
             @primitives.store_var(ACC, OBJ_TABLE_AT)
@@ -266,6 +275,7 @@ module VBlank
           # its list holds now (see #emit_recolored_obj_banks). +scene+ is the one taking over.
           def emit_send_scene_obj_palette(blob, units, scene)
             unless @palette_tint
+              emit_record_obj_palette_source(blob)
               @uploads.emit_plain_dma_blob(blob, OBJ_PALETTE, units)
               return emit_changed_obj_lists_again(up: scene)
             end
@@ -302,6 +312,8 @@ module VBlank
           # (#emit_changed_bg_lists_again): the boot copy of the background colours reads them too.
           def emit_changed_lists_at_power_on
             emit_no_area_colors_up # ...until the screen is set up, which sets which
+            # ...and no sprite table is in until one is sent.
+            @primitives.store_word_immediate(0, @primitives.var_addr(OBJ_TABLE_AT)) if lists_of_scene_tables?
             lists = @layout.screen.color_lists
             bg_lists = bg_restore_banks.map { |_dest, source_var, *| source_var }.uniq
             return if lists.empty? && @layout.screen.lending.nil? && bg_lists.empty?
@@ -331,16 +343,26 @@ module VBlank
           # list landed (see ScreenLayout::ChangingColors); the variable it names already holds
           # where the set starts.
           #
-          # A list one scene owns has its group only while that scene's sprite colours are the
-          # ones up, and another scene's colours sit there the rest of the time. So the write
-          # waits: the variable is kept either way, and the set goes in as the scene takes
-          # over (see #emit_send_scene_obj_palette).
+          # A list of one scene's table has its group only while that table is the one in, and
+          # another table's colours sit there the rest of the time. The scene's pictures can be in
+          # memory all that while, so what is asked is which table is in, not which scene's art.
+          # So the write waits: the variable is kept either way, and the set goes in as the table
+          # is sent (see #emit_send_scene_obj_palette).
           def emit_changed_list_colors(list)
-            return emit_list_colors_into(list.group_at, list.source_var) unless list.scene
+            return emit_list_colors_into(list.group_at, list.source_var) unless list.table
 
-            @scene_entry.emit_if_scene_up(:art, list.scene) do
-              emit_list_colors_into(list.group_at, list.source_var)
-            end
+            emit_if_obj_table(list.table) { emit_list_colors_into(list.group_at, list.source_var) }
+          end
+
+          # Run the block's code only while the sprite table +blob+ is the one in.
+          def emit_if_obj_table(blob)
+            skip = @emitter.gensym
+            @primitives.load_var(ACC, OBJ_TABLE_AT)
+            @emitter.emit_load_data_address(TMP, blob)
+            @emitter.emit(ASM.cmp_reg(ACC, TMP))
+            @emitter.emit_branch(:bcond, skip, cond: :ne)
+            yield
+            @emitter.place_label(skip)
           end
 
           # Put the set a changing list now holds into each group of background colours that follows
@@ -999,7 +1021,7 @@ module VBlank
           # Written out there instead, a scene of many borrowed lists put them all in the gap
           # between frames, where the routine that walks into an area runs.
           def emit_recolored_banks(up: :unknown)
-            return emit_recolored_banks_of(bg_restore_banks, :scenery, up) unless recolored_banks_routine?
+            return emit_recolored_banks_of(bg_restore_banks, up) unless recolored_banks_routine?
 
             emit_recolored_scene_up(up) if recolored_banks_by_scene?
             @lowering.statement(Build.call(RECOLORED_BANKS_ROUTINE))
@@ -1024,25 +1046,31 @@ module VBlank
 
           # The body of that routine.
           def emit_recolored_banks_routine
-            emit_recolored_banks_of(bg_restore_banks, :scenery, :unknown, scene_up_in: RECOLORED_SCENE_UP)
+            emit_recolored_banks_of(bg_restore_banks, :unknown, scene_up_in: RECOLORED_SCENE_UP)
           end
 
           # The same agreement for sprites: a list of sprite colours that changes has a group of
           # its own, and whatever has just rewritten the sprite colours — a tint's walk, a scene
           # sending its table — put the colours the list was declared with there. So each such
-          # group is written again from the set its list holds now. A list one scene owns is
-          # held to that scene the way a layer is, by whose sprite colours are up.
+          # group is written again from the set its list holds now. A list of one scene's table is
+          # written only while that table is in. +up+ is the scene whose table has just been sent,
+          # nil where the table every screen shows has, and :unknown otherwise.
           def emit_recolored_obj_banks(up: :unknown)
-            emit_recolored_banks_of(@layout.obj_recolor_restore_banks, :art, up)
+            sent = @layout.screen.scene_send(up).obj_palette unless up.nil? || up == :unknown
+            @layout.obj_recolor_restore_banks.each do |dest, source_var, along, table|
+              if table && up == :unknown
+                emit_if_obj_table(table) { emit_recolored_bank(dest, source_var, along) }
+              elsif !table || table == sent
+                emit_recolored_bank(dest, source_var, along)
+              end
+            end
           end
 
-          # +marker+ is the note that records whose groups are up (see SceneEntry): the scenery's
-          # for a layer, the sprite pictures' for a list of sprite colours.
           # A group is sixteen colours unless it gives how many (the backdrop is one).
           # A group of a layer that walks between areas names which area it is the layer's in (see
           # ScreenLayout#walking_restore_banks), and is written only while that area is up.
           # +scene_up_in+ is a variable naming the scene up in place of the note.
-          def emit_recolored_banks_of(banks, marker, up, scene_up_in: SceneEntry::MARKERS.fetch(marker))
+          def emit_recolored_banks_of(banks, up, scene_up_in: SceneEntry::MARKERS.fetch(:scenery))
             banks.each do |dest, source_var, along, scene, units = COLORS_IN_A_BANK, area = nil|
               next if scene && up != :unknown && scene != up
 

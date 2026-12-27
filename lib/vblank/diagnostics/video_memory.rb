@@ -52,11 +52,19 @@ module VBlank
       # +screens+ is the sprites' half of the same question asked of each scene in turn (see
       # Screen), since the fullest scene is not always the one a game grows in. Empty for tiles.
       #
+      # +scene_pictures+ and +scene_colors+ are how the scenes' sprites have the memory and the
+      # colors between them: :apart, each scene its own for the whole game; :partly_apart, its own
+      # apart from the scenes that can be up with it; :together_apart, its own apart from those up
+      # with it from the first pass; :shared, one place they take turns in. nil
+      # where fewer than two scenes have sprites. +scene_sharing+ is the pairs of scenes up from
+      # the first pass that share places all the same, as [name, name].
+      #
       # +start+ is the address of the area's first tile in the console's memory, which is what a
       # tile number in +screens+ counts from (see Placed#address). nil for the tiles' area.
       Area = Data.define(:used, :capacity, :small, :big, :saved, :shared, :mirrored, :repeats, :skipped,
-                         :one_frame, :screens, :start) do
-        def initialize(mirrored: 0, repeats: 0, skipped: 0, one_frame: 0, screens: [], start: nil, **rest) = super
+                         :one_frame, :screens, :start, :scene_pictures, :scene_colors, :scene_sharing) do
+        def initialize(mirrored: 0, repeats: 0, skipped: 0, one_frame: 0, screens: [], start: nil,
+                       scene_pictures: nil, scene_colors: nil, scene_sharing: nil, **rest) = super
 
         def free = capacity - used
         def share = capacity.zero? ? 0.0 : used.to_f / capacity
@@ -64,7 +72,8 @@ module VBlank
         def to_h
           { used: used, capacity: capacity, free: free, small: small, big: big,
             saved: saved, shared: shared, mirrored: mirrored, repeats: repeats, skipped: skipped,
-            one_frame: one_frame, screens: screens.map(&:to_h), start: start }.compact
+            one_frame: one_frame, screens: screens.map(&:to_h), start: start,
+            scene_pictures: scene_pictures, scene_colors: scene_colors, scene_sharing: scene_sharing }.compact
         end
 
         # Every scene's sprites and where each one's pictures are, as text to print:
