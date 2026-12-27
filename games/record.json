@@ -3,44 +3,44 @@
     "game": "79f2c562e76590de59629a9c3e78e5e2db30dad83b2e2266763c9ad3d5c83d20",
     "builds": {
       "gba": {
-        "seconds": 59.3,
-        "allocations": 165353174,
-        "readings": 15,
-        "bodies": 79688,
-        "code": 285904,
+        "seconds": 49.6,
+        "allocations": 128184624,
+        "readings": 10,
+        "bodies": 53908,
+        "code": 290604,
         "data": 40377,
-        "instructions": 814971879433,
-        "peak_bytes": 515588096
+        "instructions": 632947560951,
+        "peak_bytes": 458620928
       },
       "snes": {
-        "seconds": 36.0,
-        "allocations": 117575795,
-        "readings": 15,
-        "bodies": 55088,
-        "code": 192119,
-        "data": 23860,
-        "instructions": 538054148986,
-        "peak_bytes": 335085568
+        "seconds": 31.5,
+        "allocations": 87410931,
+        "readings": 10,
+        "bodies": 36688,
+        "code": 192714,
+        "data": 23867,
+        "instructions": 394902783890,
+        "peak_bytes": 322945024
       },
       "genesis": {
-        "seconds": 36.3,
-        "allocations": 117825472,
-        "readings": 15,
-        "bodies": 55088,
-        "code": 130016,
-        "data": 17688,
-        "instructions": 560055347417,
-        "peak_bytes": 328007680
+        "seconds": 29.7,
+        "allocations": 85173400,
+        "readings": 10,
+        "bodies": 36688,
+        "code": 130534,
+        "data": 17696,
+        "instructions": 401460248281,
+        "peak_bytes": 305856512
       },
       "ps1": {
-        "seconds": 54.9,
-        "allocations": 164613685,
-        "readings": 15,
-        "bodies": 79688,
-        "code": 353572,
-        "data": 52788,
-        "instructions": 777818951871,
-        "peak_bytes": 462192640
+        "seconds": 43.9,
+        "allocations": 120983433,
+        "readings": 10,
+        "bodies": 53908,
+        "code": 355576,
+        "data": 52800,
+        "instructions": 566234987695,
+        "peak_bytes": 448184320
       }
     }
   }
