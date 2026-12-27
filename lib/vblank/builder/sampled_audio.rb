@@ -194,8 +194,17 @@ module VBlank
       # piano.play(:C4, :E4, :G4)   # or a chord
       # ```
       #
-      # With `fm:` in place of a recording, the sound is made for you (see FMSounds): a built-in
-      # sound's name, or a Hash of settings.
+      # ### A sound with no recording
+      #
+      # With `fm:` in place of a recording, the sound is made for you. Give it the name of a
+      # built-in sound:
+      #
+      # - `:bell` - a struck bell that rings.
+      # - `:bass` - a low, rough pluck.
+      # - `:electric_piano` - a soft struck key.
+      # - `:ping` - a short, bright tap.
+      # - `:organ` - holds for as long as a song's note does.
+      # - `:strings` - swells in, and holds in the same way.
       #
       # ```ruby sound=play frames=240
       # VBlank.game "DOORBELL", consoles: %i[gba] do
@@ -208,7 +217,87 @@ module VBlank
       # end
       # ```
       #
+      # Three of them in a song:
+      #
+      # ```ruby sound=play frames=480
+      # VBlank.game "CHIME", consoles: %i[gba] do
+      #   screen :tiled, backdrop: rgb(3, 4, 7)
+      #   instrument :bell, fm: :bell
+      #   instrument :keys, fm: :electric_piano
+      #   instrument :low, fm: :bass
+      #   song :tune do
+      #     tempo 112
+      #     voice :melody, plays: :bell do
+      #       note :E5, :quarter
+      #       note :G5, :quarter
+      #       note :C6, :half
+      #       note :A5, :quarter
+      #       note :G5, :quarter
+      #       note :E5, :half
+      #     end
+      #     voice :chords, plays: :keys do
+      #       note :E4, :whole
+      #       note :C4, :whole
+      #     end
+      #     voice :bass, plays: :low do
+      #       note :C2, :half
+      #       note :G2, :half
+      #       note :A2, :half
+      #       note :E2, :half
+      #     end
+      #   end
+      #   play_song :tune
+      #   game_loop do
+      #     wait_vblank
+      #   end
+      # end
+      # ```
+      #
+      # Or give it a Hash of settings, for a sound of your own:
+      #
+      # - `overtone:` (1 to 10) - the character of the sound. 1 is round and warm, 2 is hollow, and
+      #   5 or more sounds like struck glass or metal. Left out, it is 1.
+      # - `brightness:` (0 to 10) - 0 is a plain tone and 10 is harsh. Left out, it is 5.
+      # - `brightness_lasts:` (0.01 to 4.0 seconds) - how long the brightness takes to fade to a
+      #   plain tone. Left out, the sound stays as bright.
+      # - `grit:` (0 to 7) - from smooth to buzzing. Left out, it is 0.
+      # - `starts_in:` (0.0 to 1.0 seconds) - how long the sound takes to reach full loudness. Left
+      #   out, it is loud at once.
+      # - `rings:` (0.05 to 4.0 seconds) - how long the sound takes to die away after it is struck.
+      #   For a sound that holds, it is how long a song's note rings after it ends. Left out, it is 1.0.
+      # - `holds:` (true or false) - whether a song's note keeps sounding for as long as it is held.
+      #   Played with `play`, such a sound is a note of a fixed length that then stops. Left out, it
+      #   is false.
+      #
+      # ```ruby sound=play frames=240
+      # VBlank.game "CHIMES", consoles: %i[gba] do
+      #   chime = instrument :chime, fm: {
+      #     overtone: 3, brightness: 6,
+      #     brightness_lasts: 0.5, rings: 1.2 }
+      #   game_loop do
+      #     after(10) { chime.play(:C5) }
+      #     after(30) { chime.play(:E5) }
+      #     after(50) { chime.play(:G5) }
+      #     after(90) { chime.play(:C6) }
+      #   end
+      # end
+      # ```
+      #
+      # The times are true at the note the sound is made at, which is C4 for your own settings. An
+      # octave up halves them and an octave down doubles them, as with a struck string.
+      #
+      # The sound is made once, while the game builds, and is kept as a recording of about 11
+      # kilobytes for each second of it: 4 to 18 for the built-in sounds, and about 60 for the
+      # longest settings. A Super Nintendo's sound memory holds about 64 kilobytes for all of a
+      # game's sounds together, and a longest sound takes 31 to 33 of them there.
+      #
+      # The consoles do not sound the same. A Game Boy Color plays a recording one bit at a time,
+      # which is much rougher: a struck sound stays loud and then stops. It plays one recording at
+      # a time, while its square and noise voices can still sound. A Game Boy Color and a Sega
+      # Genesis cut off an instrument's last note as it starts a new one.
+      #
       # * `name` - the instrument's name, as a symbol.
+      # * `fm:` - the name of a built-in sound, or a Hash of settings, in place of a recording.
       def instrument(name, pcm: nil, from: nil, rate: nil, note: nil, envelope: nil, holds_from: nil, length: nil,
                      brr: nil, brr_loop: nil, bits: nil, fm: nil, &data_block)
         unless fm.nil?

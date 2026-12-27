@@ -9,7 +9,8 @@ class TestFMSounds < Minitest::Test
   Sounds = VBlank::Audio::TwoOperatorSound
 
   # The bytes of each built-in sound, as they were approved by ear. A change here changes what a
-  # game sounds like.
+  # game sounds like. A new sound is also listed in the comment on `instrument`, where a game's
+  # author reads the names.
   APPROVED = {
     bell: "bcdcec5ce6e552ec65e9bfb777aba8e1d228544c580c33a6a6e1c9bc8db1112a",
     bass: "2d778277953ae6d038ada85e9258e0617dfff8cc57670b290bc940976c0cf77a",
