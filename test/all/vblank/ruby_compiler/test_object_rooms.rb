@@ -173,6 +173,25 @@ class TestObjectRooms < Minitest::Test
     end
   end
 
+  # `@last` is nil until a line further down sets it, so the first reading passes over the line that
+  # makes a ball and sizes the room for the twelve setup made. A later reading finds that line, and
+  # the room has to grow again, or the first new ball finds it full.
+  def test_a_room_sized_for_setup_s_objects_grows_when_a_later_reading_finds_one_made
+    agrees("balls[k % 12] = RoomedBall.new(@last.x) if @last; @last = balls[2] if k == 3", reads: %i[m], passes: 8, on: COMPILER) do
+      balls = Array.new(12) { |i| RoomedBall.new(i) }
+      @last = nil
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        balls[k % 12] = RoomedBall.new(@last.x) if @last
+        @last = balls[2] if k == 3
+        balls.each { |ball| ball.move(1) }
+        m = balls.sum(&:x)
+      end
+    end
+  end
+
   def test_a_struct_kept_past_the_pass_and_changed
     agrees("@spot.x += 1; @spot = RoomedPoint.new(k, k) if k.even?", reads: %i[m], passes: 6, on: COMPILER) do
       @spot = RoomedPoint.new(0, 7)
