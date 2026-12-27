@@ -743,8 +743,50 @@ module VBlank
             # The label of the table of +bg+'s map number +which+, made with the art (#picture_sections).
             def grid_label(bg, which) = (@grids[[bg.object_id, which]] ||= ["tiles grid #{@grids.length}", bg, which]).first
 
+            # SceneryWrites#for_background for a change made on a plane. Where scenes each put
+            # a background of their own on one plane, the change to a scene's background is made
+            # only while its scene is up: the plane holds another's until then, and the scene
+            # comes back with its background as declared (Reference#take_over), with the scroll
+            # the game holds written again (#emit_writes_on_put_up).
+            def for_background_on_plane(node)
+              for_background(node) do |bg|
+                next yield(bg) unless plane_shared_by_scenes?(bg)
+
+                emit_while_scene_up(bg.scene) { yield bg }
+              end
+            end
+
+            # Whether another scene puts a background on the plane +bg+, a scene's own, goes on.
+            def plane_shared_by_scenes?(bg)
+              return false unless bg.scene
+
+              plane = plane_of(bg)
+              @layers.any? do |other, number|
+                number == plane && other.scene && other.scene != bg.scene
+              end
+            end
+
+            # Whether another status bar is declared beside +bar+, a scene's own. The runtime keeps
+            # one top and one setting for covering sprites, the other's while +bar+'s scene is down.
+            def bar_settings_shared?(bar)
+              return false unless bar.scene
+
+              @layers.each_key.any? { |other| other.bar? && other.scene != bar.scene }
+            end
+
+            # The block's code, run only while +scene+ is the scene up.
+            def emit_while_scene_up(scene)
+              down = fresh_label("scene_down")
+              number = Build.int(@scenes.fetch(scene))
+              jump_unless(Build.binop(:==, Build.var_ref(@scene), number), down)
+              yield
+              place_label(down)
+            end
+
             # Reference#exec_scroll_background.
-            def emit_scroll_background(node) = for_background(node) { |bg| emit_scroll_background_on(node, bg) }
+            def emit_scroll_background(node)
+              for_background_on_plane(node) { |bg| emit_scroll_background_on(node, bg) }
+            end
 
             def emit_scroll_background_on(node, bg)
               runtime_call("rt_plane_scroll", [Build.int(plane_of(bg)), node.x, node.y])
@@ -755,10 +797,15 @@ module VBlank
             def emit_place_bar(node)
               for_background(node) do |bg|
                 next unless bg.bar?
+                next emit_bar_settings(node, bg) unless bar_settings_shared?(bg)
 
-                runtime_call("rt_bar_covers", [node.covers]) if node.covers
-                emit_bar_placed_on(node, bg)
+                emit_while_scene_up(bg.scene) { emit_bar_settings(node, bg) }
               end
+            end
+
+            def emit_bar_settings(node, bg)
+              runtime_call("rt_bar_covers", [node.covers]) if node.covers
+              emit_bar_placed_on(node, bg)
             end
 
             # The runtime's one top, whichever bar is up.
@@ -775,7 +822,7 @@ module VBlank
                 written = PickedTile.written(node, number)
                 return written && emit_set_tile(written)
               end
-              for_background(node) { |bg| emit_set_tile_of(bg, node) }
+              for_background_on_plane(node) { |bg| emit_set_tile_of(bg, node) }
             end
 
             def emit_set_tile_of(bg, node)
@@ -843,7 +890,16 @@ module VBlank
             end
 
             # Reference#exec_show_map: a number naming no map leaves the cells alone; the view stays where it was.
-            def emit_show_map(node) = for_background(node) { |bg| emit_show_map_of(bg, node) }
+            # Showing a map puts its plane up, so a scene's background is shown one only while
+            # its scene is up, whether or not another scene uses its plane: a scene with fewer
+            # backgrounds has that plane down.
+            def emit_show_map(node)
+              for_background(node) do |bg|
+                next emit_show_map_of(bg, node) unless bg.scene
+
+                emit_while_scene_up(bg.scene) { emit_show_map_of(bg, node) }
+              end
+            end
 
             def emit_show_map_of(bg, node)
               return emit_show_big_map(bg, node) if big_map?(bg)
