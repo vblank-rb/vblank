@@ -95,10 +95,10 @@ module VBlank
           # this many, a piece keeps its first ones.
           MOST_CORNERS = 24
 
-          # The sides a cell a face in perspective is cut into may have each way, as powers of two of
-          # pixels (#cell_side_shifts): from the least, 8, to the most, 1,024. The most is longer
-          # than any face the chip is sent, clipped to a box 1,023 wide (MOST_TRIANGLE_WIDTH)
-          # and 511 tall, so a face given it that way is not cut that way at all. A face that is one
+          # The sides a cell a face in perspective is cut into may have each way, as powers of two
+          # of pixels (#cell_side_shifts): from the least, 8, to the most, 1,024. The most is longer
+          # than any face the chip is sent, clipped to a box 1,023 wide (MOST_TRIANGLE_WIDTH) and
+          # 511 tall, so a face given it that way is not cut that way at all. A face that is one
           # cell is therefore sent whole, however much of that box it covers.
           LEAST_CELL_SHIFT = 3
           MOST_CELL_SHIFT = 10
@@ -376,7 +376,7 @@ module VBlank
           # its shade is its colour with sixteen bits of fraction: its light held to nought to
           # FillFace::LIGHTEST, times FULL_COLOR, and the light floor added (#light_floor).
           def corner_from_list(x, y, u, v, w, light, spans, levels)
-            shade = levels.zero? ? 0 : Int32.add(Int32.shift_left(light.clamp(0, Nodes::FillFace::LIGHTEST), 7), light_floor(levels))
+            shade = corner_shade(light, levels)
             corner = if spans == Nodes::FillFace::PERSPECTIVE_NONE
                        [x, y, u, v, 0, 0, 0, shade]
                      else
@@ -757,6 +757,14 @@ module VBlank
           # The colour a corner of +shade+ (#corner_from_list) is sent with, the same for red, green and
           # blue: its whole part, held to FULL_COLOR.
           def corner_color(shade) = [Int32.shift_right(shade, 16), FULL_COLOR].min
+
+          # The shade of a corner of light +light+ under a shading of +levels+ levels, nought of
+          # them for a face not lit.
+          def corner_shade(light, levels)
+            return 0 if levels.zero?
+
+            Int32.add(Int32.shift_left(light.clamp(0, Nodes::FillFace::LIGHTEST), 7), light_floor(levels))
+          end
 
           # What the darkest light adds to a corner's colour, with sixteen bits of fraction, for a shading of
           # +levels+ levels: one level's worth of FULL_COLOR. The interpreter shows light 0 at the shading's

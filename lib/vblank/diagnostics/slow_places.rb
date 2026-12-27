@@ -8,8 +8,9 @@ module VBlank
     module SlowPlaces
       WORDS = Ractor.make_shareable({
         pack: "Its place is read from a data pack with `faces_used:`.",
-        lit: "It is drawn lit. Give it `lit: false` to draw it the faster way.",
         points: "Its place has too many points.",
+        point_lights: "The game adds items to its point lights, or takes items from them. Set " \
+                      "them by point (`point_lights[point] = value`) to draw it the faster way.",
         numbers: "A face names a point or a picture that the place does not have. Check the " \
                  "data that the pack unpacks.",
         size: "Its place is too big. A point can be 128 from the middle of the place. " \

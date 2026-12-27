@@ -374,10 +374,11 @@ The Advance and the PlayStation draw a place, lit or not (their pages say how). 
 Nintendo and the Sega Genesis refuse `draw_place` in plain words (see their pages); `screen_spot` works
 on all four.
 
-**The PlayStation's faster way.** A `draw_place` line not lit (a place with no `shading:`, or
-`lit: false`) is drawn by the console's maths chip, many times as fast, with `faces:` or not. In
-perspective, a face far enough away that its picture would not bend is drawn so, and a nearer one
-is cut into pieces the slower way. At the default `view_angle:`, far enough is about four to six
+**The PlayStation's faster way.** A `draw_place` line is drawn by the console's maths chip, many
+times as fast, lit or not, with `faces:` or not. Light the game adds with `point_lights` costs
+little on a drawing where it has not changed; where it has, every face of the place has its
+colours worked out again. In perspective, a face far enough away that its picture would not bend is drawn
+so, and a nearer one is cut into pieces the slower way. At the default `view_angle:`, far enough is about four to six
 times as far ahead as the face is across from corner to corner (farther with
 `perspective: :every_pixel`), so a floor or a wall made of smaller faces is drawn the faster way
 from nearer. The chip draws each face the console's own way, so a corner can land a pixel from
@@ -394,5 +395,5 @@ world `near: 0.5` or more and keep its `view_angle:` wide. A face with a corner 
 reach is drawn the slower way; `rom.profile` does not name a face that is slow only for its
 distance. Every other line is drawn the slower way, and `rom.profile` names it with the reason.
 The two ways can put a shared edge a pixel apart: where faces of a line drawn one way meet faces
-of a line drawn the other (a lit line beside an unlit one, say), a pixel between them can show
-what lies behind.
+of a line drawn the other (a place too big for the faster way beside another, say), a pixel
+between them can show what lies behind.

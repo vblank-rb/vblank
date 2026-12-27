@@ -105,6 +105,9 @@ module VBlank
           # A record's command: a quadrangle, opaque, with a picture shown as it is (psx-spx, "GPU
           # Render Polygon Commands").
           RECORD_COMMAND = 0x2D00_0000
+          # A lit record's command: shaded, four points, opaque, the picture's colours multiplied
+          # by the colour stepped across them (psx-spx, "GPU Render Polygon Commands").
+          LIT_RECORD_COMMAND = 0x3C00_0000
 
           # One triangle the chip is sent: the number of its picture among the place's, and three
           # corners [x, y, u, v] (pixels and the picture's texels).
@@ -130,7 +133,9 @@ module VBlank
           Face = Data.define(:slot, :corners) do
             def self.read(faces, number)
               at = number * PlaceDrawing::FACE_STRIDE
-              corners = Array.new(PlaceDrawing::CORNERS) { |k| faces[at + 1 + (k * PlaceDrawing::CORNER_FIELDS), 3] }
+              corners = Array.new(PlaceDrawing::CORNERS) do |k|
+                faces[at + 1 + (k * PlaceDrawing::CORNER_FIELDS), PlaceDrawing::CORNER_FIELDS]
+              end
               new(slot: faces[at + PlaceDrawing::FACE_SLOT], corners: corners)
             end
 
@@ -158,13 +163,13 @@ module VBlank
           end
 
           # Why the chip's loop does not draw the `draw_place` +line+ of a shape of +points+ (three
-          # numbers each), empty where it does. +:pack+ and +:lit+ are what the line
-          # asks for and the loop does not do yet; +:points+ and +:size+ are what the chip
-          # cannot hold; +:numbers+ is a faces table, +faces+, naming what the place does not
-          # have (.face_numbers_out_of_range?).
+          # numbers each), empty where it does. +:pack+ is what the line asks for and the loop
+          # does not do yet; +:points+ and +:size+ are what the chip cannot hold; +:numbers+ is a
+          # faces table, +faces+, naming what the place does not have
+          # (.face_numbers_out_of_range?).
           def self.slow_reasons(line, points, faces)
             view = line.view
-            asked = { pack: line.faces_used, lit: line.lit,
+            asked = { pack: line.faces_used,
                       points: points.length / PlaceDrawing::POINT_STRIDE > MOST_POINTS,
                       numbers: face_numbers_out_of_range?(line, points, faces) }
             reasons = asked.filter_map { |reason, holds| reason if holds }
@@ -252,6 +257,7 @@ module VBlank
             tables = program.walk.select { |node| node.kind == :table }
             @tables = tables.to_h { |node| [node.name, node.values] }
             @lines = program.walk.select { |node| node.kind == :draw_place && tables_given?(node) }
+            @resized_lists = Accesses.lists_resized_once_made(program.walk)
             @changed_slots = program.walk.select { |node| node.kind == :list_set }
                                     .group_by(&:name)
                                     .transform_values { |writes| writes.map { |write| write.index.kind == :int && write.index.value } }
@@ -280,7 +286,15 @@ module VBlank
             points, faces = %i[points faces].map do |part|
               @tables.fetch(PlaceDrawing.name_of(line.place, part))
             end
-            self.class.slow_reasons(line, points, faces)
+            reasons = self.class.slow_reasons(line, points, faces)
+            reasons << :point_lights if point_lights_move?(line)
+            reasons
+          end
+
+          # Does the game add to or take from the list a lit +line+'s point lights are in? Its
+          # items then move among its slots, and the loop reads each point's from a fixed one.
+          private def point_lights_move?(line)
+            line.lit && line.point_lights && @resized_lists.include?(line.point_lights)
           end
 
           # Draws one `draw_place` on +screen+ (a Reference::Framebuffer), held to its window and to
@@ -319,15 +333,19 @@ module VBlank
             sent_as_one?(request, face, shape_of(picture), turned)
           end
 
-          # The records +line+'s loop reads, eight words a face: +faces+ its place's faces table,
-          # +points+ its points and +pictures+ a Picture for each of its pictures in order.
+          # The records +line+'s loop reads, eight words a face, eleven on a lit line: +faces+ its
+          # place's faces table, +points+ its points, +pictures+ a Picture for each of its pictures
+          # in order, and +levels+ its shading's, nought for a line not lit.
           #
           # Words 0 and 1: the corners' kept points, 1 and 0 then 2 and 3, a half each. Word 2: the
           # texture window. Word 3: the command. Word 4: corner 1's texel, with the colour table.
           # Word 5: corner 0's, with the page. Word 6: corners 2 and 3. Word 7: in perspective,
           # one less than the depths the face is one piece from (.one_piece_depth): with every
           # corner in the window in its low half, and anywhere in the BOX in its high one.
-          def records(line, faces:, points:, pictures:)
+          #
+          # On a lit line word 3 is the command with corner 1's colour, and words 8 to 10 are the
+          # colours of corners 0, 2 and 3 (.corner_colors), each with no light the game adds.
+          def records(line, faces:, points:, pictures:, levels: 0)
             vectors = packed_vectors(line.view, points)
             (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
               face = Face.read(faces, number)
@@ -336,12 +354,39 @@ module VBlank
               c0, c1, c2, c3 = face.points.map { |point| sent_as_is ? (point + 1) * KEPT_POINT_BYTES : 0 }
               t0, t1, t2, t3 = texels(face, picture).map { |u, v| u | (v << 8) }
               window, box = vectors ? one_piece_depths(line.view, face, vectors) : [0, 0]
-              [c1 | (c0 << 16), c2 | (c3 << 16), picture.window, RECORD_COMMAND,
-               t1 | picture.table, t0 | picture.page, t2 | (t3 << 16), window | (box << 16)]
+              words = [c1 | (c0 << 16), c2 | (c3 << 16), picture.window, RECORD_COMMAND,
+                       t1 | picture.table, t0 | picture.page, t2 | (t3 << 16), window | (box << 16)]
+              levels.zero? ? words : lit_words(words, self.class.corner_colors(face, nil, levels))
+            end
+          end
+
+          # The colour of each corner of +face+ under a shading of +levels+ levels, with the
+          # light +point_lights+ adds to its points (nil where the game adds none), a number from
+          # nought to FacePieces::FULL_COLOR for red, green and blue alike, as the interpreter
+          # rounds it (FacePieces.corner_from_list).
+          def self.corner_colors(face, point_lights, levels)
+            corner_lights(face, point_lights).map do |light|
+              FacePieces.corner_color(FacePieces.corner_shade(light, levels))
+            end
+          end
+
+          # The light at each corner of +face+: its own, and what the game adds to its point.
+          def self.corner_lights(face, point_lights)
+            face.corners.map do |point, _, _, light|
+              point_lights ? Int32.add(light, point_lights[point]) : light
             end
           end
 
           private
+
+          # +words+, a record's eight, as a lit line's record: the command a shaded one with the
+          # colour +colors+ has for corner 1, and the other corners' colours after. Three bytes a
+          # colour: red, green and blue.
+          def lit_words(words, colors)
+            c0, c1, c2, c3 = colors.map { |grey| grey * 0x010101 }
+            words[3] = LIT_RECORD_COMMAND | c1
+            words + [c0, c2, c3]
+          end
 
           # What a drawing through +view+ packs +points+ to, a vector each, and the bits of it, or
           # nil for a view with no perspective.
@@ -423,11 +468,14 @@ module VBlank
             shape = shape_of(request.pictures[number].first)
             corners = face.points.map { |point| turned.points[point] }
             if sent_as_one?(request, face, shape, turned)
-              quad_triangles(request.view, corners, texels(face, shape), number)
+              quad_triangles(request, face, corners, texels(face, shape), number)
             else
               clipped_triangles(request, face, corners, shape, number, turned.bits)
             end
           end
+
+          # How many levels the shading +request+ is lit by has, nought for a drawing not lit.
+          def levels_of(request) = request.shading ? request.shading.level_count : 0
 
           # Is +corner+ one the chip draws from: no mark, and in the box?
           def drawable_by_chip?(corner)
@@ -435,10 +483,16 @@ module VBlank
             corner.mark.nil? && corner.x.between?(left, right) && corner.y.between?(top, bottom)
           end
 
-          def quad_triangles(view, corners, texels, number)
-            return [] unless front?(view, corners)
+          def quad_triangles(request, face, corners, texels, number)
+            return [] unless front?(request.view, corners)
 
-            c0, c1, c2, c3 = corners.zip(texels).map { |corner, texel| [corner.x, corner.y, *texel] }
+            sent = corners.zip(texels).map { |corner, texel| [corner.x, corner.y, *texel] }
+            levels = levels_of(request)
+            unless levels.zero?
+              colors = self.class.corner_colors(face, request.point_lights, levels)
+              sent = sent.zip(colors).map { |corner, color| [*corner, color] }
+            end
+            c0, c1, c2, c3 = sent
             [SentTriangle.new(picture: number, corners: [c1, c0, c2]), SentTriangle.new(picture: number, corners: [c0, c2, c3])]
           end
 
@@ -456,28 +510,31 @@ module VBlank
           def clipped_triangles(request, face, corners, picture, number, bits)
             return [] if corners.all?(&:behind?)
 
-            list = clipped_corners(request.view, face, corners, bits)
+            levels = levels_of(request)
+            lights = levels.zero? ? [0, 0, 0, 0] : self.class.corner_lights(face, request.point_lights)
+            list = clipped_corners(request.view, face, corners, lights, bits)
             return [] if list.length < 3
 
             pieces = FacePieces.triangles(corners: list, edges: request.clip,
                                           spans: request.view.perspective, width: picture.width,
-                                          height: picture.height, box: BOX)
+                                          height: picture.height, levels: levels, box: BOX)
             pieces.map { |triangle| SentTriangle.new(picture: number, corners: triangle.corners) }
           end
 
           # The corners a slower face is cut to, as the corner list holds them ([x, y, u, v, w,
           # light], x and y in sixteenths of a pixel), or none for a face seen from behind.
-          def clipped_corners(view, face, corners, bits)
-            uvs = face.corners.map { |_, u, v| [u, v] }
+          def clipped_corners(view, face, corners, lights, bits)
+            # Each corner's place on its picture and its light, the three a cut steps alike.
+            held = face.corners.zip(lights).map { |(_, u, v), light| [u, v, light] }
             if corners.none?(&:mark)
               return [] unless front?(view, corners)
 
-              return corners.zip(uvs).map do |corner, uv|
-                [corner.x * 16, corner.y * 16, *uv, nearness_of(view, corner.depth, bits), 0]
+              return corners.zip(held).map do |corner, (u, v, light)|
+                [corner.x * 16, corner.y * 16, u, v, nearness_of(view, corner.depth, bits), light]
               end
             end
 
-            list = cut_at_near(view, corners, uvs, bits)
+            list = cut_at_near(view, corners, held, bits)
             view.both_sides == 1 || polygon_area(list).positive? ? list : []
           end
 
@@ -487,31 +544,32 @@ module VBlank
             self.class.nearness(depth, bits)
           end
 
-          def cut_at_near(view, corners, uvs, bits)
+          def cut_at_near(view, corners, held, bits)
             near = self.class.near_depth(view.near, bits)
             (0...PlaceDrawing::CORNERS).flat_map do |k|
               after = (k + 1) % PlaceDrawing::CORNERS
-              here = corners[k].behind? ? [] : [screen_corner(view, corners[k], uvs[k], bits)]
+              here = corners[k].behind? ? [] : [screen_corner(view, corners[k], held[k], bits)]
               next here if corners[k].behind? == corners[after].behind?
 
               front, back = corners[k].behind? ? [after, k] : [k, after]
               ends = [corners[front].turned, corners[back].turned]
-              here + [cut_corner(view, *ends, uvs[front], uvs[back], near, bits)]
+              here + [cut_corner(view, *ends, held[front], held[back], near, bits)]
             end
           end
 
-          def screen_corner(view, corner, uv, bits)
+          def screen_corner(view, corner, held, bits)
             x, y = corner.mark ? screen_position(view, *corner.turned) : [corner.x * 16, corner.y * 16]
-            [x, y, *uv, nearness_of(view, corner.turned[2], bits), 0]
+            u, v, light = held
+            [x, y, u, v, nearness_of(view, corner.turned[2], bits), light]
           end
 
           # The corner where the edge from a corner in front to one behind crosses the near limit.
-          def cut_corner(view, front, back, front_uv, back_uv, near, bits)
+          def cut_corner(view, front, back, front_held, back_held, near, bits)
             share = Int32.div_fix(Int32.sub(near, front[2]), Int32.sub(back[2], front[2]), 16)
             between = ->(from, to) { Int32.add(from, Int32.mul_fix(Int32.sub(to, from), share, 16)) }
             x, y = screen_position(view, between.call(front[0], back[0]), between.call(front[1], back[1]), near)
-            [x, y, between.call(front_uv[0], back_uv[0]), between.call(front_uv[1], back_uv[1]),
-             nearness_of(view, near, bits), 0]
+            u, v, light = front_held.zip(back_held).map { |from, to| between.call(from, to) }
+            [x, y, u, v, nearness_of(view, near, bits), light]
           end
 
           # Where the processor puts a turned point on the screen, in sixteenths of a pixel.

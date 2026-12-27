@@ -13,9 +13,10 @@ module VBlank
           #
           # The data made for them: a record for each line; a place's points packed as the chip
           # reads them, for each number of fraction bits a line of it packs them with; its faces'
-          # records (PlaceFaces#records), for each list of pictures, and in perspective for each
-          # view its lines see it through, since the depths a face is one piece from depend on the
-          # view; and in RAM, the points as the last drawing turned them.
+          # records (PlaceFaces#records), for each list of pictures, for lines lit and not, and in
+          # perspective for each view its lines see it through, since the depths a face is one
+          # piece from depend on the view; and in RAM, the points as the last drawing turned them,
+          # and the light last written into lit records where the game adds light to points.
           module PlaceLoop
             # Which of Runtime::PlaceLoop's loops the lines written so far call for, or none.
             def loop_variants
@@ -131,11 +132,41 @@ module VBlank
                 middle_y: view.middle_y, focal: distance * PlaceDrawing::SUBPIXEL,
                 both_sides: view.both_sides,
                 spans: view.perspective,
+                record_bytes: Runtime::PlaceLoop::Variant.of(line).record_bytes,
+                **line_light_words(line, records_label),
                 coarse_cut_mask: coarse_cut_mask(PlaceFaces.near_depth(view.near, bits), distance),
                 list: line.faces ? @lists.fetch(line.faces).address : 0,
                 listed: line.faces ? listed_records_address(line.faces) : 0,
                 turn_view: turn_view_number(line, bits) }
                 .fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
+            end
+
+            # A line's words for its light: the light floor, nought on a line not lit; and where the
+            # game adds light to the place's points, where those numbers are, where the records
+            # +records_label+ keeps what they were last written with, and how many there are.
+            def line_light_words(line, records_label)
+              lit = line.lit
+              words = { light_floor: lit ? FacePieces.light_floor(shading_levels(line)) : 0,
+                        lights: 0, lights_copy: 0, light_count: 0 }
+              return words unless lit && lights_written?(line.point_lights)
+
+              list = @lists.fetch(line.point_lights)
+              slot = slot_place(list)
+              raise LoweringError, "a place's point lights are not words" unless slot.width == 4 && slot.stride == 4
+
+              count = table_values(PlaceDrawing.name_of(line.place, :points)).length / PlaceDrawing::POINT_STRIDE
+              records_label[:copy] ||= @memory.reserve("the light written into #{records_label[:label]}", count * 4)
+              words.merge(lights: first_slot_at(list), lights_copy: records_label[:copy], light_count: count)
+            end
+
+            def shading_levels(line) = shading_named(line.shading).levels.length
+
+            # Does any statement write the list +name+ but the one that makes it, which leaves it
+            # all nought?
+            def lights_written?(name)
+              @lists_written ||= Accesses.names(*@program.walk.reject { |node| node.kind == :list_new }
+                                                             .map(&:own_lists_written))
+              @lists_written.include?(name.to_sym)
             end
 
             # All ones where a cut's rounding is too coarse for the loop to pass over a face out of
@@ -154,7 +185,7 @@ module VBlank
               straight = view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
               seen = [bits, view.middle_x, view.middle_y, view.focal, view.perspective]
               seen = [] if straight
-              [line.place, line.pictures.to_a, seen]
+              [line.place, line.pictures.to_a, seen, line.lit ? line.shading : nil]
             end
 
             # A number, from one, for all that a line turns its place's points by: lines with the
@@ -235,7 +266,8 @@ module VBlank
               faces = table_values(PlaceDrawing.name_of(line.place, :faces))
               points = table_values(PlaceDrawing.name_of(line.place, :points))
               asm.label(label)
-              records = place_faces.records(line, faces: faces, points: points, pictures: pictures)
+              records = place_faces.records(line, faces: faces, points: points, pictures: pictures,
+                                                  levels: line.lit ? shading_levels(line) : 0)
               asm.data_words(*records.flatten)
               asm.label("#{label} end")
             end
