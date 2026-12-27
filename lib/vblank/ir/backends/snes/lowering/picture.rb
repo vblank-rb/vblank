@@ -2046,6 +2046,7 @@ module VBlank
               emit_scene_colors(scene, arrival)
               arrival.map_choices.each { |var| store_number(place_of(var), 0) }
               emit_first_maps_shown(arrival.scenery)
+              emit_left_cells_dropped(scene, arrival)
               arrival.scenery.each { |bg| emit_put_up(bg, arriving: true) }
               emit_boxes_forgotten(arrival)
               ((0...@scene_layers).to_a - arrival.scenery.map { |bg| layer_of(bg) }).each do |layer|
@@ -2054,6 +2055,18 @@ module VBlank
               end
               runtime_call("rt_bar_gone", []) if scene_bars? && arrival.scenery.none?(&:held_to_rows?)
               emit_bar_beside_arrival(arrival)
+            end
+
+            # A layer keeps the cells set on it for the blank, which copies them after the maps. So
+            # cells another scene's background was given earlier in the pass are taken out before
+            # +arrival+'s maps and empty grids go up, or they would land on them. Before, since a
+            # layer with two places for its map is asked where its map is now.
+            def emit_left_cells_dropped(scene, arrival)
+              return unless @handover.cells_left_by_other_scenes?(scene)
+
+              (arrival.scenery.map { |bg| layer_of(bg) } | (0...@scene_layers).to_a).each do |layer|
+                drop_layer_queued_cells(layer)
+              end
             end
 
             # The layers some scene bends and the one taking over does not: their rows go straight.
@@ -2163,7 +2176,7 @@ module VBlank
             end
 
             # Reference#exec_set_tile_block: its cells one by one, as its children write them.
-            def emit_set_tile_block(node) = emit_children(node)
+            def emit_set_tile_block(node) = emit_block_while_change_shows(background_declared_for(node)) { emit_children(node) }
 
             # Reference#exec_set_tile: a tile the background does not have changes nothing, and nor
             # does a place outside its map. A tile picked by a number known now is that tile
@@ -2173,7 +2186,9 @@ module VBlank
                 written = PickedTile.written(node, number)
                 return written && emit_set_tile(written)
               end
-              for_background(node) { |bg| node.picked? ? emit_set_picked_tile_on(node, bg) : emit_set_tile_on(node, bg) }
+              for_background_change(node) do |bg|
+                node.picked? ? emit_set_picked_tile_on(node, bg) : emit_set_tile_on(node, bg)
+              end
             end
 
             def emit_set_tile_on(node, bg)
@@ -3032,7 +3047,7 @@ module VBlank
 
             # Reference#exec_show_map: a number naming no map leaves the cells alone; the view stays
             # where it was.
-            def emit_show_map(node) = for_background(node) { |bg| emit_show_map_on(node, bg) }
+            def emit_show_map(node) = for_background_change(node) { |bg| emit_show_map_on(node, bg) }
 
             # A background's map handed over replaces the cells the game changed on it in the same pass
             # (Reference#exec_show_map keeps no cell changed before it), so the cells queued for the
@@ -3041,10 +3056,12 @@ module VBlank
             # (`show_map_now`). A background no line sets a cell of has none queued, so its map
             # change calls nothing. The cells of other layers stay (Runtime::Picture#emit_cells_drop).
             def drop_queued_cells(bg)
-              return unless @set_tiles_by_name.key?(bg.name)
+              drop_layer_queued_cells(layer_of(bg)) if @set_tiles_by_name.key?(bg.name)
+            end
 
+            # Every cell queued for +layer+'s map, taken out.
+            def drop_layer_queued_cells(layer)
               @cells_dropped = true
-              layer = layer_of(bg)
               # Where the layer's map can be in one of two places, the routine is given the layer's
               # entry in Runtime::Picture::MAP_PLACES, not the word its map starts at.
               from = @placed_layers.empty? ? map_start_of(layer) : layer * Runtime::Picture::MAP_PLACE_BYTES

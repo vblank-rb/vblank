@@ -17,12 +17,15 @@ module VBlank
       # The statements that change a background's cells or map.
       CHANGES = %i[set_tile set_tile_block show_map].freeze
 
+      # Those of them that change cells, which a console can keep for the blank.
+      CELL_CHANGES = %i[set_tile set_tile_block].freeze
+
       # Can a change to +background+ run while its scene is not the one up? Never for a background
       # no scene declares, or one a scene paints on a bitmap screen.
-      def change_can_run_while_down?(background)
+      def change_can_run_while_down?(background, kinds = CHANGES)
         return false unless background.scene && on_arrival?(background)
 
-        changes_of(background.name).any? do |change|
+        changes_of(background.name, kinds).any? do |change|
           routines_asking(change).any? do |routine|
             routine.nil? || (routines_beside(background.scene).include?(routine) &&
                              !own_declaration_in?(routine, background))
@@ -38,15 +41,15 @@ module VBlank
         (video_memory_shared? || background.of_scene_class) && change_can_run_while_down?(background)
       end
 
-      # Can a change to another scene's background be waiting for the blank as +scene+ takes over?
-      # One made while its own scene was still up is, where another is picked before that blank. A
-      # console that keeps cells for the blank drops them then.
-      def changes_left_by_other_scenes?(scene)
+      # Can cells of another scene's background be waiting for the blank as +scene+ takes over?
+      # Cells set while their own scene was still up are, where another is picked before that
+      # blank. A console that keeps cells for the blank drops them then.
+      def cells_left_by_other_scenes?(scene)
         video_memory_shared? && @scenery.any? do |background|
           next false unless background.scene && background.scene != scene
 
-          change_can_run_while_down?(background) ||
-            (picked_again_before_blank? && changes_of(background.name).any?)
+          change_can_run_while_down?(background, CELL_CHANGES) ||
+            (picked_again_before_blank? && changes_of(background.name, CELL_CHANGES).any?)
         end
       end
 
@@ -70,10 +73,10 @@ module VBlank
         line.name if line&.kind == :func
       end
 
-      # Every statement of the program that changes the background +name+.
-      def changes_of(name)
+      # Every statement of the program of one of +kinds+ that changes the background +name+.
+      def changes_of(name, kinds)
         @changes ||= @program.walk.select { |node| CHANGES.include?(node.kind) }.group_by(&:name)
-        @changes.fetch(name, [])
+        @changes.fetch(name, []).select { |node| kinds.include?(node.kind) }
       end
 
       # Is +routine+ a scene that declares a background of +background+'s name itself? A change

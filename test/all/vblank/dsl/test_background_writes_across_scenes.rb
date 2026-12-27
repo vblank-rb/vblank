@@ -650,7 +650,7 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
   end
 
   # A map handed to each scene's background on the passes the scene changes, before the change and
-  # after it, and a cell of the map handed over. Scene two is up on pass 2 as well.
+  # after it, and cells of the maps handed over. Scene two is up on pass 2 as well.
   private def maps_handed_on_the_passes_the_scene_changes
     test = self
     one = { a: stripes(%w[g r]), b: stripes(%w[r w]) }
@@ -671,7 +671,9 @@ class TestBackgroundWritesAcrossScenes < Minitest::Test
         if pass == 4
           first.show_map :b
           second.show_map :d
+          first.set_tile 3, 3, "b"
         end
+        second.set_tile 5, 5, "b" if pass == 8
         mode = 1 if pass == 4
         mode = 0 if pass == 8
         case mode

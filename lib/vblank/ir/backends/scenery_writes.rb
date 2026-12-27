@@ -38,6 +38,16 @@ module VBlank
           end
         end
 
+        # #for_background for a change to the cells or the map, made only while the background's
+        # scene is up where the line can run with another up (#emit_while_change_shows). A change
+        # whose scene is not known is tested already, one scene at a time.
+        def for_background_change(node)
+          bg = background_declared_for(node)
+          return for_background(node) { |own| yield own } unless bg
+
+          emit_while_change_shows(bg) { yield bg }
+        end
+
         # The block's code, a change to the cells or the map of +bg+. Where the line can run while
         # the background's scene is down (IR::DownSceneChanges), it is made only while that scene is
         # up: its layer and its stretch of video memory hold another's the rest of the time.
