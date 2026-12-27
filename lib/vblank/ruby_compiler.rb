@@ -518,11 +518,13 @@ module VBlank
 
     # The block to read the game again with, knowing +known+, after the reading of +block+ on
     # +builder+: the reads that reading left unproven are tried as nil in it. Not where the build
-    # has settled once, which tries them one settling at a time (.settle). Nor after a reading whose
-    # walk refused a line: that refusal was there without the next tries, so the build is most
-    # likely refused at the end, and each try would be one more to take back first.
+    # has settled once, which tries them one settling at a time (.settle). Nor after a reading that
+    # refused a line, by the walk or by a verb. A nil tried beside it can change what the refused
+    # line hands its verb (a number worked out becomes a variable that keeps it), and the verb would
+    # then take it. A later reading can lift a verb's refusal, of a place read as setup left it; the
+    # tries then start one reading later.
     def read_again_trying(block, builder, known)
-      none = block.stops_kept || block.early_tries_refused? || builder.walk_refused_line? || Ractor.current[:ruby_compiler_early_tries] == false
+      none = block.stops_kept || block.early_tries_refused? || builder.line_refused? || Ractor.current[:ruby_compiler_early_tries] == false
       tried = none ? [] : builder.nil_answers.unproven
       sites = builder.compiled_places.nil_answers_to_try(tried).to_set(&:site)
       return block.rebuilt_with(known: known) if sites.empty?

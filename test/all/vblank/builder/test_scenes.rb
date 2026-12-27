@@ -444,6 +444,23 @@ class TestScenes < Minitest::Test
     end
   end
 
+  # A line refused in one reading is refused in the next, though the game shows enough to build.
+  def test_a_hash_of_scenes_picked_by_an_item_is_refused_in_a_game_with_a_sprite
+    error = assert_raises(ArgumentError) do
+      number = ->(at) { [1, at][at] }
+      VBlank.build("PICKED", console: :gba, out: nil, err: nil) do
+        screen :tiled
+        image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
+        sprite :dot, at: [0, 0]
+        at = 0
+        scene(:title) { at = 1 }
+        game_loop { call({ 1 => :title }, number: number.call(at)) }
+      end
+    end
+
+    assert_match(/keep the number in a game variable/, error.message)
+  end
+
   def test_a_hash_of_scenes_and_funcs_together_is_a_friendly_error
     error = assert_raises(ArgumentError) do
       builder = Builder.new
