@@ -158,7 +158,7 @@ module VBlank
       # or a stop tested for?
       def unseen?(statement, name)
         case statement.kind
-        when :set then statement.var != name && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
+        when :set, :add then statement.var != name && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
         when :if then statement.else.nil? && statement.children.all? { |inner| inner.kind == :stop || unseen?(inner, name) }
         else false
         end

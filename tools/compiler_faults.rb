@@ -238,6 +238,8 @@ module CompilerFaults
           "nil_operators"),
     fault("a place both sides of || show is not nil is taken as maybe nil", "nil_calls",
           "next one unless several", "next unless several", "either_test_narrows_cost"),
+    fault("a place wrapped between a read and its use is taken to show something", "nil_answers",
+          "when :set, :add then", "when :set then", "two_reads_then_use_cost"),
     fault("an answer put in a place is not followed there", "kinds", "@builder.nil_answers.flow(value, @handle)", "", "nil_answers"),
     # Order of evaluation.
     fault("the right side of && runs whatever the left gave", "branches", "unless acts?(written) || (made?(@self) && @self.building?)", "unless made?(@self) && @self.building?",
