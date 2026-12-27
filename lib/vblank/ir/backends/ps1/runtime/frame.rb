@@ -219,12 +219,13 @@ module VBlank
               asm.label("rt_interrupt_blank_wakes") if sound # where the blank's interrupt asks for its wakes (PS1::SoundClock)
               asm.jal("rt_sound_blank") if sound # the sound program's wake, after the pads' reading has begun
               asm.label("rt_interrupt_done")
+              emit_return_address_past_gte_command(asm) if asm.gte?
               asm.lw(:t0, saved + (KEPT_REGISTERS.size * 4), :gp)
               asm.lw(:t1, saved + ((KEPT_REGISTERS.size + 1) * 4), :gp)
               asm.mthi(:t0)
               asm.mtlo(:t1)
               KEPT_REGISTERS.each_with_index { |name, i| asm.lw(name, saved + (i * 4), :gp) }
-              asm.mfc0(:k0, R3000::COP0_EPC)
+              asm.mfc0(:k0, R3000::COP0_EPC) unless asm.gte?
               asm.jr(:k0) { asm.rfe }
               emit_interrupt_counting(asm, h) if counting
             end
@@ -240,10 +241,36 @@ module VBlank
               asm.lui(:k0, h::IO >> 16)
               asm.li(:t0, ~h::IRQ_VBLANK & 0xFFFF_FFFF)
               asm.sw(:t0, h::I_STAT & 0xFFFF, :k0)
+              emit_return_address_past_gte_command(asm) if asm.gte?
               asm.lw(:t0, -4, :sp)
               asm.addiu(:k1, :k1, 1)
-              asm.mfc0(:k0, R3000::COP0_EPC)
+              asm.mfc0(:k0, R3000::COP0_EPC) unless asm.gte?
               asm.jr(:k0) { asm.rfe }
+            end
+
+            # The address to go back to, in k0: where the interrupt stopped the program, moved on
+            # past a command of the maths chip. Made before t0 is given back, which the look uses.
+            def emit_return_address_past_gte_command(asm)
+              asm.mfc0(:k0, R3000::COP0_EPC)
+              emit_step_past_gte_command(asm, :t0)
+            end
+
+            # k0, the address the interrupt stopped the program at, moved on by one instruction
+            # where that instruction is a command of the maths chip. An interrupt that lands on one
+            # lets the command run and still names it as the place to go back to, so going back
+            # there would run it twice (psx-spx, "CPU Specifications", on an interrupt that lands on
+            # a command of the chip). A command is the only instruction with 4Ah or 4Bh in its top
+            # byte: moves to and from the chip have 48h, and loads and stores of its registers
+            # others. A command is never in a branch's slot (R3000 refuses it), so the address is
+            # always the command's own. +scratch+ is changed. It is its own method so that a test
+            # can hand it any address: no emulator interrupts there.
+            def emit_step_past_gte_command(asm, scratch)
+              asm.lw(scratch, 0, :k0)
+              asm.srl(scratch, scratch, 25)
+              asm.xori(scratch, scratch, GTE::COMMAND_PREFIX >> 25)
+              asm.sltiu(scratch, scratch, 1)
+              asm.sll(scratch, scratch, 2)
+              asm.addu(:k0, :k0, scratch)
             end
 
             # The end of a pass: count it, move on what keeps time by the frame, mark the game as waiting,
@@ -453,7 +480,7 @@ module VBlank
             # VBLANK: one that did would be missed by the wait and counted from the blank before. The
             # timer's count turns round at 16 bits, and so does the difference.
             def emit_end_lines_store(asm, at, sound)
-              asm.mtc0(:zero, R3000::COP0_STATUS)
+              asm.interrupts_off
               emit_sound_ending(asm, at) if sound
               asm.lui(:t1, Console::PS1Hardware::IO >> 16)
               asm.lw(:t2, at.call(BLANK_LINE), :gp)
@@ -466,8 +493,7 @@ module VBlank
               asm.addu(:t1, :t1, :gp)
               asm.sh(:t0, at.call(END_LINES), :t1)
               asm.sw(:zero, at.call(VBLANK), :gp)
-              asm.li(:t0, Console::PS1Hardware::SR_INTERRUPTS_ON)
-              asm.mtc0(:t0, R3000::COP0_STATUS)
+              asm.interrupts_on
             end
 
             # rt_show_pass: the pass on the screen, and SHOWN saying so. The first time, the picture is
@@ -573,7 +599,7 @@ module VBlank
             # press it reads cannot fall between the two.
             def emit_read_buttons(asm, memory, at)
               asm.label("rt_read_buttons")
-              asm.mtc0(:zero, R3000::COP0_STATUS)
+              asm.interrupts_off
               asm.lw(:t0, at.call(PAD_PRESSED), :gp)
               asm.sw(:zero, at.call(PAD_PRESSED), :gp)
               asm.sw(:t0, at.call(PRESSED), :gp)
@@ -581,8 +607,7 @@ module VBlank
               asm.lw(:t2, at.call(FRAMES), :gp)
               asm.sw(:t0, at.call(HELD), :gp)
               Pads.emit_taken_for_pass(asm, memory, at)
-              asm.li(:t0, Console::PS1Hardware::SR_INTERRUPTS_ON)
-              asm.mtc0(:t0, R3000::COP0_STATUS)
+              asm.interrupts_on
               asm.lw(:t1, at.call(FRAMES_MARK), :gp)
               asm.sw(:t2, at.call(FRAMES_MARK), :gp)
               asm.subu(:t1, :t2, :t1)

@@ -213,10 +213,9 @@ module VBlank
                 asm.label("#{routine}_unbroken")
                 asm.addiu(:sp, :sp, -4)
                 asm.sw(:ra, 0, :sp)
-                asm.mtc0(:zero, R3000::COP0_STATUS)
+                asm.interrupts_off
                 asm.jal(routine)
-                asm.li(:t0, Console::PS1Hardware::SR_INTERRUPTS_ON)
-                asm.mtc0(:t0, R3000::COP0_STATUS)
+                asm.interrupts_on
                 asm.lw(:ra, 0, :sp)
                 asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
               end

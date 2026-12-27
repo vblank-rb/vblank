@@ -33,6 +33,10 @@ module VBlank
             # Lowering#sections has made every routine, since a picture is registered as its fill is made.
             def fills_faces? = face_pictures.any?
 
+            # Whether the game draws a place, which is what turns the maths chip on for it
+            # (PS1::GTE).
+            def draws_places? = @draws_places ||= @program.walk.any? { |node| node.kind == :draw_place }
+
             # The routines that call a routine filling a face in its own body, then those filling one, then those
             # they call, by name: they go straight after the runtime's face routines (Runtime::Faces.section), in
             # that order, ahead of the game's tables and its other routines.

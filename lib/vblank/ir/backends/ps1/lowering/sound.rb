@@ -222,14 +222,13 @@ module VBlank
 
             # ...its writes and its log entry, made where the game says it, the interrupt held off.
             def emit_enabled_entry(entry)
-              @asm.mtc0(:zero, R3000::COP0_STATUS)
+              @asm.interrupts_off
               SPUWrites.for_entry(entry, sound_voicing).each do |write|
                 routine, numbers = Runtime::Sound.call_for(write)
                 runtime_call(routine, numbers.map { |number| Build.int(number) })
               end
               runtime_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
-              @asm.li(:t0, Console::PS1Hardware::SR_INTERRUPTS_ON)
-              @asm.mtc0(:t0, R3000::COP0_STATUS)
+              @asm.interrupts_on
             end
 
             # Reference#exec_beep: the beep resolved as the interpreter resolves it.

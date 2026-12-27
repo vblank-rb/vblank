@@ -38,7 +38,7 @@ module VBlank
             def emit(asm, memory, main:, counted: false)
               h = Console::PS1Hardware
               asm.label("rt_boot")
-              asm.mtc0(:zero, R3000::COP0_STATUS) # every interrupt off
+              asm.interrupts_off # every interrupt off
               asm.li(:sp, Memory::STACK_TOP)
               asm.li(:gp, Memory::BASE)
               asm.lui(:fp, Memory::SCRATCHPAD_FIRST >> 16)
@@ -193,7 +193,7 @@ module VBlank
                 asm.sw(:t0, 0, :t1)
               end
               every = lambda do |label, step|
-                asm.lui(:t2, h::SR_ISOLATE_CACHE >> 16)
+                asm.lui(:t2, asm.status_word(h::SR_ISOLATE_CACHE) >> 16)
                 asm.mtc0(:t2, R3000::COP0_STATUS)
                 asm.nop # an instruction for the change to take hold before the first store
                 asm.move(:t3, :zero)
@@ -201,7 +201,7 @@ module VBlank
                 asm.sw(:zero, 0, :t3)
                 asm.addiu(:t3, :t3, step)
                 asm.bne(:t3, :t4, label)
-                asm.mtc0(:zero, R3000::COP0_STATUS)
+                asm.interrupts_off
                 asm.nop
               end
               asm.la(:t0, "rt_cache_uncached")
@@ -296,15 +296,14 @@ module VBlank
               asm.li(:k1, 1)
               asm.li(:t0, h::IRQ_VBLANK)
               asm.sw(:t0, h::I_MASK & 0xFFFF, :s1)
-              asm.li(:t0, h::SR_INTERRUPTS_ON)
-              asm.mtc0(:t0, R3000::COP0_STATUS)
+              asm.interrupts_on
             end
 
             # The blanks counted in k1 become FRAMES, and k1 nought hands the interrupt its whole work, with
             # every interrupt held off meanwhile; #emit_interrupts_on lets them in again, a blank that began
             # meanwhile still waiting.
             def emit_counting_handed_over(asm, memory)
-              asm.mtc0(:zero, R3000::COP0_STATUS)
+              asm.interrupts_off
               asm.addiu(:t0, :k1, -1)
               asm.sw(:t0, Runtime.at(memory, Frame::FRAMES), :gp)
               asm.move(:k1, :zero)
@@ -326,8 +325,7 @@ module VBlank
               end
               asm.li(:t0, h::IRQ_VBLANK | h::IRQ_PAD | h::IRQ_TIMER2 | (timer ? h::IRQ_TIMER1 : 0))
               asm.sw(:t0, h::I_MASK & 0xFFFF, :t1)
-              asm.li(:t0, h::SR_INTERRUPTS_ON)
-              asm.mtc0(:t0, R3000::COP0_STATUS)
+              asm.interrupts_on
             end
           end
         end

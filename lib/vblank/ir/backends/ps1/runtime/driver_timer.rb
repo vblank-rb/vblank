@@ -153,12 +153,9 @@ module VBlank
               asm.jr(:ra)
             end
 
-            def emit_interrupts_off(asm) = asm.mtc0(:zero, R3000::COP0_STATUS)
+            def emit_interrupts_off(asm) = asm.interrupts_off
 
-            def emit_interrupts_on(asm)
-              asm.li(:t0, h::SR_INTERRUPTS_ON)
-              asm.mtc0(:t0, R3000::COP0_STATUS)
-            end
+            def emit_interrupts_on(asm) = asm.interrupts_on
 
             # rt_timer_start, as the first pass's end is served, with interrupts off: the clock set
             # from the blank that ended the pass, which is blank FRAMES_TAKEN.

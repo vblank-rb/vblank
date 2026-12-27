@@ -502,7 +502,7 @@ module VBlank
           # changes ra. +routine+ is what it is to the author.
           def routine_section(label, body, routine:)
             @section_routines[label] = routine
-            @asm = R3000.new(label, holds: ROUTINES_HOLDING)
+            @asm = R3000.new(label, holds: ROUTINES_HOLDING, gte: draws_places?)
             @stored = nil
             @index_faults = {}
             @routine = label

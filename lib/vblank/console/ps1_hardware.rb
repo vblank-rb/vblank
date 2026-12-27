@@ -147,6 +147,9 @@ module VBlank
       # The status register's bits: the hardware interrupt line (IM2, which every one of the ports'
       # interrupts comes in on) and interrupts on (IEc).
       SR_INTERRUPTS_ON = (1 << 10) | 1
+      # ...and the bit that lets a program use the maths chip, coprocessor 2 (CU2). Unset, the
+      # chip's instructions stop the processor with an exception.
+      SR_GTE_ON = 1 << 30
 
       # --- the graphics chip ---
       # GP1 commands: the command in the top byte, its setting below.

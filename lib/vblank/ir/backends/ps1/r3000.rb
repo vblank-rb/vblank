@@ -38,6 +38,16 @@ module VBlank
         # ADD and ADDI stop the processor with an exception when the sum overflows, which a game's number
         # never must (it wraps, IR::Int32). This assembler only has ADDU, ADDIU and SUBU, which wrap.
         #
+        # The maths chip (PS1::GTE) has registers of its own, moved to and from by MTC2, MFC2, CTC2,
+        # CFC2, LWC2 and SWC2, and commands. It too gives the processor no time to think (psx-spx,
+        # "Geometry Transformation Engine (GTE)"): what MFC2 or CFC2 moves arrives one instruction
+        # late, and a register written takes two instructions, or three for IRGB, before a command
+        # or a read of the chip can see it. The processor waits for a command still running before
+        # it reads the chip or starts another; psx-spx says nothing of a register written then, so
+        # a read has to come between. Here the assembler refuses, and puts nothing in but the NOP a
+        # label needs after MFC2 or CFC2, as after a load: the code that drives the chip is counted
+        # by hand, and has something better than a NOP to put there.
+        #
         # An Assembler writes one Section: a run of bytes with names for places in it (labels) and holes
         # still to fill (fixups) where an instruction names a place that may be in another section. The
         # Linker puts the sections in RAM and fills the holes.
@@ -91,9 +101,22 @@ module VBlank
           COP0_CAUSE = 13
           COP0_EPC = 14
 
+          # The instructions a register written to the maths chip needs before a command or a read
+          # sees it.
+          GTE_WRITE_SPACING = 2
+          # And IRGB, which fills IR1 to IR3: IR3 is ready after two, IR1 and IR2 after three
+          # (psx-spx, "IRGB").
+          GTE_IRGB_SPACING = 3
+          # The moves between the processor's registers and the chip's, by their rs field: from and
+          # to its data registers, then its control registers.
+          COP2_MOVES = { mfc2: 0x00, cfc2: 0x02, mtc2: 0x04, ctc2: 0x06 }.freeze
+
           attr_reader :bytes
 
-          def initialize(name, home: :any, holds: nil)
+          # +gte+ for code of a program that uses the maths chip: each write of the status register
+          # this assembler makes (#interrupts_off, #interrupts_on) then keeps the chip turned on.
+          def initialize(name, home: :any, holds: nil, gte: false)
+            @gte = gte
             @name = name
             @home = home
             @holds = holds
@@ -102,6 +125,11 @@ module VBlank
             @fixups = []
             @loaded = nil
             @since_hi_lo = 2
+            @moved_from_gte = nil
+            @since_gte_write = GTE_WRITE_SPACING
+            @since_irgb_write = GTE_IRGB_SPACING
+            @command_may_run = false
+            @in_delay_slot = false
             @slot_filler = nil
             @next_is_in_slot = false
           end
@@ -116,7 +144,7 @@ module VBlank
             name = name.to_s
             raise Error, "label #{name} is placed twice" if @labels.key?(name)
 
-            emit_word(0) if @loaded
+            emit_word(0) if @loaded || @moved_from_gte
             @labels[name] = here
             @last_label_at = here
             name
@@ -284,6 +312,65 @@ module VBlank
             delay == :none ? leave_slot_to_next_instruction : fill_delay_slot(filler, slot)
           end
 
+          # --- the maths chip ---
+          #
+          # Its registers are named as the model names them (GTE::DATA_REGISTERS,
+          # GTE::CONTROL_REGISTERS), and a command is run by its word (GTE.command_word).
+
+          def mtc2(rt, name) = write_gte(move_word(:mtc2, rt, GTE::DATA_REGISTERS.fetch(name)), name, reads: [rt])
+          def ctc2(rt, name) = write_gte(move_word(:ctc2, rt, GTE::CONTROL_REGISTERS.fetch(name)), name, reads: [rt])
+          def mfc2(rt, name) = read_gte(:mfc2, rt, GTE::DATA_REGISTERS.fetch(name))
+          def cfc2(rt, name) = read_gte(:cfc2, rt, GTE::CONTROL_REGISTERS.fetch(name))
+
+          # A word of memory straight into one of the chip's data registers, and out of one.
+          def lwc2(name, distance, base)
+            refuse_distance!(:lwc2, distance)
+            write_gte(0xC800_0000 | (register(base) << 21) | (GTE::DATA_REGISTERS.fetch(name) << 16) | (distance & 0xFFFF),
+                      name, reads: [base])
+          end
+
+          def swc2(name, distance, base)
+            refuse_distance!(:swc2, distance)
+            refuse_gte_write_too_recent!("swc2")
+            emit(0xE800_0000 | (register(base) << 21) | (GTE::DATA_REGISTERS.fetch(name) << 16) | (distance & 0xFFFF),
+                 reads: [base])
+            @command_may_run = false
+          end
+
+          # Runs a command. The processor waits by itself for one still running.
+          def gte(word)
+            refuse_in_delay_slot!("a command of the maths chip")
+            refuse_gte_write_too_recent!("a command of the maths chip")
+            emit(word)
+            @command_may_run = true
+          end
+
+          # --- the status register ---
+          #
+          # Every write of it goes through these, so the bit that keeps the maths chip on is in
+          # each.
+
+          def gte? = @gte
+
+          # +bits+ for the status register, with the maths chip's kept on for a program that uses
+          # it.
+          def status_word(bits) = @gte ? bits | Console::PS1Hardware::SR_GTE_ON : bits
+
+          # Every interrupt off. With the chip to keep on this takes `at`, which holds nothing from
+          # one statement to the next.
+          def interrupts_off
+            return mtc0(:zero, COP0_STATUS) unless @gte
+
+            lui(:at, Console::PS1Hardware::SR_GTE_ON >> 16)
+            mtc0(:at, COP0_STATUS)
+          end
+
+          # The interrupts the runtime takes let through, by way of +register+.
+          def interrupts_on(register = :t0)
+            li(register, status_word(Console::PS1Hardware::SR_INTERRUPTS_ON))
+            mtc0(register, COP0_STATUS)
+          end
+
           # --- the system ---
 
           def mfc0(rt, cop0)
@@ -302,6 +389,54 @@ module VBlank
           def nop = emit_word(0)
 
           private
+
+          def move_word(op, rt, number) = 0x4800_0000 | (COP2_MOVES.fetch(op) << 21) | (register(rt) << 16) | (number << 11)
+
+          def write_gte(word, name, reads:)
+            refuse_in_delay_slot!("a register of the maths chip")
+            refuse_write_while_command_runs!
+            emit(word, reads: reads)
+            @since_gte_write = 0
+            @since_irgb_write = 0 if name == :irgb
+          end
+
+          def read_gte(op, rt, number)
+            refuse_in_delay_slot!("a move from the maths chip")
+            refuse_gte_write_too_recent!(op.to_s)
+            emit(move_word(op, rt, number))
+            @command_may_run = false
+            @moved_from_gte = register(rt) unless register(rt) == register(:zero)
+          end
+
+          def refuse_in_delay_slot!(what)
+            raise Error, "#{what} cannot go in a delay slot" if @in_delay_slot || @next_is_in_slot
+          end
+
+          def refuse_gte_write_too_recent!(what)
+            needed, since = if @since_irgb_write < GTE_IRGB_SPACING
+                              [GTE_IRGB_SPACING, @since_irgb_write]
+                            else
+                              [GTE_WRITE_SPACING, @since_gte_write]
+                            end
+            return if since >= needed
+
+            raise Error, "#{what} comes too soon after a register of the maths chip is written: it needs " \
+                         "#{needed} instructions between, and has #{since}"
+          end
+
+          def refuse_write_while_command_runs!
+            return unless @command_may_run
+
+            raise Error, "a register of the maths chip is written while a command may still run: read one of " \
+                         "the chip's registers first, which waits for it"
+          end
+
+          def refuse_read_before_arrival!(reads)
+            return unless @moved_from_gte && reads.any? { |name| register(name) == @moved_from_gte }
+
+            raise Error, "#{REGISTERS.key(@moved_from_gte)} is read one instruction after it was moved from the maths " \
+                         "chip: the value has not arrived. Put another instruction between them"
+          end
 
           def emit_shift(op, function, rd, rt, count)
             raise Error, "#{op} shifts by 0 to 31, not #{count}" unless count.between?(0, 31)
@@ -342,8 +477,9 @@ module VBlank
 
           # The last instruction written, while a branch written next could take it for its slot: where
           # it is, its word, the registers it reads and the one it writes (by number), and the register
-          # the instruction before it loaded.
-          SlotFiller = Data.define(:at, :word, :reads, :writes, :after_load)
+          # the instruction before it loaded or moved from the maths chip, which arrives an
+          # instruction late.
+          SlotFiller = Data.define(:at, :word, :reads, :writes, :late_register)
 
           # The instruction before a branch, for its slot. The slot runs whether the branch is taken or
           # not, and before whatever the branch goes to, so the instruction written just before a branch
@@ -356,8 +492,8 @@ module VBlank
           # - the Linker fills it in (half of an address): the hole is noted where it stands;
           # - it is a load, a read of HI or LO, a multiply or a divide, which are counted from where
           #   they stand (the two delays at the top of this file), or itself in a slot;
-          # - the instruction before it loaded a register the branch reads: the branch would then
-          #   come straight after the load;
+          # - the instruction before it loaded a register the branch reads, or moved it from the
+          #   maths chip: the branch would then come straight after, before the value arrives;
           # - the branch is a call (+links+) and it reads or writes ra: a call writes the way back
           #   into ra as it jumps, before the slot runs.
           #
@@ -371,11 +507,13 @@ module VBlank
             return if @fixups.any? { |fixup| fixup.offset >= filler.at }
 
             read = reads.map { |name| register(name) } - [register(:zero)]
-            return if read.include?(filler.writes) || read.include?(filler.after_load)
+            return if read.include?(filler.writes) || read.include?(filler.late_register)
             return if links && (filler.writes == register(:ra) || filler.reads.include?(register(:ra)))
 
             @bytes = @bytes.byteslice(0, filler.at)
             @since_hi_lo -= 1
+            @since_gte_write -= 1
+            @since_irgb_write -= 1
             @slot_filler = nil
             filler.word
           end
@@ -424,7 +562,9 @@ module VBlank
           def delay_slot(slot)
             emit_nop_after_load
             start = here
+            @in_delay_slot = true
             slot ? slot.call : emit_word(0)
+            @in_delay_slot = false
             raise Error, "a delay slot holds one instruction, and the block gave #{(here - start) / 4}" unless here - start == 4
             # A load in the slot would arrive late at the branch's target too, where no NOP can be put.
             raise Error, "a load cannot go in a delay slot" if @loaded
@@ -434,17 +574,18 @@ module VBlank
           # Puts a NOP after a load when the instruction to come reads what it loaded. +writes+ is the
           # register the instruction writes, and +fills_slot+ whether a branch written next can take it
           # for its slot (#take_slot_filler), which is then told what it reads and writes and the
-          # register the instruction before it loaded.
+          # register still arriving from the instruction before it.
           def emit(word, reads: [], writes: nil, fills_slot: false)
+            refuse_read_before_arrival!(reads)
             emit_word(0) if @loaded && reads.any? { |name| name != :zero && register(name) == @loaded }
-            after_load = @loaded
+            late_register = @loaded || @moved_from_gte
             at = here
             in_slot = @next_is_in_slot
             emit_word(word)
             return unless fills_slot && !in_slot
 
             @slot_filler = SlotFiller.new(at: at, word: word, reads: reads.map { |name| register(name) },
-                                          writes: writes && register(writes), after_load: after_load)
+                                          writes: writes && register(writes), late_register: late_register)
           end
 
           def emit_nop_after_load = (emit_word(0) if @loaded)
@@ -460,6 +601,9 @@ module VBlank
             @slot_filler = nil
             @next_is_in_slot = false
             @since_hi_lo += 1
+            @moved_from_gte = nil
+            @since_gte_write += 1
+            @since_irgb_write += 1
             @bytes << [word & 0xFFFF_FFFF].pack("V")
           end
 

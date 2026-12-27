@@ -106,8 +106,8 @@ module VBlank
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false,
-                       channel_fades: false, camera: false, columns: false, pixelates: false)
-            asm = R3000.new("runtime")
+                       channel_fades: false, camera: false, columns: false, pixelates: false, gte: false)
+            asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             # A game with timers whose screen can be a tear-free painted one: its handlers paint ahead, on the page
             # after the pass's (Frame#emit_ticks_on_next_page). A screen drawn from tiles is never painted on, unless

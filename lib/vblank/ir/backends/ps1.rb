@@ -163,7 +163,8 @@ module VBlank
           lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
-                                             faces: lowering.fills_faces?, sound: sound, songs: songs, effects: effects,
+                                             faces: lowering.fills_faces?, gte: lowering.draws_places?,
+                                             sound: sound, songs: songs, effects: effects,
                                              timer: timer, effects_cut_notes: IR::Tunes.effects_cut_notes?(program),
                                              music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level), samples: samples,
                                              tiled: lowering.tiled_screen, colors: colors,
