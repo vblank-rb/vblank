@@ -204,9 +204,13 @@ module VBlank
                             "A background of more colours takes 16 bits a pixel, and its colours cannot change. " \
                             "With `cells_in_front: true`, each cell that the map marks is in front of every sprite: " \
                             "the graphics chip draws those cells again after the sprites. A sprite told `in_front: true` is drawn again after them, so it is in front of those cells too. " \
+                            "A map can be bigger than 64 tiles across or down, up to 8192 each way, or a background can " \
+                            "have maps of different sizes. The map stays in the program, and the tiles are copied into " \
+                            "video memory as they come into view. A map that `set_tile` changes is also kept in memory, " \
+                            "2 bytes a tile: a map of 300 by 200 tiles takes about 117K. " \
                             "The build does not make these yet: `held: true`, `hide`, `show`, " \
-                            "`show_only_inside`, `scroll_each_row`, and a background that turns or resizes. It " \
-                            "refuses each of them and says so. On a painted screen, a background is painted into the " \
+                            "`show_only_inside`, `scroll_each_row`, `above_row:`, tiles of 16 by 16, and a background " \
+                            "that turns or resizes. It refuses each of them and says so. On a painted screen, a background is painted into the " \
                             "picture where it is put up. The build does not make one there that moves or changes yet. A " \
                             "game can show a painted screen and one drawn from tiles at different times; the build does " \
                             "not make a fade or a tint in such a game yet. It refuses each of these and says so.", limits: [
