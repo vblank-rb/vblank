@@ -240,23 +240,25 @@ module VBlank
           # up. What is left over goes into the matrix's rows across and down.
           def self.projection_distance(focal) = (focal + PlaceDrawing::SUBPIXEL - 1) / PlaceDrawing::SUBPIXEL
 
-          # The program's `draw_place` lines, in the order written.
+          # The program's `draw_place` lines, in the order written. A tree built by hand can hold
+          # a line with its statements and no tables for its place: that is drawn by its
+          # statements, and is not one of these.
           attr_reader :lines
 
           # +program+ is the game's: its places' points, and which of their pictures it changes as
           # it runs, are read from it. +polygon_fill+ fills the triangles as the chip does.
           def initialize(program, polygon_fill: PolygonFill.new)
             @polygon_fill = polygon_fill
-            @lines = program.walk.select { |node| node.kind == :draw_place }
             tables = program.walk.select { |node| node.kind == :table }
             @tables = tables.to_h { |node| [node.name, node.values] }
+            @lines = program.walk.select { |node| node.kind == :draw_place && tables_given?(node) }
             @changed_slots = program.walk.select { |node| node.kind == :list_set }
                                     .group_by(&:name)
                                     .transform_values { |writes| writes.map { |write| write.index.kind == :int && write.index.value } }
           end
 
           # Does the loop draw the `draw_place` +line+ (.slow_reasons)?
-          def takes?(line) = reasons_of(line).empty?
+          def takes?(line) = tables_given?(line) && reasons_of(line).empty?
 
           def takes_any? = lines.any? { |line| takes?(line) }
 
@@ -268,6 +270,10 @@ module VBlank
 
               SlowLine.new(source: line.source, reasons: reasons)
             end
+          end
+
+          private def tables_given?(line)
+            %i[points faces].all? { |part| @tables.key?(PlaceDrawing.name_of(line.place, part)) }
           end
 
           private def reasons_of(line)
