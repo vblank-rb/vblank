@@ -966,6 +966,49 @@ class TestSceneBackgrounds < Minitest::Test
     assert_backends_agree(prog, frames: [3, 5, (NAME_SWITCH_AT * 2) + 2], name: "SCNFIRST")
   end
 
+  # Two scenes that each declare a background and a status bar of one name. +maps+ are the two
+  # scenes' maps of the background, +bars+ their maps of the bar, or none for a game with no bar.
+  private def two_scenes_of_one_name(maps, bars = [])
+    program do
+      screen :tiled
+      image(:floor, "#" => :red) { SOLID_TILE }
+      image(:wall, "#" => :blue) { SOLID_TILE }
+      tiles :world, "#" => :floor, "w" => :wall
+      state = 0
+      tick = 0
+      scene(:one) do
+        background :ground, tiles: :world, map: maps[0]
+        status_bar :panel, tiles: :world, map: bars[0], top: 112 if bars[0]
+      end
+      scene(:two) do
+        background :ground, tiles: :world, map: maps[1]
+        status_bar :panel, tiles: :world, map: bars[1], top: 112 if bars[1]
+      end
+      game_loop do
+        tick += 1
+        state = 1 if tick > SWITCH_AT
+        call({ 0 => :one, 1 => :two }, number: state)
+      end
+    end
+  end
+
+  def test_a_name_in_two_scenes_with_one_map_bigger_than_the_grid_shows_each
+    big = Array.new(26) { "#w" * 34 }
+    small = Array.new(20) { "w#" * 15 }
+    { "SCNBIGA" => [big, small], "SCNBIGB" => [small, big] }.each do |name, maps|
+      assert_backends_agree(two_scenes_of_one_name(maps), frames: [2, SWITCH_AT + 3], name: name)
+    end
+  end
+
+  def test_a_name_in_two_scenes_with_status_bars_of_two_heights_shows_each
+    maps = [Array.new(20) { "#w" * 15 }, Array.new(20) { "w#" * 15 }]
+    tall = Array.new(4) { "w" * 30 }
+    short = Array.new(2) { "#" * 30 }
+    { "SCNBARA" => [tall, short], "SCNBARB" => [short, tall] }.each do |name, bars|
+      assert_backends_agree(two_scenes_of_one_name(maps, bars), frames: [2, SWITCH_AT + 3], name: name)
+    end
+  end
+
   # A sprite every screen shows, over a scene with no background of its own: the hall takes the
   # scenery down as it goes, and the sprite stays where it is over the backdrop, then over the
   # hall again as it comes back.

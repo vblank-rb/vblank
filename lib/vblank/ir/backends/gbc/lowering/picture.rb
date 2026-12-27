@@ -82,7 +82,7 @@ module VBlank
             # How many rows of the window's grid the game's status bars fill, the most of any of
             # them, or nil for a game with none (Runtime::Picture#emit_bar).
             def bar_rows
-              bars = @backgrounds.each_value.select(&:bar?)
+              bars = background_declarations.select(&:bar?)
               bars.flat_map(&:every_map).map { |map| TileMap.size_of(map).last }.max unless bars.empty?
             end
 
@@ -120,7 +120,7 @@ module VBlank
               return @shadow_map unless @shadow_map.nil?
 
               @shadow_map = sets_cells_in_loop? && !@art.painting? && @art.rooms.empty? &&
-                            @backgrounds.each_value.none? { |bg| big?(bg) }
+                            background_declarations.none? { |bg| big?(bg) }
             end
 
             # Can a grid be put up with cells of the one it replaces still to write? That is a game
@@ -264,7 +264,7 @@ module VBlank
             def keeps_cells_on_arrival?(bg) = !bg.bar? && !painted_screen_for?(bg) && cells_changed?(bg)
 
             # Has a status bar of the game more than one map to show (Runtime::Picture#emit_bar_show)?
-            def bar_shows_maps? = @backgrounds.each_value.any? { |bg| bg.bar? && bg.every_map.length > 1 }
+            def bar_shows_maps? = background_declarations.any? { |bg| bg.bar? && bg.every_map.length > 1 }
 
             # Where a game that draws a background with other colours keeps the colours its pictures
             # are drawn in now, every palette's (Runtime::Picture#emit_background_colors), or nil for
@@ -2671,7 +2671,7 @@ module VBlank
             # The copy of the grid a map bigger than it is worked out into — at an address that is a
             # multiple of 32 (Runtime::BigMaps::BUFFER_ALIGN) — and the list for the blank.
             def keep_big_map_places
-              big = @backgrounds.each_value.select { |bg| big?(bg) }
+              big = background_declarations.select { |bg| big?(bg) }
               return if big.empty?
 
               align = Runtime::BigMaps::BUFFER_ALIGN
