@@ -28,10 +28,10 @@ class TestPS1PolygonFill < Minitest::Test
   end
 
   # The chip's corners are whole pixels, each rounded to the nearest, so a face whose lowest corners
-  # land halfway into row 79 reaches down to the row's end and the chip fills row 79. The test that
-  # passes over a face lying wholly outside its window (IR::PlaceDrawing::OUTCODE_EDGES) must not
-  # pass over this one through a window whose top is row 79, though the interpreter's fill, which takes
-  # a row only when the face covers its middle, draws nothing there.
+  # land halfway into row 119 reaches down to the row's end and the chip fills row 119. The test
+  # that passes over a face lying wholly outside its window (IR::PlaceDrawing::OUTCODE_EDGES) must
+  # not pass over this one through a window whose top is row 119, though the interpreter's fill,
+  # which takes a row only when the face covers its middle, draws nothing there.
   def test_a_face_reaching_halfway_into_its_windows_first_row_fills_that_row
     game = PlaceGames.strip_reaching_into_window_row
     rules = PS1::PlaceFaces.new(game)
@@ -39,8 +39,8 @@ class TestPS1PolygonFill < Minitest::Test
 
     screen = PS1::CheckedRun.new.run(game, frames: 2).screen
 
-    refute_equal VBlank::Testing.shown(:black), screen.pixel(120, 79)
-    assert_equal VBlank::Testing.shown(:black), screen.pixel(120, 80)
+    refute_equal VBlank::Testing.shown(:black), screen.pixel(160, 119)
+    assert_equal VBlank::Testing.shown(:black), screen.pixel(160, 120)
   end
 
   # The face reaches from x -60 to 300, eight texels across. It is cut at the screen's left side and

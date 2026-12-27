@@ -162,7 +162,7 @@ class TestPS1PlaceLoop < Minitest::Test
 
   # A square thousands of wholes ahead through the narrowest views, every corner in front and
   # marked only for its depth. It is in view, though its numbers are too big for the test that
-  # passes over a face out of view, which only a face with a corner behind may take.
+  # passes over a face out of view, so a face whose first corner is this far ahead is not tested.
   def test_a_face_far_past_the_chips_depth_seen_through_a_narrow_view
     square = [[-7.0, 7.0, 3300.0], [7.0, 7.0, 3300.0], [7.0, -7.0, 3300.0], [-7.0, -7.0, 3300.0]]
     %i[none every_16_pixels].each do |perspective|

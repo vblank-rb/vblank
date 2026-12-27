@@ -676,17 +676,18 @@ module PlaceGames
     end
   end
 
-  # A face whose lowest corners land half a pixel into row 79: a strip a whole wide, from a whole
-  # up to a quarter up, 55 wholes ahead of a viewer facing ahead (a quarter up lands eight
-  # sixteenths of a pixel above the middle row, 80). It is drawn through a window whose top is row
-  # 79, so the only row of it inside the window is the one its lowest corners reach halfway into.
+  # A face whose lowest corners land about half a pixel into row 119 of the PlayStation's screen:
+  # a strip a whole wide, 55 wholes ahead of a viewer facing ahead, its lower edge a little over
+  # eight sixteenths of a pixel above the middle row, 120. It is drawn through a window whose top
+  # is row 119, so the only row of it inside the window is the one its lowest corners reach
+  # halfway into. The game is the PlayStation's, since on the Advance no test passes over a face
+  # outside its window (Console::Description#face_fill_skips_outside_window).
   def self.strip_reaching_into_window_row
-    builder = VBlank::Builder.new
-    builder.instance_eval do
+    VBlank.game("STRIP", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       image :tile, width: 8, height: 8, data: TILE
       place :wall do
-        face point(-1.0, 1.0, 55.0), point(1.0, 1.0, 55.0), point(1.0, 0.25, 55.0), point(-1.0, 0.25, 55.0),
+        face point(-1.0, 1.0, 55.0), point(1.0, 1.0, 55.0), point(1.0, 0.18, 55.0), point(-1.0, 0.18, 55.0),
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
         # Far behind the viewer, so it draws nothing: it makes the place too big for the
         # PlayStation's maths chip, whose console then fills the strip by its statements.
@@ -696,11 +697,9 @@ module PlaceGames
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
         clear_screen :black
-        draw_place :wall, seen_by: eye, window: [0, 79, 240, 160]
+        draw_place :wall, seen_by: eye, window: [0, 119, 320, 240]
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program
   end
 
   # The angles the second robot of moved_shapes turns left by, one a change, round and round: it
