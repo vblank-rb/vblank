@@ -1354,16 +1354,30 @@ module VBlank
       # any `fill` of an Array that has no list of its own.
       def refuse_fill!(node, room, arguments)
         written = node.receiver&.slice
+        value, *places = node.arguments&.arguments&.map(&:slice)
         if arguments.size > 1
           refuse_not_built_with_fix!(node, "`fill` with a place or a Range",
                                      why: "`fill` here takes one value and sets every item the Array holds.",
-                                     fix: "To fix this, set each item: write `(1...3).each { |i| #{written}[i] = 9 }`.")
+                                     fix: "To fix this, set each item: write `#{filled_places(written, arguments, places)}.each { |i| #{written}[i] = #{value} }`.")
         end
         return if room.instance_of?(ArrayRoom)
 
         refuse_not_built_with_fix!(node, "`fill` on an Array made as the game plays, or on a place that holds one of several Arrays,",
                                    why: "`fill` here sets an Array the game keeps.",
-                                   fix: "To fix this, set each item: write `#{written}.each_index { |i| #{written}[i] = 9 }`.")
+                                   fix: "To fix this, set each item: write `#{written}.each_index { |i| #{written}[i] = #{value} }`.")
+      end
+
+      # The Range of places that `fill` of +written+ sets, as a game writes it. +values+ are the
+      # arguments of the call and +places+ their text after the value: a start, a start and a
+      # length, or a Range.
+      def filled_places(written, values, places)
+        start, length = places
+        return "(#{start})" if values[1].is_a?(Range)
+        return "(#{start}...#{written}.size)" unless length
+
+        first, count = values[1], values[2]
+        stop = first.is_a?(Integer) && count.is_a?(Integer) ? first + count : "#{start} + #{length}"
+        "(#{start}...#{stop})"
       end
 
       def sort_of_numbers?(receiver, name, arguments)

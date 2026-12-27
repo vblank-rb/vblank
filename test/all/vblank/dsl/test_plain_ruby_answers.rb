@@ -6207,12 +6207,15 @@ class TestPlainRubyAnswers < Minitest::Test
 
   def test_fill_given_a_place_or_on_an_array_made_as_it_plays
     agrees("what each fill refusal says to write", reads: %i[m n], passes: 4) do
-      xs = [3, 1, 4]
+      xs = [3, 1, 4, 1, 5]
+      r = 1..2
       m = n = k = 0
       game_loop do
         k += 1
         (1...3).each { |i| xs[i] = k }
-        m = xs[0] + (xs[1] * 10) + (xs[2] * 100)
+        (3...xs.size).each { |i| xs[i] = k + 2 }
+        (r).each { |i| xs[i] += 1 }
+        m = xs[0] + (xs[1] * 10) + (xs[2] * 100) + (xs[3] * 1000) + xs[4]
         made = [k, 1, 4]
         made << 2
         made.each_index { |i| made[i] = k + 1 }
@@ -6227,11 +6230,27 @@ class TestPlainRubyAnswers < Minitest::Test
         m = xs[1]
       end
     end
-    refused("fill with a Range", /`fill` with a place or a Range/) do
+    refused("fill from a place on", /write `\(2\.\.\.xs\.size\)\.each \{ \|i\| xs\[i\] = m \+ 1 \}`/) do
       xs = [3, 1, 4]
       m = 0
       game_loop do
-        xs.fill(9, 1..2)
+        xs.fill(m + 1, 2)
+        m = xs[1]
+      end
+    end
+    refused("fill with a place the game works out and a length", /write `\(m\.\.\.m \+ 2\)\.each \{ \|i\| xs\[i\] = 7 \}`/) do
+      xs = [3, 1, 4]
+      m = 0
+      game_loop do
+        xs.fill(7, m, 2)
+        m += 1
+      end
+    end
+    refused("fill with a Range", /write `\(1\.\.2\)\.each \{ \|i\| xs\[i\] = 8 \}`/) do
+      xs = [3, 1, 4]
+      m = 0
+      game_loop do
+        xs.fill(8, 1..2)
         m = xs[1]
       end
     end
@@ -6243,6 +6262,27 @@ class TestPlainRubyAnswers < Minitest::Test
         xs << 2
         xs.fill(9)
         m += xs[1]
+      end
+    end
+  end
+
+  def test_for_over_an_array_of_values_the_game_works_out
+    refused("for over an Array of numbers the game works out", /`for` over an Array of values.*write `\[9, s\]\.each do \|v\|`/m) do
+      m = s = 0
+      game_loop do
+        s += 1
+        for v in [9, s]
+          m += v
+        end
+      end
+    end
+    agrees("what that refusal says to write", reads: %i[m], passes: 4) do
+      m = s = 0
+      game_loop do
+        s += 1
+        [9, s].each do |v|
+          m += v
+        end
       end
     end
   end

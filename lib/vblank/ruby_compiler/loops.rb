@@ -2223,6 +2223,20 @@ module VBlank
                                    fix: "To fix this, write `things.each do |item|` and `#{written} = item` in it.")
       end
 
+      # A `for` over what it cannot walk. An Array it cannot walk is one of values the game works
+      # out, written where the loop runs, which `each` walks.
+      def refuse_for_collection!(node, collection)
+        unless Kinds::Variable.class_written(collection) == Array
+          raise Refused.at(place(node), "`for` over #{Kinds::Variable.class_words(collection)}",
+                           why: "A `for` loop walks an Array or a Range, a count, a String's letters or a Hash.",
+                           fix: "To fix this, use `each`: write `things.each do |thing|`.")
+        end
+
+        raise Refused.at(place(node), "`for` over an Array of values the game works out",
+                         why: "A `for` loop walks an Array the game keeps, or one whose values are all written. `each` walks this one.",
+                         fix: "To fix this, write `#{node.collection.slice.lines.first.strip}.each do |#{node.index.slice}|`.")
+      end
+
       # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.
       # Where the game's loop goes round no times, a local it made, its index too, is Ruby's nil
       # after it. Where it goes round, a local made after a `break` or `next` is nil after it too,
@@ -2233,11 +2247,7 @@ module VBlank
         refuse_for_target!(node, target) unless target.is_a?(Prism::LocalVariableTargetNode)
         collection = value(node.collection)
         rounds = collection.is_a?(ArrayRoom) ? room_rounds(collection) : counted_walk(node, :each, collection, [])
-        unless rounds
-          raise Refused.at(place(node), "`for` over #{Kinds::Variable.class_words(collection)}",
-                           why: "A `for` loop walks an Array or a Range, a count, a String's letters or a Hash.",
-                           fix: "To fix this, use `each`: write `things.each do |thing|`.")
-        end
+        refuse_for_collection!(node, collection) unless rounds
 
         body = lambda do |at|
           gated_round(rounds, at) do
