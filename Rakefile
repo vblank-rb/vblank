@@ -254,6 +254,20 @@ namespace :emitted do
   end
 end
 
+namespace :games do
+  desc "Fail if a change to VBlank made a game in games/ bigger, slower to build, hungrier or broken"
+  task check: %i[compile_emulator compile_snes_core compile_genesis_core compile_ps1_core] do
+    require_relative "tools/games_record"
+    abort unless GamesRecord.check
+  end
+
+  desc "Take the record of what each game in games/ costs to build again (games/record.json)"
+  task :record do
+    require_relative "tools/games_record"
+    abort unless GamesRecord.record
+  end
+end
+
 namespace :test do
   desc "Tests kept out of test/all that pass, playing a game, on runs that do not load them " \
        "(rake test:misplaced ONLY=test/console/gba RUNS=gbc,snes,genesis)"
