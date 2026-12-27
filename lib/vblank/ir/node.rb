@@ -371,7 +371,9 @@ module VBlank
       # kind that calls names which (see Nodes::Call and its siblings), so code following the
       # calls through a program asks this, and a new way of reaching a routine is followed
       # everywhere as soon as its kind answers it.
-      def callees = []
+      def callees = NO_CALLEES
+
+      NO_CALLEES = [].freeze
 
       # The nodes held directly in this node's operands — a value it reads, an `.else` — for a
       # walk that has to carry something down to them or bring something up from them, which #walk
