@@ -460,8 +460,13 @@ module VBlank
         rounds = 0
         begin
           # Each round makes its variables again, and each keeps a bound of its own.
-          yield(->(&body) { @builder.making_variables_for(rounds += 1) { round_of(frame, &body) } })
+          # The rounds written out make the Hash of a line again each time, as a loop of the game
+          # does, so a second name kept over them is watched too.
+          _, _, seconds = @builder.choices.loop_rounds.walk do
+            yield(->(&body) { @builder.making_variables_for(rounds += 1) { round_of(frame, &body) } })
+          end
           @builder.refuse_words_in_waiting_walk!(words)
+          seconds.each { |second| refuse_stale_second_name!(*second) }
           return finished.call(frame.answer)
         rescue PlayedJump => e
           raise unless e.frame.equal?(frame)
@@ -505,8 +510,9 @@ module VBlank
       # Walks the lines of a loop the game plays, given as the block, and notes each Hash a line was
       # built without that a line below gives the name it reads (LoopRounds).
       def walk_round
-        given, missed = @builder.choices.loop_rounds.walk { yield }
+        given, missed, seconds = @builder.choices.loop_rounds.walk { yield }
         missed.each { |known| @builder.choices.note_read_before_made(known) }
+        seconds.each { |second| refuse_stale_second_name!(*second) }
         given
       end
 

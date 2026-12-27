@@ -13,8 +13,9 @@ module VBlank
     class LoopRounds
       # One such loop: the blocks of the game each variable was given something in during the walk
       # of the round, and the Hashes a line read a variable without. What the start of a name's
-      # scope is given, as the nil it holds there, is not given in a round.
-      Round = Data.define(:given, :missed)
+      # scope is given, as the nil it holds there, is not given in a round. +made+ are the literals
+      # of Hashes walked in the round, and +seconds+ the second names given one.
+      Round = Data.define(:given, :missed, :made, :seconds)
 
       NONE = [].freeze
 
@@ -22,12 +23,30 @@ module VBlank
         @open = []
       end
 
-      # Walks a round, given as the block, and gives the block's answer and the Hashes missed in it.
+      # Walks a round, the block, and gives the block's answer, the Hashes missed in it, and
+      # each second name given a Hash whose literal ran in the round, with that literal
+      # (SecondNames).
       def walk
-        @open.push(round = Round.new(given: {}.compare_by_identity, missed: []))
-        [yield, round.missed]
+        @open.push(round = Round.new(given: {}.compare_by_identity, missed: [], made: [], seconds: []))
+        answer = yield
+        [answer, round.missed, stale_candidates(round)]
       ensure
         @open.pop
+      end
+
+      def open? = !@open.empty?
+
+      # A literal known by +site+ runs here.
+      def note_made(site) = @open.each { |round| round.made << site }
+
+      # +second+, a line that gives a second name a Hash of one of +sites+.
+      def note_second_name(second, sites) = @open.each { |round| round.seconds << [second, sites] }
+
+      private def stale_candidates(round)
+        round.seconds.filter_map do |second, sites|
+          site = sites.find { |each| round.made.include?(each) }
+          [second, site] if site
+        end
       end
 
       # +variable+ is given something in +block+.

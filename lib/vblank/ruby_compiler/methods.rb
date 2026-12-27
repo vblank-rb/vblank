@@ -1200,6 +1200,7 @@ module VBlank
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 
         stop_on_frozen!(node, object)
+        note_second_name(node, name, given, field: true)
         refuse_routine_change_outside!(node, object) if @builder.walking_unpacking_routine? && !object.equal?(@builder)
         @builder.note_routine_use(:ivar, name, place(node), of: object, node: node)
         written = @places.write_field(object, name, place(node), first_answer_method: first_answer_method(name))

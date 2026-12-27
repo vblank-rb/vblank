@@ -53,6 +53,7 @@ module VBlank
       include NilCalls
       include NilOperators
       include ChoiceCalls
+      include SecondNames
       include MixedCalls
       include WordsCalls
       include MadeNameCalls
@@ -802,6 +803,7 @@ module VBlank
         end
 
         scope = pass_scope(depth)
+        note_second_name(node, name, given, field: false)
         note_array_kept(node, name, depth, given)
         slot = scope[name]
         slot = rebind_alias(node, scope, name, slot, given)

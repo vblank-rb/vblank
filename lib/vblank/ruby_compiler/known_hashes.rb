@@ -125,6 +125,7 @@ module VBlank
         hash = @builder.choices.line_hash(site, hash) if made_hash_kept?(site)
         @builder.note_hash_made_in_walk(hash, site)
         if made_hash_kept?(site)
+          @builder.choices.loop_rounds.note_made(site)
           start_made_hash_items(node, hash, site)
           start_keys_by_tests(node, hash, kept_by_tests)
         end

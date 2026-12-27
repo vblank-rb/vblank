@@ -289,7 +289,9 @@ A loop the game plays is walked once, so a name read above a new Hash in the loo
 later line of the round gives it. `loop_rounds.rb` notes such a read, and the build that follows
 makes the Hash before it: the loop's fixed point, reached by building again.
 One literal line is one Hash, which is the allocation-site abstraction. So a second name kept
-over rounds, as `prev = cur`, reads the newest numbers where Ruby keeps the old Hash: a known gap.
+over rounds, as `prev = cur`, would read the newest numbers where Ruby keeps the old Hash.
+`second_names.rb` refuses it, by the order of the lines in the loop. A name a method answers, a
+Struct's field, and a field kept over passes with no loop written are not seen: known gaps.
 
 ### 4. The kind of value, and nil
 

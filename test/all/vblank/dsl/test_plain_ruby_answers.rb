@@ -1716,8 +1716,8 @@ class TestPlainRubyAnswers < Minitest::Test
   # --- a second name for a Hash a loop makes again ---
   # Ruby makes a new Hash each round, and the second name keeps the old one. VBlank keeps one.
 
-  def test_a_second_name_read_above_the_line_that_gives_it_reads_the_new_hash
-    known_gap("prev = cur, prev read above", gap: "a second name kept over rounds", reads: %i[s], passes: 3) do
+  def test_a_second_name_read_above_the_line_that_gives_it_is_refused
+    refused("prev = cur, prev read above", "makes this Hash again each round") do
       s = n = 0
       game_loop do
         n += 1
@@ -1733,8 +1733,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_second_name_given_under_a_test_reads_the_new_hash
-    known_gap("best = cur if, best read after", gap: "a second name kept over rounds", reads: %i[s], passes: 3) do
+  def test_a_second_name_given_under_a_test_and_read_after_the_loop_is_refused
+    refused("best = cur if, best read after", "so `best` keeps the old one") do
       s = n = 0
       game_loop do
         n += 1
@@ -1746,6 +1746,40 @@ class TestPlainRubyAnswers < Minitest::Test
           m += 1
         end
         s += best[:a]
+      end
+    end
+  end
+
+  def test_an_instance_variable_given_a_hash_a_loop_makes_is_refused
+    refused("@prev = cur", "so `@prev` keeps the old one") do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n
+        @prev = { a: 100 }
+        while m < 8
+          cur = { a: m }
+          s += @prev[:a]
+          @prev = cur
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_second_name_given_above_the_literal_that_runs_again_is_refused
+    refused("prev = cur, then cur = { a: m }", "so `prev` would read the new numbers") do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n
+        cur = { a: 100 }
+        while m < 8
+          prev = cur
+          cur = { a: m }
+          s += prev[:a]
+          m += 1
+        end
       end
     end
   end
@@ -1783,9 +1817,68 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # Written-out rounds are not a loop the game plays, so nothing watches them.
-  def test_a_second_name_in_rounds_written_out_reads_the_new_hash
-    known_gap("3.times, prev = cur", gap: "a second name in written-out rounds", reads: %i[s], passes: 3) do
+  # A dup is a Hash of the line's own, made again only as the name is given it.
+  def test_a_second_name_given_a_dup_keeps_the_old_hash
+    agrees("prev = cur.dup over three rounds, best = cur.dup if", reads: %i[s t u], passes: 3) do
+      s = t = u = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        prev = { a: 100 }
+        best = { a: 7 }
+        while m < 5
+          cur = { a: m + n }
+          s += prev[:a]
+          prev = cur.dup
+          best = cur.dup if m == 2
+          u += best[:a]
+          m += 1
+        end
+        t += best[:a] + prev[:a]
+      end
+    end
+  end
+
+  # A `dup` copies one level: the Hash inside is the one the loop makes again.
+  def test_a_dup_of_a_hash_that_holds_a_hash_a_loop_makes_is_refused
+    refused("prev = cur.dup with a Hash inside", "so `prev` keeps the old one") do
+      s = n = 0
+      game_loop do
+        n += 1
+        prev = { p: { x: 100 } }
+        m = 0
+        while m < 4
+          m += 1
+          cur = { p: { x: m + n } }
+          s += prev[:p][:x]
+          prev = cur.dup
+        end
+      end
+    end
+  end
+
+  # `h = g` first every round gives h anew before h is read, so the old Hash is read by nothing.
+  def test_a_second_name_given_again_before_the_next_read_is_built
+    agrees("h = g; h read; g = { a: m }", reads: %i[s t], passes: 3) do
+      s = t = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        g = { a: 100 }
+        h = { a: 0 }
+        while m < 5
+          h = g
+          s += h[:a]
+          g = { a: m + n }
+          m += 1
+        end
+        t += g[:a]
+      end
+    end
+  end
+
+  def test_a_second_name_in_rounds_written_out_is_refused
+    refused("3.times, prev = cur", "so `prev` keeps the old one") do
       s = n = 0
       game_loop do
         n += 1
@@ -1794,6 +1887,96 @@ class TestPlainRubyAnswers < Minitest::Test
           prev = cur
           cur = { a: n + i + 1 }
           s += prev[:a]
+        end
+      end
+    end
+  end
+
+  def test_a_second_name_in_parentheses_is_refused
+    refused("prev = (cur)", "so `prev` keeps the old one") do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        prev = { a: 100 }
+        while m < 8
+          cur = { a: m }
+          s += prev[:a]
+          prev = (cur)
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_second_name_picked_by_a_ternary_is_refused
+    refused("best = test ? cur : best", "so `best` keeps the old one") do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        best = { a: 100 }
+        while m < 5
+          cur = { a: m + n }
+          best = m == 2 ? cur : best
+          m += 1
+        end
+        s += best[:a]
+      end
+    end
+  end
+
+  def test_a_second_name_picked_by_an_if_expression_is_refused
+    refused("prev = if ... then cur else prev end", "so `prev` keeps the old one") do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        prev = { a: 100 }
+        while m < 5
+          cur = { a: m + n }
+          prev = if m == 2
+                   cur
+                 else
+                   prev
+                 end
+          m += 1
+        end
+        s += prev[:a]
+      end
+    end
+  end
+
+  def test_a_second_name_given_with_another_name_is_refused
+    refused("prev, cur = cur, { a: m }", "so `prev` keeps the old one") do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        cur = { a: 100 }
+        while m < 8
+          prev, cur = cur, { a: m }
+          s += prev[:a]
+          m += 1
+        end
+      end
+    end
+  end
+
+  # The values of `h, g = g, h` are read before either name is given.
+  def test_a_second_name_swapped_with_a_hash_made_again_is_refused
+    refused("g = {...}; h, g = g, h", "so `h` keeps the old one") do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        h = { a: m + 1 }
+        g = { a: n * 2 }
+        while m < 4
+          m += 1
+          g = { a: n * 2 + m }
+          h, g = g, h
+          s += g[:a]
         end
       end
     end
@@ -1814,6 +1997,58 @@ class TestPlainRubyAnswers < Minitest::Test
           prev = same(cur)
           m += 1
         end
+      end
+    end
+  end
+
+  def test_a_second_name_in_a_structs_field_reads_the_new_hash
+    known_gap("box.last = cur, a Struct made in setup", gap: "a second name in a field of a Struct",
+                                                      reads: %i[s], passes: 3) do
+      box = Struct.new(:last).new(nil)
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n
+        box.last = { a: 100 }
+        while m < 8
+          cur = { a: m }
+          s += box.last[:a]
+          box.last = cur
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_second_name_in_a_struct_made_in_the_loop_reads_the_new_hash
+    known_gap("Pair.new(cur, 0), made in the loop", gap: "a second name in a Struct made in play",
+                                                    reads: %i[s], passes: 3) do
+      pair = Struct.new(:last, :other)
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        held = pair.new({ a: 100 }, 0)
+        while m < 8
+          cur = { a: m + n }
+          s += held.last[:a]
+          held = pair.new(cur, 0)
+          m += 1
+        end
+      end
+    end
+  end
+
+  # No loop is written, so the pass is the round, and nothing watches it.
+  def test_a_second_name_in_a_field_over_passes_reads_the_new_hash
+    known_gap("box.last = cur in game_loop", gap: "a Hash kept in a field over passes", reads: %i[s], passes: 4) do
+      box = Struct.new(:last).new({ a: 100 })
+      s = n = 0
+      game_loop do
+        n += 1
+        cur = { a: n }
+        s += box.last[:a]
+        box.last = cur
       end
     end
   end

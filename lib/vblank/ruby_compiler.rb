@@ -116,6 +116,7 @@ require_relative "ruby_compiler/played_texts"      # The lines of per-frame code
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
+require_relative "ruby_compiler/second_names"     # A second name for a Hash that a loop makes again
 require_relative "ruby_compiler/mixed_calls"       # What per-frame code asks of a place that holds true or false, then a number
 require_relative "ruby_compiler/handle_numbers"    # What a handle's method or verb that reads a number can be given
 require_relative "ruby_compiler/words_calls"        # What per-frame code asks of one of several known Strings
@@ -124,7 +125,8 @@ require_relative "ruby_compiler/stand_ins"        # Random, Time and Date in per
 require_relative "ruby_compiler/self_calls"       # A method that calls itself, walked into a routine of its own
 # Must load after branches, loops, methods, self_calls, procs, once, order, exits, making,
 # array_calls, array_records, object_array_calls, array_reorders, drawn_arrays, patterns,
-# array_making, nil_calls, nil_operators, choice_calls and stand_ins: the walk includes them.
+# array_making, nil_calls, nil_operators, choice_calls, second_names and stand_ins: the walk
+# includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank
