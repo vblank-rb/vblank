@@ -40,6 +40,7 @@ their titles. Another 50 or so are about Ruby that was refused and need not have
 | 13 | A trial walk, taken back | Backtracking, tentative parsing | 100 | 1 | Our own |
 | 14 | A method that calls itself | Hybrid stack model | 450 | 0 | Standard, with two changes |
 | 15 | Which reads gave a refused line its nil | [Backward program slicing][39] | 90 | 0 | Standard, over data alone |
+| 16 | A sprite, or nil before its line has run | A constant that can be None ([`SomePBC`][13]) | 100 | 1 | Standard, with a byte for the pointer |
 
 The bugs of 10 include every slow, large or memory-hungry build, since reading code again was a
 common cause. Mending 10 was tried and set aside (below), so it is not on the shortlist.
@@ -310,6 +311,11 @@ inside.
   every value played.
 - Spinel (its `docs/internals/analyze-ir.md`) finds one type for each expression in rounds, and
   falls back to a boxed value.
+- **A thing the build made, or None.** RPython joins the two into "that object, can be None"
+  ([`SomePBC`][13]). Only a test plays: a plain use is neither checked nor refused, and the guarded
+  side drops the flag. `unmade_handles.rb` follows this for a sprite. RPython tests a null pointer.
+  A sprite has none, so a byte says whether its line has run. Going back to the build's own answer
+  where a test's other side cannot be built is ours: RPython stops the translation there.
 
 **Judgement: weaker than the standard for kinds, stronger for nil.** We narrow fields too, which
 Crystal refuses. That is right for a game, where nothing else runs in between. But it is only as

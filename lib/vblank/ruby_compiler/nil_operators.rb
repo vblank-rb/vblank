@@ -262,7 +262,10 @@ module VBlank
         when Kinds::OrNil then given.kind == :flag ? NOT_JOINED : nil
         when Kinds::Words then given.strings.include?(nil) ? nil : ALWAYS_TRUE
         when nil, false then given
-        else Kinds.of(given) == :flag && !given.equal?(true) ? false : ALWAYS_TRUE
+        else
+          return false if Kinds.of(given) == :flag && !given.equal?(true)
+
+          unmade_place(given) ? nil : ALWAYS_TRUE
         end
       end
 
@@ -485,7 +488,7 @@ module VBlank
         receiver = value(node.receiver)
         return nil if receiver.nil?
 
-        unless or_nil?(receiver)
+        unless or_nil?(receiver) || unmade_place(receiver)
           note_nil_asked(receiver)
           return yield(taken(receiver))
         end
@@ -499,7 +502,7 @@ module VBlank
         receiver = value(node.receiver)
         return nil if nil_for_sure?(receiver)
 
-        unless may_be_nil?(receiver)
+        unless may_be_absent?(receiver)
           note_nil_asked(receiver)
           answer = call_on(node, taken(receiver))
           return test ? truth(answer) : answer

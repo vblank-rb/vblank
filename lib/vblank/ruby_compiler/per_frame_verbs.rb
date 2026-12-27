@@ -679,6 +679,7 @@ module VBlank
         @made_arrays = MadeArrays.new(self, @ruby_compiler_places)
         @array_pools = ArrayPools.new(self, @ruby_compiler_places)
         @nil_answers = NilAnswers.new
+        @unmade_handles = UnmadeHandles.new(self, @ruby_compiler_places)
         @nil_slice = NilSlice.new
         @ruby_compiler_past_end_sets = {}.compare_by_identity
         @ruby_compiler_nil_stops = []
@@ -2368,6 +2369,9 @@ module VBlank
       # The reads of an Array where Ruby may give nil, and what the game does with what they give
       # (NilAnswers).
       attr_reader :nil_answers
+
+      # The handles a nil test of the game's may meet before their line has run (UnmadeHandles).
+      attr_reader :unmade_handles
 
       # Which of them can give the nil a refused line was handed (NilSlice).
       attr_reader :nil_slice

@@ -96,6 +96,7 @@ require_relative "ruby_compiler/known_seed"        # The places a settled build 
 require_relative "ruby_compiler/once_allow_list"  # Whether a once may run while the game builds
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/rehearsal"        # A body walked twice, to make its handles first
+require_relative "ruby_compiler/unmade_handles"   # Nil tests of a sprite its line has not made yet
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way
 require_relative "ruby_compiler/making"           # Objects made in per-frame code
@@ -308,6 +309,32 @@ module VBlank
       # The settled game whose reads past an end all stop it, which this one tries to better, or
       # nil; and the reads it has tried.
       attr_reader :stops_kept, :tried
+
+      # The lines of game code whose handles the reading on +builder+ asked for nil, and that this
+      # block does not know to be played or not (UnmadeHandles). None once reads past an Array's end
+      # are tried: those come last, on the game that the tests settled.
+      def undecided_handle_tests(builder)
+        return [] if stops_kept
+
+        builder.unmade_handles.lines_asked.reject do |line|
+          known.include?(UnmadeHandles::Tested.new(line: line)) || known.include?(UnmadeHandles::Untested.new(line: line))
+        end
+      end
+
+      # Does this game play a nil test of a handle?
+      def plays_handle_tests? = known.any?(UnmadeHandles::Tested)
+
+      # This game, with the nil tests of the handles that +lines+ make answered by the build.
+      def answering_handle_tests(lines)
+        rebuilt_with(known: known | lines.map { |line| UnmadeHandles::Untested.new(line: line) })
+      end
+
+      # This game as its first reading was, knowing only that the nil tests it plays are to be
+      # answered by the build.
+      def from_nothing_without_handle_tests
+        lines = known.grep(UnmadeHandles::Tested).map(&:line) + known.grep(UnmadeHandles::Untested).map(&:line)
+        GameBlock.made(@setup, @settings, Set.new.freeze, outside: outside).answering_handle_tests(lines)
+      end
 
       # For each variable and list, the reads tried as nil whose nil an earlier reading brought to
       # it (NilSlice#noted_after).
@@ -570,6 +597,7 @@ module VBlank
         builder.var_copies.refuse_lost_changes!(builder.program)
         builder.var_copies.refuse_two_names!(builder.compiled_places)
         builder.refuse_changed_tables!
+        builder.unmade_handles.refuse_tests_of_several!
         to_try = builder.compiled_places.nil_answers_to_try(builder.nil_answers.unproven)
         return to_try.empty? ? next_block_trying_shared_nils(block, builder) : block.trying_nil_answers(to_try)
       end

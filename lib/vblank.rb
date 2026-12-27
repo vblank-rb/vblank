@@ -292,7 +292,19 @@ module VBlank
       rom.hidden_variables = evaluated.hidden_variable_notes if rom.respond_to?(:hidden_variables=)
       rom.instance_variable_numbers = evaluated.instance_variable_numbers if rom.respond_to?(:instance_variable_numbers=)
     end
-  rescue WorkMemoryFull => e
+  rescue StandardError => e
+    # What stops a game that plays nil tests of its sprites may have come with them, so the game is
+    # built again without (Cartridge::EvaluatedGame#without_handle_tests), and what that build gives
+    # or refuses stands.
+    if (without_tests = evaluated&.without_handle_tests)
+      VBlank.logger.info("build") { "#{title} is built with its nil tests of sprites answered. With them it was refused: #{e.message.lines.first&.chomp}" }
+      evaluated = findings = request = nil
+      stopped_by_checks = false
+      return build(title, code: code, maker: maker, validate: validate, out: out, err: err, progress: progress, profile: profile,
+                          settings: settings, cartridge: cartridge, evaluated: without_tests, on_read: on_read, **options.to_h, &block)
+    end
+    raise unless e.is_a?(WorkMemoryFull)
+
     # A game that just fits its console may be stopped here for what the build itself keeps in work
     # memory (Cartridge::EvaluatedGame#with_less_in_work_memory). It is built once more without the
     # first of that, and so on until it fits or nothing is left to give up. Where the last stops

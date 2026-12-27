@@ -12627,4 +12627,132 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # A sprite's place is nil until the line that makes it has run, whichever body asks.
+  def test_a_test_of_a_sprite_another_func_makes_is_nil_until_it_is_made
+    agrees("sprite tested in another func", reads: %i[seen], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      me = nil
+      func(:make) { me = sprite :dot, at: [3, 4] }
+      func(:look) { seen += me ? 1 : 10 }
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 3
+      end
+    end
+  end
+
+  def test_each_way_to_ask_a_sprite_for_nil_agrees
+    agrees("each way to ask", reads: %i[a b c d e f g h], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = e = f = g = h = 0
+      @me = nil
+      func(:make) { @me = sprite :dot, at: [3, 4] }
+      func(:look) do
+        a += 1 unless @me
+        b += 1 if @me.nil?
+        c += 1 if @me == nil
+        d += 1 if @me != nil && pass > 1
+        e += 1 if !@me || pass == 4
+        f += 1 if nil == @me
+        g = @me&.x || 7
+        case @me
+        when nil then h += 1
+        else h += 10
+        end
+        @me&.x += 1
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 3
+      end
+    end
+  end
+
+  # An Array, a lambda and a method are given the sprite as they always are, and a test in them asks
+  # the sprite itself.
+  def test_a_sprite_that_may_be_nil_goes_through_an_array_a_lambda_and_a_method
+    agrees("nil test through other names", reads: %i[seen moved x], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = moved = x = 0
+      me = nil
+      def there?(thing) = thing ? true : false
+      func(:make) { me = sprite :dot, at: [3, 4] }
+      func(:nudge) do
+        push = ->(one) { one.x += 1 }
+        [me].each { |one| push.call(one) }
+        x = me.x
+      end
+      func(:look) do
+        seen += 1 if there?(me)
+        [me].each { |one| moved += one ? 1 : 10 }
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 3
+        call :nudge if pass > 3
+      end
+    end
+  end
+
+  # As above, but every line of the side can be built, and a check of the finished game refuses what
+  # it does: this screen draws no rectangle. The sprite refused is the first of the two.
+  def test_a_side_a_check_refuses_leaves_a_later_sprites_tests_right
+    agrees("one side refused by a check", reads: %i[foes], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = foes = seen = 0
+      me = foe = nil
+      func(:make) { me = sprite :dot, at: [3, 4] }
+      func(:spawn) { foe = sprite :dot, at: [50, 4] }
+      func(:look) do
+        if me
+          seen += 1
+        else
+          fill_rect 0, 0, 8, 8, :white
+        end
+        foes += foe ? 1 : 10
+      end
+      game_loop do
+        pass += 1
+        call :make if pass == 1
+        call :look
+        call :spawn if pass == 3
+      end
+    end
+  end
+
+  # The side taken before the sprite is made may hold a line no build makes. Then that sprite's
+  # tests are answered while the game builds, and another sprite's are still played.
+  def test_a_side_that_cannot_be_built_leaves_the_other_sprites_tests_right
+    agrees("one side refused", reads: %i[foes], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = foes = seen = 0
+      me = foe = nil
+      func(:make) { me = sprite :dot, at: [3, 4] }
+      func(:spawn) { foe = sprite :dot, at: [50, 4] }
+      func(:look) do
+        if me
+          seen += 1
+        else
+          seen += File.read("none").size
+        end
+        foes += foe ? 1 : 10
+      end
+      game_loop do
+        pass += 1
+        call :make if pass == 1
+        call :look
+        call :spawn if pass == 3
+      end
+    end
+  end
 end

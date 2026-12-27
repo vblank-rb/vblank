@@ -184,6 +184,64 @@ class TestKnownSeed < Minitest::Test
     end
   end
 
+  # A nil test of a sprite is played only once the game settled without it, and not where its other
+  # side holds a line no build makes.
+  private def game_testing_a_sprite(reads_a_file:)
+    runs_file = @runs_file
+    VBlank.game("SEEDED", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      me = nil
+      func(:make) { me = sprite :dot, at: [3, 4] }
+      func :look do
+        if me
+          me.x += 1
+        else
+          seen += reads_a_file ? File.read("none").size : 1
+        end
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 3
+      end
+    end
+  end
+
+  def test_a_game_that_tests_a_sprite_for_nil_is_built_the_same_from_its_seed
+    first = digest_of(game_testing_a_sprite(reads_a_file: false))
+    rounds_without_a_seed = setup_runs
+    forget_setup_runs
+    second = digest_of(game_testing_a_sprite(reads_a_file: false))
+
+    assert_equal first, second
+    assert_equal 1, setup_runs, "the seed holds which tests are played"
+    assert_operator rounds_without_a_seed, :>, 1
+  end
+
+  # The settled game is kept, with the sprite's test answered, whether or not a reading was refused.
+  def test_an_unchanged_game_with_a_refused_nil_test_is_built_in_one_round
+    first = digest_of_recorded_build(game_testing_a_sprite(reads_a_file: true))
+    rounds_from_nothing = setup_runs
+    forget_setup_runs
+    second = digest_of_recorded_build(game_testing_a_sprite(reads_a_file: true))
+
+    assert_equal first, second
+    assert_equal 1, setup_runs, "the unchanged game starts from what was kept"
+    assert_operator rounds_from_nothing, :>, 1
+  end
+
+  # An edit that gives the other side such a line: the seed says the test is played.
+  def test_a_seed_that_plays_a_nil_test_does_not_refuse_a_game_whose_other_side_cannot_be_built
+    digest_of(game_testing_a_sprite(reads_a_file: false))
+    seeded = digest_of(game_testing_a_sprite(reads_a_file: true))
+    FileUtils.rm_f(Dir.glob(File.join(@folder, "*.known")))
+
+    assert_equal digest_of(game_testing_a_sprite(reads_a_file: true)), seeded
+  end
+
   def test_the_second_build_takes_one_round_and_the_same_bytes
     first = digest_of_build
     rounds_without_a_seed = setup_runs

@@ -35,6 +35,12 @@ class TestNilPlacesCost < Minitest::Test
                     "@target.move(1) if @target emits more than xs[cur] = xs[cur] + 1 if cur != NONE"
   end
 
+  # A sprite is no number on the console, so a byte says whether its line has run.
+  def test_a_test_of_a_sprite_another_func_makes_costs_what_a_flag_by_hand_costs
+    assert_operator sprite_or_nil(:test) - sprite_or_nil(:nothing), :<=, sprite_and_flag_by_hand(:test) - sprite_and_flag_by_hand(:nothing),
+                    "if me, me a sprite or nil, emits more than if made == 0"
+  end
+
   # --- writes ---
 
   # A number has no number to spare for nil, so a variable beside it says whether it is there: a
@@ -161,6 +167,50 @@ class TestNilPlacesCost < Minitest::Test
     end
   end
 
+  def sprite_or_nil(work)
+    emitted_size(screen: :tiled) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      me = nil
+      k = 0
+      m = 0
+      func(:make) { me = sprite :dot, at: [3, 4] }
+      func :look do
+        m += 1 if me
+        m += 5 if me && work == :test
+      end
+      game_loop do
+        k += 1
+        call :look
+        call :make if k == 60
+      end
+    end
+  end
+
+  # The sprite is made when the game is set up, and a number says whether the game has one yet.
+  def sprite_and_flag_by_hand(work)
+    emitted_size(screen: :tiled) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      me = sprite :dot, at: [3, 4]
+      made = 1
+      k = 0
+      m = 0
+      func :make do
+        me.x = 3
+        me.y = 4
+        made = 0
+      end
+      func :look do
+        m += 1 if made == 0
+        m += 5 if made == 0 && work == :test
+      end
+      game_loop do
+        k += 1
+        call :look
+        call :make if k == 60
+      end
+    end
+  end
+
   # The foes' places in a list, and the one aimed at a place in it, or NONE.
   def list_by_hand(work)
     emitted_size do
@@ -179,9 +229,10 @@ class TestNilPlacesCost < Minitest::Test
     end
   end
 
-  def emitted_size(&game)
+  def emitted_size(screen: :bitmap, &game)
+    kind = screen
     built = VBlank.game("COST", consoles: %i[gba]) do
-      screen :bitmap
+      screen kind
       instance_exec(&game)
     end
     VBlank::IR::Backends::GBA.new.lower(built.program).bytesize

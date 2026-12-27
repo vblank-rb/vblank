@@ -111,6 +111,15 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   the read itself stops the game on that pass in plain words. A `pop` or `shift` nothing reads the
   answer of does nothing on an empty Array. A write at the size or past it, which makes an Array longer in Ruby, stops the game
   too.
+- **A sprite or a background in a place that starts nil** is the thing itself in every body, since a verb
+  is handed it while the game is built. A test for nil reads a byte that the line making it clears
+  (UnmadeHandles). The tests are played only once the game has settled without them, and one whose
+  other side cannot be built is answered by the build, as yes. At most three readings go to it: a
+  game that would take more keeps every answer of the build's. (A read past an Array's end on one of those
+  sides can take one more, as any such read does.) Still answered yes: a test of an item
+  picked in play from several sprites, of a field that two lines each give a sprite of their own, of
+  a local given a sprite on one side of a test inside another, and of a place given its sprite by a
+  later line than the one that makes it.
 - **`&&`, `||`, `and`, `or` and a `when`'s second test** whose right side does something (a check, a
   change of a number, a write of a local, a `break`, `next` or `return`) are a branch the game takes
   (Branches#joined_test), so `i < q.size && q[i] == 3` reads the item only where Ruby does. On a line of

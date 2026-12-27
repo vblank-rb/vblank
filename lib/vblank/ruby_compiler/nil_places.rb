@@ -244,6 +244,7 @@ module VBlank
         # have it set by then, the place keeps which handle it holds from the next build on.
         def learn_handle(value, place)
           @held = FixedField.new(value, @builder)
+          @builder.unmade_handles.note_beside_nil(value) if @counted
           become_choice!([value], place) if @read_while_empty
         end
 

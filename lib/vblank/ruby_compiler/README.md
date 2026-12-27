@@ -147,6 +147,7 @@ faster way is" warning in the design is not built.
 | `making.rb`, `object_room.rb` | Objects made while playing, and the slots they live in |
 | `array_room.rb`, `row_liveness.rb` | Arrays on the console, and when an Array's row is free |
 | `nil_places.rb` | Places that may hold `nil` |
+| `unmade_handles.rb` | Nil tests of a sprite or background whose line may not have run |
 | `constants.rb` | Which constants per-frame code can name |
 | `node_table.rb`, `refused.rb` | A decision for every kind of Prism node, and the one error |
 

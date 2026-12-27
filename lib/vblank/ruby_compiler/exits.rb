@@ -159,10 +159,13 @@ module VBlank
         lines = node.body
         return expression_lines(lines, wanted) if @places_in_expressions&.key?(node)
 
+        around = @statement_walked
         lines.each_with_index do |line, at|
           last = at == lines.size - 1
           taken = @exit&.taken
+          @statement_walked = line
           given = @builder.at_source(line_source(line)) { leaving_line(line) { last && wanted ? value(line) : line_statement(line) } }
+          @statement_walked = around
           left = @exit && @exit.taken != taken
           break_on_exit_flag if left && @loops.last&.played == true
           return guarded_lines(node, lines.drop(at + 1), wanted) if left && !last

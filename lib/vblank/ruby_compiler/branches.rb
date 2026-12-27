@@ -70,7 +70,7 @@ module VBlank
           # True whatever it holds, as a number is.
           unused_until_asked(given.handle)
           true
-        else given
+        else (nil_until_made = unmade_place(given)) ? or_nil_truth(nil_until_made) : given
         end
       end
 
@@ -187,7 +187,7 @@ module VBlank
       def safe_call_present_test(part)
         receiver = value(part.node.receiver)
         part.shared.receiver = receiver
-        return present_test(receiver) if receiver.nil? || may_be_nil?(receiver)
+        return present_test(receiver) if receiver.nil? || may_be_absent?(receiver)
 
         note_nil_asked(receiver)
         true
@@ -647,6 +647,7 @@ module VBlank
 
       # Does +given+, a `when`'s at +condition+, match +subject+?
       def when_matches(condition, subject, given)
+        return nil_test(subject) if (given.nil? || given.equal?(NilClass)) && unmade_place(subject)
         return or_nil_when_test(condition, subject, given) if or_nil?(subject) || or_nil?(given)
 
         given_matches(condition, subject, given)

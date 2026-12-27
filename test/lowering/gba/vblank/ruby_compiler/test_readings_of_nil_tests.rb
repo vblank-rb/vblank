@@ -1,0 +1,129 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "fileutils"
+require "stringio"
+require "tmpdir"
+
+# A game that tests a sprite for nil is read again with the test played, once it has settled with
+# the build's own answer. Each reading runs the whole game, so a build takes only a few more than
+# it did without, however many sprites the game has, and none where the game has a mistake of its
+# author's.
+class TestReadingsOfNilTests < Minitest::Test
+  runs_on_the_main_ractor! # sets the logger for the whole process
+
+  # The most readings a build takes to play its nil tests (RubyCompiler::HandleTrial::READINGS).
+  MOST_MORE = 3
+
+  def setup
+    @readings = File.join(Dir.tmpdir, "readings-of-nil-tests-#{Process.pid}-#{object_id}")
+    @said = StringIO.new
+    @saved_logger = VBlank.logger
+    VBlank.logger = VBlank::Logger.new(@said, level: :info)
+  end
+
+  def teardown
+    VBlank.logger = @saved_logger
+    FileUtils.rm_f(@readings)
+  end
+
+  # A game of eight sprites, each made by a line of its own. The first two are asked for nil, and
+  # where +sprites+ is more, all are, but none where +tested+ is false. The other side of the first
+  # +refused+ tests holds a line no build makes. Where +mistaken+, a line draws in a way this screen
+  # cannot.
+  def game_testing(sprites, refused: 0, tested: true, mistaken: false)
+    readings = @readings
+    VBlank.game("TESTS", consoles: %i[gba]) do
+      File.write(readings, "x", mode: "a") # setup's own variables are put back before each reading
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      s0 = s1 = s2 = s3 = s4 = s5 = s6 = s7 = nil
+      func(:make0) { s0 = sprite :dot, at: [0, 4] }
+      func(:make1) { s1 = sprite :dot, at: [9, 4] }
+      func(:make2) { s2 = sprite :dot, at: [18, 4] }
+      func(:make3) { s3 = sprite :dot, at: [27, 4] }
+      func(:make4) { s4 = sprite :dot, at: [36, 4] }
+      func(:make5) { s5 = sprite :dot, at: [45, 4] }
+      func(:make6) { s6 = sprite :dot, at: [54, 4] }
+      func(:make7) { s7 = sprite :dot, at: [63, 4] }
+      func :look do
+        if s0
+          s0.x += 1
+        else
+          seen += refused > 0 ? File.read("none").size : 1
+        end
+        if s1
+          s1.x += 1
+        else
+          seen += refused > 1 ? File.read("none").size : 1
+        end
+        seen += 1 if sprites > 2 && s2
+        seen += 1 if sprites > 2 && s3
+        seen += 1 if sprites > 2 && s4
+        seen += 1 if sprites > 2 && s5
+        seen += 1 if sprites > 2 && s6
+        seen += 1 if sprites > 2 && s7
+      end
+      game_loop do
+        pass += 1
+        fill_rect 0, 0, 8, 8, :white if mistaken
+        call :look if tested
+        call :make0 if pass == 2
+        call :make1 if pass == 3
+        call :make2 if pass == 4
+        call :make3 if pass == 5
+        call :make4 if pass == 6
+        call :make5 if pass == 7
+        call :make6 if pass == 8
+        call :make7 if pass == 9
+      end
+    end
+  end
+
+  # How many times +game+ is read in a build from nothing, and the error that ended it, or nil.
+  def readings_of(game)
+    FileUtils.rm_f(@readings)
+    said = StringIO.new
+    stopped = begin
+      game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: said)
+      nil
+    rescue VBlank::BuildError => e
+      "#{said.string}\n#{e.message}"
+    end
+    [File.size(@readings), stopped]
+  end
+
+  def test_a_game_none_of_whose_tests_is_refused_takes_two_readings_more
+    without, = readings_of(game_testing(8, tested: false))
+    with, = readings_of(game_testing(8))
+
+    assert_operator with, :<=, without + 2
+  end
+
+  def test_a_refused_test_costs_the_same_few_readings_whatever_the_number_of_sprites
+    without, = readings_of(game_testing(8, tested: false))
+    [[2, 1], [8, 1], [8, 2]].each do |sprites, refused|
+      with, stopped = readings_of(game_testing(sprites, refused: refused))
+
+      assert_nil stopped
+      assert_operator with, :<=, without + MOST_MORE, "#{sprites} sprites, #{refused} refused"
+    end
+  end
+
+  # The mistake is told as it is, before any test of a sprite is played.
+  def test_a_mistake_of_the_authors_is_told_with_no_reading_more
+    without, = readings_of(game_testing(8, tested: false, mistaken: true))
+    with, told = readings_of(game_testing(8, refused: 1, mistaken: true))
+
+    assert_match(/1 problem about this game:\s+`fill_rect` cannot draw on a tiled screen/, told)
+    assert_equal without, with
+    refute_match(/nil test/, @said.string)
+  end
+
+  def test_the_log_names_what_a_refused_test_met
+    readings_of(game_testing(2, refused: 1))
+
+    assert_match(/handle tests.*refused.*File/, @said.string)
+  end
+end

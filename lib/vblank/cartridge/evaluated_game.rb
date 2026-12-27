@@ -48,8 +48,8 @@ module VBlank
         game_folder = block.game_folder if block.is_a?(RubyCompiler::GameBlock)
         Original::RoutineBuild.keeping_packs_for_one_build do
           RubyCompiler.serializing_build(block) do
-            seed = known_seed(block, options, settings, screen_as_asked)
-            RubyCompiler::BuildPlace.reporting(progress, game_folder) { build_game(block, make, seed) }
+            @seed = known_seed(block, options, settings, screen_as_asked)
+            RubyCompiler::BuildPlace.reporting(progress, game_folder) { build_game(block, make, @seed) }
           end
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
@@ -122,7 +122,7 @@ module VBlank
 
         learnt = RubyCompiler.next_build(start, @builder)
         unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, start.known) - settled.unneeded
-        unless learnt.nil? && unneeded.empty?
+        unless learnt.nil? && unneeded.empty? && start.undecided_handle_tests(@builder).empty?
           added = learnt ? (learnt.known - start.known).size : 0
           return reject_seed(start, "#{added} places added, #{unneeded.size} not needed")
         end
@@ -156,7 +156,8 @@ module VBlank
 
         learnt = RubyCompiler.next_build(seeded, @builder)
         unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, seeded.known) - kept.unneeded
-        if (learnt.nil? || first_try?(learnt, seeded)) && unneeded.empty?
+        if round_settled?(seeded, learnt) && unneeded.empty? && seeded.undecided_handle_tests(@builder).empty?
+          refuse_failed_checks! if seeded.plays_handle_tests?
           VBlank.logger.info("known seed") { "used: #{seeded.known.size} places, one round" }
           @first_try = learnt
           return true
@@ -199,12 +200,98 @@ module VBlank
         while block
           round = @block = block
           began = RubyCompiler::KnownSeed.cpu_seconds
-          again = RubyCompiler.build_onces_known(round) { run_block(round, make) }
-          block = RubyCompiler.next_reading(round, @builder, again)
-          yield round, block.nil?, earlier_seconds if block_given? && (block.nil? || first_try?(block, round))
-          earlier_seconds += RubyCompiler::KnownSeed.cpu_seconds - began
+          block = read_round(round, make)
+          reading_seconds = RubyCompiler::KnownSeed.cpu_seconds - began
+          if round_settled?(round, block)
+            settled = round
+            round, block = with_handle_tests_played(settled, block, make)
+            earlier_seconds += RubyCompiler::KnownSeed.cpu_seconds - began - reading_seconds unless round.equal?(settled)
+            yield round, block.nil?, earlier_seconds if block_given?
+          end
+          earlier_seconds += reading_seconds
           round.release_builder if round.is_a?(RubyCompiler::GameBlock)
         end
+        @reading_seconds = earlier_seconds
+      end
+
+      # Runs +round+ and gives the block to read next, or nil where +round+ is kept.
+      private def read_round(round, make)
+        again = RubyCompiler.build_onces_known(round) { run_block(round, make) }
+        RubyCompiler.next_reading(round, @builder, again)
+      end
+
+      # Did +round+ find nothing new, where +following+ is the block to read after it?
+      private def round_settled?(round, following) = following.nil? || first_try?(following, round)
+
+      # The game as it settled with every nil test of a handle answered by the build: the +block+,
+      # its +builder+, which holds what it was built as, and the +following+ block to read, or nil.
+      SettledWithoutTests = Data.define(:block, :builder, :following)
+      private_constant :SettledWithoutTests
+
+      # The round to keep of the game that settled as +settled+, and the block to read after it, or
+      # nil. The game is read again with the nil tests of its handles played, where +settled+ has
+      # any the build answered (RubyCompiler::HandleTrial), and each reading that settles must pass
+      # the build's checks: what a test's other side holds was never in the game before. Where that
+      # game cannot be had, +settled+ is kept, and +following+, as they are.
+      #
+      # A game the checks refuse as it settled is not read again: the author's own mistake is told
+      # as it is.
+      private def with_handle_tests_played(settled, following, make)
+        return [settled, following] unless settled.is_a?(RubyCompiler::GameBlock) && !@builder.debug_halted?
+
+        lines = settled.undecided_handle_tests(@builder)
+        return [settled, following] if lines.empty? || !passes_checks?
+
+        without_tests = SettledWithoutTests.new(block: settled.answering_handle_tests(lines), builder: @builder, following: following)
+        settled.release_builder
+        played = played_handle_tests(RubyCompiler::HandleTrial.of(settled, lines), make)
+        if played
+          @without_handle_tests = without_tests
+          return played
+        end
+
+        VBlank.logger.info("handle tests") { "every nil test of a sprite keeps the build's answer" }
+        @builder = without_tests.builder
+        @block = without_tests.block
+        [@block, following]
+      end
+
+      # Reads the game of +trial+ until a reading settles with nil tests played, and gives that
+      # round and the block to read after it. Nil where none did in the readings a trial has.
+      private def played_handle_tests(trial, make)
+        RubyCompiler::HandleTrial::READINGS.times do
+          round = @block = trial.reading
+          following = read_round(round, make)
+          # A line refused now could pass once the game knows more, but a trial has no readings to
+          # wait for that: the test around it keeps the build's answer.
+          refused = @builder.kept_error and raise(refused)
+          asked = round.undecided_handle_tests(@builder)
+          if round_settled?(round, following) && asked.empty?
+            refuse_failed_checks!
+            return [round, following]
+          end
+
+          trial = trial.learning(following || round, asked)
+        rescue StandardError => e
+          VBlank.logger.info("handle tests") { "a reading that plays them was refused: #{e.class}: #{e.message.lines.first&.chomp}" }
+          trial = trial.without_refused(e, @builder.unmade_handles) or return
+        ensure
+          round&.release_builder
+        end
+        nil
+      end
+
+      private def passes_checks?
+        refuse_failed_checks!
+        true
+      rescue StandardError
+        false
+      end
+
+      # Runs the build's checks on the program of the round just read.
+      private def refuse_failed_checks!
+        @builder.shape_program if @builder.shaping_put_off?
+        IR::ProgramChecks.findings_for!(@builder.program, checks: checks).raise_on_error!
       end
 
       # Is +block+, the next round, the first to try reads past an Array's end as nil, after +round+
@@ -249,6 +336,41 @@ module VBlank
         elsif @block.is_a?(RubyCompiler::GameBlock) && @block.tried_nil_answers?
           @read_again.call(@block.stopping_again([])).kept_smaller_by("each read past the end of an Array stopping the game")
         end
+      end
+
+      # The game as it would be with every nil test of a handle answered while it is built, or nil
+      # where this one plays none. For a build that is refused after the game was read (a console
+      # with no room for what a test's other side holds): the game then does what it did without the
+      # tests, its refusal included. It is what the last round is kept as from here on, so the next
+      # build of the unchanged game starts from it.
+      def without_handle_tests
+        return unless @block.is_a?(RubyCompiler::GameBlock) && @block.plays_handle_tests?
+
+        before = @without_handle_tests
+        without = if before.nil? then @read_again.call(@block.from_nothing_without_handle_tests)
+                  elsif before.following then @read_again.call(before.following)
+                  else dup.back_to(before)
+                  end
+        without.keep_as_last_round(@seed, saving: @reading_seconds.to_f + without.reading_seconds.to_f)
+      end
+
+      protected def back_to(before)
+        @block = before.block
+        @builder = before.builder
+        @program = @builder.program.mark_written!
+        @without_handle_tests = nil
+        self
+      end
+
+      # The CPU seconds the readings of this game took, or nil where one kept round was enough.
+      protected attr_reader :reading_seconds
+
+      # Keeps this game as the last round of +seed+ (RubyCompiler::KnownSeed), where there is one,
+      # which saves a build +saving+ CPU seconds of readings.
+      protected def keep_as_last_round(seed, saving:)
+        unneeded = seed && RubyCompiler::KnownSeed.unfound_in(@builder, @block.known)
+        seed&.write_last_round(@block, @builder.program, unneeded: unneeded, saved_seconds: saving)
+        self
       end
 
       # What this build gave up to keep less in work memory, in words, or nil.

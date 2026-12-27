@@ -80,7 +80,7 @@ module VBlank
         when Kinds::OrNil then tested(given.nil_test(@builder), failed: [taken(given)])
         when Kinds::Mixed then given.nilable? ? given.nil_test : false
         when Kinds::Words then words_nil_test(given)
-        else given.nil?
+        else (nil_until_made = unmade_place(given)) ? nil_test(nil_until_made) : given.nil?
         end
       end
 
@@ -99,6 +99,19 @@ module VBlank
       def may_be_nil?(given)
         or_nil?(given) || (mixed?(given) && given.nilable?) || (words?(given) && given.strings.include?(nil))
       end
+
+      # Where +given+ is a handle whose line may not have run (UnmadeHandles), the place that says
+      # whether it is nil still, and nil for any other value and where the walk knows it is made.
+      # VBlank's own code never asks: a handle it is given is one it can use.
+      def unmade_place(given)
+        return if library_walk?
+
+        place = @builder.unmade_handles.place_of(given, @found.file, @statement_walked)
+        place unless place.nil? || known_present?(place)
+      end
+
+      # May +given+ be nil, a handle among them, so that a call skips it where it is (`&.`)?
+      def may_be_absent?(given) = may_be_nil?(given) || !unmade_place(given).nil?
 
       # +test+, noted with what it says.
       def tested(test, held: [], failed: [])
@@ -172,6 +185,7 @@ module VBlank
       def taken_held(given)
         return given.without_nil if mixed?(given)
         return given.with(strings: given.strings.compact.freeze) if words?(given)
+        return given if Kinds.read_only_handle?(given)
 
         held = given.held(@builder)
         made?(held) || held.is_a?(PooledArray) ? taken(held) : held

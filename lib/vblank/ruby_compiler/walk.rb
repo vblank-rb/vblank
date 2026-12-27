@@ -128,6 +128,8 @@ module VBlank
         @routine = routine
         @answered = nil
         @call_node = nil
+        # The innermost line of game code being walked, a node of @found's file (Exits#walk_lines).
+        @statement_walked = nil
         @caller_file = nil
         @caller_root = nil
         @caller_self = nil
@@ -1993,6 +1995,8 @@ module VBlank
         return played_letter_call(node, receiver, name, arguments) if receiver.is_a?(PlayedLetter)
         return enumerated_part_call(node, receiver, name, arguments, keywords) if enumerable_of_part?(receiver, name)
         return letter_at_played_place(node, receiver, arguments.first) if letter_at_played_place?(receiver, name, arguments, keywords)
+        handle = nil_tested_handle(receiver, name, arguments)
+        return name == :!= ? present_test(handle) : nil_test(handle) if handle && unmade_place(handle)
 
         return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
         return bar_top_written(receiver, arguments.first) if bar_top_written?(receiver, name, arguments)
@@ -2710,6 +2714,9 @@ module VBlank
                  end
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         @builder.record_sprite_start_again(answer, booted) if name == :sprite && receiver.equal?(@builder) && (@routine || !library_walk?)
+        if receiver.equal?(@builder) && !library_walk? && Kinds.read_only_handle?(answer)
+          @builder.unmade_handles.note_made(answer, [@routine, @found.file, node.location.start_offset])
+        end
         @builder.note_sprite_made_in_branch(answer) if name == :sprite && receiver.equal?(@builder) && @played_depth.positive?
         # A verb that draws or records gives back the node it made, which VBlank's own code never
         # reads, but for the hooks a handle takes a node from and keeps (NODE_HANDING_VERBS).
@@ -2852,6 +2859,17 @@ module VBlank
         @builder.nil_answers.note_asked(given) if given.is_a?(DSL::Value) || given.is_a?(Kinds::Made)
       end
 
+      # The handle that `name` given +arguments+ asks for nil on +receiver+, or nil where it asks
+      # none: `me.nil?`, `!me`, `me == nil` or `nil == me`.
+      def nil_tested_handle(receiver, name, arguments)
+        return (receiver if arguments.empty?) if %i[! nil?].include?(name)
+        return unless NIL_COMPARES.include?(name) && arguments.size == 1
+
+        if arguments.first.nil? then receiver
+        elsif receiver.nil? then arguments.first
+        end
+      end
+
       # Is +name+ asked whether a number is nil, where the next build knows the number may be?
       def asked_for_nil?(receiver, name, arguments)
         sides = VALUE_COMPARES.include?(name) && arguments.one? ? [receiver, arguments.first] : []
@@ -2940,6 +2958,9 @@ module VBlank
 
       # The tests that hold a value against an object of the game's own.
       VALUE_COMPARES = %i[== != === eql? equal?].freeze
+
+      # Those a handle answers: `eql?` of one is not built, whether it is nil or not.
+      NIL_COMPARES = (VALUE_COMPARES - %i[eql?]).freeze
 
       # Is +name+ a number, a flag, a Symbol or nil, known or played, compared with an object of the
       # game's own?
@@ -3143,7 +3164,7 @@ module VBlank
         case given
         when DSL::Condition then opposite(given)
         when DSL::Value then given.boolean? ? !Kinds::Variable.new(@builder, given, :flag).read : false
-        else !given
+        else (nil_until_made = unmade_place(given)) ? nil_test(nil_until_made) : !given
         end
       end
 

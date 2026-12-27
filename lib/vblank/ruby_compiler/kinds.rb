@@ -191,6 +191,7 @@ module VBlank
 
           @held = given
           @seen << given unless @seen.any? { |each| each.equal?(given) }
+          @builder.unmade_handles.note_several(@seen)
           @shared = true
           self
         end

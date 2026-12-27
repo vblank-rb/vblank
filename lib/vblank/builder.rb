@@ -1881,6 +1881,18 @@ module VBlank
       value_handle_for(name)
     end
 
+    # A hidden byte named +name+, or a free name like it, that is 1 until a line of the game's sets
+    # it 0 (RubyCompiler::UnmadeHandles). `start_over` leaves it alone: it is no variable of the
+    # part being built. An internal hook, not a verb.
+    def hidden_nil_flag(name)
+      free = reserve_free_variable_name(name)
+      ensure_var(free)
+      keep_narrow(free, :byte, 1)
+      at_boot(Build.set(free, 1))
+      note_hidden_variable(free, :truth)
+      value_handle_for(free)
+    end
+
     # A hidden variable for a number one step stores and reads back before it ends, one for each
     # +why+ in the routine being recorded (outside every routine, the outermost body being recorded,
     # #recorded_routine_body), however many of its steps keep one (DSL::Value#step_copy). A step that

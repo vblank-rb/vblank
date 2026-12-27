@@ -209,7 +209,7 @@ module VBlank
       # Keeps what the settled +block+ knew after a build that, given the entry +kept+ (or none), ended as +outcome+
       # says: :none (no entry), :left_alone (an entry not worth trying, see Entry) or :rejected (tried and thrown away).
       def write(block, kept, outcome, unneeded:)
-        return unless seedable?(block)
+        return unless seedable?(block) && block.known.none?(UnmadeHandles::Untested)
 
         strikes = strikes_after(kept, outcome)
         same = kept && kept.known.to_set == block.known && kept.room_classes.to_set == block.room_classes.to_set &&
