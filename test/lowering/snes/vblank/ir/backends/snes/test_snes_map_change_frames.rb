@@ -166,6 +166,31 @@ class TestSNESMapChangeFrames < Minitest::Test
     assert_every_frame_whole(game, passes: PASSES, late_frames: PASSES)
   end
 
+  # A status bar's new map is put up as the pass ends, so the cells set on the bar in that pass go
+  # with the old map, wherever in the pass they are set (Reference#exec_show_map keeps none).
+  def test_cells_set_on_a_status_bar_in_the_pass_its_map_changes_go_with_the_old_map
+    strips = [["r" * 32] * 2, ["g" * 32] * 2]
+    game = VBlank.game("BAR CELLS", consoles: %i[snes]) do
+      screen :tiled
+      SNESFrames.tileset(self)
+      background :back, tiles: :ground, map: ["b" * 32] * 32
+      score = status_bar :score, tiles: :ground, map: { first: strips[0], second: strips[1] }, top: 200
+      pass = 0
+      which = 0
+      game_loop do
+        pass += 1
+        score.set_tile 2, 1, "w"
+        if pass % PASSES_A_MAP == 0
+          which = (which + 1) % 2
+          score.show_map(which)
+        end
+        score.set_tile pass % 30, 0, "w"
+      end
+    end
+
+    assert_every_frame_whole(game, passes: PASSES, late_frames: PASSES)
+  end
+
   # The maps of two scenes beside status bars, which the third layer holds.
   def test_scenes_with_status_bars_of_their_own_swap_whole
     first = SNESFrames.scattered(64, 64, seed: 3)
