@@ -19,11 +19,11 @@ module VBlank
       # What one file says: whether it +starts_over+, its +class_variables+, and whether it +seeds+:
       # setup can call Ruby's `srand` because of it. It has the word, or it calls `load` (whose file
       # is on no list of loaded files) or `autoload` (whose file is loaded after the watch for
-      # `srand` is set or not).
-      Scan = Data.define(:starts_over, :class_variables, :seeds)
+      # `srand` is set or not). And whether it has the word `StopIteration`.
+      Scan = Data.define(:starts_over, :class_variables, :seeds, :names_stop_iteration)
 
       # What a file that cannot be read says.
-      UNREAD = Ractor.make_shareable(Scan.new(starts_over: false, class_variables: [], seeds: false))
+      UNREAD = Ractor.make_shareable(Scan.new(starts_over: false, class_variables: [], seeds: false, names_stop_iteration: true))
 
       # A test of the library is not a game's code: its games are written inline.
       TESTS_FOLDER = "#{VBlank.root.join('test')}/".freeze
@@ -68,6 +68,13 @@ module VBlank
       # the game's block. Only the main Ractor can ask.
       def class_variables_in_game?(block_file) = code_of_game(block_file).any? { |file| scan(file).class_variables.any? }
 
+      # Does any of the game's code name `StopIteration`? +block_file+ is a file of the game. As
+      # with #srand_watch_needed?, another Ractor reads that file alone.
+      def stop_iteration_named?(block_file)
+        files = Ractor.main? ? code_of_game(block_file) : [block_file]
+        files.any? { |file| scan(file).names_stop_iteration }
+      end
+
       def game_file?(file)
         file.end_with?(".rb") && RubyCompiler.game_code_path?(file) && !file.start_with?(*SITE_LIBRARIES) && File.file?(file)
       end
@@ -103,11 +110,14 @@ module VBlank
       def read(file)
         text = File.binread(file)
         seeds = text.include?("srand")
-        return Scan.new(starts_over: false, class_variables: [], seeds: seeds) unless text.match?(/start_over|\bkeep\b|@@|load\b/)
+        named = text.include?("StopIteration")
+        unless text.match?(/start_over|\bkeep\b|@@|load\b/)
+          return Scan.new(starts_over: false, class_variables: [], seeds: seeds, names_stop_iteration: named)
+        end
 
         hits = []
         starts, loads = walk(Prism.parse(text).value, nil, hits)
-        Scan.new(starts_over: starts, class_variables: hits, seeds: seeds || loads)
+        Scan.new(starts_over: starts, class_variables: hits, seeds: seeds || loads, names_stop_iteration: named)
       end
 
       # Walks +node+, adding each class variable to +hits+, and tells two things of the tree:

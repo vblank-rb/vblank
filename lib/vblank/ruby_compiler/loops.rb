@@ -633,8 +633,12 @@ module VBlank
         end
       end
 
-      # `loop do ... end`: round after round until a `break`.
+      # `loop do ... end`: round after round until a `break`. One that no line can leave
+      # (#can_be_left?) is the game's after its first round: that round is taken back, as before a
+      # jump under a played test, and only shows the build what a later round can read, as a Hash
+      # a lower line makes. Gone round to its end while building, such a loop never ends.
       def loop_forever(node, block)
+        leavable = can_be_left?(block)
         played = -> { played_forever(node, block) }
         known_loop(played, forever: true) do |round|
           rounds = 0
@@ -642,6 +646,8 @@ module VBlank
             make_played_where_nil_ends_it!
             refuse_endless_build_loop!(node, rounds += 1)
             break if round.call { in_scope(block_locals(block, [])) { block.body && statement(block.body) } } == :break
+
+            raise PlayedJump, @loops.last unless leavable
           end
         end
       end
@@ -679,13 +685,30 @@ module VBlank
                          fix: "To fix this, compare the number. For a number that is not 0, write `n != 0` or `n > 0`.")
       end
 
-      # Whether a `break`, a `return` or a `raise` written in +node+ can end the loop it is in.
-      def ends_loop?(node)
-        return false if node.nil?
-        return true if node.is_a?(Prism::BreakNode) || node.is_a?(Prism::ReturnNode)
-        return true if node.is_a?(Prism::CallNode) && node.receiver.nil? && %i[raise fail throw exit abort].include?(node.name)
+      # Can the `loop do` given +block+ be left? By a line written in it (#ends_loop?), by the
+      # block its method was given, which can `break`, or by a StopIteration that a method it calls
+      # raises, which `loop` takes as its end. Nothing else a game builds leaves it: a `raise`
+      # elsewhere stops the game, and `rescue` and `catch` are refused.
+      def can_be_left?(block)
+        block_given_to_method?(@own_block) || ends_loop?(block.body) || GameFiles.stop_iteration_named?(@found.file)
+      end
 
-        node.compact_child_nodes.any? { |child| ends_loop?(child) }
+      # Whether a `break`, `return`, `yield` or `raise` written in +node+ can end the loop +node+ is
+      # the body of. A `break` in a loop or a block inside ends that one, so it counts only where
+      # +breaks+, and a `return` in a lambda ends the lambda.
+      def ends_loop?(node, breaks: true, returns: true)
+        case node
+        when nil then return false
+        when Prism::BreakNode then return true if breaks
+        when Prism::ReturnNode then return true if returns
+        when Prism::YieldNode then return true
+        when Prism::CallNode
+          return true if node.receiver.nil? && %i[raise fail throw exit abort].include?(node.name)
+        when Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode then breaks = false
+        when Prism::LambdaNode then breaks = returns = false
+        end
+
+        node.compact_child_nodes.any? { |child| ends_loop?(child, breaks: breaks, returns: returns) }
       end
 
       # A test that is one name and nothing more: `while left`.

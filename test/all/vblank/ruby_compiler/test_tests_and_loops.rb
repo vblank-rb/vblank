@@ -8,6 +8,15 @@ require "ruby_answers"
 # rewrite where the rewrite answers it too, on every lowering.
 NextBall = Struct.new(:x, :speed)
 
+# Counts, for a loop whose body is a method of the game's.
+class LoopTicker
+  attr_reader :n
+
+  def initialize = @n = 0
+
+  def tick = @n += 1
+end
+
 class TestTestsAndLoops < Minitest::Test
   include RubyAnswers
 
@@ -580,6 +589,96 @@ class TestTestsAndLoops < Minitest::Test
     end
 
     assert_operator program.walk.count, :<, 100, "the loop of 300 rounds was written out as #{program.walk.count} nodes"
+  end
+
+  # A `loop do` that no line can leave is the game's loop from the start. Gone round while building
+  # it does not end, so the build is given a limit of its own here: it only catches a hang.
+  def test_a_loop_do_that_nothing_leaves_builds_as_the_games_loop
+    program = built_within(60) do
+      at = 0
+      ticker = LoopTicker.new
+      game_loop do
+        loop do
+          at = (at + 1) & 3
+          ticker.tick
+        end
+      end
+    end
+
+    assert_operator program.walk.count, :<, 100
+  end
+
+  def test_a_loop_do_that_nothing_leaves_runs_as_the_game_plays
+    game = proc do
+      t = 0
+      ticker = LoopTicker.new
+      game_loop do
+        loop do
+          ticker.tick
+          t = ticker.n
+          wait_vblank
+        end
+      end
+    end
+    built_within(60, &game)
+
+    assert_operator game_player.run(built_program(&game), frames: 10)[:t], :>, 3
+  end
+
+  # A String or a Hash of the pass read and then given another in such a loop keeps the last one
+  # given, as a later round reads it.
+  def test_a_value_given_in_a_loop_do_that_nothing_leaves_is_the_one_read_next
+    game = proc do
+      m = 0
+      passes = 0
+      game_loop do
+        word = "a"
+        step = { by: 1 }
+        loop do
+          word = word == "a" ? "bb" : "a"
+          if passes < 4
+            m += word.size + step[:by]
+            passes += 1
+          end
+          step = { by: 4 }
+          wait_vblank
+        end
+      end
+    end
+
+    assert_equal 19, game_player.run(built_program(&game), frames: 12)[:m]
+  end
+
+  # A `break` in a loop or a block inside ends that one, so nothing here leaves the outer
+  # `loop do` either.
+  def test_a_loop_do_whose_breaks_all_end_inner_loops_runs_as_the_game_plays
+    game = proc do
+      m = 0
+      passes = 0
+      game_loop do
+        loop do
+          k = 0
+          loop do
+            k += 1
+            break if k > 3
+          end
+          j = 0
+          while j < 9
+            j += 1
+            break if j == 2
+          end
+          [1, 2, 3].each { |x| break if x == 2 }
+          if passes < 3
+            m += k + j
+            passes += 1
+          end
+          wait_vblank
+        end
+      end
+    end
+    built_within(60, &game)
+
+    assert_equal 18, game_player.run(built_program(&game), frames: 12)[:m]
   end
 
   def test_times_upto_downto_step_and_each_with_index_over_known_counts
@@ -1226,6 +1325,16 @@ class TestTestsAndLoops < Minitest::Test
 
       assert_equal 2, game_player.run(program, frames: 2)[:k], "shortcuts off: #{shortcuts.off.inspect}"
     end
+  end
+
+  # The program of +game+, built in a thread that has +seconds+ to finish: a build that does not
+  # end fails the test in place of holding the run.
+  private def built_within(seconds, &game)
+    build = Thread.new { built_program(&game) }
+    return build.value if build.join(seconds)
+
+    build.kill
+    flunk "the build did not end in #{seconds} s"
   end
 
   private def toward_zero(passes, &game)
