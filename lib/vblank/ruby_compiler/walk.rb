@@ -2568,8 +2568,11 @@ module VBlank
       # Did the call at +node+ write, in its own source, what +error+ finds wrong? +given+ are the
       # values the verb was handed. A value the game keeps or works out can be wrong as setup left
       # it and right when the game is read again, so a name must be written there as a Symbol or
-      # a String, and a keyword as a keyword. One that a `**` hands on is not.
+      # a String, and a keyword as a keyword. One that a `**` hands on is not. A line that adds to a
+      # value (`hero.x += n`) writes no arguments, so nothing wrong was written in it as one.
       def written_in_call?(node, error, given)
+        return false unless node.respond_to?(:arguments)
+
         arguments = node.arguments&.arguments || []
         hashes, positional = arguments.partition { |argument| argument.is_a?(Prism::KeywordHashNode) }
         pairs = hashes.flat_map(&:elements).grep(Prism::AssocNode)
