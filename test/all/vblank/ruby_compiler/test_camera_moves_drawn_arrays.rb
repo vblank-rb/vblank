@@ -67,6 +67,21 @@ class TestCameraMovesDrawnArrays < Minitest::Test
     assert_equal BLACK, screen.pixel(52, 22)
   end
 
+  # A place with a fraction is where its whole part is, below nought too, and the camera is taken
+  # from that: here from a place left of nought, and by a camera left of the level and above it.
+  def test_places_with_a_fraction_below_nought_and_a_camera_above_the_level
+    screen = screen_of(frames: 12) do
+      dots = [CameraDot.new(10.5, 100.5), CameraDot.new(60.5, -4.5)]
+      game_loop do
+        dots.each { |dot| dot.x -= 2.25 if dot.x > -4.0 && dot.y > 0.0 }
+        camera(-16, -24)
+      end
+    end
+
+    assert_square screen, YELLOW, 10, 124
+    assert_square screen, YELLOW, 76, 19
+  end
+
   def test_a_thing_is_cut_off_at_each_edge_as_a_plain_sprite_is
     screen = screen_of do
       # Partly off the left, the right, the top and the bottom, then wholly off the left.

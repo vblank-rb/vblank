@@ -16,19 +16,30 @@ module VBlank
         #
         # Kept whole besides what the proof cannot bound: the frame's own counters and the music's
         # volume, which the runtime reads in four bytes (Lowering::NEAR_ONLY); a repeat's count and a
-        # pool's own variables, which the lowering steps its own way; and the ones the lowering
-        # names (+also_whole+), a game loop's own numbers and any a try found it needed whole. The
-        # variables a sprite or background is placed from stay whole too (+readings_whole+): the
-        # runtime's call to place a sprite takes its arguments in place when they are four bytes,
-        # and a two-byte one has to be worked out and passed, which costs more time every frame.
+        # pool's own variables, which the lowering steps its own way; a variable taken from a
+        # sprite's place (the camera), which every sprite subtracts where it is; and the ones
+        # the lowering names (+also_whole+), a game loop's own numbers and any a try found it needed
+        # whole. The variables a sprite or background is placed from stay whole too
+        # (+readings_whole+): the runtime's call to place a sprite takes its arguments in place when
+        # they are four bytes, and a two-byte one has to be worked out and passed, which costs more
+        # time every frame.
         module HalfVariables
           module_function
 
           # The variables of +program+ kept in two bytes, given its +plan+ (LoweringPlan).
           def proven(program, plan, also_whole: [])
             loops = plan.game_loops.flat_map { |node| plan.console_loop(node).variables }
-            whole = loops + also_whole + Lowering::NEAR_ONLY + stepped_by_lowering(program)
+            whole = loops + also_whole + Lowering::NEAR_ONLY + stepped_by_lowering(program) + taken_from_places(program)
             NumberRanges.new(program, also_whole: whole, readings_whole: true).variables_within(NumberRanges::HALF).to_set
+          end
+
+          # The variables a sprite's place is less, which are subtracted a half at a time where
+          # they are (Lowering#difference_in_place?). Kept in two bytes, a number below nought has
+          # no high half to subtract, and the place is worked out, pushed and pulled back for every
+          # sprite.
+          def taken_from_places(program)
+            places = program.walk.select { |node| node.kind == :object }.flat_map { |object| [object.x, object.y] }
+            places.filter_map { |place| place.rhs.name if place.kind == :binop && place.op == :- && place.rhs.kind == :var_ref }.uniq
           end
 
           # The variables the lowering writes or reads in its own way, outside the statements that

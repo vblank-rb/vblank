@@ -5635,10 +5635,14 @@ module VBlank
           # They are still read in order, so the one a game stops at is the interpreter's; a label's
           # place, which can never stop the game, is the one left to the end when it goes in R0.
           # A sprite's place less the camera (#difference_in_place?) is subtracted straight into the
-          # number the placing routine reads it from.
+          # number the placing routine reads it from, and the whole part of a fraction
+          # (#whole_part_read?) is read straight into it.
           def runtime_call(name, args)
             apart = args.each_index.select { |i| name == "rt_sprite_place" && difference_in_place?(args[i]) }
-            worked = args.each_index.reject { |i| apart.include?(i) || halves_in_place(args[i]) || read_at_order_slot?(args[i]) }
+            whole = args.each_index.select { |i| name == "rt_sprite_place" && !apart.include?(i) && whole_part_read?(args[i]) }
+            worked = args.each_index.reject do |i|
+              apart.include?(i) || whole.include?(i) || halves_in_place(args[i]) || read_at_order_slot?(args[i])
+            end
             if (order = order_read_alone(args, worked))
               order.each do |i|
                 value(args[i])
@@ -5656,6 +5660,7 @@ module VBlank
             args.each_with_index do |arg, i|
               next if worked.include?(i)
               next emit_difference_in_place(arg, Memory.register(i)) if apart.include?(i)
+              next emit_whole_part(arg, Memory.register(i)) if whole.include?(i)
               next emit_read_at_order_slot(arg, Memory.register(i)) if read_at_order_slot?(arg)
 
               halves = halves_in_place(arg)
@@ -5709,20 +5714,76 @@ module VBlank
           # from a sprite's place (Builder#finalize_tiled_camera).
           def difference_in_place?(node)
             node.is_a?(Node) && node.kind == :binop && node.op == :- && node.rhs.kind == :var_ref &&
-              !halves_in_place(node.rhs).nil? && (!halves_in_place(node.lhs).nil? || read_at_order_slot?(node.lhs))
+              !halves_in_place(node.rhs).nil? &&
+              (!halves_in_place(node.lhs).nil? || read_at_order_slot?(node.lhs) || whole_part_read?(node.lhs))
           end
 
           # +node+ subtracted a half at a time into the working number at +at+, the borrow carried
           # from the low half to the high one.
           def emit_difference_in_place(node, at)
-            from = halves_in_place(node.lhs) || order_slot_halves(node.lhs)
             less = halves_in_place(node.rhs)
+            return emit_difference_from_whole_part(node.lhs, less, at) if whole_part_read?(node.lhs)
+
+            from = halves_in_place(node.lhs) || order_slot_halves(node.lhs)
             @asm.sec
             2.times do |half|
               @asm.lda(from[half])
               @asm.sbc(less[half])
               @asm.sta(@asm.direct(at + (2 * half)))
             end
+          end
+
+          # Whether +node+ is the whole part of a fraction kept in a word that is read where it is.
+          # A fraction keeps its whole part in the two high bytes of its word, so the shift that
+          # takes it is a read of those two bytes, with their sign for the two bytes above them.
+          def whole_part_read?(node)
+            return false unless node.is_a?(Node) && node.kind == :shift_right && node.bits == 16
+
+            word = node.operand
+            return list_placed(word)[2] == 4 if read_at_order_slot?(word)
+
+            !folded(word) && !(operand_halves(word) || fixed_word_slot_halves(word)).nil?
+          end
+
+          # The two high bytes of the word that +node+ takes the whole part of, as an operand; X is
+          # readied for it where it is a slot read through a pool's order.
+          def whole_part_operand(node)
+            word = node.operand
+            (read_at_order_slot?(word) ? order_slot_halves(word) : operand_halves(word) || fixed_word_slot_halves(word))[1]
+          end
+
+          # The whole part that +node+ takes, read into the working number at +at+.
+          def emit_whole_part(node, at)
+            @asm.lda(whole_part_operand(node))
+            @asm.sta(@asm.direct(at))
+            emit_sign_of_a
+            @asm.sta(@asm.direct(at + 2))
+          end
+
+          # ...less the number whose halves are +less+. The high half's start, nought or $FFFF, is
+          # picked before the low one is subtracted, so the word is loaded once and the borrow
+          # goes straight on to the high half.
+          def emit_difference_from_whole_part(node, less, at)
+            negative = fresh("whole_negative")
+            high = fresh("whole_high")
+            @asm.lda(whole_part_operand(node))
+            @asm.bmi(negative)
+            emit_low_half_difference(less, at)
+            @asm.lda(0)
+            @asm.bra(high)
+            @asm.label(negative)
+            emit_low_half_difference(less, at)
+            @asm.lda(0xFFFF)
+            @asm.label(high)
+            @asm.sbc(less[1])
+            @asm.sta(@asm.direct(at + 2))
+          end
+
+          # A, the low half of a number, less that of +less+, stored at +at+.
+          def emit_low_half_difference(less, at)
+            @asm.sec
+            @asm.sbc(less[0])
+            @asm.sta(@asm.direct(at))
           end
 
           # X readied for the slot that +node+ reads through a pool's order, and where its two

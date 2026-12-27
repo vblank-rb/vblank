@@ -230,7 +230,7 @@
       "data": 5616
     },
     "level@snes": {
-      "code": 9641,
+      "code": 9529,
       "data": 3977
     },
     "lit_corridor": {
@@ -258,7 +258,7 @@
       "data": 5292
     },
     "maze@snes": {
-      "code": 8269,
+      "code": 8157,
       "data": 3322
     },
     "meadow": {
@@ -426,7 +426,7 @@
       "data": 5616
     },
     "sheet@snes": {
-      "code": 9641,
+      "code": 9529,
       "data": 3977
     },
     "shmup": {
