@@ -407,6 +407,7 @@ require_relative "guardrails/console_answers"
 require_relative "guardrails/scene_exits"
 require_relative "guardrails/crowded_sprite_rows"
 require_relative "guardrails/clock_never_asked"
+require_relative "guardrails/number_past_32_bits"
 require_relative "guardrails/stop_from_power_on"
 require_relative "guardrails/border_not_made_yet"
 require_relative "guardrails/bigger_pixels_not_made_yet"
@@ -480,6 +481,7 @@ module VBlank
         Checks::ConsoleAnswers.new,
         Checks::CrowdedSpriteRows.new,
         Checks::ClockNeverAsked.new,
+        Checks::NumberPast32Bits.new,
         Checks::StopFromPowerOn.new,
         Checks::BorderNotMadeYet.new,
         Checks::BiggerPixelsNotMadeYet.new,
