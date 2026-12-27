@@ -107,8 +107,17 @@ class TestSNESBigMapCost < Minitest::Test
   end
 
   # A jump builds the view whole in work memory during the pass and sends it to the layer's other
-  # map in the blank, and only then shows it: no pass of the game takes more than two frames.
-  def test_a_jump_is_drawn_in_two_frames
-    assert_operator profile(big_map_game(jump: 20)).slowest_frames, :<=, 2
+  # map in the blank, and only then shows it: the rows the screen shows of it fit one blank with
+  # the sprite table and the scroll, so no pass of the game takes more than a frame. The console's
+  # own way of putting up a new screen sends the whole 4K map in a blank it has turned the screen
+  # off for (fullsnes, "SNES PPU Video Memory", INIDISP's forced blank), which shows black.
+  def test_a_jump_is_drawn_in_a_frame
+    assert_equal 1, profile(big_map_game(jump: 20)).slowest_frames
+  end
+
+  # A view that moves further than the strips bring in is drawn whole every pass, and keeps up.
+  def test_a_view_drawn_whole_every_pass_takes_a_frame_a_pass
+    assert_equal 1, profile(big_map_game(jump: 1)).slowest_frames, "jumping about"
+    assert_equal 1, profile(big_map_game(across: 64, down: 64)).slowest_frames, "64 pixels both ways"
   end
 end

@@ -704,8 +704,16 @@ module VBlank
               emit_upload_view(asm, memory, s)
             end
 
-            # The view built in work RAM sent to the layer's map in use, a screen of 32 cells at a
-            # time: the two screens are one after the other in video memory.
+            # The view built in work RAM sent to the layer's map in use: the rows the screen shows
+            # of it, a screen of 32 cells across at a time, the two screens one after the other in
+            # video memory. The map's other rows are never on screen before a strip writes them, and
+            # leaving them out is what lets a whole view go in one blank with the sprite table and
+            # the scroll. The rows are the ring's from the view's row on, so they go in two copies
+            # where they come round from the ring's last row to its first.
+            #
+            # Direct page besides #emit_upload's: s + 10 the ring row the view starts at, s + 12 the
+            # rows from it to the ring's end or the view's, s + 14 the rows left, from the ring's
+            # top.
             def emit_upload_view(asm, memory, s)
               h = Console::SNESHardware
               state = ->(field) { asm.abs_x(memory[STATES] + field) }
@@ -713,19 +721,27 @@ module VBlank
               asm.label("rt_stream_upload_whole_view")
               asm.lda(state.call(VIEW_AT))
               asm.sta(asm.direct(s + 30))
+              asm.lda(state.call(ROW))
+              asm.and_a(31)
+              asm.sta(asm.direct(s + 10))
+              asm.lda(32)
+              asm.sec
+              asm.sbc(asm.direct(s + 10))
+              asm.cmp(state.call(HEIGHT))
+              asm.bcc("rt_stream_upload_view_first")
+              asm.lda(state.call(HEIGHT))
+              asm.label("rt_stream_upload_view_first")
+              asm.sta(asm.direct(s + 12))
+              asm.lda(state.call(HEIGHT))
+              asm.sec
+              asm.sbc(asm.direct(s + 12))
+              asm.sta(asm.direct(s + 14))
               2.times do |screen|
-                asm.lda(SCREEN_BYTES + Blank::BYTES_A_LINE)
+                asm.lda(state.call(HEIGHT))
+                6.times { asm.asl } # 64 bytes a row
+                asm.clc
+                asm.adc(Blank::BYTES_A_LINE)
                 asm.jsr(asm.abs("rt_blank_room"))
-                asm.lda(asm.direct(s + 8))
-                asm.clc
-                asm.adc(screen * (SCREEN_BYTES / 2))
-                asm.sta(asm.abs(h::VMADDL))
-                asm.lda(asm.direct(s + 30))
-                asm.clc
-                asm.adc((views & 0xFFFF) + (screen * SCREEN_BYTES))
-                asm.sta(asm.abs(h::DMA_BASE + h::A1TL))
-                asm.lda(SCREEN_BYTES)
-                asm.sta(asm.abs(h::DMA_BASE + h::DASL))
                 asm.sep(0x20)
                 asm.lda(views >> 16)
                 asm.sta(asm.abs(h::DMA_BASE + h::A1B))
@@ -733,11 +749,53 @@ module VBlank
                 asm.sta(asm.abs(h::DMA_BASE + h::DMAP))
                 asm.lda(h::VMDATAL & 0xFF)
                 asm.sta(asm.abs(h::DMA_BASE + h::BBAD))
-                asm.lda(1)
-                asm.sta(asm.abs(h::MDMAEN))
                 asm.rep(0x20)
+                # The run from the view's row, then the one from the ring's top.
+                emit_view_rows_sent(asm, s, views + (screen * SCREEN_BYTES), screen * (SCREEN_BYTES / 2), s + 12,
+                                    from_row: s + 10)
+                asm.lda(asm.direct(s + 14))
+                asm.beq("rt_stream_upload_view_sent#{screen}")
+                emit_view_rows_sent(asm, s, views + (screen * SCREEN_BYTES), screen * (SCREEN_BYTES / 2), s + 14)
+                asm.label("rt_stream_upload_view_sent#{screen}")
               end
               asm.jump("rt_stream_upload_done")
+            end
+
+            # The rows at the direct page's +count+ of the screen of the view at +view+, copied to
+            # the same rows of the screen +words+ past the map's start, from the ring row at
+            # +from_row+, or from the ring's top.
+            def emit_view_rows_sent(asm, s, view, words, count, from_row: nil)
+              h = Console::SNESHardware
+              # A row is 32 words of video memory and 64 bytes of the view.
+              if from_row
+                asm.lda(asm.direct(from_row))
+                5.times { asm.asl }
+                asm.clc
+                asm.adc(asm.direct(s + 8))
+              else
+                asm.lda(asm.direct(s + 8))
+              end
+              asm.clc
+              asm.adc(words)
+              asm.sta(asm.abs(h::VMADDL))
+              if from_row
+                asm.lda(asm.direct(from_row))
+                6.times { asm.asl }
+                asm.clc
+                asm.adc(asm.direct(s + 30))
+              else
+                asm.lda(asm.direct(s + 30))
+              end
+              asm.clc
+              asm.adc(view & 0xFFFF)
+              asm.sta(asm.abs(h::DMA_BASE + h::A1TL))
+              asm.lda(asm.direct(count))
+              6.times { asm.asl }
+              asm.sta(asm.abs(h::DMA_BASE + h::DASL))
+              asm.sep(0x20)
+              asm.lda(1)
+              asm.sta(asm.abs(h::MDMAEN))
+              asm.rep(0x20)
             end
 
             # rt_stream_build_view (X = the layer's state along): every row of the view written into
