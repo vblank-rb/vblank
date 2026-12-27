@@ -1412,17 +1412,18 @@ module VBlank
     end
 
     # Takes out the statements that set a sprite's variables again where its line runs
-    # (#record_sprite_start_again) when nothing else ever writes the variable: it holds its start,
-    # so setting it again changes nothing, and a sprite no number of which changes is a still one
-    # (IR::Movement). A program with raw instructions keeps them all. Runs after
-    # #finish_remade_sprites and before #emit_boot_inits.
+    # (#record_sprite_start_again) when they give a written number and nothing else ever writes the
+    # variable: it holds its start, so setting it again changes nothing, and a sprite no number of
+    # which changes is a still one (IR::Movement). A start the game works out stays, since it can
+    # be another number on the next run of the line. A program with raw instructions keeps them
+    # all. Runs after #finish_remade_sprites and before #emit_boot_inits.
     def drop_unneeded_sprite_starts
       starts = @sprite_start_again
       return if starts.nil? || starts.empty? || @program.walk.any? { |node| node.kind == :raw }
 
       ours = starts.to_h { |start| [start, true] }.compare_by_identity
       written = @program.walk.reject { |node| ours.key?(node) }.flat_map { |node| IR::Movement.written_by(node) }.to_set
-      kept, dropped = starts.partition { |start| written.include?(start.var) }
+      kept, dropped = starts.partition { |start| start.value.kind != :int || written.include?(start.var) }
       dropped.each { |start| start.parent.children.delete_if { |child| child.equal?(start) } }
       IR::SunkStarts.sink!(kept)
     end

@@ -12428,4 +12428,26 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # Nothing in the game writes the sprite's x but its own line, which gives it another number each
+  # pass.
+  def test_a_sprite_that_is_never_moved_starts_at_the_place_worked_out_each_pass
+    agrees("sprite made at a worked-out place, never moved", reads: %i[x], passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      x = i = 0
+      places = [10, 20, 30]
+      scene :only do
+        i = (i + 1) % 3
+        b = sprite :dot, at: [places[i] + (places[i] / 2), 30]
+        x = b.x
+      end
+      mode = 0
+      game_loop do
+        case mode
+        when 0 then call :only
+        end
+      end
+    end
+  end
 end
