@@ -164,8 +164,12 @@ module VBlank
           # cells there are each way, and what to write into one to show a given tile. Nothing
           # else needs either, and a background that turns and resizes has no grid of this shape
           # at all — its cells hold a tile number and nothing else, so it is nil there.
-          MapGrid = Data.define(:cols, :rows, :cells) do
-            def holds?(col, row) = col >= 0 && col < cols && row >= 0 && row < rows
+          #
+          # +across+ and +down+ are the map's own size, past which a cell is left alone, and +cols+
+          # and +rows+ the grid it sits in, which has empty cells past a smaller map. A background
+          # whose maps differ in size has no grid: it is brought into view a strip at a time.
+          MapGrid = Data.define(:cols, :rows, :across, :down, :cells) do
+            def holds?(col, row) = col >= 0 && col < across && row >= 0 && row < down
           end
 
           # What one scene needs of the tiled screen: which layers are switched on, and which
@@ -1703,7 +1707,7 @@ module VBlank
               # A tile of nil is the empty cell (Nodes::SetTile), the layer's blank tile, as the map's own are.
               # Every set's tiles are there, each as its own set names it: a cell is written with a
               # tile of the area showing, whose set is the one in video memory.
-              grid: (MapGrid.new(cols: cols, rows: rows, cells: every_set_cell.merge(nil => stored.blank)) unless streams),
+              grid: (map_grid(node, cols, rows, every_set_cell.merge(nil => stored.blank)) unless streams),
               colors: background_color_lists(node, banks, small),
               stream: stream
             ))
@@ -2175,6 +2179,11 @@ module VBlank
                   "background :#{name} is #{cols}x#{map.length} tiles, and a tiled background is at most " \
                   "#{most}x#{most} tiles (#{most * TILE_PX}x#{most * TILE_PX} pixels, which is four " \
                   "screenfuls and scrolls and wraps). Use a smaller map, or split the level."
+          end
+
+          def map_grid(node, cols, rows, cells)
+            across, down = IR::TileMap.size_of(node.map)
+            MapGrid.new(cols: cols, rows: rows, across: across, down: down, cells: cells)
           end
 
           def validate_tile_sizes!(name, tiles)

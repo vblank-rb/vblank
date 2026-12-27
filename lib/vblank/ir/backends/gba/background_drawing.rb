@@ -708,10 +708,7 @@ module VBlank
             @emitter.emit(ASM.mov_reg(TILE_COL, ACC))
             @lowering.value(node.row)
             @emitter.emit(ASM.mov_reg(TILE_ROW, ACC))
-            @emitter.emit(ASM.cmp_imm(TILE_COL, grid.cols))
-            @emitter.emit_branch(:bcond, skipped, cond: :hs)
-            @emitter.emit(ASM.cmp_imm(TILE_ROW, grid.rows))
-            @emitter.emit_branch(:bcond, skipped, cond: :hs)
+            emit_skip_off_map(grid, skipped)
             emit_cell_index(grid)
             @emitter.emit_number(TMP, VRAM_START + (bg.screen_block * SCREENBLOCK_BYTES))
             @emitter.emit(ASM.lsl_imm(TILE_ADDR, TILE_ADDR, 1)) # two bytes a cell
@@ -789,12 +786,7 @@ module VBlank
             @emitter.emit(ASM.mov_reg(TILE_ROW, ACC))
 
             done = @emitter.gensym
-            # One unsigned compare catches both ends: a negative coordinate reads as a
-            # very large number, so anything outside 0...size fails the same test.
-            @emitter.emit(ASM.cmp_imm(TILE_COL, grid.cols))
-            @emitter.emit_branch(:bcond, done, cond: :hs)
-            @emitter.emit(ASM.cmp_imm(TILE_ROW, grid.rows))
-            @emitter.emit_branch(:bcond, done, cond: :hs)
+            emit_skip_off_map(grid, done)
 
             emit_cell_index(grid)
             if node.held
@@ -808,6 +800,16 @@ module VBlank
             @emitter.emit_number(ACC, entry)
             @emitter.emit(ASM.store_halfword(ACC, TILE_ADDR))
             @emitter.place_label(done)
+          end
+
+          # Branch to +off+ where TILE_COL and TILE_ROW name a cell outside the map. One unsigned
+          # compare catches both ends: a negative coordinate reads as a very large number, so
+          # anything outside 0...size fails the same test.
+          def emit_skip_off_map(grid, off)
+            @emitter.emit(ASM.cmp_imm(TILE_COL, grid.across))
+            @emitter.emit_branch(:bcond, off, cond: :hs)
+            @emitter.emit(ASM.cmp_imm(TILE_ROW, grid.down))
+            @emitter.emit_branch(:bcond, off, cond: :hs)
           end
 
           # The cell's index within the whole map, built from the column and row into
