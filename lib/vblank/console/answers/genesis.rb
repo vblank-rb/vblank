@@ -229,8 +229,12 @@ module VBlank
                             "does not make them yet. `show_only_inside` is refused: a Genesis " \
                             "cannot hide a background outside a box. Its window plane takes the place of one " \
                             "background in whole cells from an edge of the screen, and does not hide an " \
-                            "ordinary background. A background is " \
-                            "at most 64 tiles across and 64 down, as on the Advance. `rotate` and `scale` are " \
+                            "ordinary background. A map can be bigger than 64 tiles across or down, up to 8192 " \
+                            "each way, or a background can have maps of different sizes. The maps stay in the " \
+                            "cartridge, and the tiles come onto the screen as the view moves. `set_tile` can write " \
+                            "up to 255 different tiles to such a map. Work memory keeps only the changes, " \
+                            "a few bits for each tile of the map: a map of 300 by 64 tiles takes about 5K with up to 3 " \
+                            "different tiles written, 10K with up to 15, and 19K with up to 255. `rotate` and `scale` are " \
                             "refused: a Genesis cannot turn a background. A `scroll_each_row` block runs for " \
                             "all 224 rows each pass. A Genesis writes the tiles that `set_tile` changes " \
                             "between frames, up to a screen of them (1120) in one pass. If a pass changes more " \
@@ -419,7 +423,6 @@ module VBlank
           "a scene's own background in a layer behind one every screen shows",
           "a `screen ... backdrop:` of a scene's own on a painted screen, or anywhere but in a scene's own lines",
           "background tiles that are not 8×8, or a map of more than 32 rows on one screen with a shorter one",
-          "a map too big to hold",
           "more lists of colours than the console's four",
           "a sprite's picture painted as the game runs (`image ..., from:` an Array), and tiles of 16x16 painted so"
         ].freeze
