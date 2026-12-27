@@ -5548,6 +5548,184 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # `||=` on a Hash made in the pass, run or not by a test the game works out.
+  def test_or_assign_on_a_hash_made_in_the_pass_behind_a_test
+    agrees("each side of an if", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil, b: nil}
+        if s > 2
+          h[:a] ||= 4
+        else
+          h[:b] ||= 6
+        end
+        m += (h[:a] || 10) * 3 + (h[:b] || 20)
+        m %= 1009
+      end
+    end
+    agrees("one side of an if", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil}
+        if s > 2
+          h[:a] ||= 4
+        else
+          m += 1
+        end
+        m += (h[:a] || 10) * 3
+        m %= 1009
+      end
+    end
+    agrees("behind unless", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil}
+        h[:a] ||= 4 unless s > 2
+        m += (h[:a] || 10) * 3
+        m %= 1009
+      end
+    end
+    agrees("behind if", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil}
+        h[:a] ||= 4 if s > 2
+        m += (h[:a] || 10) * 3
+        m %= 1009
+      end
+    end
+    agrees("two tests", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil, b: nil}
+        h[:a] ||= 4 if s > 2
+        h[:b] ||= 6 if s < 3
+        m += (h[:a] || 10) * 3 + (h[:b] || 20)
+        m %= 1009
+      end
+    end
+    agrees("read with nil?", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil}
+        h[:a] ||= 4 if s > 2
+        m += h[:a].nil? ? 3 : 8
+        m %= 1009
+      end
+    end
+    agrees("in a loop", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil}
+        3.times do |i|
+          h[:a] ||= i + 4 if i + s > 3
+          m += h[:a] || 50
+        end
+        m %= 1009
+      end
+    end
+    agrees("in a loop that makes the Hash again", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        3.times do |i|
+          h = {a: nil}
+          h[:a] ||= i + 4 if i + s > 3
+          m += h[:a] || 50
+        end
+        m %= 1009
+      end
+    end
+    agrees("behind if, then again", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil}
+        if s > 2
+          h[:a] ||= 4
+        end
+        h[:a] ||= 9
+        m += h[:a]
+        m %= 1009
+      end
+    end
+    agrees("in a case", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil, b: nil}
+        case s
+        when 1 then h[:a] ||= 4
+        when 2 then h[:b] ||= 6
+        else h[:a] ||= 7
+        end
+        m += (h[:a] || 10) * 3 + (h[:b] || 20)
+        m %= 1009
+      end
+    end
+    agrees("after &&", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: nil}
+        s > 2 && (h[:a] ||= 4)
+        m += (h[:a] || 10) * 3
+        m %= 1009
+      end
+    end
+    agrees("at a key the Hash lacks", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {}
+        h[:a] ||= 4 if s > 2
+        m += (h[:a] || 10) * 3
+        m %= 1009
+      end
+    end
+    agrees("which makes the Hash longer", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {b: 2}
+        h[:a] ||= 4 if s > 2
+        m += h.size * 3
+        m %= 1009
+      end
+    end
+    agrees("over false", reads: %i[m], passes: 6, on: COMPILER) do
+      m = k = s = 0
+      game_loop do
+        k += 1
+        s = k % 5
+        h = {a: false}
+        h[:a] ||= true if s > 2
+        m += h[:a] ? 1 : 2
+        m %= 1009
+      end
+    end
+  end
+
   def test_a_nested_target_written_through_a_receiver
     agrees("(xs[1], a), b and (ps[0].x, a), b", reads: %i[m n a b], passes: 4) do
       xs = [3, 1, 4]

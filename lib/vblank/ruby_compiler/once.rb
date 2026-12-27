@@ -289,7 +289,9 @@ module VBlank
         return logical_write_item(node) if @builder.once_played?(site)
 
         hash = once_item_hash(node)
-        return logical_write_item(node) unless hash
+        # A Hash the walk made is Ruby's own, new each pass, so the line is a test and a write,
+        # which keeps a write behind a test the game works out to that side.
+        return logical_write_item(node) unless hash && !hash_made_in_walk?(hash)
 
         found = @places.items_made_in_play(hash)
         return played_item_write(node, found) if found
@@ -317,9 +319,6 @@ module VBlank
         return logical_write_item(node) unless made
 
         @places.note_made(made, [*(@places.path_of(hash) || made_path(node)), :item, key])
-        # A Hash the walk made itself is Ruby's own, filled as the walk goes.
-        return hash[key] = made if hash_made_in_walk?(hash)
-
         record = Places::SetupMakeOnce.new(object: hash, made: made, source: node.slice, place: place(node), marks: [],
                                            answer_key: item_answer_key(written).with(reads: reads))
         @places.note_made_item(hash, name, record, @builder.statement_mark)
