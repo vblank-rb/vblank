@@ -91,6 +91,11 @@ module VBlank
       # every finding, so a caller can print warnings, raise on errors, or lower
       # the corrected tree.
       Report = Data.define(:program, :findings) do
+        # A line is told a thing once, however many copies the build made of it or calls it met.
+        def initialize(program:, findings:)
+          super(program: program, findings: findings.uniq { |finding| finding.source ? [finding.severity, finding.full_message] : finding.object_id })
+        end
+
         def errors
           findings.select(&:error?)
         end

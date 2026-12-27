@@ -280,8 +280,9 @@ module VBlank
       def discard_answer(node, given)
         if @answer_lines&.key?(node)
           unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
-        elsif node.is_a?(Prism::CallNode) && given.is_a?(DSL::Condition) && !library_walk?
-          # A test on a line of its own, `x > 3` or `held(:a)`: true or false, then dropped.
+        elsif node.is_a?(Prism::CallNode) && !node.attribute_write? && given.is_a?(DSL::Condition) && !library_walk?
+          # A test on a line of its own, `x > 3` or `held(:a)`: true or false, then dropped. A write
+          # such as `ply.jumping = yes` keeps its value, though it gives it back as any test.
           @builder.note_test_thrown_away(given)
         end
       end
