@@ -56,6 +56,7 @@ module VBlank
           include ShownSort
           include BendSchedule
           include Bends
+          include BigMaps
 
           # Every kind this lowering writes: its own, each by a method called by name in
           # #emit_statement and #value_of_kind, and each part's (Paint, Picture, Sound, Collision, and
@@ -254,6 +255,7 @@ module VBlank
             @pictures = by_kind(:bitmap)
             prepare_paint
             prepare_picture
+            prepare_big_maps
             prepare_collision
             prepare_sound
             @cuts = RoutineCuts.for(self, cache)
@@ -325,6 +327,7 @@ module VBlank
             keep_timer_numbers
             keep_column_numbers
             keep_bar_shown_early_note
+            keep_big_maps
             keep_loop_running
             keep_order_tables
             routines = @called.flat_map do |name|
@@ -338,7 +341,7 @@ module VBlank
             bend_routine = bend_sections
             main = routines_fitting(MAIN, @program.children, routine: "the game loop")
             [data_section, video_registers_section, *table_sections, *routines, *timers, *bend_routine, *main,
-             *column_sections, *paint_sections, *art_sections, *tile_runs_section, *pose_rooms_sections, *collision_sections]
+             *column_sections, *paint_sections, *art_sections, *big_map_sections, *tile_runs_section, *pose_rooms_sections, *collision_sections]
           end
 
           private

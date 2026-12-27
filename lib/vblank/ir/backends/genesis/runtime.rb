@@ -6,6 +6,7 @@ require_relative "runtime/frame"
 require_relative "runtime/lists"
 require_relative "runtime/paint"
 require_relative "runtime/tiles"
+require_relative "runtime/big_maps"
 require_relative "runtime/tint"
 require_relative "runtime/picture"
 require_relative "runtime/collide"
@@ -108,7 +109,7 @@ module VBlank
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
                          poses: false, blocks: false, bends: false, narrow_maps: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
                          wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false,
-                         only_channel_fades: false, tick_handlers: false, bound_drawn: false)
+                         only_channel_fades: false, tick_handlers: false, bound_drawn: false, big_maps: nil)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
             asm = M68000.new("runtime")
@@ -124,6 +125,7 @@ module VBlank
                                       sprites: sprites_over_picture, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                       samples: !plays.nil?, runs: runs, poses: poses, blocks: blocks, bends: bends,
                                       narrow_maps: narrow_maps,
+                                      big_maps: big_maps,
                                       channel_fades: channel_fades, only_channel_fades: only_channel_fades,
                                       bound_drawn: bound_drawn)
             Collide.emit(asm, memory) if collision

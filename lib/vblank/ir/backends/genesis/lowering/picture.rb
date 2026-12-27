@@ -137,15 +137,25 @@ module VBlank
                 unless bg.tile_w == 8 && bg.tile_h == 8
                   refuse_unmade!("background tiles of #{bg.tile_w}×#{bg.tile_h}")
                 end
-                refuse_unmade!("a background whose maps are of different sizes or too big to hold") if bg.streams?
+                next unless big_map?(bg)
+
+                wide = big_map_too_wide_message(bg, "Sega Genesis")
+                raise LoweringError, wide if wide
               end
               # The chip keeps one size for both planes. A map in a field 32 cells across shows the
               # same on a plane of 64 when it is written there twice (#written_twice?), so only the
               # heights must agree.
-              fields = @backgrounds.map { |bg| TileMap.grid(bg.every_map.first) }
+              whole = @backgrounds.reject { |bg| big_map?(bg) }
+              fields = whole.map { |bg| TileMap.grid(bg.every_map.first) }
               tall = fields.map(&:last).uniq.length > 1
               refuse_unmade!("a map of more than 32 rows on one screen with a shorter one") if tall
-              @plane_size = fields.transpose.map(&:max) unless fields.empty?
+              # A big map goes on a plane 64 cells across, which holds the view and the cells coming
+              # in; the planes are the other maps' rows down, which hold it too.
+              if whole.length < @backgrounds.length
+                @plane_size = [Runtime::BigMaps::PLANE_COLUMNS, fields.empty? ? 32 : fields.first.last]
+              elsif !fields.empty?
+                @plane_size = fields.transpose.map(&:max)
+              end
             end
 
             # Whether +bg+'s maps are written twice, side by side, on a plane wider than the field
@@ -230,7 +240,7 @@ module VBlank
 
               make_sprite_pictures(poses)
               @objects.each_value { |obj| recolor_palettes(obj) }
-              @backgrounds.each { |bg| bg.every_map.each_index { |which| grid_of(bg, which) } }
+              @backgrounds.each { |bg| make_map_art(bg) }
             rescue Art::TooManyLists => e
               raise if scene_colors_after(@scene_colors) || remap_helps?
 
@@ -638,12 +648,19 @@ module VBlank
 
             # Every map of +bg+ as a grid, and every cell a `set_tile` can change it to.
             def make_background_art(bg)
-              bg.every_map.each_index { |which| grid_of(bg, which) }
+              make_map_art(bg)
               @program.walk.each do |node|
                 next unless node.kind == :set_tile && node.name == bg.name
 
                 node.tiles_named.each { |tile| cell_of(bg, tile) if tile && tile < bg.tiles.length }
               end
+            end
+
+            # Every map of +bg+: a grid copied whole, or a big map's record (BigMaps).
+            def make_map_art(bg)
+              return first_big_record(bg) if big_map?(bg)
+
+              bg.every_map.each_index { |which| grid_of(bg, which) }
             end
 
             # The scene whose own tiles +bg+ is drawn from, in a game of +scene_tiles+: the scene it is
@@ -1160,6 +1177,9 @@ module VBlank
             # Any other map is written at its own size. A map written twice covers the plane across.
             def size_shared_with_scenes_on_plane(bg, map)
               sharing = @layers.select { |_, plane| plane == layer_of(bg) }.keys
+              # A big map leaves cells all over its plane, so a map sharing it covers the plane.
+              return plane_size if sharing.any? { |other| big_map?(other) }
+
               maps = sharing.length < 2 ? [map] : sharing.flat_map { |other| other.every_map }
               columns, rows = maps.map { |shared| TileMap.size_of(shared) }.transpose.map(&:max)
               columns = plane_size.first if sharing.any? { |other| written_twice?(other) }
@@ -1274,7 +1294,9 @@ module VBlank
             # The plane shows the background's bend from here on, or none (Bends#emit_bend_shown).
             def emit_put_up(bg, which, reset_view:)
               emit_bend_shown(layer_of(bg), bg)
-              if which
+              if which && big_map?(bg)
+                emit_big_put_up(bg, reset_view) # the map showing, whichever +which+ says
+              elsif which
                 runtime_call("rt_background_put_up", [Build.int(layer_of(bg)), Build.int(grid_of(bg, which).number), Build.int(reset_view)])
               else
                 runtime_call("rt_background_scroll", [Build.int(layer_of(bg)), Build.int(0), Build.int(0)])
@@ -1305,6 +1327,9 @@ module VBlank
             def emit_set_tile_block(node) = for_background(node) { |bg| emit_set_tile_block_of(bg, node) }
 
             def emit_set_tile_block_of(bg, node)
+              # A big map's cells are changed one by one (BigMaps).
+              return node.children.each { |child| statement(child) } if big_map?(bg)
+
               # A map padded to cover a wider screen takes a block at the size it was written.
               columns, rows = bg.written_size || TileMap.size_of(bg.every_map.first)
               base = (Runtime::Tiles.cell_command >> 16) + (layer_of(bg).odd? ? Runtime::Tiles::PLANE_B_AT - Runtime::Tiles::PLANE_A_AT : 0)
@@ -1380,6 +1405,7 @@ module VBlank
             end
 
             def emit_set_tile_of(bg, node)
+              return emit_set_big_tile(bg, node) if big_map?(bg)
               return emit_set_picked_tile_of(bg, node) if node.picked?
               return if node.tile && node.tile >= bg.tiles.length
 
@@ -1503,6 +1529,8 @@ module VBlank
             def emit_show_map(node) = for_background(node) { |bg| emit_show_map_of(bg, node) }
 
             def emit_show_map_of(bg, node)
+              return emit_show_big_map(bg, node) if big_map?(bg)
+
               which = keep_local(:map)
               value(node.which)
               store(which)
@@ -1534,7 +1562,11 @@ module VBlank
 
               arrival = @handover.arrival(scene)
               arrival.map_choices.each { |var| store_number(var, 0) }
-              arrival.scenery.each { |bg| emit_put_up(bg, 0, reset_view: 1) }
+              emit_first_maps_shown(arrival.scenery)
+              arrival.scenery.each do |bg|
+                emit_big_forget(bg) if big_map?(bg)
+                emit_put_up(bg, 0, reset_view: 1)
+              end
               # Tiles its scenery paints from a list show the list as it is now, changed or not, written
               # in the blank after any tiles of its own (Reference#copy_run_tiles).
               arrival.painted_tiles.each { |run| emit_run_copy(run) }

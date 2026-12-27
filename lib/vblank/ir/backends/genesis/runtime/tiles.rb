@@ -138,17 +138,20 @@ module VBlank
             # +blocks+ for a game that changes a block of cells in one step (#emit_block_noted).
             # +bends+ for a game that bends a background row by row, whose scroll goes a line at a time
             # (#emit_scroll_lines_worked_out). +narrow_maps+ for a game with a map narrower than the
-            # plane, which is copied a row at a time (#emit_plane_rows_copied).
+            # plane, which is copied a row at a time (#emit_plane_rows_copied). +big_maps+ for a
+            # game with a map brought into view as the view moves (BigMaps::Settings).
             def emit(asm, memory, columns:, colors: false, scene_tiles: false, samples: false, runs: false, poses: false, blocks: false,
-                     bends: false, narrow_maps: false, bound_drawn: false)
+                     bends: false, narrow_maps: false, bound_drawn: false, big_maps: nil)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
-              emit_start(asm, colors: colors, bends: bends)
-              emit_scroll_lines_worked_out(asm, memory, at) if bends
-              emit_maps(asm, memory, at, columns, blocks: blocks)
+              emit_start(asm, colors: colors, bends: bends, big_maps: !big_maps.nil?)
+              emit_scroll_lines_worked_out(asm, memory, at, big_maps: !big_maps.nil?) if bends
+              emit_maps(asm, memory, at, columns, blocks: blocks, big_maps: !big_maps.nil?)
+              BigMaps.emit(asm, memory, big_maps.with(samples: samples)) if big_maps
               emit_sprites(asm, memory, at, bound_drawn: bound_drawn)
               emit_scene_tiles(asm, memory, at, samples: samples) if scene_tiles
               emit_upload(asm, memory, at, columns, colors: colors, scene_tiles: scene_tiles, samples: samples, runs: runs,
-                                                    poses: poses, blocks: blocks, bends: bends, narrow_maps: narrow_maps)
+                                                    poses: poses, blocks: blocks, bends: bends, narrow_maps: narrow_maps,
+                                                    big_maps: !big_maps.nil?)
             end
 
             # A scene's own tiles, brought in as it takes over. rt_scene_tiles(table) notes the table of
@@ -204,7 +207,7 @@ module VBlank
 
             # rt_picture_start: the colours into the colour memory and the tiles into video RAM, with the
             # screen still off. The tiles are the long words of "art tiles", counted in "art tile bytes".
-            def emit_start(asm, colors: false, bends: false)
+            def emit_start(asm, colors: false, bends: false, big_maps: false)
               h = Console::GenesisHardware
               asm.label("rt_picture_start")
               asm.move(:l, asm.imm(h.command(h::WRITE_CRAM, 0)), asm.abs_l(h::VDP_CONTROL))
@@ -229,7 +232,7 @@ module VBlank
 
               unless bends # its own then (#emit_scroll_lines_worked_out)
                 asm.label("rt_picture_prepare")
-                asm.rts
+                emit_prepare_end(asm, big_maps)
               end
               asm.label("rt_tint_prepare")
               asm.jmp(asm.abs_l("rt_colors_prepared")) if colors
@@ -248,6 +251,11 @@ module VBlank
               asm.rts
             end
 
+            # The end of rt_picture_prepare: in a game with big maps, their views worked out.
+            def emit_prepare_end(asm, big_maps)
+              big_maps ? asm.jmp(asm.abs_l("rt_big_prepare")) : asm.rts
+            end
+
             # The maps. rt_background_put_up(plane, grid, reset): the grid (a place in "art grids":
             # where its cells are, how many across and how many down) is noted to be copied onto the plane
             # in the blank, and every cell the game changed on that plane before is let go, since the
@@ -257,8 +265,9 @@ module VBlank
             # the command's first word in D1 and the cell's word in D3, and uses D4 and A0: where the
             # cell is was worked out by the game's line, which knows its plane and often its row
             # (Lowering::Picture#emit_cell_noted), so this is ten instructions.
-            def emit_maps(asm, memory, at, columns, blocks: false)
+            def emit_maps(asm, memory, at, columns, blocks: false, big_maps: false)
               asm.label("rt_background_put_up")
+              emit_big_map_let_go(asm, memory) if big_maps
               asm.lea(asm.abs_l("art grids"), asm.a(0))
               asm.lsl(:l, 3, asm.d(1))
               asm.add(:l, asm.d(1), asm.a(0))
@@ -275,6 +284,11 @@ module VBlank
               asm.rts
 
               asm.label("rt_background_scroll")
+              if big_maps
+                BigMaps.emit_state_of(asm, memory, layer: 0, into: 0, scratch: 3)
+                asm.move(:l, asm.d(1), asm.disp(0, BigMaps::LEFT))
+                asm.move(:l, asm.d(2), asm.disp(0, BigMaps::TOP))
+              end
               asm.lea(asm.abs_l(memory[SCROLL]), asm.a(0))
               asm.lsl(:l, 2, asm.d(0))
               asm.move(:w, asm.d(1), asm.idx(0, 0, 0))
@@ -296,6 +310,18 @@ module VBlank
               asm.rts
 
               emit_block_noted(asm, at, columns) if blocks
+            end
+
+            # The layer D0 let go of a big map it showed, as a grid is put up on it; with D2 not
+            # nought, its view back in the corner as well. D3 and A1 are used.
+            def emit_big_map_let_go(asm, memory)
+              BigMaps.emit_state_of(asm, memory, layer: 0, into: 1, scratch: 3)
+              asm.clr(:l, asm.disp(1, BigMaps::RECORD))
+              asm.tst(:l, asm.d(2))
+              asm.branch(:eq, "rt_big_map_let_go")
+              asm.clr(:l, asm.disp(1, BigMaps::LEFT))
+              asm.clr(:l, asm.disp(1, BigMaps::TOP))
+              asm.label("rt_big_map_let_go")
             end
 
             # A block of cells is three notes of the queue (Nodes::SetTileBlock), written in the blank as
@@ -751,7 +777,7 @@ module VBlank
             # from the cartridge, and the rooms together are held to what it moves in the blank
             # (Lowering::PoseRooms#most_room_tiles).
             def emit_upload(asm, memory, at, columns, colors: false, scene_tiles: false, samples: false, runs: false, poses: false,
-                            blocks: false, bends: false, narrow_maps: false)
+                            blocks: false, bends: false, narrow_maps: false, big_maps: false)
               asm.label("rt_upload")
               asm.label("rt_upload_whole")
               asm.jsr(asm.abs_l("rt_scene_tiles_copied")) if scene_tiles
@@ -780,6 +806,7 @@ module VBlank
                 asm.jsr(asm.abs_l("rt_plane_map_copied"))
               end
               emit_cells_written(asm, memory, at, columns, blocks: blocks, samples: samples)
+              asm.jsr(asm.abs_l("rt_big_upload")) if big_maps # after the cells, which it wins over
               asm.rts
               emit_plane_map_copied(asm, memory, columns, at: at, samples: samples, narrow_maps: narrow_maps)
               emit_plane_rows(asm, columns, samples: samples) if narrow_maps
@@ -1283,12 +1310,12 @@ module VBlank
             # The chip takes a line's low ten bits and leaves the rest (plutiedev, "Scrolling"), so the
             # sum goes in as it is. A bent line is four instructions and a straight one one. D0, D1, D7,
             # A0 and A1 are used.
-            def emit_scroll_lines_worked_out(asm, memory, at)
+            def emit_scroll_lines_worked_out(asm, memory, at, big_maps: false)
               raise ArgumentError, "the screen's lines are a whole number of the loops' turns" unless (LINES % LINES_A_TURN).zero?
 
               asm.label("rt_picture_prepare")
               [0, 1].each { |plane| emit_plane_lines_worked_out(asm, at, plane) }
-              asm.rts
+              emit_prepare_end(asm, big_maps)
             end
 
             # Each plane's bend and scroll as its lines were last written, a long and a word, eight bytes a plane.

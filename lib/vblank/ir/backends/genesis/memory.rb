@@ -49,6 +49,14 @@ module VBlank
             @last = STACK_START
             @places = {}
             @claims = []
+            @changed_maps = {}
+          end
+
+          # The big maps whose cells the game changes: each background's name and the cells of its
+          # biggest map. They are what fills work RAM in a game that has any, so a refusal names
+          # them.
+          def note_changed_maps(cells_by_name)
+            @changed_maps = cells_by_name
           end
 
           # The distance of +address+ from where A5 points, which is what an instruction names.
@@ -115,8 +123,21 @@ module VBlank
 
           def full_message(name, bytes, left)
             "This game keeps more than a Genesis's work RAM holds. #{name.sub(/\A./, &:upcase)} needs " \
-              "#{bytes} bytes, and #{[left, 0].max} are left. A list or a painted screen is the usual cause. " \
-              "To fix this, give the game's lists smaller capacities, or use fewer variables."
+              "#{bytes} bytes, and #{[left, 0].max} are left. #{full_cause_and_fix}"
+          end
+
+          # What the refusal says after the sizes.
+          def full_cause_and_fix
+            if @changed_maps.empty?
+              return "A list or a painted screen is the usual cause. To fix this, give the game's lists " \
+                     "smaller capacities, or use fewer variables."
+            end
+
+            maps = @changed_maps.map { |name, cells| "the map of background :#{name} (#{cells} cells)" }
+            "The game changes #{maps.join(' and ')} with `set_tile`, so work RAM keeps which tile each cell " \
+              "of #{maps.length > 1 ? 'them' : 'it'} holds. A cell takes 2, 4 or 8 bits, more the more " \
+              "different tiles the game writes. To fix this, make a changed map smaller, or change no cell " \
+              "of one of them, or write fewer different tiles, or give the game's lists smaller capacities."
           end
         end
       end

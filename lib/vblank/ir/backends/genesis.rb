@@ -40,6 +40,7 @@ require_relative "genesis/lowering/tile_runs"
 require_relative "genesis/lowering/pose_rooms"
 require_relative "genesis/lowering/shown_sort"
 require_relative "genesis/lowering/bends"
+require_relative "genesis/lowering/big_maps"
 require_relative "genesis/lowering"
 require_relative "genesis/sound_clock"
 require_relative "genesis/wake_order"
@@ -325,6 +326,7 @@ module VBlank
                                              backdrop: lowering.backdrop_copied?, sprites_over_picture: over,
                                              scene_backdrops: Lowering::Picture.scene_backdrops?(program, cache.handover),
                                              scene_tiles: scene_tiles, scene_colors: scene_colors,
+                                             big_maps: (lowering.big_map_settings if picture == :tiled),
                                              runs: picture == :tiled && lowering.paints_tiles?,
                                              poses: lowering.streams_poses?,
                                              narrow_maps: picture == :tiled && lowering.narrow_maps?,
