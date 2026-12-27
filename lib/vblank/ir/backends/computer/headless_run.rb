@@ -437,6 +437,21 @@ module VBlank
           def write_save_copy(*) = refuse_unanswered!(:write_save_copy)
           def write_save_vars(*) = refuse_unanswered!(:write_save_vars)
 
+          # What a test's play reads of the interpreter's own screen and sound.
+          def placed_sprites(*) = refuse_unanswered!(:placed_sprites)
+          def sprite_layer_off? = refuse_unanswered!(:sprite_layer_off?)
+          def picture_in_blocks? = refuse_unanswered!(:picture_in_blocks?)
+          def crowded_rows(*) = refuse_unanswered!(:crowded_rows)
+          def crowded_row_messages(*) = refuse_unanswered!(:crowded_row_messages)
+          def sounds_started = refuse_unanswered!(:sounds_started)
+
+          # What a cartridge's checked run reads of the interpreter it holds the cartridge to.
+          def on_voice_start(*) = refuse_unanswered!(:on_voice_start)
+          def own_sounds_at_run_end = refuse_unanswered!(:own_sounds_at_run_end)
+          def level_writes = refuse_unanswered!(:level_writes)
+          def sound_call_in_stopped_pass? = refuse_unanswered!(:sound_call_in_stopped_pass?)
+          def play_sound_past_run_end(**) = refuse_unanswered!(:play_sound_past_run_end)
+
           # Which player the person at this machine is. A headless program plays no match, and its
           # runtime answers the first player (rg_local_player), so that is the one answer it takes,
           # as a cartridge's run does (CartridgeHeadlessRun#local_player=).
