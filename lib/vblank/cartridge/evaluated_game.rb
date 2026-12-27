@@ -307,6 +307,7 @@ module VBlank
            IR::Guardrails::Checks::DroppedFrameSync.new(dropped_syncs, @builder.dropped_handler_syncs),
            IR::Guardrails::Checks::SyncInEveryPassFunc.new(@builder.waits_every_pass),
            IR::Guardrails::Checks::HandedNameWritten.new(handed_name_writes),
+           IR::Guardrails::Checks::HiddenGameMethod.new(hidden_game_methods),
            IR::Guardrails::Checks::PressKeptFromSettingUp.new(kept_buttons),
            IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
            IR::Guardrails::Checks::ObjectRoomGuessed.new(guessed_object_rooms),
@@ -320,6 +321,13 @@ module VBlank
            IR::Guardrails::Checks::WordsMadeFromChangedName.new(words_made_from_changed_names),
            IR::Guardrails::Checks::LayerHoldsNothing.new(sprites),
            IR::Guardrails::Checks::StackNotHonored.new(sprites)]
+      end
+
+      # The methods the game's files write at their top that one of VBlank's hides.
+      def hidden_game_methods
+        return [] unless RubyCompiler.compiling?(@builder) && @block.setup
+
+        RubyCompiler::GameFiles.hidden_methods(@builder.singleton_class, @block.setup.source_location.first)
       end
 
       # Conditions built but never used — each one almost always handed to a native Ruby

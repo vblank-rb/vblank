@@ -75,6 +75,29 @@ module VBlank
         files.any? { |file| scan(file).names_stop_iteration }
       end
 
+      # A method a game's file writes at its top, hidden by one of VBlank's of the same name: its
+      # name, and where the game wrote it.
+      HiddenMethod = Data.define(:name, :place)
+
+      # The methods that the files of the game in +block_file+ write at their top and that a call
+      # from the game's block does not reach, since +builder_class+ has a method of VBlank's by the
+      # same name, private or public. The game's block is run on a builder, so Ruby finds that one
+      # first. Another Ractor reads the block's own file alone (#srand_watch_needed?).
+      def hidden_methods(builder_class, block_file)
+        taken = (Object.private_instance_methods(false) + Object.instance_methods(false)).filter_map do |name|
+          next unless builder_class.instance_method(name).owner.name.to_s.start_with?("VBlank::")
+
+          file, line = Object.instance_method(name).source_location
+          [name, file, line] if file
+        end
+        return [] if taken.empty?
+
+        files = Ractor.main? ? code_of_game(block_file) : [block_file]
+        written = taken.select { |_, file, _| files.include?(file) }
+        written.sort_by { |_, file, line| [file, line] }
+               .map { |name, file, line| HiddenMethod.new(name: name, place: "#{File.basename(file)}:#{line}") }
+      end
+
       def game_file?(file)
         file.end_with?(".rb") && RubyCompiler.game_code_path?(file) && !file.start_with?(*SITE_LIBRARIES) && File.file?(file)
       end
