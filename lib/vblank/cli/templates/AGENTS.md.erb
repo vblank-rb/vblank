@@ -12,6 +12,18 @@ The game there now is only an example, a ball and a paddle. Replace it with the
 game that the person asks for, and change the test and `<%= project.script_file %>` with it.
 Do not keep the paddle because it is there.
 
+## Show the person a picture early
+
+Do not write the whole game before the first build. Work in these steps:
+
+1. Draw a still screen: the board or the place, with the pieces on it. No rules, no
+   computer player and no sound yet.
+2. Build it, take a picture, and show the picture to the person. "See what the game
+   does" below tells how.
+3. Add the rules. Show a picture.
+4. Add the computer player, the sound and the other screens, one at a time. Show a
+   picture after each.
+
 ## Commands
 
 - Run the test: `<%= bundle %>rake test`
@@ -157,7 +169,10 @@ draw_text here.title, :center, 8, :white
   the value. Keep a class method (`def self.`) for one that makes the object, or for
   one plain calculation. If only its own class calls it, mark it with
   `private_class_method`.
-- Do not estimate speed. Measure it with `vblank profile`.
+- Do not estimate the speed of the game. Measure it with `vblank profile`.
+- If a build is slow, that is for VBlank to fix, not for you. Tell the person in one
+  line how long it took, wait for it, and continue. Do not time parts of the game, read
+  VBlank's compiler, or change Ruby that works to make a build faster.
 - Write the usual Ruby first. Work around it only when a build refuses it. See the
   examples below.
 - Read all the output of a build. It tells you what it does not accept, and what
