@@ -1,0 +1,151 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    # Which changes to a background can be made while its scene is down. Mixed into SceneHandover.
+    #
+    # A console keeps one layer, and one stretch of video memory, for the backgrounds of several
+    # scenes. A cell, a block of cells or a map handed to a background whose scene is not up would
+    # go into the picture of the scene that is. The interpreter shows nothing of it, then or later,
+    # since that scene comes back with its background as declared (Reference#take_over), so a
+    # console leaves the change unmade. A scroll and a bar's row are numbers the game keeps, and
+    # the builder writes them only while their scene is picked, so they are not asked here.
+    #
+    # Only a change that can run while its scene is down is tested for it: a line written in that
+    # scene, or in a routine nothing else calls, costs nothing.
+    module DownSceneChanges
+      # The statements that change a background's cells or map.
+      CHANGES = %i[set_tile set_tile_block show_map].freeze
+
+      # Can a change to +background+ run while its scene is not the one up? Never for a background
+      # no scene declares, or one a scene paints on a bitmap screen.
+      def change_can_run_while_down?(background)
+        return false unless background.scene && on_arrival?(background)
+
+        changes_of(background.name).any? do |change|
+          routines_asking(change).any? do |routine|
+            routine.nil? || (routines_beside(background.scene).include?(routine) &&
+                             !own_declaration_in?(routine, background))
+          end
+        end
+      end
+
+      # Must a change to +background+ be made only while its scene is up? A game with one scene and
+      # one kind of screen has nothing else its video memory can hold.
+      def change_waits_for_scene?(background)
+        video_memory_shared? && change_can_run_while_down?(background)
+      end
+
+      # Can a change to another scene's background be waiting for the blank as +scene+ takes over?
+      # One made while its own scene was still up is, where another is picked before that blank. A
+      # console that keeps cells for the blank drops them then.
+      def changes_left_by_other_scenes?(scene)
+        video_memory_shared? && @scenery.any? do |background|
+          next false unless background.scene && background.scene != scene
+
+          change_can_run_while_down?(background) ||
+            (picked_again_before_blank? && changes_of(background.name).any?)
+        end
+      end
+
+      private
+
+      def video_memory_shared? = dispatched_scenes.length > 1 || crosses_screens?
+
+      # The routines whose lines ask for +change+: its own, nil for the game's own lines and for a
+      # handler's. A map copied at the blank is asked for by the lines that named it
+      # (Nodes::ShowMap#asked_from).
+      def routines_asking(change)
+        (change.kind == :show_map && change.asked_from) || [DownSceneChanges.routine_holding(change)]
+      end
+
+      # The name of the routine +node+ is written in, or nil for a line of the game's own, or of a
+      # handler.
+      def self.routine_holding(node)
+        line = node.parent
+        line = line.parent until line.nil? || line.kind == :func || line.kind == :program ||
+                                 Reach::HANDLER_KINDS.include?(line.kind)
+        line.name if line&.kind == :func
+      end
+
+      # Every statement of the program that changes the background +name+.
+      def changes_of(name)
+        @changes ||= @program.walk.select { |node| CHANGES.include?(node.kind) }.group_by(&:name)
+        @changes.fetch(name, [])
+      end
+
+      # Is +routine+ a scene that declares a background of +background+'s name itself? A change
+      # written there is made to its own.
+      def own_declaration_in?(routine, background)
+        routine != background.scene && dispatched_scenes.include?(routine) &&
+          arrival(routine).scenery.any? { |own| own.name == background.name }
+      end
+
+      def dispatched_scenes
+        @dispatched_scenes ||= @cases.flat_map { |choice| choice.clauses.map(&:last) }.uniq
+      end
+
+      # Can a scene be picked before the screen's next blank, after the lines of a first? It can
+      # where more than one `case` picks scenes, and where the one that does can run again first.
+      def picked_again_before_blank?
+        return @picked_again_before_blank unless @picked_again_before_blank.nil?
+
+        @picked_again_before_blank = @cases.length > 1 || @cases.any? { |choice| runs_again_before_blank?(choice) }
+      end
+
+      # Can +line+ run twice with no wait for the screen between? It can unless the one loop round
+      # it is the game loop and every round of that waits: a loop inside the game loop answers
+      # yes. So does a `case` in a routine or a handler, which is not followed to what calls it:
+      # the builder refuses one there that picks a scene with anything to show, unless the game
+      # loop picks that scene too, and then there are two.
+      def runs_again_before_blank?(line)
+        above = []
+        above << (above.last || line).parent while (above.last || line).parent
+        return true if above.any? { |node| node.kind == :func || Reach::HANDLER_KINDS.include?(node.kind) }
+
+        above.any? { |node| %i[loop repeat].include?(node.kind) && !waits_every_round?(node) }
+      end
+
+      # Does every round of the loop +turns+ wait for the screen? Only the game loop's own wait
+      # counts: no `next` or `break` leaves that loop part way (IR::LoopJumps). A wait under a
+      # test can be passed by.
+      def waits_every_round?(turns) = turns.kind == :loop && turns.children.any? { |child| child.kind == :wait_vblank }
+
+      # The routines that can run while +scene+ is not the one up: every other scene, a routine that
+      # can itself pick another scene, and what those, the game's own lines and its handlers call.
+      def routines_beside(scene)
+        @routines_beside ||= {}
+        @routines_beside[scene] ||= begin
+          others = dispatched_scenes - [scene]
+          others |= @funcs.keys.select { |name| (scenes_picked_from(name) - [scene]).any? }
+          waiting = others + routines_called(Reach.statements_from(@program, *Reach.handlers(@program)))
+          reached = Set.new
+          until waiting.empty?
+            name = waiting.shift
+            next unless @funcs.key?(name) && reached.add?(name)
+
+            waiting.concat(routines_called(Reach.statements_under(@funcs.fetch(name))))
+          end
+          reached
+        end
+      end
+
+      # The routines +nodes+ call by name or number, which run with the scene up as it is. A scene
+      # picked runs with itself up, and is not among them.
+      def routines_called(nodes)
+        Reach.routines_named(nodes.reject { |node| node.kind == :case })
+      end
+
+      # Every scene the routine +name+ can pick, itself or through what it calls.
+      def scenes_picked_from(name)
+        @scenes_picked_from ||= {}
+        @scenes_picked_from[name] ||= begin
+          func = @funcs.fetch(name)
+          reached = [func, *Reach.routines_called_from(@program, [func]).map { |called| @funcs.fetch(called) }]
+          Reach.statements_from(*reached).select { |node| node.kind == :case }
+               .flat_map { |choice| choice.clauses.map(&:last) }.uniq
+        end
+      end
+    end
+  end
+end

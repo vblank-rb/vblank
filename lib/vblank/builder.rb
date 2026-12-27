@@ -3169,11 +3169,15 @@ module VBlank
     # SET apart from what is really in the cells turns that into one comparison: they
     # differ exactly on the frame the answer changed, which is the frame to copy on.
     def finalize_background_maps
+      asked = @inline_map_nodes.group_by(&:name).transform_values do |nodes|
+        nodes.map { |node| IR::DownSceneChanges.routine_holding(node) }.uniq
+      end
       write_between_frames(@inline_map_nodes, backgrounds_that(&:swaps_maps?)) do |name, background|
         # ...and the walls the game changes of it are the new map's, as declared, from then on.
         walls = every_kept_walls.select { |kept| kept.background == name }.map { |kept| Build.set(kept.fresh, Build.int(0)) }
         write_if_changed(requested: background.shown_map, in_force: background.live_map,
-                         write: [Build.show_map(name, which: Build.var_ref(background.shown_map)), *walls])
+                         write: [Build.show_map(name, which: Build.var_ref(background.shown_map),
+                                                      asked_from: asked.fetch(name, [])), *walls])
       end
     end
 

@@ -58,6 +58,7 @@ require_relative "ir/parity"
 require_relative "ir/affine"
 require_relative "ir/modes"
 require_relative "ir/stacking"              # The one rule turning declared layers into a drawing order
+require_relative "ir/down_scene_changes"   # Which changes to a background wait for its scene
 require_relative "ir/scene_handover"        # What a scene does to the screen as it takes over
 require_relative "ir/late_pages"            # When a page finished too late is shown
 require_relative "ir/sprites_over_picture"  # Whether sprites show over a picture the scene paints

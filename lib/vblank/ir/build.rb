@@ -828,8 +828,8 @@ module VBlank
       # handed over at once, where set_tile changes one cell. +which+ counts from 0 through
       # the maps the background was declared with and is a value operand, so a game can work
       # out which room it has walked into. The cells become that map exactly as declared.
-      def show_map(name, which:)
-        Nodes.build(:show_map, name: name, which: to_value_node(which))
+      def show_map(name, which:, asked_from: nil)
+        Nodes.build(:show_map, name: name, which: to_value_node(which), asked_from: asked_from)
       end
 
       # A run of tiles named +tiles+, in order, whose pixels come from the byte list +list+

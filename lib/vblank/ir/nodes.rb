@@ -404,11 +404,15 @@ module VBlank
       # SetTile changes one cell. +which+ counts from 0 through the maps the background was
       # declared with, and may be worked out as the program runs. The cells become the map
       # exactly as it was declared, so anything SetTile had changed in them is gone.
+      #
+      # A copy the builder puts at a frame boundary carries +asked_from+, the routines of the lines
+      # that asked for it (nil among them for the game's own lines), so a lowering can tell whether
+      # it can run while the background's scene is down (SceneHandover#change_can_run_while_down?).
       class ShowMap
         include Node
         kind :show_map
         category :draw
-        operands name: :name, which: :value
+        operands name: :name, which: :value, asked_from: :list
         accesses_nothing
       end
 

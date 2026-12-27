@@ -122,6 +122,19 @@ module VBlank
             declared.each { |scene, bg| @scene_entry.emit_if_scene_up(:scenery, scene) { yield bg } }
           end
 
+          # The same for a change to the cells or the map of +name+. A background of one scene,
+          # changed by a line that can run while another scene is up, is changed only while its own
+          # scenery is: its stretch of video memory holds another's the rest of the time
+          # (IR::DownSceneChanges).
+          def emit_for_each_declaration_changed(name, &)
+            declared = @layout.screen.picture.scenery.find { |node| node.name == name }
+            guarded = declared && @layout.screen.declarations_of(name).empty? &&
+                      @layout.screen.handover.change_waits_for_scene?(declared)
+            return emit_for_each_declaration(name, &) unless guarded
+
+            @scene_entry.emit_if_scene_up(:scenery, declared.scene) { yield @layout.screen.backgrounds[name] }
+          end
+
           # The per-layer control and scroll registers, indexed by BG number (0..3), so a
           # layer configures and scrolls its own hardware layer.
           BG_CNT_REGS  = [REG_BG0CNT, REG_BG1CNT, REG_BG2CNT, REG_BG3CNT].freeze
@@ -639,7 +652,7 @@ module VBlank
           def emit_set_tile(node)
             return emit_picked_tile_tests(node) if node.picked? && (node.held || streams_map?(node.name))
 
-            emit_for_each_declaration(node.name) do |bg|
+            emit_for_each_declaration_changed(node.name) do |bg|
               next if bg.nil? # a background with no tiled layer (a bitmap-mode program)
               next emit_streamed_tile_change(node, bg) if bg.stream
 
@@ -862,7 +875,7 @@ module VBlank
           # number the game worked out can be anything, and a game should not need a test
           # around it to stay safe.
           def emit_show_map(node)
-            emit_for_each_declaration(node.name) do |bg|
+            emit_for_each_declaration_changed(node.name) do |bg|
               next if bg.nil? || bg.map_count < 2 # no tiled layer, or nothing else to show
 
               done = @emitter.gensym

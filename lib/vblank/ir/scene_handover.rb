@@ -42,6 +42,8 @@ module VBlank
     #     putting its pictures up, and its own work starts on the pass after (see
     #     Arrival#loads_first?).
     class SceneHandover
+      include DownSceneChanges
+
       # Each kind of screen a `screen` names, and the kind of display it is. Two screens of
       # the same kind share a display; two kinds cannot.
       DISPLAYS = { bitmap: :painted, tiled: :tiles, rotozoom: :turning }.freeze
