@@ -470,9 +470,11 @@ class TestNativeDesktop < Minitest::Test
   # A Mac's retina screen has two pixels to a point each way, and SDL's stand-in display has one, so
   # only a real window can show the menu drawn at the screen's own scale. Drawn at the wrong one it
   # lands at half its size in the top left, away from the mouse, with its text cut off. A real
-  # window opens on this Mac's screen for a few seconds.
+  # window opens on this Mac's screen for a few seconds, so it runs only when asked for:
+  # VBLANK_REAL_WINDOW=1.
   def test_the_menu_is_drawn_at_the_screens_own_scale
     skip_for_machine "only a Mac's own screen is checked here; the stand-in display has no scale" unless RUBY_PLATFORM.include?("darwin")
+    skip_for_machine "it opens a real window on your screen; run it with VBLANK_REAL_WINDOW=1" unless ENV["VBLANK_REAL_WINDOW"] == "1"
 
     Dir.mktmpdir do |dir|
       exe = Native.new.build_desktop(game_that_counts, File.join(dir, "windowed"), err: nil)

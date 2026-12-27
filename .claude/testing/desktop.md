@@ -9,7 +9,9 @@ reads a key shows only there.
 
 **Retina.** SDL's stand-in display has one pixel to a point, so a fault only at a screen's own
 scale (the menu drawn at half size, its text cut off) passes there. One test in
-`test_native_desktop.rb` opens a real window on a Mac for that. A check of what the menu draws
+`test_native_desktop.rb` opens a real window on a Mac for that. It does not run by default, since
+the window appears on the screen of whoever runs the suite: ask for it with `VBLANK_REAL_WINDOW=1`.
+A check of what the menu draws
 looks for its text (near-white pixels), never only for something lit — an empty box is lit too.
 
 **The save file.** Tested on a few-line game that keeps a count: the file holds the bytes the
