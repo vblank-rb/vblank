@@ -67,6 +67,9 @@ module RubyPS1Emulator
     ARRIVALS = 0x800B
     SPU_WRITES = 0x800C
     RAISES = 0x800D
+    # How many records the probe patch has allocated and not freed, for a test to ask of a closed
+    # console.
+    RECORDS_HELD = 0x800E
 
     RAM_SIZE = 0x20_0000
     SCRATCHPAD_SIZE = 0x400
