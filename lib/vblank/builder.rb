@@ -234,7 +234,7 @@ module VBlank
       @open_repeat_container_counts = [] # containers each #open_repeat opened, for #close_repeat
       @handed_name_writes = []
       @kept_buttons = []
-      @variables_with_no_var_line = []
+      @variables_with_no_var_line = Set.new
       @names_made_by_game = Set.new # variables named by any line but a tiled draw_number following one
       @numbers_followed_by_name = [] # [name, where] of each tiled draw_number given a name
       @unsaved_variables = Set.new # named `game_variables ..., saved: false` (Builder::SaveData)
@@ -2039,7 +2039,7 @@ module VBlank
     # The names normal Ruby made variables of with no `var` line.
     attr_reader :variables_with_no_var_line
 
-    def note_variable_with_no_var_line(name) = @variables_with_no_var_line |= [name]
+    def note_variable_with_no_var_line(name) = @variables_with_no_var_line << name
 
     def variable_with_no_var_line?(name) = @variables_with_no_var_line.include?(name)
 

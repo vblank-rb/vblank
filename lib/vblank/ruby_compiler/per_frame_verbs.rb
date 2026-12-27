@@ -2031,10 +2031,16 @@ module VBlank
       # What +walk+ noted as not nil, each as it was then (NilCalls#note_present). Kept here so that
       # what is taken back (#undo_to) takes back what it proved.
       def present_notes(walk) = @ruby_compiler_present.fetch(walk, [].freeze)
-      def note_present(walk, taken) = @ruby_compiler_present[walk] = [*present_notes(walk), taken].freeze
+
+      # A mark (#undo_mark) holds the Hash of the notes itself and freezes it, since marks are made
+      # far more often than notes: the first note after one copies it.
+      def note_present(walk, taken)
+        @ruby_compiler_present = @ruby_compiler_present.dup if @ruby_compiler_present.frozen?
+        @ruby_compiler_present[walk] = [*present_notes(walk), taken].freeze
+      end
 
       # Takes back what was noted as not nil since +mark+ (#undo_mark), and nothing else.
-      def forget_present_since(mark) = @ruby_compiler_present = mark.present.dup
+      def forget_present_since(mark) = @ruby_compiler_present = mark.present
 
       # Runs the block, the walk of a method called at +place+ (an offset in its file).
       # +called_at+ is the call's file and line ("game.rb:42"), kept for the words of a refusal inside (#keeping_walk_error).
@@ -2951,7 +2957,7 @@ module VBlank
         RubyCompiler.refuse_game_value_tests_in_setup!(self) if waiting && waiting.source == condition.source
       end
 
-      def undo_mark = UndoMark.new(statement_mark, expression_log_lengths, @pending_conditions.dup, @ruby_compiler_present.dup,
+      def undo_mark = UndoMark.new(statement_mark, expression_log_lengths, @pending_conditions.dup, @ruby_compiler_present.freeze,
                                    @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size,
                                    @ruby_compiler_statements_recorded, @boot_inits.size,
                                    @ruby_compiler_free_locals.transform_values(&:dup),
@@ -2980,7 +2986,7 @@ module VBlank
         forget_routines_hoisted_since(mark.hoisted)
         truncate_expression_logs(mark.expressions)
         @pending_conditions.replace(mark.conditions)
-        @ruby_compiler_present = mark.present.dup
+        forget_present_since(mark)
       end
 
       # Gives back the variables that calls in a walk taken back were lent for their locals

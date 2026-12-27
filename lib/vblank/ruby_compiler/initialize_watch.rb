@@ -196,7 +196,8 @@ module VBlank
       # Notes now the Structs made in each recording still open, for a line of an `initialize` that
       # asks whose a Struct is before its recording ends.
       def note_open_structs
-        @open_structs.each { |initialized, older| note_structs_made_since(initialized, older) }
+        now = structs_now
+        @open_structs.each { |initialized, older| note_structs_made_since(initialized, older, now) }
       end
 
       private
@@ -226,8 +227,8 @@ module VBlank
       # in Ruby never see it run, and a trace on every C call would cost in step with the calls
       # (see this class's own comment). The Structs there are before a recording are noted instead,
       # and those there are after it, that were not before, were made while it ran.
-      def note_structs_made_since(initialized, older)
-        structs_now.each_key do |each|
+      def note_structs_made_since(initialized, older, now = structs_now)
+        now.each_key do |each|
           next if older.key?(each)
 
           initialized << each
