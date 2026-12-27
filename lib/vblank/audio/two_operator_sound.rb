@@ -201,6 +201,18 @@ module VBlank
                          operators: [bending_operator, heard_operator, SILENT_OPERATOR, SILENT_OPERATOR])
       end
 
+      # The sound as a `play` by name loads it: a song's part lets its note ring on after the key is
+      # up, where a play stops it, as quickly as its recording's end is faded out (a hundredth of
+      # a second), so it ends with no click.
+      def play_instrument
+        chip = fm_instrument
+        release = YM2612Envelope.release_rate(STOP_SECONDS, chip_code, FALL_DECIBELS)
+        heard = chip.operators[1].with(release: release)
+        chip.with(operators: [chip.operators[0], heard, *chip.operators.drop(2)])
+      end
+
+      STOP_SECONDS = 0.01
+
       CHIP_ALGORITHM = 4
       SILENT_OPERATOR = Ractor.make_shareable(FMOperator.new(total_level: 127))
 

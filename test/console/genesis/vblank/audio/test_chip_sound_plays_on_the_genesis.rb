@@ -68,6 +68,22 @@ class TestChipSoundPlaysOnTheGenesis < Minitest::Test
     assert_equal [FIRST], offs
   end
 
+  # A play stops quickly when its note ends or is stopped, where a song's part rings on.
+  def test_a_note_played_by_name_is_released_fast
+    log = log_of(frames: 10) do
+      organ = instrument :organ, fm: :organ
+      pass = 0
+      game_loop do
+        pass += 1
+        organ.play(:C4) if pass == 2
+      end
+    end
+
+    heard = log.find { |kind,| kind == :instrument }[2].operators[1]
+    assert_operator heard.release, :>, Sounds::BUILT_IN[:organ].fm_instrument.operators[1].release
+    assert_operator VBlank::Audio::YM2612Envelope.release_seconds(heard.release, VBlank::Audio::YM2612Envelope.key_code(:C4), Sounds::FALL_DECIBELS), :<, 0.02
+  end
+
   def test_stop_keys_off_the_notes_of_the_instrument
     log = log_of(frames: 20) do
       strings = instrument :strings, fm: :strings

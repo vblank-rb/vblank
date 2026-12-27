@@ -73,7 +73,7 @@ module VBlank
       def played(program)
         named = program.walk.filter_map { |node| node.name if node.kind == :play_sample }.uniq
         program.walk.select { |node| node.kind == :sample && chip?(node) && named.include?(node.name) }.to_h do |node|
-          [node.name, Sound.new(instrument: node.fm.fm_instrument, holds: node.fm.holds, samples: node.bytes.bytesize,
+          [node.name, Sound.new(instrument: node.fm.play_instrument, holds: node.fm.holds, samples: node.bytes.bytesize,
                                 rate: node.rate, note: node.note)]
         end
       end
