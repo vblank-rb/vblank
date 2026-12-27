@@ -519,6 +519,7 @@ module VBlank
                              clock_chip: @clock_chip, mix_waits_for_gap: -> { mix_waits_for_gap? },
                              bookkeeping: @bookkeeping, boundary_calls: @boundary_calls,
                              uses_pressed: -> { @uses_pressed }, any_buffered: -> { @modes.any_buffered? },
+                             holds_frame_count: -> { @holds_frame_count },
                              # an EEPROM's last block of the pass is written back before the console sleeps
                              end_of_pass: -> { @save.emit_chip_end_of_pass if @uses_save })
           @palette_tint = PaletteTint.new(emitter: @emit, primitives: @primitives, lowering: @lowering,
@@ -633,6 +634,19 @@ module VBlank
             packed_bytes: packed.sum { |name, _codec| @emit.data_blobs[name].bytesize },
             schemes: packed.values.uniq.sort,
           )
+        end
+
+        # A copy of +program+ in which each read of the frames since power-on reads the copy the
+        # wait takes (Frames#emit_hold_count), so the number stands still through a pass.
+        private def program_reading_held_count(program)
+          held = program.copy
+          reads = held.walk.select { |node| node.kind == :var_ref && node.name == IR::Frames::COUNT }
+          reads.each do |read|
+            next if read.parent.replace_operand(read, IR::Build.var_ref(Frames::HELD))
+
+            raise LoweringError, "a read of the frames since power-on is where the build cannot change it"
+          end
+          held
         end
 
         # Which lists the program SHIFTS. Those are rings — a head that moves and a mask that
@@ -1046,6 +1060,8 @@ module VBlank
           # the program lowered, as each measuring pass sized it.
           plan_top_of_quick_memory(cut) unless cut.equal?(program)
           program = cut
+          @holds_frame_count = IR::Frames.counts_from_power_on?(program)
+          program = program_reading_held_count(program) if @holds_frame_count
           @primitives.interrupts_copy = InterruptCopies.any?(program)
           allocate_where_words # where each scene's own routines are, side by side, before any other variable
           # The throwaway measuring pass keeps the phase its caller named, since from the
@@ -1207,9 +1223,9 @@ module VBlank
           @blit_routines.prepare(program, modes: @modes, each_stamp: ->(node) { @drawing.background_stamps(node) })
           @sprite_drawing.layout = layout
           @sprite_drawing.hides_sprites = program.walk.any? { |node| node.kind == :hide_sprites }
-          counts_from_power_on = @uses_vblank && program.walk.any? do |node|
+          counts_from_power_on = @uses_vblank && (@holds_frame_count || program.walk.any? do |node|
             node.kind == :var_ref && node.name == IR::Frames::COUNT
-          end
+          end)
           @background_drawing.layout = layout
           keep_routines_of_insisted_scenes # known only now, and wanted before any call to them is emitted
           # Fast ROM + prefetch, first, unless it's all raw or the caller asked to keep
@@ -1223,6 +1239,7 @@ module VBlank
           # up below, which can take longer than the first frame (see #emit_arm_frame_counting).
           if counts_from_power_on
             @frames.emit_clear_frame_count
+            @frames.emit_clear_held_count if @holds_frame_count
             @bookkeeping&.emit_at_power_on # it clears the count too, so it goes first
             emit_arm_frame_counting
           end

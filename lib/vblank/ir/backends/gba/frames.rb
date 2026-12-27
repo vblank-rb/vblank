@@ -35,6 +35,10 @@ module VBlank
           STEP = IR::Frames::STEP
           MOST = IR::Frames::MOST
 
+          # The count a game reads (GBA#program_reading_held_count): the count as it stood when
+          # the game last woke, nought before the first wake.
+          HELD = :__frames_held
+
           def initialize(emitter:, primitives:)
             @emitter = emitter
             @primitives = primitives
@@ -58,6 +62,19 @@ module VBlank
           def emit_clear_frame_count
             @emitter.emit_number(ACC, 0)
             @primitives.store_var(ACC, COUNT)
+          end
+
+          def emit_clear_held_count
+            @emitter.emit_number(ACC, 0)
+            @primitives.store_var(ACC, HELD)
+          end
+
+          # The screen's interrupt counts each frame as it comes, in the middle of a long pass
+          # too, where a game reads one number all through a pass. So a game that reads the count
+          # reads a copy, taken as it wakes.
+          def emit_hold_count
+            @primitives.load_var(ACC, COUNT)
+            @primitives.store_var(ACC, HELD)
           end
 
           # Start counting from here, which is where the game loop begins. The frames that went by

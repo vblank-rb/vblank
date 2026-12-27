@@ -432,6 +432,9 @@ module VBlank
       # so a pass that took two frames adds two. Unlike anything the game loop counts, it also
       # counts the frames spent setting up before the first pass.
       #
+      # It is the same number all through a pass, however long the pass takes: it moves on only
+      # where the game waits for the screen, and reads 0 until the first wait ends.
+      #
       # That is what a screen held for an exact number of frames needs. Setting up takes longer
       # on some power-ons than others, so a hold counted in passes from the first one ends on a
       # different frame each time. Held until this reaches a number, it ends on that frame every

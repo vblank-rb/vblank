@@ -162,6 +162,27 @@ class TestGBACheckedRun < Minitest::Test
     assert_equal [1, 2], (2..599).map { run.frames_took(it) }.uniq.sort, "the passes must cross the end of a frame"
   end
 
+  # The count a game reads is the same all through a pass, however long the pass takes, and
+  # nought until the first wait has ended.
+  def test_the_frames_since_power_on_stand_still_through_a_pass
+    program = program_of do
+      at_start = frames_since_power_on
+      early = 0
+      late = 0
+      sum = 0
+      game_loop do
+        early = frames_since_power_on
+        repeat(60_000) { sum += 1 }
+        late = frames_since_power_on
+      end
+    end
+
+    run = GBA::CheckedRun.new.run(program, frames: 6)
+
+    assert_operator run[:late], :>, 0
+    assert_equal run[:early], run[:late]
+  end
+
   def test_a_wait_inside_a_routine_ends_a_pass
     program = program_of do
       n = 0
@@ -187,6 +208,37 @@ class TestGBACheckedRun < Minitest::Test
     end
 
     assert_operator GBA::CheckedRun.new.run(program, frames: 30)[:n], :>, 20
+  end
+
+  # Two screens whose own routines are too big to stay in the quick memory together take turns
+  # there, and each waits for the screen inside its routine. Which copy of the wait the processor
+  # reaches depends on which screen's turn it is.
+  def test_a_wait_in_a_routine_that_shares_its_place_in_quick_memory_cannot_be_checked
+    program = program_of do
+      a = 0
+      b = 0
+      where = 0
+      t = 0
+      func(:title_work) do
+        24.times { 50.times { a += 1 } }
+        wait_vblank
+      end
+      func(:play_work) do
+        24.times { 50.times { b += 1 } }
+        wait_vblank
+      end
+      scene(:title) { call :title_work }
+      scene(:play) { call :play_work }
+      game_loop do
+        t += 1
+        where = 1 if t == 6
+        call({ 0 => :title, 1 => :play }, number: :where)
+      end
+    end
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::CannotAnswer) { GBA::CheckedRun.new.run(program, frames: 12) }
+
+    assert_match(/shares its place in the quick memory/, error.message)
   end
 
   def test_a_game_that_halts_ends_where_the_interpreter_ends

@@ -60,7 +60,7 @@ module VBlank
           # cartridge for a player.
           def initialize(emitter:, primitives:, lowering:, mixer:, memory:, sounds:, songs:, frames:, expressions:,
                           raster:, placement:, clock_chip:, mix_waits_for_gap:, uses_pressed:, any_buffered:, end_of_pass:,
-                          boundary_calls:, bookkeeping: nil)
+                          holds_frame_count:, boundary_calls:, bookkeeping: nil)
             @bookkeeping = bookkeeping
             @emitter = emitter
             @primitives = primitives
@@ -78,6 +78,7 @@ module VBlank
             @clock_chip = clock_chip
             @mix_waits_for_gap = mix_waits_for_gap
             @uses_pressed = uses_pressed
+            @holds_frame_count = holds_frame_count # whether the game reads the count of frames (Frames::HELD)
             @any_buffered = any_buffered
             @end_of_pass = end_of_pass # what has to happen before the console sleeps (see #emit_wait_vblank)
             @song_numbers = {} # tune name -> the number the player knows it by (see #prepare_music)
@@ -2820,6 +2821,9 @@ module VBlank
             # before it works the bends out (Reference#advance_frame). Each saves the state of the
             # routines it can call while the game is inside them (see FrameBoundaryCalls).
             emit_waiting_handlers_run { @boundary_calls.emit_waiting_handlers }
+            # After the handlers, which see the count the last pass saw, and before anything the
+            # game's own steps work out here.
+            @frames.emit_hold_count if @holds_frame_count.call
             @boundary_calls.with_bend_state_saved { @raster.emit_fill_row_bend_tables } if @raster.row_bend_tables?
 
             # The cartridge's clock is to be read again by the pass to come, if it asks (see ClockChip).
