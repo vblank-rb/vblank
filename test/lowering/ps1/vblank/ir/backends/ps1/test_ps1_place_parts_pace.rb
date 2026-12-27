@@ -155,6 +155,39 @@ class TestPS1PlacePartsPace < Minitest::Test
 
   MOVING = %i[none every_8_pixels].to_h { |perspective| [perspective, moving_floor(perspective)] }
 
+  # The moving floor, its faces' picture changed to the other and back every eight passes.
+  def self.changing_floor
+    level = PlaceGames.big_floor_data
+    VBlank.game("CHANGING FLOOR", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      image :other, width: 8, height: 8, data: PlaceGames::TILE.reverse
+      place :floor, pictures: %i[tile other], **level
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      step = 0.01
+      shown = 0
+      game_loop do
+        eye.move :left, by: step
+        every(30) { step = step * -1 }
+        every(8) do
+          shown = 1 - shown
+          change_picture :floor, slot: :tile, to: shown
+        end
+        clear_screen :black
+        draw_place :floor, seen_by: eye, perspective: :none
+      end
+    end
+  end
+
+  # A face whose picture the game changes goes the faster way where every picture of the place is
+  # one size: its record is written again only as the picture changes.
+  def test_a_floor_whose_pictures_change_costs_about_what_the_floor_does
+    measured = PS1PlaceParts.measure(self.class.changing_floor, passes: 48)
+    each = measured.drawing / measured.faces
+
+    assert_operator each, :<=, 650, "#{each.round} cycles for each face filled"
+  end
+
   # The most cycles each part may cost, for each face filled: what was measured when this was
   # written, with about a tenth to spare, which is more than a build laying its code out differently
   # in the processor's cache moves it.

@@ -24,9 +24,17 @@ module VBlank
               Runtime::PlaceLoop::VARIANTS & variants
             end
 
+            # Does any line the loop draws have its records' pictures written again as the game
+            # changes them?
+            def loop_retextures? = loop_lines.keys.any? { |line| retextures?(line) }
+
             private
 
             def place_faces = (@place_faces ||= PlaceFaces.new(@program))
+
+            def retextures?(line)
+              list_written?(PlaceDrawing.name_of(line.place, :slots)) && place_faces.one_picture_size?(line)
+            end
 
             # The routines the program needs: those it reaches, less the drawing of a place whose
             # every line the loop draws, and what only that calls.
@@ -134,6 +142,7 @@ module VBlank
                 spans: view.perspective,
                 record_bytes: Runtime::PlaceLoop::Variant.of(line).record_bytes,
                 **line_light_words(line, records_label),
+                **line_slot_words(line, records_label),
                 coarse_cut_mask: coarse_cut_mask(PlaceFaces.near_depth(view.near, bits), distance),
                 list: line.faces ? @lists.fetch(line.faces).address : 0,
                 listed: line.faces ? listed_records_address(line.faces) : 0,
@@ -148,7 +157,7 @@ module VBlank
               lit = line.lit
               words = { light_floor: lit ? FacePieces.light_floor(shading_levels(line)) : 0,
                         lights: 0, lights_copy: 0, light_count: 0 }
-              return words unless lit && lights_written?(line.point_lights)
+              return words unless lit && list_written?(line.point_lights)
 
               list = @lists.fetch(line.point_lights)
               slot = slot_place(list)
@@ -161,9 +170,21 @@ module VBlank
 
             def shading_levels(line) = shading_named(line.shading).levels.length
 
+            # A line's words for the pictures the game changes: where its records keep what each
+            # slot's number was when they were last written, and how many slots there are; nought
+            # where its records are never written again (#retextures?).
+            def line_slot_words(line, records_label)
+              return { slot_count: 0, slots_copy: 0 } unless retextures?(line)
+
+              count = @lists.fetch(PlaceDrawing.name_of(line.place, :slots)).capacity
+              name = "the pictures written into #{records_label[:label]}"
+              records_label[:slots_copy] ||= @memory.reserve(name, count * 4)
+              { slot_count: count, slots_copy: records_label[:slots_copy] }
+            end
+
             # Does any statement write the list +name+ but the one that makes it, which leaves it
             # all nought?
-            def lights_written?(name)
+            def list_written?(name)
               @lists_written ||= Accesses.names(*@program.walk.reject { |node| node.kind == :list_new }
                                                              .map(&:own_lists_written))
               @lists_written.include?(name.to_sym)

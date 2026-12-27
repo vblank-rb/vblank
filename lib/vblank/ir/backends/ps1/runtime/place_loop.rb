@@ -57,13 +57,17 @@ module VBlank
           # adds light to the place's points, a drawing first compares that light with what the
           # records were last written with, and writes them again where it differs
           # (rt_place_relight). The slower way hands rt_fill_face each corner's light.
+          #
+          # Where the game changes the picture a slot of the place shows, and the place's
+          # pictures are all of one size, the records are written with the new picture in the
+          # same way (rt_place_retexture), and its faces go the faster way like the rest.
           module PlaceLoop
             # The record of a `draw_place` line, a word each, in this order.
             LINE_FIELDS = %i[stretch distance offset_x offset_y near rounding shift points
                              points_end kept faces records records_end slots pictures
                              last_picture middle_x middle_y focal both_sides spans
                              coarse_cut_mask list listed turn_view record_bytes light_floor
-                         lights lights_copy light_count].freeze
+                         lights lights_copy light_count slot_count slots_copy].freeze
 
             # A face's record (PlaceFaces#records) and its node in the drawing list: a header, the
             # picture's window, and the nine words of a textured quadrangle. A lit line's record has
@@ -213,14 +217,14 @@ module VBlank
 
             # The loop's routines, a section of their own after the face routines'. +variants+ is
             # which of VARIANTS the game draws with.
-            def section(memory, variants:)
+            def section(memory, variants:, retextures: false)
               asm = R3000.new("runtime place loop", gte: true)
               places = Places.new(
                 face: Memory.distance_from_scratchpad(memory[Faces::FACE]),
                 stack: Memory.distance_from_scratchpad(memory[Faces::FILL_STACK]),
                 place: Memory.distance_from_scratchpad(memory[PLACE]),
                 state: DrawList::StatePlace.for_address(memory[DrawList::STATE_BLOCK]),
-                lit: variants.any?(&:lit)
+                lit: variants.any?(&:lit), retextures: retextures
               )
               emit_draw_routine(asm, memory, places, variants)
               variants.each { |variant| emit_loop(asm, memory, places, variant) }
@@ -236,13 +240,15 @@ module VBlank
               emit_cut_corner_routine(asm, places)
               emit_position_routine(asm, places)
               emit_relight_routine(asm) if variants.any?(&:lit)
+              emit_retexture_routine(asm) if retextures
               asm.section
             end
 
             # Where the loop's words are: distances from fp, and the drawing list's state. +lit+ is
-            # whether any line draws lit: the code for light is in the routines only then, so that a
-            # game with no lit line pays nothing for it.
-            Places = Data.define(:face, :stack, :place, :state, :lit)
+            # whether any line draws lit, and +retextures+ whether any line's records are written
+            # with other pictures as the game runs: the code for each is in the routines only then,
+            # so that a game without it pays nothing for it.
+            Places = Data.define(:face, :stack, :place, :state, :lit, :retextures)
 
             # rt_place_draw: a0 = the line's record. The window, the matrix, the points, and on into
             # the loop.
@@ -253,7 +259,8 @@ module VBlank
               asm.sw(:a0, places.place + LINE_OFFSET_BYTES, :fp)
               asm.move(:s7, :a0)
               emit_window_held(asm, memory, places)
-              emit_lights_checked(asm) if variants.any?(&:lit)
+              emit_lights_checked(asm) if places.lit
+              emit_slots_checked(asm) if places.retextures
               emit_matrix(asm, places)
               emit_points_turned(asm, places)
               emit_drawing_set(asm, memory, places)
@@ -278,25 +285,83 @@ module VBlank
             # colours do. Changes t0 to t2, t9 and s0 to s5.
             def emit_relight_routine(asm)
               asm.label("rt_place_relight")
-              asm.lw(:s0, line_offset(:lights), :s7)
-              asm.lw(:s1, line_offset(:lights_copy), :s7)
-              asm.lw(:s2, line_offset(:light_count), :s7)
-              asm.move(:t9, :zero) # one once a point's light has changed
-              asm.sll(:s2, :s2, 2)
-              asm.addu(:s2, :s0, :s2)
-              asm.label("rt_place_relight_point")
-              asm.lw(:t0, 0, :s0)
-              asm.lw(:t1, 0, :s1)
-              asm.addiu(:s0, :s0, 4)
-              asm.beq(:t0, :t1, "rt_place_relight_same") { asm.addiu(:s1, :s1, 4) }
-              asm.sw(:t0, -4, :s1)
-              asm.li(:t9, 1)
-              asm.label("rt_place_relight_same")
-              asm.bne(:s0, :s2, "rt_place_relight_point")
-              asm.beq(:t9, :zero, "rt_place_relight_done")
+              emit_numbers_compared(asm, "rt_place_relight", %i[lights lights_copy light_count])
               emit_relit_faces(asm)
               asm.label("rt_place_relight_done")
               asm.jr(:ra)
+            end
+
+            # The game's numbers a line's records were written from compared with what they were
+            # then, a word each, and kept: +fields+ are the line's words for where the numbers are,
+            # where the copy is and how many. Where none differs, on to +name+'s "_done". The copy
+            # starts at nought, as the game's numbers do. Changes t0, t1, t9 and s0 to s2.
+            def emit_numbers_compared(asm, name, fields)
+              %i[s0 s1 s2].zip(fields) { |register, field| asm.lw(register, line_offset(field), :s7) }
+              asm.move(:t9, :zero) # one once a number has changed
+              asm.sll(:s2, :s2, 2)
+              asm.addu(:s2, :s0, :s2)
+              asm.label("#{name}_number")
+              asm.lw(:t0, 0, :s0)
+              asm.lw(:t1, 0, :s1)
+              asm.addiu(:s0, :s0, 4)
+              asm.beq(:t0, :t1, "#{name}_same") { asm.addiu(:s1, :s1, 4) }
+              asm.sw(:t0, -4, :s1)
+              asm.li(:t9, 1)
+              asm.label("#{name}_same")
+              asm.bne(:s0, :s2, "#{name}_number")
+              asm.beq(:t9, :zero, "#{name}_done")
+            end
+
+            # rt_place_retexture: s7 = a line's record. Where a slot of the place shows another
+            # picture than the line's records hold, every face's record is written with the picture
+            # it shows now (PlaceFaces#records): the texture window, and the colour table and page
+            # beside the first two corners' texels. The pictures being of one size, the texels
+            # themselves stay. Changes t0 to t3, t9 and s0 to s6.
+            def emit_retexture_routine(asm)
+              name = "rt_place_retexture"
+              asm.label(name)
+              emit_numbers_compared(asm, name, %i[slots slots_copy slot_count])
+              %i[records records_end faces slots pictures last_picture record_bytes]
+                .zip(%i[s0 s1 s2 s3 s4 s5 s6]) { |field, register| asm.lw(register, line_offset(field), :s7) }
+              asm.label("#{name}_face")
+              emit_face_picture(asm, name)
+              asm.lw(:t1, Faces::RECORD_WINDOW_OFFSET_BYTES, :t0)
+              asm.lw(:t2, Faces::RECORD_TABLE_OFFSET_BYTES, :t0)
+              asm.lw(:t3, Faces::RECORD_PAGE_OFFSET_BYTES, :t0)
+              asm.sw(:t1, 8, :s0) # word 2
+              asm.srl(:t2, :t2, 16)
+              asm.sh(:t2, 18, :s0) # the high half of word 4
+              asm.srl(:t3, :t3, 16)
+              asm.sh(:t3, 22, :s0) # and of word 5
+              asm.addiu(:s2, :s2, PlaceDrawing::FACE_STRIDE * 4)
+              asm.addu(:s0, :s0, :s6)
+              asm.bne(:s0, :s1, "#{name}_face")
+              asm.label("#{name}_done")
+              asm.jr(:ra)
+            end
+
+            # t0 = the record of the picture the face whose row is at s2 shows: its slot, and how
+            # far along from it the slot's number at s3 says, held to the s5 + 1 pictures of the
+            # table at s4. Changes t1.
+            def emit_face_picture(asm, name)
+              asm.lw(:t0, PlaceDrawing::FACE_SLOT * 4, :s2)
+              asm.nop
+              asm.sll(:t1, :t0, 2)
+              asm.addu(:t1, :t1, :s3)
+              asm.lw(:t1, 0, :t1)
+              asm.nop
+              asm.addu(:t0, :t0, :t1)
+              asm.bgez(:t0, "#{name}_from_first")
+              asm.move(:t0, :zero)
+              asm.label("#{name}_from_first")
+              asm.slt(:t1, :s5, :t0)
+              asm.beq(:t1, :zero, "#{name}_to_last")
+              asm.move(:t0, :s5)
+              asm.label("#{name}_to_last")
+              asm.sll(:t0, :t0, 2)
+              asm.addu(:t0, :t0, :s4)
+              asm.lw(:t0, 0, :t0)
+              asm.nop
             end
 
             # The words of a lit record that hold its corners' colours, by corner: corner 1's is in
@@ -355,6 +420,18 @@ module VBlank
                 asm.or(:t1, :t1, :t2)
               end
               asm.sw(:t1, word * 4, :s0)
+            end
+
+            # A line of a place whose pictures the game changes, all of one size, has its records
+            # written with the pictures they show now where the slots have changed
+            # (rt_place_retexture). Such a line's :slots_copy is where what they were last written
+            # with is kept, and nought on every other.
+            def emit_slots_checked(asm)
+              asm.lw(:t0, line_offset(:slots_copy), :s7)
+              asm.nop
+              asm.beq(:t0, :zero, "rt_place_slots_checked")
+              asm.jal("rt_place_retexture")
+              asm.label("rt_place_slots_checked")
             end
 
             # The line's window held to the area drawing is held to, as rt_fill_face holds a face's

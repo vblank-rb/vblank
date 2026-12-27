@@ -377,7 +377,9 @@ on all four.
 **The PlayStation's faster way.** A `draw_place` line is drawn by the console's maths chip, many
 times as fast, lit or not, with `faces:` or not. Light the game adds with `point_lights` costs
 little on a drawing where it has not changed; where it has, every face of the place has its
-colours worked out again. In perspective, a face far enough away that its picture would not bend is drawn
+colours worked out again. A face whose picture the game changes (`change_picture`) is drawn so
+too where all the place's pictures are of one size, and the slower way where they are not, so
+give them one size. In perspective, a face far enough away that its picture would not bend is drawn
 so, and a nearer one is cut into pieces the slower way. At the default `view_angle:`, far enough is about four to six
 times as far ahead as the face is across from corner to corner (farther with
 `perspective: :every_pixel`), so a floor or a wall made of smaller faces is drawn the faster way

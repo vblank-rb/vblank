@@ -258,9 +258,18 @@ module VBlank
             @tables = tables.to_h { |node| [node.name, node.values] }
             @lines = program.walk.select { |node| node.kind == :draw_place && tables_given?(node) }
             @resized_lists = Accesses.lists_resized_once_made(program.walk)
+            pictures = program.walk.select { |node| node.kind == :bitmap }
+            @picture_sizes = pictures.to_h { |node| [node.name, [node.width, node.height]] }
             @changed_slots = program.walk.select { |node| node.kind == :list_set }
                                     .group_by(&:name)
                                     .transform_values { |writes| writes.map { |write| write.index.kind == :int && write.index.value } }
+          end
+
+          # Are all the pictures +line+'s place can show of one size? A face's places on its picture
+          # are then the same whichever it shows.
+          def one_picture_size?(line)
+            sizes = line.pictures.to_a.map { |name| @picture_sizes[name] }
+            sizes.all? && sizes.uniq.one?
           end
 
           # Does the loop draw the `draw_place` +line+ (.slow_reasons)?
@@ -350,7 +359,7 @@ module VBlank
             (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
               face = Face.read(faces, number)
               picture = pictures.fetch(face.slot)
-              sent_as_is = !always_clipped?(line.place, face, picture)
+              sent_as_is = !always_clipped?(line, face, picture)
               c0, c1, c2, c3 = face.points.map { |point| sent_as_is ? (point + 1) * KEPT_POINT_BYTES : 0 }
               t0, t1, t2, t3 = texels(face, picture).map { |u, v| u | (v << 8) }
               window, box = vectors ? one_piece_depths(line.view, face, vectors) : [0, 0]
@@ -419,7 +428,7 @@ module VBlank
           # Is +face+, showing +picture+, sent as one quadrangle from its own corners?
           def sent_as_one?(request, face, picture, turned)
             corners = face.points.map { |point| turned.points[point] }
-            return false if always_clipped?(request.line.place, face, picture)
+            return false if always_clipped?(request.line, face, picture)
             return false unless corners.all? { |corner| drawable_by_chip?(corner) }
             return true if request.view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
 
@@ -442,11 +451,13 @@ module VBlank
             [[clip[0], area[0]].max, [clip[1], area[1]].max, [clip[2], area[2]].min, [clip[3], area[3]].min]
           end
 
-          # Must a face of +place+ always go the slower way: its picture changed by the game, or its
-          # places on the picture running further than the chip's texels reach?
-          def always_clipped?(place, face, picture)
-            changed = @changed_slots.fetch(PlaceDrawing.name_of(place, :slots), [])
-            return true if changed.include?(face.slot) || changed.include?(false)
+          # Must a face of +line+'s always go the slower way: its picture changed by the game to one
+          # that may be of another size, or its places on the picture running further than the
+          # chip's texels reach?
+          def always_clipped?(line, face, picture)
+            changed = @changed_slots.fetch(PlaceDrawing.name_of(line.place, :slots), [])
+            changes = changed.include?(face.slot) || changed.include?(false)
+            return true if changes && !one_picture_size?(line)
 
             [[1, picture.width], [2, picture.height]].any? do |field, size|
               least, most = face.corners.map { |corner| corner[field] >> 16 }.minmax

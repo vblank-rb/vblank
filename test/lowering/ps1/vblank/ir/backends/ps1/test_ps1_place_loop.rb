@@ -446,6 +446,57 @@ class TestPS1PlaceLoop < Minitest::Test
     assert_loop_draws_as_interpreter(changes_picture: true)
   end
 
+  # A game showing other pictures of its place as it runs: two slots changed on passes of their
+  # own, one by a number the game works out and one back to its first, seen by a straight line,
+  # a line in perspective and a list. +side+ is the last picture's sides, the others' being 8,
+  # and +lit+ lights the place, its records then longer.
+  def self.changing_game(side, lit: false)
+    points, faces = tiles(3, 4, 1.5)
+    shown = faces.each_with_index.map do |numbers, at|
+      picture = at.even? ? :tile : :other
+      face = { points: numbers, picture: picture, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]] }
+      lit ? face.merge(light: [1.0, 0.2, 0.5, (at % 4) / 4.0]) : face
+    end
+    shaded = lit ? { shading: :dim } : {}
+    last = Array.new(side * side) { |k| (k % 3).zero? ? 0x001F : 0x03E0 }
+    VBlank.game("PLACE SLOTS", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: STRIPES
+      image :other, width: 8, height: 8, data: STRIPES.reverse
+      image :last, width: side, height: side, data: last
+      shading :dim, colors: [0x7FFF, 0x0000], levels: [[1, 1], [0, 1]] if lit
+      place :shape, points: points, faces: shown, pictures: %i[tile other last], **shaded
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      passes = 0
+      chosen = 0
+      listed = [0, 3, 4, 7, 11]
+      game_loop do
+        passes += 1
+        chosen = passes / 2
+        chosen = 0 if chosen > 2
+        eye.move :left, by: 0.03
+        change_picture :shape, slot: :tile, to: chosen
+        change_picture :shape, slot: :other, to: :last if passes == 3
+        change_picture :shape, slot: :other, to: :other if passes == 6
+        clear_screen :black
+        draw_place :shape, seen_by: eye, perspective: :none, window: [0, 0, 160, 240]
+        draw_place :shape, seen_by: eye, perspective: :every_16_pixels, window: [160, 0, 320, 240]
+        draw_place :shape, seen_by: eye, perspective: :none, faces: listed, window: [0, 180, 320, 240]
+      end
+    end
+  end
+
+  # With pictures of one size the records are written again as they change; with a picture of
+  # another size a face whose slot changes is drawn the slower way.
+  def test_pictures_changed_on_several_slots
+    [[8, false], [8, true], [16, false]].each do |side, lit|
+      game = self.class.changing_game(side, lit: lit)
+      assert_drawn_by_the_loop(game)
+      PS1::CheckedRun.new.run(game.program(console: :ps1), frames: 9)
+      pass
+    end
+  end
+
   # Two faces five wholes ahead, one with a corner a row above the box the chip draws across and
   # one with a corner a row below it. Each is cut to the box, which rounds where its edges cross,
   # so a box test a row out, which would send either as it is, shows along an edge on the screen.
@@ -570,23 +621,27 @@ class TestPS1PlaceLoop < Minitest::Test
   end
 
   # A floor of 100 points, three of its faces drawn by a list, short enough that their points are
-  # turned one at a time. Faces 40 and 49 show their picture +across+ times over.
-  def self.listed_floor_game(across: 1)
+  # turned one at a time. Faces 40 and 49 show their picture +across+ times over, and where +side+
+  # is not 8 the game changes the floor's picture to one of that size.
+  def self.listed_floor_game(across: 1, side: 8)
     points, faces = tiles(9, 9, 1.5)
     once = [[0, 0], [8, 0], [8, 8], [0, 8]]
     over = [[0, 0], [8 * across, 0], [8 * across, 8], [0, 8]]
     shown = faces.each_with_index.map do |numbers, at|
       { points: numbers, picture: :tile, on_picture: [40, 49].include?(at) ? over : once }
     end
+    last = Array.new(side * side) { |k| (k % 3).zero? ? 0x001F : 0x03E0 }
     VBlank.game("PLACE FLOOR LIST", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       image :tile, width: 8, height: 8, data: STRIPES
-      place :shape, points: points, faces: shown
+      image :last, width: side, height: side, data: last
+      place :shape, points: points, faces: shown, pictures: %i[tile last]
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       passes = 0
       game_loop do
         passes += 1
         eye.move :left, by: 0.05
+        change_picture :shape, slot: :tile, to: :last if side != 8 && passes == 3
         clear_screen :black
         draw_place :shape, seen_by: eye, perspective: :none, faces: [40, 49, 50]
       end
@@ -594,9 +649,51 @@ class TestPS1PlaceLoop < Minitest::Test
   end
 
   # A face that always goes the slower way names no points in its record, so a short list's points
-  # are turned from the faces table for it: here two whose picture runs past the chip's texels.
+  # are turned from the faces table for it: one whose picture runs past the chip's texels, and one
+  # whose slot changes where the pictures differ in size.
   def test_a_short_list_of_faces_that_go_the_slower_way
-    game = self.class.listed_floor_game(across: 300)
+    [{ across: 300 }, { side: 16 }].each do |settings|
+      game = self.class.listed_floor_game(**settings)
+      assert_drawn_by_the_loop(game)
+      PS1::CheckedRun.new.run(game.program(console: :ps1), frames: 6)
+      pass
+    end
+  end
+
+  # Sixty-four colours, so the picture is kept deeper than one of two colours, on a page of its
+  # own.
+  MANY_COLORS = Ractor.make_shareable(Array.new(64) { |k| (k * 0x1F3) & 0x7FFF })
+
+  # A floor whose faces are far enough to go the fast way, straight in the left half of the screen
+  # and in perspective in the right, so that each half reads a table of records of its own. On the
+  # third pass the game changes the picture of the last slot, which every other face shows, to one
+  # on another page.
+  def self.halved_game
+    points, faces = tiles(9, 9, 1.5)
+    shown = faces.each_with_index.map do |numbers, at|
+      { points: numbers, picture: at.even? ? :tile : :other,
+        on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]] }
+    end
+    VBlank.game("PLACE HALVES", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: STRIPES
+      image :many, width: 8, height: 8, data: MANY_COLORS
+      image :other, width: 8, height: 8, data: STRIPES.reverse
+      place :shape, points: points, faces: shown, pictures: %i[tile many other]
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      passes = 0
+      game_loop do
+        passes += 1
+        change_picture :shape, slot: :other, to: :many if passes == 3
+        clear_screen :black
+        draw_place :shape, seen_by: eye, perspective: :none, window: [0, 0, 160, 240]
+        draw_place :shape, seen_by: eye, perspective: :every_16_pixels, window: [160, 0, 320, 240]
+      end
+    end
+  end
+
+  def test_a_changed_picture_written_into_each_table_of_records
+    game = self.class.halved_game
     assert_drawn_by_the_loop(game)
     PS1::CheckedRun.new.run(game.program(console: :ps1), frames: 6)
     pass

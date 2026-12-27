@@ -28,15 +28,17 @@ class TestPS1PlaceFaces < Minitest::Test
   UNDER = 0x001F
 
   # A game drawing one place of +points+ and +faces+ (each the numbers of its corners' points),
-  # every face's picture 8 by 8 laid corner to corner unless +on_picture+ says otherwise.
+  # every face's picture 8 by 8 laid corner to corner unless +on_picture+ says otherwise. With
+  # +slot_change+ the game can show another picture in its place, +other_side+ pixels each way.
   def self.game(points, faces, picture: PlaceGames::TILE, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]],
-                both_sides: false, at: nil, facing: nil, slot_change: false, near: 0.25,
-                perspective: :none)
+                both_sides: false, at: nil, facing: nil, slot_change: false, other_side: 8,
+                near: 0.25, perspective: :none)
+    other = other_side == 8 ? picture : Array.new(other_side * other_side, 0x7FFF)
     listed = faces.map { |corners| { points: corners, picture: :tile, on_picture: on_picture.first(corners.length) } }
     VBlank.game("PLACE FACES", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       image :tile, width: 8, height: 8, data: picture
-      image :other, width: 8, height: 8, data: picture if slot_change
+      image :other, width: other_side, height: other_side, data: other if slot_change
       place :shape, points: points, faces: listed, pictures: slot_change ? %i[tile other] : []
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
@@ -323,11 +325,12 @@ class TestPS1PlaceFaces < Minitest::Test
   end
 
   # A face the loop cannot send as it is names the point kept for no point, so it is always handed
-  # to the slower way: one whose picture the game changes, and one whose picture runs further than
-  # the chip's texels reach.
+  # to the slower way: one whose picture the game changes to one of another size, and one whose
+  # picture runs further than the chip's texels reach.
   def test_a_face_the_loop_cannot_send_names_no_point
     picture = PS1::PlaceFaces::Picture.new(width: 8, height: 8, window: 0, table: 0, page: 0)
-    [{ slot_change: true }, { on_picture: [[0, 0], [264, 0], [264, 8], [0, 8]] }].each do |settings|
+    longer = { on_picture: [[0, 0], [264, 0], [264, 8], [0, 8]] }
+    [{ slot_change: true, other_side: 16 }, longer].each do |settings|
       rules, request = rules_and_request(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], **settings))
       record = records_of(rules, request, [picture, picture]).first
 
@@ -335,9 +338,19 @@ class TestPS1PlaceFaces < Minitest::Test
     end
   end
 
+  # Pictures of one size leave a face's places on its picture where they are, so the loop sends
+  # it though the game changes which it shows.
+  def test_a_face_whose_pictures_are_of_one_size_names_its_points
+    picture = PS1::PlaceFaces::Picture.new(width: 8, height: 8, window: 0, table: 0, page: 0)
+    rules, request = rules_and_request(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], slot_change: true))
+    record = records_of(rules, request, [picture, picture]).first
+
+    refute_includes record.first(2), 0
+  end
+
   # A face going the slow way is still drawn, its picture the one its slot shows.
   def test_a_face_whose_picture_the_game_changes_is_still_drawn
-    refute_empty sent(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], slot_change: true))
+    refute_empty sent(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], slot_change: true, other_side: 16))
   end
 
   # ### In perspective
