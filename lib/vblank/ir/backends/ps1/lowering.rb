@@ -288,6 +288,7 @@ module VBlank
             @lowering_scene = nil
             timers = timer_sections
             main = routine_section(MAIN, @program.children, routine: "the game loop")
+            keep_clip_box
             over_picture = sprites_over_picture_section
             filling = face_filling_routines.map { |name| routines.fetch(name) }
             others = routines.except(*face_filling_routines).values
@@ -322,6 +323,15 @@ module VBlank
             return unless tiled?
 
             @starts << [runtime_place(Runtime::Tiles::BACKDROP), Runtime::Tiles.backdrop_command(@handover.game_backdrop)]
+          end
+
+          # The clip box faces are cut to (Runtime::Faces.clip_box), in sixteenths, from power-on.
+          # The scratchpad is cleared then, so a line at nought needs no entry.
+          def keep_clip_box
+            return unless fills_faces?
+
+            box = runtime_place(Runtime::Faces::FACE) + Runtime::Faces::CLIP_LEFT_OFFSET_BYTES
+            Runtime::Faces.clip_box.each_with_index { |line, i| @starts << [box + (i * 4), line * 16] unless line.zero? }
           end
 
           def tiles_screen?(node)

@@ -124,9 +124,22 @@ module VBlank
             SEEK_RETURN_OFFSET_BYTES = BEHIND_FROM_OFFSET_BYTES + 4
             # The caller's stack pointer while rt_fill_face runs on FILL_STACK.
             CALLER_STACK_OFFSET_BYTES = SEEK_RETURN_OFFSET_BYTES + 4
+            # The clip box a face is cut to (FacePieces.triangles): its left, top, right and bottom
+            # lines, a word each, in sixteenths. The build sets the screen's as the program starts
+            # (#clip_box); a routine that wants another for its faces sets it and puts the screen's
+            # back after.
+            CLIP_LEFT_OFFSET_BYTES = CALLER_STACK_OFFSET_BYTES + 4
+            CLIP_TOP_OFFSET_BYTES = CLIP_LEFT_OFFSET_BYTES + 4
+            CLIP_RIGHT_OFFSET_BYTES = CLIP_TOP_OFFSET_BYTES + 4
+            CLIP_BOTTOM_OFFSET_BYTES = CLIP_RIGHT_OFFSET_BYTES + 4
+            # What rt_fill_face adds to each corner's y as it sends it, set by its caller: the top
+            # of the page drawn into (Paint::PAGE_Y), or nought where the chip's drawing offset (GP0
+            # E5h) holds it already. The drawing area is not moved by the offset, so it takes the
+            # page's top either way.
+            CORNER_Y_ADD_OFFSET_BYTES = CLIP_BOTTOM_OFFSET_BYTES + 4
             # The chip's texture window and drawing area as the last face set them, a word each, the window
             # first; nought while the chip has its own (rt_face_chip_put_back). See CHIP_WORDS.
-            CHIP_OFFSET_BYTES = CALLER_STACK_OFFSET_BYTES + 4
+            CHIP_OFFSET_BYTES = CORNER_Y_ADD_OFFSET_BYTES + 4
             CHIP_WORDS = 3
             # The face's corners, as rt_face_corners read them from the list. Before them is room for a
             # list's header (Lists::HEADER), so that the list a place's drawing hands its corners in can be
@@ -216,6 +229,10 @@ module VBlank
             end
 
             module_function
+
+            # The clip box a face is cut to where no caller gives another: the screen, so a face is
+            # cut at the screen's edges (FacePieces.triangles).
+            def clip_box = FacePieces::SCREEN_BOX
 
             # FILL_STACK and FACE, for a game that fills faces, in the scratchpad: asked for before anything
             # else is given any of it, so they are always there.
@@ -411,8 +428,10 @@ module VBlank
               asm.jr(:ra)
             end
 
-            # rt_fill_face: the face whose corners rt_face_corners read, its picture in PICTURE_OFFSET_BYTES
-            # and its edges and perspective in LEFT_OFFSET_BYTES to SPANS_OFFSET_BYTES (FacePieces.triangles).
+            # rt_fill_face: the face whose corners rt_face_corners read, its picture in
+            # PICTURE_OFFSET_BYTES, its edges (the window) and perspective in LEFT_OFFSET_BYTES to
+            # SPANS_OFFSET_BYTES, the clip box in CLIP_LEFT_OFFSET_BYTES on, and what is added to
+            # its corners' y in CORNER_Y_ADD_OFFSET_BYTES (FacePieces.triangles).
             #
             # The edges are held to the area `inside` holds drawing to (Runtime::Paint::AREA), which lies
             # inside the screen, as the interpreter draws a pixel only inside both. The chip's texture
@@ -458,18 +477,18 @@ module VBlank
               asm.label("rt_fill_face_pieces")
               asm.move(:s7, :zero)
               emit_face_corners_made(asm, at, face, pool)
-              emit_jump_past_clip(asm, face)
-              # Clipped to the screen's four sides, in sixteenths: above the left, below the right, then the
-              # same down. Never to the face's edges, which the drawing area holds it to
-              # (FacePieces.sent_unclipped? says why).
-              [[x, 0, :above], [x, FacePieces::SCREEN_WIDTH * 16, :below], [y, 0, :above],
-               [y, FacePieces::SCREEN_HEIGHT * 16, :below]].each do |number, line, side|
+              emit_jump_past_clip(asm, at, face)
+              # Clipped to the clip box's four lines, in sixteenths: above the left, below the
+              # right, then the same down. Never to the face's edges, which the drawing area holds
+              # it to (FacePieces.sent_unclipped? says why).
+              [[x, CLIP_LEFT_OFFSET_BYTES, :above], [x, CLIP_RIGHT_OFFSET_BYTES, :below],
+               [y, CLIP_TOP_OFFSET_BYTES, :above], [y, CLIP_BOTTOM_OFFSET_BYTES, :below]].each do |number, line, side|
                 from, below, above = side == :above ? [face, 0, polygon.call(:rows_a)] : [polygon.call(:rows_a), face, 0]
+                asm.lw(:t4, at + line, FACE_BASE)
                 asm.li(:a0, from)
                 asm.li(:a1, below)
                 asm.li(:a2, above)
-                asm.li(:a3, number)
-                asm.jal("rt_face_cut") { asm.li(:t4, line) }
+                asm.jal("rt_face_cut") { asm.li(:a3, number) }
               end
               asm.label("rt_fill_face_clipped")
               asm.li(:t0, face)
@@ -610,9 +629,10 @@ module VBlank
             def emit_straight_face_records(asm, at, memory)
               records = Memory.distance_from_scratchpad(memory[FILL_STACK])
               emit_straight_face_bounds(asm, at)
-              # Each corner's texel, worked out from the corner as rt_fill_face_corner works it out, and its
-              # least and most each way: s4 and s5 across, s6 and s0 down. s7 is the page drawn into's top.
-              asm.lw(:s7, Runtime.at(memory, Paint::PAGE_Y), :gp)
+              # Each corner's texel, worked out from the corner as rt_fill_face_corner works it out,
+              # and its least and most each way: s4 and s5 across, s6 and s0 down. s7 is what is
+              # added to each corner's y.
+              asm.lw(:s7, at + CORNER_Y_ADD_OFFSET_BYTES, FACE_BASE)
               asm.addiu(:s1, FACE_BASE, at + CORNERS_OFFSET_BYTES)
               asm.addiu(:s3, FACE_BASE, records)
               asm.lw(:s2, at + COUNT_OFFSET_BYTES, FACE_BASE)
@@ -622,8 +642,8 @@ module VBlank
               asm.move(:s0, :s5)
               asm.label("rt_face_straight_corner")
               emit_straight_corner_texel(asm, at) do
-                # Its place as the chip takes it (FacePieces.send_fan): rounded to whole pixels, and down from
-                # the top of the page drawn into.
+                # Its place as the chip takes it (FacePieces.send_fan): rounded to whole pixels, and
+                # moved down by what CORNER_Y_ADD_OFFSET_BYTES says.
                 asm.lw(:t2, 0, :s1)
                 asm.lw(:t3, 4, :s1)
                 asm.addiu(:t2, :t2, 8)
@@ -745,19 +765,20 @@ module VBlank
               asm.or(into, into, :t9)
             end
 
-            # The first part of #emit_straight_face_records: on to rt_fill_face_pieces for a face of more than
-            # STRAIGHT_CORNERS corners, one FacePieces.sent_unclipped? would clip, or one in perspective not
-            # found to be one cell by the quick tests below (FacePieces.each_cell might cut it). t1 to t4 are the least and most a corner may be across and down, in
-            # sixteenths; t7 to v1 the face's own.
+            # The first part of #emit_straight_face_records: on to rt_fill_face_pieces for a face of
+            # more than STRAIGHT_CORNERS corners, one FacePieces.sent_unclipped? would clip, or one
+            # in perspective not found to be one cell by the quick tests below (FacePieces.each_cell
+            # might cut it). t1 to t4 are the clip box, the least and most a corner may be across
+            # and down, in sixteenths; t7 to v1 the face's own.
             def emit_straight_face_bounds(asm, at)
               asm.lw(:t5, at + COUNT_OFFSET_BYTES, FACE_BASE)
               asm.slti(:t0, :t5, STRAIGHT_CORNERS + 1)
               asm.beq(:t0, :zero, "rt_fill_face_pieces")
               asm.lw(:t0, at + SPANS_OFFSET_BYTES, FACE_BASE)
-              asm.move(:t1, :zero)
-              asm.li(:t2, FacePieces::SCREEN_WIDTH * 16)
-              asm.move(:t3, :zero)
-              asm.li(:t4, FacePieces::SCREEN_HEIGHT * 16)
+              asm.lw(:t1, at + CLIP_LEFT_OFFSET_BYTES, FACE_BASE)
+              asm.lw(:t2, at + CLIP_RIGHT_OFFSET_BYTES, FACE_BASE)
+              asm.lw(:t3, at + CLIP_TOP_OFFSET_BYTES, FACE_BASE)
+              asm.lw(:t4, at + CLIP_BOTTOM_OFFSET_BYTES, FACE_BASE)
               asm.addiu(:t6, FACE_BASE, at + CORNERS_OFFSET_BYTES)
               asm.lw(:t7, 0, :t6)
               asm.move(:t8, :t7)
@@ -923,16 +944,20 @@ module VBlank
               asm.b("rt_fill_face_done")
             end
 
-            # On to rt_fill_face_clipped, past the cuts to the screen, for a face FacePieces.sent_unclipped?
-            # holds is sent as it is: every corner on the screen.
-            def emit_jump_past_clip(asm, face)
-              [[FacePieces::X, FacePieces::SCREEN_WIDTH], [FacePieces::Y, FacePieces::SCREEN_HEIGHT]].each do |number, side|
+            # On to rt_fill_face_clipped, past the cuts to the clip box, for a face
+            # FacePieces.sent_unclipped? holds is sent as it is: every corner in the clip box.
+            def emit_jump_past_clip(asm, at, face)
+              [[FacePieces::X, CLIP_LEFT_OFFSET_BYTES, CLIP_RIGHT_OFFSET_BYTES],
+               [FacePieces::Y, CLIP_TOP_OFFSET_BYTES, CLIP_BOTTOM_OFFSET_BYTES]].each do |number, low, high|
                 asm.li(:a0, face)
                 asm.jal("rt_face_extent") { asm.li(:a1, NUMBER_OFFSETS.fetch(number)) }
-                asm.bltz(:v0, "rt_fill_face_clip")
+                asm.lw(:t0, at + low, FACE_BASE)
+                asm.slt(:t0, :v0, :t0)
+                asm.bne(:t0, :zero, "rt_fill_face_clip")
                 asm.label("rt_fill_face_bounds_#{number}")
-                asm.slti(:t0, :v1, (side * 16) + 1)
-                asm.beq(:t0, :zero, "rt_fill_face_clip")
+                asm.lw(:t0, at + high, FACE_BASE)
+                asm.slt(:t0, :t0, :v1)
+                asm.bne(:t0, :zero, "rt_fill_face_clip")
               end
               asm.b("rt_fill_face_clipped")
               asm.label("rt_fill_face_clip")
@@ -2022,9 +2047,10 @@ module VBlank
                 asm.or(color, color, :t8)
               end
               asm.label("rt_face_quad_colored")
-              # Each corner's place as the chip takes it (FacePieces.send_fan): rounded to whole pixels, and
-              # down from the top of the page drawn into, (y + the page's top) << 16 | x.
-              asm.lw(:a3, Runtime.at(memory, Paint::PAGE_Y), :gp)
+              # Each corner's place as the chip takes it (FacePieces.send_fan): rounded to whole
+              # pixels, and moved down by what the caller says, (y + CORNER_Y_ADD_OFFSET_BYTES's) <<
+              # 16 | x.
+              asm.lw(:a3, at + CORNER_Y_ADD_OFFSET_BYTES, FACE_BASE)
               corners.each do |corner|
                 asm.lw(:t0, offset.call(FacePieces::X), corner)
                 asm.lw(:t1, offset.call(FacePieces::Y), corner)
@@ -2219,7 +2245,7 @@ module VBlank
               asm.lw(:v0, at + least_offset_bytes(FacePieces::TEXEL_V), FACE_BASE)
               asm.lw(:t1, RECORD_DOWN_MASK_OFFSET_BYTES, :t0)
               asm.and(:s4, :v0, :t1)
-              asm.lw(:s5, Runtime.at(memory, Paint::PAGE_Y), :gp)
+              asm.lw(:s5, at + CORNER_Y_ADD_OFFSET_BYTES, FACE_BASE)
               asm.lw(:v1, at + LIGHT_FLOOR_OFFSET_BYTES, FACE_BASE)
               asm.lw(:s2, RECORD_PAGE_OFFSET_BYTES, :t0)
               asm.lw(:t1, RECORD_TABLE_OFFSET_BYTES, :t0)

@@ -199,6 +199,24 @@ class TestPS1FacePieces < Minitest::Test
     end
   end
 
+  # A face past the screen's left and top edges. Cut to a box wider than the screen, it is not cut
+  # at the screen: its own corners are sent, rounded to whole pixels, and the chip's drawing area
+  # (the window, here the whole screen) holds its pixels to it. Past the box, it is cut at the box's
+  # line.
+  def test_a_face_past_the_screens_edge_is_sent_as_it_is_inside_a_wider_clip_box
+    box = [-352, -136, 671, 374]
+    send_face = lambda do |left, top|
+      corners = [[left * 16, top * 16, 0, 0, 0, 0], [100 * 16, top * 16, 64 << 16, 0, 0, 0],
+                 [100 * 16, 90 * 16, 64 << 16, 64 << 16, 0, 0], [left * 16, 90 * 16, 0, 64 << 16, 0, 0]]
+      FacePieces.triangles(corners: corners, edges: [0, 0, 320, 240], box: box,
+                           spans: VBlank::IR::Nodes::FillFace::PERSPECTIVE_NONE, width: 64, height: 64).map(&:corners)
+    end
+
+    assert_equal([[[-40, -20, 0, 0], [100, -20, 64, 0], [100, 90, 64, 64]], [[-40, -20, 0, 0], [100, 90, 64, 64], [-40, 90, 0, 64]]],
+                 send_face.call(-40, -20))
+    assert_equal([-352, -136], send_face.call(-400, -200).flatten(1).map { |corner| corner.first(2) }.transpose.map(&:min))
+  end
+
   # ModTexel: each channel times the colour over 80h, held to 1Fh; 80h is the texel as it is.
   def test_the_chip_multiplies_each_channel_by_the_colour
     color = 0x1F | (0x10 << 5) | (0x02 << 10)

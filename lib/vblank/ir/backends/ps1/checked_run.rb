@@ -33,11 +33,12 @@ module VBlank
             @columns = ColumnsByChip.new(PolygonFill.new, ColumnShapes)
           end
 
-          # The faces drawn on the interpreter's side with +polygon_fill+ (a PS1::PolygonFill)
-          # in place of the chip's own rules: a test hands it a model with a rule wrong, to show the check
-          # catches one. Returns self.
-          def use_polygon_fill(polygon_fill)
-            @faces = FacesByChip.new(polygon_fill)
+          # The faces drawn on the interpreter's side with +polygon_fill+ (a PS1::PolygonFill) in
+          # place of the chip's own rules, cut to +clip_box+ as the program was told to cut them: a
+          # test hands it a model with a rule wrong, to show the check catches one, or a box its
+          # program was built with. Returns self.
+          def use_polygon_fill(polygon_fill, clip_box: FacePieces::SCREEN_BOX)
+            @faces = FacesByChip.new(polygon_fill, clip_box: clip_box)
             @columns = ColumnsByChip.new(polygon_fill, ColumnShapes)
             self
           end
@@ -308,8 +309,9 @@ module VBlank
 
           # Reference#fill_faces_with's filler: one face as the chip fills it.
           class FacesByChip
-            def initialize(polygon_fill)
+            def initialize(polygon_fill, clip_box: FacePieces::SCREEN_BOX)
               @polygon_fill = polygon_fill
+              @clip_box = clip_box
             end
 
             # The face the interpreter worked out, painted on +screen+ (a Reference::Framebuffer): its edges
@@ -322,7 +324,8 @@ module VBlank
               left, top, right, bottom = edges
               held = [[left, area[0]].max, [top, area[1]].max, [right, area[2]].min, [bottom, area[3]].min]
               triangles = FacePieces.triangles(corners: corners, edges: held, spans: spans, width: picture.width,
-                                               height: picture.height, levels: shade ? shade.level_count : 0)
+                                               height: picture.height, levels: shade ? shade.level_count : 0,
+                                               box: @clip_box)
               drawing_area = [held[0], held[1], held[2] - 1, held[3] - 1]
               triangles.each do |triangle|
                 @polygon_fill.fill(triangle.corners, drawing_area) do |x, y, u, v, c|

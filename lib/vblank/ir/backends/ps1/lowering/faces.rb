@@ -145,6 +145,9 @@ module VBlank
               end
               @asm.li(:v0, shading ? FacePieces.light_floor(shading.levels.length) : 0)
               emit_store_word(:v0, face + Runtime::Faces::LIGHT_FLOOR_OFFSET_BYTES)
+              # Its corners are moved down to the page drawn into.
+              emit_load_word(:v0, runtime_place(Runtime::Paint::PAGE_Y))
+              emit_store_word(:v0, face + Runtime::Faces::CORNER_Y_ADD_OFFSET_BYTES)
               call_routine("rt_fill_face")
               @asm.label(too_few)
             end

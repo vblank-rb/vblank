@@ -23,10 +23,12 @@ module VBlank
         #
         # So the face is cut, on the processor, into pieces the chip can draw:
         #
-        # 1. CLIPPED to the screen, so every corner then lies on it; a face already on the screen is not
-        #    clipped (#sent_unclipped?). It is held to its edges (`window:`, `inside`) by the chip's
-        #    drawing area, set to them, never by cutting it, so through any window the chip fills each
-        #    pixel from the same triangles as on the whole screen.
+        # 1. CLIPPED to the clip box, so every corner then lies in it; a face already inside it is not
+        #    clipped (#sent_unclipped?). The box is the screen, or one wider that the chip can still draw
+        #    a triangle across (#sent_unclipped? says why it may be wider). The face is held to its
+        #    window (`window:`, `inside`, and always the screen) by the chip's drawing area, set to it,
+        #    never by cutting it, so through any window the chip fills each pixel from the same triangles
+        #    as on the whole screen.
         # 2. In perspective, cut into cells, along rows and columns from its top left corner, their width
         #    and height the face's own (#cell_side_shifts): small where it is near and at a slant, narrow
         #    the way its nearness changes, and none at all for most faces far off or seen straight on. Each new corner's place on the picture is worked out
@@ -142,6 +144,10 @@ module VBlank
           # The screen every PlayStation build draws on, in pixels.
           SCREEN_WIDTH, SCREEN_HEIGHT = Console::PLAYSTATION.screen_size
 
+          # The clip box that is the screen itself: [left, top, right, bottom] in
+          # pixels, the lines a face is cut at, each of which a corner may lie on.
+          SCREEN_BOX = [0, 0, SCREEN_WIDTH, SCREEN_HEIGHT].freeze
+
           # One triangle as the chip is sent it: three corners [x, y, u, v], x and y whole pixels on the
           # screen, u and v the texel in the picture's page, and on a lit face (+shaded+) a fifth, the
           # corner's colour (#corner_color).
@@ -149,21 +155,25 @@ module VBlank
 
           module_function
 
-          # The triangles one face is sent as, in the order they are sent: +corners+ the face's corners as
-          # the list holds them ([x, y, u, v, w, light] each), +edges+ [left, top, right, bottom] already
-          # held to the screen and the area drawing is held to, +spans+ the face's perspective, the
-          # picture's +width+ and +height+, and the +levels+ of the shading it is lit by (nought: not lit;
-          # how many there are does not matter to the chip's shading).
-          def triangles(corners:, edges:, spans:, width:, height:, levels: 0)
+          # The triangles one face is sent as, in the order they are sent:
+          # +corners+ the face's corners as the list holds them
+          # ([x, y, u, v, w, light] each), +edges+ its window, [left, top, right,
+          # bottom] already held to the screen and the area drawing is held to,
+          # +spans+ the face's perspective, the picture's +width+ and +height+,
+          # the +levels+ of the shading it is lit by (nought: not lit; how many
+          # there are does not matter to the chip's shading), and the clip +box+
+          # it is cut to.
+          def triangles(corners:, edges:, spans:, width:, height:, levels: 0, box: SCREEN_BOX)
             left, top, right, bottom = edges
             return [] if left >= right || top >= bottom
 
             face = corners.map { |corner| corner_from_list(*corner.first(Nodes::FillFace::CORNER_NUMBERS), spans, levels) }
-            unless sent_unclipped?(face)
-              face = keep_side(face, X, 0, :above, spans)
-              face = keep_side(face, X, SCREEN_WIDTH * 16, :below, spans)
-              face = keep_side(face, Y, 0, :above, spans)
-              face = keep_side(face, Y, SCREEN_HEIGHT * 16, :below, spans)
+            unless sent_unclipped?(face, box)
+              left_line, top_line, right_line, bottom_line = box.map { |line| line * 16 }
+              face = keep_side(face, X, left_line, :above, spans)
+              face = keep_side(face, X, right_line, :below, spans)
+              face = keep_side(face, Y, top_line, :above, spans)
+              face = keep_side(face, Y, bottom_line, :below, spans)
             end
             return [] if face.length < 3
 
@@ -172,23 +182,30 @@ module VBlank
             sent
           end
 
-          # Whether +face+ is sent without being clipped to the screen (step 1 of the module's note): every
-          # corner on it. Every triangle of it is then well inside what the chip draws, and the chip's
-          # drawing area, set to the face's edges, holds its pixels to them, as the console's own games left
-          # a polygon on the screen to the chip. Clipping it would keep every corner and make none.
+          # Whether +face+ is sent without being clipped to the clip +box+ (step 1 of the module's
+          # note): every corner in it. Every triangle of it is then inside what the chip draws, and
+          # the chip's drawing area, set to the face's window, holds its pixels to it, as the
+          # console's own games left a polygon on the screen to the chip. Clipping it would keep
+          # every corner and make none.
           #
-          # Why the screen and never the face's edges. A face is cut into pieces at the same corners however
-          # small its window, so the chip fills each pixel inside the window from the same triangles as on
-          # the whole screen, and the drawing area only leaves out the pixels past it. Clipped to a window,
-          # the face would be cut along the window's sides into other triangles, each corner rounded to a
-          # whole pixel and given a whole texel of its own, and its cells would start at the clipped face's
-          # corner: the chip would then take a pixel or a texel beside the whole screen's at the window's
-          # edge. A face's cell lying wholly outside the edges is still left out before it is sent
-          # (#each_cell).
-          def sent_unclipped?(face)
-            [[X, SCREEN_WIDTH], [Y, SCREEN_HEIGHT]].all? do |number, high|
+          # A box wider than the screen is as good while the chip can still draw across it: it takes
+          # a corner as eleven signed bits and leaves out a triangle wider than 1023 pixels or
+          # taller than 511 (psx-spx, "GPU Render Polygon Commands"). An edge inside the box is
+          # never cut, so two faces sharing it send the chip the same two corners for it.
+          #
+          # Why the box and never the face's edges. A face is cut into pieces at the same corners
+          # however small its window, so the chip fills each pixel inside the window from the same
+          # triangles as on the whole screen, and the drawing area only leaves out the pixels past
+          # it. Clipped to a window, the face would be cut along the window's sides into other
+          # triangles, each corner rounded to a whole pixel and given a whole texel of its own, and
+          # its cells would start at the clipped face's corner: the chip would then take a pixel or
+          # a texel beside the whole screen's at the window's edge. A face's cell lying wholly
+          # outside the edges is still left out before it is sent (#each_cell).
+          def sent_unclipped?(face, box)
+            left, top, right, bottom = box
+            [[X, left, right], [Y, top, bottom]].all? do |number, low, high|
               least, most = face.map { |corner| corner[number] }.minmax
-              least >= 0 && most <= high * 16
+              least >= low * 16 && most <= high * 16
             end
           end
 
@@ -292,13 +309,16 @@ module VBlank
           # How fast the nearness changes across +face+ AND DOWN IT: [rx, ry], a share of its least a pixel,
           # with SLOPE_BITS of fraction, each held to MOST_SLOPE.
           #
-          # Each corner's nearness is taken as a share of the least past it, e = (w - least) over the least
-          # moved down by NEARNESS_CHANGE_BITS (one at the least), held to MOST_NEARNESS_CHANGE. Over a flat
-          # face e is a plane over the screen, and its slopes are the plane's: by Newell's sums round the
-          # corners, nx = the sum of y e' - y' e, ny of e x' - e' x and nz of x y' - x' y (twice the face's
-          # area), each corner and the next, the slopes -nx / nz and -ny / nz. The places are the corners'
-          # in quarter pixels (PLACE_SHIFT), on the screen once the face is clipped, so every product and
-          # sum stays inside a word. A face of no area has no slope.
+          # Each corner's nearness is taken as a share of the least past it, e = (w - least) over
+          # the least moved down by NEARNESS_CHANGE_BITS (one at the least), held to
+          # MOST_NEARNESS_CHANGE. Over a flat face e is a plane over the screen, and its slopes are
+          # the plane's: by Newell's sums round the corners, nx = the sum of y e' - y' e, ny of e x'
+          # - e' x and nz of x y' - x' y (twice the face's area), each corner and the next, the
+          # slopes -nx / nz and -ny / nz. The places are the corners' in quarter pixels
+          # (PLACE_SHIFT), in the clip box once the face is clipped. With the screen for the box
+          # every product and sum stays inside a word (the check at the top of the module); a face
+          # in perspective cut to a wider box needs them sized again. A face of no area has no
+          # slope.
           def nearness_slopes(face)
             least = face.map { |corner| corner[NEARNESS] }.min
             over = [Int32.shift_right(least, NEARNESS_CHANGE_BITS), 1].max
