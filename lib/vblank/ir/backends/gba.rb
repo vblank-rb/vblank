@@ -81,6 +81,8 @@ require_relative "gba/palette_shadow" # a copy of the colour memory, sent in the
 require_relative "gba/layer_blend"
 require_relative "gba/bios_compress"
 require_relative "gba/screen_layout" # where every background and sprite goes, worked out before any code
+require_relative "gba/headless_run"  # an Advance cartridge played and read back
+require_relative "gba/checked_run"   # ...and held to the interpreter
 
 module VBlank
   module IR
@@ -671,6 +673,8 @@ module VBlank
                                    sound_clock_places: sound_clock_addresses,
                                    video_copies: video_copy_addresses, late_pages: late_page_addresses,
                                    gap_ends: gap_end_addresses,
+                                   pass_waits: pass_wait_addresses,
+                                   unkept_variables: (@functions.unkept_variables | @lists.unkept_variables).to_a,
                                    lists: @lists.list_places,
                                    voices: voice_table,
                                    sound_drops: drop_table,
@@ -852,6 +856,16 @@ module VBlank
         # first instruction after it, which a pass reaches once.
         def gap_end_addresses
           @emit.gap_ends.flat_map { |at| runtime_sites(at) }
+        end
+
+        # Where the processor reaches each place a pass of the game ends at (Emit#note_pass_wait),
+        # as the console runs them. +scene_set+ says whether one of them is in a routine that takes
+        # turns in the quick memory with others (SceneQuickMemory), where one address is more than
+        # one routine's and watching it would count the wrong instructions.
+        def pass_wait_addresses
+          sites = @emit.pass_waits.transform_values { |places| places.flat_map { |at| runtime_sites(at) } }
+          VBlank::Cartridge::BuildRecord::PassWaits.new(**sites.transform_values { |found| found.map { |site| site[:at] } },
+                                                        scene_set: sites.values.flatten.any? { |site| site.key?(:set) })
         end
 
         # The address an instruction at +at+ in the emitted code runs from: by the routine it sits
@@ -1462,6 +1476,7 @@ module VBlank
           return @bookkeeping.emit_halt if @bookkeeping
 
           @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
+          @emit.note_pass_wait(:halted)
           @statements.emit_halt(node)
         end
 

@@ -93,9 +93,8 @@ module VBlank
 
       # The cartridge for +program+ alone, titled +title+: lowered as the Advance does when nothing
       # is set, with no guardrails and no validation. What a test that plays a cartridge builds
-      # (Testing::Pictures).
-      def cartridge_for(program, title:)
-        backend = IR::Backends::GBA.new
+      # (Testing::Pictures). +backend+ is the lowering it is made with, a new one by default.
+      def cartridge_for(program, title:, backend: IR::Backends::GBA.new)
         ROM.assemble(backend.lower(program), title: title, code: "TEST", maker: "01",
                                              built: backend.build_record(program))
       end

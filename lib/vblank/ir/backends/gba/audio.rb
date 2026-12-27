@@ -2765,8 +2765,10 @@ module VBlank
             # ...unless the pass ran late and its screen asks to show its page at once.
             shown_late = @emitter.gensym
             @drawing.emit_skip_wait_for_late_page(shown_late)
+            @emitter.note_pass_wait(:begun) # the wait itself, which a page shown late skips
             @emitter.emit(ASM.swi(SWI_VBLANK_INTR_WAIT << 16))
             @emitter.place_label(shown_late)
+            @emitter.note_pass_wait(:woke)
             @placement.emit_palette_pass_begun
             emit_sound_pass_begun
             # The gap's writes start, and the mix at the first line waits for them (see

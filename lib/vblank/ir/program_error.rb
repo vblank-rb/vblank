@@ -10,5 +10,9 @@ module VBlank
     # It is the game going wrong, and only that. A backend failing in its own right — a
     # compiler that is missing, a program that crashed — raises an error of that backend's.
     class ProgramError < StandardError; end
+
+    # A game read or wrote a list at a place it does not hold. A console whose cartridge does not
+    # check the place goes on there, so what checks a cartridge tells this apart.
+    class ListIndexError < ProgramError; end
   end
 end

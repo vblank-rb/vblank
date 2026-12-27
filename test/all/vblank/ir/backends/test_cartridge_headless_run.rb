@@ -5,7 +5,8 @@ require "test_helper"
 # The stand-ins a test is handed on the run of a console whose own cartridge is played, in place of
 # the interpreter (CartridgeHeadlessRun, and each console's run on top of it).
 class TestCartridgeHeadlessRun < Minitest::Test
-  RUNS = VBlank::Console.kits.grep(VBlank::Console::CheckedKit).map { |kit| kit.lowering::HeadlessRun }.freeze
+  RUNS = [*VBlank::Console.kits.grep(VBlank::Console::CheckedKit).map { |kit| kit.lowering::HeadlessRun },
+          VBlank::IR::Backends::GBA::HeadlessRun].freeze
 
   # Every question a test can ask the interpreter is one each console's run has a method for, an
   # answer or a refusal by name, so none of them meets a bare NoMethodError.
@@ -30,7 +31,7 @@ class TestCartridgeHeadlessRun < Minitest::Test
       error = assert_raises(VBlank::IR::Backends::RunComparison::CannotAnswer) { run.new.peak_voices }
 
       assert_match(/peak_voices/, error.message)
-      assert_match(/skip_on_(gbc|snes|genesis|ps1|dos)/, error.message)
+      assert_match(/skip_on_(gbc|snes|genesis|ps1|dos)/, error.message) unless run == VBlank::IR::Backends::GBA::HeadlessRun
     end
   end
 

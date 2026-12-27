@@ -5293,7 +5293,7 @@ module VBlank
         def check_list_index!(list, name, index)
           return if list.index?(index)
 
-          raise ProgramError, Faults.index_out_of_range(name, index, list.length)
+          raise ListIndexError, Faults.index_out_of_range(name, index, list.length)
         end
 
         # What each kind of value comes to, one method per kind, called by name in #value_by_kind —

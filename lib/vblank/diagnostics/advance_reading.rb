@@ -103,11 +103,7 @@ module VBlank
       # its layout's area at the pool's stride, and a link kept multiplied, read back as the tree
       # holds it.
       private def kept_list_items(place, _slot = nil)
-        front = place.head_at ? var_at(place.head_at) : 0
-        Array.new(var_at(place.length_at)) do |i|
-          at = place.base + (((front + i) % place.slots) * place.stride)
-          (place.unsigned ? mem16(at) : little_slot(at, place.bytes)) / place.scale # an unsigned slot is two bytes
-        end
+        place.items { |address, count| (0...count).sum { |i| mem8(address + i) << (8 * i) } }
       end
 
       # How many instructions {#run_until} runs before it gives up: several frames of a game

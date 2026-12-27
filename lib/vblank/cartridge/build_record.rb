@@ -151,13 +151,15 @@ module VBlank
                                     :video_copies, :late_pages, :lists, :sprite_runs, :scene_sets,
                                     :missed_routine_parts, :colors_short, :sprite_turns, :held_sprites,
                                     :runtime, :data_assets, :gap_ends, :routine_statements, :func_spans, :number_tables, :statement_spans,
-                                    :sound_player)
+                                    :sound_player, :pass_waits,
+                                    :unkept_variables)
       def initialize(findings: [], emitted: nil, routines: {}, video_memory: nil,
                      roomy_memory: nil, timer_handlers: {}, sound_clock_places: nil, voices: nil, sound_drops: nil,
                      sprite_slots: {}, sprite_offsets: {}, sprite_pictures: {}, sprite_pose_choices: {}, streamed_sprite_pose_vars: {},
                      video_copies: [], late_pages: [], gap_ends: [], lists: {}, sprite_runs: [], scene_sets: nil,
                      missed_routine_parts: {}, routine_statements: {}, colors_short: nil, sprite_turns: {}, held_sprites: nil, runtime: {},
-                     data_assets: [], func_spans: {}, number_tables: {}, statement_spans: [], sound_player: nil, **rest)
+                     data_assets: [], func_spans: {}, number_tables: {}, statement_spans: [], sound_player: nil,
+                     pass_waits: nil, unkept_variables: [], **rest)
         super
       end
 
@@ -170,6 +172,13 @@ module VBlank
       # name's addresses), where the interrupt routine begins (+enters+), and the kind of raise the
       # clock's interrupt is (Core#take_raises).
       SoundClockPlaces = Data.define(:marks, :enters, :raise_kind)
+
+      # Where the processor reaches each place a pass of the game ends at (+pass_waits+): the
+      # instruction that waits for the screen (+begun+), the first one after it wakes (+woke+), and
+      # the loop a halted game stays in (+halted+). A pass that shows its page late goes to +woke+
+      # without waiting. +scene_set+ is whether one of them is in a routine that shares its place in
+      # the quick memory with others, where an address says too little.
+      PassWaits = Data.define(:begun, :woke, :halted, :scene_set)
 
       # Where a game that lends groups of sprite colours counts the sprites that found none
       # (+count_at+) and keeps the number of the last list that found none (+list_at+), and which

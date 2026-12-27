@@ -340,22 +340,6 @@ module VBlank
             Picture.new(shown: shown, width: width, height: height, camera_x: camera_x, camera_y: camera_y)
           end
 
-          # The emulator's picture as a list of 15-bit colours. The emulator writes it into one String this run
-          # keeps (the one before it in another), and a picture of the same bytes as the last is the same
-          # list again, so a screen that does not change makes nothing new. The list is never changed.
-          def shown_colors(width, height)
-            @picture_bytes ||= String.new(encoding: Encoding::BINARY)
-            @last_picture_bytes ||= String.new(encoding: Encoding::BINARY)
-            buffer = @core.video_buffer_into(@picture_bytes)
-            return @last_shown if @last_shown && buffer == @last_picture_bytes
-
-            @picture_bytes, @last_picture_bytes = @last_picture_bytes, @picture_bytes
-            @last_shown = Array.new(width * height) do |i|
-              at = i * 4
-              (buffer.getbyte(at) >> 3) | ((buffer.getbyte(at + 1) >> 3) << 5) | ((buffer.getbyte(at + 2) >> 3) << 10)
-            end.freeze
-          end
-
           # Where the view sits over a painted picture: the scroll the game last asked for
           # (Runtime::Picture::SCROLL), each a byte read as a whole number from -128, or nought on a
           # screen drawn from tiles.

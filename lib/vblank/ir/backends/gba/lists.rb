@@ -85,7 +85,11 @@ module VBlank
             @written_slot_lists = Set.new
             @lists_of_varying_capacity = Set.new
             @measured_near_bases = nil # the real build's (#follow_measured_near_lists)
+            @unkept_variables = Set.new
           end
+
+          # The variables named only by statements this build writes code of its own for.
+          attr_reader :unkept_variables
 
           # The routine every list_fill calls, named once.
           FILL_ROUTINE = Messages::MadeNames.make(:list_fill_routine)
@@ -339,6 +343,9 @@ module VBlank
           def emit_list_sort(node)
             info = list_info(node.name)
             return node.children.each { |child| @lowering.statement(child) } if node.by.nil? && info.ring
+
+            # The numbers the sort written as statements works in have no place in this build.
+            @unkept_variables.merge(IR::Accesses.names(*node.walk.map(&:own_variables_written)))
 
             keys = list_info(node.by) if node.by
             [[node.name, info], [node.by, keys]].each do |name, each|
@@ -871,7 +878,26 @@ module VBlank
           # +stride+ is how far apart its slots are and +scale+ what each value is kept multiplied by:
           # +bytes+ and 1, except a pool's list kept in its layout's area, whose slots are at the pool's
           # stride, +bytes+ the value's own width there, and a link kept as the slot times the stride.
-          Place = Data.define(:base, :capacity, :bytes, :length_at, :slots, :head_at, :stride, :scale, :unsigned)
+          Place = Data.define(:base, :capacity, :bytes, :length_at, :slots, :head_at, :stride, :scale, :unsigned) do
+            # The list's items as the game reads them, oldest first, from the cartridge's memory.
+            # The block gives the +count+ bytes at +address+ as one number, lowest byte first and
+            # with no sign.
+            def items
+              front = head_at ? IR::Int32.wrap(yield(head_at, 4)) : 0
+              Array.new(IR::Int32.wrap(yield(length_at, 4))) do |i|
+                at = base + (((front + i) % slots) * stride)
+                signed_slot(yield(at, unsigned ? 2 : bytes)) / scale # an unsigned slot is two bytes
+              end
+            end
+
+            private
+
+            def signed_slot(number)
+              return number if unsigned || number < (1 << ((bytes * 8) - 1))
+
+              number - (1 << (bytes * 8))
+            end
+          end
 
           def list_places
             @lists.to_h do |name, info|

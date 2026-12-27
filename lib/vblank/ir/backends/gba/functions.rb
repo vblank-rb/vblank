@@ -39,6 +39,7 @@ module VBlank
             @func_ranges = {}
             @stop_bytes = {}
             @number_tables = {}
+            @unkept_variables = Set.new
           end
 
           attr_writer :modes, :drawing, :fault_stops
@@ -53,6 +54,11 @@ module VBlank
           # part of the routine's own span, which holds numbers and not instructions. Anything
           # that reads a routine back as code (dump_func) has to know where the code stops.
           attr_reader :number_tables
+
+          # The variables a routine writes in the program that the code made for it here keeps
+          # nowhere (GlyphRowsStamp), so anything that reads the cartridge's variables back leaves
+          # them out.
+          attr_reader :unkept_variables
 
           # A routine this backend made up for itself, with a block for a body rather than
           # statements of the program — because nothing in the program asked for it. Something
@@ -117,6 +123,7 @@ module VBlank
               end
               if fnode.kind == :func && fnode.glyph_rows && @lowering.mode == Modes::DIRECT
                 @drawing.emit_glyph_rows_body(fnode.glyph_rows)
+                @unkept_variables.merge(IR::Accesses.names(*fnode.walk.map(&:own_variables_written)))
               else
                 fnode.children.each { |stmt| @lowering.statement(stmt) }
               end

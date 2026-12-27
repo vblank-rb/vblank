@@ -329,6 +329,10 @@ module VBlank
       # memory is in that file (after a chip's own RAM, before a clock's state) is the kit's to give
       # (Console::Kit#save_file_of). The clock's state goes in and comes back with it
       # (IR::SaveImage#clock_state).
+      #
+      # With a +save+, the block is handed something to call as well, which gives a SaveImage of the
+      # save memory as it stands while the play goes on: the emulator keeps that memory mapped to
+      # its file, so what the game has written is in the file at once.
       def with_cartridge(rom, file_name:, save: nil)
         kit = Console.for(rom.console)
         Dir.mktmpdir("vblank-play") do |dir|
@@ -338,8 +342,9 @@ module VBlank
           layout = kit.save_file_of(rom)
           File.binwrite(sav, layout.file_of(save.to_sav, save.clock_state)) if save
           core = kit.open_core(kit.played_path(rom, path), save_dir: dir)
+          as_it_stands = -> { save.dup.tap { |now| keep_save_left(now, layout, File.binread(sav)) } } if save
           begin
-            yield core
+            yield core, as_it_stands
           ensure
             core.destroy
             keep_save_left(save, layout, File.binread(sav)) if save && File.size?(sav)

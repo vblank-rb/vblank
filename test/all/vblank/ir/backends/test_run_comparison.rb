@@ -9,6 +9,17 @@ class TestRunComparison < Minitest::Test
   Framebuffer = VBlank::IR::Backends::Reference::Framebuffer
   Comparison = VBlank::IR::Backends::RunComparison
 
+  # The framework keeps numbers of its own beside the game's, and a difference is read from the
+  # front: what the game named comes first.
+  def test_the_games_own_names_come_before_the_frameworks
+    zeros = { vars: { __obj1_x: 1, score: 1 }, lists: {}, pools: {} }
+    twos = { vars: { __obj1_x: 2, score: 2 }, lists: {}, pools: {} }
+
+    words = Object.new.extend(Comparison).game_state_difference(zeros, twos)
+
+    assert_match(/\Ascore: C has 2, Reference 1; __obj1_x: /, words)
+  end
+
   RUBY = RbConfig.ruby
   LIB = VBlank.root.join("lib").to_s
 

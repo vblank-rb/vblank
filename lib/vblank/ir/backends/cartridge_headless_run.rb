@@ -20,7 +20,7 @@ module VBlank
       #
       # What a console's run supplies for itself:
       #
-      #   kit                     the console's kit (Console::CheckedKit): its lowering builds the
+      #   kit                     the console's kit (Console::Kit): its lowering builds the
       #                           cartridge, its title is in every refusal
       #   byte, read32, write32   the console's memory as this reads it, by the address the build
       #                           gave a place (half too, where the emulator reads two bytes faster)
@@ -294,8 +294,9 @@ module VBlank
           refuse_power_cut! if saves
           @save.use_memory!(SaveLayout.memory_of(program)) if saves
           Diagnostics::Emulator.with_cartridge(@rom, file_name: "game#{kit.description.extension}",
-                                                     save: (@save if saves)) do |core|
+                                                     save: (@save if saves)) do |core, save_as_it_stands|
             @core = core
+            @save_as_it_stands = save_as_it_stands
             power_on
             play_passes(frames)
           ensure
@@ -618,6 +619,23 @@ module VBlank
         def half(address) = number_at(address, 2)
 
         def runtime_place(name) = @places.runtime.fetch(name)
+
+        # The emulator's picture as a list of 15-bit colours. The emulator writes it into one String
+        # this run keeps (the one before it in another), and a picture of the same bytes as the last
+        # is the same list again, so a screen that does not change makes nothing new. The list is
+        # never changed.
+        def shown_colors(width, height)
+          @picture_bytes ||= String.new(encoding: Encoding::BINARY)
+          @last_picture_bytes ||= String.new(encoding: Encoding::BINARY)
+          buffer = @core.video_buffer_into(@picture_bytes)
+          return @last_shown if @last_shown && buffer == @last_picture_bytes
+
+          @picture_bytes, @last_picture_bytes = @last_picture_bytes, @picture_bytes
+          @last_shown = Array.new(width * height) do |i|
+            at = i * 4
+            (buffer.getbyte(at) >> 3) | ((buffer.getbyte(at + 1) >> 3) << 5) | ((buffer.getbyte(at + 2) >> 3) << 10)
+          end.freeze
+        end
 
         # The last pass the run reads: the game is told to show it and go no further.
         def hold_at_last_pass = write32(runtime_place(runtime::Frame::HOLD), 1)

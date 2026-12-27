@@ -127,6 +127,10 @@ module VBlank
           end
         end
 
+        # The variables of +program+ this console's run does not compare (.uncompared_variables, and
+        # any more that a console's run adds).
+        def uncompared_variables(program) = RunComparison.uncompared_variables(program)
+
         # The first moment +got+ (the lowered side) disagrees with +want+ (the interpreter) on, said
         # as the frame and everything that differs there; nil when they agree throughout. The
         # variables named in +uncompared+ (.uncompared_variables) are left out.
@@ -326,7 +330,8 @@ module VBlank
             expected = want.fetch(name, 0)
             "#{name}: #{lowered_side} has #{value}, Reference #{expected}" if expected != value
           end
-          unkept + wrong
+          # The framework's own names start with two underscores. The game's come first.
+          (unkept + wrong).partition { |words| !words.start_with?("__") }.flatten(1)
         end
       end
     end

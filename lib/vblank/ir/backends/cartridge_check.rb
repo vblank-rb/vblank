@@ -49,8 +49,9 @@ module VBlank
           frames ||= max_steps ? frames_within(program, max_steps) : Reference::DEFAULT_FRAMES
           refuse_endless_game_without_frames!(program)
           before = @save.dup # the interpreter starts from the save memory the cartridge started from
-          @uncompared = RunComparison.uncompared_variables(program)
+          @uncompared = self.class.uncompared_variables(program)
           super(program, frames: frames)
+          @uncompared |= unkept_variables
           width, height = screen.then { |picture| [picture.width, picture.height] }
           interpreted = first_moment_of_each_frame(play_on_interpreter(program, frames, width, height, before))
           late = late_moments_difference
@@ -123,6 +124,10 @@ module VBlank
         # difference in words, or nil. +before+ is the save memory the run started from, and the
         # interpreter's log of sounds is @interpreter_sounds.
         def further_difference(_program, _before) = nil
+
+        # The variables the build keeps nowhere to be read back, left out of the comparison: none,
+        # unless a console's checked run knows of some. Read once the cartridge has been built.
+        def unkept_variables = []
 
         # What the interpreter is told before it plays, past what every console tells it: the frames the
         # cartridge spent setting up, which move only the count of frames since power-on

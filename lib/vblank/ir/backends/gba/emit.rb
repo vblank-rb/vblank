@@ -79,7 +79,7 @@ module VBlank
           # word it would be no smaller, and it would be slower.
           TABLED_FROM = 3
 
-          attr_reader :code, :labels, :marks, :fixups, :data_blobs, :data_positions, :address_register,
+          attr_reader :code, :labels, :marks, :pass_waits, :fixups, :data_blobs, :data_positions, :address_register,
                       :list_register, :video_copies, :late_pages_shown, :gap_ends, :number_loads
 
           # How many jumps have been emitted so far. Counted here because this is where a
@@ -101,6 +101,7 @@ module VBlank
             @video_copies = []     # run-time copies into video memory, for the profile (see VideoCopy)
             @late_pages_shown = [] # where a late page is shown at once, for the profile (see #note_late_page_shown)
             @gap_ends = []         # where the gap after a game loop's wait ends, for the profile (see #note_gap_end)
+            @pass_waits = { begun: [], woke: [], halted: [] } # see #note_pass_wait
             @number_loads = []     # every load a number table could take (see NumberLoad)
             @number_table = nil    # the table of the routine being emitted, when it has one
             @copied_blocks = []    # blocks copied elsewhere to run, which no plain jump may leave (see #keep_jumps_inside)
@@ -177,6 +178,14 @@ module VBlank
           # it. Nothing is emitted for it.
           def note_gap_end
             @gap_ends << pos
+          end
+
+          # The instruction that follows is where the game waits for the screen as a pass ends
+          # (+kind+ :begun), the first one after it wakes (:woke), or the loop a halted game stays
+          # in (:halted). A checked run watches the processor for them (GBA::HeadlessRun). Nothing
+          # is emitted for one.
+          def note_pass_wait(kind)
+            @pass_waits[kind] << pos
           end
 
           # Emit a 4-byte branch placeholder now and remember to resolve it against
