@@ -68,10 +68,8 @@ module VBlank
       # Makes the video with the game +program+, handed +data_pack+ where it is a shell's, writing
       # how far it is to +out+. Ctrl-C stops it.
       def make(program, out:, data_pack: nil)
-        Live.enable_yjit
-        ruby = IR::Backends::Ruby.new
-        game_class = IR::Backends::Ruby::LiveGame.shareable_class(ruby.live_source(program))
-        job = Live::VideoJob.start(@recording_path, game_class: game_class, out: @out, ffmpeg: @ffmpeg, data_pack: data_pack)
+        source = IR::Backends::Ruby.new.live_source(program)
+        job = Live::VideoJob.start(@recording_path, source: source, out: @out, ffmpeg: @ffmpeg, data_pack: data_pack)
         finish(job, out)
       end
 

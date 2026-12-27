@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "open3"
+require "rbconfig"
 require "timeout"
 require "tmpdir"
 require "vblank/live"
@@ -842,6 +844,601 @@ class TestSDL < Minitest::Test
   ensure
     FileUtils.rm_rf(window.folder_for(name)) if window
     window&.close
+  end
+
+  # --- the recordings screen ---
+
+  RUBY = RbConfig.ruby # read at load: a Ractor cannot read it
+
+  StandInGame = Data.define(:source, :handed_file, :build_digest) do
+    def vars = {}
+  end
+
+  # A video being made, ended as soon as it is looked at once +outcome+ is set.
+  class StandInJob
+    attr_accessor :outcome
+    attr_reader :frames, :frames_done, :cancelled
+
+    def finished? = !outcome.nil?
+    def wait = outcome
+    def cancel = @cancelled = true
+  end
+
+  # A window whose videos are stand-ins and whose folder opening is only noted, with a system that
+  # ties a child window to it when +tied+, which SDL's stand-in display cannot, and a window of
+  # +density+ pixels a point.
+  class RecordingSDL < SDL
+    attr_accessor :tied, :density, :job
+    attr_reader :started, :urls, :corner_pixel
+
+    private
+
+    def make_modal(_child) = !!tied
+    def window_density(window) = density || super
+
+    def open_url(url)
+      (@urls ||= []) << url
+      true
+    end
+
+    def start_video(path, source, data_pack)
+      (@started ||= []) << [path, source, data_pack]
+      @job = StandInJob.new
+    end
+
+    # Notes the colour near the bottom right corner of what is about to be put up.
+    def present_recordings(renderer)
+      sdl = SDL.binding_for(nil)
+      surface = sdl.SDL_RenderReadPixels(renderer, nil)
+      rgb = sdl.SDL_ConvertSurface(surface, PIXELFORMAT_RGB24)
+      width, height, pitch = rgb[8, 12].unpack("l3")
+      pixels = Fiddle::Pointer.new(rgb[24, 8].unpack1("J"))
+      @corner_pixel = pixels[((height - 40) * pitch) + ((width - 40) * 3), 3].unpack("C3")
+      sdl.SDL_DestroySurface(rgb)
+      sdl.SDL_DestroySurface(surface)
+      super
+    end
+  end
+
+  PIXELFORMAT_RGB24 = 0x17101803
+  F8 = 65
+  F11 = 68
+  TAB = 43
+  LEFT = 80
+  DOWN = 81
+  ENTER = 40
+  A_KEY = 27
+
+  # SDL's binding with what only these tests ask of it.
+  private def sdl_for_tests
+    sdl = SDL.binding_for(nil)
+    return sdl if sdl.respond_to?(:SDL_RenderReadPixels)
+
+    sdl.module_eval do
+      extern "void* SDL_RenderReadPixels(void*, void*)"
+      extern "void* SDL_ConvertSurface(void*, unsigned int)"
+      extern "void SDL_DestroySurface(void*)"
+      extern "void* SDL_GetWindows(void*)"
+    end
+    sdl
+  end
+
+  private def windows_up
+    count = Fiddle::Pointer.malloc(4, Fiddle::RUBY_FREE)
+    list = sdl_for_tests.SDL_GetWindows(count)
+    SDL.binding_for(nil).SDL_free(list)
+    count[0, 4].unpack1("l")
+  end
+
+  # A window with a folder of recordings of its own, holding one for each of +names+, and a game.
+  private def with_recordings_window(*names, tied: false)
+    flunk "SDL3 is not installed: #{SDL::INSTALL_LINE}" unless SDL.available?
+
+    sdl_for_tests
+    folder_name = "vblank-test-recordings-#{Process.pid}-#{object_id}"
+    window = RecordingSDL.new(title: "TEST", scale: 1, settings_file: nil, state_folder_name: folder_name)
+    window.tied = tied
+    window.read_variables_from(StandInGame.new(source: "the game", handed_file: "PACK", build_digest: "aaaa"))
+    FileUtils.rm_rf(window.input_recorder.folder)
+    FileUtils.mkdir_p(window.input_recorder.folder)
+    names.each { |name| write_recording(window, name) }
+    yield window
+  ensure
+    FileUtils.rm_rf(window.folder_for(folder_name)) if window
+    window&.close
+  end
+
+  # A window that makes real videos, with an empty folder of recordings.
+  private def with_real_recordings_window
+    flunk "SDL3 is not installed: #{SDL::INSTALL_LINE}" unless SDL.available?
+
+    folder_name = "vblank-test-real-recordings-#{Process.pid}-#{object_id}"
+    window = SDL.new(title: "TEST", scale: 1, settings_file: nil, state_folder_name: folder_name)
+    FileUtils.rm_rf(window.input_recorder.folder)
+    yield window
+  ensure
+    FileUtils.rm_rf(window.folder_for(folder_name)) if window
+    window&.close
+  end
+
+  private def write_recording(window, name)
+    File.write(File.join(window.input_recorder.folder, "#{name}.recording"),
+               "vblank-recording 1\ntitle T\nmade #{name[0, 10]} 10:00:00\nrate 60 1\nstate 2\nvblank-state 1\n" \
+               "build gba aaaa\n60 0\nend\n")
+  end
+
+  NEWER = "2026-12-27 10-00-01"
+  OLDER = "2026-12-27 10-00-00"
+
+  private def show(window) = window.show([0] * (240 * 160), 240, 160)
+
+  # Each key down and up again.
+  private def tap(*scancodes)
+    scancodes.each do |scancode|
+      press_key(scancode)
+      press_key(scancode, down: false)
+    end
+  end
+
+  private def open_recordings(window)
+    tap(SDL::MENU, LEFT, LEFT, DOWN, DOWN, ENTER)
+    show(window)
+  end
+
+  private def failed_outcome = VBlank::Live::VideoJob::Outcome.new(state: :failed, words: "No room.")
+
+  # SDL told a key went down in the window numbered +id+.
+  private def press_key_in(id, scancode)
+    event = "\0".b * SDL::EVENT_BYTES
+    event[0, 4] = [SDL::EVENT_KEY_DOWN].pack("L")
+    event[16, 4] = [id].pack("L")
+    event[SDL::KEY_SCANCODE_AT, 4] = [scancode].pack("L")
+    event[SDL::KEY_DOWN_AT] = "\1"
+    push_event(event)
+  end
+
+  # SDL told a key held down was heard again.
+  private def repeat_key(scancode)
+    event = "\0".b * SDL::EVENT_BYTES
+    event[0, 4] = [SDL::EVENT_KEY_DOWN].pack("L")
+    event[SDL::KEY_SCANCODE_AT, 4] = [scancode].pack("L")
+    event[SDL::KEY_DOWN_AT] = "\1"
+    event[SDL::KEY_REPEAT_AT] = "\1"
+    push_event(event)
+  end
+
+  private def close_window_numbered(id)
+    event = "\0".b * SDL::EVENT_BYTES
+    event[0, 4] = [SDL::EVENT_WINDOW_CLOSE_REQUESTED].pack("L")
+    event[16, 4] = [id].pack("L")
+    push_event(event)
+  end
+
+  # SDL told a mouse's button went down at +x+, +y+ in points.
+  private def click_at(x, y, button: 1)
+    event = "\0".b * SDL::EVENT_BYTES
+    event[0, 4] = [SDL::EVENT_MOUSE_BUTTON_DOWN].pack("L")
+    event[24] = [button].pack("C")
+    event[28, 8] = [x, y].pack("e2")
+    push_event(event)
+  end
+
+  # SDL told the wheel turned, +up+ being how far up.
+  private def turn_wheel(up)
+    event = "\0".b * SDL::EVENT_BYTES
+    event[0, 4] = [SDL::EVENT_MOUSE_WHEEL].pack("L")
+    event[28, 4] = [up].pack("e")
+    push_event(event)
+  end
+
+  def test_show_recordings_draws_the_screen_over_the_game_where_no_window_can_be_tied
+    with_recordings_window do |window|
+      open_recordings(window)
+
+      assert_predicate window, :recordings_open?
+      assert_nil window.recordings_window_id
+      tap(SDL::ESCAPE)
+      show(window)
+
+      refute_predicate window, :recordings_open?
+      refute_predicate window, :stop?
+    end
+  end
+
+  def test_the_screen_has_a_window_of_its_own_whose_keys_and_close_button_are_its_alone
+    with_recordings_window(tied: true) do |window|
+      open_recordings(window)
+      id = window.recordings_window_id
+
+      refute_nil id
+      tap(SDL::ESCAPE) # in the game's window, behind the screen
+      show(window)
+
+      assert_predicate window, :recordings_open?
+      refute_predicate window, :stop?
+      press_key_in(id, SDL::ESCAPE)
+      show(window)
+
+      refute_predicate window, :recordings_open?
+      assert_nil window.recordings_window_id
+      refute_predicate window, :stop?
+    end
+  end
+
+  def test_the_screen_is_drawn_in_its_own_window
+    with_recordings_window(tied: true) do |window|
+      open_recordings(window)
+      show(window)
+
+      assert_equal [720, 480], window.recordings_screen.drawn_size
+      assert_equal VBlank::Live::RecordingsScreen::BACKGROUND.first(3), window.corner_pixel
+    end
+  end
+
+  def test_the_screens_window_is_destroyed_as_it_shuts
+    with_recordings_window(tied: true) do |window|
+      assert_equal 1, windows_up
+      open_recordings(window)
+      assert_equal 2, windows_up
+      press_key_in(window.recordings_window_id, SDL::ESCAPE)
+      show(window)
+
+      assert_equal 1, windows_up
+    end
+  end
+
+  def test_closing_the_screens_window_leaves_the_game_playing
+    with_recordings_window(tied: true) do |window|
+      open_recordings(window)
+
+      close_window_numbered(window.recordings_window_id)
+      show(window)
+
+      refute_predicate window, :recordings_open?
+      refute_predicate window, :stop?
+      tap(ENTER) # the menu is still at Show recordings
+      show(window)
+      assert_predicate window, :recordings_open?
+      close_window_numbered(0)
+      show(window)
+
+      assert_predicate window, :stop?
+    end
+  end
+
+  def test_fullscreen_opens_no_second_window
+    with_recordings_window(tied: true) do |window|
+      tap(F11)
+      open_recordings(window)
+
+      assert_predicate window, :recordings_open?
+      assert_nil window.recordings_window_id
+    end
+  end
+
+  def test_a_key_pressed_in_the_screen_does_not_reach_the_game
+    with_recordings_window do |window|
+      state = SDL.binding_for(nil).SDL_GetKeyboardState(nil)
+      state[A_KEY] = 1
+      assert_includes window.held_buttons(1), :a
+      open_recordings(window)
+      press_key(A_KEY)
+      show(window)
+      state[A_KEY] = 1 # SDL reads the keyboard again as it reads its events
+
+      refute_includes window.held_buttons(1), :a
+    ensure
+      state[A_KEY] = 0 if state
+    end
+  end
+
+  def test_a_gamepad_button_pressed_in_the_screen_does_not_reach_the_game
+    with_recordings_window do |window|
+      open_recordings(window)
+
+      press_pad(:start)
+      show(window)
+
+      assert window.pad_button_kept?(SDL::PAD_CODES.fetch(:start))
+    end
+  end
+
+  def test_a_gamepads_a_makes_the_video_and_b_shuts_the_screen
+    with_recordings_window(NEWER) do |window|
+      open_recordings(window)
+
+      press_pad(:a)
+      show(window)
+      assert_equal 1, window.started.to_a.size
+      press_pad(:b)
+      show(window)
+
+      refute_predicate window, :recordings_open?
+    end
+  end
+
+  def test_the_d_pad_moves_the_choice
+    with_recordings_window(NEWER, OLDER) do |window|
+      open_recordings(window)
+
+      press_pad(:dpad_down)
+      show(window)
+
+      assert_includes window.recordings_screen.chosen_path, OLDER
+    end
+  end
+
+  def test_the_wheel_turned_down_moves_down_the_list
+    with_recordings_window(*Array.new(40) { |at| format("2026-12-27 10-00-%02d", at) }) do |window|
+      open_recordings(window)
+      assert_includes window.recordings_screen.chosen_path, "10-00-39"
+
+      turn_wheel(-1.0)
+      show(window)
+
+      assert_includes window.recordings_screen.chosen_path, "10-00-38"
+    end
+  end
+
+  def test_a_click_is_where_it_is_in_the_windows_pixels
+    with_recordings_window do |window|
+      window.density = 2.0
+      open_recordings(window)
+
+      click_at(115, 5) # in points: Back, at the right of 240 pixels, is half as far across
+      show(window)
+
+      refute_predicate window, :recordings_open?
+    end
+  end
+
+  def test_only_the_main_button_of_the_mouse_clicks
+    with_recordings_window do |window|
+      open_recordings(window)
+
+      click_at(window.window_size.first - 5, 5, button: 3)
+      show(window)
+      assert_predicate window, :recordings_open?
+      click_at(window.window_size.first - 5, 5)
+      show(window)
+
+      refute_predicate window, :recordings_open?
+    end
+  end
+
+  def test_the_job_is_handed_the_games_ruby_and_its_data_pack
+    with_recordings_window(NEWER) do |window|
+      open_recordings(window)
+
+      tap(ENTER)
+      show(window)
+
+      path, source, pack = window.started.fetch(0)
+      assert_includes path, NEWER
+      assert_equal ["the game", "PACK"], [source, pack]
+    end
+  end
+
+  def test_the_screen_names_the_players_key_that_records
+    with_recordings_window do |window|
+      open_recordings(window)
+      show(window)
+
+      words = window.recordings_screen.drawing(width: 720, height: 480, density: 1.0)
+                    .grep(VBlank::Live::WindowMenu::Words).map(&:text).join(" ")
+      assert_includes words, "Press F8"
+    end
+  end
+
+  def test_the_videos_end_is_taken_while_the_game_plays
+    with_recordings_window(NEWER) do |window|
+      open_recordings(window)
+      tap(ENTER)
+      show(window)
+
+      window.job.outcome = failed_outcome
+      show(window)
+
+      assert_equal "No room.", window.recordings_screen.dialog_text
+    end
+  end
+
+  def test_the_videos_end_is_taken_while_the_game_is_held
+    with_recordings_window(NEWER) do |window|
+      open_recordings(window)
+      tap(ENTER)
+      show(window)
+
+      window.job.outcome = failed_outcome
+      window.picture_limit = 3 # a held window draws this many, then stops
+      window.hold_while_paused
+
+      assert_equal "No room.", window.recordings_screen.dialog_text
+    end
+  end
+
+  def test_a_held_window_waits_only_a_frame_while_a_video_is_made
+    with_recordings_window(NEWER) do |window|
+      assert_equal(-1, window.wait_milliseconds)
+      open_recordings(window)
+      tap(ENTER)
+      show(window)
+
+      assert_equal 16, window.wait_milliseconds
+    end
+  end
+
+  def test_news_of_a_video_is_shown_once_the_screen_is_shut
+    with_recordings_window(NEWER) do |window|
+      open_recordings(window)
+      tap(ENTER, SDL::ESCAPE)
+      show(window)
+
+      window.job.outcome = VBlank::Live::VideoJob::Outcome.new(state: :done, words: nil)
+      show(window)
+
+      assert_equal "The video is made", window.notice_shown
+    end
+  end
+
+  def test_a_video_goes_on_when_the_windows_game_is_another
+    with_recordings_window(NEWER) do |window|
+      open_recordings(window)
+      tap(ENTER, SDL::ESCAPE)
+      show(window)
+
+      window.read_variables_from(StandInGame.new(source: "another", handed_file: nil, build_digest: "aaaa"))
+      tap(ENTER) # the menu is still at Show recordings
+      show(window)
+      tap(ENTER)
+      show(window)
+
+      assert_equal "Stop making this video?", window.recordings_screen.dialog_text
+      assert_equal 1, window.started.size
+    end
+  end
+
+  def test_the_screen_goes_as_the_window_stops_keeping_states
+    with_recordings_window(tied: true) do |window|
+      open_recordings(window)
+
+      window.withdraw_states
+
+      refute_predicate window, :recordings_open?
+      assert_nil window.recordings_window_id
+      assert_equal 1, windows_up
+    end
+  end
+
+  def test_fast_forward_ends_as_the_screen_opens
+    with_recordings_window do |window|
+      press_key(TAB)
+      show(window)
+      assert_operator window.fast_forward_speed(1), :>, 1
+
+      open_recordings(window)
+
+      assert_equal 1, window.fast_forward_speed(1)
+    end
+  end
+
+  def test_a_held_enter_heard_again_does_nothing_in_the_screen
+    with_recordings_window(NEWER) do |window|
+      open_recordings(window)
+
+      repeat_key(ENTER)
+      show(window)
+
+      assert_nil window.started
+    end
+  end
+
+  def test_an_enter_held_as_the_screen_opens_counts_again_only_once_let_go
+    with_recordings_window(NEWER) do |window|
+      tap(SDL::MENU, LEFT, LEFT, DOWN, DOWN)
+      press_key(ENTER) # still down as the screen opens
+      show(window)
+      press_key(ENTER) # a desktop can tell the new window of it as a new press
+      show(window)
+
+      assert_nil window.started
+      tap(ENTER) # let go, and pressed
+      press_key(ENTER)
+      show(window)
+
+      assert_equal 1, window.started.to_a.size
+    end
+  end
+
+  def test_an_escape_held_as_the_screen_shuts_does_not_stop_the_play
+    with_recordings_window do |window|
+      open_recordings(window)
+
+      press_key(SDL::ESCAPE) # shuts the screen, and stays down
+      show(window)
+      press_key(SDL::ESCAPE) # told again to the game's window as a new press
+      show(window)
+
+      refute_predicate window, :stop?
+      tap(SDL::ESCAPE) # let go
+      press_key(SDL::ESCAPE)
+      show(window)
+
+      assert_predicate window, :stop?
+    end
+  end
+
+  def test_a_gamepads_a_held_as_the_screen_opens_counts_again_only_once_let_go
+    with_recordings_window(NEWER) do |window|
+      tap(SDL::MENU, LEFT, LEFT, DOWN, DOWN)
+      press_pad(:a) # chooses Show recordings, and stays down
+      show(window)
+      press_pad(:a)
+      show(window)
+
+      assert_predicate window, :recordings_open?
+      assert_nil window.started
+      press_pad(:a, down: false)
+      press_pad(:a)
+      show(window)
+
+      assert_equal 1, window.started.to_a.size
+    end
+  end
+
+  def test_a_gamepads_b_held_as_the_screen_shuts_leaves_the_menu_up
+    with_recordings_window do |window|
+      open_recordings(window)
+
+      press_pad(:b)
+      press_pad(:b)
+      show(window)
+
+      refute_predicate window, :recordings_open?
+      assert_equal "Show recordings", window.menu_line
+    end
+  end
+
+  def test_open_the_folder_opens_it
+    with_recordings_window do |window|
+      tap(SDL::MENU, LEFT, LEFT, DOWN, DOWN, DOWN, ENTER)
+      show(window)
+
+      assert_equal 1, window.urls.to_a.size
+      assert_match(%r{\Afile:///.*/recordings\z}, window.urls.first)
+    end
+  end
+
+  def test_the_menu_starts_a_recording_and_then_says_stop
+    with_recordings_window do |window|
+      window.input_recorder.begin_play(Rational(1, 60))
+
+      tap(SDL::MENU, LEFT, LEFT, DOWN, ENTER)
+      show(window)
+      assert_predicate window.input_recorder, :recording?
+      tap(SDL::MENU, LEFT, LEFT, DOWN)
+      show(window)
+
+      assert_equal "Stop recording", window.menu_line
+    end
+  end
+
+  # What vblank run's window process loads, loaded alone as it loads it.
+  def test_the_window_process_loads_all_the_recordings_screen_needs
+    parts = VBlank::IR::Backends::Ruby::SCRIPT_PARTS + VBlank::Live::WindowProcess::RECORDINGS_PARTS
+    loaded = parts.flat_map { |part| ["-r", VBlank.root.join("lib", part).to_s] }
+    script = <<~RUBY
+      VBlank::Live::RecordingsScreen.new(list: VBlank::Live::RecordingList.new("none", digest: ""), record_key: nil,
+                                         start_video: nil, open_folder: nil).drawing(width: 320, height: 240, density: 1.0)
+      VBlank::Live::RecordingVideo.find_ffmpeg
+      VBlank::Live::RecordingsWindow
+      VBlank::Live::VideoJob
+      puts "loaded"
+    RUBY
+
+    words, = Open3.capture2e(VBlank::IR::Backends::Ruby::PROGRAM_ENVIRONMENT, RUBY, *loaded, "-e", script)
+
+    assert_equal "loaded\n", words
   end
 
   private

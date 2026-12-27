@@ -410,20 +410,18 @@ class TestRecordingVideo < Minitest::Test
     end
   end
 
-  private def game_class(program)
-    VBlank::IR::Backends::Ruby::LiveGame.shareable_class(VBlank::IR::Backends::Ruby.new.live_source(program))
-  end
+  private def game_source(program) = VBlank::IR::Backends::Ruby.new.live_source(program)
 
-  def test_a_job_makes_the_video_in_a_ractor_and_one_at_a_time
+  def test_a_job_makes_the_video_in_a_process_of_its_own_and_one_at_a_time
     Dir.mktmpdir do |folder|
       game = moving_program
       path = record(game, folder, frames: 40)
       out = RecordingVideo.video_path(path)
-      made = game_class(game)
+      made = game_source(game)
 
-      job = VideoJob.start(path, game_class: made, out: out, ffmpeg: ffmpeg)
+      job = VideoJob.start(path, source: made, out: out, ffmpeg: ffmpeg)
       error = assert_raises(RecordingVideo::Failed) do
-        VideoJob.start(path, game_class: made, out: File.join(folder, "two.mp4"), ffmpeg: ffmpeg)
+        VideoJob.start(path, source: made, out: File.join(folder, "two.mp4"), ffmpeg: ffmpeg)
       end
       outcome = job.wait
 
@@ -441,17 +439,17 @@ class TestRecordingVideo < Minitest::Test
       game = moving_program
       path = record(game, folder, frames: 600)
       before = File.binread(path)
-      made = game_class(game)
+      made = game_source(game)
 
-      job = VideoJob.start(path, game_class: made, out: RecordingVideo.video_path(path), ffmpeg: ffmpeg)
+      job = VideoJob.start(path, source: made, out: RecordingVideo.video_path(path), ffmpeg: ffmpeg)
       job.cancel
       outcome = job.wait
 
       assert_equal :cancelled, outcome.state, outcome.words
       assert_nothing_made(folder, path, before)
 
-      other = game_class(moving_program(color: :blue))
-      outcome = VideoJob.start(path, game_class: other, out: RecordingVideo.video_path(path), ffmpeg: ffmpeg).wait
+      other = game_source(moving_program(color: :blue))
+      outcome = VideoJob.start(path, source: other, out: RecordingVideo.video_path(path), ffmpeg: ffmpeg).wait
 
       assert_equal :failed, outcome.state
       assert_match(/another version of the game/, outcome.words)
@@ -678,6 +676,75 @@ class TestRecordingVideo < Minitest::Test
     end
   end
 
+  # A job's process is in a group of its own, so Ctrl-C in a terminal does not reach it.
+  def test_a_job_runs_in_a_process_group_of_its_own
+    skip_for_machine "Windows has no process groups" if Gem.win_platform?
+
+    with_recording do |game, path, _folder, tools|
+      job = VideoJob.start(path, source: game_source(game), out: RecordingVideo.video_path(path),
+                                 ffmpeg: stages(tools, join: "exec sleep 5 > /dev/null 2>&1"))
+
+      refute_equal Process.getpgrp, Process.getpgid(job.pid)
+    ensure
+      job&.stop
+    end
+  end
+
+  # What ffmpeg, or a game, prints on standard output is not taken for what the process tells.
+  def test_what_is_printed_in_the_making_is_not_taken_for_the_processes_words
+    with_recording do |game, path, _folder, tools|
+      tool = stages(tools, join: "echo progress 7777 7777; echo v > \"$out\"")
+
+      job = VideoJob.start(path, source: game_source(game), out: RecordingVideo.video_path(path), ffmpeg: tool)
+      outcome = job.wait
+
+      assert_equal :done, outcome.state, outcome.words
+      assert_equal InputRecording.read(path).frames, job.frames_done
+    end
+  end
+
+  # A line the game prints as its process ends would be read as how the video ended.
+  def test_what_the_game_prints_is_not_taken_for_how_the_video_ended
+    with_recording do |game, path, _folder, tools|
+      source = "#{game_source(game)}\nat_exit { puts 'failed \"printed by the game\"' }\n"
+
+      outcome = VideoJob.start(path, source: source, out: RecordingVideo.video_path(path),
+                                     ffmpeg: stages(tools)).wait
+
+      assert_equal :done, outcome.state, outcome.words
+    end
+  end
+
+  def test_a_killed_workers_folder_is_removed_by_its_job
+    with_recording do |game, path, folder, tools|
+      marker = File.join(tools, "joining")
+      tool = stages(tools, join: "echo $$ > #{marker}; exec sleep 1 > /dev/null 2>&1")
+      job = VideoJob.start(path, source: game_source(game), out: RecordingVideo.video_path(path), ffmpeg: tool)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60 # only catches a hang
+      sleep 0.01 until File.size?(marker) || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      Process.kill(:KILL, job.pid)
+      outcome = job.wait
+
+      assert_equal :failed, outcome.state
+      assert_equal [File.basename(path)], Dir.children(folder)
+    end
+  end
+
+  # The worker asks whether its input is closed without ever waiting in a read, which on Windows
+  # would hold up starting ffmpeg.
+  def test_the_worker_looks_at_its_input_without_waiting
+    input, held = IO.pipe
+
+    refute VBlank::Live::VideoWorker.input_closed?(input)
+    held.close
+
+    assert VBlank::Live::VideoWorker.input_closed?(input)
+  ensure
+    input&.close
+    held&.close unless held&.closed?
+  end
+
   # --- a program that ends while its video is being made ---
 
   # Makes a video in a job and, once ffmpeg is joining, ends in the way +ending+ names.
@@ -689,9 +756,17 @@ class TestRecordingVideo < Minitest::Test
     load game_file
     program = VBlank.registered_games.last.checked_program(err: StringIO.new, console: :gba)
     source = VBlank::IR::Backends::Ruby.new.live_source(program)
-    VBlank::Live::VideoJob.start(recording, game_class: VBlank::IR::Backends::Ruby::LiveGame.shareable_class(source),
-                                            out: VBlank::Live::RecordingVideo.video_path(recording), ffmpeg: ffmpeg)
-    sleep 0.01 until File.size?(marker)
+    job = VBlank::Live::VideoJob.start(recording, source: source,
+                                                  out: VBlank::Live::RecordingVideo.video_path(recording), ffmpeg: ffmpeg)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60 # only catches a hang
+    until File.size?(marker)
+      abort "ffmpeg never began to join" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      sleep 0.01
+    end
+    if ending == "maker_too" # the process making the video killed first, then this one
+      Process.kill("KILL", job.pid)
+      ending = "KILL"
+    end
     unless ending == "exit"
       Process.kill(ending, Process.pid)
       sleep 30
@@ -711,16 +786,30 @@ class TestRecordingVideo < Minitest::Test
     end
   end
 
-  # Runs the script until its program has ended. Gives the pid of the ffmpeg it left joining.
+  # Runs the script until its program has ended. Gives the pid of the ffmpeg it left joining, which
+  # would go on for minutes by itself and holds none of the script's output.
   private def end_while_joining(ending, path, tools, game_file)
     marker = File.join(tools, "joining-#{ending}")
-    tool = stages(tools, join: "echo $$ > #{marker}; exec sleep 20")
+    tool = stages(tools, join: "echo $$ > #{marker}; exec sleep 300 > /dev/null 2>&1")
     script = File.join(tools, "ending.rb")
     File.write(script, ENDING_SCRIPT)
-    words, = Open3.capture2e(VBlank::IR::Backends::Ruby::PROGRAM_ENVIRONMENT, RbConfig.ruby, "-I",
-                             VBlank.root.join("lib").to_s, script, game_file, path, tool, marker, ending)
-    assert_path_exists marker, words
+    log = File.join(tools, "ending.log")
+    Process.wait(Process.spawn(VBlank::IR::Backends::Ruby::PROGRAM_ENVIRONMENT, RbConfig.ruby, "-I",
+                               VBlank.root.join("lib").to_s, script, game_file, path, tool, marker, ending,
+                               %i[out err] => log))
+    assert_path_exists marker, File.read(log)
     File.read(marker).to_i
+  end
+
+  # Whether process +pid+ ends within a few seconds, which one that is not stopped does not.
+  private def ends_soon?(pid)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+    sleep 0.02 while alive?(pid) && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+    !alive?(pid)
+  end
+
+  private def stop_left(pid)
+    Process.kill(:KILL, pid) if pid && alive?(pid)
   end
 
   def test_a_program_that_ends_stops_ffmpeg_and_removes_its_part_of_a_video
@@ -729,9 +818,26 @@ class TestRecordingVideo < Minitest::Test
       %w[exit TERM HUP].each do |ending|
         pid = end_while_joining(ending, path, tools, game_file)
 
-        refute alive?(pid), "ffmpeg runs on after #{ending}"
+        assert ends_soon?(pid), "ffmpeg runs on after #{ending}"
         assert_nothing_made(folder, path, before)
+      ensure
+        stop_left(pid)
       end
+    end
+  end
+
+  def test_a_killed_program_leaves_no_ffmpeg_and_no_part_of_a_video
+    with_game_recording do |_built, path, folder, tools, game_file|
+      before = File.binread(path)
+
+      pid = end_while_joining("KILL", path, tools, game_file)
+
+      assert ends_soon?(pid), "ffmpeg runs on after the program was killed"
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+      sleep 0.02 while Dir.children(folder).size > 1 && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+      assert_nothing_made(folder, path, before)
+    ensure
+      stop_left(pid)
     end
   end
 
@@ -741,7 +847,8 @@ class TestRecordingVideo < Minitest::Test
       another = File.join(folder, "another.mp4.writing")
       [not_ours, another].each { |made| Dir.mkdir(made) }
       File.write(File.join(another, "lock"), "vblank video of /somewhere/else.recording")
-      pid = end_while_joining("KILL", path, tools, game_file)
+      pid = end_while_joining("maker_too", path, tools, game_file)
+      assert alive?(pid), "the ffmpeg of a killed maker goes on until the test stops it"
       left = Dir.children(folder).grep(/filmed|\d.*\.writing\z/).grep(/\.writing\z/) - ["another.mp4.writing"]
       assert_equal 1, left.size, "the killed program left its folder"
       out = File.join(folder, "next.mp4")
@@ -750,8 +857,8 @@ class TestRecordingVideo < Minitest::Test
 
       assert_path_exists File.join(folder, left.first), "its ffmpeg still runs, so somebody may be writing there"
       File.delete(out)
-      Process.kill(:KILL, pid)
-      sleep 0.01 while alive?(pid)
+      stop_left(pid)
+      assert ends_soon?(pid)
 
       make(built, path, out: out)
 

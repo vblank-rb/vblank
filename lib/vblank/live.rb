@@ -21,11 +21,18 @@ require_relative "live/input_recorder"  # What the window and session record a p
 require_relative "live/input_replay"    # A recording played again with no window
 require_relative "live/video_work_folder" # The folder a video is made in, removed after
 require_relative "live/recording_video" # A recording made into an MP4 with its sound
-require_relative "live/video_job"      # A video made in a Ractor, one at a time
+require_relative "live/video_job"      # A video made by a process of its own, one at a time
+require_relative "live/video_worker"   # What that process does
 require_relative "live/session"        # The game played a pass at a time through a device
 require_relative "live/headless"       # A device with no screen, whose clock a test moves
 require_relative "live/bot_device"     # A device with no person, whose buttons a bot chooses
 require_relative "live/recording"      # Any device, keeping the sound handed to its speaker
+require_relative "live/menu_painting"  # What the menu and the recordings screen draw with
+require_relative "live/recording_list" # The recordings in a folder, read as they are asked for
+require_relative "live/video_maker"    # The video a window is making, and why those it could not were not
+require_relative "live/recordings_screen" # The screen that lists recordings and makes videos
+require_relative "live/sdl_painter"    # Boxes and words drawn on an SDL renderer
+require_relative "live/recordings_window" # That screen in a window of its own
 require_relative "live/window_menu"    # The window's menu written once: lines, keys and look
 require_relative "live/menu"           # How the menu behaves and draws, with no window of its own
 require_relative "live/settings"       # What the window keeps for a player

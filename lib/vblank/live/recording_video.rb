@@ -26,7 +26,7 @@ module VBlank
     # The sound is kept in a file as it comes, not compressed, until the pictures are done: about
     # 690 MB for each hour of recording. The video itself is far smaller.
     #
-    # It names only its arguments and the game, so it can run in a Ractor (VideoJob).
+    # A process of its own runs it for the window and the command (VideoJob).
     class RecordingVideo
       # No video was made. The message is for a person.
       class Failed < StandardError; end
@@ -90,9 +90,7 @@ module VBlank
       private_class_method :refuse_old_ffmpeg!, :how_to_update
 
       # The video of the recording at +recording_path+: beside it, with its name.
-      def self.video_path(recording_path)
-        File.join(File.dirname(recording_path), "#{File.basename(recording_path, ".*")}#{ENDING}")
-      end
+      def self.video_path(recording_path) = RecordingList.video_path(recording_path)
 
       # How many times the size of a picture +height+ lines high each pixel is shown.
       def self.scale_for(height) = (MINIMUM_LINES + height - 1) / height

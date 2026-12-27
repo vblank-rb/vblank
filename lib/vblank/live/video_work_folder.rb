@@ -51,6 +51,15 @@ module VBlank
         end
       end
 
+      # Whether +parent+ still holds a folder for +recording+, whoever writes there.
+      def self.left?(parent, recording)
+        Dir.children(parent).any? do |name|
+          name.end_with?(ENDING) && File.binread(File.join(parent, name, LOCK)) == "#{MARK}#{recording}".b
+        rescue SystemCallError
+          false # it went meanwhile, or is not one of these
+        end
+      end
+
       def self.abandoned?(path, recording)
         return false if File.symlink?(path) || !File.file?(File.join(path, LOCK))
 

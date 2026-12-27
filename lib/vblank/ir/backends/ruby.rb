@@ -170,7 +170,7 @@ module VBlank
         # first, then the play code itself.
         SCRIPT_PARTS = %w[vblank/ir/keyboard_keys.rb vblank/ir/buttons.rb vblank/ir/computer_controls.rb vblank/ir/program_error.rb
                           vblank/ir/backends/crowded_rows.rb vblank/ir/backends/ruby/live_game.rb vblank/ir/backends/ruby/written_game.rb
-                          vblank/graphics/menu_font.rb vblank/live/window_menu.rb
+                          vblank/graphics/menu_font.rb vblank/live/window_menu.rb vblank/live/menu_painting.rb vblank/live/sdl_painter.rb
                           vblank/live/lateness.rb vblank/live/rate.rb vblank/live/menu.rb vblank/live/settings.rb
                           vblank/live/settings_file.rb vblank/live/seats.rb vblank/live/write_failure.rb
                           vblank/live/state_slots.rb vblank/live/save_file.rb

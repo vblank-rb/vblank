@@ -19,6 +19,9 @@ module VBlank
       # The file being written, or the last one written; nil before any.
       attr_reader :path
 
+      # Where recordings go.
+      attr_reader :folder
+
       # +folder+ is where recordings go, made when the first one starts; +title+ is the game's.
       # +on_notice+ is told, in words for the player, why a recording could not be made or stopped.
       def initialize(folder:, title:, on_notice: ->(_words) {})

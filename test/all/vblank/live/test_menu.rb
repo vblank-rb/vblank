@@ -176,6 +176,60 @@ class TestMenu < Minitest::Test
         .grep(WindowMenu::Box).select { |box| box.color == WindowMenu::RECORD_DOT_COLOR }
   end
 
+  # --- the Recordings heading ---
+
+  private def recordings_menu
+    controls = VBlank::Live::Settings.new(key_names: Menu::NumberedKeys.new, records: true)
+    menu = Menu.new(controls: controls)
+    menu.recordings_offered = true
+    menu
+  end
+
+  private def open_recordings(menu)
+    menu.toggle
+    menu.press(:right) until menu.open_heading == "Recordings"
+    menu.press(:down)
+  end
+
+  def test_recordings_is_in_the_menu_only_where_the_window_lists_them
+    menu = recordings_menu
+    menu.toggle
+    names = Array.new(12) { menu.press(:right) && menu.open_heading }
+
+    assert_includes names, "Recordings"
+    plain = Menu.new
+    plain.toggle
+    refute_includes(Array.new(12) { plain.press(:right) && plain.open_heading }, "Recordings")
+  end
+
+  def test_its_lines_ask_to_record_show_and_open_the_folder
+    menu = recordings_menu
+    open_recordings(menu)
+    assert_equal "Start recording", menu.chosen_line
+
+    menu.press(:enter)
+
+    assert_equal :record, menu.take_recordings_request
+    refute_predicate menu, :open?
+    assert_nil menu.take_recordings_request
+    %i[show folder].each_with_index do |asked, down|
+      open_recordings(menu)
+      (down + 1).times { menu.press(:down) }
+      menu.press(:enter)
+
+      assert_equal asked, menu.take_recordings_request
+      menu.toggle
+    end
+  end
+
+  def test_the_first_line_stops_a_recording_that_is_going_on
+    menu = recordings_menu
+    menu.recording = true
+    open_recordings(menu)
+
+    assert_equal "Stop recording", menu.chosen_line
+  end
+
   def test_a_red_dot_is_drawn_at_the_top_right_while_recording
     menu = Menu.new
     assert_empty record_dots(menu)

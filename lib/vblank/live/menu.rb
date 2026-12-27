@@ -21,6 +21,8 @@ module VBlank
     # says, or switches it on or off. The game is held while the menu is open (the window sees to
     # that).
     class Menu
+      include MenuPainting
+
       # Keys named only as "key N", for a menu with no window to ask.
       class NumberedKeys
         def name(_key) = nil
@@ -28,6 +30,19 @@ module VBlank
       end
 
       attr_reader :settings, :controls
+
+      # Whether play is being recorded, which the window sets: the Recordings line to start or stop
+      # says which it does.
+      attr_writer :recording
+
+      # Whether the window lists recordings and makes their videos, which puts Recordings in the
+      # menu.
+      def recordings_offered=(offered)
+        return if offered == @recordings_offered
+
+        @recordings_offered = offered
+        show_headings
+      end
 
       # What the box about the settings file says above the problems themselves.
       SETTINGS_PROBLEMS_INTRO = "The window cannot use some of the settings file. It uses the rest, and the game plays as usual."
@@ -65,6 +80,9 @@ module VBlank
         @filter = +"" # the letters typed into the window of variables
         @variables_scroll = 0 # the first of the lines it finds that the window shows
         @state_request = nil
+        @recordings_request = nil
+        @recording = false
+        @recordings_offered = false
         @heading = 0
         @row = -1
       end
@@ -111,6 +129,14 @@ module VBlank
         was
       end
 
+      # What the player chose under Recordings, once: :record to start or stop, :show for the screen
+      # of recordings, or :folder to open their folder; nil for nothing.
+      def take_recordings_request
+        request = @recordings_request
+        @recordings_request = nil
+        request
+      end
+
       # What the player asked to save or load (a WindowMenu::StateRequest), once, or nil. The window
       # does it between two frames of the game, which is the only time a state can be taken.
       def take_state_request
@@ -150,7 +176,7 @@ module VBlank
       def open_heading = (@headings[@heading].name if @open)
 
       # The line chosen under it, or nil while the bar is.
-      def chosen_line = (lines[@row].label if @open && @row >= 0)
+      def chosen_line = (label_of(lines[@row]) if @open && @row >= 0)
 
       # One of :up, :down, :left, :right, :enter or :close, pressed while the menu is open.
       def press(key)
@@ -306,32 +332,6 @@ module VBlank
 
       private
 
-      # +text+ as lines no wider than +room+ pixels, broken between words; a word wider than that (a
-      # file's path) is cut into pieces that fit, each on a line of its own but the last, which the
-      # next word can join.
-      def break_to_width(text, room)
-        text.split.each_with_object([]) do |word, rows|
-          if rows.empty? || width_of("#{rows.last} #{word}") > room
-            rows.concat(pieces_to_width(word, room))
-          else
-            rows[-1] = "#{rows.last} #{word}"
-          end
-        end
-      end
-
-      # +word+ as pieces no wider than +room+ pixels, each as many letters as fit and at least one.
-      def pieces_to_width(word, room)
-        pieces = []
-        rest = word
-        loop do
-          take = rest.length
-          take -= 1 while take > 1 && width_of(rest[0, take]) > room
-          pieces << rest[0, take]
-          rest = rest[take..]
-          return pieces if rest.empty?
-        end
-      end
-
       # How wide the box of what is told is: nine tenths of the window.
       def told_width(width) = width * 9 / 10
 
@@ -346,6 +346,7 @@ module VBlank
       # first heading.
       def show_headings
         @headings = WindowMenu.headings(states: @states ? true : false, match: !@match_most.nil?, records: @controls.records?,
+                                        recordings: @recordings_offered,
                                         buttons: IR::Buttons::NAMES.select { |button| @controls.console_has?(button) })
         @heading = 0
         @row = -1
@@ -432,6 +433,7 @@ module VBlank
         when :state then ask_state_and_close(line.request)
         when :match then line.asks ? start_typing(line) : ask_match_and_close(line, nil)
         when :action
+          ask_recordings(line.does) if RECORDINGS_ACTIONS.include?(line.does)
           @open = false if line.does == :resume
           @quit = true if line.does == :quit
           show_variables(!@variables_open) if line.does == :variables
@@ -439,6 +441,17 @@ module VBlank
           @controls.reset_hotkeys if line.does == :reset_hotkeys
         end
       end
+
+      RECORDINGS_ACTIONS = %i[record show_recordings open_recordings].freeze
+      RECORDINGS_REQUESTS = { record: :record, show_recordings: :show, open_recordings: :folder }.freeze
+
+      # A line under Recordings chosen. Starting and stopping close the menu, so the game plays.
+      def ask_recordings(does)
+        @recordings_request = RECORDINGS_REQUESTS.fetch(does)
+        @open = false if does == :record
+      end
+
+      def label_of(line) = line.kind == :action && line.does == :record && @recording ? "Stop recording" : line.label
 
       # The window of variables opened or shut from its line, and the menu closed so the game plays
       # under it.
@@ -454,28 +467,6 @@ module VBlank
       end
 
       # --- drawing ---
-
-      def pixels(points) = (points * @density).round
-      def size(name) = pixels(WindowMenu::SIZES.fetch(name))
-      def color(name) = WindowMenu::COLORS.fetch(name)
-
-      # A box to draw, added to what #drawing gives.
-      def add_box(x, y, width, height, radius, color_name)
-        @out << WindowMenu::Box.new(x: x, y: y, width: width, height: height, radius: radius, color: color(color_name))
-      end
-
-      # Words to draw, the top left of their line at +x+, +y+, added to what #drawing gives.
-      def add_words(text, x, y, color_name)
-        @out << WindowMenu::Words.new(text: text, color: color(color_name),
-                                      letters: @font.layout(text, x, y, @density))
-      end
-
-      def width_of(text) = @font.width(text, @density)
-
-      # +text+ with its line in the middle of a row +height+ pixels high from +top+.
-      def add_words_in_row(text, x, top, height, color_name)
-        add_words(text, x, top + ((height - @font.line_height(@density)) / 2), color_name)
-      end
 
       # The bar along the top, its headings, and the open one marked. Gives how tall it is.
       def draw_bar(width)
@@ -499,7 +490,7 @@ module VBlank
         pad = size(:pad)
         row = size(:row)
         notice = @controls.notice || typing_problem
-        inner =[lines.map { |line| width_of(line.label) + size(:label_gap) + right_width(line) }.max,
+        inner =[lines.map { |line| width_of(label_of(line)) + size(:label_gap) + right_width(line) }.max,
                  size(:least_width), *(width_of(notice) if notice)].max
         wide = inner + (2 * pad)
         high = (lines.size * row) + (2 * pad) + (lines.count(&:line_before) * size(:line_before)) + (notice ? row : 0)
@@ -620,12 +611,6 @@ module VBlank
         (rows * size(:row)) + ((texts.size - 1) * size(:line_before)) + (2 * size(:pad))
       end
 
-      # +text+ as lines no wider than +room+ pixels: each of its own lines broken between words, a
-      # line with no words in it kept as an empty one.
-      def wrap_lines(text, room)
-        text.split("\n").flat_map { |part| part.split.empty? ? [""] : break_to_width(part, room) }
-      end
-
       # How much room the right of a line takes: a slider, a shortcut, or a check mark.
       def right_width(line)
         case line.kind
@@ -651,7 +636,7 @@ module VBlank
       def state_line_words(line) = line.shortcut || @states.text_for(line.place)
 
       def draw_line(line, x, y, inner, row)
-        add_words_in_row(line.label, x, y, row, :text)
+        add_words_in_row(label_of(line), x, y, row, :text)
         right = x + inner
         case line.kind
         when :action then add_words_in_row(line.shortcut, right - width_of(line.shortcut), y, row, :dim) if line.shortcut

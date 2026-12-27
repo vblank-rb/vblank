@@ -30,9 +30,18 @@ module VBlank
           # to make one from +source+. Every part of a game's state is its own, set up as the
           # runtime makes each game, so games of one class share nothing but their methods.
           def initialize(source, program: nil, game_class: nil)
+            @source = source
+            @handed_file = nil
             @game = (game_class || LiveGame.compiled_class(source)).new
             @program = program
           end
+
+          # The game's Ruby this game was made from, and the file handed to it (#hand_file), nil for
+          # none: what another process needs to make the same game (Live::VideoJob).
+          attr_reader :source, :handed_file
+
+          # Which build of the game this is, as its save states name it.
+          def build_digest = @game.class::RG_GAME_BUILD
 
           # The game's Ruby, +source+, compiled into a class of its own (#initialize's +game_class+).
           def self.compiled_class(source) = Class.new { class_eval(source, "(the game, as Ruby)") }
@@ -72,6 +81,7 @@ module VBlank
           # #play. A game that reads one and is handed none stops at its first statement, in the sentence
           # rg_start_file_refusal gives.
           def hand_file(bytes)
+            @handed_file = bytes
             @game.rg_start_file_hand(bytes)
             self
           end

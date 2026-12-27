@@ -2,6 +2,7 @@
 
 require "json"
 require_relative "../../../live/window_menu"
+require_relative "../../../live/menu_painting"
 require_relative "../../../live/menu"
 
 module VBlank

@@ -79,6 +79,9 @@ module VBlank
         def state? = kind == :state
       end
 
+      # The heading of recorded play, which only a window that records has (headings).
+      RECORDINGS = "Recordings"
+
       # The places a state can be kept besides the quick one: 1 to 10. The quick one is place 0.
       STATE_SLOTS = (1..10)
       QUICK_SLOT = 0
@@ -118,6 +121,11 @@ module VBlank
                              *STATE_SLOTS.map { |slot| Line.state("Slot #{slot}", :load, slot) }]),
         Heading.new(DEVELOPER, [Line.action("Game variables", :variables), Line.check("Show frame time", :frame_time)])
       ])
+
+      RECORDINGS_HEADING = Ractor.make_shareable(
+        Heading.new(RECORDINGS, [Line.action("Start recording", :record), Line.action("Show recordings", :show_recordings),
+                                 Line.action("Open the folder", :open_recordings)])
+      )
 
       # The heading that starts a match with players on other computers, which a window shows over a game
       # for several players when it can play one (Menu#match_players=), and never inside a match. The
@@ -206,11 +214,13 @@ module VBlank
       # The headings a window shows: Keys has a line for each of the console's +buttons+ (by their
       # names in IR::Buttons::NAMES), so a Genesis game's window lists C and no Select, and +states+
       # false leaves out Save and Load. +records+ true lists the
-      # Record hotkey. +match+ true puts MATCH_HEADING after Game. A line keeps its
+      # Record hotkey. +recordings+ adds RECORDINGS_HEADING, for a window that lists recordings and
+      # makes their videos. +match+ true puts MATCH_HEADING after Game. A line keeps its
       # +place+ among every button's.
-      def self.headings(states: true, buttons: ADVANCE_BUTTONS, match: false, records: false)
+      def self.headings(states: true, buttons: ADVANCE_BUTTONS, match: false, records: false, recordings: false)
         shown = states ? HEADINGS : HEADINGS.reject(&:states?)
         shown = [shown.first, MATCH_HEADING, *shown.drop(1)] if match
+        shown = shown.flat_map { |heading| heading.name == DEVELOPER ? [RECORDINGS_HEADING, heading] : heading } if recordings
         shown.map do |heading|
           lines = heading.lines.select do |line|
             case line.kind

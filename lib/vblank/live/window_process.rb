@@ -35,6 +35,13 @@ module VBlank
       MATCH_PARTS = %w[vblank/logger.rb vblank/playthroughs/tape.rb vblank/network.rb vblank/live/headless.rb
                        vblank/live/match_play.rb].freeze
 
+      # What the window loads besides so its menu can list recordings and make their videos
+      # (RecordingsScreen, VideoJob). A written-out script carries none of it: a video is made by a
+      # process that loads the library, which a script has not got.
+      RECORDINGS_PARTS = %w[vblank/messages/outside_program.rb vblank/live/video_work_folder.rb
+                            vblank/live/recording_video.rb vblank/live/video_job.rb vblank/live/recording_list.rb
+                            vblank/live/video_maker.rb vblank/live/recordings_screen.rb vblank/live/recordings_window.rb].freeze
+
       # MATCH_PARTS as the paths of the library's files, for a window that loads them only once its menu
       # starts a match (rg_window_main.rb's match_from_menu).
       def self.match_part_paths = MATCH_PARTS.map { |part| VBlank.root.join("lib", part).to_s }
@@ -48,7 +55,7 @@ module VBlank
       # Never returns.
       def self.become(launch, helper_pipe:, helper_command: nil, zjit: false, match: false, shell: false)
         runtime = IR::Backends::Ruby::RUNTIME_DIR
-        parts = IR::Backends::Ruby::SCRIPT_PARTS + (match ? MATCH_PARTS : []) + (shell ? IR::Backends::Ruby::SHELL_PARTS : [])
+        parts = IR::Backends::Ruby::SCRIPT_PARTS + RECORDINGS_PARTS + (match ? MATCH_PARTS : []) + (shell ? IR::Backends::Ruby::SHELL_PARTS : [])
         loaded = parts.map { |part| VBlank.root.join("lib", part).to_s } +
                  [File.join(runtime, "rg_script_main.rb"), File.join(__dir__, "build_watch.rb")]
         if Gem.win_platform?

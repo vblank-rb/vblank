@@ -96,6 +96,8 @@ module VBlank
       EVENT_WINDOW_CLOSE_REQUESTED = 0x210
       EVENT_KEY_DOWN = 0x300
       EVENT_KEY_UP = 0x301
+      EVENT_MOUSE_BUTTON_DOWN = 0x401
+      EVENT_MOUSE_WHEEL = 0x403
       KEY_SCANCODE_AT = 24 # Where in a key's event the key is, as a scancode (4 bytes)
       KEY_DOWN_AT = 36 # Where in a key's event it marks whether the key went down (1 byte)
       KEY_REPEAT_AT = 37 # Where it marks whether this is a held key heard again (1 byte)
@@ -285,6 +287,7 @@ module VBlank
           close
           raise
         end
+        @recordings = make_recordings_window
         @states = states_in(state_folder_name) if menu && state_folder_name
         @save_file = save_file_in(state_folder_name) if state_folder_name
         @recorder = recorder_in(state_folder_name) if menu && state_folder_name
@@ -336,6 +339,19 @@ module VBlank
       # none.
       def input_recorder = @recorder
 
+      # Whether the recordings screen is up.
+      def recordings_open? = !!@recordings&.open?
+
+      # The screen of recordings, nil before it is first shown, and the number SDL gives its own
+      # window, nil where it has none. test_sdl.rb asks both.
+      def recordings_screen = @recordings&.screen
+      def recordings_window_id = @recordings&.window_id
+
+      # The menu's chosen line, and whether gamepad button +button+ (SDL's number) is kept from the
+      # game until it comes up. test_sdl.rb asks both.
+      def menu_line = @menu.chosen_line
+      def pad_button_kept?(button) = @pad_kept.include?(button)
+
       # The file the game's save memory is kept in, in the folder the states are kept in; nil with no
       # folder (a match with other players).
       attr_reader :save_file
@@ -351,6 +367,7 @@ module VBlank
         @recorder = recorder_in(name)
         @player_settings.records = !@recorder.nil?
         @menu.states = @states
+        offer_recordings
         @save_file = save_file_in(name)
         !@states.nil?
       end
@@ -362,6 +379,8 @@ module VBlank
         @recorder = nil
         @player_settings.records = false
         @menu.states = nil
+        @recordings&.withdraw
+        offer_recordings
         @save_file = nil
       end
 
@@ -425,13 +444,26 @@ module VBlank
         def key(name) = @sdl.SDL_GetScancodeFromName(name)
       end
 
-      # The picture into the window, and whatever SDL has heard from the window since. The
-      # picture is the size the window was opened for.
+      # How long the wait for the next thing to happen to a held window may be, in milliseconds:
+      # until the settings are due to be written, or for ever (-1). test_sdl.rb asks it.
+      def wait_milliseconds
+        return HELD_PICTURE_MILLISECONDS if @recordings&.busy?
+
+        settings = @write_settings_at ? [((@write_settings_at - now) * 1000).ceil, 0].max : -1
+        return settings unless @picture_limit # a play with a limit draws a picture a frame while held
+
+        settings.negative? ? HELD_PICTURE_MILLISECONDS : [settings, HELD_PICTURE_MILLISECONDS].min
+      end
+
+      # How often a held window with a picture limit draws, in milliseconds: a frame of a screen
+      # that refreshes 60 times a second. The picture into the window, and whatever SDL has heard
+      # from the window since. The picture is the size the window was opened for.
       def show(pixels, width, height)
         refusal = SDL.picture_refusal_message(pixels, width, height, screen: [@width, @height]) and raise ArgumentError, refusal
 
         read_events
         write_settings_when_due
+        @recordings&.tick
         count_frame_rate
         @sdl.SDL_UpdateTexture(@texture, nil, pixels.pack("v*"), @width * 2)
         redraw_window
@@ -446,14 +478,8 @@ module VBlank
         grow_window_for_messages
         @sdl.SDL_SetRenderDrawColor(@renderer, 0, 0, 0, 255)
         @sdl.SDL_RenderClear(@renderer)
-        upload_menu_letters
         width, height = output_size
-        @sdl.SDL_SetRenderLogicalPresentation(@renderer, 0, 0, LOGICAL_PRESENTATION_DISABLED)
-        begin
-          @menu.waiting_drawing(lines, width: width, height: height, density: pixel_density).each { |words| draw_words(words) }
-        ensure
-          @sdl.SDL_SetRenderLogicalPresentation(@renderer, @shown_width, @shown_height, LOGICAL_PRESENTATION_LETTERBOX)
-        end
+        paint_in_window_pixels(@menu.waiting_drawing(lines, width: width, height: height, density: pixel_density))
         draw_menu_and_status
         @sdl.SDL_RenderPresent(@renderer)
       end
@@ -652,6 +678,7 @@ module VBlank
         while held? && !stop? && !consume_step
           read_event if @sdl.SDL_WaitEventTimeout(@event, wait_milliseconds) != 0
           write_settings_when_due
+          @recordings&.tick
           redraw_window
           @pictures_shown += 1
         end
@@ -717,17 +744,19 @@ module VBlank
       # The window goes, and SDL with it, with any change to the settings written first. Closing
       # twice does nothing more.
       def close
+        @recordings&.withdraw
+        @recordings = nil
         @recorder&.end_play
         write_settings if @player_settings&.unwritten?
         @pads.each_value { |pad| @sdl.SDL_CloseGamepad(pad) }
         @pads = {}
         @sdl.SDL_DestroyAudioStream(@speaker) if live?(@speaker)
         @speaker = nil
-        @sdl.SDL_DestroyTexture(@letters) if live?(@letters)
+        @painter&.destroy
         @sdl.SDL_DestroyTexture(@texture) if live?(@texture)
         @sdl.SDL_DestroyRenderer(@renderer) if live?(@renderer)
         @sdl.SDL_DestroyWindow(@window) if live?(@window)
-        @letters = @texture = @renderer = @window = nil
+        @painter = @texture = @renderer = @window = nil
         @sdl.SDL_Quit
       end
 
@@ -795,8 +824,14 @@ module VBlank
           extern "void* SDL_CreateWindow(const char*, int, int, unsigned long long)"
           extern "void SDL_DestroyWindow(void*)"
           extern "char SDL_SetWindowTitle(void*, const char*)"
+          extern "char SDL_SetWindowParent(void*, void*)"
+          extern "char SDL_SetWindowModal(void*, char)"
+          extern "unsigned int SDL_GetWindowID(void*)"
+          extern "char SDL_RaiseWindow(void*)"
+          extern "char SDL_OpenURL(const char*)"
           extern "const char* SDL_GetWindowTitle(void*)"
           extern "char SDL_SetWindowSize(void*, int, int)"
+          extern "char SDL_SetWindowMinimumSize(void*, int, int)"
           extern "char SDL_SyncWindow(void*)"
           extern "char SDL_GetWindowSize(void*, void*, void*)"
           extern "char SDL_SetWindowFullscreen(void*, char)"
@@ -862,9 +897,10 @@ module VBlank
         @renderer = @sdl.SDL_CreateRenderer(@window, nil)
         raise_failed!("draw in the window") if @renderer.null?
         make_picture_texture
+        @painter = SDLPainter.new(@sdl, @renderer)
         @sdl.SDL_SetRenderDrawBlendMode(@renderer, BLENDMODE_BLEND) # the menu's boxes are see-through
         @event = Fiddle::Pointer.malloc(EVENT_BYTES, Fiddle::RUBY_FREE)
-        upload_menu_letters
+        @painter.upload_letters(pixel_density)
         # Gamepads, where SDL can read them: a computer where it cannot plays with the keyboard alone.
         @sdl.SDL_InitSubSystem(INIT_GAMEPAD)
       end
@@ -907,29 +943,9 @@ module VBlank
         @menu = Menu.new(settings: @player_settings.window.with(scale: scale), picture: [@shown_width, @shown_height],
                          controls: @player_settings,
                          scales: WindowMenu::SCALES.min..[largest_scale_that_fits, scale].max, states: @states)
+        offer_recordings
         @menu.problems = @settings_problems.join("\n") # said over the picture too, until a button is pressed
         @settings = @menu.settings # as the window last made them so
-      end
-
-      # The menu font's picture of every letter at the screen's density, on the screen's card (an
-      # SDL texture), from which each letter of the menu's words is copied: white, as opaque as the
-      # letter covers each pixel, and coloured as it is copied. A window moved to a screen of
-      # another density has it put there again.
-      def upload_menu_letters
-        density = pixel_density
-        atlas = Graphics::MenuFont.load.atlas(density)
-        return if @letters_density == atlas.density
-
-        @sdl.SDL_DestroyTexture(@letters) if live?(@letters)
-        @letters = @sdl.SDL_CreateTexture(@renderer, PIXELFORMAT_ABGR8888, TEXTUREACCESS_STATIC, atlas.width,
-                                          atlas.height)
-        raise_failed!("make the menu's letters") if @letters.null?
-
-        pixels = atlas.alpha.unpack("C*").flat_map { |covered| [255, 255, 255, covered] }.pack("C*")
-        @sdl.SDL_UpdateTexture(@letters, nil, pixels, atlas.width * 4)
-        @sdl.SDL_SetTextureBlendMode(@letters, BLENDMODE_BLEND)
-        @sdl.SDL_SetTextureScaleMode(@letters, SCALEMODE_LINEAR)
-        @letters_density = atlas.density
       end
 
       # The folder for the settings of +name+ (a game's, or the one every game shares), made if it is
@@ -957,7 +973,7 @@ module VBlank
       def pref_folder(name) = SDL.pref_folder(name, sdl: @sdl)
 
       # How many of the screen's pixels a point of the window is: two on a Retina screen.
-      def pixel_density = [@sdl.SDL_GetWindowPixelDensity(@window), 1.0].max
+      def pixel_density = window_density(@window)
 
       # The biggest the window can be made, in times the picture's size, on the screen it is on.
       def largest_scale_that_fits
@@ -1051,27 +1067,39 @@ module VBlank
         @sdl.SDL_RenderTexture(@renderer, @texture, nil, nil)
         draw_menu_and_status
         @sdl.SDL_RenderPresent(@renderer)
+        @recordings&.redraw
       end
 
-      # What the menu asks to draw, in the window's own pixels: the picture was drawn through the
-      # game's own size (the logical presentation, which scales it by a whole number with bars where
-      # the window is the wrong shape), which is put aside while the menu draws and put back after.
+      # The menu, what the window is doing, or the recordings screen where it is drawn over the
+      # game.
       def draw_menu_and_status
         notice = notice_shown
         recording = @recorder&.recording?
-        return unless held? || @fast_forward || @settings.frame_rate || @settings.frame_time || @menu.variables_open? ||
-                      @menu.messages_shown? || notice || recording
+        overlay = @recordings&.open? && @recordings.overlay?
+        unless overlay || held? || @fast_forward || @settings.frame_rate || @settings.frame_time || @menu.variables_open? ||
+               @menu.messages_shown? || notice || recording
+          return
+        end
 
         width, height = output_size
-        drawing = @menu.drawing(width: width, height: height, density: pixel_density, held: held?,
-                                fast_forward: (@settings.fast_forward_speed if @fast_forward && !held?),
-                                frame_rate: (@frame_rate if @settings.frame_rate),
-                                frame_work: (@frame_work if @settings.frame_time), variables: game_variables, notice: notice,
-                                recording: recording)
-        upload_menu_letters
+        return paint_in_window_pixels(@recordings.drawing(width: width, height: height, density: pixel_density)) if overlay
+
+        @menu.recording = recording
+        paint_in_window_pixels(
+          @menu.drawing(width: width, height: height, density: pixel_density, held: held?,
+                        fast_forward: (@settings.fast_forward_speed if @fast_forward && !held?),
+                        frame_rate: (@frame_rate if @settings.frame_rate),
+                        frame_work: (@frame_work if @settings.frame_time), variables: game_variables, notice: notice,
+                        recording: recording)
+        )
+      end
+
+      # Draws +drawing+ in the window's own pixels: the picture is drawn through the game's own size
+      # (the logical presentation), which is put aside meanwhile and put back after.
+      def paint_in_window_pixels(drawing)
         @sdl.SDL_SetRenderLogicalPresentation(@renderer, 0, 0, LOGICAL_PRESENTATION_DISABLED)
         begin
-          drawing.each { |part| part.is_a?(WindowMenu::Box) ? draw_box(part) : draw_words(part) }
+          @painter.paint(drawing, pixel_density)
         ensure
           @sdl.SDL_SetRenderLogicalPresentation(@renderer, @shown_width, @shown_height, LOGICAL_PRESENTATION_LETTERBOX)
         end
@@ -1082,63 +1110,6 @@ module VBlank
         size = Fiddle::Pointer.malloc(8, Fiddle::RUBY_FREE)
         @sdl.SDL_GetRenderOutputSize(@renderer, size, size + 4)
         size[0, 8].unpack("l2")
-      end
-
-      # A box with round corners as triangles: a fan from its middle out to its edge, and round the
-      # edge a band a pixel wide that fades from its colour to clear, so the edge is not jagged.
-      # SDL takes each corner of a triangle as eight floats: where it is, its red, green, blue and
-      # opacity from 0 to 1, and where on a texture it is (none here). A box with square corners is a
-      # plain rectangle, on whole pixels, with nothing to smooth: as triangles its see-through colour
-      # would show where they overlap.
-      def draw_box(box)
-        if box.radius < 1
-          @sdl.SDL_SetRenderDrawColor(@renderer, *box.color)
-          return @sdl.SDL_RenderFillRect(@renderer, [box.x, box.y, box.width, box.height].pack("e4"))
-        end
-
-        ring = box_edge(box)
-        red, green, blue, opacity = box.color.map { |part| part / 255.0 }
-        corner = ->(x, y, alpha) { [x, y, red, green, blue, alpha, 0, 0] }
-        points = [corner.call(box.x + (box.width / 2.0), box.y + (box.height / 2.0), opacity)]
-        ring.each do |x, y, out_x, out_y|
-          points << corner.call(x - (out_x / 2), y - (out_y / 2), opacity)
-          points << corner.call(x + (out_x / 2), y + (out_y / 2), 0.0)
-        end
-        triangles = ring.each_index.flat_map do |at|
-          inner = 1 + (2 * at)
-          next_inner = 1 + (2 * ((at + 1) % ring.size))
-          [0, inner, next_inner, inner, inner + 1, next_inner + 1, inner, next_inner + 1, next_inner]
-        end
-        @sdl.SDL_RenderGeometry(@renderer, nil, points.flatten.pack("e*"), points.size, triangles.pack("l*"),
-                                triangles.size)
-      end
-
-      CORNER_STEPS = 8 # Straight pieces a round corner is drawn with
-
-      # The edge of +box+, a point at a time, each with which way is out from it: round the four
-      # corners, top left first.
-      def box_edge(box)
-        radius = box.radius.clamp(0, [box.width, box.height].min / 2.0)
-        steps = radius < 1 ? 1 : CORNER_STEPS
-        middles = [[box.x + radius, box.y + radius, 180], [box.x + box.width - radius, box.y + radius, 270],
-                   [box.x + box.width - radius, box.y + box.height - radius, 0],
-                   [box.x + radius, box.y + box.height - radius, 90]]
-        middles.flat_map do |middle_x, middle_y, from|
-          (0..steps).map do |step|
-            angle = (from + (90.0 * step / steps)) * Math::PI / 180
-            [middle_x + (Math.cos(angle) * radius), middle_y + (Math.sin(angle) * radius), Math.cos(angle), Math.sin(angle)]
-          end
-        end
-      end
-
-      # Each letter of +words+ copied from the letters' card to where Menu put it, in its colour.
-      def draw_words(words)
-        red, green, blue, opacity = words.color
-        @sdl.SDL_SetTextureColorMod(@letters, red, green, blue)
-        @sdl.SDL_SetTextureAlphaMod(@letters, opacity)
-        words.letters.each do |letter|
-          @sdl.SDL_RenderTexture(@renderer, @letters, letter.from.pack("e4"), letter.to.pack("e4"))
-        end
       end
 
       # The game's variables as name and value pairs, read from it while the window of them is open
@@ -1200,17 +1171,8 @@ module VBlank
         @write_settings_at = now + SETTINGS_QUIET
       end
 
-      # How long the wait for the next thing to happen to a held window may be, in milliseconds:
-      # until the settings are due to be written, or for ever (-1).
-      def wait_milliseconds
-        settings = @write_settings_at ? [((@write_settings_at - now) * 1000).ceil, 0].max : -1
-        return settings unless @picture_limit # a play with a limit draws a picture a frame while held
-
-        settings.negative? ? HELD_PICTURE_MILLISECONDS : [settings, HELD_PICTURE_MILLISECONDS].min
-      end
-
-      # How often a held window with a picture limit draws, in milliseconds: a frame of a screen that
-      # refreshes 60 times a second.
+      # How often a held window that is still busy, or has a picture limit, draws, in milliseconds:
+      # a frame of a screen that refreshes 60 times a second.
       HELD_PICTURE_MILLISECONDS = 16
 
       def set_speaker_volume
@@ -1244,6 +1206,8 @@ module VBlank
       # gamepad's buttons work the menu too (#read_pad_button).
       def read_event
         type = @event[0, 4].unpack1("L")
+        return if take_recordings_event(type)
+
         if type == EVENT_QUIT || type == EVENT_WINDOW_CLOSE_REQUESTED
           @closed = true
           @escaped = false # a window closed is closed, Escape before it or not
@@ -1323,11 +1287,14 @@ module VBlank
       # down, opens it. A button pressed for the menu is kept from the game until it comes up.
       def read_pad_button(down, id: @event[PAD_ID_AT, 4].unpack1("L"), button: @event[PAD_BUTTON_AT, 1].unpack1("C"))
         unless down
+          @recordings&.release_pad(id, button)
           @pad_down[id].delete(button)
           return @pad_kept.delete(button)
         end
 
         @pad_down[id] << button
+        return @pad_kept << button if @recordings&.press_pad(id, button)
+
         if @player_settings.capture_pad(Settings::PAD_BUTTONS[button])
           @pad_kept << button
           return write_settings_soon
@@ -1358,6 +1325,7 @@ module VBlank
         @menu.press(key)
         @paused = false unless @menu.open? || key == :close
         apply_menu_settings
+        answer_recordings_request
       end
 
       # A key went down: what it does is the player's settings' (Settings), whose hotkeys the
@@ -1421,6 +1389,70 @@ module VBlank
         @kept_from_game << scancode if taken
         taken
       end
+
+      # --- the recordings screen (RecordingsScreen, shown by RecordingsWindow) ---
+
+      # An event the recordings window takes. A key it takes is kept from the game until it comes
+      # up.
+      def take_recordings_event(type)
+        return false unless @recordings&.read(type, @event)
+
+        @kept_from_game << @event[KEY_SCANCODE_AT, 4].unpack1("L") if type == EVENT_KEY_DOWN
+        true
+      end
+
+      # Where the screen of recordings is shown, or nil where the library is not here to make
+      # videos: a game written out as one Ruby file.
+      def make_recordings_window
+        return nil unless defined?(RecordingsWindow)
+
+        RecordingsWindow.new(@sdl, parent: @window, tie: ->(child) { make_modal(child) },
+                                   density: ->(window) { window_density(window) },
+                                   present: ->(renderer) { present_recordings(renderer) },
+                                   open_url: ->(url) { open_url(url) }, notice: ->(words) { notice(words) },
+                                   start_video: ->(path, source, pack) { start_video(path, source, pack) })
+      end
+
+      def videos_offered? = !@recorder.nil? && !@recordings.nil?
+
+      def offer_recordings
+        @menu.recordings_offered = videos_offered?
+      end
+
+      # A line under Recordings in the menu was chosen.
+      def answer_recordings_request
+        case @menu.take_recordings_request
+        when :record then @recorder&.toggle
+        when :show then show_recordings
+        when :folder then @recordings.open_folder(@recorder)
+        end
+      end
+
+      def show_recordings
+        return unless videos_offered? && @variables_game
+
+        @fast_forward = false
+        key = WindowMenu::RECORD_HOTKEY_PLACE
+        @recordings.show(game: @variables_game, recorder: @recorder, fullscreen: @settings.fullscreen,
+                         record_key: (@player_settings.hotkey_text(key) if @player_settings.hotkey_of(:record)))
+      end
+
+      def start_video(path, source, data_pack)
+        VideoJob.start(path, source: source, out: RecordingList.video_path(path),
+                             ffmpeg: RecordingVideo.find_ffmpeg, data_pack: data_pack)
+      end
+
+      # Makes +child+ a window of the game's that takes its input while it is up: false where the
+      # system cannot, and the screen is then drawn over the game.
+      def make_modal(child)
+        @sdl.SDL_SetWindowParent(child, @window) != 0 && @sdl.SDL_SetWindowModal(child, 1) != 0
+      end
+
+      def window_density(window) = [@sdl.SDL_GetWindowPixelDensity(window), 1.0].max
+
+      def present_recordings(renderer) = @sdl.SDL_RenderPresent(renderer)
+
+      def open_url(url) = !watched? || @sdl.SDL_OpenURL(url) != 0 # a test's window opens nothing
 
       # The window settings a hotkey switches on and off.
       SWITCHED = { frame_rate: :frame_rate, fullscreen: :fullscreen, mute: :muted }.freeze
