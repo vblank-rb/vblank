@@ -53,6 +53,18 @@ module VBlank
             @plays_recordings = Lowering::Sound.samples?(program)
             @short_notes = self.class.short_notes?(program)
             @kind_notes = false
+            @lent_channel = IR::ChipSounds.of(program, Console::GENESIS)&.borrowed_channel
+            @kept_patches = []
+          end
+
+          attr_reader :lent_channel
+
+          # The instruments the songs load on the borrowed channel, in the order of their numbers.
+          attr_reader :kept_patches
+
+          def kept_patch_number(patch)
+            @kept_patches << patch unless @kept_patches.include?(patch)
+            @kept_patches.index(patch) + 1
           end
 
           # Whether the game's notes are NOTE_SHORT_BYTES long: none of its notes swells, wobbles, slides, steps through

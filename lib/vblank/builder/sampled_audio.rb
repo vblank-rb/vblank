@@ -298,8 +298,10 @@ module VBlank
       #
       # A Sega Genesis has an FM chip, which makes the sound from the same settings, in a song's
       # part and from `play`. No recording of it goes in the cartridge, and notes sound together.
-      # Its times are the chip's nearest, so they can differ from the recording's. A game that uses
-      # `sound_driver` still plays the recording from `play`, one note at a time.
+      # Its times are the chip's nearest, so they can differ from the recording's. `play` uses a
+      # voice that no song part uses. When the songs use all the voices, `play` borrows one, and that
+      # part of the tune is silent while the note sounds. A game that uses `sound_driver` still plays
+      # the recording from `play`, one note at a time.
       #
       # * `name` - the instrument's name, as a symbol.
       # * `fm:` - the name of a built-in sound, or a Hash of settings, in place of a recording.

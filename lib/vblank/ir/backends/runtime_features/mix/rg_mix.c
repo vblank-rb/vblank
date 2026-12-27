@@ -316,9 +316,11 @@ int32_t rg_mix_start_music_note(int32_t effect, int32_t lane, int32_t rank, cons
  * for that voice of the chip, and logs what the chip would be written: the interpreter's rule
  * (Reference::Player#play_chip_sound). Which play takes which voice is settled where it is asked
  * for; what is logged, at the end of the pass, with the game's other sounds. rg_game_chips is the
- * channel of the first voice, then for each different play the sound's number, how many frames a
- * held note lasts (0 for one that dies away by itself) and how many a note counts as sounding. */
-enum { CHIP_VOICES_MOST = 6, CHIP_NUMBERS = 1 + (4 * CHIP_VOICES_MOST), CHIP_ROW_NUMBERS = 3 };
+ * channel of the first voice and whether it is borrowed from the songs, then for each different
+ * play the sound's number, how many frames a held note lasts (0 for one that dies away by itself),
+ * how many a note counts as sounding, and how many a borrowed voice is busy with it and dies away
+ * in. */
+enum { CHIP_VOICES_MOST = 6, CHIP_NUMBERS = 3 + (4 * CHIP_VOICES_MOST), CHIP_ROW_NUMBERS = 5 };
 /* The next voice a play takes, then for each voice: the sound it holds, the sound of the note left
  * sounding (each from 1, 0 for none), the frames a held note has left and the frames the note still
  * counts as sounding, as its recording would last. */
@@ -328,7 +330,10 @@ static int32_t chips[CHIP_NUMBERS];
 #define CHIP_NAMED(at) chips[1 + CHIP_VOICES_MOST + (at)]
 #define CHIP_LEFT(at) chips[1 + (2 * CHIP_VOICES_MOST) + (at)]
 #define CHIP_HEARD(at) chips[1 + (3 * CHIP_VOICES_MOST) + (at)]
-#define CHIP_ROW(row, field) rg_game_chips[1 + ((row) * CHIP_ROW_NUMBERS) + (field)]
+#define CHIP_LENT chips[1 + (4 * CHIP_VOICES_MOST)]         /* frames before the borrowed voice goes back */
+#define CHIP_LENT_RELEASE chips[2 + (4 * CHIP_VOICES_MOST)] /* ...and how long its note takes to die away */
+#define CHIP_BORROWED rg_game_chips[1]
+#define CHIP_ROW(row, field) rg_game_chips[2 + (CHIP_ROW_NUMBERS * (row)) + (field)]
 
 void rg_mix_chip_play(int32_t row, int32_t recording, int32_t step, int32_t loudness) {
   static const int32_t flat[5] = {0, 0, 0, 0, 0};
@@ -355,12 +360,19 @@ static void chip_key_off(int32_t at) {
 static void rg_mix_own_chip_heard(int32_t which) {
   if (which < 0) {
     for (int32_t at = 0; at < CHIP_VOICES; at++) {
-      if (CHIP_NAMED(at) == -which) chip_key_off(at);
+      if (CHIP_NAMED(at) != -which) continue;
+      if (CHIP_LENT > CHIP_LENT_RELEASE) CHIP_LENT = CHIP_LENT_RELEASE;
+      chip_key_off(at);
     }
     return;
   }
   int32_t at = which % 8, row = which / 8;
   int32_t sound = CHIP_ROW(row, 0), channel = rg_game_chips[0] + at;
+  if (CHIP_BORROWED) {
+    CHIP_LENT = CHIP_ROW(row, 3);
+    CHIP_LENT_RELEASE = CHIP_ROW(row, 4);
+    rg_hook_voice_lent(channel);
+  }
   if (CHIP_HELD(at) != sound + 1) {
     CHIP_HELD(at) = sound + 1;
     rg_sound_log("chip_instrument %d %d", (int)channel, (int)sound);
@@ -375,6 +387,13 @@ static void chip_frame(void) {
   for (int32_t at = 0; at < CHIP_VOICES; at++) {
     if (CHIP_HEARD(at) > 0) CHIP_HEARD(at)--;
     if (CHIP_LEFT(at) > 0 && --CHIP_LEFT(at) == 0) chip_key_off(at);
+  }
+  if (CHIP_LENT > 0 && --CHIP_LENT == 0) {
+    CHIP_HELD(0) = 0;
+    CHIP_NAMED(0) = 0; /* the play is over: a stop after this cuts nothing */
+    CHIP_LEFT(0) = 0;
+    CHIP_HEARD(0) = 0;
+    rg_hook_voice_returned(rg_game_chips[0]);
   }
 }
 

@@ -380,7 +380,9 @@ module VBlank
                         "A chord of more notes than there are voices plays its first notes. " \
                         "A game that uses `sound_driver` still plays it as a recording: a new note cuts off the last. " \
                         "The chip has only certain rates, so a brightness fade can be a fifth longer or shorter " \
-                        "than `brightness_lasts:` asks."),
+                        "than `brightness_lasts:` asks. " \
+                        "When the songs use every voice, a note borrows one, and that part of the tune is " \
+                        "silent while the note sounds. So over a full song a chord plays only its first note."),
           instrument: works("see `sample`."),
           chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
           chip_effect: works("see `chip_song`.")

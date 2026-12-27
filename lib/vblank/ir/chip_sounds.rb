@@ -9,6 +9,13 @@ module VBlank
     # The voices are the ones no song's part plays on, without the wave's voice and, in a game that
     # also plays a recording, without the recording's. Each play takes the next of them in turn, so
     # a new play cuts off the oldest one still sounding once all are in use.
+    #
+    # Where the songs use every voice, one voice is borrowed: the last one, which only the song with
+    # the most parts plays on. While a play holds it, that song's part is silent there and carries
+    # on in time. When the note is over the voice goes back, and the song's instrument is loaded
+    # into it again, as a console's sound driver does when a sound effect ends (SMPS, the sound
+    # driver many of the console's games use, loads the song's instrument back at the end of an
+    # effect: https://github.com/sonicretro/s1disasm/blob/AS/s1.sounddriver.asm).
     module ChipSounds
       # One sound a game plays by name: its +instrument+ (an Audio::FMInstrument), and for one
       # that holds, its recording's length in samples, rate and note, which give how long a note
@@ -26,12 +33,37 @@ module VBlank
           seconds = samples.fdiv(rate) * Audio::Music::NOTE_FREQUENCIES.fetch(note || :C4) / frequency
           [(seconds / frame_seconds).round, 1].max
         end
+
+        # How many frames a voice is busy with a note at +frequency+: until a struck sound has
+        # fallen all the way, or a held one has been keyed off and released.
+        def busy_frames(frequency, frame_seconds)
+          return held_frames(frequency, frame_seconds) + release_frames(frequency, frame_seconds) if holds
+
+          fall = heard_operator.decay
+          frames_of(Audio::YM2612Envelope.decay_seconds(fall, code(frequency), Audio::TwoOperatorSound::FALL_DECIBELS), frame_seconds)
+        end
+
+        # How many frames a note at +frequency+ takes to die away once it is keyed off.
+        def release_frames(frequency, frame_seconds)
+          release = heard_operator.release
+          frames_of(Audio::YM2612Envelope.release_seconds(release, code(frequency), Audio::TwoOperatorSound::FALL_DECIBELS), frame_seconds)
+        end
+
+        private
+
+        def heard_operator = instrument.operators[1]
+        def code(frequency) = Audio::YM2612Envelope.key_code_at(frequency)
+        def frames_of(seconds, frame_seconds) = [(seconds / frame_seconds).ceil, 1].max
       end
 
-      # +sounds+ by the name each is played under, and +channels+, the voices they take, as the
-      # sound log names them (IR::Tunes::FM_CHANNEL on).
-      Plays = Data.define(:sounds, :channels) do
+      # +sounds+ by the name each is played under, +channels+, the voices they take, as the
+      # sound log names them (IR::Tunes::FM_CHANNEL on), and whether that voice is borrowed from
+      # the songs.
+      Plays = Data.define(:sounds, :channels, :borrowed) do
         def play?(name) = sounds.key?(name)
+
+        # The voice borrowed from the songs, or nil where the plays have voices of their own.
+        def borrowed_channel = (channels.first if borrowed)
       end
 
       module_function
@@ -65,8 +97,12 @@ module VBlank
         sounds = played(program)
         return nil if sounds.empty?
 
-        channels = channels_for(program, sounds)
-        Plays.new(sounds: sounds, channels: channels) unless channels.empty?
+        first = Tunes.first_fm_channel(program)
+        past = first_channel_past(program, sounds)
+        return nil if past <= first # no voice on the chip is free for them or borrowable
+
+        free = channels_for(program, sounds)
+        Plays.new(sounds: sounds, channels: free.empty? ? [past - 1] : free, borrowed: free.empty?)
       end
 
       # The chip sounds +program+ plays by name, by name.
@@ -89,9 +125,12 @@ module VBlank
       def channels_for(program, sounds)
         first = Tunes.first_fm_channel(program)
         song_parts = Tunes.declared_songs(program).map { |song| song.voices.count { |part| Tunes.part_kind(part) == :fm } }.max.to_i
-        past = Tunes::FM_CHANNEL + Tunes::FM_VOICES - (recordings?(program, sounds) ? 1 : 0)
-        (first + song_parts...past).to_a
+        (first + song_parts...first_channel_past(program, sounds)).to_a
       end
+
+      # The channel after the last one the chip has for FM voices: a game that plays a recording
+      # gives the last voice to it.
+      def first_channel_past(program, sounds) = Tunes::FM_CHANNEL + Tunes::FM_VOICES - (recordings?(program, sounds) ? 1 : 0)
     end
   end
 end

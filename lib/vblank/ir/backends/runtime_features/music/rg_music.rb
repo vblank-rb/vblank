@@ -106,6 +106,10 @@ def rg_music_setup
   @rg_loop_started = 0 # ...and as the first time round started (the same)
   @rg_loop_fraction = 0 # where the count of the loop's fraction of a frame has got to, in 65536ths
   @rg_voices_taken = 0 # a bit a console voice a sound effect has sounded on since the song started
+  # the voice a play has borrowed, 0 for none, and the instrument the song last loaded on each FM
+  # voice (rg_music.c's)
+  @rg_lent_voice = 0
+  @rg_song_patches = Array.new(RG_FM_VOICES, -1)
   @rg_part_count = 0
   @rg_parts = Array.new(RG_PARTS_MOST)
   @rg_level_variable = nil # reads the game's music volume, for a game that keeps one
@@ -141,6 +145,19 @@ end
 def rg_music_voice_taken_by_game(voice)
   rg_wobble_stop(voice)
   rg_shape_stop(voice)
+end
+
+# A play borrows +voice+ from the songs, and gives it back: the song's instrument is loaded into it
+# again.
+def rg_music_voice_lent(voice)
+  @rg_lent_voice = voice
+  rg_wobble_stop(voice)
+end
+
+def rg_music_voice_returned(voice)
+  @rg_lent_voice = 0
+  patch = @rg_song_patches[voice - RG_FM_FIRST_VOICE]
+  rg_sound_log("instrument #{voice} #{patch}") if patch >= 0
 end
 
 # On the timer clock the game's own sound is written on its voice after the pass's wakes (rg_music.c's).
@@ -404,6 +421,7 @@ def rg_follow_level(now)
   @rg_holding.each do |note|
     next if note.volume <= 0
     next if note.voice == 0 && rg_mix_rescale_music(note.lane, rg_scaled_volume(note.volume)) == 0
+    next if note.voice != 0 && note.voice == @rg_lent_voice
 
     rg_log_held_loudness(note)
     next if note.voice == 0 || note.voice >= RG_FM_FIRST_VOICE
@@ -606,6 +624,7 @@ def rg_silence_song
   end
   (1..RG_NOISE_VOICE).each { |voice| @rg_holders[voice] = 0 if (@rg_holders[voice] & rg_order_mask) == 0 }
   @rg_holding = []
+  @rg_song_patches.fill(-1)
   rg_mix_release_all_music if @rg_music_mixes
 end
 
@@ -750,6 +769,12 @@ def rg_play_note(part, note)
   pitch = music[note + 1]
   volume = music[note + 2]
   ticks = music[note + 3]
+  # A voice a play has borrowed: the part carries on in time, silent, and what it would load is
+  # kept.
+  if @rg_lent_voice != 0 && part.voice == @rg_lent_voice
+    rg_song_patches_set(part, ticks) if part.kind == RG_PART_FM && rg_note_sounds(part.kind, pitch, volume, 0)
+    return
+  end
   return if rg_effects_take_voices? && @rg_voices_taken.anybits?(1 << part.voice)
   return rg_play_fm_note(part, note) if part.kind == RG_PART_FM
   return unless rg_claim_voice(part.voice, music[@rg_song + 3], rg_note_sounds(part.kind, pitch, volume, rg_note_fade(part, note)))
@@ -812,14 +837,22 @@ def rg_fm_same_patch?(held, named)
   @rg_start_file.byteslice(held - RG_FM_FILE_PATCH, RG_FM_PATCH_BYTES) == @rg_start_file.byteslice(named - RG_FM_FILE_PATCH, RG_FM_PATCH_BYTES)
 end
 
+# The instrument the voice of +part+ held, which it holds now that the note loads +instrument+: kept
+# too for the voice to have loaded again if a play borrows it.
+def rg_song_patches_set(part, instrument)
+  at = part.voice - RG_FM_FIRST_VOICE
+  held = @rg_fm_patches[at]
+  @rg_fm_patches[at] = @rg_song_patches[at] = instrument
+  held
+end
+
 def rg_play_fm_note(part, note)
   music = @rg_game_music
   pitch = music[note + 1]
   volume = music[note + 2]
   written = pitch == 0 ? 0 : volume
   rg_sound_log("note #{@rg_playing} #{pitch}")
-  if rg_note_sounds(part.kind, pitch, volume, 0) && !rg_fm_same_patch?(@rg_fm_patches[part.voice - RG_FM_FIRST_VOICE], music[note + 3])
-    @rg_fm_patches[part.voice - RG_FM_FIRST_VOICE] = music[note + 3]
+  if rg_note_sounds(part.kind, pitch, volume, 0) && !rg_fm_same_patch?(rg_song_patches_set(part, music[note + 3]), music[note + 3])
     rg_sound_log("instrument #{part.voice} #{music[note + 3]}")
   end
   rg_log_voice_set(part.voice, @rg_playing, pitch, volume, note, rg_fall_shift(note))
@@ -1499,7 +1532,7 @@ def rg_visit_music_voices(holder_count)
                  s.wave_ticks || 0, s.eighths_high || 0)
   end
   (1..RG_SQUARE_VOICES).each { |v| numbers.push(@rg_shapes[v].bits, @rg_shapes[v].frame, rg_state_flag(@rg_shapes[v].steps)) }
-  numbers.concat(@rg_holders[1..], Array.new(RG_NOISE_VOICE) { |i| @rg_holder_order[i] || 0 }, @rg_fm_patches)
+  numbers.concat(@rg_holders[1..], Array.new(RG_NOISE_VOICE) { |i| @rg_holder_order[i] || 0 }, @rg_fm_patches, @rg_song_patches, [@rg_lent_voice])
   numbers = rg_state_numbers("music.voices", numbers)
 
   at = 0
@@ -1521,6 +1554,8 @@ def rg_visit_music_voices(holder_count)
   @rg_holders = [0, *numbers[at, RG_NOISE_VOICE]]
   @rg_holder_order = numbers[at + RG_NOISE_VOICE, holder_count]
   @rg_fm_patches = numbers[at + (2 * RG_NOISE_VOICE), RG_FM_VOICES]
+  @rg_song_patches = numbers[at + (2 * RG_NOISE_VOICE) + RG_FM_VOICES, RG_FM_VOICES]
+  @rg_lent_voice = numbers[at + (2 * RG_NOISE_VOICE) + (2 * RG_FM_VOICES)]
   return if @rg_holder_order.all? { |voice| voice.between?(1, RG_NOISE_VOICE) }
 
   rg_state_refuse_damaged("a voice is held that there is not")

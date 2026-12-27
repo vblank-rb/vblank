@@ -53,7 +53,7 @@ module VBlank
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
                       second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
                       effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, wakes: nil,
-                      blank_ticks: false, calls: false, chip_voices: 0)
+                      blank_ticks: false, calls: false, chip_voices: 0, chip_borrows: false)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
             if sound
@@ -62,7 +62,7 @@ module VBlank
             end
             Wakes.reserve_held(memory) if blank_ticks
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples
-            ChipSounds.reserve(memory, chip_voices) if chip_voices.positive?
+            ChipSounds.reserve(memory, chip_voices, borrows: chip_borrows) if chip_voices.positive?
             return unless songs
 
             Music.reserve(memory, follows_level: music_follows_level, effects: effects, holds: holds_music, wobbles: wobbles,
@@ -110,7 +110,7 @@ module VBlank
                          colors: false, sound: false, music: nil, music_level_at: nil, effects: 0, plays: nil, recorded_parts: false,
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
                          poses: false, blocks: false, bends: false, narrow_maps: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
-                         wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false, chip: nil, chip_voices: 0,
+                         wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false, chip: nil, chip_voices: 0, lent_channel: nil,
                          only_channel_fades: false, tick_handlers: false, bound_drawn: false, big_maps: nil)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
@@ -140,7 +140,7 @@ module VBlank
             Music.emit(asm, memory, level_at: music_level_at, effects: effects, recorded: recorded_parts,
                                     effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                     count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps,
-                                    narrow_notes: narrow_song_notes, wakes: wakes) if music
+                                    narrow_notes: narrow_song_notes, wakes: wakes, lent_channel: lent_channel) if music
             Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
                                            falls: memory.reserved?(Sound::FALL_STEPS), songs: !music.nil?) if wakes && music
             Wakes.emit_held(asm, memory, songs: !music.nil?, effects: effects) if sound && Sound.blank_ticks?(memory)

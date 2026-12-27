@@ -136,11 +136,14 @@ module VBlank
           WAVE_FLOOR = 10
           DECIBELS_A_STEP = 0.75
 
+          # +plays+ are the names of the sounds played by name on a voice borrowed from the songs, which a
+          # tune stopping leaves sounding (IR::ChipSounds).
+          #
           # A song's parts, as on the Super Nintendo (DSPWrites), give what a log entry does not: +parts+,
           # each song's parts by [the song's name, its channel] (a sound effect's among them), and
           # +effects+, the names of the songs that are sound effects.
-          Voicing = Data.define(:parts, :effects) do
-            def initialize(parts: {}, effects: []) = super
+          Voicing = Data.define(:parts, :effects, :plays) do
+            def initialize(parts: {}, effects: [], plays: []) = super
 
             # The voices +song+'s parts play on, a bit each. A part that plays a recording plays in
             # Runtime::Recordings' place, which the tune lets go of itself.
@@ -614,6 +617,7 @@ module VBlank
             voice_logged = nil # the channel, where the entry before was its [:voice ...]
             last_entry = nil
             effect_voices = 0 # the voices a sound effect holds, a bit each
+            play_voices = 0 # ...and those a play struck last
             side = nil # the speaker the note just logged plays from
             fade = nil # the fade it named
             fall = nil # the fall it named
@@ -646,6 +650,7 @@ module VBlank
 
               song = entry[1] if entry.first == :note && !voicing.effects.include?(entry[1])
               effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
+              play_voices = struck_by_plays(play_voices, entry, voicing) if entry.first == :voice
               played = note_volume && wave_or_noise_note?(entry) ? [entry.first, entry.last.merge(volume: note_volume)] : entry
               note_volume = entry[4] if entry.first == :voice && !SQUARE_VOICES.key?(entry[1]) && !fm_channel?(entry[1])
               note_volume = nil unless %i[voice loudness].include?(entry.first)
@@ -654,7 +659,7 @@ module VBlank
                 fade = entry[FADE_OF_VOICE_ENTRY]
                 fall = entry[FALL_OF_VOICE_ENTRY]
               end
-              writes = for_entry(played, voicing, song: song, effect_voices: effect_voices, patches: patches)
+              writes = for_entry(played, voicing, song: song, effect_voices: effect_voices | play_voices, patches: patches)
               writes = under_loudness(writes, loudness) if voice_own_entry?(entry)
               if noise_note?(entry) && !song_noise_note?(last_entry)
                 writes = own_fades(writes) # a `noise` of the game's own, with the fade it names itself
@@ -667,6 +672,16 @@ module VBlank
               last_entry = entry
               yield entry, writes
             end
+          end
+
+          # +held+, the voices a play struck last, after a voice entry: a play's note takes its voice,
+          # a song's note takes it back.
+          def struck_by_plays(held, entry, voicing)
+            _, channel, who, frequency, volume = entry
+            return held unless !voicing.plays.empty? && fm_channel?(channel) && frequency.positive? && volume.positive?
+
+            bit = 1 << CHANNEL_VOICES.fetch(channel)
+            voicing.plays.include?(who) ? held | bit : held & ~bit
           end
 
           # A voice's own entry after its note's loudness: the operators' levels stay as the loudness

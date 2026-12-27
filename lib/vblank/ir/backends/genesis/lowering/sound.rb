@@ -173,7 +173,27 @@ module VBlank
                   offs.data_words(ChipWrites.key_code(ChipWrites.fm_voice(channel)), sound_entry_number(off))
                 end
               end
-              [table.section, lists.section, offs.section]
+              [table.section, lists.section, offs.section, *(return_sections if chip_plays.borrowed)]
+            end
+
+            # For each instrument the songs load on the borrowed channel, by its number, the writes
+            # that load it again as the voice goes back, and the log entry ("chip_returns").
+            def return_sections
+              table = M68000.new("chip returns", holds: plays_holding)
+              lists = M68000.new("chip return writes", holds: plays_holding)
+              table.label("chip_returns")
+              patches = @music&.kept_patches || []
+              patches.each_with_index do |patch, number|
+                entry = [:instrument, chip_plays.borrowed_channel, patch]
+                label = "chip return writes #{number}"
+                writes = chip_writes(entry)
+                lists.label(label)
+                lists.data_words(writes.size - 1, *writes.flatten)
+                table.data_longs(label)
+                table.data_words(sound_entry_number(entry))
+              end
+              table.data_words(0) if patches.empty? # a label has to be somewhere
+              [table.section, lists.section]
             end
 
             def emit_chip_row(table, lists, row, number)
@@ -181,7 +201,8 @@ module VBlank
               sound = chip_plays.sounds.fetch(name)
               frame = Console::GENESIS.frame_seconds
               table.data_words(chip_plays.sounds.keys.index(name), sound.held_frames(frequency, frame) || 0,
-                               sound.recording_frames(frequency, frame))
+                               sound.recording_frames(frequency, frame),
+                               sound.busy_frames(frequency, frame), sound.release_frames(frequency, frame))
               chip_plays.channels.each_with_index do |channel, position|
                 chip_entries(channel, name, frequency, volume).first(2).each_with_index do |entry, part|
                   label = "chip writes #{number} #{position} #{part}"
@@ -283,7 +304,10 @@ module VBlank
             def sound_entries = @sound_entries.dup
 
             # What the writes for this game's sound-log entries are worked out with.
-            def sound_voicing = ChipWrites::Voicing.new(parts: @music.parts, effects: @music.effect_names)
+            def sound_voicing
+              plays = chip_plays&.borrowed ? chip_plays.sounds.keys : []
+              ChipWrites::Voicing.new(parts: @music.parts, effects: @music.effect_names, plays: plays)
+            end
 
             # The section of the game's songs (Genesis::Music), each note's sound-log entries numbered among
             # the rest.

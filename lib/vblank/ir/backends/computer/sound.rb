@@ -474,12 +474,13 @@ module VBlank
           # What the mixer is told of those sounds (runtime_features/mix/rg_mix.c, rg_game_chips).
           def chips_table
             rows = chip_plays ? IR::ChipSounds.rows(@program, chip_plays) : []
+            frame = @program.described_console.frame_seconds
             numbers = rows.flat_map do |name, frequency, _|
               sound = chip_plays.sounds.fetch(name)
-              frame = @program.described_console.frame_seconds
-              [chip_plays.sounds.keys.index(name), sound.held_frames(frequency, frame) || 0, sound.recording_frames(frequency, frame)]
+              [chip_plays.sounds.keys.index(name), sound.held_frames(frequency, frame) || 0, sound.recording_frames(frequency, frame),
+               sound.busy_frames(frequency, frame), sound.release_frames(frequency, frame)]
             end
-            sound_table("chips", [chip_plays ? chip_plays.channels.first : 0, *numbers])
+            sound_table("chips", [chip_plays ? chip_plays.channels.first : 0, chip_plays&.borrowed ? 1 : 0, *numbers])
           end
 
           # The sounds the game plays by name on an FM chip, and their voices; nil for none.

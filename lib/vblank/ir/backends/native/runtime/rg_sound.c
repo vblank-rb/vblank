@@ -127,6 +127,8 @@ static void rg_hook_sound_frame_ended(void);                     /* ...and what 
 static void rg_hook_voice_taken_by_game(int32_t voice);          /* a beep, wave or stop_wave took a voice */
 static int32_t rg_hook_own_voices_late(void);                    /* the game's own sound waits for the pass's end */
 static void rg_hook_own_chip_heard(int32_t which);               /* a chip sound's play or stop is heard */
+static void rg_hook_voice_lent(int32_t voice);                   /* a chip sound's play borrows a tune's voice */
+static void rg_hook_voice_returned(int32_t voice);               /* ...and gives it back */
 static int32_t rg_hook_mixed_slice(const int32_t **samples);     /* the newest mixed slice, or 0 for none */
 static int32_t rg_hook_mixed_sample_shift(void);                 /* ...and how far the speaker takes it down */
 static inline void rg_hook_recordings_told(void);               /* the chip told what each mixer voice plays */

@@ -549,6 +549,36 @@ module StateImageTests
     assert_sound_comes_back(sounding_game(on_timer: true, interrupts: true))
   end
 
+  # A game of an `fm:` sound played by name on the Genesis, sounding as the state is written and
+  # stopped after it: with a song on every voice of the chip the play borrows one, whose count back
+  # to the song the state keeps too, and beside a song of one part it takes a free one.
+  private def chip_play_game(borrowing:)
+    VBlank.game("STATE13", consoles: %i[genesis]) do
+      bell = instrument :bell, fm: :bell
+      keys = instrument :keys, fm: :electric_piano
+      song :tune do
+        tempo 150
+        (borrowing ? 6 : 1).times { |number| voice(:"part#{number}", plays: keys) { 20.times { note :C4, :eighth } } }
+      end
+      play_song :tune
+      pass = 0
+      game_loop do
+        pass += 1
+        bell.play(:C5) if pass == 30
+        bell.stop if pass == 60
+        bell.play(:E5) if pass == 100
+      end
+    end.program(console: :genesis)
+  end
+
+  def test_a_play_on_a_free_voice_of_the_chip_comes_back_from_the_state
+    assert_sound_comes_back(chip_play_game(borrowing: false))
+  end
+
+  def test_a_play_on_a_borrowed_voice_of_the_chip_comes_back_from_the_state
+    assert_sound_comes_back(chip_play_game(borrowing: true))
+  end
+
   private def assert_sound_comes_back(program)
     unbroken_run = state_run.writing_state_after(STATE_AFTER)
     unbroken = sound_heard(unbroken_run, program, frames: STATE_AFTER + FRAMES_ON, from: STATE_AFTER)

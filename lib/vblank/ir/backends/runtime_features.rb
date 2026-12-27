@@ -139,6 +139,12 @@ module VBlank
           # +which+ says which (rg_sound.c's OWN_CHIP).
           Hook.new(name: :own_chip_heard, way: :each, params: %i[which], joins: :sound,
                    c_signature: "static void rg_hook_own_chip_heard(int32_t which)"),
+          # A play borrows a voice from the songs, and gives it back (IR::ChipSounds): +voice+ is
+          # its channel.
+          Hook.new(name: :voice_lent, way: :each, params: %i[voice], joins: :sound,
+                   c_signature: "static __attribute__((unused)) void rg_hook_voice_lent(int32_t voice)"),
+          Hook.new(name: :voice_returned, way: :each, params: %i[voice], joins: :sound,
+                   c_signature: "static __attribute__((unused)) void rg_hook_voice_returned(int32_t voice)"),
           # The frame's sound work is done: what has to be moved on after the tune has played (the
           # mixer steps every sounding note's shape).
           Hook.new(name: :sound_frame_ended, way: :each, joins: :sound,

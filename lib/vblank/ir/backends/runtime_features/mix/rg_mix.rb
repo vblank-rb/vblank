@@ -190,12 +190,16 @@ end
 
 # --- sounds an FM chip makes, played by name (rg_mix.c says how) ---
 RG_CHIP_VOICES_MOST = 6
-RG_CHIP_NUMBERS = 1 + (4 * RG_CHIP_VOICES_MOST)
-RG_CHIP_ROW_NUMBERS = 3
+RG_CHIP_NUMBERS = 3 + (4 * RG_CHIP_VOICES_MOST)
+RG_CHIP_ROW_NUMBERS = 5
 RG_CHIP_HELD = 1
 RG_CHIP_NAMED = 1 + RG_CHIP_VOICES_MOST
 RG_CHIP_LEFT = 1 + (2 * RG_CHIP_VOICES_MOST)
 RG_CHIP_HEARD = 1 + (3 * RG_CHIP_VOICES_MOST)
+RG_CHIP_LENT = 1 + (4 * RG_CHIP_VOICES_MOST)         # frames before the borrowed voice goes back
+RG_CHIP_LENT_RELEASE = 2 + (4 * RG_CHIP_VOICES_MOST) # ...and how long its note takes to die away
+
+def rg_chip_row(row, field) = @rg_game_chips[2 + (RG_CHIP_ROW_NUMBERS * row) + field]
 
 def rg_mix_chip_play(row, recording, step, loudness)
   at = @rg_mix_chips[0]
@@ -218,20 +222,30 @@ end
 
 def rg_mix_own_chip_heard(which)
   if which.negative?
-    rg_chip_voice_count.times { |at| rg_mix_chip_key_off(at) if @rg_mix_chips[RG_CHIP_NAMED + at] == -which }
+    rg_chip_voice_count.times do |at|
+      next unless @rg_mix_chips[RG_CHIP_NAMED + at] == -which
+
+      @rg_mix_chips[RG_CHIP_LENT] = [@rg_mix_chips[RG_CHIP_LENT], @rg_mix_chips[RG_CHIP_LENT_RELEASE]].min
+      rg_mix_chip_key_off(at)
+    end
     return
   end
   row, at = which.divmod(8)
-  sound = @rg_game_chips[1 + (row * RG_CHIP_ROW_NUMBERS)]
+  sound = rg_chip_row(row, 0)
   channel = @rg_game_chips[0] + at
+  if @rg_game_chips[1] != 0
+    @rg_mix_chips[RG_CHIP_LENT] = rg_chip_row(row, 3)
+    @rg_mix_chips[RG_CHIP_LENT_RELEASE] = rg_chip_row(row, 4)
+    rg_hook_voice_lent(channel)
+  end
   if @rg_mix_chips[RG_CHIP_HELD + at] != sound + 1
     @rg_mix_chips[RG_CHIP_HELD + at] = sound + 1
     rg_sound_log("chip_instrument #{channel} #{sound}")
   end
   rg_sound_log("chip_voice #{channel} #{row}")
   @rg_mix_chips[RG_CHIP_NAMED + at] = sound + 1
-  @rg_mix_chips[RG_CHIP_LEFT + at] = @rg_game_chips[2 + (row * RG_CHIP_ROW_NUMBERS)]
-  @rg_mix_chips[RG_CHIP_HEARD + at] = @rg_game_chips[3 + (row * RG_CHIP_ROW_NUMBERS)]
+  @rg_mix_chips[RG_CHIP_LEFT + at] = rg_chip_row(row, 1)
+  @rg_mix_chips[RG_CHIP_HEARD + at] = rg_chip_row(row, 2)
 end
 
 def rg_mix_chip_frame
@@ -242,6 +256,16 @@ def rg_mix_chip_frame
     @rg_mix_chips[RG_CHIP_LEFT + at] -= 1
     rg_mix_chip_key_off(at) if @rg_mix_chips[RG_CHIP_LEFT + at] == 0
   end
+  return unless @rg_mix_chips[RG_CHIP_LENT].positive?
+
+  @rg_mix_chips[RG_CHIP_LENT] -= 1
+  return unless @rg_mix_chips[RG_CHIP_LENT] == 0
+
+  @rg_mix_chips[RG_CHIP_HELD] = 0
+  @rg_mix_chips[RG_CHIP_NAMED] = 0 # the play is over: a stop after this cuts nothing
+  @rg_mix_chips[RG_CHIP_LEFT] = 0
+  @rg_mix_chips[RG_CHIP_HEARD] = 0
+  rg_hook_voice_returned(@rg_game_chips[0])
 end
 
 def rg_mix_play(recording, step, loudness, back, loops)

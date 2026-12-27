@@ -115,6 +115,8 @@ module VBlank
             @chip_patches = {}  # ...and one a play takes (IR::ChipSounds), which no tune forgets
             @chip_notes = {}    # a voice -> the note a play left sounding on it (ChipNote)
             @chip_plays = nil   # the sounds a chip makes and the voices they take (IR::ChipSounds::Plays)
+            @lent_frames = nil  # the frames left before a voice borrowed from the songs goes back, nil when none is lent
+            @song_patches = {}  # an FM voice -> the instrument the song last loaded, kept to load again as a lent voice goes back
             @frame_seconds = nil
             @swells = {}        # a square voice -> the song's swelling note it holds under the music volume (IR::Tunes::Swell)
             @shape_count = Audio::ShapeClock::START # ...where the count of the frames due to the shapes stands (Audio::ShapeClock)
@@ -157,6 +159,7 @@ module VBlank
           def play_chip_sound(name, volume, frequency, position)
             channel = @chip_plays.channels.fetch(position)
             sound = @chip_plays.sounds.fetch(name)
+            lend_voice(channel, sound.busy_frames(frequency, @frame_seconds)) if @chip_plays.borrowed
             unless @chip_patches[channel] == sound.instrument
               @chip_patches[channel] = sound.instrument
               @log << [:instrument, channel, sound.instrument]
@@ -169,7 +172,13 @@ module VBlank
 
           # Every note of +name+ keyed off, or of every sound where +name+ is nil.
           def stop_chip_sound(name)
-            @chip_notes.keys.sort.each { |channel| key_off_chip_note(channel) if name.nil? || @chip_notes[channel].name == name }
+            @chip_notes.keys.sort.each do |channel|
+              note = @chip_notes[channel]
+              next unless name.nil? || note.name == name
+
+              shorten_loan(@chip_plays.sounds.fetch(note.name).release_frames(note.frequency, @frame_seconds))
+              key_off_chip_note(channel)
+            end
           end
 
           # The channel of a song's first FM part (IR::Tunes.first_fm_channel).
@@ -383,7 +392,35 @@ module VBlank
                 key_off_chip_note(channel)
               end
             end
+            step_loan
           end
+
+          # The voice on +channel+ is the plays' for +frames+ frames: the song's note there stops
+          # changing, and its part stays silent until the voice goes back.
+          def lend_voice(channel, frames)
+            stop_wobble(channel)
+            @lent_frames = frames
+          end
+
+          # A lent voice goes back sooner, in +frames+, as its note is stopped.
+          def shorten_loan(frames)
+            @lent_frames = frames if @lent_frames && frames < @lent_frames
+          end
+
+          # A frame less of the loan, and at its end the voice is the song's again: the song's
+          # instrument is loaded into it, and the next play loads its own.
+          def step_loan
+            return unless @lent_frames
+            return @lent_frames -= 1 if @lent_frames > 1
+
+            @lent_frames = nil
+            channel = @chip_plays.borrowed_channel
+            @chip_patches.delete(channel)
+            @chip_notes.delete(channel) # the play is over, whether or not a song's instrument goes back in
+            @log << [:instrument, channel, @song_patches[channel]] if @song_patches[channel]
+          end
+
+          def lent?(channel) = !@lent_frames.nil? && channel == @chip_plays.borrowed_channel
 
           def key_off_chip_note(channel)
             @log << IR::Tunes.voice_entry(channel, @chip_notes.delete(channel).name, 0, 0)
@@ -519,6 +556,13 @@ module VBlank
               # can have: the part carries on in time, silent here, and is heard again from its
               # next note once there is one.
               sounds = sounds?(kind, part, event)
+              # A voice a play has borrowed (IR::ChipSounds): the part carries on in time, silent,
+              # and what it would have loaded is kept for when the voice goes back.
+              if channel && lent?(channel)
+                keep_song_instrument(channel, part, event) if kind == :fm && sounds
+                @cursors[number] += 1
+                next
+              end
               # A voice a sound effect has sounded on, under a driver whose effects keep it from the song
               # until the song starts again: the part carries on in time, silent there for good.
               if channel && song.effects_take_voices && @taken_from_song.include?(channel)
@@ -572,10 +616,13 @@ module VBlank
           # so a note there loads its instrument whatever came before.
           def log_fm_instrument(channel, part, event)
             instrument = event[2] || part.fm
-            return if @fm_patches[channel] == instrument
+            loads = @fm_patches[channel] != instrument
+            keep_song_instrument(channel, part, event)
+            @log << [:instrument, channel, instrument] if loads
+          end
 
-            @fm_patches[channel] = instrument
-            @log << [:instrument, channel, instrument]
+          def keep_song_instrument(channel, part, event)
+            @fm_patches[channel] = @song_patches[channel] = event[2] || part.fm
           end
 
 # A note setting its voice, written in the log (IR::Tunes.voice_entry), and the voice wobbling it
@@ -841,6 +888,7 @@ module VBlank
             @holders.each_key { |channel| @holders[channel] = 0 if (@holders[channel] & IR::Tunes::ORDER_MASK).zero? }
             @sounding.clear
             @fm_patches.clear
+            @song_patches.clear
             @mixer.release_all_music
           end
 
@@ -935,6 +983,7 @@ module VBlank
             @level = level
             @sounding.each do |voice, volume|
               next unless volume.positive?
+              next if voice.is_a?(Integer) && lent?(voice)
               next if voice.is_a?(Array) && !@mixer.rescale_music(voice.last, IR::Tunes.scaled_volume(volume, level))
 
               log_loudness(voice, volume)

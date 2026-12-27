@@ -215,7 +215,7 @@ module VBlank
             # +effects+ how many sound effects the game has; +recorded+ for a game with a part that plays a
             # recording.
             def emit(asm, memory, level_at: nil, effects: 0, recorded: false, effect_clock_step: nil, effect_tempo_step: nil,
-                     count_at_song_start: nil, tune_tempo_steps: nil, narrow_notes: false, wakes: nil)
+                     count_at_song_start: nil, tune_tempo_steps: nil, narrow_notes: false, wakes: nil, lent_channel: nil)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               sharing = effects.positive?
               emit_game_side(asm, at, memory)
@@ -223,15 +223,16 @@ module VBlank
               emit_frames(asm, at, sharing, memory, sharing && effect_clock_step,
                           memory.reserved?(TEMPO_NOW) ? :routine : effect_tempo_step) unless wakes
               emit_voice_changes(asm, at, memory)
-              emit_switch(asm, at, memory, level_at, sharing, recorded, (count_at_song_start if sharing && effect_clock_step), wakes: wakes)
+              emit_switch(asm, at, memory, level_at, sharing, recorded, (count_at_song_start if sharing && effect_clock_step), wakes: wakes, lent_channel: lent_channel)
               if memory.reserved?(TEMPO_NOW)
                 emit_tempo_step_routine(asm, at, tune_tempo_steps ? :tune : effect_tempo_step)
                 emit_tune_tempo_steps(asm, tune_tempo_steps) if tune_tempo_steps
               end
-              emit_song_frame(asm, at, memory, level_at, sharing, recorded, (kind_entry(memory, narrow_notes) if kind_notes?(memory)))
-              emit_level(asm, at, memory, level_at, recorded) if level_at
+              emit_song_frame(asm, at, memory, level_at, sharing, recorded, (kind_entry(memory, narrow_notes) if kind_notes?(memory)), lent_channel)
+              emit_level(asm, at, memory, level_at, recorded, lent_channel) if level_at
               Effects.emit(asm, memory, level_at, recorded: recorded) if sharing
-              emit_group(asm, falls: memory.reserved?(Sound::FALL_STEPS), calls: kind_notes?(memory))
+              emit_lending(asm, at, memory, lent_channel) if lent_channel
+              emit_group(asm, falls: memory.reserved?(Sound::FALL_STEPS), calls: kind_notes?(memory), keeps: !lent_channel.nil?)
             end
 
             def holds?(memory) = memory.reserved?(TUNE_HELD)
@@ -342,6 +343,62 @@ module VBlank
                 asm.clr(:l, at.call(SLIDE_CURSOR, 4 * (voice - CONSOLE_PARTS + 1))) if fm_slides?(memory) && voice >= CONSOLE_PARTS
                 asm.label(kept)
               end
+            end
+
+            # A note of the part at ENTRY on the voice a play has borrowed (IR::ChipSounds): the
+            # part carries on in time, silent, and the instrument it would have loaded is kept
+            # (Reference::Player#play_song_frame). +passed+ is where the part goes on from.
+            def emit_skip_lent_voice(asm, at, passed, channel)
+              asm.tst(:w, at.call(ChipSounds::LENT))
+              asm.branch(:eq, "rt_music_part_owns_voice")
+              asm.movea(:l, at.call(ENTRY), asm.a(0))
+              asm.cmp(:w, asm.imm(channel), asm.disp(0, Genesis::Music::CHANNEL))
+              asm.branch(:ne, "rt_music_part_owns_voice")
+              asm.jsr(asm.abs_l("rt_music_keep_skipped"))
+              asm.bra(passed)
+              asm.label("rt_music_part_owns_voice")
+            end
+
+            # A borrowed voice's held note is not moved by the music volume.
+            def emit_relevel_skip_lent(asm, at, channel)
+              asm.tst(:w, at.call(ChipSounds::LENT))
+              asm.branch(:eq, "rt_music_relevel_owns_voice")
+              asm.movea(:l, at.call(ENTRY), asm.a(0))
+              asm.cmp(:w, asm.imm(channel), asm.disp(0, Genesis::Music::CHANNEL))
+              asm.branch(:eq, "rt_music_relevel_next")
+              asm.label("rt_music_relevel_owns_voice")
+            end
+
+            # What a game that borrows a song's voice needs of the player: rt_music_lend stops what
+            # changes the note on +channel+, rt_music_keep_patch keeps an instrument's number (a
+            # group's GROUP_KEEP), and rt_music_keep_skipped keeps the number of a note's, at NOTE,
+            # that is not played.
+            def emit_lending(asm, at, memory, channel)
+              voice = channel - 1
+              asm.label("rt_music_lend")
+              asm.clr(:w, at.call(WOBBLES, voice * VOICE_BYTES)) if wobbles?(memory)
+              asm.clr(:l, at.call(SLIDE_CURSOR, 4 * (voice - CONSOLE_PARTS + 1))) if fm_slides?(memory)
+              asm.rts
+              asm.label("rt_music_keep_patch")
+              asm.move(:w, asm.d(0), at.call(ChipSounds::SONG_PATCH))
+              asm.clr(:w, at.call(ChipSounds::PLAY_HOLDS))
+              asm.rts
+              emit_keep_skipped(asm, at)
+            end
+
+            # A note's head group keeps its instrument's number as its first command, where it has
+            # one.
+            def emit_keep_skipped(asm, at)
+              asm.label("rt_music_keep_skipped")
+              asm.movea(:l, at.call(NOTE), asm.a(0))
+              asm.moveq(0, asm.d(0))
+              asm.move(:w, asm.disp(0, Genesis::Music::NOTE_HEAD), asm.d(0))
+              emit_table_place(asm, 2)
+              asm.cmp(:w, asm.imm(Genesis::Music::GROUP_KEEP), asm.ind(2))
+              asm.branch(:ne, "rt_music_kept_none")
+              asm.move(:w, asm.disp(2, 2), at.call(ChipSounds::SONG_PATCH))
+              asm.label("rt_music_kept_none")
+              asm.rts
             end
 
             # rt_music_hold_tune, rt_music_release_tune: it stays where it is, or carries on.
@@ -959,7 +1016,7 @@ module VBlank
 
             # rt_music_switch: caught up with the tune the game names (Reference::Player#switch_to_wanted_song).
             # D0 is 1 when that changed what is playing, nought when not.
-            def emit_switch(asm, at, memory, level_at, sharing, recorded, count_at_song_start = nil, wakes: nil)
+            def emit_switch(asm, at, memory, level_at, sharing, recorded, count_at_song_start = nil, wakes: nil, lent_channel: nil)
               m = Genesis::Music
               asm.label("rt_music_switch")
               asm.move(:w, at.call(ENDED), asm.d(0))
@@ -1055,9 +1112,20 @@ module VBlank
               asm.movea(:l, at.call(SONG), asm.a(0))
               asm.move(:w, asm.disp(0, m::VOICES), asm.d(0))
               Effects.emit_release_tune_voices(asm, at) if sharing
+              emit_lent_voice_kept_sounding(asm, at, lent_channel) if lent_channel
               asm.jsr(asm.abs_l("rt_sound_silence"))
               emit_group_at(asm, at.call(SONG), m::STOP_LOG)
               asm.rts
+            end
+
+            # A tune stopping leaves a borrowed voice sounding, and forgets the instrument kept for
+            # it: D0 the voices about to be stopped.
+            def emit_lent_voice_kept_sounding(asm, at, channel)
+              asm.clr(:w, at.call(ChipSounds::SONG_PATCH))
+              asm.tst(:w, at.call(ChipSounds::PLAY_HOLDS))
+              asm.branch(:eq, "rt_music_quiet_nothing_lent")
+              asm.and(:w, asm.imm(~(1 << (ChipWrites::FM_FIRST_VOICE + channel - IR::Tunes::FM_CHANNEL)) & 0xFFFF), asm.d(0))
+              asm.label("rt_music_quiet_nothing_lent")
             end
 
             # Where a song's start sets the tempo count on a timer's wake
@@ -1136,7 +1204,7 @@ module VBlank
 
             # rt_music_song_frame: each part's note whose frame has come, then the frame on
             # (Reference::Player#play_song_frame and #advance_song_frame).
-            def emit_song_frame(asm, at, memory, level_at, sharing, recorded, entry)
+            def emit_song_frame(asm, at, memory, level_at, sharing, recorded, entry, lent_channel = nil)
               m = Genesis::Music
               asm.label("rt_music_song_frame")
               ControllerRead.emit_settle_before_writes(asm, at) if memory.reserved?(ControllerRead::PENDING)
@@ -1230,6 +1298,7 @@ module VBlank
                 asm.bra("rt_music_part_passed")
                 asm.label("rt_music_part_console")
               end
+              emit_skip_lent_voice(asm, at, "rt_music_part_passed", lent_channel) if lent_channel
               if sharing
                 # A voice a sound effect holds with a higher rank: the part carries on in time, silent here
                 # (Reference::Player#play_song_frame).
@@ -1669,7 +1738,7 @@ module VBlank
             # rt_music_loudness: the part at ENTRY's loudness group for the volume in D0 at the level.
             # rt_music_scaled: D0 = the volume in D0 at the level (IR::Tunes.scaled_volume).
             # rt_music_level_entry: A1 = where the level's entry is in the record at place D0.
-            def emit_level(asm, at, memory, level_at, recorded)
+            def emit_level(asm, at, memory, level_at, recorded, lent_channel = nil)
               m = Genesis::Music
               full = IR::Tunes::FULL_LEVEL
               asm.label("rt_music_relevel")
@@ -1693,6 +1762,7 @@ module VBlank
               asm.move(:w, asm.idx(1, 0, 1, :w), asm.d(3))
               asm.branch(:eq, "rt_music_relevel_next")
               asm.jsr(asm.abs_l("rt_music_entry"))
+              emit_relevel_skip_lent(asm, at, lent_channel) if lent_channel
               if recorded
                 asm.cmp(:w, asm.imm(m::RECORDED_CHANNEL), asm.disp(0, m::CHANNEL))
                 asm.branch(:cs, "rt_music_relevel_console")
@@ -1807,7 +1877,7 @@ module VBlank
 
             # rt_sound_group (D0 = where a group is in the table): each of its commands sent to the chips, or
             # its entry put in the sound log, until its end.
-            def emit_group(asm, falls: false, calls: false)
+            def emit_group(asm, falls: false, calls: false, keeps: false)
               m = Genesis::Music
               asm.label("rt_sound_group")
               emit_table_place(asm, 2)
@@ -1824,6 +1894,7 @@ module VBlank
               commands = Sound::ROUTINES.merge(m::GROUP_LOG => "rt_sound_log")
               commands = commands.merge(m::GROUP_CALL => "rt_sound_group") if calls
               commands = commands.merge(Sound::FALL_ROUTINES) if falls
+              commands = commands.merge(m::GROUP_KEEP => "rt_music_keep_patch") if keeps
               commands.each do |command, routine|
                 skip = "rt_sound_group_not_#{command}"
                 asm.cmp(:w, asm.imm(command), asm.d(6))

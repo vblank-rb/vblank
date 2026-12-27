@@ -214,6 +214,9 @@ module VBlank
         # with its own (#group_calls?). A console whose player walks a group that way keeps what
         # several notes share, an instrument's registers for one, once.
         GROUP_CALL = 10
+        # A group's command that keeps the number of the instrument a note loads, for a voice a
+        # play borrows from the songs (IR::ChipSounds), to load again as the voice goes back.
+        GROUP_KEEP = 12
 
         # What a tune stopping logs. The interpreter logs [:stop_music] whichever tune it was
         # (Reference::Player#silence_song), and which voices the stop lets go of depends on the
@@ -751,7 +754,9 @@ module VBlank
               speakers = song_writes.fm_speakers(patch, IR::Tunes.note_side(part, event)) if sounds
               skips_speakers = sounds && speakers == speakers_held
               speakers_held = speakers if sounds
-              note_layout(song, part, channel, event, between, voicing, loads: loads, skips_speakers: skips_speakers, &number_of)
+              keeps = (kept_patch_number(patch) if sounds && channel == lent_channel)
+              skips_speakers = false if channel == lent_channel # loading the instrument again as it goes back resets them
+              note_layout(song, part, channel, event, between, voicing, loads: loads, skips_speakers: skips_speakers, keeps: keeps, &number_of)
             end
           end
           layout = { lists: lists, holds: IR::Tunes.part_kind(part) != :noise, channel: channel, own_loop: part.own_loop }
@@ -791,7 +796,7 @@ module VBlank
 
         # One note of +song+'s +part+ on +channel+ (an +event+ of its list), with +between+ its head
         # and its tail.
-        def note_layout(song, part, channel, event, between, voicing, loads: false, skips_speakers: false, &number_of)
+        def note_layout(song, part, channel, event, between, voicing, loads: false, skips_speakers: false, keeps: nil, &number_of)
           return recorded_note_layout(song, part, channel, event, between.any?, &number_of) if self.class.recorded?(channel)
 
           frame, frequency, _, volume = event
@@ -823,6 +828,7 @@ module VBlank
           head_size = loads ? 3 : 2
           head_commands = commands.take(head_size)
           head_commands[1] = shared_group_call(head_commands[1]) if loads && group_calls?
+          head_commands = [[[GROUP_KEEP, keeps, 0]], *head_commands] if keeps # must stay first (Runtime::Music#emit_keep_skipped)
           [frame, keep_group(head_commands.flatten(1)), keep_group(commands.drop(head_size + between.size).flatten(1)),
            written, song.keeps_voices || song_writes.sounds?(channel, frequency, volume, fade), nil, wobble, shapes, swell, steps, place]
         end
@@ -1092,6 +1098,11 @@ module VBlank
 
         # +patches+ as the keyword a chip's writes take, none for a console with no FM chip, whose writes take none.
         def patch_options(patches) = patches.empty? ? {} : { patches: patches }
+
+        # The FM channel a play borrows from the songs, or nil, and the number, from 1, an
+        # instrument loaded on it is kept by. Nil for a console with no such voice.
+        def lent_channel = nil
+        def kept_patch_number(_patch) = nil
 
         # The instrument a note of an FM +part+ plays: its own, or the part's. Nil for a part on any other voice.
         def fm_patch_of(part, event) = (event[2] || part.fm if part.fm)

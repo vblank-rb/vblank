@@ -62,7 +62,7 @@ module VBlank
           SPU_VOICE_NUMBERS = 24 + 32
           SPU_NUMBERS = 13 + (20 * SPU_VOICE_NUMBERS) # the sound chip's own thirteen, the game's four voices and sixteen for recordings
           MIX_NUMBERS = 5 # the mixer's own counts
-          MIX_CHIP_NUMBERS = 25 # ...and where the sounds an FM chip makes stand (rg_mix.c's CHIP_NUMBERS)
+          MIX_CHIP_NUMBERS = 27 # ...and where the sounds an FM chip makes stand (rg_mix.c's CHIP_NUMBERS)
           MIX_VOICE_NUMBERS = 22 # one voice of the mixer
           MUSIC_NUMBERS = 26 # the music's counts and clock, its tempo counts and kept step, and more
           FM_VOICES = 6 # the FM chip's voices, which the music player only logs
@@ -73,7 +73,7 @@ module VBlank
           SHAPE_NUMBERS = 3 # one square voice's shape
           HOLDER_NUMBERS = 4 + 4 # who holds each of four voices, then the voices in the order first held
           MUSIC_VOICE_NUMBERS = (WOBBLE_VOICES * WOBBLE_NUMBERS) + (SWELL_VOICES * SWELL_NUMBERS) +
-                                (SQUARE_VOICES * SHAPE_NUMBERS) + HOLDER_NUMBERS + FM_VOICES # every voice's wobble, swell, shape and holder, then what each FM voice last loaded
+                                (SQUARE_VOICES * SHAPE_NUMBERS) + HOLDER_NUMBERS + (2 * FM_VOICES) + 1 # every voice's wobble, swell, shape and holder, what each FM voice last loaded, and the one lent
           EFFECT_NUMBERS = 6 + 20 # one sound effect: six counts, and a cursor for each of 20 parts at most
 
           FIELDS = [

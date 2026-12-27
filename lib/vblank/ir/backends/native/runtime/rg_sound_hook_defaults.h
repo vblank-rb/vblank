@@ -25,6 +25,15 @@ static void rg_hook_sound_frame_ended(void) {}
 static void rg_hook_voice_taken_by_game(int32_t voice) { (void)voice; }
 #endif
 
+/* No tune, so no voice to borrow from one. */
+#ifndef RG_HOOK_VOICE_LENT_TAKEN
+static __attribute__((unused)) void rg_hook_voice_lent(int32_t voice) { (void)voice; }
+#endif
+
+#ifndef RG_HOOK_VOICE_RETURNED_TAKEN
+static __attribute__((unused)) void rg_hook_voice_returned(int32_t voice) { (void)voice; }
+#endif
+
 /* No sound program on a timer: the game's own sound is on its voice at once. */
 #ifndef RG_HOOK_OWN_VOICES_LATE_TAKEN
 static int32_t rg_hook_own_voices_late(void) { return 0; }

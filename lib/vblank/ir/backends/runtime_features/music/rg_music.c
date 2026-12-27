@@ -519,6 +519,10 @@ static const int32_t *read_part(int32_t number, const int32_t *part, int again, 
 
 /* The instrument each FM voice last loaded, -1 for none (Reference::Player's @fm_patches). */
 static int32_t fm_patches[FM_VOICES] = {-1, -1, -1, -1, -1, -1};
+/* The voice a play has borrowed from the songs (IR::ChipSounds), 0 for none, and the instrument the song last loaded on
+ * each FM voice, -1 for none, loaded again as a voice goes back (Reference::Player's @song_patches). */
+static int32_t lent_voice;
+static int32_t song_patches[FM_VOICES] = {-1, -1, -1, -1, -1, -1};
 
 /* Every part of the playing song, walked from its start. */
 static void start_walks(int again) {
@@ -582,6 +586,7 @@ static void follow_level(int32_t now) {
     const held_note *note = &holding[i];
     if (note->volume <= 0) continue;
     if (note->voice == 0 && !mixer_rescale_note(note->lane, scaled_volume(note->volume))) continue;
+    if (note->voice != 0 && note->voice == lent_voice) continue;
     log_held_loudness(note);
     if (note->voice == 0 || note->voice >= FM_FIRST_VOICE) continue;
     if (note->voice == RG_WAVE_VOICE) {
@@ -870,6 +875,7 @@ static void silence_song(void) {
     if ((holders[voice] & ORDER_MASK) == 0) holders[voice] = 0;
   }
   holding_count = 0;
+  for (int32_t i = 0; i < FM_VOICES; i++) song_patches[i] = -1;
   mixer_release_all_notes();
 }
 
@@ -1037,12 +1043,19 @@ static int fm_same_patch(int32_t held, int32_t named) {
   return memcmp(rg_start_file_bytes() + (held - FM_FILE_PATCH), rg_start_file_bytes() + (named - FM_FILE_PATCH), FM_PATCH_BYTES) == 0;
 }
 
+/* The instrument the voice of +part+ held, which it holds now that the note loads +instrument+: kept too for the
+ * voice to have loaded again if a play borrows it. */
+static int32_t song_patches_set(const part_walk *part, int32_t instrument) {
+  int32_t at = part->voice - FM_FIRST_VOICE, held = fm_patches[at];
+  fm_patches[at] = song_patches[at] = instrument;
+  return held;
+}
+
 static void play_fm_note(const part_walk *part, const int32_t *note) {
   int32_t pitch = note[1], volume = note[2], instrument = note[3];
   int32_t written = pitch == 0 ? 0 : volume;
   rg_sound_log("note %d %d", (int)playing, (int)pitch);
-  if (note_sounds(part->kind, pitch, volume, 0) && !fm_same_patch(fm_patches[part->voice - FM_FIRST_VOICE], instrument)) {
-    fm_patches[part->voice - FM_FIRST_VOICE] = instrument;
+  if (note_sounds(part->kind, pitch, volume, 0) && !fm_same_patch(song_patches_set(part, instrument), instrument)) {
     rg_sound_log("instrument %d %d", (int)part->voice, (int)instrument);
   }
   log_voice_set(part->voice, playing, pitch, volume, note, fall_shift(note));
@@ -1067,6 +1080,11 @@ static void play_note(part_walk *part, const int32_t *note) {
   }
 
   int32_t pitch = note[1], volume = note[2], ticks = note[3];
+  /* A voice a play has borrowed: the part carries on in time, silent, and what it would load is kept. */
+  if (lent_voice != 0 && part->voice == lent_voice) {
+    if (part->kind == PART_FM && note_sounds(part->kind, pitch, volume, 0)) song_patches_set(part, ticks);
+    return;
+  }
   if (EFFECTS_TAKE_VOICES && (voices_taken & (1 << part->voice))) return;
   if (part->kind == PART_FM) {
     play_fm_note(part, note);
@@ -1717,6 +1735,17 @@ static void rg_music_voice_taken_by_game(int32_t voice) {
   shape_stop(voice);
 }
 
+/* A play borrows +voice+ from the songs, and gives it back: the song's instrument is loaded into it again. */
+static void rg_music_voice_lent(int32_t voice) {
+  lent_voice = voice;
+  wobble_stop(voice);
+}
+
+static void rg_music_voice_returned(int32_t voice) {
+  lent_voice = 0;
+  if (song_patches[voice - FM_FIRST_VOICE] >= 0) rg_sound_log("instrument %d %d", (int)voice, (int)song_patches[voice - FM_FIRST_VOICE]);
+}
+
 /* On the timer clock the wakes inside a pass run as it ends, before the game's own sound is heard, so the
  * game's own sound is written on its voice then too, after them (rg_sound.c's own sound). */
 static int32_t rg_music_own_voices_late(void) { return TIMER_CLOCK != 0; }
@@ -1831,7 +1860,7 @@ static void rg_music_visit_sound_state(void) {
 
   enum { WOBBLED_VOICES = RG_WAVE_VOICE + FM_VOICES };
   int64_t voices[WOBBLED_VOICES * WOBBLE_NUMBERS + RG_NOISE_VOICE * SWELL_NUMBERS + RG_SQUARE_VOICES * SHAPE_NUMBERS +
-                 2 * RG_NOISE_VOICE + FM_VOICES];
+                 2 * RG_NOISE_VOICE + 2 * FM_VOICES + 1];
   int64_t *at = voices;
   for (int32_t n = 0; n < WOBBLED_VOICES; n++, at += WOBBLE_NUMBERS) {
     const wobble *w = &wobbles[wobbled_voice(n)];
@@ -1848,6 +1877,8 @@ static void rg_music_visit_sound_state(void) {
   for (int32_t v = 1; v <= RG_NOISE_VOICE; v++) at[v - 1] = holders[v];
   for (int32_t i = 0; i < RG_NOISE_VOICE; i++) at[RG_NOISE_VOICE + i] = i < holder_count ? holder_order[i] : 0;
   for (int32_t i = 0; i < FM_VOICES; i++) at[(2 * RG_NOISE_VOICE) + i] = fm_patches[i];
+  for (int32_t i = 0; i < FM_VOICES; i++) at[(2 * RG_NOISE_VOICE) + FM_VOICES + i] = song_patches[i];
+  at[(2 * RG_NOISE_VOICE) + (2 * FM_VOICES)] = lent_voice;
   rg_state_numbers("music.voices", voices, (int32_t)(sizeof voices / sizeof voices[0]));
   at = voices;
   for (int32_t n = 0; n < WOBBLED_VOICES; n++, at += WOBBLE_NUMBERS)
@@ -1862,6 +1893,8 @@ static void rg_music_visit_sound_state(void) {
     holder_order[i] = (int32_t)at[RG_NOISE_VOICE + i];
   }
   for (int32_t i = 0; i < FM_VOICES; i++) fm_patches[i] = (int32_t)at[(2 * RG_NOISE_VOICE) + i];
+  for (int32_t i = 0; i < FM_VOICES; i++) song_patches[i] = (int32_t)at[(2 * RG_NOISE_VOICE) + FM_VOICES + i];
+  lent_voice = (int32_t)at[(2 * RG_NOISE_VOICE) + (2 * FM_VOICES)];
 
   refuse_too_many_effects();
   int64_t *effects = rg_state_room((int64_t)EFFECT_COUNT * EFFECT_STATE_NUMBERS);

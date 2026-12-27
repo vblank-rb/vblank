@@ -50,8 +50,11 @@ module VBlank
 
       # The key code of +note+ (the YM2612 manual): the octave, then two bits from the top of the
       # frequency number.
-      def key_code(note)
-        block, number = pitch(Audio::Music::NOTE_FREQUENCIES.fetch(note))
+      def key_code(note) = key_code_at(Audio::Music::NOTE_FREQUENCIES.fetch(note))
+
+      # The key code of a note at +frequency+ Hz.
+      def key_code_at(frequency)
+        block, number = pitch(frequency)
         eleventh, *below = 10.downto(7).map { |bit| number[bit] }
         fourth = eleventh == 1 ? below.any?(1) : below.all?(1)
         (block << 2) | (eleventh << 1) | (fourth ? 1 : 0)

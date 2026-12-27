@@ -21,19 +21,27 @@ module VBlank
             # HEARD's sounds as each pass's wait ended (NAME where HEARD is above nought, else 0), a
             # slot for each of the last Frame::STEPS_KEPT passes, for a reader of the run.
             KEPT_BY_PASS = "rt chip kept by pass"
+            LENT = "rt chip lent" # In a game that borrows a song's voice, the frames left before it goes back; 0 when not lent
+            LENT_RELEASE = "rt chip lent release" # ...the frames the note borrowing it takes to die away, once keyed off
+            SONG_PATCH = "rt chip song patch" # ...and the number of the instrument the song last loaded on it; 0 for none
+            PLAY_HOLDS = "rt chip play holds" # ...and 1 where a play struck the voice last, so a tune stopping leaves it
             ALL = 0xFFFF          # rt_chip_stop's number for every sound
             VOICE_BYTES = 12      # A row's part for one position: two lists of writes and their log entries
-            # A row before its positions: the sound, the frames a held note lasts, and the frames a
-            # note counts as sounding.
-            ROW_BYTES = 6
+            # A row before its positions: the sound, the frames a held note lasts, the frames a note
+            # counts as sounding, those a borrowed voice is busy with it, and those it dies away in.
+            ROW_BYTES = 10
+            RETURN_BYTES = 6      # A kept instrument's list of writes and its log entry ("chip_returns")
 
             module_function
 
-            def reserve(memory, voices)
+            def reserve(memory, voices, borrows: false)
               memory.reserve(NEXT, 2)
               [HELD, LEFT, NAME, HEARD].each { |name| memory.reserve(name, 2 * voices) }
               memory.reserve(KEPT_BY_PASS, Frame::STEPS_KEPT * 2 * voices)
+              [LENT, LENT_RELEASE, SONG_PATCH, PLAY_HOLDS].each { |name| memory.reserve(name, 2) } if borrows
             end
+
+            def borrows?(memory) = memory.reserved?(LENT)
 
             def reserved?(memory) = memory.reserved?(NEXT)
 
@@ -41,16 +49,17 @@ module VBlank
 
             def emit(asm, memory, voices)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
-              emit_play(asm, at, voices)
+              borrows = borrows?(memory)
+              emit_play(asm, at, voices, borrows)
               emit_writes(asm)
-              emit_stop(asm, at, voices)
-              emit_frame(asm, at, voices)
+              emit_stop(asm, at, voices, borrows)
+              emit_frame(asm, at, voices, borrows)
               emit_key_off(asm, at, voices)
               emit_kept_for_pass(asm, memory, at, voices)
             end
 
             # rt_chip_play(row): D4 the position taken, A2 the row, A3 the position's part of it.
-            def emit_play(asm, at, voices)
+            def emit_play(asm, at, voices, borrows)
               asm.label("rt_chip_play")
               asm.move(:w, at.call(NEXT), asm.d(4))
               asm.move(:w, asm.d(4), asm.d(5))
@@ -85,7 +94,16 @@ module VBlank
               asm.move(:w, asm.disp(2, 2), asm.idx(4, 0, 4, :w))
               asm.lea(at.call(HEARD), asm.a(4))
               asm.move(:w, asm.disp(2, 4), asm.idx(4, 0, 4, :w))
+              emit_borrow(asm, at) if borrows
               asm.bra("rt_chip_writes")
+            end
+
+            # The play borrows the song's voice for the frames its row says, A2 the row.
+            def emit_borrow(asm, at)
+              asm.move(:w, asm.disp(2, 6), at.call(LENT))
+              asm.move(:w, asm.disp(2, 8), at.call(LENT_RELEASE))
+              asm.move(:w, asm.imm(1), at.call(PLAY_HOLDS))
+              asm.jsr(asm.abs_l("rt_music_lend"))
             end
 
             # The list of writes whose address is at (A3)+, then its log entry, at (A3)+: A6 walks
@@ -106,7 +124,7 @@ module VBlank
 
             # rt_chip_stop(sound): every note of the sound (ALL for every sound) keyed off, the
             # lowest position first. D4 the position's place, D7 the sound asked for, from 1.
-            def emit_stop(asm, at, voices)
+            def emit_stop(asm, at, voices, borrows)
               asm.label("rt_chip_stop")
               asm.move(:w, asm.d(0), asm.d(7))
               asm.addq(:w, 1, asm.d(7)) # ALL comes to 0
@@ -120,6 +138,7 @@ module VBlank
               asm.cmp(:w, asm.d(7), asm.d(0))
               asm.branch(:ne, "rt_chip_stop_kept")
               asm.label("rt_chip_stop_off")
+              emit_shorten_loan(asm, at) if borrows
               asm.bsr("rt_chip_key_off")
               asm.label("rt_chip_stop_kept")
               asm.addq(:w, 2, asm.d(4))
@@ -128,9 +147,20 @@ module VBlank
               asm.rts
             end
 
+            # A note stopped gives the borrowed voice back as soon as it has died away.
+            def emit_shorten_loan(asm, at)
+              asm.tst(:w, at.call(LENT))
+              asm.branch(:eq, "rt_chip_stop_shortened")
+              asm.move(:w, at.call(LENT_RELEASE), asm.d(0))
+              asm.cmp(:w, at.call(LENT), asm.d(0))
+              asm.branch(:cc, "rt_chip_stop_shortened")
+              asm.move(:w, asm.d(0), at.call(LENT))
+              asm.label("rt_chip_stop_shortened")
+            end
+
             # rt_chip_frame: a frame less left to each note sounding, and a held one with none
-            # left keyed off.
-            def emit_frame(asm, at, voices)
+            # left keyed off; then a frame less of a borrowed voice, which at none goes back to the song.
+            def emit_frame(asm, at, voices, borrows)
               asm.label("rt_chip_frame")
               asm.moveq(0, asm.d(4))
               asm.label("rt_chip_frame_next")
@@ -149,7 +179,29 @@ module VBlank
               asm.addq(:w, 2, asm.d(4))
               asm.cmp(:w, asm.imm(2 * voices), asm.d(4))
               asm.branch(:ne, "rt_chip_frame_next")
+              emit_return(asm, at) if borrows
               asm.rts
+            end
+
+            # The borrowed voice goes back once its count is out (Reference::Player#step_loan): the
+            # voice forgets the play's sound and note, the only one on it, and the song's instrument is
+            # loaded into it again.
+            def emit_return(asm, at)
+              asm.tst(:w, at.call(LENT))
+              asm.branch(:eq, "rt_chip_return_done")
+              asm.subq(:w, 1, at.call(LENT))
+              asm.branch(:ne, "rt_chip_return_done")
+              [HELD, NAME, LEFT, HEARD].each { |name| asm.clr(:w, at.call(name)) }
+              asm.move(:w, at.call(SONG_PATCH), asm.d(0))
+              asm.branch(:eq, "rt_chip_return_done")
+              asm.move(:l, asm.a(3), asm.pre(M68000::SP))
+              asm.subq(:w, 1, asm.d(0))
+              asm.mulu(asm.imm(RETURN_BYTES), asm.d(0))
+              asm.lea(asm.abs_l("chip_returns"), asm.a(3))
+              asm.add(:l, asm.d(0), asm.a(3))
+              asm.bsr("rt_chip_writes")
+              asm.movea(:l, asm.post(M68000::SP), asm.a(3))
+              asm.label("rt_chip_return_done")
             end
 
             # rt_chip_key_off: the note at position D4 (its place in a list of words) keyed off, and

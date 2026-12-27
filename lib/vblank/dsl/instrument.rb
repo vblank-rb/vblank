@@ -45,8 +45,9 @@ module VBlank
       # instrument cuts off its last one, and a chord is heard as its first note. A Sega Genesis
       # plays an `fm:` instrument on its FM chip, so there the notes sound together. When all the
       # chip's free voices are in use, a new note takes the oldest one, and a chord of more notes
-      # than those voices plays its first notes. A game that uses `sound_driver` plays the
-      # recording there too, one note at a time.
+      # than those voices plays its first notes. When the songs use every voice, a note borrows
+      # one, and that part of the tune is silent while the note sounds. A game that uses
+      # `sound_driver` plays the recording there too, one note at a time.
       #
       # ```ruby
       # piano.play(:C4, :E4, :G4, volume: :half)

@@ -52,7 +52,6 @@ module VBlank
         songs = IR::Tunes.declared_songs(@program).reject { |song| effects.include?(song.name) }
         voices -= 1 if IR::Tunes.plays_wave?(@program)
         played = IR::ChipSounds.of(@program, @program.described_console) ? IR::ChipSounds.played(@program) : {}
-        voices -= 1 unless played.empty? # one voice for the plays
         fitted = songs.map { |song| fm_parts_of(song, sounds, voices) }
         fitted = songs.map { |song| fm_parts_of(song, sounds, voices - 1) } if recordings_left?(fitted, played)
         songs.zip(fitted) { |song, parts| song.voices = parts }

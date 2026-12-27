@@ -41,6 +41,133 @@ class TestChipSoundPlaysOnTheGenesis < Minitest::Test
     assert_equal [*(FIRST...(FIRST + 6)), FIRST], voices_struck(log)
   end
 
+  def test_a_song_using_every_voice_lends_one_and_takes_it_back
+    log = log_of(frames: 200) do
+      keys = instrument :keys, fm: :electric_piano
+      bell = instrument :bell, fm: :bell
+      song :tune do
+        tempo 150
+        6.times do |number|
+          voice :"part#{number}", plays: :keys do
+            20.times { note :C4, :eighth }
+          end
+        end
+      end
+      play_song :tune
+      pass = 0
+      game_loop do
+        pass += 1
+        bell.play(:C5) if pass == 20
+      end
+    end
+
+    struck = log.each_with_index.select { |(kind, _, _, hz), _| kind == :voice && hz.positive? }
+    assert_equal (FIRST...(FIRST + 6)).to_a, struck.map { |(_, channel), _| channel }.uniq.sort
+
+    bell_at = struck.find { |(_, _, who), _| who == :bell }.last
+    last = FIRST + 5
+    assert_equal last, log[bell_at][1]
+    loads = log.each_index.select { |at| log[at][0] == :instrument && log[at][1] == last && at > bell_at }
+    returned_at = loads.first
+    refute_nil returned_at, "the song's instrument is loaded back into the lent voice"
+    assert_equal log.find { |kind, channel,| kind == :instrument && channel == last }[2], log[returned_at][2]
+
+    meanwhile = log[(bell_at + 1)...returned_at]
+    refute meanwhile.any? { |kind, channel, who| kind == :voice && channel == last && who == :tune }, "the part is silent while the voice is lent"
+    assert meanwhile.any? { |kind, channel, who| kind == :voice && channel == FIRST && who == :tune }, "the other parts play on"
+    assert log.drop(returned_at).any? { |kind, channel, who| kind == :voice && channel == last && who == :tune }, "the part comes back"
+  end
+
+  def test_a_stopped_play_gives_the_voice_back_once_it_has_died_away
+    log = log_of(frames: 100) do
+      keys = instrument :keys, fm: :electric_piano
+      organ = instrument :organ, fm: :organ
+      TestChipSoundPlaysOnTheGenesis.six_part_song(self, keys)
+      pass = 0
+      game_loop do
+        pass += 1
+        organ.play(:C4) if pass == 20
+        organ.stop if pass == 23
+      end
+    end
+
+    last = FIRST + 5
+    stopped = log.index { |kind, channel, who, hz| kind == :voice && channel == last && who == :organ && hz.zero? }
+    returned = log.each_index.find { |at| at > stopped && log[at][0] == :instrument && log[at][1] == last }
+    refute_nil returned, "the voice goes back"
+    assert_operator log[stopped...returned].count { |kind, channel, who| kind == :voice && who == :tune && channel == FIRST }, :<=, 1
+  end
+
+  # What the song plays while its voice is lent changes what goes back into it, under the
+  # music volume too, and stopping the tune leaves the play sounding.
+  def test_the_voice_gets_the_song_instrument_of_now_under_a_volume_and_a_stop
+    log = log_of(frames: 300) do
+      keys = instrument :keys, fm: :electric_piano
+      instrument :low, fm: :bass
+      bell = instrument :bell, fm: :bell
+      TestChipSoundPlaysOnTheGenesis.six_part_song(self, keys, changing_to: :low)
+      volume = 100
+      pass = 0
+      game_loop do
+        pass += 1
+        music_volume volume
+        bell.play(:C5) if pass == 60
+        volume = 60 if pass == 70
+        bell.play(:E5) if pass == 170
+        stop_music if pass == 200
+      end
+    end
+
+    last = FIRST + 5
+    loads = log.each_index.select { |at| log[at][0] == :instrument && log[at][1] == last }
+    bass = Sounds::BUILT_IN[:bass].fm_instrument
+    piano = Sounds::BUILT_IN[:electric_piano].fm_instrument
+    names = loads.map { |at| { piano => :keys, bass => :low }.fetch(log[at][2], :bell) }
+    assert_equal %i[keys bell low bell], names
+  end
+
+  # The play is over once its voice has gone back, so a stop after that cuts nothing of the tune.
+  def test_a_stop_after_the_voice_has_gone_back_leaves_the_tune_alone
+    log = log_of(frames: 230) do
+      keys = instrument :keys, fm: :electric_piano
+      bell = instrument :bell, fm: :bell
+      TestChipSoundPlaysOnTheGenesis.six_part_song(self, keys)
+      pass = 0
+      game_loop do
+        pass += 1
+        bell.play(:C5) if pass == 20
+        bell.stop if pass == 200
+      end
+    end
+
+    assert_empty key_offs_by(log, :bell)
+  end
+
+  # ...and one whose song had not started when the voice went back, which held no instrument to
+  # load into it. Asserted against what must be: the tune's note goes on.
+  def test_a_stop_after_the_play_leaves_a_song_started_since_alone
+    log = log_of(frames: 250) do
+      keys = instrument :keys, fm: :electric_piano
+      bell = instrument :bell, fm: :bell
+      song :tune do
+        tempo 150
+        6.times { |number| voice(:"part#{number}", plays: keys) { 20.times { note :C4, :eighth } } }
+      end
+      pass = 0
+      game_loop do
+        pass += 1
+        bell.play(:C5) if pass == 3
+        play_song :tune if pass == 180
+        bell.stop if pass == 230
+      end
+    end
+
+    started = log.index { |kind, channel, who| kind == :voice && channel == FIRST + 5 && who == :tune }
+    assert_empty key_offs_by(log.drop(started), :bell)
+  end
+
+  private def key_offs_by(log, who) = log.select { |kind, _, by, hz| kind == :voice && by == who && hz.zero? }
+
   def test_the_volume_is_the_play_volume
     log = log_of(frames: 10) do
       bell = instrument :bell, fm: :bell
@@ -139,6 +266,21 @@ class TestChipSoundPlaysOnTheGenesis < Minitest::Test
     assert_equal %i[bell], sounding.(20)
     assert_equal %i[bell], sounding.(80)
     assert_equal [], sounding.(140)
+  end
+
+  def self.six_part_song(game, keys, changing_to: nil)
+    game.instance_exec do
+      song :tune do
+        tempo 150
+        6.times do |number|
+          voice :"part#{number}", plays: keys do
+            10.times { note :C4, :eighth }
+            10.times { note :D4, :eighth, **(changing_to && number == 5 ? { instrument: changing_to } : {}) }
+          end
+        end
+      end
+      play_song :tune
+    end
   end
 
   # A run can end on the very pass of a play, before the wake that would take it on.
