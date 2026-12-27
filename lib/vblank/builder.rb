@@ -878,6 +878,7 @@ module VBlank
       finalize_pool_stacking
       finalize_draw_orders # after the pools: a pool's numbers are copied with its things
       mark_flag_stops_unreached # a `draw_in_order` block is recorded just above, and can stop too
+      finalize_camera_offsets # before the tiled camera: it reads what each `camera` shows
       finalize_tiled_camera # before the scrolls: it makes a scroll write for every background it moves
       finalize_background_scrolls
       finalize_status_bars

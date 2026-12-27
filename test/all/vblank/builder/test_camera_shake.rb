@@ -7,9 +7,67 @@ require "test_helper"
 module CameraShakeGames
   include SharedConstants
 
+  # A thing of an Array, drawn where it stands.
+  Dot = Struct.new(:x, :y) { drawn_as :dot }
+
+  # A tiled screen with one thing of an Array on it. The camera moves on every pass where +pan+,
+  # set before or after the shake's line (+sets+, or nil for a game with no camera), and a
+  # shake is fired on pass 3 where +shake+.
+  private def moving_game(frames:, pan:, shake:, sets: :before)
+    program do
+      screen :tiled, backdrop: :black
+      image(:dot, "#" => :green) { (["########"] * 8).join("\n") }
+      things = [Dot.new(120, 70)]
+      across = 0
+      frame = 0
+      game_loop do
+        frame += 1
+        across += 3 if pan
+        things.each { |thing| thing.y += 0 }
+        camera across, 0 if sets == :before
+        shake_screen intensity: 4, frames: 6 if shake && frame == 3
+        camera across, 0 if sets == :after
+        halt if frame >= frames
+      end
+    end
+  end
+
   private def program(&block)
     VBlank.game("EFFECT", consoles: [game_console], &block)
          .program(console: game_console)
+  end
+
+  # The same two games with the camera put +pan+ pixels right by the game, or nowhere where +pan+
+  # is nil: once before the loop (+:once+), or on every pass before or after the shake's line
+  # (+:before+, +:after+), or by a routine of the game's own that runs each frame
+  # (+:each_frame+). The pan is kept in a number of the game's. A second shake fires on frame
+  # +again+.
+  private def panned_game(frames:, screen_kind:, pan:, sets: :once, again: nil)
+    program do
+      screen screen_kind
+      if screen_kind == :tiled
+        image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+        tiles :ground, "#" => :stripe
+        background :field, tiles: :ground, map: (["#" * 32] * 20)
+        image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+        sprite :hero, at: [100, 70]
+      else
+        clear_screen :blue
+        fill_rect 100, 70, 40, 20, :red
+      end
+      across = var :across, pan || 0
+      camera across, 0 if pan && sets == :once
+      once_a_frame(:pan_view) { camera across, 0 } if pan && sets == :each_frame
+      frame = 0
+      game_loop do
+        frame += 1
+        camera across, 0 if pan && sets == :before
+        shake_screen intensity: 4, frames: 3 if frame == 3
+        shake_screen intensity: 2, frames: 3 if again && frame == again
+        camera across, 0 if pan && sets == :after
+        halt if frame >= frames
+      end
+    end
   end
 
   # A blue screen with a red block at (100, 70), and a shake fired on frame 3.
@@ -56,6 +114,9 @@ end
 # under a shake draws precisely what it drew before. So the thing to assert is that
 # the same drawing shows somewhere else while the shake runs, and shows back in its
 # original place once it ends.
+# A method of a game's own, written at the top of its file as plain Ruby writes one.
+def offset_camera(x, y) = x + y
+
 class TestCameraShake < Minitest::Test
   include CameraShakeGames
 
@@ -81,6 +142,159 @@ class TestCameraShake < Minitest::Test
     assert_equal RED, i.screen.pixel(90, 70), "with the window 10px right, the block shows 10px left"
     assert_equal BLUE, i.screen.pixel(132, 70),
                  "and its right edge has slid off, so that spot shows what was drawn beyond it"
+  end
+
+  # --- the shake over the game's camera ---
+
+  # A shake is added to where the game's camera is: at every frame the picture stands where the
+  # same game with no camera of its own would have it, moved by the camera.
+  def test_a_shake_is_added_to_where_the_game_left_its_camera
+    %i[bitmap tiled].each do |screen_kind|
+      %i[once before after each_frame].each do |sets|
+        [nil, 4].each do |again|
+          (2..10).each do |frames|
+            plain = game_player.run(panned_game(frames: frames, screen_kind: screen_kind, pan: nil, again: again))
+            panned = game_player.run(panned_game(frames: frames, screen_kind: screen_kind, pan: 10, sets: sets, again: again))
+
+            assert_equal row_moved(plain, 74, 10), row_moved(panned, 74, 0, short: 10),
+                         "#{screen_kind}, camera set #{sets}, shaken again #{again.inspect}, frame #{frames}"
+            assert_equal 10, panned[:across], "the game's own number is untouched"
+          end
+        end
+      end
+    end
+  end
+
+  # A camera that moves on every pass goes on moving under a shake: the thing stands where the
+  # moving game with no shake has it, moved as far as the shake moves a game with no camera.
+  def test_a_camera_that_moves_on_every_pass_goes_on_moving_under_a_shake
+    %i[before after].each do |sets|
+      shaken_frames = (2..11).count do |frames|
+        still = dot_corner(game_player.run(moving_game(frames: frames, pan: false, shake: false, sets: nil)).screen)
+        shaken = dot_corner(game_player.run(moving_game(frames: frames, pan: false, shake: true, sets: nil)).screen)
+        moving = dot_corner(game_player.run(moving_game(frames: frames, pan: true, shake: false, sets: sets)).screen)
+        both = dot_corner(game_player.run(moving_game(frames: frames, pan: true, shake: true, sets: sets)).screen)
+        across, down = still.zip(shaken).map { |from, to| from - to }
+
+        assert_equal [moving[0] - across, moving[1] - down], both, "camera set #{sets} the shake's line, frame #{frames}"
+        across != 0
+      end
+
+      assert_operator shaken_frames, :>=, 4, "the shake is seen"
+    end
+  end
+
+  # A game's own method at the top of its file keeps its calls.
+  def test_a_game_method_named_offset_camera_is_the_games_own
+    run = game_player.run(program do
+      screen :bitmap
+      sum = 0
+      game_loop do
+        sum = offset_camera(sum + 5, 6)
+        halt
+      end
+    end)
+
+    assert_equal 11, run[:sum]
+  end
+
+  # `camera_follows` scrolls its world and holds its sprite, and the shake is added to the
+  # game's camera over both.
+  def test_a_shake_is_added_to_the_camera_over_a_followed_character
+    followed = ->(pan, frames) do
+      program do
+        screen :tiled
+        image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+        tiles :ground, "#" => :stripe
+        field = background :field, tiles: :ground, map: (["#" * 32] * 20)
+        image(:hero, "#" => :green) { (["########"] * 8).join("\n") }
+        hero = sprite :hero, at: [100, 70]
+        camera_follows hero, across: field
+        camera 10, 0 if pan
+        frame = 0
+        game_loop do
+          frame += 1
+          hero.x += 1
+          shake_screen intensity: 4, frames: 3 if frame == 3
+          halt if frame >= frames
+        end
+      end
+    end
+
+    (2..9).each do |frames|
+      plain = game_player.run(followed.call(false, frames))
+      panned = game_player.run(followed.call(true, frames))
+
+      assert_equal row_moved(plain, 74, 10), row_moved(panned, 74, 0, short: 10), "frame #{frames}"
+    end
+  end
+
+  # A shake and the camera under it go on from a painted screen to a tiled one.
+  def test_a_shake_goes_on_over_the_camera_from_a_painted_screen_to_a_tiled_one
+    shaken = ->(pan, frames) do
+      program do
+        screen :bitmap
+        image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+        tiles :ground, "#" => :stripe
+        frame = 0
+        mode = :painted
+        scene(:painted) do
+          screen :bitmap
+          clear_screen :blue
+          fill_rect 100, 70, 40, 20, :red
+          camera 10, 0 if pan
+          shake_screen intensity: 4, frames: 6 if frame == 2
+          mode = :tiled if frame == 3
+        end
+        scene(:tiled) do
+          screen :tiled
+          background :field, tiles: :ground, map: (["#" * 32] * 20)
+        end
+        game_loop do
+          frame += 1
+          call mode
+          halt if frame >= frames
+        end
+      end
+    end
+
+    (2..12).each do |frames|
+      plain = game_player.run(shaken.call(false, frames))
+      panned = game_player.run(shaken.call(true, frames))
+
+      assert_equal row_moved(plain, 74, 10), row_moved(panned, 74, 0, short: 10), "frame #{frames}"
+    end
+  end
+
+  # The camera set in one scene stands in the next, and so does the shake begun in the first.
+  def test_a_shake_goes_on_over_the_camera_through_a_change_of_scene
+    shaken = ->(pan, frames) do
+      program do
+        screen :bitmap
+        clear_screen :blue
+        fill_rect 100, 70, 40, 20, :red
+        frame = 0
+        mode = :first
+        scene(:first) do
+          camera 10, 0 if pan
+          shake_screen intensity: 4, frames: 6 if frame == 2
+          mode = :second if frame == 3
+        end
+        scene(:second) {}
+        game_loop do
+          frame += 1
+          call mode
+          halt if frame >= frames
+        end
+      end
+    end
+
+    (3..12).each do |frames|
+      plain = game_player.run(shaken.call(false, frames))
+      panned = game_player.run(shaken.call(true, frames))
+
+      assert_equal row_moved(plain, 74, 10), row_moved(panned, 74, 0, short: 10), "frame #{frames}"
+    end
   end
 
   # --- the shake ---
@@ -291,4 +505,15 @@ class TestCameraShake < Minitest::Test
 
   # The shake moving the picture on the Advance's cartridge and putting it back, read in the
   # emulator, is in test/lowering/gba/vblank/builder/test_camera_shake_cartridge.rb.
+
+  # Where the green thing shows, as [x, y].
+  private def dot_corner(screen)
+    (50..90).each do |y|
+      (0...screen.width).each { |x| return [x, y] if screen.pixel(x, y) == GREEN }
+    end
+    nil
+  end
+
+  # Row +y+ of +run+ read +by+ pixels to the right, as far as the screen goes less +short+.
+  private def row_moved(run, y, by, short: by) = (0...(run.screen.width - short)).map { |x| run.screen.pixel(x + by, y) }
 end

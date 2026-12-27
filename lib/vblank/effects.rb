@@ -55,7 +55,9 @@ module VBlank
   # a real lowering (the reference point on the hardware, a window offset in the
   # interpreter). Shaking is not: it is `camera` called with a jittering offset, plus
   # four variables and a routine that runs each frame. Nothing there is new
-  # capability, so Packs::ScreenShake is written in the same verbs a game is.
+  # capability, so Packs::ScreenShake is written in the verbs a game is, and one
+  # `camera` of VBlank's own (Builder#emit_camera_offset), which adds the jitter to
+  # where the game's camera is.
   #
   # When a pack turns out to need one small thing the DSL cannot express, the answer is
   # to add that thing as a kernel primitive, not to let the pack reach past the

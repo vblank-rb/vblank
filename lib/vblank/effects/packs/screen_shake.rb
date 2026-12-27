@@ -6,7 +6,8 @@ module VBlank
       # Screen shake
       #
       # `shake_screen` is the impact effect for a hit, an explosion or a life lost. The jitter
-      # alternates and is not random, so the same hit shakes the same way every time. Afterwards the
+      # alternates and is not random, so the same hit shakes the same way every time. It is added to
+      # your own `camera`, so a game that scrolls keeps its view under a shake. Afterwards the
       # picture is put back exactly where it was.
       #
       # ```ruby picture=loop frames=60
@@ -46,11 +47,12 @@ module VBlank
       # Screen shake — the impact effect for a hit, an explosion, a life lost.
       #
       # This is the worked example of what a pack is (see {Effects} for the rule).
-      # Every line below is written in public DSL verbs — `var`, `once_a_frame`,
-      # `camera`, `if` — the same ones a game is written in. Nothing here knows
-      # what an IR node is, and no backend knows this file exists. That is the whole
-      # point: the shake runs on the console and in the reference interpreter because
-      # `camera` already does, and it cost neither of them a line.
+      # Every line below is written in DSL verbs — `var`, `once_a_frame`, `if`, the
+      # same ones a game is written in, and `emit_camera_offset`, the one `camera` of
+      # VBlank's own, which adds to where the game's camera is (Builder::Drawing).
+      # Nothing here knows what an IR node is, and no backend knows this file exists.
+      # That is the whole point: the shake runs on the console and in the reference
+      # interpreter because `camera` already does, and it cost neither of them a line.
       #
       # What it does with those verbs: keep four variables, and move the camera a
       # little further each frame, alternating sides, until the count runs out — then
@@ -190,13 +192,13 @@ module VBlank
 
             once_a_frame(ROUTINE) do
               if left == 0
-                camera 0, 0
+                emit_camera_offset 0, 0
                 left -= 1 # -> -1, so this never runs again until the next shake
               end
               if left > 0
                 direction = -direction
                 offset = power * direction
-                camera offset, offset
+                emit_camera_offset offset, offset
                 left -= 1
               end
             end

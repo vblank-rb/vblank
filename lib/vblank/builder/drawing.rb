@@ -705,10 +705,17 @@ module VBlank
       def camera(x, y)
         x = DSL::Value.whole(x)
         y = DSL::Value.whole(y)
-        record(Build.camera(x: DSL::Value.node_for(x), y: DSL::Value.node_for(y)))
+        node = record(Build.camera(x: DSL::Value.node_for(x), y: DSL::Value.node_for(y)))
         ensure_var(x)
         ensure_var(y)
+        node
       end
+
+      # The two variables that keep where the game's own `camera` lines leave the camera, and the
+      # two that keep the offset added to it (#emit_camera_offset), across then down. Only a game
+      # with both has them.
+      GAME_CAMERA_VARS = %i[__game_camera_x __game_camera_y].freeze  # :nodoc:
+      CAMERA_OFFSET_VARS = %i[__camera_offset_x __camera_offset_y].freeze  # :nodoc:
 
       # The two variables a tiled screen's camera is kept in, across then down. Only a game
       # that moves the camera and has a tiled screen has them, so every other builds as it did.
@@ -720,6 +727,43 @@ module VBlank
       SPRITE_CAMERA_VARS = %i[__camera_sprites_x __camera_sprites_y].freeze  # :nodoc:
 
       private
+
+      # Shows the picture +x+, +y+ pixels from where the game's own camera is, until the next
+      # offset, and leaves the game's camera where it is: a screen shake. In a game with no
+      # `camera` of its own, that is from the corner.
+      def emit_camera_offset(x, y)
+        node = camera(x, y)
+        (@camera_offsets ||= {}.compare_by_identity)[node] = true
+      end
+
+      # Add each offset of the camera (#emit_camera_offset) to where the game's own `camera`
+      # lines leave it, once the whole program is built. Each kind of line keeps its numbers and
+      # then shows the sum, so either may run first in a pass. A game with no `camera` of its own
+      # has nowhere to add to, so each offset is the camera, as recorded.
+      def finalize_camera_offsets
+        return unless @camera_offsets
+
+        offsets, own = @program.walk.select { |node| node.kind == :camera }.partition { |node| @camera_offsets.key?(node) }
+        return if own.empty?
+
+        [*GAME_CAMERA_VARS, *CAMERA_OFFSET_VARS].each do |var|
+          at_boot(Build.set(var, Build.int(0)))
+          ensure_var(var)
+        end
+        own.each { |node| show_camera_sum(node, GAME_CAMERA_VARS) }
+        offsets.each { |node| show_camera_sum(node, CAMERA_OFFSET_VARS) }
+      end
+
+      # +node+, a `camera` statement, kept in the two variables +kept+, then showing the game's
+      # camera and the offset added together.
+      private def show_camera_sum(node, kept)
+        across, down = kept
+        sets = [Build.set(across, node.x), Build.set(down, node.y)]
+        node.x, node.y = GAME_CAMERA_VARS.zip(CAMERA_OFFSET_VARS).map do |game, offset|
+          Build.binop(:+, Build.var_ref(game), Build.var_ref(offset))
+        end
+        replace_statement_with(node, *sets, node)
+      end
 
       # Move everything on a tiled screen by the camera, once the whole program is built (see
       # #camera), in a game with a tiled screen. Each `camera` sets the two
