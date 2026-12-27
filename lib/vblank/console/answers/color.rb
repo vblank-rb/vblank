@@ -362,7 +362,8 @@ module VBlank
                         "after the recording sounds."),
           instrument: refused("this build does not play a recording as a part of a song on a Game Boy " \
                               "Color yet: a song's parts play on its square, wave and noise voices (see " \
-                              "`song`). Write the part for the square or wave voice.", because: :not_made),
+                              "`song`). Write the part for the square or wave voice. An instrument made with `fm:` works "\
+                              "when the game plays it with `play`.", because: :not_made),
           chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
           chip_effect: works("see `chip_song`.")
         })

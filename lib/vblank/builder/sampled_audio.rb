@@ -92,13 +92,7 @@ module VBlank
                  brr: nil, brr_loop: 0, bits: nil, &data_block)
         pcm = data_made_by_block(:sample, name, data_block, given: [pcm, from]) || pcm
         use_default_sound_driver
-        raise ArgumentError, "A sample name must be a Symbol. You gave #{name.inspect}." unless name.is_a?(Symbol)
-        if VBlank::Audio::Music::CONSOLE_VOICE_NAMES.include?(name)
-          raise ArgumentError, "The recording #{name.inspect} has the name of one of the console's own " \
-                               "voices. A song part that says `plays: #{name.inspect}` plays that voice, " \
-                               "not this recording. Give the recording a different name, for example " \
-                               ":#{name}_tone."
-        end
+        refuse_unusable_recording_name!(name)
 
         refuse_brr_beside_samples!(name, pcm: pcm, from: from, holds_from: holds_from, length: length) if brr
         refuse_brr_loop_alone!(name, brr_loop) unless brr
@@ -178,9 +172,24 @@ module VBlank
       # piano.play(:C4, :E4, :G4)   # or a chord
       # ```
       #
+      # With `fm:` in place of a recording, the sound is made for you (see FMSounds): a built-in
+      # sound's name, or a Hash of settings.
+      #
+      # ```ruby
+      # bell = instrument :bell, fm: :bell
+      # bell.play(:C5)
+      # ```
+      #
       # * `name` - the instrument's name, as a symbol.
-      def instrument(name, pcm: nil, from: nil, rate: nil, note: :C4, envelope: nil, holds_from: nil, length: nil,
-                     brr: nil, brr_loop: 0, bits: nil, &data_block)
+      def instrument(name, pcm: nil, from: nil, rate: nil, note: nil, envelope: nil, holds_from: nil, length: nil,
+                     brr: nil, brr_loop: nil, bits: nil, fm: nil, &data_block)
+        unless fm.nil?
+          refuse_recording_beside_fm!(name, { pcm: pcm, from: from, rate: rate, note: note, holds_from: holds_from,
+                                              length: length, brr: brr, brr_loop: brr_loop, bits: bits }, data_block)
+          return DSL::Instrument.new(self, declare_fm_sound(name, fm, envelope), cuts_last_note: single_recording_voice?)
+        end
+        note ||= :C4
+        brr_loop ||= 0
         note_verb_written(:instrument)
         DSL::Instrument.new(self, sample(name, pcm: pcm, from: from, rate: rate, note: note, envelope: envelope,
                                                holds_from: holds_from, length: length, brr: brr, brr_loop: brr_loop,
@@ -188,6 +197,16 @@ module VBlank
       end
 
       private
+
+      def refuse_unusable_recording_name!(name)
+        raise ArgumentError, "A sample name must be a Symbol. You gave #{name.inspect}." unless name.is_a?(Symbol)
+        return unless VBlank::Audio::Music::CONSOLE_VOICE_NAMES.include?(name)
+
+        raise ArgumentError, "The recording #{name.inspect} has the name of one of the console's own " \
+                             "voices. A song part that says `plays: #{name.inspect}` plays that voice, " \
+                             "not this recording. Give the recording a different name, for example " \
+                             ":#{name}_tone."
+      end
 
       # `bits:` is how many bits each `pcm:` sample has: 8 or 16.
       def refuse_unknown_bits!(name, bits)

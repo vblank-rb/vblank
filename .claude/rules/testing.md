@@ -202,6 +202,8 @@ be removed while that program runs),
 `recorded_fraction_volume_tests.rb` (a recorded note whose volume holds a fraction, in a song and as a sound effect, played by each console that mixes recordings: not the Color),
 `fm_part_tests.rb` (a song whose parts play FM instruments, `FMPartTests`, and what the interpreter's log says of them, played by each console with an FM chip: only the Genesis),
 `gliding_note_tests.rb` (a recorded note bent while it sounds, `glides: true`, played by each console whose build glides one),
+`fm_note_tests.rb` (notes of an `fm:` instrument heard one after another off a cartridge, each cutting off the last, played
+by each console that sounds one recording at a time: the Color and the Genesis),
 `note_envelope_tests.rb` (recorded notes with a loudness shape falling away on their voices, played by each console that mixes them),
 `snes_envelope_tests.rb` (an instrument given the Super Nintendo sound chip's own envelope bytes, by hand or from a data pack, played by each console that shapes a recording),
 `brr_recordings.rb` (made-up recordings in the Super Nintendo sound chip's own format, BRR, a made-up original holding one, and the answer key they are decoded by, fullsnes's decoder, for the decoder's test, the games every run plays and the Super Nintendo's test against what bsnes plays),

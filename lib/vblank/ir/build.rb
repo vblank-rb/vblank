@@ -456,13 +456,14 @@ module VBlank
       # +chip_log+ is the recording as a log of writes to the AdLib's chip (an Audio::OPL2Log), with
       # +bytes+ then its rendering. Nil otherwise.
       def sample(name, bytes, rate, note: :C4, envelope: nil, holds_from: nil, from_file: nil, chip_envelope: nil,
-                 settings_from_file: nil, chip_recording: nil, full_samples: nil, chip_log: nil)
+                 settings_from_file: nil, chip_recording: nil, full_samples: nil, chip_log: nil, fm: nil)
         attrs = { name: name, bytes: bytes, rate: rate, note: note, envelope: envelope, holds_from: holds_from,
                   from_file: from_file, chip_envelope: chip_envelope }
         attrs[:settings_from_file] = settings_from_file if settings_from_file
         attrs[:chip_recording] = chip_recording if chip_recording
         attrs[:full_samples] = full_samples if full_samples
         attrs[:chip_log] = chip_log if chip_log
+        attrs[:fm] = fm if fm
         Nodes.build(:sample, **attrs)
       end
 

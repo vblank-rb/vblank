@@ -2312,7 +2312,7 @@ module VBlank
         operands name: :name, bytes: :text, rate: :int, note: :option,
                  envelope: :shape, holds_from: :int, from_file: :int, chip_envelope: :chip_shape,
                  settings_from_file: :file_recording_settings, chip_recording: :chip_recording,
-                 full_samples: :text, chip_log: :chip_log
+                 full_samples: :text, chip_log: :chip_log, fm: :two_operator_sound
         accesses_nothing
 
         # +full_samples+ is a recording of sixteen bits as it was given, two bytes a sample, low byte
@@ -2338,6 +2338,10 @@ module VBlank
         # recording a game gave as that log. A backend whose console has that chip plays the log on it
         # as its ticks come; +bytes+ is then the rendering of the same log (Audio::OPL2Log#render), which
         # every other backend plays, so the answer key and the other consoles are not told of the log.
+
+        # +fm+ is the sound of two waves the recording was made from (an Audio::TwoOperatorSound),
+        # for a recording a game made with `fm:`. Every backend plays +bytes+; a backend whose
+        # console has an FM chip can play these settings on it instead.
       end
 
       class SaveInit

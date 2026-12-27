@@ -233,7 +233,27 @@ module VBlank
             # Raised when the game's recordings all together do not fit the sound unit's memory: a game
             # whose scenes each play recordings of their own is built again loading them by scene
             # (SNES#build), and any other is refused with these words.
-            class TooBig < LoweringError; end
+            class DoesNotFit < LoweringError
+              # +head+, then what to do about the recordings, +fix+, then +tail+. A game with sounds
+              # made with `fm:` is given theirs in place of +fix+ (#for_sounds_of). Sound that does
+              # not fit with no word on recordings is +head+ alone.
+              def initialize(head, fix = nil, tail = "")
+                @parts = [head, fix, tail]
+                super(fix ? "#{head}#{fix}.#{tail}" : head)
+              end
+
+              # This refusal as the author of +program+ reads it.
+              def for_sounds_of(program)
+                head, fix, tail = @parts
+                return self unless fix
+
+                advice = VBlank::Audio::TwoOperatorSound.smaller_fix(program.walk.select { |node| node.kind == :sample }, fix)
+                advice == fix ? self : self.class.new(head, advice, tail)
+              end
+            end
+
+            # ...one that building the game another way may yet fit (SNES#settings_after).
+            class TooBig < DoesNotFit; end
 
             # Each scene's recordings. The sound unit's memory is all the recordings it can play from,
             # and a game whose recordings together are more than that still fits when they take
@@ -343,14 +363,15 @@ module VBlank
             end
 
             def refuse_sounds_too_big!(table_at, size)
-              raise TooBig, "This game's sounds take #{size} bytes of the Super Nintendo's sound memory. " \
-                            "There is room for #{MEMORY_END - table_at} bytes. A recording that holds from a " \
-                            "point keeps its held part up to 16 times over. To fix this, use shorter " \
-                            "recordings, record them at a lower rate, or make each held part a multiple of " \
-                            "16 samples long. You can also play each recording from one scene only. In a game " \
-                            "with no scenes, you can play each recording from one routine that `call mode` " \
-                            "picks. Then each scene or routine puts its recordings into the sound memory when " \
-                            "it starts, and only one at a time must fit."
+              raise TooBig.new("This game's sounds take #{size} bytes of the Super Nintendo's sound memory. " \
+                               "There is room for #{MEMORY_END - table_at} bytes. A recording that holds from a " \
+                               "point keeps its held part up to 16 times over. To fix this, ",
+                               "use shorter recordings, record them at a lower rate, or make each held part a " \
+                               "multiple of 16 samples long",
+                               " You can also play each recording from one scene only. In a game with no scenes, " \
+                               "you can play each recording from one routine that `call mode` picks. Then each " \
+                               "scene or routine puts its recordings into the sound memory when it starts, and only " \
+                               "one at a time must fit.")
             end
 
             # A game whose songs go into the sound memory beside its program and its recordings
@@ -358,21 +379,21 @@ module VBlank
             # DRIVER_AT to the page the recordings start on, and the songs to end by +songs_end+
             # (SoundProgram.songs_end).
             def refuse_songs_too_big!(program, recordings, songs, songs_end: SoundProgram::LOG_AT)
-              raise TooBig, "This game's sound does not fit in the Super Nintendo's sound memory. The sound program " \
-                            "uses #{program} bytes. The recordings use #{recordings} bytes. The songs " \
-                            "use #{songs} bytes. The total is #{program + recordings + songs} bytes, but the sound memory has " \
-                            "room for #{songs_end - DRIVER_AT} bytes. To fix this, make the songs shorter or use fewer songs. " \
-                            "You can also use shorter recordings."
+              raise TooBig.new("This game's sound does not fit in the Super Nintendo's sound memory. The sound program " \
+                               "uses #{program} bytes. The recordings use #{recordings} bytes. The songs " \
+                               "use #{songs} bytes. The total is #{program + recordings + songs} bytes, but the sound memory has " \
+                               "room for #{songs_end - DRIVER_AT} bytes. To fix this, make the songs shorter or use fewer songs. " \
+                               "You can also ", "use shorter recordings")
             end
 
             # The recordings every scene can play, in a game loading the rest by scene, which do not fit
             # even before any scene's own.
             def refuse_shared_sounds_too_big!(table_at, size)
-              raise LoweringError, "The recordings that more than one scene plays, or that the game plays outside its " \
+              raise DoesNotFit.new("The recordings that more than one scene plays, or that the game plays outside its " \
                                    "scenes or in a song, take #{size} bytes of the Super Nintendo's sound memory. " \
                                    "There is room for #{MEMORY_END - table_at} bytes. These recordings stay in the " \
-                                   "sound memory for all of the game. To fix this, use shorter recordings, record " \
-                                   "them at a lower rate, or play each one in one scene only."
+                                   "sound memory for all of the game. To fix this, ",
+                                   "use shorter recordings, record them at a lower rate, or play each one in one scene only")
             end
 
             # One scene (or mode, Lowering::Sound#modes_taking_turns) whose own recordings, beside those
@@ -381,12 +402,13 @@ module VBlank
               named = turn_name(routine)
               word = turn_word(routine)
               starts = IR::Modes.scene_func?(routine) ? "the scene starts" : "`call mode` picks the routine"
-              raise LoweringError, "The #{named} plays recordings that take #{size} bytes of the Super " \
+              raise DoesNotFit.new("The #{named} plays recordings that take #{size} bytes of the Super " \
                                    "Nintendo's sound memory. This count includes the recordings that stay in the " \
                                    "sound memory for all of the game. There is room for #{MEMORY_END - table_at} bytes. " \
                                    "A #{word}'s own recordings go into the sound memory when #{starts}, so the " \
-                                   "recordings of one #{word} must fit. To fix this, use shorter recordings in the " \
-                                   "#{named}, record them at a lower rate, or play some of them in a different #{word}."
+                                   "recordings of one #{word} must fit. To fix this, ",
+                                   "use shorter recordings in the #{named}, record them at a lower rate, or play some " \
+                                   "of them in a different #{word}")
             end
 
             # The scene whose routine is +routine+, as the author wrote its name (`:cave`).

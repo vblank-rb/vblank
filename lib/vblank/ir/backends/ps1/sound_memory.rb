@@ -58,6 +58,7 @@ module VBlank
           # (IR::StartFile.wave_stand_in) and written again from the file as the game starts
           # (rg_spu_fill_wave). A console's own build reads neither.
           def initialize(program, waveforms: [], waves_from_file: 0)
+            @program = program
             @loops = {}
             @next_free = Console::PS1Hardware::SPU_FIRST_FREE
             @kept_as = {} # a recording's name and read-back -> the loop that holds its samples
@@ -215,11 +216,16 @@ module VBlank
 
           private
 
+          def smaller_recordings_fix
+            samples = @program.walk.select { |node| node.kind == :sample }
+            VBlank::Audio::TwoOperatorSound.smaller_fix(samples, "make its recordings shorter, or use fewer of them")
+          end
+
           def keep(name, bytes)
             if @next_free + bytes.bytesize > Console::PS1Hardware::SPU_RAM_BYTES
               raise LoweringError, "This game's sounds and recordings come to more than the PlayStation's sound chip holds " \
                                    "(#{(Console::PS1Hardware::SPU_RAM_BYTES - Console::PS1Hardware::SPU_FIRST_FREE) / 1024} KB). " \
-                                   "To fix this, make its recordings shorter, or use fewer of them."
+                                   "To fix this, #{smaller_recordings_fix}."
             end
             @loops[name] = Loop.new(name: name, start: @next_free / 8, bytes: bytes)
             @next_free += bytes.bytesize

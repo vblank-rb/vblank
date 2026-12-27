@@ -240,9 +240,13 @@ module VBlank
           # pieces of 8×8 they would be split into take more of each frame.
           first = first.with(joined_pictures: :all) unless row_can_crowd?(program)
           @build_tries = BuildTries.new(Lowering::CONSOLE.title, first)
-          fit = @build_tries.run(next_settings: ->(error, try) { settings_after(error, try) },
-                                 better: ->(try, fitted) { spare_tiles_attempt(try.settings, fitted.lowering) }) do |try|
-            build_try(program, title, try, cache)
+          fit = begin
+            @build_tries.run(next_settings: ->(error, try) { settings_after(error, try) },
+                             better: ->(try, fitted) { spare_tiles_attempt(try.settings, fitted.lowering) }) do |try|
+              build_try(program, title, try, cache)
+            end
+          rescue Runtime::Sound::DoesNotFit => error
+            raise error.for_sounds_of(program)
           end
           findings << small_pieces_finding unless fit.settings.sprite_squares
           findings.concat(fit.findings)

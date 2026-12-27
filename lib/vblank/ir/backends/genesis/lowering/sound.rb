@@ -107,10 +107,18 @@ module VBlank
             # row.
             def z80_play_table = @z80_play_table ||= Genesis::Z80SongTable.new(@program)
 
+            # PLAYS, its fix told for this game's sounds (TwoOperatorSound.smaller_fix).
+            def plays_holding
+              @plays_holding ||= begin
+                samples = @program.walk.select { |node| node.kind == :sample }
+                PLAYS.with(fix: VBlank::Audio::TwoOperatorSound.smaller_fix(samples, PLAYS.fix))
+              end
+            end
+
             # The table of the game's plays, one row each (Runtime::Recordings), labelled "recording_plays", and
             # each recording it plays, as the bytes the DAC takes: from nought to 255, the middle quiet.
             def recordings_sections
-              table = M68000.new("recording plays", holds: PLAYS)
+              table = M68000.new("recording plays", holds: plays_holding)
               table.label("recording_plays")
               @plays.each do |name, length, back, advance, logged, step, side|
                 Runtime::Recordings.emit_row(table, start: recording_label(name), length: length, back: back, advance: advance, logged: logged,
@@ -133,7 +141,7 @@ module VBlank
             end
 
             def recording_section(name)
-              asm = M68000.new(recording_label(name), holds: PLAYS)
+              asm = M68000.new(recording_label(name), holds: plays_holding)
               asm.label(recording_label(name))
               asm.data_bytes(@samples.fetch(name).bytes.unpack("c*").map { |sample| sample + 128 })
               asm.section

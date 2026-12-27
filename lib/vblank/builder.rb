@@ -45,6 +45,7 @@ require_relative "builder/timers"
 require_relative "builder/clocks"
 require_relative "builder/sampled_audio"
 require_relative "builder/chip_sounds"   # chip_song, chip_effect: an old game's sound data
+require_relative "builder/fm_sounds"     # instrument ..., fm: a sound with no recording
 require_relative "builder/silent_sound"  # Every sound verb as nothing, for a build that leaves sound out
 require_relative "builder/layers"
 require_relative "builder/draw_order"
@@ -126,6 +127,7 @@ module VBlank
     include Clocks     # clock (the date and time, from the clock a cartridge carries)
     include SampledAudio # sample (a recorded PCM sound, played via Direct Sound)
     include ChipSounds # chip_song, chip_effect (sound data taken from an old game)
+    include FMSounds # what instrument does with fm:
     include Layers     # layers, layer (a named place in the stack: what sits in front of what)
     include DrawOrder  # draw_in_order (sprites drawn in an order the game works out)
     include Settings   # setting (what this build was told: which floors, which screen it boots on)

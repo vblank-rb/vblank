@@ -249,7 +249,11 @@ module VBlank
                               "`effects_at_once:` works. `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
                               "`sent_after_rows:` are refused: they set the sound driver of the Game Boy Advance, which a PC does not have."),
           sample: works("the processor mixes recordings, up to eight at a time, each with its own loudness, and the " \
-                        "Sound Blaster plays the mix."),
+                        "Sound Blaster plays the mix.", limits: [
+            refused_part(:shaped_recording,
+                         "this build does not play a recording with a shape yet. To fix this, take out the `envelope:`.",
+                         because: :not_made)
+          ]),
           instrument: works("see `sample`."),
           chip_song: works("the data's writes go to the AdLib card as their ticks come, from the data's few bytes and not a recording. The card is sent each write from the timer's interrupt, within an eighth of a frame of its tick. A game that plays a log cannot also use `beep` or songs. `play(pitch:)` and a `volume:` other than `:full` are refused, and one log can have at most about 16000 writes (logs together can have more)."),
           chip_effect: works("it plays on channel 0 of the card, over the song. The song's writes to channel 0 wait until the effect ends, and are then sent again. A second effect started while one sounds takes the channel from it.")

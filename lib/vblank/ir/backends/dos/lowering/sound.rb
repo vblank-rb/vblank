@@ -379,11 +379,16 @@ module VBlank
                                    part: PART_LONG_RECORDINGS)
             end
 
+            def smaller_recordings_fix
+              samples = @program.walk.select { |node| node.kind == :sample }
+              VBlank::Audio::TwoOperatorSound.smaller_fix(samples, "use fewer or shorter recordings")
+            end
+
             def refuse_too_many_recording_bytes!
               return if @sound_region.bytesize <= MOST_RECORDING_BYTES
 
               raise NotMadeYet.new("The game's recordings are #{@sound_region.bytesize} bytes. The DOS build does not keep more than " \
-                                   "#{MOST_RECORDING_BYTES} bytes of recordings in memory yet. To fix this, use fewer or shorter recordings.",
+                                   "#{MOST_RECORDING_BYTES} bytes of recordings in memory yet. To fix this, #{smaller_recordings_fix}.",
                                    part: PART_LONG_RECORDINGS)
             end
 

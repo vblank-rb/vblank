@@ -22,10 +22,13 @@ module VBlank
     # sample's own recorded note.
     #++
     class Instrument
-      # Built by Builder#instrument, wrapping the sample it plays.
-      def initialize(builder, sample)
+      # Built by Builder#instrument, wrapping the sample it plays. +cuts_last_note+ is for an
+      # `fm:` instrument on a console that sounds one recording at a time, where a new note would
+      # otherwise not be heard until the last had rung out.
+      def initialize(builder, sample, cuts_last_note: false)
         @builder = builder
         @sample = sample
+        @cuts_last_note = cuts_last_note
       end
 
       # The instrument's name, as given to `instrument`.
@@ -38,6 +41,9 @@ module VBlank
       # One note is a single tone, and several make a chord. Each note sounds on a voice of its
       # own, so the notes do not cut each other off.
       #
+      # A Game Boy Color and a Sega Genesis sound one recording at a time, so there a new note of
+      # an `fm:` instrument cuts off its last one, and a chord is heard as its first note.
+      #
       # ```ruby
       # piano.play(:C4, :E4, :G4, volume: :half)
       # ```
@@ -49,6 +55,7 @@ module VBlank
       def play(*notes, volume: :full)
         raise ArgumentError, "play a note — e.g. #{name}.play(:C4)" if notes.empty?
 
+        @sample.stop if @cuts_last_note
         notes.each { |note| @sample.play(pitch: note, volume: volume) }
         self
       end

@@ -88,6 +88,8 @@ module VBlank
               clip_of(sample, note, number)
             end
             @clips.each { |clip| refuse_too_long!(clip) }
+            fix = VBlank::Audio::TwoOperatorSound.smaller_fix(played.map(&:first).uniq(&:name), RECORDINGS.fix)
+            @holding = RECORDINGS.with(fix: fix)
           end
 
           # The timer's count between two samples (Console::SampleClock#period, in the timer's steps).
@@ -126,7 +128,7 @@ module VBlank
 
           # The table always in view, and a section in a bank for each clip.
           def sections
-            table = SM83.new("clips", home: :fixed, holds: RECORDINGS)
+            table = SM83.new("clips", home: :fixed, holds: @holding)
             table.label(TABLE)
             @clips.each do |clip|
               label = clip_kept_as(clip).label
@@ -143,7 +145,7 @@ module VBlank
               clip.laps.to_h.each_value { |number| table.data_bytes(Array.new(LAP_BYTES) { |k| (number >> (8 * k)) & 0xFF }) }
             end
             clips = @clips.map { |clip| clip_kept_as(clip) }.uniq.map do |clip|
-              asm = SM83.new(clip.label, home: :banked, holds: RECORDINGS)
+              asm = SM83.new(clip.label, home: :banked, holds: @holding)
               asm.label(clip.label)
               asm.bytes_of(clip.bytes.byteslice(0, clip.hold_byte))
               asm.label("#{clip.label}_hold")
@@ -212,7 +214,8 @@ module VBlank
             seconds = (clip.bytes.bytesize * 8.0 / @clock.rate).round(1)
             most = (MOST_BYTES * 8.0 / @clock.rate).round(1)
             raise LoweringError, "the recording #{clip.name.inspect} plays for #{seconds} seconds, and a Game Boy Color " \
-                                 "plays a recording of #{most} seconds at most. To fix this, make the recording shorter."
+                                 "plays a recording of #{most} seconds at most. To fix this, make the recording shorter, " \
+                                 "or play it at a higher note. For a sound made with `fm:`, give a shorter `rings:`."
           end
         end
       end
