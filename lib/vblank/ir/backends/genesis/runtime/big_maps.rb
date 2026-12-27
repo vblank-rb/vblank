@@ -49,6 +49,7 @@ module VBlank
             ROW = 16
             VALID = 20
             PLAN = 22
+            PLAN_WHOLE = 2 # PLAN, for a blank that writes the whole view
             FIRST_COLUMN = 24
             COLUMN_COUNT = 26
             FIRST_ROW = 28
@@ -363,7 +364,7 @@ module VBlank
               asm.move(:w, asm.d(7), asm.d(0))
               asm.and(:w, asm.imm(settings.rows - 1), asm.d(0))
               asm.move(:w, asm.d(0), asm.disp(4, FIRST_ROW))
-              asm.move(:w, asm.imm(2), asm.disp(4, PLAN))
+              asm.move(:w, asm.imm(PLAN_WHOLE), asm.disp(4, PLAN))
               asm.rts
             end
 
@@ -1054,7 +1055,7 @@ module VBlank
               done = "rt_big_upload_views_set_#{layer}"
               asm.clr(:l, asm.abs_l(send, SEND_FIRST))
               asm.lea(asm.abs_l(memory[STATE] + (layer * STATE_BYTES)), asm.a(0))
-              asm.cmp(:w, asm.imm(2), asm.disp(0, PLAN))
+              asm.cmp(:w, asm.imm(PLAN_WHOLE), asm.disp(0, PLAN))
               asm.branch(:ne, done)
               asm.clr(:w, asm.disp(0, PLAN))
               asm.move(:w, asm.disp(0, COLUMN + 2), asm.d(0))

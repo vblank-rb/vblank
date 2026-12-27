@@ -101,6 +101,8 @@ module VBlank
             # while the screen is switched off for the copy.
             SCENE_TILES = "rt scene tiles"
             SCREEN_OFF_FOR_TILES = "rt screen off for tiles"
+            # 1 for a blank that must copy poses ahead of the rest (Lowering::PoseRooms#emit_rooms_prepared).
+            ROOMS_COPY_AHEAD = "rt rooms to copy ahead"
 
             # A scene's table of its own tiles (Lowering::Picture#scene_tile_sections): where they are on
             # the cartridge, how many long words, and where in video memory they go, a long each.
@@ -143,8 +145,9 @@ module VBlank
             def emit(asm, memory, columns:, colors: false, scene_tiles: false, samples: false, runs: false, poses: false, blocks: false,
                      bends: false, narrow_maps: false, bound_drawn: false, big_maps: nil)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
-              emit_start(asm, colors: colors, bends: bends, big_maps: !big_maps.nil?)
-              emit_scroll_lines_worked_out(asm, memory, at, big_maps: !big_maps.nil?) if bends
+              rooms = poses && !big_maps.nil? # sprites kept to one pose, beside a big map
+              emit_start(asm, colors: colors, bends: bends, big_maps: !big_maps.nil?, rooms: rooms)
+              emit_scroll_lines_worked_out(asm, memory, at, big_maps: !big_maps.nil?, rooms: rooms) if bends
               emit_maps(asm, memory, at, columns, blocks: blocks, big_maps: !big_maps.nil?)
               BigMaps.emit(asm, memory, big_maps.with(samples: samples)) if big_maps
               emit_sprites(asm, memory, at, bound_drawn: bound_drawn)
@@ -207,7 +210,7 @@ module VBlank
 
             # rt_picture_start: the colours into the colour memory and the tiles into video RAM, with the
             # screen still off. The tiles are the long words of "art tiles", counted in "art tile bytes".
-            def emit_start(asm, colors: false, bends: false, big_maps: false)
+            def emit_start(asm, colors: false, bends: false, big_maps: false, rooms: false)
               h = Console::GenesisHardware
               asm.label("rt_picture_start")
               asm.move(:l, asm.imm(h.command(h::WRITE_CRAM, 0)), asm.abs_l(h::VDP_CONTROL))
@@ -232,7 +235,7 @@ module VBlank
 
               unless bends # its own then (#emit_scroll_lines_worked_out)
                 asm.label("rt_picture_prepare")
-                emit_prepare_end(asm, big_maps)
+                emit_prepare_end(asm, big_maps, rooms)
               end
               asm.label("rt_tint_prepare")
               asm.jmp(asm.abs_l("rt_colors_prepared")) if colors
@@ -252,8 +255,12 @@ module VBlank
             end
 
             # The end of rt_picture_prepare: in a game with big maps, their views worked out.
-            def emit_prepare_end(asm, big_maps)
-              big_maps ? asm.jmp(asm.abs_l("rt_big_prepare")) : asm.rts
+            def emit_prepare_end(asm, big_maps, rooms)
+              return asm.rts unless big_maps
+              return asm.jmp(asm.abs_l("rt_big_prepare")) unless rooms
+
+              asm.jsr(asm.abs_l("rt_big_prepare"))
+              asm.jmp(asm.abs_l("art rooms prepared")) # Lowering::PoseRooms#emit_rooms_prepared
             end
 
             # The maps. rt_background_put_up(plane, grid, reset): the grid (a place in "art grids":
@@ -753,6 +760,15 @@ module VBlank
               asm.lsl(:l, 3, asm.d(0))
             end
 
+            # Before anything on the screen changes, in a blank marked for it
+            # (Lowering::PoseRooms#emit_rooms_copied_ahead).
+            def emit_marked_rooms_copied(asm, at)
+              asm.tst(:w, at.call(ROOMS_COPY_AHEAD))
+              asm.branch(:eq, "rt_upload_rooms_not_ahead")
+              asm.jsr(asm.abs_l("art rooms copied ahead"))
+              asm.label("rt_upload_rooms_not_ahead")
+            end
+
             # The most bytes the sprite table and the scroll write together: the planes' two
             # sideways distances and two downward ones, or in a game that bends, the table of
             # every line's and the two downward ones.
@@ -781,6 +797,7 @@ module VBlank
               asm.label("rt_upload")
               asm.label("rt_upload_whole")
               asm.jsr(asm.abs_l("rt_scene_tiles_copied")) if scene_tiles
+              emit_marked_rooms_copied(asm, at) if poses && big_maps
               asm.jsr(asm.abs_l("art runs uploaded")) if runs # Lowering::TileRuns#tile_runs_section, after a scene's own tiles
               if colors
                 # A look, so the colours do not add to the painted tiles before them
@@ -1310,12 +1327,12 @@ module VBlank
             # The chip takes a line's low ten bits and leaves the rest (plutiedev, "Scrolling"), so the
             # sum goes in as it is. A bent line is four instructions and a straight one one. D0, D1, D7,
             # A0 and A1 are used.
-            def emit_scroll_lines_worked_out(asm, memory, at, big_maps: false)
+            def emit_scroll_lines_worked_out(asm, memory, at, big_maps: false, rooms: false)
               raise ArgumentError, "the screen's lines are a whole number of the loops' turns" unless (LINES % LINES_A_TURN).zero?
 
               asm.label("rt_picture_prepare")
               [0, 1].each { |plane| emit_plane_lines_worked_out(asm, at, plane) }
-              emit_prepare_end(asm, big_maps)
+              emit_prepare_end(asm, big_maps, rooms)
             end
 
             # Each plane's bend and scroll as its lines were last written, a long and a word, eight bytes a plane.

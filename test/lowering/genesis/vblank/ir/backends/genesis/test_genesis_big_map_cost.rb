@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "tmpdir"
 
 # A map bigger than a plane, on the Sega Genesis (Runtime::BigMaps), costs what the chip's way of
 # scrolling one costs: the map stays in the cartridge, the plane is a ring round the view, and as
@@ -15,25 +16,32 @@ class TestGenesisBigMapCost < Minitest::Test
   WAVE = (([100] * 15) + ([-100] * 15)).freeze
 
   FRAMES = 60
+  JUMP_PASS = 5 # the pass a game that jumps once jumps in
   LINES_A_FRAME = 262
 
   # A map 300 cells across and 200 down of cells scattered between two colors, its view moving
   # +across+ and +down+ pixels a pass from a little inside it, or jumping to and from its far corner
   # every +jump+ passes. +layers+ two shows a second such map in front of it, two cells in three of
   # it empty, so both are seen. +sounding+ plays a recording. +crowd+ is all 80 sprites the console
-  # shows, standing still over the maps.
-  def self.big_map_game(across: 0, down: 0, jump: nil, layers: 1, sounding: false, crowd: false)
+  # shows, standing still over the maps (or that many of them). +heroes+ 64x64 sprites show a new
+  # one of 30 pictures every pass, too many for video memory, so each is copied in as it is shown.
+  # +once+ is a pass in which the view jumps, and no other.
+  def self.big_map_game(across: 0, down: 0, jump: nil, once: nil, layers: 1, sounding: false, crowd: false, heroes: 0)
+    walk = Array.new(heroes.zero? ? 0 : 30) { |i| [:"walk#{i}", TestGenesisBigMapCost.dotted(i)] }
     VBlank.game("BIG MAP COST", consoles: %i[genesis]) do
       screen :tiled
       image(:green_tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      walk.each { |name, art| image(name, "#" => :green, "." => :red) { art } }
       tiles :ground, "#" => :green_tile, "r" => :red_tile
       random = Random.new(3)
       map = Array.new(200) { Array.new(300) { random.rand(2).zero? ? "#" : "r" }.join }
       ground = background :ground, tiles: :ground, map: map
       front = background :front, tiles: :ground, map: TestGenesisBigMapCost.holed(map.reverse) if layers == 2
       sample(:clip, pcm: WAVE, rate: 13_000).play(loop: true) if sounding
-      80.times { |i| sprite :"crowd#{i}", image: :green_tile, at: [(i % 10) * 32, (i / 10) * 24] } if crowd
+      standing = crowd == true ? 80 : crowd || 0
+      standing.times { |i| sprite :"crowd#{i}", image: :green_tile, at: [(i % 10) * 32, (i / 10) * 24] }
+      heroes.times { |i| sprite :"walker#{i}", frames: walk.map(&:first), rate: 1, at: [20 + (i * 96), 8] }
       x = 8
       y = 8
       passes = 0
@@ -41,7 +49,7 @@ class TestGenesisBigMapCost < Minitest::Test
         passes += 1
         x += across
         y += down
-        if jump && passes % jump == 0
+        if (jump && passes % jump == 0) || passes == once
           x = x < 1000 ? 1800 : 8
           y = y < 700 ? 1200 : 8
         end
@@ -49,6 +57,12 @@ class TestGenesisBigMapCost < Minitest::Test
         front.scroll_to x, y if layers == 2
       end
     end
+  end
+
+  # A 64x64 picture of dots scattered between two colors, a different one for each +seed+.
+  def self.dotted(seed)
+    random = Random.new(100 + seed)
+    Array.new(64) { Array.new(64) { random.rand(2).zero? ? "#" : "." }.join }.join("\n")
   end
 
   # +map+ with two cells in three left empty.
@@ -62,6 +76,24 @@ class TestGenesisBigMapCost < Minitest::Test
   private def built(game) = game.build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
 
   private def profile(game) = built(game).profile(out: StringIO.new, frames: FRAMES)
+
+  # The lines of a frame the game is at work, over passes after JUMP_PASS.
+  private def busy_lines(game)
+    result = built(game).profile(out: StringIO.new, frames: FRAMES, settle: JUMP_PASS * 2)
+    (1 - result.idle_share) * LINES_A_FRAME
+  end
+
+  # Which copy of the heroes' pictures the screen is drawn from after the jump: 1 for the second.
+  private def second_copy_shown(game)
+    rom = built(game)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "COPY.bin")
+      rom.write(path)
+      probe = VBlank::Diagnostics::GenesisProbe.new(path)
+      probe.step(JUMP_PASS * 6)
+      probe.read16(rom.built.work_memory[VBlank::IR::Backends::Genesis::Lowering::PoseRooms::SECOND_SHOWN])
+    end
+  end
 
   # The routines that send the columns and rows gathered in the pass to the planes, in the blank.
   BLANK_ROUTINES = /\Art_(big_(upload|column_sent|row_sent|rows_copied|cells_(entry|sent))|vram_copy)/
@@ -134,6 +166,21 @@ class TestGenesisBigMapCost < Minitest::Test
   def test_two_maps_jumping_at_once_keep_to_one_frame_a_pass
     [{}, { sounding: true }].each do |how|
       assert_equal({ 1 => FRAMES }, profile(game(jump: 20, layers: 2, **how)).passes_by_frames, how.inspect)
+    end
+  end
+
+  # A jump under sprites whose pictures are copied in is shown a frame late, from a second copy
+  # of those pictures in video memory (Lowering::PoseRooms). From then on the sprites are drawn
+  # from that copy, and a pass costs what it did before.
+  def test_a_pass_after_a_held_back_jump_costs_what_one_before_it_did
+    [1, 3].each do |heroes|
+      how = { layers: 2, crowd: 50, heroes: heroes }
+      assert_equal 1, second_copy_shown(game(once: JUMP_PASS, **how)), "#{heroes} heroes: the jump was not held back"
+
+      before = busy_lines(game(**how))
+      after = busy_lines(game(once: JUMP_PASS, **how))
+
+      assert_operator after - before, :<=, 1, "#{heroes} heroes: #{before.round(1)} lines before, #{after.round(1)} after"
     end
   end
 

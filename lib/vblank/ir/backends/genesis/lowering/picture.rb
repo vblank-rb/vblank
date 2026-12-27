@@ -1730,6 +1730,7 @@ module VBlank
               end
               emit_pose_wanted(obj)
               @asm.lea(@asm.abs_l(pose_table(obj)), @asm.a(0))
+              emit_table_of_copy_shown(obj)
               emit_operand_load(@asm.imm(@sprite_names.name_number(obj.declared)), 0)
               routine = "rt_sprite_place"
               if remapped?(obj)
@@ -1943,9 +1944,9 @@ module VBlank
             #
             # +colors+ (a list's colours, place 0 first) for the table of the sprite's copies in that list
             # (#remapped?).
-            def pose_table(obj, colors = nil)
+            def pose_table(obj, colors = nil, second: false)
               pictures = if colors then obj.poses.map { |name| Remapped.new(pose: name, colors: colors) }
-                         elsif streamed?(obj) then obj.poses.map { |name| room_key(obj, name) }
+                         elsif streamed?(obj) then obj.poses.map { |name| second ? second_room_key(obj, name) : room_key(obj, name) }
                          else obj.poses
                          end
               return @pose_tables[pictures] ||= "poses #{@pose_tables.length}" unless obj.in_front
