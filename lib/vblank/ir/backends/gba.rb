@@ -924,9 +924,7 @@ module VBlank
 
         # The statements lowered inside +span+ of the emitted code; none for no span.
         def statements_within(span)
-          return [] unless span
-
-          @attribution.statement_spans.select { |part| span.cover?(part.from) && part.to <= span.end }
+          span ? @attribution.statements_within(span) : []
         end
 
         def routine_addresses

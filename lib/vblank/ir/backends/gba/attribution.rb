@@ -99,13 +99,33 @@ module VBlank
             @emitted.clear
             @nested.clear
             @statement_spans.clear
+            @spans_by_start = nil
             @statement_bytes.clear
+          end
+
+          # The statements lowered inside +span+ of the emitted code, in the order lowered. A build
+          # asks this for every routine, so they are looked up by where they start: reading every
+          # statement for every routine takes longer the bigger the game is, twice over.
+          def statements_within(span)
+            by_start = @spans_by_start ||=
+              @statement_spans.each_index.sort_by { |at| @statement_spans[at].from }
+            first = by_start.bsearch_index { |at| @statement_spans[at].from >= span.begin }
+            found = []
+            ((first || by_start.size)...by_start.size).each do |index|
+              at = by_start[index]
+              part = @statement_spans[at]
+              break unless span.cover?(part.from)
+
+              found << at if part.to <= span.end
+            end
+            found.sort!.map! { |at| @statement_spans[at] }
           end
 
           # Lower statement +node+ as #measure_node does, and remember where its code is.
           def measure_statement(node, &)
             from = @emit.pos
             result = measure_node(node, &)
+            @spans_by_start = nil
             @statement_spans << StatementSpan.new(source: node.source, label: statement_label(node), from: from, to: @emit.pos) if node.source && @emit.pos > from
             @statement_bytes[node] = (@statement_bytes[node] || ZERO_BYTES).merge_site(@emit.pos - from)
             result
