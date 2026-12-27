@@ -18,6 +18,23 @@ class TestInitializeWatchCost < Minitest::Test
     assert_equal settled, enabled_traces
   end
 
+  # A line of an `initialize` that asks whose a Struct is finds it for every recording still open,
+  # and a walk of the heap goes over every object in the process.
+  def test_the_heap_is_walked_once_for_all_the_open_recordings
+    watch = VBlank::RubyCompiler::InitializeWatch.current
+    walks = 0
+    trace = TracePoint.new(:c_call) { |point| walks += 1 if point.method_id == :each_object }
+    watch.recording([]) do
+      watch.recording([]) do
+        watch.recording([]) do
+          trace.enable(target_thread: Thread.current) { watch.note_open_structs }
+        end
+      end
+    end
+
+    assert_equal 1, walks
+  end
+
   private
 
   def enabled_traces
