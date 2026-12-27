@@ -1860,6 +1860,10 @@ module VBlank
       value_handle_for(name)
     end
 
+    # The variables that #step_variable and #object_step_variable made. A step stores a number in
+    # one and reads it back before it ends, so a write to one is no change to the game.
+    def step_variable_names = @step_variables.values.flat_map(&:values) + object_step_variable_names
+
     # The body being recorded that a variable shared among its steps belongs to: the handler or bend
     # inside, else the routine, else the outermost body (see #step_variable).
     def recording_owner

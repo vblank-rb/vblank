@@ -2522,6 +2522,9 @@ module VBlank
       # (#refuse_rooms_between_lines!).
       def object_step_variable(role) = @ruby_compiler_object_steps[role] ||= making_variables_for(role) { hidden_variable(:copy) }
 
+      # The names of those made.
+      def object_step_variable_names = @ruby_compiler_object_steps.values.map(&:name)
+
       # Declares +name+, a routine of a full room's (RoomSearch), with the body the block records,
       # once.
       def declare_room_routine(name, &) = @functions.key?(name) || declare_func(name, &)
@@ -3163,7 +3166,8 @@ module VBlank
       # answer and its locals: those made since the build had made
       # +names_before+ names of its own. A stop is no change either.
       def refuse_changes_by_answer_block!(verb, found, mark, names_before)
-        own = unique_names.drop(names_before)
+        # A variable a step keeps a number in may be from an earlier walk of the block.
+        own = unique_names.drop(names_before) + step_variable_names
         recorded = recorded_after(mark)
         return if recorded && recorded.flat_map { |statement| statement.walk.to_a }.none? { |node| changes_game?(node, own) }
 
