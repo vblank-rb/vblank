@@ -881,16 +881,25 @@ module VBlank
                                      painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                                      # 262 lines of 1364 cycles of the console's master clock, less
                                      # four cycles every other frame: sixty frames a second and a
-                                     # little. A plain sound driver wakes 500 a second, the rate
-                                     # Super Mario World's N-SPC driver steps its music at: timer 0
-                                     # of the SPC700, which counts 8000 a second, at a divisor of 16
-                                     # (fullsnes, "SNES APU Timers"; snesrev/smw,
-                                     # src/smw_spc_player.c, Spc_Loop_Part2 run once for every 64
-                                     # samples of 32,000 a second). The sound unit has no vertical
-                                     # blank, so a timer is the Super Nintendo's habit and not a
-                                     # change from once a frame. The tempo is added to a count on
-                                     # each wake, as N-SPC does.
-                                     sound_timer_rate: Rational(8000, 16), sound_shapes_step_by_time: true,
+                                     # little. A plain sound driver wakes 125 a second: timer 0 of
+                                     # the SPC700, which counts 8000 a second (fullsnes, "SNES APU
+                                     # Timers"), at a divisor of 64. The SNES Development Wiki's
+                                     # N-SPC page gives 16 and 32 for the console's own drivers, and
+                                     # this library's sound program does more in a wake: at 32, a
+                                     # plain song of four parts, a fade, or effects asked as a note
+                                     # starts make a wake run past its period. At 64 only the
+                                     # dearest games do, such as six effects started again on every
+                                     # pass over four parts, and the build warns of them, so a wake
+                                     # is not promised to end in its period
+                                     # (test_snes_slow_sound_wakes.rb). A wake walks one tick, so a
+                                     # game whose song ticks faster than this takes the slowest
+                                     # timer that holds its ticks, as does one with an effect that
+                                     # fast on a driver that counts its effects
+                                     # (Console::SNESKit#default_sound_rate). The sound unit has no
+                                     # vertical blank, so a timer is the Super Nintendo's habit and
+                                     # not a change from once a frame. The tempo is added to a
+                                     # count on each wake, as N-SPC does.
+                                     sound_timer_rate: Rational(8000, 64), sound_shapes_step_by_time: true,
                                      sound_player_steps_slides: true,
                                      cycles_a_second: 21_477_270, cycles_a_frame: 357_366, samples_a_copy: nil,
                                      # ...a screen row each, the vertical blank starting at row 225

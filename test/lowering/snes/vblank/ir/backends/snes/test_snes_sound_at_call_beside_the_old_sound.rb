@@ -3,7 +3,7 @@
 require "test_helper"
 
 # `now: true` on the Super Nintendo with a sound driver on its timer, beside the same game
-# with the old sound, at the 500 wakes a second a plain driver has. An effect is keyed in the frame
+# with the old sound, on a driver waking 500 times a second. An effect is keyed in the frame
 # the old sound keys it in, or before, counted from each cartridge's own call. A song's first note
 # waits for the song's next tick, as a driver starts a song (fullsnes, "SNES APU Timers": the
 # driver's count on each wake), so it is held to one tick and one wake from the call.

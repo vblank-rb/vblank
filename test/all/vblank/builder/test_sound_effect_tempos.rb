@@ -9,17 +9,6 @@ class TestSoundEffectTempos < Minitest::Test
   Score = VBlank::Audio::Score
   Note = Score::Note
 
-  # The Super Nintendo's default of 500 wakes a second is more than its sound program can play a
-  # game's effects at, so its game is built at the rate that console will have instead.
-  class AtPlayableRate < VBlank::Builder
-    PLAYABLE_SNES_RATE = Rational(8000, 133)
-
-    def initialize(**)
-      super
-      @console = @console.with(sound_timer_rate: PLAYABLE_SNES_RATE) if VBlank::Testing.console == :snes
-    end
-  end
-
   private def score(tempo)
     notes = %i[C4 E4 G4 C5].each_with_index.map { |key, n| Note.new(at: n * 6, key: key, length: 4) }
     Score.new(tempo: tempo, plays_once: true, parts: [Score::Part.new(notes: notes)])
@@ -31,7 +20,7 @@ class TestSoundEffectTempos < Minitest::Test
 
   private def program
     played = effects
-    builder = AtPlayableRate.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
     builder.instance_eval do
       screen :bitmap
       sound_driver

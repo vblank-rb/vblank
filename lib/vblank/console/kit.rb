@@ -164,6 +164,10 @@ module VBlank
         [(Rational(ticks) / wake_tick_limit).ceil, 1].max
       end
 
+      # The wakes a second of a game that names no rate, where the console's own rate cannot hold
+      # the ticks of +program+'s songs and effects; the console's own where it can.
+      def default_sound_rate(_program) = description.sound_timer_rate
+
       # The `effects_at_once:` a game is given where it names none and the console's sound program
       # cannot start all +program+'s effects in one wake of its sound driver's timer, or nil to
       # leave it as it is.
@@ -598,6 +602,11 @@ module VBlank
         return if longest < fewest
 
         "#{SNESHardware::SOUND_TIMER_COUNTS_A_SECOND} / Nr, with N a whole number from #{fewest} to #{longest}"
+      end
+
+      # A wake of the sound program walks one tick, so faster ticks take a faster timer.
+      def default_sound_rate(program)
+        sound_rate_near(description.sound_timer_rate, program, most: IR::Tunes.highest_interrupt_rate(description))
       end
 
       # The fewest counts between two wakes that keep them at +most+ a second or under.

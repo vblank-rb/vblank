@@ -314,13 +314,16 @@ module VBlank
             "#{most == 1 ? 'stays' : 'stay'} in time. `effects_at_once: #{most}` can hold that."
         end
 
-        # Songs alone can be too dear for a fast rate all the time they play: the words name it.
+        # Songs alone can be too dear for a fast rate all the time they play: the words name
+        # the rate, where the game wrote one.
         private def slow_song_message(program)
+          late = "By a high estimate, the sound cannot finish one step before the next one."
+          return "The songs can fall behind. #{late} Songs with fewer parts can keep them in time." if program.sound_rate_by_default?
+
           rate = IR::Tunes.effect_interrupt_rate(program)
           rate = rate.denominator == 1 ? rate.to_i : rate.to_f.round(1)
-          "At `interrupts_per_second:` #{rate}, the songs can fall behind. By a high estimate, the sound " \
-            "cannot finish one step before the next one. A slower rate, or songs with fewer parts, can " \
-            "keep them in time."
+          "At `interrupts_per_second:` #{rate}, the songs can fall behind. #{late} A slower rate, or songs " \
+            "with fewer parts, can keep them in time."
         end
 
         # How many times the last #build lowered the game: one for a game that fits as it first tries.

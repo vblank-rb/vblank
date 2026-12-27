@@ -2044,6 +2044,12 @@ module VBlank
 
         def array_names = @array_names || {}
 
+        # Whether the game named no rate for its sound driver, so the framework chose it, and a
+        # message about it quotes none. No part of what the program does, so it is not an operand.
+        attr_writer :sound_rate_by_default
+
+        def sound_rate_by_default? = @sound_rate_by_default == true
+
         # Whether the sound effects were laid out a tick on each wake of the sound driver, so
         # they follow its rate. No part of what the program does, so it is not an operand.
         attr_writer :effects_laid_on_wakes
@@ -2083,6 +2089,7 @@ module VBlank
           super.tap do |made|
             made.game_folder = game_folder
             made.array_names = array_names
+            made.sound_rate_by_default = sound_rate_by_default?
             made.effects_laid_on_wakes = effects_laid_on_wakes?
             made.collection_lines = collection_lines
             made.array_parts = array_parts

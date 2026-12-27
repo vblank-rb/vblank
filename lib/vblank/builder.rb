@@ -860,6 +860,7 @@ module VBlank
       restore_pinned_declarations # every routine is built by now, so nothing more is taken back
       finalize_array_pixel_lists # ...and every Array a run shows has the list it will have
       mark_checked_stops # ...and every kind byte that is written has been
+      set_default_sound_driver_rate # before the effects are laid on its wakes, while each keeps its own ticks
       lay_effects_on_wakes_unless_count_named # every sound effect list is declared by now
       put_fm_sounds_on_chip_voices # after the effects, whose parts stay recordings
       complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches

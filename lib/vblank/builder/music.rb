@@ -435,6 +435,25 @@ module VBlank
         VBlank::DSL::SongList.new(self, name, keys)
       end
 
+      # A game that names no `interrupts_per_second:` wakes its driver at the console's own rate,
+      # or faster where a song, or an effect the driver counts, ticks faster than that rate can hold
+      # (Console::Kit#default_sound_rate). The songs come after the driver, so their wakes are
+      # set here, on the finished program. The program keeps that the game named no rate, so a
+      # message does not quote one back.
+      private def set_default_sound_driver_rate
+        return unless @program.console && @sound_driver && !@sound_rate_named
+
+        @program.sound_rate_by_default = true
+        # Set ahead of the lay step: an effect laid on the wakes takes its rate from them, so it
+        # asks for no faster one.
+        @program.effects_laid_on_wakes = effects_to_lay_on_wakes?
+        rate = Console.for(@program.console).default_sound_rate(@program)
+        return if rate == @sound_driver.interrupts_per_second
+
+        @sound_driver = @sound_driver.with(interrupts_per_second: rate)
+        @program.walk.each { |node| node.interrupt_rate = rate if node.kind == :song && node.interrupt_rate }
+      end
+
       # A game whose driver names a timer, and names no `effects_at_once:`, gets the most its
       # console's sound program can start in one wake, where the console has such a limit
       # (Console::Kit#effects_at_once_that_fit). It is set on the songs the game's program holds,
@@ -521,10 +540,13 @@ module VBlank
       # listed), every effect is laid out on the wakes and ticks once on each, and every note
       # holds its own length.
       private def lay_effects_on_wakes_unless_count_named
-        return if @effect_layouts.nil? || @sound_driver.names_effect_count?
-        return if @sound_driver.starts_on_tick? && effects_of_one_tempo?
+        lay_effects_on_wakes(Rational(driver_interrupts)) if effects_to_lay_on_wakes?
+      end
 
-        lay_effects_on_wakes(Rational(driver_interrupts))
+      private def effects_to_lay_on_wakes?
+        return false if @effect_layouts.nil? || @sound_driver.names_effect_count?
+
+        !(@sound_driver.starts_on_tick? && effects_of_one_tempo?)
       end
 
       # Whether every effect ticks at one tempo, and none changes its tempo.
@@ -625,6 +647,7 @@ module VBlank
                                "description is for all of them. Put `sound_driver` before them."
         end
 
+        @sound_rate_named = !settings[:interrupts_per_second].nil?
         settings[:interrupts_per_second] ||= @console.sound_timer_rate
         @sound_driver = VBlank::Audio::SoundDriver.new(**settings)
         @sound_driver_by_default = false

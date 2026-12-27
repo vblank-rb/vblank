@@ -276,10 +276,20 @@ once-a-frame sound did.
 |---|---|---|
 | Game Boy Advance | 16,777,216 / 140,448 a second, twice a frame | what the table below records |
 | Game Boy Color | 4,194,304 / 35,112 a second, twice a frame | what the table below records |
-| Super Nintendo | 500 a second (timer 0 at a divisor of 16) | not the habit: the sound unit has no vertical blank |
+| Super Nintendo | 125 a second (timer 0 at a divisor of 64), faster for faster ticks | not the habit: the sound unit has no vertical blank |
 | Sega Genesis | 53,693,175 / 448,020 a second, twice a frame | what the table below records |
 | DOS | 140 a second on the PC's interval timer | as below |
 | PlayStation | once a frame, 33,868,800 / 566,122 a second (`SS_TICK60`) | the same |
+
+The Super Nintendo does not wake at its drivers' common 500, nor at 250. Measured in bsnes by its
+phase marks, a wake of this library's sound program at 250 takes 1.1 periods for a plain four part
+song or a three part song that fades, and more with effects asked as a note starts; at 500 a three
+part song takes up to 1.65. At 125 only the dearest games run past a period, such as six effects
+started again on every pass over four parts, and the build warns of them. A wake is not promised
+to end in its period. A wake plays one tick, so a game whose song ticks faster than 125 a second
+wakes at the slowest timer that holds its ticks, as does a game with an effect that fast on a driver
+that counts its effects. An effect laid out on the wakes ticks once on each, whatever its tempo.
+250 and 500 are the divisors 32 and 16 of the N-SPC page.
 
 A game that matches an original's driver names that rate with `interrupts_per_second:`.
 

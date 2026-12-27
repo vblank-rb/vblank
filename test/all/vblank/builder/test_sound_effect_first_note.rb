@@ -9,17 +9,6 @@ class TestSoundEffectFirstNote < Minitest::Test
   Note = Score::Note
   Part = Score::Part
 
-  # The Super Nintendo's default of 500 wakes a second is more than its sound program can play a
-  # game's effects at, so its game is built at the rate that console will have instead.
-  class AtPlayableRate < VBlank::Builder
-    PLAYABLE_SNES_RATE = Rational(8000, 133)
-
-    def initialize(**)
-      super
-      @console = @console.with(sound_timer_rate: PLAYABLE_SNES_RATE) if VBlank::Testing.console == :snes
-    end
-  end
-
   # A tick is ten frames at 90 beats a minute and 4 ticks a beat, so ten passes in a row ask at
   # each frame of a tick. A game asks every 31 passes, one frame later in the tick each time.
   ASKS = Array.new(10) { |n| 5 + (n * 31) }
@@ -31,7 +20,7 @@ class TestSoundEffectFirstNote < Minitest::Test
 
   # A game that plays effect +name+ on each pass of ASKS, and +under+ a few passes before it.
   private def program(effects, name, sound:, under: nil)
-    builder = AtPlayableRate.new(options: VBlank::Cartridge::Options.new(console: game_console))
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console))
     rate = builder.console.sound_timer_rate
     builder.instance_eval do
       screen :bitmap

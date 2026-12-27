@@ -124,12 +124,13 @@ class TestSNESSlowSoundWakes < Minitest::Test
   end
 
   # A song on +parts+ recorded parts and no effects, on a driver waking +rate+ times a second.
+  # +rate+ nil for a driver the game gives no rate.
   private def song_game(parts:, rate:)
     notes = [Score::Note.new(at: 0, key: :C4, length: 1), Score::Note.new(at: 1, key: :E4, length: 1)]
     tune = Score.new(tempo: 120, parts: Array.new(parts) { Score::Part.new(plays: :organ, notes: notes) })
     VBlank.game("SLOW SONG", consoles: %i[snes]) do
       screen :bitmap
-      sound_driver interrupts_per_second: rate
+      rate ? sound_driver(interrupts_per_second: rate) : sound_driver
       instrument :organ, pcm: [50, -50] * 400, rate: 8000, note: :C4, holds_from: 0
       music = songs :music, { tune: tune }
       pass = 0
@@ -146,6 +147,96 @@ class TestSNESSlowSoundWakes < Minitest::Test
 
     assert_match(/`interrupts_per_second:` 166\.7/, message)
     assert_match(/A slower rate/, message)
+  end
+
+  def test_songs_too_dear_for_the_consoles_own_rate_name_no_rate_the_game_did_not_write
+    message = warnings(song_game(parts: 8, rate: nil).program(console: :snes)).first.message
+
+    assert_match(/can fall behind/, message)
+    refute_match(/\d/, message)
+  end
+
+  # A game that names no rate: a song of three or +fourth+ four parts that fades out and in where
+  # +fade+, and +effects+ effects, each asked on the passes +asked+ answers true for.
+  private def plain_driver_game(effects:, asked:, fourth: false, fade: true)
+    notes = [Score::Note.new(at: 0, key: :C5, length: 3)]
+    chimes = (0...effects).to_h { |number| [:"e#{number}", Score.new(tempo: 120, parts: [Score::Part.new(notes: notes)])] }
+    VBlank.game("PLAIN WAKES", consoles: %i[snes]) do
+      screen :bitmap
+      sound_driver
+      song(:tune) do
+        tempo 150
+        voice(:lead) { decay :slow; note :C4, :quarter; note :E4, :quarter }
+        voice(:second) { note :G4, :quarter; note :C5, :quarter }
+        voice(:bass, plays: :wave) { note :C3, :half }
+        voice(:drum, plays: :noise) { note :C3, :quarter; note :C3, :quarter } if fourth
+      end
+      sfx = sound_effects :sfx, chimes
+      play_song :tune
+      pass = 0
+      game_loop do
+        pass += 1
+        if fade
+          fade_music_out frames: 40 if pass == 30
+          fade_music_in frames: 40 if pass == 75
+        end
+        chimes.each_key { |name| sfx.play name } if asked.call(pass)
+      end
+    end
+  end
+
+  # The cartridge plays +built+ as the interpreter does, each wake on the driver's clock.
+  private def assert_wakes_keep_time(built, frames:)
+    assert_operator longest_wake_in_ticks(built, frames: frames), :<, 1.0
+    SNES::CheckedRun.new.run(built.program(console: :snes), frames: frames)
+  end
+
+  # The song's beat is 24 frames, so effects asked every thirteenth pass come at every place in it.
+  def test_the_consoles_own_rate_keeps_four_parts_with_effects_asked_all_through_the_beat
+    assert_wakes_keep_time(plain_driver_game(effects: 6, fourth: true, asked: ->(pass) { (pass % 13).zero? }), frames: 340)
+  end
+
+  def test_the_consoles_own_rate_keeps_four_parts_with_an_effect_asked_on_every_pass
+    assert_wakes_keep_time(plain_driver_game(effects: 1, fourth: true, asked: ->(pass) { pass.between?(20, 56) }), frames: 90)
+  end
+
+  def test_the_consoles_own_rate_keeps_three_parts_with_six_effects_asked_on_every_pass
+    assert_wakes_keep_time(plain_driver_game(effects: 6, asked: ->(pass) { pass.between?(20, 56) }), frames: 90)
+  end
+
+  # A song on two parts, and one effect written at 960 ticks a second, asked every thirteenth
+  # pass, on a driver the game gives no rate.
+  private def fast_effect_game
+    notes = [Score::Note.new(at: 0, key: :C5, length: 3), Score::Note.new(at: 6, key: :E5, length: 3)]
+    zap = Score.new(tempo: 960 * 60 / 24, plays_once: true, parts: [Score::Part.new(notes: notes)])
+    VBlank.game("FAST EFFECT", consoles: %i[snes]) do
+      screen :bitmap
+      sound_driver
+      song(:tune) do
+        tempo 150
+        voice(:lead) { note :C4, :eighth; note :E4, :eighth }
+        voice(:second) { note :G4, :eighth; note :C5, :eighth }
+      end
+      sfx = sound_effects :sfx, { zap: zap }
+      play_song :tune
+      pass = 0
+      game_loop do
+        pass += 1
+        sfx.play :zap if (pass % 13).zero?
+      end
+    end
+  end
+
+  def test_an_effect_written_faster_than_the_consoles_own_rate_keeps_the_wakes_in_time
+    assert_wakes_keep_time(fast_effect_game, frames: 90)
+  end
+
+  # Six effects started again on every pass, over four parts, can still run past a period of the
+  # console's own rate. The build says the sound can fall behind.
+  def test_the_dearest_plain_game_is_still_warned_about
+    program = plain_driver_game(effects: 6, fourth: true, asked: ->(pass) { pass.between?(20, 56) }).program(console: :snes)
+
+    assert_match(/can fall behind/, warnings(program).first.message)
   end
 
   def test_a_game_that_fits_is_not_warned_about_and_the_sum_changes_none_of_its_bytes
