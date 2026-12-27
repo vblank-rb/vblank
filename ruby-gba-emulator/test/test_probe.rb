@@ -286,6 +286,28 @@ class TestRubyGBAEmulatorProbe < Minitest::Test
     end
   end
 
+  # THE PICTURE DRAWN AGAIN FROM MEMORY: a pixel written to video memory shows at once, where the
+  # frame on the screen was drawn before the write.
+  def test_a_probe_draws_the_picture_again_without_running_the_game
+    path = build_rom("REDRAW", code: "TRDR") do
+      screen :bitmap
+      clear_screen :black
+      game_loop {}
+    end
+
+    with_probe(path) do |probe|
+      probe.step(4)
+      probe.write32(0x06000000, 0x001F001F) # two red pixels, at the top left
+      assert_equal [0, 0, 0], probe.pixel(0, 0), "the frame was drawn before the write"
+
+      probe.redraw
+
+      assert_equal [255, 0, 0], probe.pixel(0, 0)
+      assert_equal [255, 0, 0], probe.pixel(1, 0)
+      assert_equal [0, 0, 0], probe.pixel(2, 0)
+    end
+  end
+
   # THE CONSOLE'S OWN TABLES AS BYTES: a sprite placed at (40, 24) is in the sprite table's first
   # entry, its down in the first byte and its across in the low nine bits of the third and fourth.
   def test_a_probe_hands_over_the_consoles_tables_as_bytes

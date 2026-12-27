@@ -681,6 +681,23 @@ module RubyGBAEmulator
       @core.bus_write32(address, value)
     end
 
+    # Draw the current frame again from video memory as it stands, without running the game, so
+    # {#pixel} shows what memory holds now. Game Boy Advance only.
+    #
+    # It is not what the player saw. A program that paints while the screen is being drawn showed
+    # a frame holding part of the old picture, which this hides. Every line is drawn with the
+    # settings as they stand, so a change the program makes part way down the screen is lost. Use
+    # it for a test that asks what a program painted, and never to hide a frame that was shown
+    # half painted where pictures are compared.
+    #
+    # @return [self]
+    def redraw
+      ensure_open!
+      @core.redraw
+      @core.video_buffer_into(@pixels) if @pixels
+      self
+    end
+
     # A rough loudness of the audio drained during the last {#step}: the mean
     # square of the 16-bit samples (0 when silent). Use it to answer "did the
     # speaker do anything this step?" without decoding the waveform.

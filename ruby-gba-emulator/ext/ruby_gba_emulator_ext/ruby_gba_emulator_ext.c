@@ -3172,6 +3172,37 @@ mgba_core_sound_registers(VALUE self)
 }
 
 /* --------------------------------------------------------- */
+/* Core#redraw                                                */
+/*                                                            */
+/* THE PICTURE DRAWN AGAIN FROM MEMORY AS IT STANDS, with no  */
+/* instruction run. It is NOT what the player saw: a program  */
+/* that paints while the screen is being drawn showed a frame */
+/* holding part of the old picture, which this hides, and a   */
+/* change made to the settings part way down a frame is not   */
+/* played again, every line being drawn as they stand. For a  */
+/* test that asks what a program painted. A comparison of     */
+/* pictures must not use it to hide a frame shown half        */
+/* painted.                                                   */
+/* --------------------------------------------------------- */
+static VALUE
+mgba_core_redraw(VALUE self)
+{
+    struct mgba_core *mc = get_mgba_core(self);
+    struct GBAVideoRenderer *renderer;
+    int y;
+
+    if (mc->core->platform(mc->core) != mPLATFORM_GBA) {
+        rb_raise(rb_eRuntimeError, "redraw draws a Game Boy Advance's picture");
+    }
+    renderer = ((struct GBA *)mc->core->board)->video.renderer;
+    for (y = 0; y < GBA_VIDEO_VERTICAL_PIXELS; y++) {
+        renderer->drawScanline(renderer, y);
+    }
+    renderer->finishFrame(renderer);
+    return self;
+}
+
+/* --------------------------------------------------------- */
 /* Core#scroll(n) — where background n is scrolled to          */
 /*                                                            */
 /* [across, down], in pixels. These registers are WRITE-ONLY  */
@@ -5802,6 +5833,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "sprites",     mgba_core_sprites, 0);
     rb_define_method(cCore, "palette",     mgba_core_palette, 0);
     rb_define_method(cCore, "video_ram",   mgba_core_video_ram, 0);
+    rb_define_method(cCore, "redraw",      mgba_core_redraw, 0);
     rb_define_method(cCore, "sprite_table", mgba_core_sprite_table, 0);
     rb_define_method(cCore, "sound_registers", mgba_core_sound_registers, 0);
     rb_define_method(cCore, "scroll",      mgba_core_scroll, 1);
