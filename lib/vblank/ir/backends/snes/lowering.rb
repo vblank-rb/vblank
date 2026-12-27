@@ -5634,8 +5634,11 @@ module VBlank
           # with a store after each. A pool's sprite is placed every pass with three such reads.
           # They are still read in order, so the one a game stops at is the interpreter's; a label's
           # place, which can never stop the game, is the one left to the end when it goes in R0.
+          # A sprite's place less the camera (#difference_in_place?) is subtracted straight into the
+          # number the placing routine reads it from.
           def runtime_call(name, args)
-            worked = args.each_index.reject { |i| halves_in_place(args[i]) || read_at_order_slot?(args[i]) }
+            apart = args.each_index.select { |i| name == "rt_sprite_place" && difference_in_place?(args[i]) }
+            worked = args.each_index.reject { |i| apart.include?(i) || halves_in_place(args[i]) || read_at_order_slot?(args[i]) }
             if (order = order_read_alone(args, worked))
               order.each do |i|
                 value(args[i])
@@ -5652,6 +5655,7 @@ module VBlank
             end
             args.each_with_index do |arg, i|
               next if worked.include?(i)
+              next emit_difference_in_place(arg, Memory.register(i)) if apart.include?(i)
               next emit_read_at_order_slot(arg, Memory.register(i)) if read_at_order_slot?(arg)
 
               halves = halves_in_place(arg)
@@ -5699,6 +5703,36 @@ module VBlank
 
             @asm.lda(slot_operand(slots.base, 2, true))
             @asm.sta(@asm.direct(at + 2))
+          end
+
+          # Whether +node+ takes a variable from a number that is read where it is: the camera taken
+          # from a sprite's place (Builder#finalize_tiled_camera).
+          def difference_in_place?(node)
+            node.is_a?(Node) && node.kind == :binop && node.op == :- && node.rhs.kind == :var_ref &&
+              !halves_in_place(node.rhs).nil? && (!halves_in_place(node.lhs).nil? || read_at_order_slot?(node.lhs))
+          end
+
+          # +node+ subtracted a half at a time into the working number at +at+, the borrow carried
+          # from the low half to the high one.
+          def emit_difference_in_place(node, at)
+            from = halves_in_place(node.lhs) || order_slot_halves(node.lhs)
+            less = halves_in_place(node.rhs)
+            @asm.sec
+            2.times do |half|
+              @asm.lda(from[half])
+              @asm.sbc(less[half])
+              @asm.sta(@asm.direct(at + (2 * half)))
+            end
+          end
+
+          # X readied for the slot that +node+ reads through a pool's order, and where its two
+          # halves are from there. A slot of two bytes is read so only where it is never below
+          # nought.
+          def order_slot_halves(node)
+            width = list_placed(node)[2]
+            slots = list_slots(node)
+            emit_order_slot_into_x(node)
+            [slot_operand(slots.base, 0, true), width == 2 ? @asm.imm(0) : slot_operand(slots.base, 2, true)]
           end
 
           # Whether working +node+ out writes no working number but R0: where a label is, or an
