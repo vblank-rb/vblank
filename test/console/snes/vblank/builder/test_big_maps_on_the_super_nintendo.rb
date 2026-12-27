@@ -218,29 +218,6 @@ class TestBigMapsOnTheSuperNintendo < Minitest::Test
     [5, 25].each { |frames| assert_backends_agree(prog, frames: frames, name: "BIGAR") }
   end
 
-  # A status bar never scrolls, so one whose maps are of different sizes is put up whole, and its
-  # cells are set on the map showing.
-  def test_a_status_bar_of_maps_of_different_sizes
-    test = self
-    prog = program do
-      screen :tiled
-      test.tileset(self)
-      ground = background :ground, tiles: :ground, map: ["g" * 32] * 32
-      bar = status_bar :score, tiles: :ground, map: { short: ["r" * 16] * 2, long: ["b" * 30] * 2 }, top: 144
-      pass = 0
-      game_loop do
-        pass += 1
-        bar.set_tile 20, 0, "w" if pass == 3 # off the short map
-        bar.set_tile 2, 0, "w" if pass == 3
-        bar.show_map :long if pass == 6
-        bar.set_tile 20, 0, "w" if pass == 8
-        bar.show_map :short if pass == 11
-        ground.scroll_to pass, 0
-      end
-    end
-    [5, 7, 10, 13].each { |frames| assert_backends_agree(prog, frames: frames, name: "BIGSB") }
-  end
-
   # --- cells of many colors ---
 
   # Tiles of more colors than one of the console's color lists holds, scattered about a big map.

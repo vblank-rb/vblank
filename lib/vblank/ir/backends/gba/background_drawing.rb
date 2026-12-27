@@ -217,7 +217,7 @@ module VBlank
 
           def emit_place_bar(node)
             bg = @layout.screen.backgrounds[node.name]
-            return if bg.nil? || @layout.screen.picture.scenery.none? { |each| each.name == node.name && each.bar? }
+            return if bg.nil? || !status_bar?(node.name)
 
             emit_bar_top(node, bg)
             emit_bar_covers(bg, node.covers) if node.covers
@@ -1999,6 +1999,8 @@ module VBlank
           # layer for free (no redrawing). Two layers scrolled at different speeds give
           # parallax. The offset is evaluated at run time from the game's scroll variables.
           def emit_scroll_background(node)
+            return emit_bar_view_along_map(node) if status_bar?(node.name)
+
             # In tile mode this names a real layer; outside it (a bitmap-mode program that
             # still declares a background) there's no tiled layer, so fall back to BG0 —
             # the scroll registers do nothing when that layer isn't on, matching the
@@ -2020,8 +2022,19 @@ module VBlank
             @primitives.store_halfword_acc(BG_VOFS_REGS[bg_num])
           end
 
-          # What a layer's scroll register holds for the map's corner at the screen's: nought, or in a
-          # border, the corner taken off.
+          # Whether the background +name+ is a status bar.
+          def status_bar?(name) = @layout.screen.picture.scenery.any? { |each| each.name == name && each.bar? }
+
+          # A status bar is placed by its top row (#emit_bar_registers) and never scrolls, so no
+          # scroll is written for it. One with maps of different sizes has a write each frame all
+          # the same, as a background with a big map does, for its cells to be brought in by: from
+          # the map's corner.
+          def emit_bar_view_along_map(node)
+            emit_view_along_map(Build.scroll_background(node.name, x: Build.int(0), y: Build.int(0)))
+          end
+
+          # What a layer's scroll register holds for the map's corner at the screen's: nought, or in
+          # a border, the corner taken off.
           def unscrolled(way) = @layout.border ? @layout.border.scroll_value(0, way) : 0
 
           # Bring a big map's view along, for the scroll write of +node+ — but for a background a
