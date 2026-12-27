@@ -23,8 +23,8 @@ module VBlank
     #++
     class Instrument
       # Built by Builder#instrument, wrapping the sample it plays. +cuts_last_note+ is for an
-      # `fm:` instrument on a console that sounds one recording at a time, where a new note would
-      # otherwise not be heard until the last had rung out.
+      # `fm:` instrument on a console that sounds one recording at a time and has no FM chip,
+      # where a new note would otherwise not be heard until the last had rung out.
       def initialize(builder, sample, cuts_last_note: false)
         @builder = builder
         @sample = sample
@@ -41,8 +41,12 @@ module VBlank
       # One note is a single tone, and several make a chord. Each note sounds on a voice of its
       # own, so the notes do not cut each other off.
       #
-      # A Game Boy Color and a Sega Genesis sound one recording at a time, so there a new note of
-      # an `fm:` instrument cuts off its last one, and a chord is heard as its first note.
+      # A Game Boy Color sounds one recording at a time, so there a new note of an `fm:`
+      # instrument cuts off its last one, and a chord is heard as its first note. A Sega Genesis
+      # plays an `fm:` instrument on its FM chip, so there the notes sound together. When all the
+      # chip's free voices are in use, a new note takes the oldest one, and a chord of more notes
+      # than those voices plays its first notes. A game that uses `sound_driver` plays the
+      # recording there too, one note at a time.
       #
       # ```ruby
       # piano.play(:C4, :E4, :G4, volume: :half)

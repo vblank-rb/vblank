@@ -293,8 +293,13 @@ module VBlank
       #
       # The consoles do not sound the same. A Game Boy Color plays a recording one bit at a time,
       # which is much rougher: a struck sound stays loud and then stops. It plays one recording at
-      # a time, while its square and noise voices can still sound. A Game Boy Color and a Sega
-      # Genesis cut off an instrument's last note as it starts a new one.
+      # a time, while its square and noise voices can still sound. A Game Boy Color cuts off an
+      # instrument's last note as it starts a new one.
+      #
+      # A Sega Genesis has an FM chip, which makes the sound from the same settings, in a song's
+      # part and from `play`. No recording of it goes in the cartridge, and notes sound together.
+      # Its times are the chip's nearest, so they can differ from the recording's. A game that uses
+      # `sound_driver` still plays the recording from `play`, one note at a time.
       #
       # * `name` - the instrument's name, as a symbol.
       # * `fm:` - the name of a built-in sound, or a Hash of settings, in place of a recording.

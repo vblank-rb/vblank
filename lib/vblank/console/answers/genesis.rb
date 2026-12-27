@@ -374,7 +374,13 @@ module VBlank
           sample: works("a recording is played on the FM chip's sixth voice, which can play a recording of eight " \
                         "bits. The sound processor sounds about 13300 samples a second, and plays each recording at " \
                         "the rate it was recorded at. Only one recording plays at a time, and a recording cannot " \
-                        "have a shape (`envelope:`). #{RECORDING_LOUDNESS}"),
+                        "have a shape (`envelope:`). #{RECORDING_LOUDNESS} " \
+                        "An instrument made with `fm:` is not a recording here: the FM chip makes it, on a " \
+                        "voice of its own for each note, at the volume of the play. So its notes sound together. " \
+                        "A chord of more notes than there are voices plays its first notes. " \
+                        "A game that uses `sound_driver` still plays it as a recording: a new note cuts off the last. " \
+                        "The chip has only certain rates, so a brightness fade can be a fifth longer or shorter " \
+                        "than `brightness_lasts:` asks."),
           instrument: works("see `sample`."),
           chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
           chip_effect: works("see `chip_song`.")
