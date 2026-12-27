@@ -63,23 +63,7 @@ module VBlank
             # into code that was counted somewhere else, no alternative to skip. Asked of
             # every place it was lowered from at once, so one awkward place speaks for all.
             def branch_free? = jumps.zero?
-
-            # Spans added and taken apart — one stretch of the emitted code against another.
-            # Both are still one place, so how many places is not part of this arithmetic.
-            def +(other) = with(instructions: instructions + other.instructions, jumps: jumps + other.jumps)
-            def -(other) = with(instructions: instructions - other.instructions, jumps: jumps - other.jumps)
-
-            # The same node, found lowered somewhere else as well. This is the one that adds
-            # a place, and #instructions_per_use is what the pair is kept for.
-            def merge_site(other)
-              with(instructions: instructions + other.instructions,
-                   jumps: jumps + other.jumps, times: times + other.times)
-            end
           end
-
-          # Nothing emitted and nowhere yet — what a node's span is measured against, and what
-          # a fresh accumulator for its nested nodes starts from.
-          ZERO = Emitted.new(instructions: 0, jumps: 0)
 
           # What each node emitted, keyed by the node itself. Valid once a lowering pass has
           # run; a node the pass never reached is absent rather than zero, which is the
@@ -102,8 +86,8 @@ module VBlank
           def initialize(emit)
             @emit = emit
             @emitted = {}.compare_by_identity
-            # One frame per node still being lowered, holding what its nested nodes have
-            # claimed so far. The innermost is last.
+            # What the nested nodes of each node still being lowered have claimed so far: two
+            # numbers a node, instructions then jumps, the innermost node's last.
             @nested = []
             @statement_spans = []
             @statement_bytes = {}.compare_by_identity
@@ -138,31 +122,47 @@ module VBlank
 
           # A statement's bytes over every place it was lowered from, and how many places.
           Bytes = Data.define(:total, :times) do
-            def merge_site(bytes) = with(total: total + bytes, times: times + 1)
+            def merge_site(bytes) = Bytes.new(total: total + bytes, times: times + 1)
             def per_use = times.zero? ? 0 : total / times
           end
           ZERO_BYTES = Bytes.new(total: 0, times: 0)
 
           # Lower +node+ (whatever the block does) and remember what it alone emitted.
+          #
+          # Every node of the program comes through here in every lowering, so what a node emitted
+          # is worked out in plain numbers and only what is kept is made into an object.
           def measure_node(node)
-            was = emitted_so_far
-            @nested.push(ZERO)
+            from = emitted_instructions
+            jumps_from = @emit.branches
+            @nested.push(0, 0)
             result = yield
+            inner_jumps = @nested.pop
             inner = @nested.pop
-            whole = emitted_so_far - was
+            whole = emitted_instructions - from
+            whole_jumps = @emit.branches - jumps_from
             # Tell whoever contains me that all of this is spoken for.
-            @nested[-1] += whole unless @nested.empty?
-            mine = whole - inner
-            had = @emitted[node]
-            @emitted[node] = had ? had.merge_site(mine) : mine
+            unless @nested.empty?
+              @nested[-2] += whole
+              @nested[-1] += whole_jumps
+            end
+            count_node(node, whole - inner, whole_jumps - inner_jumps)
             result
           end
 
           private
 
-          # Where the emit pass has got to, in the two things being counted. Subtracting one
-          # of these from a later one is what a node emitted between them.
-          def emitted_so_far = Emitted.new(instructions: @emit.pos / INSTRUCTION_BYTES, jumps: @emit.branches)
+          def emitted_instructions = @emit.pos / INSTRUCTION_BYTES
+
+          # Adds what +node+ alone emitted here to what it emitted at its other places.
+          def count_node(node, instructions, jumps)
+            had = @emitted[node]
+            unless had
+              @emitted[node] = Emitted.new(instructions: instructions, jumps: jumps)
+              return
+            end
+            @emitted[node] = Emitted.new(instructions: had.instructions + instructions,
+                                         jumps: had.jumps + jumps, times: had.times + 1)
+          end
         end
       end
     end
