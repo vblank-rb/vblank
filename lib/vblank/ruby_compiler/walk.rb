@@ -2702,7 +2702,7 @@ module VBlank
                    run.call(arguments, keywords)
                  end
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
-        @builder.record_sprite_start_again(answer, booted) if name == :sprite && @routine && receiver.equal?(@builder)
+        @builder.record_sprite_start_again(answer, booted) if name == :sprite && receiver.equal?(@builder) && (@routine || !library_walk?)
         @builder.note_sprite_made_in_branch(answer) if name == :sprite && receiver.equal?(@builder) && @played_depth.positive?
         # A verb that draws or records gives back the node it made, which VBlank's own code never
         # reads, but for the hooks a handle takes a node from and keeps (NODE_HANDING_VERBS).

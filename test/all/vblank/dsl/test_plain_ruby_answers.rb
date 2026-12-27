@@ -12450,4 +12450,50 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # A `sprite` line of the game loop runs each pass, so it is a new sprite at its `at:` each time.
+  def test_a_sprite_line_in_the_game_loop_starts_the_sprite_again_each_pass
+    agrees("sprite made and moved in the game loop", reads: %i[x], passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      x = 0
+      game_loop do
+        b = sprite :dot, at: [40, 30]
+        b.x += 2
+        x = b.x
+      end
+    end
+  end
+
+  def test_a_sprite_line_in_the_game_loop_starts_at_the_place_worked_out_each_pass
+    agrees("sprite made at a worked-out place in the game loop", reads: %i[x], passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      x = i = 0
+      game_loop do
+        i += 1
+        b = sprite :dot, at: [i, 30]
+        x = b.x
+      end
+    end
+  end
+
+  def test_a_sprite_line_in_a_test_of_the_game_loop_starts_the_sprite_only_where_it_runs
+    agrees("sprite made on one pass of the game loop, moved on the next", reads: %i[x], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      x = i = 0
+      b = nil
+      game_loop do
+        i += 1
+        if i == 2 || i == 5
+          b = sprite :dot, at: [i * 10, 30]
+        end
+        if b
+          b.x += 1
+          x = b.x
+        end
+      end
+    end
+  end
 end

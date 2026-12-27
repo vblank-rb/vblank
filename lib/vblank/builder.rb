@@ -1342,11 +1342,11 @@ module VBlank
     # How many statements #at_boot has been given. An internal hook, not a verb.
     def boot_count = @boot_inits.size
 
-    # A `sprite` line of a scene or `func` body is a new sprite in Ruby each time it runs, so the
-    # line sets the sprite's start state again where it runs: +booted+ is #boot_count before the
-    # line made +sprite+. State a game gives the sprite later, only allocated when a verb first
-    # uses it (a turn, a size, a list of colours, a layer), is added at the end of the build
-    # (#finish_remade_sprites). An internal hook of RubyCompiler::Walk, not a verb.
+    # A `sprite` line of the game loop, or of a scene or `func` body, is a new sprite in Ruby each
+    # time it runs, so the line sets the sprite's start state again where it runs: +booted+ is
+    # #boot_count before the line made +sprite+. State a game gives the sprite later, only allocated
+    # when a verb first uses it (a turn, a size, a list of colours, a layer), is added at the end of
+    # the build (#finish_remade_sprites). An internal hook of RubyCompiler::Walk, not a verb.
     def record_sprite_start_again(sprite, booted)
       # A sprite of a painted screen keeps where it was last drawn beside its place, which the
       # painter erases by: setting that again where the line runs leaves the old picture behind.
