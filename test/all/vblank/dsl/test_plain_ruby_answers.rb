@@ -1523,6 +1523,301 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- a Hash given a new literal in a loop the game plays ---
+
+  # The second round of the loop reads the Hash the first round made, at a line above that literal.
+  def test_a_hash_replaced_in_a_while_is_read_as_the_new_one_from_the_next_round
+    agrees("while: h[:a] read above h = { a: 4 }", reads: %i[m], passes: 3) do
+      m = n = 0
+      game_loop do
+        n += 1
+        m = n
+        h = { a: 1 }
+        while m < 90
+          m += h[:a]
+          h = { a: 4 }
+        end
+      end
+    end
+  end
+
+  def test_a_hash_replaced_on_two_sides_in_a_loop_is_read_as_each_round_left_it
+    agrees("loop do: h read, then one of two Hashes", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        h = { a: 1 }
+        loop do
+          s += h[:a]
+          if (m + n).even?
+            h = { a: 4, b: 2 }
+            s += h[:b]
+          else
+            h = { a: n }
+          end
+          m += 1
+          break if m >= 5
+        end
+      end
+    end
+  end
+
+  def test_a_hash_replaced_in_a_loop_is_read_through_a_lambda_and_a_test_for_nil
+    agrees("until: nil, then a Hash read by a lambda", reads: %i[s t], passes: 3) do
+      s = t = n = 0
+      pick = lambda { |from| from[:a] }
+      game_loop do
+        n += 1
+        m = n % 2
+        h = nil
+        g = { a: 1 }
+        until m >= 6
+          s += h[:a] if h
+          t += pick.call(g)
+          h = { a: m + 2 }
+          g = { a: 3 }
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_hash_replaced_in_a_counted_walk_the_game_plays_is_read_as_the_new_one
+    agrees("times of a game's number, and a loop inside it", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        h = { a: 1 }
+        (n + 2).times do
+          j = n % 2
+          while j < 3
+            s += h[:a]
+            h = { a: j + 5 }
+            j += 1
+          end
+        end
+      end
+    end
+  end
+
+  # Each call of a method has a Hash of its own, though the literal is on one line.
+  def test_a_hash_replaced_in_a_method_called_from_two_places_is_each_calls_own
+    agrees("a loop with h = { a: add }, in a method called twice", reads: %i[s t], passes: 3) do
+      def self.total(m, add)
+        h = { a: 1 }
+        t = 0
+        while m < 5
+          t += h[:a]
+          h = { a: add }
+          m += 1
+        end
+        t
+      end
+      s = t = n = 0
+      game_loop do
+        n += 1
+        s = total(n % 2, 4)
+        t = total(n % 2, 7)
+      end
+    end
+  end
+
+  # The nil a name holds before its first line is not a value given on the way round the loop.
+  def test_a_hash_first_given_in_the_loop_by_an_or_equals
+    agrees("g ||= { a: 5 } read, then g = { a: m }", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        while m < 5
+          g ||= { a: 5 }
+          s += g[:a]
+          g = { a: m }
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_hash_given_on_both_sides_of_a_test_is_given_at_the_read_below_them
+    agrees("h on both sides of an if, then a Hash of words below", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        while m < 5
+          h = if m.even?
+                { a: "AB" }
+              else
+                { a: "C" }
+              end
+          s += h[:a].length
+          h = { a: "XYZ" }
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_name_set_to_a_hash_on_both_sides_of_a_test_is_given_at_the_read_below_them
+    agrees("h = in both arms of an if, then a Hash of words below", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        while m < 5
+          if m.even?
+            h = { a: "AB" }
+          else
+            h = { a: "C" }
+          end
+          s += h[:a].length
+          h = { a: "XYZ" }
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_counter_in_a_hash_that_is_given_anew_below_counts
+    agrees("h[:hits] += 1, then h = { hits: 100 } in the loop", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        h = { hits: 10 }
+        while m < 5
+          h[:hits] += 1
+          s += h[:hits]
+          h = { hits: 100 } if m == 2
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_write_to_one_of_two_hashes_of_a_line_reaches_the_one_held
+    agrees("h[:a] = n and h[:a] += 1, h one of two Hashes", reads: %i[s t], passes: 4) do
+      s = t = n = 0
+      game_loop do
+        n += 1
+        h = { a: 1, b: 2 }
+        g = h
+        h = { a: 100, b: 3 } if n.even?
+        h[:a] += 1
+        h[:b] = n
+        s = (h[:a] * 100) + h[:b]
+        t = (g[:a] * 100) + g[:b]
+      end
+    end
+  end
+
+  # --- a second name for a Hash a loop makes again ---
+  # Ruby makes a new Hash each round, and the second name keeps the old one. VBlank keeps one.
+
+  def test_a_second_name_read_above_the_line_that_gives_it_reads_the_new_hash
+    known_gap("prev = cur, prev read above", gap: "a second name kept over rounds", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n
+        prev = { a: 100 }
+        while m < 8
+          cur = { a: m }
+          s += prev[:a]
+          prev = cur
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_second_name_given_under_a_test_reads_the_new_hash
+    known_gap("best = cur if, best read after", gap: "a second name kept over rounds", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        best = { a: 100 }
+        while m < 5
+          cur = { a: m + n }
+          best = cur if m == 2
+          m += 1
+        end
+        s += best[:a]
+      end
+    end
+  end
+
+  def test_a_second_name_read_in_the_round_that_gives_it_is_the_new_one
+    agrees("g = h, read below in the round", reads: %i[s t], passes: 3) do
+      s = t = n = 0
+      game_loop do
+        n += 1
+        m = n % 2
+        last = { a: 100 }
+        while m < 5
+          h = { a: m + n }
+          g = h
+          s += g[:a]
+          last = h
+          m += 1
+        end
+        t += last[:a]
+      end
+    end
+  end
+
+  def test_a_second_name_of_a_blocks_own_ends_with_its_round
+    agrees("g = h, both the block's own", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        (n + 2).times do |i|
+          h = { a: i + n }
+          g = h
+          s += g[:a] if i.even?
+        end
+      end
+    end
+  end
+
+  # Written-out rounds are not a loop the game plays, so nothing watches them.
+  def test_a_second_name_in_rounds_written_out_reads_the_new_hash
+    known_gap("3.times, prev = cur", gap: "a second name in written-out rounds", reads: %i[s], passes: 3) do
+      s = n = 0
+      game_loop do
+        n += 1
+        cur = { a: n }
+        3.times do |i|
+          prev = cur
+          cur = { a: n + i + 1 }
+          s += prev[:a]
+        end
+      end
+    end
+  end
+
+  # A method that answers its argument gives a second name too.
+  def test_a_second_name_a_method_answers_reads_the_new_hash
+    known_gap("prev = same(cur)", gap: "a second name a method answers", reads: %i[s], passes: 3) do
+      def self.same(held) = held
+      s = n = 0
+      game_loop do
+        n += 1
+        m = n
+        prev = { a: 100 }
+        while m < 8
+          cur = { a: m }
+          s += prev[:a]
+          prev = same(cur)
+          m += 1
+        end
+      end
+    end
+  end
+
   # --- a number a Hash is asked for ---
 
   def test_a_hash_asked_for_a_drawn_number_is_refused

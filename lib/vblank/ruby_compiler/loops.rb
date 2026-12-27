@@ -493,13 +493,21 @@ module VBlank
         @loops.push(frame)
         @played_depth += 1
         forget_known_fields!
-        yield
+        walk_round { yield }
       ensure
         @played_depth -= 1
         forget_known_fields!
         leave_loop(frame)
         unset = unset.reject { |local| set_before_jump?(answer, local.scope, local.name) } if runs_once
         unset_again(unset)
+      end
+
+      # Walks the lines of a loop the game plays, given as the block, and notes each Hash a line was
+      # built without that a line below gives the name it reads (LoopRounds).
+      def walk_round
+        given, missed = @builder.choices.loop_rounds.walk { yield }
+        missed.each { |known| @builder.choices.note_read_before_made(known) }
+        given
       end
 
       # --- while, until, loop ---
@@ -1640,7 +1648,7 @@ module VBlank
         @loops.push(frame)
         @played_depth += 1
         forget_known_fields!
-        yield
+        walk_round { yield }
       rescue Stopped
         nil
       ensure

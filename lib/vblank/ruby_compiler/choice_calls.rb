@@ -187,7 +187,8 @@ module VBlank
         [*arguments, *keywords.values].each { |given| unused_until_asked(given) }
         if assigns_by?(node, name)
           given = taken(arguments.last)
-          choice_dispatch(node, choice, wanted: false) { |object| choice_arm_call(node, object, name, [settled(given, node)], keywords) }
+          written = [*arguments[0...-1], settled(given, node)] # the keys of a `[]=` first
+          choice_dispatch(node, choice, wanted: false) { |object| choice_arm_call(node, object, name, written, keywords) }
           return settled(given, node)
         end
 

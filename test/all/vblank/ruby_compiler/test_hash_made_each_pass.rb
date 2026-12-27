@@ -227,6 +227,34 @@ class TestHashMadeEachPass < Minitest::Test
     end
   end
 
+  def test_words_in_a_new_hash_a_loop_reads_above_its_line_are_refused_in_plain_words
+    refused("h = { a: \"XYZ\" } below h[:a].length in a loop", /more than numbers and names/) do
+      m = t = 0
+      game_loop do
+        m += 1
+        h = { a: "AB" }
+        k = m
+        while k < 6
+          t += h[:a].length
+          h = { a: "XYZ" }
+          k += 1
+        end
+      end
+    end
+  end
+
+  def test_an_array_read_out_of_one_of_two_hashes_is_refused_in_plain_words
+    refused("h = { a: [1, 2] }, or { a: [4, 5] }, then h[:a][0]", /An Array in a Hash, where a name holds one of several Hashes/) do
+      m = zero = 0
+      once_a_frame(:keep) { zero += 1 if pressed(:a) }
+      game_loop do
+        h = { a: [1, 2] }
+        h = { a: [4, 5] } if zero == 0
+        m = h[:a][0]
+      end
+    end
+  end
+
   def test_a_reject_whose_test_the_game_works_out
     agrees("h.reject { value > n }", reads: %i[m o p], passes: 6) do
       h = { a: 1, b: 2, c: 5 }

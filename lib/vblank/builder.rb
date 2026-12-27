@@ -1735,6 +1735,8 @@ module VBlank
       end
     end
 
+    def recording_earlier? = @ruby_compiler_copies_set_earlier.to_i.positive? # :nodoc:
+
     # Records what the block records at +mark+, an earlier place, rather than where the builder
     # records now: just after the statement +mark+ names, in its container, however much was
     # recorded there since. Returns what the block returns.

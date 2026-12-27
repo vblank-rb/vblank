@@ -326,6 +326,8 @@ module VBlank
           present_other = met_goes_on ? present_met.select { |given_value| known_here?(given_value) } : present_since(noted)
         end
         set_other = unset_again(unset)
+        going_on = [(if_node if met_goes_on), (if_node.else if other_goes_on)].compact
+        @builder.choices.loop_rounds.note_branch(going_on, @builder.recording_container)
         # A side with nothing in it is no side: an `if` with an empty `else` jumps over it for nothing.
         if_node.else = nil if if_node.else&.children&.empty?
         # Neither side goes on to the line after: each left or stopped.

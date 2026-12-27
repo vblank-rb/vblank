@@ -285,6 +285,12 @@ for None ([`SomePBC`][13]). [Go][14] builds one such graph for all its allocatio
 that may share an Array, which is Steensgaard's. Both choices fit their use. A game's graph is
 tiny, so the exact method costs nothing.
 
+A loop the game plays is walked once, so a name read above a new Hash in the loop must hold what a
+later line of the round gives it. `loop_rounds.rb` notes such a read, and the build that follows
+makes the Hash before it: the loop's fixed point, reached by building again.
+One literal line is one Hash, which is the allocation-site abstraction. So a second name kept
+over rounds, as `prev = cur`, reads the newest numbers where Ruby keeps the old Hash: a known gap.
+
 ### 4. The kind of value, and nil
 
 *Files: `kinds.rb`, `mixed_kinds.rb`, `mixed_calls.rb`, `nil_places.rb`, `nil_calls.rb`,

@@ -72,6 +72,8 @@ module VBlank
         @found_choices = []
         @first_asked = {}
         @found_before = nil
+        @loop_rounds = LoopRounds.new
+        @line_hashes = {}
         @parts = {}.compare_by_identity
         @slots = {}.compare_by_identity
         @next = 0
@@ -137,15 +139,40 @@ module VBlank
         @unmade_readers = readers
       end
 
-      # The members the place at +site+ may hold, as far as the builds before and this one have seen, by number.
+      # The members the place at +site+ may hold, by number, as far as the builds before and this
+      # one have seen. The block is given the Hashes left out, where there are any.
       def members_at(site, pass_local: false)
         held = held_at(site)
+        held.each { |known| make_stand_in(known) if unmade_hash?(known) }
         # A place made in the pass is given its object in the pass: a Hash whose literal the walk
-        # has not met yet is not what it holds.
+        # has not met yet is not what it holds, unless a loop brings it round (LoopRounds).
         left_out = pass_local ? held.select { |known| unmade_hash?(known) } : []
+        yield left_out if block_given? && !left_out.empty?
         members = (held - left_out).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
         @first_asked[site] ||= members if left_out.empty?
         members
+      end
+
+      # The loops the game plays that the walk is inside.
+      attr_reader :loop_rounds
+
+      # A line of a loop read a name without the Hash at +known+, and a line below in the loop may
+      # have made it: the next build makes it before the read, with the keys it has here.
+      def note_read_before_made(known)
+        hash = @places.part_at(known.key) or return
+        site = @builder.hash_made_site(hash)
+        refuse_missed_hash!(site[2]) unless hash.each_value.all? { |item| plain_item?(item) }
+
+        @places.note_found(Places::LoopHash.new(path: known.key, site: site, items: hash.to_a.map(&:freeze).freeze))
+      end
+
+      # The one Hash that stands for what the literal known by +site+ makes, given the items of
+      # +hash+. Its variables are those of the literal's line (KnownHashes#start_made_hash_items), so
+      # it has one number too: for a walk taken back and done again, and for a line of a loop that
+      # reads it above the literal.
+      def line_hash(site, hash)
+        kept = (@line_hashes[site] ||= hash)
+        kept.equal?(hash) ? hash : kept.replace(hash)
       end
 
       # Is +known+ a Hash a literal makes, which the walk has not reached?
@@ -301,6 +328,26 @@ module VBlank
       end
 
       private
+
+      # Is +item+ one a build can start a variable as: a number, a name, true, false or nil?
+      def plain_item?(item) = [NilClass, TrueClass, FalseClass, Numeric, Symbol].any? { |kind| item.is_a?(kind) }
+
+      def refuse_missed_hash!(place)
+        raise Refused.not_built_with_fix(place, "A new Hash that holds more than numbers and names, given to a name in a loop " \
+                                                "below a line that reads it,",
+                                         why: "In the next round, that line reads the new Hash. The build cannot make this Hash before that line.",
+                                         fix: "To fix this, make the Hash above the loop under a name of its own, and give that name in the loop.")
+      end
+
+      # Makes the Hash at +known+ before the walk reaches its literal, where a build before found
+      # that a loop brings it round to a line above the literal. It has the literal's keys, so a
+      # read of it is a read of the variables the literal sets.
+      def make_stand_in(known)
+        found = @places.known_of(Places::LoopHash).find { |each| each.path == known.key } or return
+        stand_in = line_hash(found.site, found.items.to_h)
+        @builder.note_hash_made_in_walk(stand_in, found.site)
+        @places.note_made_hash(stand_in, found.path)
+      end
 
       def in_room_number(room, slot)
         first = slots(room).first
@@ -484,7 +531,9 @@ module VBlank
 
         # nil where no line met so far gives the place an object.
         def read
-          members = @builder.choices.members_at(@site, pass_local: !@counted)
+          members = @builder.choices.members_at(@site, pass_local: !@counted) do |left_out|
+            @builder.choices.loop_rounds.note_read_without(self, left_out) { |block| @builder.recording_inside?(block) }
+          end
           return nil if members.empty?
 
           choice = Choice.new(@handle, members, source: @site)
@@ -503,6 +552,7 @@ module VBlank
 
           value = ChoiceVariable.accepted(@builder, @site, value, place)
           @builder.choices.note_given(@site, value, place)
+          @builder.choices.loop_rounds.note_given(self, @builder.recording_container) unless @counted || @builder.recording_earlier?
           number = number_written(value)
           count_write(value, number) if @counted
           @handle.write_value(number)

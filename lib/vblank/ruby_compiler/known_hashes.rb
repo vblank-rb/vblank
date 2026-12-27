@@ -89,7 +89,7 @@ module VBlank
           refuse_not_built!(element, "`#{node.slice}`") if refused
 
           made[key] = item
-        end.tap do |made|
+        end.then do |made|
           copied = made.each_value.any? { |item| held_as_variable?(item) && !field_handle?(item) }
           made_by_line(node, made, copied: copied)
         end
@@ -118,11 +118,12 @@ module VBlank
       # set here (MadeHashKey).
       def made_by_line(node, hash, copied: false, kept_by_tests: {})
         site = @builder.variable_site([:made_hash, node.location.start_offset].freeze, place(node))
-        @builder.note_hash_made_in_walk(hash, site)
-        return hash if @builder.outside_frame?
+        return @builder.note_hash_made_in_walk(hash, site) if @builder.outside_frame?
 
         played_items = hash.each_value.any? { |item| played?(item) }
         @places.note_found(Places::MadeHashKey.new(site: site)) if copied && (played_items || kept_by_tests.any?)
+        hash = @builder.choices.line_hash(site, hash) if made_hash_kept?(site)
+        @builder.note_hash_made_in_walk(hash, site)
         if made_hash_kept?(site)
           start_made_hash_items(node, hash, site)
           start_keys_by_tests(node, hash, kept_by_tests)
@@ -158,7 +159,7 @@ module VBlank
       # the Hash again each time the line runs, so each item starts again as the literal gives it.
       # The variables are the same ones each time, named by the line.
       def start_made_hash_items(node, hash, site)
-        @places.note_made_hash(hash, [:"hash_made_on_line_#{node.location.start_line}_column_#{node.location.start_column}"])
+        @places.note_made_hash(hash, [made_hash_path_name(node, site)])
         items = hash.dup
         hash.each_key { |key| hash[key] = made_item_start(node, items.fetch(key)) }
         # An Array item is a room the literal made: it is not a variable, and a line that changes it
@@ -169,6 +170,14 @@ module VBlank
         note_made_hash_items_scratch(node, hash, items)
         (played_present_keys(hash) - items.keys).each { |key| start_key_absent(node, hash, key) }
         note_hash_made_in_play(node, hash, items)
+      end
+
+      # The name a Hash made at +node+ is reached by (Places#note_made_hash): its line, column and
+      # the calls that reach the line, since each call of a method has a Hash of its own.
+      private def made_hash_path_name(node, site)
+        calls = site.last.flatten
+        called = "_called_at_#{calls.join('_')}" unless calls.empty?
+        :"hash_made_on_line_#{node.location.start_line}_column_#{node.location.start_column}#{called}"
       end
 
       # The item variables of a Hash made at +node+. Where the Hash lives no longer than the call

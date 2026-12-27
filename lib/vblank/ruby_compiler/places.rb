@@ -300,6 +300,11 @@ module VBlank
       # (KnownHashes#start_made_hash_items).
       MadeHashKey = Data.define(:site)
 
+      # A Hash a literal makes in a loop the game plays, that a line of the loop above the literal
+      # reads in the next round: the part's +path+, the literal's +site+ and its +items+ as
+      # [key, what it starts as] pairs (Choices#note_read_before_made).
+      LoopHash = Data.define(:path, :site, :items)
+
       # The name of the field that says whether a Hash holds +key+ while the game plays (the item at
       # +key+ has the name +key+ itself). A Hash whose key the game adds or deletes has one of these
       # for the key, a flag that starts as Ruby's `key?` of the Hash setup made (KnownHashes).
@@ -534,6 +539,15 @@ module VBlank
 
         key && make_array_room(array, @paths[array] ||= key.path, place)
       end
+
+      # A read of an Array out of one of several Hashes would need its room found through the Hash,
+      # which is not built.
+      def refuse_room_of_chosen_hash!(object, start, place)
+        return unless object.instance_of?(Hash) && PooledArray === start
+
+        raise Refused.not_built_yet(place, "An Array in a Hash, where a name holds one of several Hashes,")
+      end
+      private :refuse_room_of_chosen_hash!
 
       # Makes the pool of each Array setup holds that has things drawn as sprites and that no line
       # of the game met. Setup's places still hold it, so Ruby holds its things, and they are
@@ -1989,6 +2003,7 @@ module VBlank
         start = Places.field_start(object, name)
         return @variables[key] if @variables.key?(key)
 
+        refuse_room_of_chosen_hash!(object, start, place)
         drawn = copied_number?(start)
         start = copy_of_shared_variable(start, object, name) if shared_variable?(start)
 
