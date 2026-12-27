@@ -1,112 +1,151 @@
 # frozen_string_literal: true
 
 require "test_helper"
-
-# Work for a game's setup to do: many calls to methods written in C (Integer#+, Array#[]), as unpacking
-# a data pack does.
-module SetupTraceWork
-  def self.add(left, right) = left + right
-  def self.at(list, index) = list[index]
-
-  # Calls of methods written in Ruby as well as C ones, as unpacking a data pack does.
-  def self.unpack(count)
-    bytes = Array.new(count) { |i| add(i * 7, 0) & 255 }
-    total = 0
-    index = 0
-    while index < count
-      total = add(total, add(at(bytes, index), at(bytes, index) >> 2))
-      index += 1
-    end
-    total
-  end
-end
+require "open3"
+require "tmpdir"
 
 # What a game's setup costs to build when it makes many calls. The compiler watches setup for the
 # objects whose `initialize` runs (PerFrameVerbs#recording_initialized), and that watch must cost in
 # step with the initializes, never with the calls.
+#
+# What is counted is how many times the block of a TracePoint runs while the game builds, in a Ruby
+# of its own, where the only traces are the build's.
 class TestSetupTraceCost < Minitest::Test
-  UNPACKED = 300_000
+  RUBY = RbConfig.ruby
+  LIB = VBlank.root.join("lib").to_s
 
-  # The work in the build may take this many times what plain Ruby takes for it, and a little over for
-  # the noise of a short run. A block run for every Ruby or C call costs over seven times; one run for
-  # each `initialize` that runs stays inside this.
-  SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST = 3
-  NOISE_SECONDS = 0.05
+  UNPACKED = 20_000
 
-  # Each round times plain Ruby, an empty build and the build with the work one after the other,
-  # so a machine busy during a round slows all three together. Another process's work in the middle
-  # of one round can still skew it, so the test passes if any round is inside the limit: a build
-  # whose watch costs per call is over it in every round.
-  ROUNDS = 3
+  # How many more times a trace may run for the work than for a build without it. The work makes
+  # over 100,000 calls, and a watch run for each runs as many times.
+  MORE_TRACE_RUNS_AT_MOST = 1_000
 
-  def test_a_setup_of_many_c_calls_builds_close_to_the_speed_of_plain_ruby
-    assert_setup_close_to_plain_ruby { |count| build_with_setup(count) }
+  # The script that builds the game named by its first argument, without its work and with it, and
+  # prints the trace runs of each. A game reads its own file, so it is a file.
+  COUNTS_TRACE_RUNS = <<~'SCRIPT'
+    module CountedTraces
+      class << self
+        attr_accessor :runs
+      end
+      self.runs = 0
+
+      def new(*events, &run)
+        return super(*events) unless run
+
+        super(*events) do |point|
+          CountedTraces.runs += 1
+          run.call(point)
+        end
+      end
+    end
+    TracePoint.singleton_class.prepend(CountedTraces)
+
+    require "vblank"
+
+    # Calls of methods written in C (Integer#+, Array#[]) and in Ruby, as unpacking a data pack makes.
+    module SetupTraceWork
+      def self.add(left, right) = left + right
+      def self.at(list, index) = list[index]
+
+      def self.unpack(count)
+        bytes = Array.new(count) { |i| add(i * 7, 0) & 255 }
+        total = 0
+        index = 0
+        while index < count
+          total = add(total, add(at(bytes, index), at(bytes, index) >> 2))
+          index += 1
+        end
+        total
+      end
+    end
+
+    def build_with_setup(count)
+      VBlank.game("COST", consoles: %i[gba]) do
+        screen :bitmap
+        SetupTraceWork.unpack(count)
+        x = 0
+        game_loop { x += 1 }
+      end.program
+    end
+
+    def build_with_block_line_only_read(count)
+      VBlank.game("COST", consoles: %i[gba]) do
+        screen :bitmap
+        part :play
+        totals = Array.new(1) { SetupTraceWork.unpack(count) & 7 }
+        x = 0
+        game_loop do
+          x += totals[0]
+          start_over :play if x == 99
+        end
+      end.program
+    end
+
+    def build_with_block_line_and_no_start_over(count)
+      VBlank.game("COST", consoles: %i[gba]) do
+        screen :bitmap
+        part :play
+        totals = Array.new(1) { SetupTraceWork.unpack(count) & 7 }
+        game_loop { totals[0] += 1 }
+      end.program
+    end
+
+    def build(name, count)
+      case name
+      when "setup" then build_with_setup(count)
+      when "block_line_only_read" then build_with_block_line_only_read(count)
+      when "block_line_and_no_start_over" then build_with_block_line_and_no_start_over(count)
+      end
+    end
+
+    def trace_runs
+      before = CountedTraces.runs
+      yield
+      CountedTraces.runs - before
+    end
+
+    name, unpacked = ARGV[0], Integer(ARGV[1])
+    build(name, 0) # sets what a process sets once
+    empty = trace_runs { build(name, 0) }
+    built = trace_runs { build(name, unpacked) }
+    puts "runs #{empty} #{built}"
+  SCRIPT
+
+  def test_a_setup_of_many_c_calls_runs_no_trace_for_them
+    assert_no_trace_run_for_each_call("setup")
   end
 
   # Which part of the game an object belongs to is asked of a line `name = call { ... }`, by
   # watching every call the line makes. A game that puts a part back asks only about the objects it
   # changes, and this one only reads what the line gave.
-  def test_a_line_given_a_block_whose_object_is_only_read_builds_close_to_the_speed_of_plain_ruby
-    assert_setup_close_to_plain_ruby { |count| build_with_block_line_only_read(count) }
+  def test_a_line_given_a_block_whose_object_is_only_read_runs_no_trace_for_its_calls
+    assert_no_trace_run_for_each_call("block_line_only_read")
   end
 
   # No part is put back or kept here, so nothing asks which part the changed object is in.
-  def test_a_line_given_a_block_builds_close_to_the_speed_of_plain_ruby_where_no_part_is_put_back
-    assert_setup_close_to_plain_ruby { |count| build_with_block_line_and_no_start_over(count) }
+  def test_a_line_given_a_block_runs_no_trace_for_its_calls_where_no_part_is_put_back
+    assert_no_trace_run_for_each_call("block_line_and_no_start_over")
   end
 
   private
 
-  # The build the block makes with its work given, against the same build with none and the work in
-  # plain Ruby.
-  def assert_setup_close_to_plain_ruby
-    rounds = Array.new(ROUNDS) do
-      plain = seconds { SetupTraceWork.unpack(UNPACKED) }
-      empty = seconds { yield 0 }
-      built = seconds { yield UNPACKED }
-      [built - empty, plain]
+  def assert_no_trace_run_for_each_call(name)
+    empty, built = trace_runs_of(name)
+
+    assert_operator built - empty, :<=, MORE_TRACE_RUNS_AT_MOST,
+                    "traces ran #{built} times to build the game with its work against #{empty} times without it"
+  end
+
+  def trace_runs_of(name)
+    Dir.mktmpdir do |folder|
+      path = File.join(folder, "game.rb")
+      File.write(path, COUNTS_TRACE_RUNS)
+      output, status = Open3.capture2e(RUBY, "-I", LIB, path, name, UNPACKED.to_s)
+      assert_predicate status, :success?, output
+      line = output.lines.grep(/\Aruns /).last
+      refute_nil line, output
+      line.split.last(2).map(&:to_i)
     end
-    work, plain = rounds.min_by { |round_work, round_plain| round_work - (round_plain * SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST) }
-    assert_operator work, :<, plain * SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST + NOISE_SECONDS,
-                    "setup's work took #{work.round(2)} s to build against #{plain.round(2)} s in plain Ruby, " \
-                    "in the best of #{ROUNDS} rounds"
-  end
-
-  def build_with_block_line_only_read(count)
-    VBlank.game("COST", consoles: %i[gba]) do
-      screen :bitmap
-      part :play
-      totals = Array.new(1) { SetupTraceWork.unpack(count) & 7 }
-      x = 0
-      game_loop do
-        x += totals[0]
-        start_over :play if x == 99
-      end
-    end.program
-  end
-
-  def build_with_block_line_and_no_start_over(count)
-    VBlank.game("COST", consoles: %i[gba]) do
-      screen :bitmap
-      part :play
-      totals = Array.new(1) { SetupTraceWork.unpack(count) & 7 }
-      game_loop { totals[0] += 1 }
-    end.program
-  end
-
-  def build_with_setup(count)
-    VBlank.game("COST", consoles: %i[gba]) do
-      screen :bitmap
-      SetupTraceWork.unpack(count)
-      x = 0
-      game_loop { x += 1 }
-    end.program
-  end
-
-  def seconds
-    started = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
-    yield
-    Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - started
   end
 end
 
