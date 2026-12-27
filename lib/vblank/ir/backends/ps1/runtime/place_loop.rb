@@ -47,7 +47,8 @@ module VBlank
             # The record of a `draw_place` line, a word each, in this order.
             LINE_FIELDS = %i[stretch distance offset_x offset_y near rounding shift points
                              points_end kept faces records records_end slots pictures
-                             last_picture middle_x middle_y focal both_sides spans].freeze
+                             last_picture middle_x middle_y focal both_sides spans
+                             coarse_cut_mask].freeze
 
             # A face's record (PlaceFaces#records) and its node in the drawing list: a header, the
             # picture's window, and the nine words of a textured quadrangle.
@@ -63,8 +64,13 @@ module VBlank
             MARK_HIGH = 0x4000
 
             # How far past the window's side, in pixels, a face cut at the near limit must lie
-            # before it is passed over uncut: more than the rounding of its cut corners moves them.
+            # before it is passed over uncut: more than the rounding of its cut corners moves them,
+            # on every line whose cuts are not coarse (Lowering#coarse_cut_mask).
             OUT_OF_VIEW_MARGIN = 8
+
+            # How far ahead, in the chip's units, a face's first corner can be for the face still to
+            # be tested against the window's sides before it is cut (#emit_out_of_view_rejected).
+            OUT_OF_VIEW_FARTHEST_DEPTH = 1 << 22
 
             # The window's sides as .emit_out_of_view_rejected asks of them: the window's corner
             # that names it (0 the near one, 1 the far one), the axis of a turned corner it bounds
@@ -851,8 +857,6 @@ module VBlank
               asm.nop
               asm.lw(:t0, line_offset(:points), :a3)
               asm.move(:a2, :zero) # a bit for each corner behind
-              asm.move(:t2, :zero) # above nought once a turned number is past sixteen bits
-              asm.li(:t4, 0x8000)
               PlaceDrawing::CORNERS.times do |k|
                 asm.lw(:t1, stack + POINT_OFFSET_BYTES + (k * 4), :fp)
                 asm.nop
@@ -872,9 +876,6 @@ module VBlank
                 turned = stack + TURNED_OFFSET_BYTES + (k * TURNED_BYTES)
                 [:v0, :v1, :a0].each_with_index do |register, i|
                   asm.sw(register, turned + (i * 4), :fp)
-                  asm.addu(:t3, register, :t4)
-                  asm.srl(:t3, :t3, 16)
-                  asm.or(:t2, :t2, :t3)
                 end
                 asm.lw(:v0, stack + SXY_OFFSET_BYTES + (k * 4), :fp)
                 asm.li(:v1, BEHIND)
@@ -896,14 +897,33 @@ module VBlank
             # so a face with its corners past it, behind the near limit or in front, is past it
             # everywhere. A corner X across and Z ahead is past the side that lands on E pixels
             # from the middle where H * X is beyond E * Z, H the chip's distance to the screen
-            # (PlaceFaces.projection_distance). a3 = the line, t2 nought where every turned
-            # number is in sixteen bits, so that neither product overflows; a face with one
-            # that is not is cut as any other. The window is read as the loop holds it, with the
-            # box's bias: its near corner in s7, its far one at FAR_OFFSET_BYTES. The copy on
-            # the stack at CLIP_OFFSET_BYTES lies under the turned corners by now.
+            # (PlaceFaces.projection_distance).
+            #
+            # Two kinds of face are not tested, and are cut as any other.
+            #
+            # - One whose first corner is OUT_OF_VIEW_FARTHEST_DEPTH ahead or more. A face can be
+            #   any distance ahead, where E * Z passes thirty-two bits and a face in view would be
+            #   passed over. Where the first corner is nearer, a face with any part in view has its
+            #   corners within the place's width of that corner and of each other, so neither
+            #   product reaches 2 to the 30th, even at the narrowest view. A product that
+            #   overflows can then only be of a face with nothing to draw.
+            # - One with a corner behind (a2, a bit for each) on a line whose cuts are coarse
+            #   (coarse_cut_mask all ones). A cut corner is rounded, by less than three of the
+            #   chip's units across and down, which at a near limit of few units is many pixels.
+            #
+            # a3 = the line. The window is read as the loop holds it, with the box's bias: its near
+            # corner in s7, its far one at FAR_OFFSET_BYTES. The copy on the stack at
+            # CLIP_OFFSET_BYTES lies under the turned corners by now.
             def emit_out_of_view_rejected(asm, places)
               stack = places.stack
-              asm.bne(:t2, :zero, "rt_place_cut_in_view")
+              asm.lw(:t3, stack + TURNED_OFFSET_BYTES + 8, :fp) # the first corner's depth
+              asm.lui(:t4, OUT_OF_VIEW_FARTHEST_DEPTH >> 16)
+              asm.slt(:t3, :t3, :t4)
+              asm.beq(:t3, :zero, "rt_place_cut_in_view")
+              asm.lw(:t3, line_offset(:coarse_cut_mask), :a3)
+              asm.nop
+              asm.and(:t3, :t3, :a2)
+              asm.bne(:t3, :zero, "rt_place_cut_in_view")
               asm.lw(:t3, line_offset(:distance), :a3)
               VIEW_SIDES.each_with_index do |(corner, axis, past), side|
                 emit_view_side_pixel(asm, places, corner, axis, past)

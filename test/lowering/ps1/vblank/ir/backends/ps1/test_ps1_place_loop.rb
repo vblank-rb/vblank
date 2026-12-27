@@ -131,6 +131,58 @@ class TestPS1PlaceLoop < Minitest::Test
     end
   end
 
+  # Four faces that each run from ahead to behind the viewer with only their last corner in view:
+  # one to the left, one to the right, one below and one above. Each is drawn alone, so that no
+  # other covers what it would lose by being passed over.
+  LAST_CORNER_IN_VIEW = Ractor.make_shareable(
+    [[[-1.0, 0.5, 2.0], [-1.0, 0.5, -1.0], [-1.0, -0.5, -1.0], [0.0, -0.2, 2.0]], # left
+     [[1.0, 0.5, 2.0], [1.0, 0.5, -1.0], [1.0, -0.5, -1.0], [0.0, -0.2, 2.0]],    # right
+     [[-0.5, -0.9, 2.0], [0.5, -0.9, 2.0], [0.5, -0.9, -1.0], [0.0, 0.0, 2.0]],   # below
+     [[-0.5, 0.9, 2.0], [0.5, 0.9, 2.0], [0.5, 0.9, -1.0], [0.0, 0.0, 2.0]]]      # above
+  )
+
+  def test_a_face_cut_at_the_near_limit_with_only_its_last_corner_in_view
+    line = { window: [100, 70, 220, 170], both_sides: true }
+    LAST_CORNER_IN_VIEW.each do |points|
+      assert_loop_draws_as_interpreter(points: points, lines: [line], frames: 2)
+    end
+  end
+
+  # A floor and a ceiling that run behind the viewer, whose far edges slide across the window's
+  # bottom and top a third of a pixel a frame as the viewer rises, so that each is for some frames
+  # only a row or two inside the window.
+  def test_a_face_cut_at_the_near_limit_a_pixel_inside_the_window
+    floor = [[-0.5, -0.5625, 2.0], [0.5, -0.5625, 2.0], [0.5, -0.5625, -1.0], [-0.5, -0.5625, -1.0]]
+    ceiling = [[-0.5, 0.6625, -1.0], [0.5, 0.6625, -1.0], [0.5, 0.6625, 2.0], [-0.5, 0.6625, 2.0]]
+    assert_loop_draws_as_interpreter(points: floor + ceiling,
+                                     faces: [[0, 1, 2, 3], [4, 5, 6, 7]],
+                                     lines: [{ window: [100, 70, 220, 170], both_sides: true }],
+                                     step: [0.0, 0.0, 0.004], frames: 24)
+  end
+
+  # A square thousands of wholes ahead through the narrowest views, every corner in front and
+  # marked only for its depth. It is in view, though its numbers are too big for the test that
+  # passes over a face out of view, which only a face with a corner behind may take.
+  def test_a_face_far_past_the_chips_depth_seen_through_a_narrow_view
+    square = [[-7.0, 7.0, 3300.0], [7.0, 7.0, 3300.0], [7.0, -7.0, 3300.0], [-7.0, -7.0, 3300.0]]
+    %i[none every_16_pixels].each do |perspective|
+      assert_loop_draws_as_interpreter(points: square, frames: 3,
+                                       lines: [{ view_angle: 10, perspective: perspective }])
+    end
+  end
+
+  # A face a few thousandths of a whole across, at a near limit so close that the numbers the chip
+  # turns are a few units deep, with two far points that leave the place fewer fraction bits. A
+  # corner cut there is rounded by many pixels, so the face may not be passed over before it is
+  # cut, though its own corners are all past the window.
+  def test_a_tiny_face_at_a_near_limit_so_close_that_a_cut_rounds_by_pixels
+    unit = 1.0 / 512
+    face = [[-3, -2, 2], [0, -5, 6], [-2, -1, 1]].map { |point| point.map { |n| n * unit } }
+    far_points = [[60.0, 0.0, 0.0], [-60.0, 0.0, 0.0]]
+    assert_loop_draws_as_interpreter(points: face + far_points, faces: [[0, 1, 2, 2]], frames: 3,
+                                     lines: [{ near: 0.002, both_sides: true }])
+  end
+
   # A floor wider than the chip can put on a screen, running behind the viewer: its corners ahead
   # are past the chip's reach and those behind are marked so, and it is still on the screen.
   def test_a_floor_past_the_chips_reach_and_behind_the_viewer

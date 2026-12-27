@@ -122,7 +122,18 @@ module VBlank
                 last_picture: line.pictures.to_a.length - 1, middle_x: view.middle_x,
                 middle_y: view.middle_y, focal: distance * PlaceDrawing::SUBPIXEL,
                 both_sides: view.both_sides,
-                spans: view.perspective }.fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
+                spans: view.perspective,
+                coarse_cut_mask: coarse_cut_mask(PlaceFaces.near_depth(view.near, bits), distance) }
+                .fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
+            end
+
+            # All ones where a cut's rounding is too coarse for the loop to pass over a face out of
+            # view before cutting it: where rounding a cut corner at +near_depth+, by less than
+            # three units across, can move it as far as the margin that test leaves, at the chip's
+            # distance to the screen +distance+. Nought otherwise.
+            def coarse_cut_mask(near_depth, distance)
+              margin = Runtime::PlaceLoop::OUT_OF_VIEW_MARGIN - 1
+              near_depth * margin < 3 * distance ? -1 : 0
             end
 
             # What makes two lines read the same records: their place and pictures, and in
