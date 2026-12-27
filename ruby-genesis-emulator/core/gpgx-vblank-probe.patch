@@ -1,6 +1,6 @@
 --- a/core/m68k/m68kcpu.c
 +++ b/core/m68k/m68kcpu.c
-@@ -19,6 +19,94 @@ extern int vdp_68k_irq_ack(int int_level);
+@@ -19,6 +19,138 @@ extern int vdp_68k_irq_ack(int int_level);
  #include "m68kcpu.h"
  #include "m68kops.h"
  
@@ -9,6 +9,35 @@
 +   is kept until the first time it is asked for. probe_profile_take hands over what was counted
 +   since it last was, each address as a little-endian word of 32 bits and one of 64. */
 +#include <stdlib.h>
++
++/* THE PROBE PATCH: the room for every record of the probe's, in this file and the others, comes from here, so
++   that it can all be given back. Each console is a copy of this library of its own, and unloading a library
++   leaves the heap as it is: retro_deinit frees the records (probe_m68k_release and its neighbours).
++   probe_records_held counts those allocated and not yet freed, for a test to ask (the memory 0x8012).
++   probe_record_free hands back NULL for the caller's pointer. */
++unsigned int probe_records_held = 0;
++
++void *probe_record_zeroed(size_t count, size_t size)
++{
++  void *record = calloc(count, size);
++  if (record) probe_records_held++;
++  return record;
++}
++
++void *probe_record_resize(void *record, size_t bytes)
++{
++  void *resized = realloc(record, bytes);
++  if (!record && resized) probe_records_held++;
++  return resized;
++}
++
++void *probe_record_free(void *record)
++{
++  if (record) probe_records_held--;
++  free(record);
++  return NULL;
++}
++
 +static unsigned long long *probe_spent = NULL;
 +static unsigned int *probe_touched = NULL;
 +static unsigned int probe_touched_count = 0;
@@ -28,11 +57,11 @@
 +  unsigned int n, byte, size = probe_touched_count * 12;
 +  if (!probe_spent)
 +  {
-+    probe_spent = calloc(1 << 24, sizeof(*probe_spent));
-+    probe_touched = calloc(1 << 24, sizeof(*probe_touched));
++    probe_spent = probe_record_zeroed(1 << 24, sizeof(*probe_spent));
++    probe_touched = probe_record_zeroed(1 << 24, sizeof(*probe_touched));
 +    return 0;
 +  }
-+  probe_profile_bytes = realloc(probe_profile_bytes, size + 12);
++  probe_profile_bytes = probe_record_resize(probe_profile_bytes, size + 12);
 +  for (n = 0; n < probe_touched_count; n++)
 +  {
 +    unsigned int address = probe_touched[n];
@@ -65,7 +94,7 @@
 +
 +unsigned char *probe_watched_bitmap(void)
 +{
-+  if (!probe_watched) probe_watched = calloc(1 << 21, 1);
++  if (!probe_watched) probe_watched = probe_record_zeroed(1 << 21, 1);
 +  return probe_watched;
 +}
 +
@@ -73,7 +102,7 @@
 +{
 +  unsigned int byte;
 +  unsigned char *entry;
-+  if (!probe_arrival_log) probe_arrival_log = malloc((size_t)PROBE_ARRIVALS_MAX * 12);
++  if (!probe_arrival_log) probe_arrival_log = probe_record_resize(NULL, (size_t)PROBE_ARRIVALS_MAX * 12);
 +  if (probe_arrival_count >= PROBE_ARRIVALS_MAX) { probe_arrival_dropped++; return; }
 +  entry = probe_arrival_log + (size_t)probe_arrival_count * 12;
 +  for (byte = 0; byte < 4; byte++) entry[byte] = address >> (byte * 8);
@@ -84,7 +113,7 @@
 +unsigned int probe_arrivals_take(void)
 +{
 +  unsigned int n, size = 4 + probe_arrival_count * 12;
-+  probe_arrival_bytes = realloc(probe_arrival_bytes, size);
++  probe_arrival_bytes = probe_record_resize(probe_arrival_bytes, size);
 +  for (n = 0; n < 4; n++) probe_arrival_bytes[n] = probe_arrival_dropped >> (n * 8);
 +  if (probe_arrival_count) memcpy(probe_arrival_bytes + 4, probe_arrival_log, (size_t)probe_arrival_count * 12);
 +  probe_arrival_count = 0;
@@ -92,10 +121,25 @@
 +  return size;
 +}
 +
++/* THE PROBE PATCH: the 68000's records given back, and its counts to nothing. What is looked at before anything
++   is recorded (probe_spent, probe_watched) goes first. */
++void probe_m68k_release(void)
++{
++  probe_spent = probe_record_free(probe_spent);
++  probe_touched = probe_record_free(probe_touched);
++  probe_profile_bytes = probe_record_free(probe_profile_bytes);
++  probe_watched = probe_record_free(probe_watched);
++  probe_arrival_log = probe_record_free(probe_arrival_log);
++  probe_arrival_bytes = probe_record_free(probe_arrival_bytes);
++  probe_touched_count = 0;
++  probe_arrival_count = 0;
++  probe_arrival_dropped = 0;
++}
++
  /* ======================================================================== */
  /* ================================= DATA ================================= */
  /* ======================================================================== */
-@@ -268,7 +356,9 @@ void m68k_run(unsigned int cycles)
+@@ -268,7 +400,9 @@ void m68k_run(unsigned int cycles)
    /* Make sure we're not stopped */
    if (CPU_STOPPED)
    {
@@ -105,7 +149,7 @@
      return;
    }
  
-@@ -297,6 +387,10 @@ void m68k_run(unsigned int cycles)
+@@ -297,6 +431,10 @@ void m68k_run(unsigned int cycles)
  #endif
  
      /* Decode next instruction */
@@ -116,7 +160,7 @@
      REG_IR = m68ki_read_imm_16();
  
      /* 68K bus access refresh delay (Mega Drive / Genesis specific) */
-@@ -309,6 +403,7 @@ void m68k_run(unsigned int cycles)
+@@ -309,6 +447,7 @@ void m68k_run(unsigned int cycles)
      /* Execute instruction */
      m68ki_instruction_jump_table[REG_IR]();
      USE_CYCLES(CYC_INSTRUCTION[REG_IR]);
@@ -269,7 +313,7 @@
    INT32   dt_tab[8][32];  /* DeTune table         */
  
  } FM_ST;
-@@ -779,13 +780,65 @@ INLINE void CSMKeyControll(FM_CH *CH)
+@@ -779,13 +780,68 @@ INLINE void CSMKeyControll(FM_CH *CH)
    ym2612.OPN.SL3.key_csm = 1;
  }
  
@@ -287,6 +331,9 @@
 +#define PROBE_TIMER_ENTRIES (1 << 20)
 +extern unsigned long long probe_clock_base;
 +extern int probe_fm_batch_start, probe_fm_ratio, probe_fm_flush;
++extern void *probe_record_zeroed(size_t count, size_t size);
++extern void *probe_record_resize(void *record, size_t bytes);
++extern void *probe_record_free(void *record);
 +static unsigned char *probe_timer_log = NULL;
 +static unsigned int probe_timer_count = 0;
 +static unsigned int probe_timer_dropped = 0;
@@ -313,11 +360,11 @@
 +  unsigned int n, size;
 +  if (!probe_timer_log)
 +  {
-+    probe_timer_log = malloc((size_t)PROBE_TIMER_ENTRIES * 12);
++    probe_timer_log = probe_record_resize(NULL, (size_t)PROBE_TIMER_ENTRIES * 12);
 +    return 0;
 +  }
 +  size = 4 + probe_timer_count * 12;
-+  probe_timer_overflows_bytes = realloc(probe_timer_overflows_bytes, size);
++  probe_timer_overflows_bytes = probe_record_resize(probe_timer_overflows_bytes, size);
 +  for (n = 0; n < 4; n++) probe_timer_overflows_bytes[n] = probe_timer_dropped >> (n * 8);
 +  if (probe_timer_count) memcpy(probe_timer_overflows_bytes + 4, probe_timer_log, (size_t)probe_timer_count * 12);
 +  probe_timer_count = 0;
@@ -336,7 +383,7 @@
        /* set status (if enabled) */
        if (ym2612.OPN.ST.mode & 0x04)
          ym2612.OPN.ST.status |= 0x01;
-@@ -800,10 +853,23 @@ INLINE void INTERNAL_TIMER_A(void)
+@@ -800,10 +856,23 @@ INLINE void INTERNAL_TIMER_A(void)
    }
  }
  
@@ -360,7 +407,7 @@
      ym2612.OPN.ST.TBC-=step;
      if (ym2612.OPN.ST.TBC <= 0)
      {
-@@ -814,6 +880,8 @@ INLINE void INTERNAL_TIMER_B(int step)
+@@ -814,6 +883,8 @@ INLINE void INTERNAL_TIMER_B(int step)
        /* reload the counter */
        do
        {
@@ -369,7 +416,7 @@
          ym2612.OPN.ST.TBC += ym2612.OPN.ST.TBL;
        }
        while (ym2612.OPN.ST.TBC <= 0);
-@@ -854,7 +922,7 @@ INLINE void set_timers(int v )
+@@ -854,7 +925,7 @@ INLINE void set_timers(int v )
    if ((v&1) && !(ym2612.OPN.ST.mode&1))
      ym2612.OPN.ST.TAC = ym2612.OPN.ST.TAL;
    if ((v&2) && !(ym2612.OPN.ST.mode&2))
@@ -378,7 +425,7 @@
    
    /* reset Timers flags */
    ym2612.OPN.ST.status &= (~v >> 4); 
-@@ -1924,6 +1992,7 @@ void YM2612ResetChip(void)
+@@ -1924,6 +1995,7 @@ void YM2612ResetChip(void)
  
    ym2612.OPN.ST.TAC       = 0;
    ym2612.OPN.ST.TBC       = 0;
@@ -386,7 +433,7 @@
  
    ym2612.OPN.SL3.key_csm  = 0;
  
-@@ -1954,10 +2023,71 @@ void YM2612ResetChip(void)
+@@ -1954,10 +2026,84 @@ void YM2612ResetChip(void)
  /* n = number  */
  /* a = address */
  /* v = value   */
@@ -433,16 +480,29 @@
 +  unsigned int n, size;
 +  if (!probe_sound_log)
 +  {
-+    probe_sound_log = malloc((size_t)PROBE_SOUND_ENTRIES * 12);
++    probe_sound_log = probe_record_resize(NULL, (size_t)PROBE_SOUND_ENTRIES * 12);
 +    return 0;
 +  }
 +  size = 4 + probe_sound_count * 12;
-+  probe_sound_writes_bytes = realloc(probe_sound_writes_bytes, size);
++  probe_sound_writes_bytes = probe_record_resize(probe_sound_writes_bytes, size);
 +  for (n = 0; n < 4; n++) probe_sound_writes_bytes[n] = probe_sound_dropped >> (n * 8);
 +  memcpy(probe_sound_writes_bytes + 4, probe_sound_log, (size_t)probe_sound_count * 12);
 +  probe_sound_count = 0;
 +  probe_sound_dropped = 0;
 +  return size;
++}
++
++/* THE PROBE PATCH: the sound chips' records given back (see probe_record_free, in m68kcpu.c). */
++void probe_ym2612_release(void)
++{
++  probe_timer_log = probe_record_free(probe_timer_log);
++  probe_timer_overflows_bytes = probe_record_free(probe_timer_overflows_bytes);
++  probe_sound_log = probe_record_free(probe_sound_log);
++  probe_sound_writes_bytes = probe_record_free(probe_sound_writes_bytes);
++  probe_timer_count = 0;
++  probe_timer_dropped = 0;
++  probe_sound_count = 0;
++  probe_sound_dropped = 0;
 +}
 +
  void YM2612Write(unsigned int a, unsigned int v)
@@ -458,7 +518,7 @@
    switch( a )
    {
      case 0:  /* address port 0 */
-@@ -2149,7 +2279,7 @@ void YM2612Update(int *buffer, int length)
+@@ -2149,7 +2295,7 @@ void YM2612Update(int *buffer, int length)
      ym2612.OPN.SL3.key_csm <<= 1;
  
      /* timer A control */
@@ -481,7 +541,7 @@
  }
 --- a/core/z80/z80.c
 +++ b/core/z80/z80.c
-@@ -3417,6 +3417,53 @@ void z80_reset(void)
+@@ -3417,6 +3417,66 @@ void z80_reset(void)
  /****************************************************************************
   * Run until given cycle count 
   ****************************************************************************/
@@ -495,6 +555,9 @@
 +#include <stdlib.h>
 +#include <string.h>
 +extern unsigned long long probe_clock_base;
++extern void *probe_record_zeroed(size_t count, size_t size);
++extern void *probe_record_resize(void *record, size_t bytes);
++extern void *probe_record_free(void *record);
 +#define PROBE_Z80_ARRIVALS_MAX (1 << 20)
 +unsigned char *probe_z80_watched = NULL;
 +static unsigned char *probe_z80_arrival_log = NULL;
@@ -504,7 +567,7 @@
 +
 +unsigned char *probe_z80_watched_bitmap(void)
 +{
-+  if (!probe_z80_watched) probe_z80_watched = calloc(1 << 13, 1);
++  if (!probe_z80_watched) probe_z80_watched = probe_record_zeroed(1 << 13, 1);
 +  return probe_z80_watched;
 +}
 +
@@ -513,7 +576,7 @@
 +  unsigned int byte;
 +  unsigned char *entry;
 +  unsigned long long clock = probe_clock_base + Z80.cycles;
-+  if (!probe_z80_arrival_log) probe_z80_arrival_log = malloc((size_t)PROBE_Z80_ARRIVALS_MAX * 12);
++  if (!probe_z80_arrival_log) probe_z80_arrival_log = probe_record_resize(NULL, (size_t)PROBE_Z80_ARRIVALS_MAX * 12);
 +  if (probe_z80_arrival_count >= PROBE_Z80_ARRIVALS_MAX) { probe_z80_arrival_dropped++; return; }
 +  entry = probe_z80_arrival_log + (size_t)probe_z80_arrival_count * 12;
 +  for (byte = 0; byte < 4; byte++) entry[byte] = address >> (byte * 8);
@@ -524,7 +587,7 @@
 +unsigned int probe_z80_arrivals_take(void)
 +{
 +  unsigned int n, size = 4 + probe_z80_arrival_count * 12;
-+  probe_z80_arrival_bytes = realloc(probe_z80_arrival_bytes, size);
++  probe_z80_arrival_bytes = probe_record_resize(probe_z80_arrival_bytes, size);
 +  for (n = 0; n < 4; n++) probe_z80_arrival_bytes[n] = probe_z80_arrival_dropped >> (n * 8);
 +  if (probe_z80_arrival_count) memcpy(probe_z80_arrival_bytes + 4, probe_z80_arrival_log, (size_t)probe_z80_arrival_count * 12);
 +  probe_z80_arrival_count = 0;
@@ -532,10 +595,20 @@
 +  return size;
 +}
 +
++/* THE PROBE PATCH: the Z80's records given back (see probe_record_free, in m68kcpu.c). */
++void probe_z80_release(void)
++{
++  probe_z80_watched = probe_record_free(probe_z80_watched);
++  probe_z80_arrival_log = probe_record_free(probe_z80_arrival_log);
++  probe_z80_arrival_bytes = probe_record_free(probe_z80_arrival_bytes);
++  probe_z80_arrival_count = 0;
++  probe_z80_arrival_dropped = 0;
++}
++
  void z80_run(unsigned int cycles)
  {
    while( Z80.cycles < cycles )
-@@ -3429,6 +3476,7 @@ void z80_run(unsigned int cycles)
+@@ -3429,6 +3489,7 @@ void z80_run(unsigned int cycles)
      }
  
      Z80.after_ei = FALSE;
@@ -545,7 +618,7 @@
    }
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -3743,10 +3743,78 @@ void retro_unload_game(void)
+@@ -3743,10 +3743,84 @@ void retro_unload_game(void)
  
  unsigned retro_get_region(void) { return vdp_pal ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
  
@@ -569,6 +642,7 @@
 +#define PROBE_Z80_ARRIVALS 0x800F
 +#define PROBE_Z80_RAM   0x8010
 +#define PROBE_DAC_LISTED 0x8011
++#define PROBE_RECORDS_HELD 0x8012
 +
 +extern int *probe_psg_registers(void);
 +extern unsigned char probe_fm_registers[0x200];
@@ -585,6 +659,10 @@
 +extern unsigned char *probe_z80_watched_bitmap(void);
 +extern unsigned char *probe_z80_arrival_bytes;
 +extern unsigned int probe_z80_arrivals_take(void);
++extern unsigned int probe_records_held;
++extern void probe_m68k_release(void);
++extern void probe_ym2612_release(void);
++extern void probe_z80_release(void);
 +
 +static unsigned int probe_m68k_regs[18];
 +
@@ -621,10 +699,11 @@
 +      case PROBE_Z80_ARRIVALS: return probe_z80_arrival_bytes;
 +      case PROBE_Z80_RAM:   return zram;
 +      case PROBE_DAC_LISTED: return &probe_dac_listed;
++      case PROBE_RECORDS_HELD: return &probe_records_held;
        case RETRO_MEMORY_SAVE_RAM:
           return sram.on ? sram.sram : NULL;
        case RETRO_MEMORY_SYSTEM_RAM:
-@@ -3762,6 +3830,23 @@ size_t retro_get_memory_size(unsigned id)
+@@ -3762,6 +3836,24 @@ size_t retro_get_memory_size(unsigned id)
  
     switch (id)
     {
@@ -645,6 +724,19 @@
 +      case PROBE_Z80_ARRIVALS: return probe_z80_arrivals_take();
 +      case PROBE_Z80_RAM:   return 0x2000;
 +      case PROBE_DAC_LISTED: return 1;
++      case PROBE_RECORDS_HELD: return sizeof(probe_records_held);
        case RETRO_MEMORY_SAVE_RAM:
        {
           /* return 0 if SRAM is disabled */
+@@ -3851,6 +3943,11 @@ void retro_deinit(void)
+ 
+    g_rom_data = NULL;
+    g_rom_size = 0;
++
++   /* THE PROBE PATCH: the probe's records, which unloading the library would leave on the heap (m68kcpu.c) */
++   probe_m68k_release();
++   probe_ym2612_release();
++   probe_z80_release();
+ }
+ 
+ void retro_reset(void)

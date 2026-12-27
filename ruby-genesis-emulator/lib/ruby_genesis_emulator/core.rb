@@ -57,6 +57,8 @@ module RubyGenesisEmulator
     Z80_ARRIVALS = 0x800F
     Z80_RAM = 0x8010
     DAC_LISTED = 0x8011
+    # How many records the probe patch has allocated and not freed, for a test to ask of a closed console.
+    RECORDS_HELD = 0x8012
     # How many bytes the Z80's RAM is: 8K, at $0000 to $1FFF as the Z80 sees it and $A00000 as the 68000 does.
     Z80_RAM_BYTES = 0x2000
 
