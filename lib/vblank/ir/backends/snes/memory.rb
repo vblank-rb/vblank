@@ -55,6 +55,9 @@ module VBlank
             include MemoryFull
           end
 
+          # Room a place left behind it at the end of work RAM's first half, not fitting in it.
+          Gap = Data.define(:start, :bytes, :claim)
+
           # The memories a listing names, for a game's author.
           DIRECT_AREA = "processor's quick memory" # The direct page of the game's code
           NEAR_AREA = "quick memory"               # The first 8K, past the direct pages
@@ -79,6 +82,8 @@ module VBlank
             @scratch_kept = 0
             @direct_held = 0
             @far_end = FAR_END
+            @gaps = []
+            @changed_maps = {}
             @places = {}
             @claims = { DIRECT_AREA => [], NEAR_AREA => [], FAR_AREA => [] }
             claim(DIRECT_AREA, REGISTERS_CLAIM, SCRATCH)
@@ -135,13 +140,23 @@ module VBlank
           def reserve_far(name, bytes, kind: :framework, subject: nil)
             @places.fetch(name) do
               start = (@next_far & 0xFFFF) + bytes > 0x10000 ? (@next_far & 0xFF0000) + 0x10000 : @next_far
-              raise far_full_error(name, bytes, @far_end - start, start + bytes - @far_end) if start + bytes > @far_end
+              next @places[name] = reserve_in_gap(name, bytes, kind, subject) if start + bytes > @far_end
 
-              claim(FAR_AREA, SKIP_CLAIM, start - @next_far) if start > @next_far
+              if start > @next_far
+                claim(FAR_AREA, SKIP_CLAIM, start - @next_far)
+                @gaps << Gap.new(start: @next_far, bytes: start - @next_far, claim: @claims.fetch(FAR_AREA).last)
+              end
               claim(FAR_AREA, name, bytes, kind, subject)
               @next_far = start + bytes
               @places[name] = start
             end
+          end
+
+          # +bytes+ for the copy of the map of background +background+, +cells+ of it, that `set_tile`
+          # changes, reserved as #reserve_far does.
+          def reserve_changed_map(name, bytes, background:, cells:)
+            @changed_maps[background] = cells
+            reserve_far(name, bytes)
           end
 
           # As many +bytes+ as are left of the rest of work RAM, up to +most+ and in steps of +step+,
@@ -291,6 +306,26 @@ module VBlank
 
           private
 
+          # +bytes+ for +name+ in room left behind a place at the end of work RAM's first half, or the
+          # refusal when none has it. Only a game with nothing left past its last place comes here.
+          def reserve_in_gap(name, bytes, kind, subject)
+            at = @gaps.index { |gap| gap.bytes >= bytes }
+            unless at
+              start = (@next_far & 0xFFFF) + bytes > 0x10000 ? (@next_far & 0xFF0000) + 0x10000 : @next_far
+              left = [@far_end - start, *@gaps.map(&:bytes), 0].max
+              raise far_full_error(name, bytes, left, bytes - left)
+            end
+
+            gap = @gaps.fetch(at)
+            claims = @claims.fetch(FAR_AREA)
+            held = claims.index { |claim| claim.equal?(gap.claim) }
+            rest = MemoryClaim.new(name: SKIP_CLAIM, bytes: gap.bytes - bytes, kind: :framework, subject: nil)
+            claims[held] = rest
+            claims << MemoryClaim.new(name: name, bytes: bytes, kind: kind, subject: subject)
+            @gaps[at] = Gap.new(start: gap.start + bytes, bytes: rest.bytes, claim: rest)
+            gap.start
+          end
+
           def claim(area, name, bytes, kind = :framework, subject = nil)
             @claims.fetch(area) << MemoryClaim.new(name: name, bytes: bytes, kind: kind, subject: subject)
           end
@@ -301,8 +336,22 @@ module VBlank
 
           def full_message(name, bytes, left, part)
             "This game keeps more than a Super Nintendo's work RAM holds. #{name.sub(/\A./, &:upcase)} needs " \
-              "#{bytes} bytes in #{part}, and #{[left, 0].max} are left. A list is the usual cause. To fix this, " \
-              "give the game's lists smaller capacities, or use fewer variables."
+              "#{bytes} bytes in #{part}, and #{[left, 0].max} are left. #{full_cause_and_fix}"
+          end
+
+          # What the refusal says after the sizes: the maps `set_tile` changes, where the game has
+          # any, since they are most of what work RAM keeps then.
+          def full_cause_and_fix
+            if @changed_maps.empty?
+              return "A list is the usual cause. To fix this, give the game's lists smaller capacities, " \
+                     "or use fewer variables."
+            end
+
+            maps = @changed_maps.map { |name, cells| "the map of background :#{name} (#{cells} cells)" }
+            "The game changes #{maps.join(' and ')} with `set_tile`, so work RAM keeps a copy of " \
+              "#{maps.length > 1 ? 'each' : 'it'}, two bytes a cell. Changed maps of about 55,000 cells " \
+              "in all fit, with no more than 32,768 cells in one map. To fix this, make a changed map " \
+              "smaller, or change no cell of one of them, or give the game's lists smaller capacities."
           end
         end
       end

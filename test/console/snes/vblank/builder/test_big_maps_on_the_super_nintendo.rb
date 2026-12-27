@@ -168,6 +168,29 @@ class TestBigMapsOnTheSuperNintendo < Minitest::Test
 
   # --- beside other layers ---
 
+  # The second changed map takes the room the runtime left of work memory's first half.
+  def test_a_changed_map_beside_a_full_one_is_changed_and_scrolled
+    test = self
+    prog = program do
+      screen :tiled
+      test.tileset(self)
+      level = background :level, tiles: :ground, map: test.scrambled(256, 128)
+      rooms = background :rooms, tiles: :ground, map: test.scrambled(150, 150, holes: true)
+      x = 0
+      pass = 0
+      game_loop do
+        pass += 1
+        x += 24
+        level.set_tile 100, 10, "w" if pass == 3
+        rooms.set_tile 120, 12, "b" if pass == 3
+        rooms.set_tile (x / 8) + 4, 8, "r"
+        level.scroll_to x, 0
+        rooms.scroll_to x, 0
+      end
+    end
+    assert_backends_agree(prog, frames: [3, 6, 30, 40], name: "BIGTWO")
+  end
+
   def test_two_big_backgrounds_scroll_each_their_own_way
     test = self
     prog = program do

@@ -208,8 +208,9 @@ module VBlank
                             "them. A screen with three backgrounds and neither among them is refused before the " \
                             "build. The backgrounds are scrolled and changed as on the Advance. A map bigger than " \
                             "64×64 cells, or maps of different sizes, are brought into view as the view moves, up to " \
-                            "8,192 cells each way, and 32,768 cells for a map `set_tile` changes. A big map on the " \
-                            "third layer is refused: that layer's map holds one screen. `above_row:` " \
+                            "8,192 cells each way. A map `set_tile` changes has at most 32,768 cells, and the " \
+                            "changed maps of a game fit about 55,000 cells in all. A big map on the third layer " \
+                            "is refused: that layer's map holds one screen. `above_row:` " \
                             "keeps a background to the rows above that row, and takes no processor time as the " \
                             "screen is drawn. A game with it cannot have a status bar yet. With `alone: true`, the " \
                             "console shows only that background and the sprites above the row, so its see-through " \

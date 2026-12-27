@@ -86,8 +86,9 @@ module VBlank
 
             # Where work RAM keeps the map of +bg+ showing: room for its biggest.
             def keep_stream_copy(bg, maps)
-              bytes = maps.map { |columns, rows, _| columns * rows * 2 }.max
-              @memory.reserve_far("the map of background :#{bg.name} the game changes (#{@stream_firsts.size + 1})", bytes)
+              cells = maps.map { |columns, rows, _| columns * rows }.max
+              name = "the map of background :#{bg.name} the game changes (#{@stream_firsts.size + 1})"
+              @memory.reserve_changed_map(name, cells * 2, background: bg.name, cells: cells)
             end
 
             # The record of +bg+'s map showing, as a number the game works out.

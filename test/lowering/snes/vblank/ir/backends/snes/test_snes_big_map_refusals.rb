@@ -46,6 +46,38 @@ class TestSNESBigMapRefusals < Minitest::Test
     assert_match(/128K of work memory/, message)
   end
 
+  # A game with a map of +sizes+ (cells across and down) on each of its backgrounds, a cell of
+  # each changed every pass.
+  def self.changed_maps(sizes)
+    proc do
+      screen :tiled
+      TestSNESBigMapRefusals.tileset(self)
+      maps = sizes.each_with_index.map do |(columns, rows), at|
+        background :"map#{at}", tiles: :ground, map: Array.new(rows) { "#" * columns }
+      end
+      game_loop { maps.each { |map| map.set_tile 1, 1, "#" } }
+    end
+  end
+
+  # The changed maps share the work memory, so two that are each small enough can be too big
+  # together, and the refusal says which maps they are.
+  def test_changed_maps_too_big_together_are_refused_naming_them
+    message = refusal(&TestSNESBigMapRefusals.changed_maps([[300, 100], [300, 100]]))
+
+    assert_match(/:map0 \(30000 cells\) and .*:map1 \(30000 cells\)/, message)
+    assert_match(/55,000 cells/, message)
+    refute_match(/A list is the usual cause/, message)
+  end
+
+  # One changed map takes a half of work memory, and a second of 23,000 cells fits in what the
+  # other half has left, in whichever order the two are given.
+  def test_a_second_changed_map_fits_beside_a_full_one
+    [[[256, 128], [150, 150]], [[150, 150], [256, 128]]].each do |sizes|
+      game = VBlank.game("TWO MAPS", consoles: %i[snes], &TestSNESBigMapRefusals.changed_maps(sizes))
+      game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
+    end
+  end
+
   # The third layer's map is one screen of 32×32 cells, with no room for the columns a view scrolled
   # across a big map shows.
   def test_a_big_map_on_the_third_layer_is_refused
