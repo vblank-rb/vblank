@@ -50,6 +50,16 @@ its known inputs, and walk a round only from what the last round changed. C is o
 with a measurement showing the compiler is the slow part after those.
 
 
+## Tried and set aside
+
+Each was built and measured before it was dropped. Read this before you try one again.
+
+| what | why it was set aside |
+|---|---|
+| Run every large loop of a known count as a loop the game runs, in place of writing it out | A number the build had known was then worked out by the console, in 32 bits and small fractions, so some games played wrong with no message. Where the work depends on the round's number, a pass cost 2 to 49 times as much. |
+| Do that only where a round records the same code as the one before it | Right and no slower, and too small a gain. On a small board game it cut the build's instructions by 14% on the Advance and by nothing on the Super Nintendo or the Genesis, where the loop it could reach has one and two rounds. |
+
+
 ## Why it replaced the source rewrite
 
 [The compiler's README](../../lib/vblank/ruby_compiler/README.md#why-it-exists) says why. The verbs
