@@ -381,11 +381,17 @@ is cut into pieces the slower way. At the default `view_angle:`, far enough is a
 times as far ahead as the face is across from corner to corner (farther with
 `perspective: :every_pixel`), so a floor or a wall made of smaller faces is drawn the faster way
 from nearer. The chip draws each face the console's own way, so a corner can land a pixel from
-where the other consoles put it, and a face whose four points are not in one plane is drawn as
-two flat halves, either side of the
-diagonal from its first corner. The chip holds a place of a limited
-size: a point can lie up to 64 wholes from the middle of the place (the middle of the ball that
-holds its points) at the default `near:` and `view_angle:`, and a farther `near:` takes a bigger
-place (256 wholes at `near: 1.0`). Every other line is drawn the slower way, and `rom.profile` names
-it with the reason. The two ways can put a shared edge a pixel apart: where faces of a line drawn one
-way meet faces of a line drawn the other, a pixel between them can show what lies behind.
+where the other consoles put it. Under about a whole from the viewer it can be two or three
+pixels out, and can shimmer as the viewer moves, more so in a wide place. A face whose four
+points are not in one plane is drawn as two flat halves, either side of the diagonal from its
+first corner. The chip holds a place of a limited size: a point can lie up to 128 wholes from
+the middle of the place (the middle of the ball that holds its points), whatever its `near:`. It
+reaches a limited way from the viewer too. At the default `near:` and `view_angle:` that is 128
+wholes ahead and 64 to the side, up or down; from `near: 0.5` it is twice as far, and a nearer
+`near:` reaches less far. A narrower `view_angle:` reaches less far too: at `view_angle: 10` it
+is 16 wholes ahead and 8 to the side, and at 60, `near: 0.5` gives 128 ahead. So give a large
+world `near: 0.5` or more and keep its `view_angle:` wide. A face with a corner farther than the
+reach is drawn the slower way; `rom.profile` does not name a face that is slow only for its
+distance. Every other line is drawn the slower way, and `rom.profile` names it with the reason.
+The two ways can put a shared edge a pixel apart: where faces of a line drawn one way meet faces
+of a line drawn the other, a pixel between them can show what lies behind.

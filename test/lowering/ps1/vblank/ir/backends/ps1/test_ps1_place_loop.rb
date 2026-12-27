@@ -138,6 +138,31 @@ class TestPS1PlaceLoop < Minitest::Test
     assert_loop_draws_as_interpreter(points: floor, step: [0.07, 0.0])
   end
 
+  # A place as wide as the loop takes, with points just past the near limit, nearer than the chip
+  # can divide at, and others further ahead or to the side than the chip holds. Each is marked,
+  # and its face goes the slower way.
+  WIDE_AND_CLOSE = Ractor.make_shareable([
+    [-100.0, -1.0, 4.0], [100.0, -1.0, 4.0], [100.0, -1.0, 0.28], [-100.0, -1.0, 0.28],
+    [-0.3, 0.3, 0.28], [0.3, 0.3, 0.29], [0.3, -0.3, 0.4], [-0.3, -0.3, 0.45],
+    [-60.0, 40.0, 120.0], [60.0, 40.0, 120.0], [60.0, -40.0, 90.0], [-60.0, -40.0, 90.0]
+  ])
+
+  def test_a_wide_place_with_points_nearer_than_the_chip_divides_at
+    faces = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]
+    lines = [{ perspective: :none }, { perspective: :every_16_pixels },
+             { perspective: :none, near: 0.05 }]
+    assert_loop_draws_as_interpreter(points: WIDE_AND_CLOSE, faces: faces, lines: lines,
+                                     step: [0.03, 0.002], frames: 12)
+  end
+
+  def test_a_wide_place_past_the_depths_and_widths_the_chip_holds
+    faces = [[0, 1, 2, 3], [8, 9, 10, 11]]
+    lines = [{ perspective: :none, at: [0.0, 0.0, 230.0] },
+             { perspective: :every_16_pixels, at: [150.0, 0.0, 60.0] },
+             { perspective: :none, at: [0.0, 0.0, 300.0] }]
+    assert_loop_draws_as_interpreter(points: WIDE_AND_CLOSE, faces: faces, lines: lines,
+                                     step: [0.5, 0.0])
+  end
   # More faces than the list of drawing commands holds, so it is sent in the middle of a place,
   # and a slow face after it waits for it.
   def test_more_faces_than_one_list_holds

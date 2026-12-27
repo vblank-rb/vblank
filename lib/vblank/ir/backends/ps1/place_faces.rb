@@ -91,11 +91,16 @@ module VBlank
           MOST_POINTS = ((1 << 16) / KEPT_POINT_BYTES) - 2
 
           # The fraction bits a shape's points are packed with, measured from its middle in signed
-          # sixteen bits. The preferred count is taken where the shape and the near limit allow it:
-          # fewer for a bigger shape, and more for a near limit so close that the chip would
-          # overflow on a point just in front of it.
-          PREFERRED_BITS = 10
+          # sixteen bits. They are the fewest at which a step of one in a point is under two pixels
+          # at the near limit, which is also what the chip needs to divide for a point just past it:
+          # nine at the near limit and view angle a line has when it gives none. Fewer bits reach
+          # farther, a shape from its middle and the chip from the viewer; more keep a picture
+          # steady close up. A shape too big for that count takes fewer, down to FEWEST_BITS.
           MOST_BITS = 12
+          FEWEST_BITS = 8
+
+          # How far a shape's points may lie from its middle along any one axis, in wholes.
+          FARTHEST_POINT_WHOLES = (1 << 15) >> FEWEST_BITS
 
           # A record's command: a quadrangle, opaque, with a picture shown as it is (psx-spx, "GPU
           # Render Polygon Commands").
@@ -133,48 +138,37 @@ module VBlank
           end
 
           # The fraction bits to pack +points+ (three numbers each) with for a drawing with the near
-          # limit +near+ and the focal length +focal+ (PlaceDrawing::View's), or nil where no number
-          # of them serves: the shape too big for sixteen bits, or the near limit so small that a
-          # point just in front of it would overflow the chip's divide (psx-spx, "GTE Division
-          # Inaccuracy").
+          # limit +near+ and the focal length +focal+ (PlaceDrawing::View's), or nil where the
+          # shape is too big for sixteen bits with FEWEST_BITS of them a fraction.
           def self.point_bits(points, near:, focal:)
             middle = middle_of(points)
             extent = points.each_slice(3).flat_map { |point| point.zip(middle).map { |at, mid| (at - mid).abs } }.max
-            fitting = MOST_BITS.downto(0).find { |bits| rounded(extent, bits) <= 0x7FFF }
-            needed = fewest_bits(near: near, focal: focal)
-            return unless fitting && needed && needed <= fitting
+            fitting = MOST_BITS.downto(FEWEST_BITS).find { |bits| rounded(extent, bits) <= 0x7FFF }
+            return unless fitting
 
-            [fitting, [needed, PREFERRED_BITS].max].min
+            [fitting, [dividing_bits(near: near, focal: focal), FEWEST_BITS].max].min
           end
 
           # The fewest fraction bits at which the chip can divide for every point in front of the
-          # near limit +near+, seen with the focal length +focal+, or nil where none serves.
-          def self.fewest_bits(near:, focal:)
+          # near limit +near+, seen with the focal length +focal+ (psx-spx, "GTE Division
+          # Inaccuracy"), or the most where no count of them can.
+          def self.dividing_bits(near:, focal:)
             distance = projection_distance(focal)
-            (0..MOST_BITS).find { |bits| near_depth(near, bits) * 2 > distance }
-          end
-
-          # How far a shape's points may lie from its middle along any one axis, in wholes, for the
-          # near limit +near+ and the focal length +focal+, or nil where the chip cannot turn any.
-          def self.reach(near:, focal:)
-            bits = fewest_bits(near: near, focal: focal)
-            (1 << 15) >> bits if bits
+            (0..MOST_BITS).find { |bits| near_depth(near, bits) * 2 > distance } || MOST_BITS
           end
 
           # Why the chip's loop does not draw the `draw_place` +line+ of a shape of +points+ (three
           # numbers each), empty where it does. +:faces+, +:pack+ and +:lit+ are what the line
-          # asks for and the loop does not do yet; +:points+, +:size+ and +:near+ are what the
-          # chip cannot hold; +:numbers+ is a faces table, +faces+, naming what the place does
-          # not have (.face_numbers_out_of_range?).
+          # asks for and the loop does not do yet; +:points+ and +:size+ are what the chip
+          # cannot hold; +:numbers+ is a faces table, +faces+, naming what the place does not
+          # have (.face_numbers_out_of_range?).
           def self.slow_reasons(line, points, faces)
             view = line.view
             asked = { faces: line.faces, pack: line.faces_used, lit: line.lit,
                       points: points.length / PlaceDrawing::POINT_STRIDE > MOST_POINTS,
                       numbers: face_numbers_out_of_range?(line, points, faces) }
             reasons = asked.filter_map { |reason, holds| reason if holds }
-            reasons << :near unless fewest_bits(near: view.near, focal: view.focal)
-            fits = point_bits(points, near: view.near, focal: view.focal)
-            reasons << :size unless fits || reasons.last == :near
+            reasons << :size unless point_bits(points, near: view.near, focal: view.focal)
             reasons
           end
 
@@ -192,9 +186,8 @@ module VBlank
           end
 
           # A `draw_place` line the loop does not draw, for a profile to name: the call in the
-          # game, why (.slow_reasons), and how far from its middle a shape's points may lie at the
-          # line's near limit (.reach).
-          SlowLine = Data.define(:source, :reasons, :reach)
+          # game and why (.slow_reasons).
+          SlowLine = Data.define(:source, :reasons)
 
           # The middle of the ball holding +points+, which a shape's points are measured from.
           def self.middle_of(points) = PlaceDrawing::Reach.around(points.each_slice(3).to_a).middle
@@ -273,8 +266,7 @@ module VBlank
               reasons = reasons_of(line)
               next if reasons.empty?
 
-              SlowLine.new(source: line.source, reasons: reasons,
-                           reach: self.class.reach(near: line.view.near, focal: line.view.focal))
+              SlowLine.new(source: line.source, reasons: reasons)
             end
           end
 

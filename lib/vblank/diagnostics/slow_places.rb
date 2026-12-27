@@ -13,7 +13,8 @@ module VBlank
         points: "Its place has too many points.",
         numbers: "A face names a point or a picture that the place does not have. Check the " \
                  "data that the pack unpacks.",
-        near: "Its `near:` is too near. A farther `near:` draws it the faster way."
+        size: "Its place is too big. A point can be 128 from the middle of the place. " \
+              "Declare it as two or more places to draw it the faster way."
       })
 
       module_function
@@ -27,7 +28,7 @@ module VBlank
         lines.each do |line|
           where = HiddenVariables.place(line.source)
           printer.puts("  #{where}  #{HiddenVariables.line_text(line.source)}")
-          line.reasons.each { |reason| printer.puts("    #{words(reason, line)}") }
+          line.reasons.each { |reason| printer.puts("    #{WORDS.fetch(reason)}") }
         end
         printer.puts("")
       end
@@ -45,13 +46,6 @@ module VBlank
       end
 
       def lines_of(rom) = rom.respond_to?(:slow_place_lines) ? rom.slow_place_lines : []
-
-      def words(reason, line)
-        return WORDS.fetch(reason) unless reason == :size
-
-        "Its place is too big. At this `near:`, a point can be #{line.reach} from the middle " \
-          "of the place. A farther `near:` takes a bigger place."
-      end
     end
   end
 end

@@ -43,10 +43,10 @@ class TestPS1SlowPlaces < Minitest::Test
   end
 
   def test_a_shape_too_big_is_told_how_big_it_can_be
-    said = notes(built(200.0, [{ perspective: :none }]))
+    said = notes(built(600.0, [{ perspective: :none }]))
 
-    assert_match(/64 from the middle/, said)
-    assert_match(/near:/, said)
+    assert_match(/128 from the middle/, said)
+    assert_match(/two or more places/, said)
   end
 
   def test_the_same_as_data

@@ -176,10 +176,11 @@ class TestPS1PlaceFaces < Minitest::Test
 
   # ### How big a shape the chip turns
   #
-  # A point is packed in sixteen bits a way from its shape's middle, so the finer the bits the
-  # smaller the shape; and a near limit close to the viewer needs fine ones, or the chip overflows
-  # as it divides. At the near limit and view angle a line has when it gives none, a point may lie
-  # 64 from the middle.
+  # A point is packed in sixteen bits a way from its shape's middle, with eight of them a fraction
+  # at the fewest, so a point may lie 128 from the middle. The near limit does not change that: a
+  # point too near for the chip to divide is marked, and its face goes the slower way. The bits a
+  # shape that fits takes are the fewest at which a step in a point is under two pixels at the near
+  # limit, so a farther near limit reaches farther from the viewer.
 
   # A square +across+ wholes wide, its middle ten wholes ahead.
   def wide_square(across)
@@ -193,14 +194,40 @@ class TestPS1PlaceFaces < Minitest::Test
     PS1::PlaceFaces.new(program).takes?(program.walk.find { |node| node.kind == :draw_place })
   end
 
-  def test_a_shape_up_to_128_across_is_turned_by_the_chip
-    assert taken?(self.class.game(wide_square(127.0), [[0, 1, 2, 3]]))
-    refute taken?(self.class.game(wide_square(130.0), [[0, 1, 2, 3]]))
+  def test_a_shape_up_to_256_across_is_turned_by_the_chip
+    assert taken?(self.class.game(wide_square(255.0), [[0, 1, 2, 3]]))
+    refute taken?(self.class.game(wide_square(258.0), [[0, 1, 2, 3]]))
   end
 
-  def test_a_nearer_limit_further_off_takes_a_bigger_shape
-    assert taken?(self.class.game(wide_square(500.0), [[0, 1, 2, 3]], near: 1.0))
-    refute taken?(self.class.game(wide_square(520.0), [[0, 1, 2, 3]], near: 1.0))
+  def test_a_near_limit_takes_the_same_shapes_however_near
+    [0.01, 0.25, 1.0].each do |near|
+      assert taken?(self.class.game(wide_square(255.0), [[0, 1, 2, 3]], near: near)), "near: #{near}"
+      refute taken?(self.class.game(wide_square(258.0), [[0, 1, 2, 3]], near: near)), "near: #{near}"
+    end
+  end
+
+  # The marks of the four points of a face a whole across, +across+ to the viewer's side and
+  # +ahead+ of it. A shape so small takes as fine points as the near limit asks for.
+  def marks_of_face_far_off(across, ahead, near:)
+    points = [[-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]].map { |x, y| [across + x, y, ahead] }
+    rules, request = rules_and_request(self.class.game(points, [[0, 1, 2, 3]], near: near))
+    rules.kept_points(request).map(&:mark)
+  end
+
+  def test_the_near_limit_sets_how_far_from_the_viewer_the_chip_reaches
+    # At the near limit a line has when it gives none: 128 ahead and 64 to the side.
+    assert_equal [nil] * 4, marks_of_face_far_off(62.0, 126.0, near: 0.25)
+    assert_equal [:limited] * 4, marks_of_face_far_off(66.0, 126.0, near: 0.25)
+    assert_equal [:limited] * 4, marks_of_face_far_off(62.0, 130.0, near: 0.25)
+    # From twice as far a near limit, twice as far.
+    assert_equal [nil] * 4, marks_of_face_far_off(126.0, 254.0, near: 0.5)
+    assert_equal [nil] * 4, marks_of_face_far_off(126.0, 254.0, near: 4.0)
+  end
+
+  # A nearer limit than a line has when it gives none takes finer points, so it reaches less far.
+  def test_a_nearer_limit_reaches_less_far
+    assert_equal [nil] * 4, marks_of_face_far_off(14.0, 30.0, near: 0.05)
+    assert_equal [:limited] * 4, marks_of_face_far_off(62.0, 126.0, near: 0.05)
   end
 
   # A large shape's far corners still land where they should.
