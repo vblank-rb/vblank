@@ -67,7 +67,7 @@ module VBlank
       # On DOS the writes go to the sound card as their ticks come, from the few bytes of the list.
       # Everywhere else the song plays as a recording of the same writes, so a game names it once.
       #
-      # ```ruby
+      # ```ruby sound=play frames=240
       # VBlank.game "TUNE", consoles: %i[gba] do
       #   screen :tiled, backdrop: rgb(3, 4, 7)
       #   # each write is [register, value,
@@ -128,10 +128,10 @@ module VBlank
       # On DOS it plays on the sound card, taking channel 0 from the song for as long as it sounds
       # and giving it back after. Everywhere else it plays as a recording, mixed over the song.
       #
-      # This one is the sound of picking up a coin:
+      # This one is the sound of a laser:
       #
       # ```ruby sound=play frames=180
-      # VBlank.game "COIN", consoles: %i[gba] do
+      # VBlank.game "LASER", consoles: %i[gba] do
       #   screen :tiled, backdrop: rgb(3, 4, 7)
       #   # the chip makes a voice from two
       #   # waves: one bends the other
@@ -143,16 +143,16 @@ module VBlank
       #                level: 0x00, attack: 0xf4,
       #                sustain: 0x75, wave: 0 }
       #   }
-      #   # a coin: a short note, then a higher
-      #   # one that rings out, one byte a tick
-      #   coin = chip_effect :coin, chip: :adlib,
-      #     ticks_per_second: 140, block: 7,
-      #     pitches: [163] * 10 + [217] * 50,
-      #     instrument: voice
+      #   # a shot: the pitch falls, one byte
+      #   # for each tick
+      #   fall = (0...50).map { |i| 250 - i * 4 }
+      #   zap = chip_effect :zap, chip: :adlib,
+      #     ticks_per_second: 140, block: 6,
+      #     pitches: fall, instrument: voice
       #   frame = 0
       #   game_loop do
       #     frame += 1
-      #     coin.play if frame % 60 == 1
+      #     zap.play if frame % 60 == 1
       #   end
       # end
       # ```

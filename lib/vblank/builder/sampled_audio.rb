@@ -60,6 +60,28 @@ module VBlank
       # sfx.play
       # ```
       #
+      # A whole game with a boom of its own:
+      #
+      # ```ruby sound=play frames=180
+      # VBlank.game "BOOM", consoles: %i[gba] do
+      #   # hiss that dies away, worked out in
+      #   # Ruby as the game builds
+      #   dice = Random.new(1)
+      #   hiss = (0...1500).flat_map do |i|
+      #     value = dice.rand(-110..110)
+      #     [value * (1500 - i) / 1500] * 4
+      #   end
+      #   boom = sample :boom, pcm: hiss, rate: 8192
+      #   game_loop do
+      #     after(20) { boom.play }
+      #     # the same boom, far away
+      #     after(100) do
+      #       boom.play(volume: :quarter)
+      #     end
+      #   end
+      # end
+      # ```
+      #
       # * `name` - the recording's name, as a symbol. It must not be the name of one of the
       #   console's own voices.
       # * `pcm:` - the samples as numbers, to use instead of `from:`.
@@ -175,9 +197,15 @@ module VBlank
       # With `fm:` in place of a recording, the sound is made for you (see FMSounds): a built-in
       # sound's name, or a Hash of settings.
       #
-      # ```ruby
-      # bell = instrument :bell, fm: :bell
-      # bell.play(:C5)
+      # ```ruby sound=play frames=240
+      # VBlank.game "DOORBELL", consoles: %i[gba] do
+      #   bell = instrument :bell, fm: :bell
+      #   game_loop do
+      #     # ding, then dong
+      #     after(20) { bell.play(:E5) }
+      #     after(70) { bell.play(:C5) }
+      #   end
+      # end
       # ```
       #
       # * `name` - the instrument's name, as a symbol.

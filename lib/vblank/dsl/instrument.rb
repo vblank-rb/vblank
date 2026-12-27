@@ -48,6 +48,21 @@ module VBlank
       # piano.play(:C4, :E4, :G4, volume: :half)
       # ```
       #
+      # Four chords, with a sound VBlank makes:
+      #
+      # ```ruby sound=play frames=300
+      # VBlank.game "CHORDS", consoles: %i[gba] do
+      #   keys = instrument :keys,
+      #     fm: :electric_piano
+      #   game_loop do
+      #     after(10) { keys.play(:C4, :E4, :G4) }
+      #     after(70) { keys.play(:A3, :C4, :E4) }
+      #     after(130) { keys.play(:F3, :A3, :C4) }
+      #     after(190) { keys.play(:G3, :B3, :D4) }
+      #   end
+      # end
+      # ```
+      #
       # It takes no `now:`, as a recording's `play` takes none (Sample#play).
       #
       # * `notes` - the notes to play, such as `:C4` or `:Fs4`. At least one.

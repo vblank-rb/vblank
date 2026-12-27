@@ -49,6 +49,22 @@ module VBlank
     # chime.play(:C5)
     # ```
     #
+    # Those settings as a whole game, up a chord:
+    #
+    # ```ruby sound=play frames=240
+    # VBlank.game "CHIMES", consoles: %i[gba] do
+    #   chime = instrument :chime, fm: {
+    #     overtone: 3, brightness: 6,
+    #     brightness_lasts: 0.5, rings: 1.2 }
+    #   game_loop do
+    #     after(10) { chime.play(:C5) }
+    #     after(30) { chime.play(:E5) }
+    #     after(50) { chime.play(:G5) }
+    #     after(90) { chime.play(:C6) }
+    #   end
+    # end
+    # ```
+    #
     # The times in the settings are true at the note the sound is made at, which is C4 for your
     # own settings. An octave up halves them and an octave down doubles them, as with a struck
     # string.

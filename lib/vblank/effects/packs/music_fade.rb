@@ -92,6 +92,26 @@ module VBlank
         # fade_music_out frames: 90         # exactly ninety frames
         # ```
         #
+        # A game over, where the tune dies away:
+        #
+        # ```ruby sound=play frames=300
+        # VBlank.game "OVER", consoles: %i[gba] do
+        #   song :theme do
+        #     tempo 140
+        #     %i[C4 E4 G4 E4
+        #        F4 A4 G4 E4].each do |pitch|
+        #       note pitch, :eighth
+        #     end
+        #   end
+        #   play_song :theme
+        #   game_loop do
+        #     after(100) do
+        #       fade_music_out duration: 2.0
+        #     end
+        #   end
+        # end
+        # ```
+        #
         # * `duration:` - how long the fade takes, in seconds.
         # * `frames:` - how long it takes, in frames, instead of `duration:`. The default is 30.
         #--
@@ -116,6 +136,27 @@ module VBlank
         # fade_music_in                    # as fast as the last fade out went down
         # fade_music_in duration: 0.2
         # fade_music_in frames: 10         # exactly ten frames
+        # ```
+        #
+        # A tune that goes away and snaps back:
+        #
+        # ```ruby sound=play frames=360
+        # VBlank.game "BACK", consoles: %i[gba] do
+        #   song :theme do
+        #     tempo 140
+        #     %i[C4 E4 G4 E4
+        #        F4 A4 G4 E4].each do |pitch|
+        #       note pitch, :eighth
+        #     end
+        #   end
+        #   play_song :theme
+        #   game_loop do
+        #     after(60) { fade_music_out }
+        #     after(180) do
+        #       fade_music_in duration: 0.2
+        #     end
+        #   end
+        # end
         # ```
         #
         # * `duration:` - how long it takes, in seconds.

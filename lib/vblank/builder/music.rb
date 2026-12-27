@@ -72,6 +72,33 @@ module VBlank
       # end
       # ```
       #
+      # A whole game that plays a tune Beethoven wrote:
+      #
+      # ```ruby sound=play frames=420
+      # VBlank.game "ODE", consoles: %i[gba] do
+      #   song :ode do
+      #     tempo 132
+      #     voice :lead do
+      #       %i[E4 E4 F4 G4 G4 F4 E4 D4
+      #          C4 C4 D4 E4].each do |pitch|
+      #         note pitch, :quarter
+      #       end
+      #       note :E4, :dotted_quarter
+      #       note :D4, :eighth
+      #       note :D4, :half
+      #     end
+      #     voice :bass, plays: :triangle do
+      #       %i[C3 G3 C3 G3
+      #          C3 G3 G3 C3].each do |low|
+      #         note low, :half
+      #       end
+      #     end
+      #   end
+      #   play_song :ode
+      #   game_loop {}
+      # end
+      # ```
+      #
       # * `name` - the song's name, as a symbol. A name used twice is an error.
       #
       # Returns the name.
@@ -118,6 +145,31 @@ module VBlank
       # play_song :boss, now: true
       # ```
       #
+      # A title tune that gives way to a boss tune:
+      #
+      # ```ruby sound=play frames=480
+      # VBlank.game "BOSS", consoles: %i[gba] do
+      #   song :title do
+      #     tempo 120
+      #     %i[C4 E4 G4 C5 G4 E4].each do |pitch|
+      #       note pitch, :eighth
+      #     end
+      #     rest :quarter
+      #   end
+      #   song :boss do
+      #     tempo 160
+      #     %i[A2 A2 C3 A2
+      #        D3 A2 Ds3 D3].each do |low|
+      #       note low, :eighth
+      #     end
+      #   end
+      #   play_song :title
+      #   game_loop do
+      #     after(240) { play_song :boss }
+      #   end
+      # end
+      # ```
+      #
       # * `name` - the song's name, from `song`.
       # * `now:` - `true` to start the song at this line. With no `sound_driver` its first frame
       #   plays here and its second on the next frame. With a driver's timer the song goes to the
@@ -155,6 +207,26 @@ module VBlank
       #   beep 220
       # end
       # ```
+      #
+      # The last life goes, and the music stops:
+      #
+      # ```ruby sound=play frames=300
+      # VBlank.game "OUCH", consoles: %i[gba] do
+      #   song :march do
+      #     tempo 140
+      #     %i[G3 C4 E4 G4 E4 C4].each do |pitch|
+      #       note pitch, :eighth
+      #     end
+      #   end
+      #   play_song :march
+      #   game_loop do
+      #     after(180) do
+      #       stop_music
+      #       beep 220, decay: :slow
+      #     end
+      #   end
+      # end
+      # ```
       def stop_music
         record(Build.stop_music)
       end
@@ -173,6 +245,30 @@ module VBlank
       # end
       # if pressed(:b)
       #   release_music          # back to the game, from the note it stopped before
+      # end
+      # ```
+      #
+      # A menu that holds the tune for two seconds:
+      #
+      # ```ruby sound=play frames=360
+      # VBlank.game "PAUSE", consoles: %i[gba] do
+      #   song :stroll do
+      #     tempo 120
+      #     %i[C4 D4 E4 F4 G4 A4 B4 C5
+      #        B4 A4 G4 F4].each do |pitch|
+      #       note pitch, :eighth
+      #     end
+      #   end
+      #   play_song :stroll
+      #   game_loop do
+      #     # the menu opens
+      #     after(90) do
+      #       hold_music
+      #       beep 880
+      #     end
+      #     # and closes
+      #     after(210) { release_music }
+      #   end
       # end
       # ```
       def hold_music
@@ -234,6 +330,25 @@ module VBlank
       # end
       # ```
       #
+      # A tune that steps down, then comes back:
+      #
+      # ```ruby sound=play frames=420
+      # VBlank.game "VOLUME", consoles: %i[gba] do
+      #   song :loop do
+      #     tempo 150
+      #     %i[E4 G4 B4 G4].each do |pitch|
+      #       note pitch, :eighth
+      #     end
+      #   end
+      #   play_song :loop
+      #   game_loop do
+      #     after(100) { music_volume 50 }
+      #     after(200) { music_volume 20 }
+      #     after(300) { music_volume 100 }
+      #   end
+      # end
+      # ```
+      #
       # * `amount` - a whole number from 0 to 100. A number outside that is held at the nearer
       #   end, and a fraction the game works out is given with `.to_i`. Leave it out to read the
       #   volume instead.
@@ -272,6 +387,31 @@ module VBlank
       #
       # music = songs :music, { title: title, forest: FOREST }
       # music.play :forest
+      # ```
+      #
+      # Two tunes made from numbers in the game:
+      #
+      # ```ruby sound=play frames=480
+      # VBlank.game "TUNES", consoles: %i[gba] do
+      #   # key 60 is middle C, and 24 ticks
+      #   # are a beat
+      #   tunes = [[60, 64, 67, 72, 71, 67, 62, 67],
+      #            [57, 60, 64, 60, 56, 59, 64, 59]]
+      #   scores = tunes.map do |keys|
+      #     notes = keys.map.with_index do |k, i|
+      #       VBlank::Audio::Score::Note.new(
+      #         at: i * 12, key: k, length: 11)
+      #     end
+      #     part = VBlank::Audio::Score::Part.new(
+      #       notes: notes)
+      #     VBlank::Audio::Score.new(parts: [part])
+      #   end
+      #   music = songs :music, scores
+      #   music.play 0
+      #   game_loop do
+      #     after(240) { music.play 1 }
+      #   end
+      # end
       # ```
       #
       # * `name` - the list's name, as a symbol.
@@ -549,6 +689,34 @@ module VBlank
       # sfx = sound_effects :sfx, { hit: hit, spark: SPARK }
       # sfx.play :hit
       # sfx.play which          # or whichever one a number the game holds names
+      # ```
+      #
+      # A laser and a jump, made from numbers:
+      #
+      # ```ruby sound=play frames=240
+      # VBlank.game "EFFECTS", consoles: %i[gba] do
+      #   # a run of short notes, one tick apart
+      #   effect = lambda do |keys|
+      #     notes = keys.map.with_index do |k, i|
+      #       VBlank::Audio::Score::Note.new(
+      #         at: i, key: k, length: 1)
+      #     end
+      #     part = VBlank::Audio::Score::Part.new(
+      #       notes: notes)
+      #     VBlank::Audio::Score.new(
+      #       parts: [part], plays_once: true)
+      #   end
+      #   # a tick is one frame at this tempo
+      #   laser = effect.call(96.step(60, -2).to_a)
+      #   jump = effect.call((55..79).to_a)
+      #   sfx = sound_effects :sfx,
+      #     { laser: laser, jump: jump }
+      #   game_loop do
+      #     after(20) { sfx.play :laser }
+      #     after(60) { sfx.play :laser }
+      #     after(130) { sfx.play :jump }
+      #   end
+      # end
       # ```
       #
       # * `name` - the list's name, as a symbol.

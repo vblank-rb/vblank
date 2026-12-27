@@ -17,9 +17,8 @@ require "tmpdir"
 # Fragments of a game are not checked here, except one with a marker on its fence: that is the body
 # of a game block, built and played as a game for the Game Boy Advance.
 #
-# The first ```ruby block of a file may carry a marker on its fence, and so may a later block
-# that is the same code and marker as a file's first: one example, shown on two pages. It tells
-# the docs what picture to take: `picture=still` (the screen at one frame), `picture=once` (a
+# Any ```ruby block may carry a marker on its fence, and every marked block is checked. It
+# tells the docs what picture to take: `picture=still` (the screen at one frame), `picture=once` (a
 # video of the frames, played once) or `picture=loop` (a video played round and round), with
 # `frames=N` for how many frames, 120 when left out and 360 at most, and `hold=a:30-30` for the
 # buttons held while it plays (GuideMarker). A block with no marker gets no picture. Each
@@ -35,9 +34,8 @@ class TestDocCommentGames < Minitest::Test
   LIBRARY = VBlank.root.join("lib")
 
   # One ```ruby block of a doc comment: its code, the file it is in (from the repository's root),
-  # the line its code starts on, the words on its fence after `ruby`, and whether it is the
-  # file's first ```ruby block.
-  Example = Data.define(:code, :file, :line, :fence, :first)
+  # the line its code starts on, and the words on its fence after `ruby`.
+  Example = Data.define(:code, :file, :line, :fence)
 
   # What a fence's marker asks the docs for: the kind of picture and how many frames.
   Picture = Data.define(:kind, :frames, :presses)
@@ -89,11 +87,6 @@ class TestDocCommentGames < Minitest::Test
   # A game block's body that a marker asks the docs to play.
   private def marked_body?(example) = !whole_game?(example) && !example.fence.empty?
 
-  # Whether +example+ is the code and marker of some file's first block, shown a second time.
-  private def repeats_first?(example)
-    all_examples.any? { |other| other.first && other.code == example.code && other.fence == example.fence }
-  end
-
   private def examples_in(path)
     file = Pathname(path).relative_path_from(VBlank.root).to_s
     found = []
@@ -110,8 +103,7 @@ class TestDocCommentGames < Minitest::Test
           fence = opening[1].to_s.strip
         end
       elsif comment.nil? || comment.strip == "```"
-        found << Example.new(code: code.join("\n") + "\n", file: file, line: start, fence: fence,
-                             first: found.empty?)
+        found << Example.new(code: code.join("\n") + "\n", file: file, line: start, fence: fence)
         code = nil
       else
         code << comment
@@ -311,9 +303,9 @@ class TestDocCommentGames < Minitest::Test
     assert_operator checked.length, :>=, 20
   end
 
-  def test_first_whole_game_of_each_file_is_narrow
+  def test_first_and_marked_whole_games_are_narrow
     firsts = examples.group_by(&:file).values.map(&:first)
-    problems = firsts.flat_map do |example|
+    problems = (firsts | marked_examples(examples)).flat_map do |example|
       line_problems(example).map { |problem| "#{example.file}:#{problem.delete_prefix('line ')}" }
     end
 
@@ -327,8 +319,6 @@ class TestDocCommentGames < Minitest::Test
 
       picture_of(example)
       sound_of(example)
-      next "#{example.file}:#{example.line} has a marker on a block the docs do not picture (not the file's first)" unless example.first || repeats_first?(example)
-
       nil
     rescue ArgumentError => e
       "#{example.file}:#{example.line} #{e.message}"
@@ -338,10 +328,20 @@ class TestDocCommentGames < Minitest::Test
     assert_operator all_examples.count { |example| !example.fence.empty? }, :>=, 27
   end
 
-  # The first block of each file whose fence carries a marker.
-  private def marked_examples
-    all_examples.select { |example| example.first && !example.fence.empty? }
+  # Every block among +found+ whose fence carries a marker.
+  private def marked_examples(found = all_examples)
+    found.reject { |example| example.fence.empty? }
   end
+
+  # What is wrong with each recording the markers among +found+ promise.
+  private def sound_problems(found, folder)
+    found.each_with_index.filter_map do |example, index|
+      problem = sound_problem(example, sound_of(example), folder, index)
+      "#{example.file}:#{example.line} #{problem}" if problem
+    end
+  end
+
+  private def heard_examples(found = all_examples) = marked_examples(found).select { |example| sound_of(example) }
 
   def test_every_marked_picture_shows_what_its_marker_promises
     marked = marked_examples.select { |example| picture_of(example) }
@@ -372,16 +372,38 @@ class TestDocCommentGames < Minitest::Test
   end
 
   def test_every_marked_sound_is_heard
-    marked = marked_examples.select { |example| sound_of(example) }
-    problems = Dir.mktmpdir do |folder|
-      marked.each_with_index.filter_map do |example, index|
-        problem = sound_problem(example, sound_of(example), folder, index)
-        "#{example.file}:#{example.line} #{problem}" if problem
-      end
-    end
+    heard = heard_examples
+    problems = Dir.mktmpdir { |folder| sound_problems(heard, folder) }
     VBlank.forget_registered_games!
 
     assert_empty problems, problems.join("\n")
-    assert_operator marked.length, :>=, 4
+    assert_operator heard.length, :>=, 4
+  end
+
+  # A file of two marked examples, the second of which plays nothing.
+  SECOND_EXAMPLE_SILENT = <<~'RUBY'
+    # ```ruby sound=play frames=30
+    # VBlank.game "LOUD", consoles: %i[CONSOLE] do
+    #   beep 440
+    #   game_loop {}
+    # end
+    # ```
+    #
+    # ```ruby sound=play frames=30
+    # VBlank.game "QUIET", consoles: %i[CONSOLE] do
+    #   game_loop {}
+    # end
+    # ```
+  RUBY
+
+  def test_a_silent_second_example_of_a_file_is_found
+    problems = Dir.mktmpdir do |folder|
+      path = File.join(folder, "two_sounds.rb")
+      File.write(path, SECOND_EXAMPLE_SILENT.gsub("CONSOLE", game_console.to_s))
+      sound_problems(heard_examples(examples_in(path)), folder)
+    end
+    VBlank.forget_registered_games!
+    assert_equal 1, problems.length, problems.join("\n")
+    assert_match(/two_sounds\.rb:9 is silent/, problems.first)
   end
 end

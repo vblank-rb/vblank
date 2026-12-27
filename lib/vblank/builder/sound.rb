@@ -157,6 +157,25 @@ module VBlank
       # beep :wall_bounce
       # ```
       #
+      # A whole game with three named sounds:
+      #
+      # ```ruby sound=play frames=180
+      # VBlank.game "RALLY", consoles: %i[gba] do
+      #   define_sound :paddle, frequency: 440,
+      #                         duty: :quarter
+      #   define_sound :wall, frequency: 220
+      #   define_sound :point, frequency: 1318,
+      #                        decay: :slow
+      #   game_loop do
+      #     # paddle, wall, paddle, then a point
+      #     after(10) { beep :paddle }
+      #     after(35) { beep :wall }
+      #     after(60) { beep :paddle }
+      #     after(100) { beep :point }
+      #   end
+      # end
+      # ```
+      #
       # * `name` - the sound's name, as a symbol.
       # * `frequency:` - the pitch in hertz. 64 to 2048 is the useful range.
       # * `duty:` - the tone's shape: `:eighth`, `:quarter`, `:half` or `:three_quarter`.
@@ -180,6 +199,22 @@ module VBlank
       # beep :paddle_hit     # a sound from define_sound
       # beep 880
       # beep 440, duty: :quarter, decay: :slow
+      # ```
+      #
+      # A countdown to a race:
+      #
+      # ```ruby sound=play frames=240
+      # VBlank.game "RACE", consoles: %i[gba] do
+      #   game_loop do
+      #     # three low beeps, then a high one
+      #     after(30) { beep 440 }
+      #     after(75) { beep 440 }
+      #     after(120) { beep 440 }
+      #     after(165) do
+      #       beep 880, duty: :quarter, decay: :slow
+      #     end
+      #   end
+      # end
       # ```
       #
       # It takes no `now:`. It sounds at this line, except where the game's sound runs on a sound
@@ -206,6 +241,25 @@ module VBlank
       # noise :explosion
       # noise :hat
       # noise pitch: :low, decay: :slow, volume: 15
+      # ```
+      #
+      # A drum beat that ends in a crash:
+      #
+      # ```ruby sound=play frames=300
+      # VBlank.game "DRUMS", consoles: %i[gba] do
+      #   step = 0
+      #   game_loop do
+      #     every(10) do
+      #       if step < 24
+      #         noise :kick if step % 4 == 0
+      #         noise :snare if step % 4 == 2
+      #         noise :hat if step % 2 == 1
+      #       end
+      #       step += 1
+      #     end
+      #     after(250) { noise :explosion }
+      #   end
+      # end
       # ```
       #
       # It takes no `now:`. It sounds at this line, except where the game's sound runs on a sound
@@ -239,6 +293,23 @@ module VBlank
       # wave :sine, 440, volume: :half
       # PULSE_50 = [15] * 16 + [0] * 16
       # wave PULSE_50, :C4
+      # ```
+      #
+      # An engine that revs up, and then stops:
+      #
+      # ```ruby sound=play frames=300
+      # VBlank.game "ENGINE", consoles: %i[gba] do
+      #   game_loop do
+      #     # the engine revs, gear by gear
+      #     after(10) { wave :sawtooth, 70 }
+      #     after(50) { wave :sawtooth, 90 }
+      #     after(90) { wave :sawtooth, 120 }
+      #     after(130) { wave :sawtooth, 90 }
+      #     after(150) { wave :sawtooth, 130 }
+      #     after(190) { wave :sawtooth, 175 }
+      #     after(250) { stop_wave }
+      #   end
+      # end
       # ```
       #
       # It takes no `now:`. It sounds at this line, except where the game's sound runs on a sound
