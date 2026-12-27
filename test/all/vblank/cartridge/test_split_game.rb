@@ -460,12 +460,12 @@ class TestSplitGame < Minitest::Test
 
   def test_a_part_saved_again_is_read_again
     part = SplitGameFiles.write("saved/part.rb", "module SplitSavedPart\nend\n")
-    refute VBlank::RubyCompiler::GameFiles.scan(part).seeds
+    refute VBlank::RubyCompiler::GameFiles.scan(part).names_stop_iteration
 
-    SplitGameFiles.write("saved/part.rb", SplitGameFiles.seeder("SplitSavedPart"))
+    SplitGameFiles.write("saved/part.rb", "module SplitSavedPart\n  def self.done = StopIteration\nend\n")
     File.utime(Time.now + 5, Time.now + 5, part)
 
-    assert VBlank::RubyCompiler::GameFiles.scan(part).seeds
+    assert VBlank::RubyCompiler::GameFiles.scan(part).names_stop_iteration
   end
 
   def test_two_ractors_build_at_once

@@ -174,6 +174,75 @@ class TestStandIns < Minitest::Test
     end
   end
 
+  def test_srand_as_a_method_object_handed_on_in_setup_is_refused
+    refused("Random.method(:srand)", /test_stand_ins\.rb:\d+: `Random\.srand` cannot run/, on: :compiled) do
+      [9].each(&Random.method(:srand)) # rubocop:disable VBlank/ReachAround -- the call under test
+      drawn = 0
+      game_loop { drawn = 1 }
+    end
+  end
+
+  def test_srand_sent_to_kernel_in_a_fiber_of_setup_is_refused
+    refused("Kernel.send in a Fiber", /`Kernel\.srand` cannot run/, on: :compiled) do
+      Fiber.new { Kernel.send(:srand, 4) }.resume # rubocop:disable VBlank/ReachAround -- under test
+      drawn = 0
+      game_loop { drawn = 1 }
+    end
+  end
+
+  # A method proc run as a Fiber's block has no line that calls it, so the file is named alone.
+  def test_srand_as_the_block_of_a_fiber_in_setup_is_refused
+    refused("srand as a Fiber", /test_stand_ins\.rb: `Random\.srand` cannot run/, on: :compiled) do
+      Fiber.new(&Random.method(:srand)).resume(5) # rubocop:disable VBlank/ReachAround -- the call under test
+      drawn = 0
+      game_loop { drawn = 1 }
+    end
+  end
+
+  # A subclass of Random seeds Ruby's one generator too, and one with no name is called Random.
+  def test_srand_on_a_subclass_of_random_in_setup_is_refused
+    refused("srand on a subclass", /`Random\.srand` cannot run.*To fix this/m, on: :compiled) do
+      Class.new(Random).srand(5)
+      drawn = 0
+      game_loop { drawn = 1 }
+    end
+  end
+
+  # A method of the game's that happens to be named `srand` is not Ruby's; a line of Ruby's library
+  # or of a gem that seeds is not the game's; and another thread runs no setup.
+  def test_an_srand_that_is_not_the_games_setup_seeding_ruby_builds
+    drawn_each_pass = each_frame(:drawn) do
+      seeder = Object.new
+      def seeder.srand(number) = number
+      seeder.srand(3)
+      before = Random.seed
+      eval("Kernel.srand(before)", binding, "#{VBlank::RubyCompiler::Source::RUBY_LIBRARY}/seeds.rb", 1) # a line of the library
+      eval("Random.srand(before)", binding, "/a/path/gems/seedy-1.0/lib/seedy.rb", 6) # a line of a gem
+      Thread.new { Kernel.srand(before) }.join
+      drawn = 0
+      game_loop { drawn = 7 }
+    end
+
+    assert_equal 7, drawn_each_pass.last
+  end
+
+  def test_srand_outside_setup_is_ruby_s_own
+    before = Random.seed
+    Kernel.srand(11)
+
+    assert_equal 11, Random.srand(before)
+  end
+
+  # Ruby's own call, made outside a build, is not asked where it was made from.
+  def test_srand_outside_setup_reads_no_call_stack
+    before = Random.seed
+    asked = 0
+    trace = TracePoint.new(:c_call) { |point| asked += 1 if point.method_id == :caller_locations }
+    trace.enable(target_thread: Thread.current) { Kernel.srand(before) }
+
+    assert_equal 0, asked
+  end
+
   def test_srand_on_kernel_in_a_method_setup_calls_is_refused
     refused("srand in a method", /`Kernel\.srand` cannot run.*To fix this/m, on: :compiled) do
       def self.start_numbers = Kernel.srand(3)

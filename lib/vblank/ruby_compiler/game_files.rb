@@ -3,7 +3,7 @@
 module VBlank
   module RubyCompiler
     # The files a game's code is in, and what a read of each says: whether the game starts a scene
-    # over, where a class variable is, and whether its setup can seed Ruby's generator.
+    # over, where a class variable is, and whether it names `StopIteration`.
     #
     # A game's code is its block's file, the files that define its scene classes, and every other
     # file Ruby loaded that is not VBlank's, Ruby's or a gem's (GameFiles.code_of_game). What Ruby
@@ -16,14 +16,12 @@ module VBlank
       # class or module body, with the body's superclass text in +superclass+).
       ClassVariableHit = Data.define(:name, :line, :in_class, :superclass)
 
-      # What one file says: whether it +starts_over+, its +class_variables+, and whether it +seeds+:
-      # setup can call Ruby's `srand` because of it. It has the word, or it calls `load` (whose file
-      # is on no list of loaded files) or `autoload` (whose file is loaded after the watch for
-      # `srand` is set or not). And whether it has the word `StopIteration`.
-      Scan = Data.define(:starts_over, :class_variables, :seeds, :names_stop_iteration)
+      # What one file says: whether it +starts_over+, its +class_variables+, and whether it has the
+      # word `StopIteration`.
+      Scan = Data.define(:starts_over, :class_variables, :names_stop_iteration)
 
       # What a file that cannot be read says.
-      UNREAD = Ractor.make_shareable(Scan.new(starts_over: false, class_variables: [], seeds: false, names_stop_iteration: true))
+      UNREAD = Ractor.make_shareable(Scan.new(starts_over: false, class_variables: [], names_stop_iteration: true))
 
       # A test of the library is not a game's code: its games are written inline.
       TESTS_FOLDER = "#{VBlank.root.join('test')}/".freeze
@@ -44,22 +42,6 @@ module VBlank
         found.uniq.select { |file| file == block_file || (library_test?(file) ? false : game_file?(file)) }
       end
 
-      # Can setup of the game whose block is in +block_file+ call Ruby's `srand`? The watch for that
-      # call slows setup, so it is set only where this is true. Set for a call that never comes, it
-      # costs time and refuses nothing.
-      #
-      # ### Which files are read
-      #
-      # The main Ractor reads every file of the game (#code_of_game). A game an author builds is
-      # built there, so it is always checked in full. Another Ractor may not ask what Ruby
-      # loaded, so it reads the block's own file alone, and a `srand` in another file is not
-      # refused there. Only test runs build in another Ractor. The check of what a scene changes
-      # outside itself has the same limit (PerFrameVerbs#take_outside_snapshot).
-      def srand_watch_needed?(block_file)
-        files = Ractor.main? ? code_of_game(block_file) : [block_file]
-        files.any? { |file| scan(file).seeds }
-      end
-
       # Does any of the game's code start a scene over (`start_over`) or keep a part
       # (`keep part:`)? +block_file+ is the file of the game's block.
       def start_over_in_game?(block_file) = code_of_game(block_file).any? { |file| scan(file).starts_over }
@@ -68,8 +50,9 @@ module VBlank
       # the game's block. Only the main Ractor can ask.
       def class_variables_in_game?(block_file) = code_of_game(block_file).any? { |file| scan(file).class_variables.any? }
 
-      # Does any of the game's code name `StopIteration`? +block_file+ is a file of the game. As
-      # with #srand_watch_needed?, another Ractor reads that file alone.
+      # Does any of the game's code name `StopIteration`? +block_file+ is a file of the game. The
+      # main Ractor reads every file of the game. Another may not ask what Ruby loaded, so it reads
+      # +block_file+ alone; only test runs build there.
       def stop_iteration_named?(block_file)
         files = Ractor.main? ? code_of_game(block_file) : [block_file]
         files.any? { |file| scan(file).names_stop_iteration }
@@ -82,7 +65,7 @@ module VBlank
       # The methods that the files of the game in +block_file+ write at their top and that a call
       # from the game's block does not reach, since +builder_class+ has a method of VBlank's by the
       # same name, private or public. The game's block is run on a builder, so Ruby finds that one
-      # first. Another Ractor reads the block's own file alone (#srand_watch_needed?).
+      # first. Another Ractor reads the block's own file alone (#stop_iteration_named?).
       def hidden_methods(builder_class, block_file)
         taken = (Object.private_instance_methods(false) + Object.instance_methods(false)).filter_map do |name|
           next unless builder_class.instance_method(name).owner.name.to_s.start_with?("VBlank::")
@@ -132,23 +115,19 @@ module VBlank
 
       def read(file)
         text = File.binread(file)
-        seeds = text.include?("srand")
         named = text.include?("StopIteration")
-        unless text.match?(/start_over|\bkeep\b|@@|load\b/)
-          return Scan.new(starts_over: false, class_variables: [], seeds: seeds, names_stop_iteration: named)
-        end
+        return Scan.new(starts_over: false, class_variables: [], names_stop_iteration: named) unless text.match?(/start_over|\bkeep\b|@@/)
 
         hits = []
-        starts, loads = walk(Prism.parse(text).value, nil, hits)
-        Scan.new(starts_over: starts, class_variables: hits, seeds: seeds || loads, names_stop_iteration: named)
+        starts = walk(Prism.parse(text).value, nil, hits)
+        Scan.new(starts_over: starts, class_variables: hits, names_stop_iteration: named)
       end
 
-      # Walks +node+, adding each class variable to +hits+, and tells two things of the tree:
-      # whether it calls `start_over` or `keep` with a `part:` argument, and whether it calls
-      # `load` or `autoload`. +superclass+ is the text of the class body the node is in, or nil
-      # outside one.
+      # Walks +node+, adding each class variable to +hits+, and says whether the tree calls
+      # `start_over` or `keep` with a `part:` argument. +superclass+ is the text of the class body
+      # the node is in, or nil outside one.
       def walk(node, superclass, hits, in_class: false)
-        starts = loads = false
+        starts = false
         queue = [[node, superclass, in_class]]
         until queue.empty?
           current, around, inside = queue.shift
@@ -157,20 +136,11 @@ module VBlank
             hits << ClassVariableHit.new(name: name, line: current.location.start_line, in_class: inside, superclass: around)
           end
           starts ||= starts_over_call?(current)
-          loads ||= load_call?(current)
           around, inside = [current.superclass&.slice, true] if current.is_a?(Prism::ClassNode)
           around, inside = [nil, true] if current.is_a?(Prism::ModuleNode)
           current.compact_child_nodes.each { |child| queue << [child, around, inside] }
         end
-        [starts, loads]
-      end
-
-      # Is +node+ a call of Ruby's `load`, or of an `autoload`?
-      def load_call?(node)
-        return false unless node.is_a?(Prism::CallNode)
-        return true if node.name == :autoload
-
-        node.name == :load && (node.receiver.nil? || node.receiver.slice == "Kernel")
+        starts
       end
 
       # Is +node+ a call of `start_over`, or of `keep` given `part:`?

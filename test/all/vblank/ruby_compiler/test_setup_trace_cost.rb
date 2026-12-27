@@ -338,3 +338,43 @@ class TestSetupTracesOfTheWholeProcess < Minitest::Test
     set
   end
 end
+
+# What a game whose files call `load` or `autoload` costs to build. A file that loads another later
+# is ordinary in a large game, and a trace set for it would cost the whole build.
+class TestSetupTracesOfAGameThatAutoloads < Minitest::Test
+  # A file is game code for the main Ractor alone, which can ask what Ruby loaded.
+  runs_on_the_main_ractor!
+
+  def test_a_game_with_an_autoload_in_a_file_sets_no_more_traces_than_one_without
+    without = traces_of_a_build
+    Dir.mktmpdir do |dir|
+      part = File.join(dir, "setup_trace_autoload_part.rb")
+      File.write(part, <<~RUBY)
+        module SetupTraceAutoloadPart
+          autoload :Later, "#{dir}/later"
+          def self.read = load("#{dir}/later.rb")
+        end
+      RUBY
+      require part
+
+      assert_equal without, traces_of_a_build
+    end
+  end
+
+  private
+
+  # How many traces with no target are set as a small game builds.
+  def traces_of_a_build
+    game = VBlank.game("TRACES", consoles: %i[gba]) do
+      screen :bitmap
+      n = 0
+      game_loop { n += 1 }
+    end
+    set = 0
+    trace = TracePoint.new(:call) do |point|
+      set += 1 if point.method_id == :enable && point.defined_class == TracePoint && point.binding.local_variable_get(:target).nil?
+    end
+    trace.enable(target_thread: Thread.current) { game.program }
+    set
+  end
+end

@@ -106,7 +106,7 @@ class TestScenePartsVerbs < Minitest::Test
     sample: -> { sample :bang, pcm: "\x00" * 64, rate: 8192 },
     save_var: -> { save_var :best, 0 },
     # In a scene class's `initialize` a bare `srand` is Ruby's own: the builder's refusal is for
-    # code the game file writes, which the setup trace stops (test_stand_ins.rb).
+    # code the game file writes, which SeedWatch refuses (test_stand_ins.rb).
     srand: -> { srand(5) },
     screen: -> { screen :tiled },
     screen_height: -> { screen_height },

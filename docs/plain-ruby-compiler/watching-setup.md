@@ -85,7 +85,7 @@ of Wolfenstein 3D.
 | 1 | `BelowLoop` | Does a line run once the loop came back? | Process: 1,096 | The source: 0 |
 | 2 | `SetupParts`, `name = call { }` | Did the line make it? | Process: 36.6 M | When asked: 0 |
 | 3 | `SetupParts`, one line | Which statement made this call? | Process: 0 | Process: 0 |
-| 4 | `SetupParts`, `srand` | Does setup seed `rand`? | Process: 0 | Process: 0 |
+| 4 | `SeedWatch` | Does setup seed `rand`? | Process: 0 | No trace |
 | 5 | `SetupParts`, line by line | What do locals hold here? | The block: 1,070 | Same, set once |
 | 6 | `PerFrameVerbs` | What are the block's variables? | The block: 55 | Same, set once |
 | 7 | `ReadingVerbs`, scenes | What does `initialize` begin with? | Each one: 40 | Same, set once |
@@ -108,7 +108,10 @@ Can each be answered with no trace, or with a narrow one?
 - **1, below the loop: yes, for most games.** The source shows it.
 - **2, the object's line: only where something asks.** Most games never need the answer.
 - **3, statements in one line:** not tried.
-- **4, `srand`: mostly.** It is set only where a file of the game names `srand` or loads another.
+- **4, `srand`: yes.** A method of VBlank's stands in front of `Kernel.srand` and `Random.srand`,
+  and refuses while setup runs. It was a trace, set where a file of the game named `srand` or
+  called `load` or `autoload`, and a large game with such a call built in three times the
+  instructions.
 - **5, line by line: no.** It needs the values at that moment, but its trace is a narrow one.
 - **6, the block's variables:** a call could be written into the block. The trace is narrow.
 - **7, scenes:** a module placed in front of `initialize` could tell. The trace is narrow.
