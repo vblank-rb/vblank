@@ -377,8 +377,8 @@ class TestPS1WakeOrder < Minitest::Test
   end
 
   def test_a_cartridge_whose_timer_interrupt_leaves_its_wakes_to_the_wait_is_refused
-    batched = lambda do |asm, at, counting:, timer:, sound:|
-      __real_emit_interrupt(Without.new(asm, "rt_interrupt_timer_wakes", "rt_sound_blank"), at, counting: counting, timer: timer, sound: sound)
+    batched = lambda do |asm, at, **settings|
+      __real_emit_interrupt(Without.new(asm, "rt_interrupt_timer_wakes", "rt_sound_blank"), at, **settings)
     end
     message = nil
     while_swapped(Runtime::Frame, :emit_interrupt, batched) { message = disagreement_of(game({ interrupts_per_second: 120 })) }

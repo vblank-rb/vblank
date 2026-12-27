@@ -92,6 +92,11 @@ module VBlank
             DISPLAY_ON = "rt display on"
             # Where the interrupt keeps the registers of the code it stopped.
             SAVED = "rt saved registers"
+            # The stack the handler moves to in a game that fills faces, whose own stack
+            # is a small one in the scratchpad while a face is filled (Faces::FILL_STACK).
+            # It is in main RAM, where there is room for whatever the sound program keeps.
+            INTERRUPT_STACK = "rt interrupt stack"
+            INTERRUPT_STACK_BYTES = 512
             # 1 while a tear-free screen's timers run before the blank that shows the pass's page, for a game whose
             # handlers paint ahead (#emit_show_owed). Asked for late, beside the draw list's state.
             SHOW_OWED = "rt show owed"
@@ -108,6 +113,9 @@ module VBlank
             # The registers the interrupt's handler keeps, since the code it stops may be using any of
             # them (and the handler calls routines that may change them), and HI and LO after them.
             KEPT_REGISTERS = %i[at v0 v1 a0 a1 a2 a3 t0 t1 t2 t3 t4 t5 t6 t7 t8 t9 ra].freeze
+            # What SAVED holds: those registers, HI and LO, the stopped program's stack pointer.
+            SAVED_STACK_POINTER = KEPT_REGISTERS.size + 2
+            SAVED_WORDS = SAVED_STACK_POINTER + 1
 
             WORDS = [STATE, WAITING, PASSES, SHOWN, HELD, SEEN, PRESSED, HOLD, LAST_PASS_TAKEN, FRAMES,
                      FRAMES_MARK, STEP_TAKEN, FRAMES_TAKEN, PAD_HELD, PAD_PRESSED, PAD_STEP, VBLANK,
@@ -122,8 +130,12 @@ module VBlank
               memory.reserve(FAULT, FAULT_BYTES)
               memory.reserve(STEPS, STEPS_KEPT * 2)
               memory.reserve(END_LINES, STEPS_KEPT * 2)
-              memory.reserve(SAVED, (KEPT_REGISTERS.size + 2) * 4)
+              memory.reserve(SAVED, SAVED_WORDS * 4)
             end
+
+            # INTERRUPT_STACK, for a game that fills faces; asked for before the runtime is
+            # emitted, so the region cleared at power-on takes it in.
+            def reserve_interrupt_stack(memory) = memory.reserve(INTERRUPT_STACK, INTERRUPT_STACK_BYTES)
 
             # LAST_PASS, in a game whose tick handler waits (LoweringPlan#keeps_last_pass_number?).
             def reserve_last_pass(memory) = memory.reserve(LAST_PASS, 4)
@@ -142,7 +154,9 @@ module VBlank
             # it has shown since power-on keeps that count (#emit_setting_up_counted), nil for any other.
             def emit(asm, memory, sound: false, tiles: false, shown_by: nil, ticks_paint_ahead: false, crosses: false, count_at: nil)
               at = ->(name) { Runtime.at(memory, name) }
-              emit_interrupt(asm, at, counting: !count_at.nil?, timer: DriverTimer.any?(memory), sound: sound)
+              stack_top = memory[INTERRUPT_STACK] + INTERRUPT_STACK_BYTES if memory.reserved?(INTERRUPT_STACK)
+              emit_interrupt(asm, at, counting: !count_at.nil?, timer: DriverTimer.any?(memory), sound: sound,
+                                      stack_top: stack_top)
               memory.reserve(SHOW_OWED, 4) if ticks_paint_ahead
               emit_wait(asm, memory, sound, tiles, shown_by, ticks_paint_ahead)
               if ticks_paint_ahead
@@ -163,11 +177,15 @@ module VBlank
             # processor was stopped (EPC), with RFE in the jump's delay slot, which puts back the interrupts-on
             # state the exception saved.
             #
+            # The handler and what it calls keep registers on the stack. With +stack_top+, the
+            # address past a stack of its own, it moves there, the stopped program's stack
+            # pointer kept to go back to.
+            #
             # +counting+ for a game that counts the frames setting up takes, in k1 while it does
             # (Boot#emit_counting_on): the handler only counts until k1 is nought. +timer+ for a
             # game whose sound driver names a timer, whose line timer's interrupt is a wake due
             # (DriverTimer).
-            def emit_interrupt(asm, at, counting: false, timer: false, sound: false)
+            def emit_interrupt(asm, at, counting: false, timer: false, sound: false, stack_top: nil)
               h = Console::PS1Hardware
               saved = at.call(SAVED)
               asm.label("rt_interrupt")
@@ -177,6 +195,10 @@ module VBlank
               asm.mflo(:t1)
               asm.sw(:t0, saved + (KEPT_REGISTERS.size * 4), :gp)
               asm.sw(:t1, saved + ((KEPT_REGISTERS.size + 1) * 4), :gp)
+              if stack_top
+                asm.sw(:sp, saved + (SAVED_STACK_POINTER * 4), :gp)
+                asm.li(:sp, stack_top)
+              end
               # The pad's first: a byte it has acknowledged is answered before a new conversation starts.
               asm.lui(:t2, h::IO >> 16)
               asm.lw(:t0, h::I_STAT & 0xFFFF, :t2)
@@ -224,25 +246,27 @@ module VBlank
               asm.lw(:t1, saved + ((KEPT_REGISTERS.size + 1) * 4), :gp)
               asm.mthi(:t0)
               asm.mtlo(:t1)
+              asm.lw(:sp, saved + (SAVED_STACK_POINTER * 4), :gp) if stack_top
               KEPT_REGISTERS.each_with_index { |name, i| asm.lw(name, saved + (i * 4), :gp) }
               asm.mfc0(:k0, R3000::COP0_EPC) unless asm.gte?
               asm.jr(:k0) { asm.rfe }
-              emit_interrupt_counting(asm, h) if counting
+              emit_interrupt_counting(asm, h, saved) if counting
             end
 
             # rt_interrupt_counting: the blank acknowledged and counted in k1, and nothing else, while setting up
-            # runs (Boot#emit_counting_on). The only interrupt let through then is the blank's. t0 is kept just
-            # below the stack, where nothing is kept, since k0 and k1 are the only registers the handler has.
+            # runs (Boot#emit_counting_on). The only interrupt let through then is the
+            # blank's. t0 is kept in +saved+, which the full handler does not use then, since
+            # k0 and k1 are the only registers the handler has.
             # The full handler does not look at what caused the exception either: the runtime makes none
             # but the interrupt, so this takes every one for the blank, as it does.
-            def emit_interrupt_counting(asm, h)
+            def emit_interrupt_counting(asm, h, saved)
               asm.label("rt_interrupt_counting")
-              asm.sw(:t0, -4, :sp)
+              asm.sw(:t0, saved, :gp)
               asm.lui(:k0, h::IO >> 16)
               asm.li(:t0, ~h::IRQ_VBLANK & 0xFFFF_FFFF)
               asm.sw(:t0, h::I_STAT & 0xFFFF, :k0)
               emit_return_address_past_gte_command(asm) if asm.gte?
-              asm.lw(:t0, -4, :sp)
+              asm.lw(:t0, saved, :gp)
               asm.addiu(:k1, :k1, 1)
               asm.mfc0(:k0, R3000::COP0_EPC) unless asm.gte?
               asm.jr(:k0) { asm.rfe }

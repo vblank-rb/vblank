@@ -66,11 +66,10 @@ module VBlank
             # rt_face_sweep down the rows, rt_face_row along each (or rt_face_sweep in its place, never
             # both), rt_face_send_piece (or rt_face_quad, which hands on to it in its place), and the cut or
             # the fan it calls. Every other routine those call keeps nothing on the stack. The interrupt can
-            # come at the deepest, and the pad routines it calls keep their return addresses on the stack
-            # too: INTERRUPT_STACK_BYTES more.
+            # come at the deepest, and keeps nothing on this one: its handler moves to a
+            # stack of its own (Frame#emit_interrupt).
             FILL_STACK = "face fill stack"
             FILL_STACK_FRAMES = 5
-            INTERRUPT_STACK_BYTES = 16
 
             # A corner as the list holds it: x, y, u, v, w and its light, a word each
             # (Nodes::FillFace::CORNER_NUMBERS).
@@ -196,7 +195,7 @@ module VBlank
             # The registers a routine that calls others keeps on the stack.
             KEPT_REGISTERS = %i[ra s0 s1 s2 s3 s4 s5 s6 s7].freeze
 
-            FILL_STACK_BYTES = (FILL_STACK_FRAMES * KEPT_REGISTERS.length * 4) + INTERRUPT_STACK_BYTES
+            FILL_STACK_BYTES = FILL_STACK_FRAMES * KEPT_REGISTERS.length * 4
 
             # A face sent straight from its corners (#emit_straight_face_records): one of up to STRAIGHT_CORNERS
             # corners that needs no cut at all, kept as it is worked out in the bottom of FILL_STACK, which
@@ -210,9 +209,9 @@ module VBlank
             STRAIGHT_PLACE_BYTES = STRAIGHT_TEXEL_V_BYTES + 4
             STRAIGHT_COLOR_BYTES = STRAIGHT_PLACE_BYTES + 4
             STRAIGHT_CORNER_BYTES = STRAIGHT_COLOR_BYTES + 4
-            # The interrupt can come while a straight face is worked out, and keeps its words below the stack
-            # pointer, which stands below rt_fill_face's own kept registers.
-            unless (STRAIGHT_CORNERS * STRAIGHT_CORNER_BYTES) + INTERRUPT_STACK_BYTES <= FILL_STACK_BYTES - (KEPT_REGISTERS.length * 4)
+            # The stack pointer stands below rt_fill_face's own kept registers while a
+            # straight face is worked out, and its corners are kept in what is left below.
+            unless STRAIGHT_CORNERS * STRAIGHT_CORNER_BYTES <= FILL_STACK_BYTES - (KEPT_REGISTERS.length * 4)
               raise "a straight face's corners do not fit below rt_fill_face's stack"
             end
 

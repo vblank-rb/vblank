@@ -109,6 +109,7 @@ module VBlank
                        channel_fades: false, camera: false, columns: false, pixelates: false, gte: false)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
+            Frame.reserve_interrupt_stack(memory) if faces
             # A game with timers whose screen can be a tear-free painted one: its handlers paint ahead, on the page
             # after the pass's (Frame#emit_ticks_on_next_page). A screen drawn from tiles is never painted on, unless
             # the game also hands over to a painted one.

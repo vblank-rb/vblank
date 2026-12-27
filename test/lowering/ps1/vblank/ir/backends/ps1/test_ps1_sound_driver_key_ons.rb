@@ -198,8 +198,8 @@ class TestPS1SoundDriverKeyOns < Minitest::Test
   MOST_LINES_OFF = 3
 
   def test_interrupts_are_off_for_a_small_part_of_the_time_between_two_wakes
-    timing = lambda do |asm, at, counting: false, timer: false, sound: false|
-      __real_emit_interrupt(TimingHandler.new(asm), at, counting: counting, timer: timer, sound: sound)
+    timing = lambda do |asm, at, **settings|
+      __real_emit_interrupt(TimingHandler.new(asm), at, **settings)
     end
     off = lambda do |asm|
       __real_emit_interrupts_off(asm)
