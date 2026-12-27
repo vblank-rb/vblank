@@ -227,6 +227,10 @@ module VBlank
         refuses :peak_voices, :sound_drops, :sound_owners, :sound_places, :frame, :log, :screen_mode, :buffered, :volume_of,
                 :level_of, :loudness_by_voice, :recording_places, :write_save_copy, :write_save_vars, :full_depth_sound,
                 :play_as_match, :mix_seed_after_setup, # A cartridge's random numbers start where its build put them
+                # What a test's play reads of the interpreter's own screen and sound
+                :placed_sprites, :sprite_layer_off?, :picture_in_blocks?, :crowded_rows, :crowded_row_messages, :sounds_started,
+                # What a checked run reads of the interpreter it holds a cartridge to
+                :on_voice_start, :own_sounds_at_run_end, :level_writes, :sound_call_in_stopped_pass?, :play_sound_past_run_end,
                 :timed_audio # A cartridge's sound is held to the interpreter by its log and its chip, not sample by sample
 
         # Two the interpreter is told rather than asked, and no console's run will ever take.
