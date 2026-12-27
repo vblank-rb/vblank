@@ -6,11 +6,13 @@ module VBlank
       class DOS
         ### Holding the card's writes to the logs a game plays
         #
-        # A song or effect a game gave as a log of AdLib writes (`adlib_song`, `adlib_effect`) shows in the interpreter's sound log
-        # as `[:sample, name]`, once as it starts and once each time it reads back, like any recording. What the card must then be
-        # sent is the log's own writes, in order, each when its ticks have gone by since the log started (Runtime::ChipLogs sends
-        # them from the timer's interrupt). #difference works out from the log and the frame clock the frame each write is due in,
-        # and holds the writes the emulator logged, with the frame each was made in, to that.
+        # A song or effect a game gave as a log of AdLib writes (`chip_song`, `chip_effect`)
+        # shows in the interpreter's sound log as `[:sample, name]`, once as it starts and once
+        # each time it reads back, like any recording. What the card must then be sent is the
+        # log's own writes, in order, each when its ticks have gone by since the log started
+        # (Runtime::ChipLogs sends them from the timer's interrupt). #difference works out from
+        # the log and the frame clock the frame each write is due in, and holds the writes the
+        # emulator logged, with the frame each was made in, to that.
         #
         # ### What is allowed besides the log's writes
         #

@@ -399,8 +399,8 @@ module VBlank
                         "the bytes they need and the room there is. When they fit, `vblank build` gives how much " \
                         "of the sound memory the game uses (`Sound memory: 47.8 KB of 64 KB`)."),
           instrument: works("see `sample`."),
-          adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
-          adlib_effect: works("see `adlib_song`.")
+          chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
+          chip_effect: works("see `chip_song`.")
         })
 
         # What .claude/dsl/super-nintendo.md says: every answer, in the order ANSWERS gives them,

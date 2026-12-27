@@ -7,7 +7,7 @@ module VBlank
     # A LOG OF ADLIB WRITES PLAYED BY TWO CHIPS, and where their sound differs. One is VBlank's own
     # model of the chip (Audio::OPL2Track, which a console with no AdLib plays a song of this kind
     # through). The other is DOSBox's, which plays the same log in a DOS program VBlank builds
-    # (`adlib_song`, Runtime::ChipLogs) and is read back by DOSProbe#audio_by_frame. DOSBox is the
+    # (`chip_song`, Runtime::ChipLogs) and is read back by DOSProbe#audio_by_frame. DOSBox is the
     # reference: its chip is a copy of the real one's behaviour that a great many people have
     # listened to.
     #
@@ -146,7 +146,7 @@ module VBlank
         builder = Builder.new(options: Cartridge::Options.new(console: :dos))
         builder.instance_eval do
           screen :bitmap
-          tune = adlib_song :tune, writes: log, ticks_per_second: ticks
+          tune = chip_song :tune, chip: :adlib, writes: log, ticks_per_second: ticks
           game_loop { after(2) { tune.play } }
         end
         builder.finalize_program

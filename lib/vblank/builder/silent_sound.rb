@@ -15,11 +15,13 @@ module VBlank
     # variable, not a sound node.
     #
     # The Builder extends itself with this module when its options leave sound out, so it answers
-    # before the verbs of Sound, Music and SampledAudio do. A game's own lines that run before they
-    # hand data to a verb still run (rendering AdLib to samples is one). A verb that takes data also
-    # takes it as a block, which a build with sound runs and a silent build never does.
+    # before the verbs of Sound, Music, SampledAudio and ChipSounds do. A game's own lines that run
+    # before they hand data to a verb still run (rendering AdLib to samples is one). A verb that
+    # takes data also takes it as a block, which a build with sound runs and a silent build never
+    # does.
     #
-    # Must answer every public verb of Sound, Music and SampledAudio, or a silent build makes sound.
+    # Must answer every public verb of Sound, Music, SampledAudio and ChipSounds, or a silent build
+    # makes sound.
     #--
     # The arguments are taken whole and not checked, since nothing is built from them: a game that
     # gives a verb a wrong argument is told so in a build with sound.
@@ -52,8 +54,8 @@ module VBlank
       def sound_effects(name, scores = nil, &) = DSL::SoundEffectList.new(self, name, silent_keys(scores))
       def sample(name, **) = DSL::Silence.new(name)
       def instrument(name, **) = DSL::Silence.new(name)
-      def adlib_song(name, **) = DSL::Silence.new(name)
-      def adlib_effect(name, **) = DSL::Silence.new(name)
+      def chip_song(name, **) = DSL::Silence.new(name)
+      def chip_effect(name, **) = DSL::Silence.new(name)
 
       # The keys of +scores+ as a list keeps them (a Hash's names, an Array's numbers), or nil for
       # data that only a block makes, which a silent build never runs.

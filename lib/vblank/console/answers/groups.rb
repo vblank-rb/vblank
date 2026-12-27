@@ -40,7 +40,7 @@ module VBlank
         "pools" => %i[pool],
         "sound" => %i[sound: define_sound beep noise wave stop_wave song play_song stop_music
                       hold_music release_music music_volume fade_music_out fade_music_in sample
-                      songs sound_effects instrument adlib_song adlib_effect sound_driver
+                      songs sound_effects instrument chip_song chip_effect sound_driver
                       legacy_sound sound_driver_clock],
         "clock" => %i[clock],
         "escape-hatch" => %i[entry]
@@ -63,8 +63,8 @@ module VBlank
         screen_spot change_picture shading box draw_text draw_number text_width text_height font
         menu list data_pack table_groups shell_screen pool sound: define_sound beep noise
         wave stop_wave song play_song stop_music hold_music release_music music_volume
-        fade_music_out fade_music_in sample songs sound_effects instrument adlib_song
-        adlib_effect sound_driver legacy_sound sound_driver_clock clock entry
+        fade_music_out fade_music_in sample songs sound_effects instrument chip_song
+        chip_effect sound_driver legacy_sound sound_driver_clock clock entry
       ])
     end
   end

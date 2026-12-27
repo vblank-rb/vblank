@@ -81,7 +81,7 @@ class TestOPL2Log < Minitest::Test
     build = lambda do
       VBlank.game("D", consoles: %i[gba]) do
         screen :bitmap
-        adlib_song(:t, writes: [[0xa0, 1, 0], [0xb0, 0x32, 7]], ticks_per_second: 700).play
+        chip_song(:t, chip: :adlib, writes: [[0xa0, 1, 0], [0xb0, 0x32, 7]], ticks_per_second: 700).play
         game_loop { wait_vblank }
       end.program(console: :gba)
     end

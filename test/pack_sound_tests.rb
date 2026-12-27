@@ -58,14 +58,15 @@ module PackSoundTests
     b.program
   end
 
-  # A song kept as an AdLib log in a slot of the pack (`adlib_song ..., imf: pack[:bang]`), played on the first button.
+  # A song kept as an AdLib log in a slot of the pack (`chip_song ..., imf: pack[:bang]`), played on
+  # the first button.
   private def adlib_log_game(folder, options: VBlank::Cartridge::Options.new)
     from = options.pack_at_start ? original_nowhere(folder) : original(folder)
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
       pack = data_pack(from: from, version: "1") { |slots| slots.samples :bang, at: SOUND_AT, count: SOUND_COUNT }
-      tune = adlib_song :tune, imf: pack[:bang], ticks_per_second: 700
+      tune = chip_song :tune, chip: :adlib, imf: pack[:bang], ticks_per_second: 700
       game_loop do
         wait_vblank
         tune.play if pressed(:a)

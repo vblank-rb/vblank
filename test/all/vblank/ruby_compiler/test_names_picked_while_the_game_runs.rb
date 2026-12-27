@@ -595,7 +595,7 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
       screen_height screen_width seed shake_screen stop_music stop_wave wait_vblank
     ],
     "declares a thing under the name, which the build makes one time" => %i[
-      adlib_effect adlib_song background canvas colors data_pack define_sound font grid image instrument
+      background canvas chip_effect chip_song colors data_pack define_sound font grid image instrument
       layers menu mirror part picture_groups place roll sample save_var shading song songs sound_driver
       sound_effects sprite sprite_tiles status_bar table_groups tile_pictures tiles timer upside_down
       uses viewer

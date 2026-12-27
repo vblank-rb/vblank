@@ -37,8 +37,8 @@ class TestSilentSlice < Minitest::Test
         effects = sound_effects :sfx, { ping: effect }
         clip = sample :clip, pcm: PCM, rate: 8000
         horn = instrument :horn, pcm: PCM, rate: 8000
-        chime = adlib_song :chime, writes: ADLIB_WRITES, ticks_per_second: 700
-        ping = adlib_effect :ping, ticks_per_second: 140, block: 4, pitches: [0x41, 0x44, 0],
+        chime = chip_song :chime, chip: :adlib, writes: ADLIB_WRITES, ticks_per_second: 700
+        ping = chip_effect :ping, chip: :adlib, ticks_per_second: 140, block: 4, pitches: [0x41, 0x44, 0],
                                    instrument: ADLIB_INSTRUMENT
       end
       # How many songs the list holds, read as the game is built: a silent build keeps the keys.
@@ -153,8 +153,8 @@ class TestSilentSlice < Minitest::Test
       b.instance_eval do
         sample(:door, rate: 8000) { runs << :sample && PCM }
         instrument(:horn, rate: 8000) { runs << :instrument && PCM }
-        adlib_song(:tune, ticks_per_second: 700) { runs << :adlib_song && ADLIB_WRITES }
-        adlib_effect(:ping, ticks_per_second: 140, block: 4, instrument: ADLIB_INSTRUMENT) { runs << :adlib_effect && [0x41, 0] }
+        chip_song(:tune, chip: :adlib, ticks_per_second: 700) { runs << :chip_song && ADLIB_WRITES }
+        chip_effect(:ping, chip: :adlib, ticks_per_second: 140, block: 4, instrument: ADLIB_INSTRUMENT) { runs << :chip_effect && [0x41, 0] }
         songs(:music) { runs << :songs && [Score.new(tempo: 150, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5)])])] }
         sound_effects(:sfx) { runs << :sound_effects && { hit: Score.new(tempo: 150, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5)])]) } }
         game_loop {}
@@ -167,7 +167,7 @@ class TestSilentSlice < Minitest::Test
     assert_empty runs
 
     interpreted_builder.call([])
-    assert_equal %i[sample instrument adlib_song adlib_effect songs sound_effects], runs
+    assert_equal %i[sample instrument chip_song chip_effect songs sound_effects], runs
   end
 
   def test_a_data_verb_given_data_and_a_block_is_refused
@@ -239,7 +239,7 @@ class TestSilentSlice < Minitest::Test
     assert_match(/block/, error.message)
   end
 
-  # What is not a verb of the three sound concerns but still makes sound, or a handle a sound verb
+  # What is not a verb of the sound concerns but still makes sound, or a handle a sound verb
   # hands back, is held against what a silent build answers with.
   def test_the_sound_packs_and_handles_are_held_to_the_silent_answers
     pack_verbs = VBlank::Effects::Packs::MusicFade.public_instance_methods(false)
@@ -253,7 +253,7 @@ class TestSilentSlice < Minitest::Test
   end
 
   def test_every_sound_verb_has_its_silent_answer
-    sound_verbs = [VBlank::Builder::Sound, VBlank::Builder::Music, VBlank::Builder::SampledAudio]
+    sound_verbs = [VBlank::Builder::Sound, VBlank::Builder::Music, VBlank::Builder::SampledAudio, VBlank::Builder::ChipSounds]
                   .flat_map(&:public_instance_methods)
 
     assert_empty sound_verbs - VBlank::Builder::SilentSound.public_instance_methods,

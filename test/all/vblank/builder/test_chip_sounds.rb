@@ -2,10 +2,11 @@
 
 require "test_helper"
 
-# `adlib_song` and `adlib_effect`: music and an effect kept as AdLib register logs. A game names them
-# once; every console but the PC plays the recording the log makes, which is what the interpreter plays
-# here. The card's own play is held to it in test/lowering/dos/.
-class TestAdlibLog < Minitest::Test
+# `chip_song` and `chip_effect`: music and an effect taken from an old game, as writes to a sound
+# chip. A game names them once, and the chip the data was written for; every console but the PC plays
+# the recording the writes make, which is what the interpreter plays here. The card's own play is held
+# to it in test/lowering/dos/.
+class TestChipSounds < Minitest::Test
   # A held tone on channel 0: a quiet modulator, a carrier at full level, then the key down for
   # a seventh of a second.
   SONG = [
@@ -23,7 +24,7 @@ class TestAdlibLog < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
+      tune = chip_song :tune, chip: :adlib, writes: SONG, ticks_per_second: 700
       tune.play(loop: true)
       game_loop { wait_vblank }
     end
@@ -40,8 +41,8 @@ class TestAdlibLog < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
-      ping = adlib_effect :ping, **PING
+      tune = chip_song :tune, chip: :adlib, writes: SONG, ticks_per_second: 700
+      ping = chip_effect :ping, chip: :adlib, **PING
       tune.play(loop: true)
       ping.play
       game_loop { wait_vblank }
@@ -57,7 +58,7 @@ class TestAdlibLog < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      adlib_song :tune, imf: bytes, ticks_per_second: 700
+      chip_song :tune, chip: :adlib, imf: bytes, ticks_per_second: 700
       game_loop { wait_vblank }
     end
 
@@ -66,9 +67,33 @@ class TestAdlibLog < Minitest::Test
 
   def test_a_song_needs_one_source
     b = Builder.new
-    assert_raises(ArgumentError) { b.adlib_song :tune, ticks_per_second: 700 }
-    error = assert_raises(ArgumentError) { b.adlib_song :tune, writes: SONG, imf: "xxxx", ticks_per_second: 700 }
+    assert_raises(ArgumentError) { b.chip_song :tune, chip: :adlib, ticks_per_second: 700 }
+    error = assert_raises(ArgumentError) { b.chip_song :tune, chip: :adlib, writes: SONG, imf: "xxxx", ticks_per_second: 700 }
     assert_match(/writes:/, error.message)
+  end
+
+  def test_a_song_names_its_chip
+    error = assert_raises(ArgumentError) { Builder.new.chip_song :tune, writes: SONG, ticks_per_second: 700 }
+
+    assert_match(/needs chip:.*:adlib/m, error.message)
+  end
+
+  def test_an_effect_names_its_chip
+    error = assert_raises(ArgumentError) { Builder.new.chip_effect :ping, **PING }
+
+    assert_match(/needs chip:.*:adlib/m, error.message)
+  end
+
+  def test_a_chip_that_is_not_known_is_refused
+    song = assert_raises(ArgumentError) { Builder.new.chip_song :tune, chip: :sid, writes: SONG, ticks_per_second: 700 }
+    effect = assert_raises(ArgumentError) { Builder.new.chip_effect :ping, chip: :sid, **PING }
+
+    [song, effect].each { |error| assert_match(/:sid.*:adlib/m, error.message) }
+  end
+
+  # The names that had the chip in them are gone, with no aliases.
+  def test_the_names_that_named_the_chip_are_not_verbs
+    %w[song effect].each { |kind| refute_respond_to Builder.new, "adlib_#{kind}" }
   end
 
   def test_a_game_without_a_log_has_a_plain_sample

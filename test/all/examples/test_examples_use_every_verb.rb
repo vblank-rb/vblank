@@ -37,8 +37,9 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # `hold_frame` makes a pass take one more frame, which a port uses to be as late as the original was on a
   # pass; an example has no original to be late against. test/all/vblank/builder/test_hold_frame.rb plays it
   # on every run.
-  # `adlib_song` and `adlib_effect` play a log of an AdLib card's register writes, which only a game ported from a DOS
-  # original has; an example would need a log of its own to ship. test/all/vblank/dsl/test_adlib_log.rb plays them on every run.
+  # `chip_song` and `chip_effect` play a sound chip's register writes, which only a game ported
+  # from an old original has; an example would need data of its own to ship.
+  # test/all/vblank/builder/test_chip_sounds.rb plays them on every run.
   # `seed` starts the game's random numbers, which the examples do as plain Ruby with `Random.new(seed)` (sparks, pacman,
   # shmup, wanderers), and that builds the same. test/all/vblank/builder/test_random.rb plays the verb on every run.
   # `hide_sprites` is for the one frame where some sprites are not where they will be yet, and no
@@ -48,7 +49,7 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # `legacy_sound` keeps a game's sound as it was before the sound timer, and is going away, so no
   # example asks for it. test/all/vblank/builder/test_legacy_sound.rb builds with it on every run.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
-                          pulled sound_driver_clock table_groups hold_frame adlib_song adlib_effect seed
+                          pulled sound_driver_clock table_groups hold_frame chip_song chip_effect seed
                           hide_sprites legacy_sound].freeze
 
   def test_every_verb_is_called_in_an_example

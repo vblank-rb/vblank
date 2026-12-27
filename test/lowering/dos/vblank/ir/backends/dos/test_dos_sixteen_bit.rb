@@ -64,8 +64,8 @@ class TestDOSSixteenBit < Minitest::Test
       screen :bitmap
       # Two logs, so one of them starts past the other in the sound memory and finding it is played
       # too.
-      tune = adlib_song :tune, writes: writes, ticks_per_second: 700
-      after = adlib_song :after, writes: other, ticks_per_second: 700
+      tune = chip_song :tune, chip: :adlib, writes: writes, ticks_per_second: 700
+      after = chip_song :after, chip: :adlib, writes: other, ticks_per_second: 700
       pass = 0
       game_loop do
         pass += 1

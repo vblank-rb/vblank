@@ -37,8 +37,9 @@ module VBlank
             # Whether a song or sound effect of +program+ has a part on the noise voice, which the hiss in the mix plays.
             def self.noise_part?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.parts_on(song, :noise).positive? }
 
-            # Whether +program+ plays a song or effect it was given as a log of AdLib writes (`adlib_song`, `adlib_effect`), which
-            # the card plays from the log itself and not as a recording (Runtime::ChipLogs).
+            # Whether +program+ plays a song or effect it was given as a log of AdLib writes
+            # (`chip_song`, `chip_effect`), which the card plays from the log itself and not as a
+            # recording (Runtime::ChipLogs).
             def self.chip_logs?(program) = !played_chip_logs(program).empty?
 
             # The samples +program+ plays that carry a log of AdLib writes, by name.

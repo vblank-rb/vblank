@@ -81,8 +81,8 @@ class TestLegacySound < Minitest::Test
     noise: -> { noise },
     wave: -> { wave :sine, :C4 },
     sample: -> { sample :hit, pcm: [0, 40, -40, 0], rate: 8000 },
-    adlib_effect: -> do
-      adlib_effect :ping, ticks_per_second: 140, block: 4, pitches: [0x41, 0],
+    chip_effect: -> do
+      chip_effect :ping, chip: :adlib, ticks_per_second: 140, block: 4, pitches: [0x41, 0],
                           instrument: { modulator: OPERATOR, carrier: OPERATOR }
     end,
     song: -> { song(:tune) { note :C4, :quarter } },

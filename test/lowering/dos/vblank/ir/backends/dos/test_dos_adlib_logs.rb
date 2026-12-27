@@ -2,10 +2,11 @@
 
 require "test_helper"
 
-# SONGS AND EFFECTS KEPT AS ADLIB LOGS, played on the card in DOSBox (`adlib_song`, `adlib_effect`,
-# Runtime::ChipLogs). DOS::CheckedRun holds the program's sound log to the interpreter's pass for pass, and the card's
-# writes to the logs (DOS::ChipLogs); these tests also read WHEN each write reached the card and LISTEN to the pitch the card
-# sounded, since a log and a count of writes can share a mistake. The logs are made up here: a held tone on channel 0.
+# SONGS AND EFFECTS KEPT AS ADLIB LOGS, played on the card in DOSBox (`chip_song`, `chip_effect`,
+# Runtime::ChipLogs). DOS::CheckedRun holds the program's sound log to the interpreter's pass for
+# pass, and the card's writes to the logs (DOS::ChipLogs); these tests also read WHEN each write
+# reached the card and LISTEN to the pitch the card sounded, since a log and a count of writes can
+# share a mistake. The logs are made up here: a held tone on channel 0.
 class TestDOSAdlibLogs < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
@@ -28,7 +29,7 @@ class TestDOSAdlibLogs < Minitest::Test
   private def singing(loop: false)
     program_of do
       screen :bitmap
-      tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
+      tune = chip_song :tune, chip: :adlib, writes: SONG, ticks_per_second: 700
       pass = 0
       game_loop do
         pass += 1
@@ -66,7 +67,7 @@ class TestDOSAdlibLogs < Minitest::Test
   def test_a_slow_pass_does_not_delay_the_writes
     program = program_of do
       screen :bitmap
-      tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
+      tune = chip_song :tune, chip: :adlib, writes: SONG, ticks_per_second: 700
       pass = 0
       work = 0
       game_loop do
@@ -98,7 +99,7 @@ class TestDOSAdlibLogs < Minitest::Test
   def test_a_song_that_is_stopped_lets_go
     program = program_of do
       screen :bitmap
-      tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
+      tune = chip_song :tune, chip: :adlib, writes: SONG, ticks_per_second: 700
       pass = 0
       game_loop do
         pass += 1
@@ -125,8 +126,8 @@ class TestDOSAdlibLogs < Minitest::Test
     song = [*SONG.first(8), [0xa0, 0x41, 0], [0xb0, 0x32, 400], [0xa0, 0x80, 0], [0xb0, 0x32, 100]]
     program_of do
       screen :bitmap
-      tune = adlib_song :tune, writes: song, ticks_per_second: 700
-      ping = adlib_effect :ping, instrument: INSTRUMENT, block: 5, pitches: PITCHES, ticks_per_second: 140
+      tune = chip_song :tune, chip: :adlib, writes: song, ticks_per_second: 700
+      ping = chip_effect :ping, chip: :adlib, instrument: INSTRUMENT, block: 5, pitches: PITCHES, ticks_per_second: 140
       pass = 0
       game_loop do
         pass += 1
@@ -139,7 +140,7 @@ class TestDOSAdlibLogs < Minitest::Test
   def test_an_effect_sends_its_instrument_then_a_pitch_a_tick
     program = program_of do
       screen :bitmap
-      ping = adlib_effect :ping, instrument: INSTRUMENT, block: 5, pitches: [0x41, 0x44, 0x48, 0], ticks_per_second: 140
+      ping = chip_effect :ping, chip: :adlib, instrument: INSTRUMENT, block: 5, pitches: [0x41, 0x44, 0x48, 0], ticks_per_second: 140
       pass = 0
       game_loop do
         pass += 1
@@ -172,7 +173,7 @@ class TestDOSAdlibLogs < Minitest::Test
   def test_a_log_beside_a_beep_is_refused_in_plain_words
     program = program_of do
       screen :bitmap
-      tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
+      tune = chip_song :tune, chip: :adlib, writes: SONG, ticks_per_second: 700
       game_loop do
         tune.play if pressed(:a)
         beep 440 if pressed(:b)

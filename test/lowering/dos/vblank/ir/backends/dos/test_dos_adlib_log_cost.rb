@@ -30,7 +30,7 @@ class TestDOSAdlibLogCost < Minitest::Test
     log = Array.new(600) { |step| [0xa0, 0x40 + (step % 3), 1] } + [[0xb0, 0x12, 1]]
     VBlank.game("COST", consoles: %i[dos]) do
       screen :bitmap
-      tune = adlib_song :tune, writes: log, ticks_per_second: 700
+      tune = chip_song :tune, chip: :adlib, writes: log, ticks_per_second: 700
       pass = 0
       game_loop do
         pass += 1

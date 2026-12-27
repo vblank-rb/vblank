@@ -376,8 +376,8 @@ module VBlank
                         "the rate it was recorded at. Only one recording plays at a time, and a recording cannot " \
                         "have a shape (`envelope:`). #{RECORDING_LOUDNESS}"),
           instrument: works("see `sample`."),
-          adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
-          adlib_effect: works("see `adlib_song`.")
+          chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
+          chip_effect: works("see `chip_song`.")
         })
 
         # What .claude/dsl/sega-genesis.md says: every answer, in the order ANSWERS gives them, and

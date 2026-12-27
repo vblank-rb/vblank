@@ -5,8 +5,8 @@ module VBlank
     module Backends
       class DOS
         module Runtime
-          # Songs and effects kept as logs of AdLib register writes, played on the card as they are (a game's
-          # `adlib_song` and `adlib_effect`, Audio::OPL2Log).
+          # Songs and effects kept as logs of AdLib register writes, played on the card as they are
+          # (a game's `chip_song` and `chip_effect`, Audio::OPL2Log).
           #
           # ### What the program holds
           #

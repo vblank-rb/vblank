@@ -363,8 +363,8 @@ module VBlank
           instrument: refused("this build does not play a recording as a part of a song on a Game Boy " \
                               "Color yet: a song's parts play on its square, wave and noise voices (see " \
                               "`song`). Write the part for the square or wave voice.", because: :not_made),
-          adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
-          adlib_effect: works("see `adlib_song`.")
+          chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
+          chip_effect: works("see `chip_song`.")
         })
 
         # What .claude/dsl/game-boy-color.md says: every answer, in the order ANSWERS gives them,

@@ -160,8 +160,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `sound_effects` — works: see `song`. A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.
 - `sample` — works: the sound chip plays recordings itself, each on a voice of its own with its own loudness and shape, 16 at once.
 - `instrument` — works: see `sample`.
-- `adlib_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.
-- `adlib_effect` — works: see `adlib_song`.
+- `chip_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.
+- `chip_effect` — works: see `chip_song`.
 
 ## Sound with nothing written
 

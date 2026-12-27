@@ -10,7 +10,7 @@ module VBlank
       # The verbs whose block is setup: run while building, as Ruby, for what it declares or gives back. Code
       # the block draws with, where it is written outside every game verb's block, is drawn once, at
       # power-on, as it would be without the verb. The cartridge runs none of it again.
-      SETUP = %i[image border song songs sound_effects sample instrument adlib_song adlib_effect font data_pack save_data place
+      SETUP = %i[image border song songs sound_effects sample instrument chip_song chip_effect font data_pack save_data place
                  part layer inside shell_screen entry].freeze
 
       # The verbs whose block is compiled (PerFrameVerbs): walked where the verb runs it, or, for `draw_in_order`, each time

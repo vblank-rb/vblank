@@ -173,8 +173,8 @@ module VBlank
           sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
           songs: works("#{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES}"),
           sound_effects: works(Answers::NOTE_FADE_MIXED), sample: works, instrument: works,
-          adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
-          adlib_effect: works("see `adlib_song`.")
+          chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
+          chip_effect: works("see `chip_song`.")
         })
 
         # Answers#refusals, and each see-through layer that holds a background and a sprite on one

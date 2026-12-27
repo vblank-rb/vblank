@@ -4,7 +4,7 @@ module VBlank
   module DSL
     # The sounds of a silent build
     #
-    # What `sample`, `instrument`, `adlib_song` and `adlib_effect` hand back in a silent build
+    # What `sample`, `instrument`, `chip_song` and `chip_effect` hand back in a silent build
     # (Builder::SilentSound): the handle the game would have had, which takes every call a game
     # makes on it and does nothing. It lets game code that plays what it declared build unchanged,
     # with no sound anywhere in the program. The song and effect lists are the real ones (SongList,

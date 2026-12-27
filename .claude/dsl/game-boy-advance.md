@@ -49,8 +49,8 @@ Boy Color's answers are in `.claude/dsl/game-boy-color.md`.
 - `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
 - `songs` — works: A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts.
 - `sound_effects` — works: A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.
-- `adlib_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.
-- `adlib_effect` — works: see `adlib_song`.
+- `chip_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.
+- `chip_effect` — works: see `chip_song`.
 
 These work as their group files say:
 

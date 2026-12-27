@@ -45,8 +45,8 @@ class TestScenePartsVerbs < Minitest::Test
   # A verb that declares, or is known while building, or sets how something starts.
   # A method, since a constant's blocks are shared between Ractors and no test's game code.
   def self.allowed = {
-    adlib_effect: -> { adlib_effect :ping, ticks_per_second: 140, block: 4, pitches: [0x41, 0x44, 0], instrument: TestScenePartsVerbs.adlib_voice },
-    adlib_song: -> { adlib_song :tune, ticks_per_second: 700, writes: [[0x20, 0x21, 0], [0xb0, 0x32, 700]] },
+    chip_effect: -> { chip_effect :ping, chip: :adlib, ticks_per_second: 140, block: 4, pitches: [0x41, 0x44, 0], instrument: TestScenePartsVerbs.adlib_voice },
+    chip_song: -> { chip_song :tune, chip: :adlib, ticks_per_second: 700, writes: [[0x20, 0x21, 0], [0xb0, 0x32, 700]] },
     background: -> { background :hills, tiles: :set, map: MAP },
     built_for?: -> { built_for?(:gba) },
     change_picture: -> { place(:room, pictures: %i[block inked], &TestScenePartsVerbs.room); change_picture :room, slot: 0, to: :inked },
