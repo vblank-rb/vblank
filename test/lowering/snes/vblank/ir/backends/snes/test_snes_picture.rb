@@ -685,7 +685,8 @@ class TestSNESPicture < Minitest::Test
   # Three sprites of fifty pieces each: every picture fits, and one screen needs 150 rows of 128.
   def test_a_build_says_when_a_screen_passes_the_sprite_table
     said = said_by_build do
-      screen :tiled
+      # Its row holds too many pieces too, which would stop the build.
+      screen :tiled, allow_crowded_rows: true
       image :wide, colors: %i[transparent red], pieces: Array.new(50) { |n| [n, 0, Array.new(64, 1)] }
       3.times { |n| sprite :wide, at: [n * 20, 40] }
       game_loop { }
@@ -697,7 +698,8 @@ class TestSNESPicture < Minitest::Test
 
   def test_a_build_that_fits_the_sprite_table_says_nothing_of_it
     said = said_by_build do
-      screen :tiled
+      # Its row holds too many pieces too, which would stop the build.
+      screen :tiled, allow_crowded_rows: true
       image :wide, colors: %i[transparent red], pieces: Array.new(50) { |n| [n, 0, Array.new(64, 1)] }
       sprite :wide, at: [20, 40]
       game_loop { }
