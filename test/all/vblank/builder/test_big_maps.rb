@@ -51,6 +51,23 @@ module BigMapsGames
     end
   end
 
+  # A view walked across a 100x90 map, +step_x+ and +step_y+ pixels a pass, from +start+.
+  private def walk(step_x, step_y, start: [0, 0], map: scrambled(100, 90))
+    test = self
+    program do
+      screen :tiled
+      test.tileset(self)
+      ground = background :ground, tiles: :ground, map: map
+      x = start[0].to_f
+      y = start[1].to_f
+      game_loop do
+        x += step_x.to_f
+        y += step_y.to_f
+        ground.scroll_to x.to_i, y.to_i
+      end
+    end
+  end
+
   # A scene's first takeover, named at the end of the pass before — as a file screen does on START.
   # A menu for ten passes, which names the playing scene at the end of its tenth. The playing scene
   # owns a big room and puts its view 5 columns and 3 rows from the corner from its first pass.
@@ -81,23 +98,6 @@ class TestBigMaps < Minitest::Test
   include BigMapsGames
 
   RED = Color.resolve(:red)
-
-  # A view walked across a 100x90 map, +step_x+ and +step_y+ pixels a pass, from +start+.
-  private def walk(step_x, step_y, start: [0, 0], map: scrambled(100, 90))
-    test = self
-    program do
-      screen :tiled
-      test.tileset(self)
-      ground = background :ground, tiles: :ground, map: map
-      x = start[0].to_f
-      y = start[1].to_f
-      game_loop do
-        x += step_x.to_f
-        y += step_y.to_f
-        ground.scroll_to x.to_i, y.to_i
-      end
-    end
-  end
 
   def test_a_map_wider_and_taller_than_64_cells_builds
     assert_backends_agree(walk(0, 0), frames: 2, name: "BIG0")
@@ -421,6 +421,36 @@ class TestBigMaps < Minitest::Test
       end
     end
     [5, 7, 20].each { |frames| assert_backends_agree(prog, frames: frames, name: "BIGRS") }
+  end
+
+  def test_a_view_moving_several_tiles_a_pass_shows_the_map
+    prog = walk(-29, -23, start: [900, 700], map: scrambled(140, 120))
+    assert_backends_agree(prog, frames: 30, name: "BIGSEV")
+  end
+
+  # Jumps to far places and back, one a pass: the whole view is drawn again.
+  def test_a_view_jumping_about_a_big_map_shows_where_it_landed
+    assert_backends_agree(jumps_on(scrambled(140, 120)), frames: REPEAT_SPOTS.length + 2, name: "BIGJ")
+  end
+
+  def test_a_status_bar_and_a_sprite_beside_a_big_map
+    test = self
+    prog = compiled_program do
+      screen :tiled
+      test.tileset(self)
+      ground = background :ground, tiles: :ground, map: test.scrambled(100, 90)
+      bar = status_bar :score, tiles: :ground, map: ["rgbw" * 8] * 2, top: 144
+      image(:hero_art, "#" => :yellow) { (["#" * 8] * 8).join("\n") }
+      hero = sprite :hero_art, at: [20, 20]
+      x = 0
+      game_loop do
+        x += 5
+        bar.set_tile x / 40, 0, "w"
+        hero.move_to 20 + x, 30
+        ground.scroll_to x, x / 2
+      end
+    end
+    [6, 25].each { |frames| assert_backends_agree(prog, frames: frames, name: "BIGBAR") }
   end
 
   # +map+, its view put at each of REPEAT_SPOTS in turn.
