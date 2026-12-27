@@ -100,7 +100,8 @@ module VBlank
               Runtime::Tiles::Screen.new(places: @plane_places, depths: @plane_depths, opaque: @opaque_planes, bar_planes: bars,
                                          levels: @levels, crosses: @crosses, mixed_planes: @mixed_planes,
                                          marked_planes: @marked_planes, narrow_planes: @narrow_planes,
-                                         front_sprites: Picture.front_sprites?(@program))
+                                         front_sprites: Picture.front_sprites?(@program), big_planes: @big_planes,
+                                         blank_cell: (Runtime::BigMaps.cell_code(tile_place(@blank_slot)) unless @big_planes.empty?))
             end
 
             # Whether +bg+ has cells drawn in front of the sprites (Nodes::Background#in_front): a
@@ -317,12 +318,13 @@ module VBlank
               @backgrounds.each do |bg|
                 refuse_unmade!(TILED_SCREEN, "has background tiles of #{bg.tile_w}×#{bg.tile_h}") unless bg.tile_w == 8 && bg.tile_h == 8
                 refuse_unmade!(TILED_SCREEN, "has a background held above a row (`above_row:`)") if bg.above_row
-                if bg.streams?
-                  refuse_unmade!(TILED_SCREEN, "has a background whose map is more than #{TileMap.max_grid_size} cells across " \
-                                               "or down, or whose maps are of different sizes")
+                if big_map?(bg) && (message = big_map_too_wide_message(bg, CONSOLE.title))
+                  raise LoweringError, message
                 end
+
                 refuse_ragged_changed_map!(bg)
               end
+              refuse_maps_past_memory!
             end
 
             # A cell is changed only inside its own row (Reference#change_cell), and the runtime tests a changed cell
@@ -416,12 +418,14 @@ module VBlank
               if count > Runtime::Tiles::MOST_PLANES
                 refuse_unmade!(TILED_SCREEN, "shows more than #{Runtime::Tiles::MOST_PLANES} backgrounds on its screens together")
               end
-              @plane_places = texture_memory.reserve_planes(Array.new(count) { |plane| plane_size(plane) }) or
+              make_plane_tables(count)
+              find_big_planes(count)
+              @plane_sizes = Array.new(count) { |plane| plane_size(plane) }
+              @plane_places = texture_memory.reserve_planes(Array.new(count) { |plane| plane_room(plane) }) or
                 refuse_unmade!(TILED_SCREEN, "has backgrounds whose maps together are bigger than the video memory kept for them")
               @narrow_planes = (0...count).select do |plane|
-                backgrounds_on(plane).any? { |bg| copied_columns(bg, bg.map) < TileMap.grid(bg.map).first }
+                backgrounds_on(plane).any? { |bg| !big_map?(bg) && copied_columns(bg, bg.map) < grid_of(bg.map).first }
               end
-              make_plane_tables(count)
               # The planes every background that goes up on draws every pixel of (Runtime::Tiles::Screen#opaque): one
               # of those up hides the backdrop and every plane behind it. A status bar is drawn below the rows the
               # other planes are, so it hides nothing behind it, and nor does a see-through one.
@@ -488,7 +492,7 @@ module VBlank
             # does empties a cell (`set_tile` of no tile). A background whose tiles are read from the player's copy
             # (+from_file+) is not known to.
             def opaque_background?(bg)
-              return false if bg.from_file
+              return false if bg.from_file || big_map?(bg) # past a big map's edges nothing is drawn
               return false unless bg.tiles.each_index.all? { |tile| @plane_colors[bg].tile_entries(tile).none?(&:nil?) }
               return false if @program.walk.any? { |node| node.kind == :set_tile && node.name == bg.name && !node.picked? && node.tile.nil? }
 
@@ -512,12 +516,33 @@ module VBlank
             end
 
             # How big plane +plane+ is, [width, height] in pixels: the biggest grid of the maps
-            # that go up on it, across only as far as a tile can ever be (#columns_held).
+            # that go up on it, across only as far as a tile can ever be (#columns_held); and the
+            # ring of a big map (Runtime::BigMaps).
             def plane_size(plane)
               backgrounds = backgrounds_on(plane)
-              rows = backgrounds.flat_map { |bg| bg.every_map.map { |map| TileMap.grid(map).last } }
-              columns = backgrounds.map { |bg| columns_held(bg) }
+              rows = backgrounds.flat_map do |bg|
+                big_map?(bg) ? [Runtime::BigMaps::RING_ROWS] : bg.every_map.map { |map| grid_of(map).last }
+              end
+              columns = backgrounds.map { |bg| big_map?(bg) ? Runtime::BigMaps::RING_COLUMNS : columns_held(bg) }
               [columns.max || PLANE_CELLS, rows.max || PLANE_CELLS].map { |cells| cells * TILE_SIDE }
+            end
+
+            # The video memory kept for plane +plane+, [width, height] in halfwords and lines. In a
+            # game with a big map a plane is as narrow as its texels, a halfword holding four of 4
+            # bits or two of 8, so that a big map's ring takes one page and the planes beside it
+            # fit.
+            def plane_room(plane)
+              width, height = @plane_sizes.fetch(plane)
+              return [width, height] if @big_planes.empty?
+
+              halfwords = width >> Runtime::Tiles::SHIFT_BY_DEPTH.fetch(@plane_depths.fetch(plane))
+              [(halfwords + TextureMemory::PAGE_TEXELS - 1) / TextureMemory::PAGE_TEXELS * TextureMemory::PAGE_TEXELS, height]
+            end
+
+            # +map+'s grid (TileMap.grid), or the most of it a plane holds each way for a map past
+            # it, which only a status bar has here: it never scrolls, and the screen shows less.
+            def grid_of(map)
+              TileMap.size_of(map).map { |cells| TileMap.grid_size_for([cells, TileMap.max_grid_size].min) }
             end
 
             # The columns of +bg+'s field a tile can ever be in: its field, but for a background
@@ -526,14 +551,18 @@ module VBlank
             def columns_held(bg)
               return TileMap.grid_size_for(bg.written_size.first) if bg.written_size
 
-              bg.every_map.map { |map| TileMap.grid(map).first }.max
+              bg.every_map.map { |map| grid_of(map).first }.max
             end
 
             # The columns of +map+'s field copied onto the plane of its background +bg+: all of
             # them, or as many as the plane holds, the rest being empty.
             def copied_columns(bg, map)
-              [TileMap.grid(map).first, @plane_places.fetch(plane_of(bg)).width / TILE_SIDE].min
+              [grid_of(map).first, plane_columns(bg)].min
             end
+
+            # How many columns and rows of cells the plane of +bg+ holds.
+            def plane_columns(bg) = @plane_sizes.fetch(plane_of(bg)).first / TILE_SIDE
+            def plane_rows(bg) = @plane_sizes.fetch(plane_of(bg)).last / TILE_SIDE
 
             def plane_of(bg) = @layers.fetch(bg) { raise LoweringError, "the background #{bg.name.inspect} is on no plane" }
 
@@ -661,8 +690,10 @@ module VBlank
             # +which+ is the map whose cells go onto the plane, or nil to keep the cells the plane holds
             # (SceneryWrites#emit_put_up_keeping_cells), which are of a map the size of the first.
             def emit_put_up(bg, which, reset_view:)
+              return emit_big_put_up(bg, which && Build.int(which), reset_view: reset_view) if big_map?(bg)
+
               map = bg.every_map.fetch(which || 0)
-              field, rows = TileMap.grid(map)
+              field, rows = grid_of(map)
               columns = copied_columns(bg, map)
               cells = which ? LabelAddress.new(grid_label(bg, which)) : Build.int(0)
               runtime_call("rt_plane_put_up", [Build.int(plane_of(bg)), cells, Build.int(reset_view),
@@ -670,6 +701,10 @@ module VBlank
                                                Build.int(background_level(bg))])
               emit_plane_comes_round(bg, field) if columns < field
               emit_plane_mix(bg)
+              if which
+                emit_big_map_off_plane(plane_of(bg))
+                emit_store_number(shown_map_variable(bg), which) if bg.streams?
+              end
               return if reset_view.zero?
 
               emit_bar_put_up(bg) if bg.bar?
@@ -744,9 +779,26 @@ module VBlank
             end
 
             def emit_set_tile_of(bg, node)
-              columns, rows = TileMap.size_of(bg.every_map.first)
-              # A cell past the columns the plane holds is one that stays empty (#copied_columns).
-              columns = [columns, @plane_places.fetch(plane_of(bg)).width / TILE_SIDE].min
+              return emit_set_big_tile(bg, node) if big_map?(bg)
+              return emit_set_tile_in(bg, node, TileMap.size_of(bg.every_map.first)) unless bg.streams?
+
+              # A status bar whose maps are of different sizes: a cell is inside the one showing.
+              done = fresh_label("cell_set")
+              bg.every_map.each_with_index do |map, number|
+                other = fresh_label("not_map")
+                jump_unless(Build.binop(:==, Build.var_ref(shown_map_variable(bg)), Build.int(number)), other)
+                emit_set_tile_in(bg, node, TileMap.size_of(map))
+                @asm.b(done)
+                @asm.label(other)
+              end
+              @asm.label(done)
+            end
+
+            # A cell changed on a plane holding a map of +size+, [columns, rows].
+            def emit_set_tile_in(bg, node, size)
+              # A cell past what the plane holds is one that stays empty (#copied_columns).
+              columns = [size.first, plane_columns(bg)].min
+              rows = [size.last, plane_rows(bg)].min
               return emit_set_picked_tile_of(bg, node, columns, rows) if node.picked?
               return if node.tile && node.tile >= bg.tiles.length
 
@@ -763,11 +815,21 @@ module VBlank
               places = node.picks.map { |tile| tile && tile < bg.tiles.length ? cell_place(bg, tile) : NO_PICK }
               return if places.all?(NO_PICK)
 
-              table = @pick_tables[places] ||= "tiles picks #{@pick_tables.length}"
+              emit_picked_from(places, node) do |picked|
+                runtime_call("rt_plane_cell", [Build.int(plane_of(bg)), node.col, node.row, picked, Build.int(columns),
+                                               Build.int(rows)])
+              end
+            end
+
+            # The entry of +entries+ the number +node+ picks a tile by names, yielded as the value
+            # of a number of the lowering's own; a number past either end, or whose entry is
+            # NO_PICK, changes nothing.
+            def emit_picked_from(entries, node)
+              table = @pick_tables[entries] ||= "tiles picks #{@pick_tables.length}"
               picked = @picked_tile ||= keep_local(:picked_tile)
               none = fresh_label("no_pick")
               emit_value(Build.binop(:-, node.picked_by, Build.int(node.picks_from)))
-              @asm.sltiu(:t0, :v0, places.length)
+              @asm.sltiu(:t0, :v0, entries.length)
               @asm.beq(:t0, :zero, none)
               @asm.sll(:v0, :v0, 2)
               @asm.la(:t1, table)
@@ -776,8 +838,7 @@ module VBlank
               @asm.li(:t0, NO_PICK)
               @asm.beq(:v0, :t0, none)
               emit_store(picked)
-              runtime_call("rt_plane_cell", [Build.int(plane_of(bg)), node.col, node.row, Build.var_ref(picked), Build.int(columns),
-                                             Build.int(rows)])
+              yield Build.var_ref(picked)
               @asm.label(none)
             end
 
@@ -785,6 +846,8 @@ module VBlank
             def emit_show_map(node) = for_background(node) { |bg| emit_show_map_of(bg, node) }
 
             def emit_show_map_of(bg, node)
+              return emit_show_big_map(bg, node) if big_map?(bg)
+
               which = keep_local(:map)
               emit_value(node.which)
               emit_store(which)
@@ -810,6 +873,7 @@ module VBlank
 
               arrival = @handover.arrival(scene)
               arrival.map_choices.each { |var| emit_store_number(var, 0) }
+              emit_first_maps_shown(arrival.scenery)
               arrival.scenery.each { |bg| emit_put_up(bg, 0, reset_view: 1) }
               ((0...@scene_planes).to_a - arrival.scenery.map { |bg| plane_of(bg) }).each do |plane|
                 runtime_call("rt_plane_take_down", [Build.int(plane)])
@@ -1222,6 +1286,7 @@ module VBlank
                 asm.label(label)
                 asm.data_words(levels)
               end
+              add_big_map_tables(asm)
               upload_tile_sheet if @tiled
               [asm.section]
             end
@@ -1229,7 +1294,7 @@ module VBlank
             # The cells of +map+ as its table: the columns copied to the plane a row
             # (#copied_columns), its grid's rows (TileMap.grid), each where its tile is.
             def grid_words(bg, map)
-              rows = TileMap.grid(map).last
+              rows = grid_of(map).last
               columns = copied_columns(bg, map)
               Array.new(columns * rows) do |at|
                 row = map[at / columns]

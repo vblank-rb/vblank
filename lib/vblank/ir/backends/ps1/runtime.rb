@@ -10,6 +10,7 @@ require_relative "runtime/paint"
 require_relative "runtime/painted_blocks"  # A painted screen shown in flat blocks
 require_relative "runtime/columns"  # A column of a picture stretched to a height
 require_relative "runtime/tiles"
+require_relative "runtime/big_maps"  # A plane as a ring round the view of a big map
 require_relative "runtime/colors"
 require_relative "runtime/collide"
 require_relative "runtime/faces"

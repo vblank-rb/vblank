@@ -29,6 +29,7 @@ require_relative "ps1/painted_art"
 require_relative "ps1/painted_numbers" # a painted screen drawn in colour numbers, for a game that fades it
 require_relative "ps1/plane_colors" # the colour table each background is drawn through
 require_relative "ps1/lowering/paint"
+require_relative "ps1/lowering/big_maps"  # A map bigger than a plane, brought into view as the view moves
 require_relative "ps1/lowering/picture"
 require_relative "ps1/lowering/collision"
 require_relative "ps1/lowering/faces"

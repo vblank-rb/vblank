@@ -209,6 +209,7 @@ module VBlank
 
           include Paint
           include Picture
+          include BigMaps
           include Collision
           include Faces
           include Sound
@@ -240,6 +241,7 @@ module VBlank
             @section_routines = {}
             prepare_sound
             prepare_picture
+            prepare_big_maps
           end
 
           # The game's code, as sections for the Linker: the routines that fill faces first, straight after the
@@ -275,6 +277,7 @@ module VBlank
             keep_loop_running
             keep_backdrop
             keep_shown_sorts
+            keep_shown_map_numbers(@backgrounds) if tiled?
             reserve_painted_numbers!
             routines = @called.to_h do |name|
               @lowering_scene = @scenes.key?(name) ? name : nil

@@ -85,7 +85,7 @@ module VBlank
             # whose marked cells are drawn again after the sprites (PLANE_MARKS); +front_sprites+
             # for a game with sprites in front (FRONT_SPRITES_FROM).
             Screen = Data.define(:places, :depths, :opaque, :bar_planes, :levels, :crosses, :mixed_planes, :marked_planes,
-                                 :front_sprites, :narrow_planes)
+                                 :front_sprites, :narrow_planes, :big_planes, :blank_cell)
 
             # ### Cells in front of the sprites
             #
@@ -201,6 +201,7 @@ module VBlank
               emit_plane_routines(asm, at, marks: marks)
               emit_crossing(asm, at, screen.places.length) if screen.crosses
               emit_cell(asm, at, marks: marks)
+              BigMaps.emit(asm, memory, blank: screen.blank_cell, marks: marks) unless screen.big_planes.empty?
               emit_sprites(asm, at, levels: !screen.levels.nil?)
               emit_front_sprites_start(asm, at) if screen.front_sprites
               emit_bar(asm, at) unless screen.bar_planes.empty?
@@ -614,6 +615,8 @@ module VBlank
               # Must come first: the colours the pass changed are in their tables before anything reads them.
               asm.jal("rt_colors_shown") if colors
               asm.jal("rt_face_chip_put_back") if faces
+              # A big map's cells coming into view are copied onto its plane before it is drawn.
+              screen.big_planes.each { |plane| asm.jal("rt_big_follow") { asm.li(:a0, plane) } }
               # The texels copied into a plane since the last picture are read afresh, not from the chip's cache.
               DrawList.emit_command(asm, 1) { asm.lui(:a0, h::GP0_CLEAR_CACHE >> 16) }
               emit_bar_search(asm, at, screen) if bar
