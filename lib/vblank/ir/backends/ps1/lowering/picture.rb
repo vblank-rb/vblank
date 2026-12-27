@@ -421,8 +421,7 @@ module VBlank
               make_plane_tables(count)
               find_big_planes(count)
               @plane_sizes = Array.new(count) { |plane| plane_size(plane) }
-              @plane_places = texture_memory.reserve_planes(Array.new(count) { |plane| plane_room(plane) }) or
-                refuse_unmade!(TILED_SCREEN, "has backgrounds whose maps together are bigger than the video memory kept for them")
+              @plane_places = reserve_plane_memory(count) or refuse_oversized_maps!
               @narrow_planes = (0...count).select do |plane|
                 backgrounds_on(plane).any? { |bg| !big_map?(bg) && copied_columns(bg, bg.map) < grid_of(bg.map).first }
               end
@@ -527,14 +526,28 @@ module VBlank
               [columns.max || PLANE_CELLS, rows.max || PLANE_CELLS].map { |cells| cells * TILE_SIDE }
             end
 
-            # The video memory kept for plane +plane+, [width, height] in halfwords and lines. In a
-            # game with a big map a plane is as narrow as its texels, a halfword holding four of 4
-            # bits or two of 8, so that a big map's ring takes one page and the planes beside it
-            # fit.
-            def plane_room(plane)
-              width, height = @plane_sizes.fetch(plane)
-              return [width, height] if @big_planes.empty?
+            def refuse_oversized_maps!
+              refuse_unmade!(TILED_SCREEN, "has backgrounds whose maps together are bigger than the video memory kept for them",
+                             fix: "make a map smaller. A map of 32 cells or fewer down takes half the room.")
+            end
 
+            # Where each of +count+ planes goes in video memory, or nil where they do not all
+            # fit. In a game with a big map each is as narrow as its texels (#packed_room). In
+            # any other each is kept as wide in halfwords as it is in pixels, and as narrow as
+            # its texels only where those do not fit.
+            def reserve_plane_memory(count)
+              if @big_planes.empty?
+                places = texture_memory.reserve_planes(@plane_sizes)
+                return places if places
+              end
+              texture_memory.reserve_planes(Array.new(count) { |plane| packed_room(plane) })
+            end
+
+            # The video memory plane +plane+'s texels take, [width, height] in halfwords and
+            # lines, a halfword holding four texels of 4 bits or two of 8, in whole texture pages
+            # across.
+            def packed_room(plane)
+              width, height = @plane_sizes.fetch(plane)
               halfwords = width >> Runtime::Tiles::SHIFT_BY_DEPTH.fetch(@plane_depths.fetch(plane))
               [(halfwords + TextureMemory::PAGE_TEXELS - 1) / TextureMemory::PAGE_TEXELS * TextureMemory::PAGE_TEXELS, height]
             end

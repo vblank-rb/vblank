@@ -336,9 +336,13 @@ module VBlank
             refuse_unmade!(TILED_SCREEN, "paints a picture from a list")
           end
 
-          def refuse_unmade!(part, what)
+          # +fix+ is what the author can change in the game itself, whole sentences, said before the
+          # way round: a build for another console.
+          def refuse_unmade!(part, what, fix: nil)
+            elsewhere = "build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`)."
+            remedy = fix ? "#{fix} You can also #{elsewhere}" : elsewhere
             raise NotMadeYet.new("This game #{what}. The #{CONSOLE.title} build does not make that yet. To fix this, " \
-                                 "build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).", part: part)
+                                 "#{remedy}", part: part)
           end
 
           # The variables the game loops keep of their own, in the console's order (IR::Frames::ConsoleLoop).
