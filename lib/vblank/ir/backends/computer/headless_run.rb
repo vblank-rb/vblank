@@ -315,6 +315,15 @@ module VBlank
           # budget (+max_steps+) is the interpreter's own and is refused: the C keeps no count of
           # its steps.
           def run(program, max_steps: nil, frames: nil)
+            prepare_run(program, max_steps: max_steps, frames: frames).call
+          end
+
+          # Does everything #run does before its first frame now, the build of the program it plays
+          # among it, and gives back the lambda that plays it. A run stepped from a Fiber
+          # (Playthroughs::LoweredGame) calls this outside the Fiber and the lambda inside: a
+          # Fiber's stack is small, and reading or building a game's tree takes a call inside a
+          # call for each level of it, so all of that must be done here.
+          def prepare_run(program, max_steps: nil, frames: nil)
             raise RunComparison::AsksTheInterpreter, "a step budget (`max_steps:`)" if max_steps
 
             @save.use_memory!(SaveLayout.memory_of(program))
@@ -338,10 +347,15 @@ module VBlank
             @sound_log = SoundLog.new(program, start_file: @handed_file)
             @sound_timeline = SoundTimeline.of(program, program.described_console)
             @drawn_sprites = DrawnSprites.new(program)
-            play(headless_program(program), frames || Reference::DEFAULT_FRAMES)
-            self
+            executable = headless_program(program)
+            playing = lambda do
+              play(executable, frames || Reference::DEFAULT_FRAMES)
+              self
+            ensure
+              @save.restore_power # a cut is for one run, as it is for the interpreter
+            end
           ensure
-            @save.restore_power # a cut is for one run, as it is for the interpreter
+            @save.restore_power unless playing # nothing will be played
           end
 
           # A variable's stored number now — at the end of the run, or, from inside an input script

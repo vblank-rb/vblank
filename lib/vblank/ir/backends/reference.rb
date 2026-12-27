@@ -739,7 +739,12 @@ module VBlank
         # to play further. Passing `max_steps:` alone opts back into a whole-run step
         # budget: it stops the run wherever it has got to (at the next frame boundary
         # if the program has frames), and #stopped_at_budget? then returns true.
-        def run(node, max_steps: nil, frames: nil)
+        def run(node, max_steps: nil, frames: nil) = prepare_run(node, max_steps: max_steps, frames: frames).call
+
+        # Does everything #run does before its first statement now, every walk of the whole tree
+        # among it, and gives back the lambda that executes the program (Playthroughs::LoweredGame
+        # says why a run has the two apart).
+        def prepare_run(node, max_steps: nil, frames: nil)
           as_built = node
           node = StartFile.filled(node, @handed_file) if node.kind == :program
           @read_program = (node if node.kind == :program)
@@ -813,12 +818,21 @@ module VBlank
           # no first frame to wait for, and shows what it draws as it draws it.
           @waits_for_frames = node.walk.any? { |child| child.kind == :wait_vblank }
           @screen.held = @waits_for_frames
-          catch(:halt) { exec(node) }
-          self
+          executing = lambda do
+            catch(:halt) { exec(node) }
+            self
+          ensure
+            end_run
+          end
         ensure
+          end_run unless executing # nothing will be executed
+        end
+
+        def end_run
           finish_sound
           @save.restore_power # a cut is for one run, so the next run turns the console on again
         end
+        private :end_run
 
         # What the last pass sent is stamped and the game's own sound played, after the blanks and
         # wakes of that pass where the run was told its length (#play_sound_through_stopped_pass).

@@ -86,8 +86,12 @@ module VBlank
         @held = []
         @frames = 0
         ask_buttons(pace)
+        # Everything before the first frame happens out here, on the caller's stack. The Fiber's is
+        # far smaller, and reading or building a game's tree takes a call inside a call for each
+        # level of it, so a deep game overflows it.
+        playing = @run.prepare_run(program, frames: UNENDING)
         @fiber = Fiber.new do
-          @run.run(program, frames: UNENDING)
+          playing.call
         rescue Finished
           nil
         end

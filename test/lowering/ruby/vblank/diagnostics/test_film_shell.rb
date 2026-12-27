@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "open3"
+require "rbconfig"
 require "tmpdir"
 require "vblank/live"
 require "shell_tests"
@@ -66,6 +68,67 @@ class TestFilmShell < Minitest::Test
       assert_equal [WHITE], colors_on(frames.first, LOAD_ROM_ROWS), "the film does not open on the shell's menu"
       assert_equal WHITE, bar[(80 * 240) + 120], "the frame before the game is not the unpacking's full bar"
       assert_equal all_in_one_pictures(game), frames.last(GAME_PASSES)
+    end
+  end
+
+  # A film made in a Ruby of its own of a port whose loop is one long chain of `elsif`, which
+  # CHAIN stands for.
+  DEEP_PORT_FILM = <<~'SCRIPT'
+    require "shell_tests"
+    require "vblank/live"
+
+    module DeepPortFilm
+      include ShellTests
+
+      def film(folder)
+        side = VBlank::Diagnostics::FilmShell.new(deep_port(original(folder))).open(from: :game)
+        side.step(1)
+        side.close
+        puts "filmed"
+      end
+
+      def deep_port(from)
+        VBlank.game("MADE UP", consoles: %i[gba]) do
+          screen :bitmap
+          clear_screen :black
+          pack = data_pack(from: from, version: "1") do |slots|
+            slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
+            slots.fill_from_copy { |copy, into| copy.unpack_rle at: RLE_AT, into: into[:heights] }
+          end
+          heights = table :heights, pack[:heights]
+          step = 0
+          game_loop do
+            step += 1
+            if step == -1
+              step = 0
+    CHAIN
+            end
+            draw_rect_at heights[0] * 4, 40, 4, 4, :white
+          end
+        end
+      end
+    end
+
+    Object.new.extend(DeepPortFilm).film(ARGV.fetch(0))
+  SCRIPT
+
+  # A Fiber's machine stack smaller than any platform's own, in bytes, which the game's Ruby is
+  # too deep to be compiled on.
+  SMALL_FIBER_STACK = (192 * 1024).to_s
+
+  # A film plays the shell in a Fiber, and Ruby compiles code a call inside a call for each level
+  # of it, so the game's Ruby is compiled before the side gets there. In a Ruby of its own, since
+  # the size of a Fiber's stack is set as Ruby starts.
+  def test_a_game_of_a_long_chain_of_tests_is_filmed_with_a_small_fiber_stack
+    Dir.mktmpdir do |folder|
+      script = File.join(folder, "deep_port_film.rb")
+      chain = (1..250).map { |i| "        elsif step == #{i}\n          step = #{i}" }.join("\n")
+      File.write(script, DEEP_PORT_FILM.sub("CHAIN", chain))
+      out, status = Open3.capture2e({ "RUBY_FIBER_MACHINE_STACK_SIZE" => SMALL_FIBER_STACK }, RbConfig.ruby,
+                                    "-I", VBlank.root.join("lib").to_s, "-I", VBlank.root.join("test").to_s, script, folder)
+
+      assert status.success?, out.lines.first(12).join
+      assert_includes out, "filmed"
     end
   end
 

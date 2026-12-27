@@ -239,6 +239,9 @@ module VBlank
         def play_sound_through_stopped_pass(*)
           raise RunComparison::AsksTheInterpreter, "to play the sound on through the pass it stops in (`play_sound_through_stopped_pass`)"
         end
+        def prepare_run(*, **)
+          raise RunComparison::AsksTheInterpreter, "to set a run up apart from playing it (`prepare_run`)"
+        end
         def fill_faces_with(*) = raise(RunComparison::AsksTheInterpreter, "to fill faces by a console chip's rules (`fill_faces_with`)")
         def fill_columns_with(*) = raise(RunComparison::AsksTheInterpreter,
                                          "to fill columns by a console chip's rules (`fill_columns_with`)")

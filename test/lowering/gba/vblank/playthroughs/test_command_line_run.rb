@@ -20,6 +20,26 @@ class TestCommandLineRun < Minitest::Test
   BLUE = [0, 0, 255].freeze
   WHITE = [255, 255, 255].freeze
 
+  # A game whose tree is deep: each `elsif` is one test inside the one before. Longer than the
+  # small stack a run plays from holds, on a Mac or here, and shorter than a build can read at all.
+  LONG_CHAIN = <<~RUBY
+    require "vblank"
+
+    VBlank.game "CHAIN", consoles: %i[gba] do
+      t = 0
+      n = 0
+      game_loop do
+        t += 1
+        if t == 0
+          n = 0
+    #{(1..250).map { |i| "      elsif t == #{i}\n        n = #{i}" }.join("\n")}
+        end
+      end
+    end
+  RUBY
+
+  WAIT_AWHILE = "VBlank.playthrough \"wait\" do\n  wait frames: 20\nend\n"
+
   # A script that asks the Ruby the game runs in whether YJIT is on there. The game runs in a Ruby
   # of its own, which says so itself (`running_jit`), so a wait that gives up says YJIT was off in
   # the process that plays the game, whatever the command's own Ruby has.
@@ -59,6 +79,21 @@ class TestCommandLineRun < Minitest::Test
 
     10 -
   TAPE
+
+  # A run plays the game from a place with a small stack, so everything that reads or builds the
+  # game's tree, a call inside a call for each level of it, is done before it gets there.
+  def test_a_game_of_a_long_chain_of_tests_is_played_each_way
+    Dir.mktmpdir("cli") do |dir|
+      File.write(File.join(dir, "chain.rb"), LONG_CHAIN)
+      File.write(File.join(dir, "wait.rb"), WAIT_AWHILE)
+      %w[ruby js native logic interpreter].each do |way|
+        out, status = cli("run", "chain.rb", "--script", "wait.rb", "--on", way, dir: dir)
+
+        assert status.success?, "#{way}: #{out.lines.first(12).join}"
+        assert_match(/Played 20 frames/, out, way)
+      end
+    end
+  end
 
   # The run command on a game file and a script says, in its first line, that there is no window,
   # what runs the game and how to get one; then that it builds the game; then what was played. It

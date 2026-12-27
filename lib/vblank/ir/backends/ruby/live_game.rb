@@ -30,9 +30,12 @@ module VBlank
           # to make one from +source+. Every part of a game's state is its own, set up as the
           # runtime makes each game, so games of one class share nothing but their methods.
           def initialize(source, program: nil, game_class: nil)
-            @game = (game_class || Class.new { class_eval(source, "(the game, as Ruby)") }).new
+            @game = (game_class || LiveGame.compiled_class(source)).new
             @program = program
           end
+
+          # The game's Ruby, +source+, compiled into a class of its own (#initialize's +game_class+).
+          def self.compiled_class(source) = Class.new { class_eval(source, "(the game, as Ruby)") }
 
           # A class of the game's Ruby that games in several ractors are each made from (#initialize's
           # +game_class+): made once, its constants made shareable, so a Ractor can read them.
@@ -50,7 +53,7 @@ module VBlank
           # read one of its variables as nil; laying the class's variables out once, here, keeps
           # the Ractors from laying them out at the same time.
           def self.shareable_class(source)
-            game_class = Class.new { class_eval(source, "(the game, as Ruby)") }
+            game_class = compiled_class(source)
             game_class.constants.each { |name| Ractor.make_shareable(game_class.const_get(name)) }
             game_class.new
             game_class

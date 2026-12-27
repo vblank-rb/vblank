@@ -18,7 +18,8 @@ module VBlank
         # made here does not play on a cartridge. This finds tactics and seeds, and the tape that
         # counts is recorded on the cartridge.
         class RulesRun < HeadlessRun
-          def run(program, max_steps: nil, frames: nil)
+          # The rules alone are what is read, built and played.
+          def prepare_run(program, max_steps: nil, frames: nil)
             super(RulesOnly.copy_of(program), max_steps: max_steps, frames: frames)
           end
 

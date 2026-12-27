@@ -87,7 +87,9 @@ module VBlank
           @game_began_on = frame
           game_start.began_on(frame)
         end
-        ShellSide.new(Live::Shell.from(@built), @copy, began, game_start, from_game: from == :game, sound: sound)
+        shell = Live::Shell.from(@built)
+        shell.compile_game # out here: the side plays the shell in a Fiber, whose stack is small
+        ShellSide.new(shell, @copy, began, game_start, from_game: from == :game, sound: sound)
       end
 
       # The all-in-one build of the game, shown as a display switched off until the frame the shell's

@@ -113,8 +113,13 @@ module VBlank
           else return nil
           end
         end
-        play_game.call(IR::Backends::Ruby::LiveGame.new(@game).hand_file(pack))
+        play_game.call(IR::Backends::Ruby::LiveGame.new(@game, game_class: compile_game).hand_file(pack))
       end
+
+      # The game's Ruby compiled, once, ahead of #play where a caller asks. Ruby compiles code a
+      # call inside a call for each level of it, so a film, which plays the shell in a Fiber with
+      # its small stack, compiles the game before it gets there (Diagnostics::FilmShell).
+      def compile_game = @game_class ||= IR::Backends::Ruby::LiveGame.compiled_class(@game)
 
       # The pack this shell would make from the copy +bytes+, a file called +named+, unpacked on
       # +device+; Refused, in the words a player is told, when it is not a release the game reads.
