@@ -630,6 +630,22 @@ module VBlank
     # declared went with the build it was declared in. The places that build found played are
     # carried on, since they are played in every build.
     def build_onces_known(block)
+      again = block_to_read_again(block) { yield }
+      refuse_mistakes_of_round!(block.builder) if again && block.is_a?(GameBlock)
+      again
+    end
+
+    # Stops a build that would read the game again, where the reading on +builder+ met a mistake
+    # that no later reading can lift (Messages::WrittenMistake).
+    def refuse_mistakes_of_round!(builder)
+      return unless compiling?(builder)
+
+      mistake = builder.written_mistake_error
+      raise mistake if mistake
+    end
+
+    # Runs the block, one reading of +block+, and gives the block of the next (#build_onces_known).
+    def block_to_read_again(block)
       yield
       kept = block.is_a?(GameBlock) && block.builder.kept_error
       raise kept if kept

@@ -100,7 +100,10 @@ module VBlank
         when Integer
           value & 0x7FFF
         when Symbol
-          PRESETS.fetch(value) { raise ArgumentError, "unknown color: #{value}. Known: #{PRESETS.keys.join(', ')}" }
+          PRESETS.fetch(value) do
+            words = "unknown color: #{value}. Known: #{PRESETS.keys.join(', ')}"
+            raise Messages::WrongWords.new(ArgumentError, words, name: value)
+          end
         when String
           from_hex(value)
         else

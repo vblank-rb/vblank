@@ -132,7 +132,8 @@ module VBlank
       #++
       def play_song(name, now: false, sent_after_rows: nil, **renamed_options)
         unless @songs.key?(name)
-          raise ArgumentError, "The song :#{name} is not defined. Define it with `song :#{name} do ... end`."
+          words = "The song :#{name} is not defined. Define it with `song :#{name} do ... end`."
+          raise Messages::WrongWords.new(ArgumentError, words, name: name)
         end
 
         refuse_renamed_options!(renamed_options)
@@ -614,7 +615,8 @@ module VBlank
         return if options.empty?
 
         if options.key?(:this_frame)
-          raise ArgumentError, "`this_frame:` has a new name: `now:`. Write `now: #{options[:this_frame].inspect}` in its place."
+          words = "`this_frame:` has a new name: `now:`. Write `now: #{options[:this_frame].inspect}` in its place."
+          raise Messages::WrongWords.new(ArgumentError, words, keyword: :this_frame)
         end
 
         raise ArgumentError, "unknown keyword: #{options.keys.map(&:inspect).join(", ")}"

@@ -1042,6 +1042,19 @@ module VBlank
         raise kept_error
       end
 
+      # The one error for the kept mistakes that no later reading can lift
+      # (Messages::WrittenMistake), or nil where there is none. The other kept errors are left out,
+      # and the error says that there can be more.
+      def written_mistake_error
+        written, others = @ruby_compiler_kept_errors.partition { |error| error.respond_to?(:written_mistake?) }
+        return if written.empty?
+
+        error = Refused.listing(others.empty? ? written : hold_back_printed_fixes(written + others).first(written.size))
+        return error if others.empty?
+
+        error.exception("#{error.message}\n\nThe build can find more mistakes when you fix #{written.one? ? 'this one' : 'these'}.")
+      end
+
       def kept_error
         errors = @ruby_compiler_kept_errors
         return if errors.empty?

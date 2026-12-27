@@ -163,6 +163,7 @@ module VBlank
       def with_words_of_own(words)
         plain = Refused.new(words)
         plain.carry_over_plain(self)
+        plain.extend(Messages::WrittenMistake) if respond_to?(:written_mistake?)
         plain
       end
 

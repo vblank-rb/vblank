@@ -13,6 +13,7 @@ require_relative "messages/phase_log"      # Each phase of a build and its time,
 require_relative "messages/build_output"   # Where a build prints
 require_relative "messages/build_stopped"  # The first line of a build that stopped
 require_relative "messages/source_error"   # A mistake in a person's own file, with its line
+require_relative "messages/written_mistake" # The mark of a mistake no later reading can lift
 require_relative "messages/shown_path"      # How a line is named in a file handed to other people
 require_relative "messages/author_source"  # The first line outside the framework, to blame for a mistake
 require_relative "messages/outside_program" # A program VBlank runs: found, asked its version, and how to get it

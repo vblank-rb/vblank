@@ -2583,7 +2583,49 @@ module VBlank
         refuse_two_kinds_for_verb!(node, name, mixed) if mixed
         raise e if e.message.start_with?(place(node))
 
-        raise e.class, "#{place(node)}: #{e.message}"
+        renamed = e.class.new("#{place(node)}: #{e.message}")
+        renamed.extend(Messages::WrittenMistake) if written_in_call?(node, e, given)
+        raise renamed
+      end
+
+      # Did the call at +node+ write, in its own source, what +error+ finds wrong? +given+ are the
+      # values the verb was handed. A value the game keeps or works out can be wrong as setup left
+      # it and right when the game is read again, so a name must be written there as a Symbol or
+      # a String, and a keyword as a keyword. One that a `**` hands on is not.
+      def written_in_call?(node, error, given)
+        arguments = node.arguments&.arguments || []
+        hashes, positional = arguments.partition { |argument| argument.is_a?(Prism::KeywordHashNode) }
+        pairs = hashes.flat_map(&:elements).grep(Prism::AssocNode)
+        keywords = pairs.filter_map { |pair| pair.key.unescaped if pair.key.is_a?(Prism::SymbolNode) }
+        return name_written?(positional + pairs.map(&:value), error.wrong_name, given) if error.respond_to?(:wrong_name) && error.wrong_name
+
+        wrong = wrong_keywords(error)
+        return !(keywords & wrong).empty? unless wrong.empty?
+
+        keyword_hash_counted?(positional, keywords, error)
+      end
+
+      # The keywords +error+ names: a verb's own, or those of Ruby's error for a keyword that a
+      # method does not have.
+      def wrong_keywords(error)
+        return [error.wrong_keyword.to_s] if error.respond_to?(:wrong_keyword) && error.wrong_keyword
+
+        error.message[/\Aunknown keywords?: (.*)/, 1].to_s.scan(/:(\w+)/).flatten
+      end
+
+      # Is +name+ written among +written+, and was the verb handed it nowhere else?
+      def name_written?(written, name, given)
+        literals = written.count do |node|
+          (node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)) && node.unescaped == name.to_s
+        end
+        literals.positive? && literals >= given.count { |value| (Symbol === value || String === value) && value.to_s == name.to_s }
+      end
+
+      # Is +error+ Ruby's, for a verb with no keywords handed some: the one argument too many that
+      # the keywords of the call made?
+      def keyword_hash_counted?(positional, keywords, error)
+        count = error.message[/\Awrong number of arguments \(given (\d+),/, 1]
+        !count.nil? && !keywords.empty? && positional.none?(Prism::SplatNode) && count.to_i == positional.size + 1
       end
 
       # `blit` of a Symbol the game works out (`blit :"letter_#{code}", x, y`): a pick among the
@@ -3176,7 +3218,14 @@ module VBlank
         return if node.receiver || node.name == :loop || !@self.equal?(@builder) || Calls.verb?(@builder, node.name) || game_pack_method?(node.name)
         return if node.name == :block_given? && core_method?(@self, :block_given?, Kernel)
 
+        refuse_unknown_verb!(node)
+      end
+
+      # A bare call that names no verb and no method: a mistake in the words alone.
+      def refuse_unknown_verb!(node)
         refuse_not_built!(node, "`#{node.name}`")
+      rescue Refused => e
+        raise e.extend(Messages::WrittenMistake)
       end
 
       # The arguments of a call, and its keywords, in Ruby's order: each as it was when Ruby
