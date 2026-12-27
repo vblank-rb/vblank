@@ -83,6 +83,10 @@ class TestPS1ManyRoomsPace < Minitest::Test
     # window, and are passed over before they are tested for which way they face or sent.
     neighbours = setting :neighbours, false
     drawn = list :drawn, capacity: 16
+    # Whether the rooms are drawn at all, or only walked, and how the near ones are drawn (:none
+    # draws them all straight), for the pace of a place's parts (TestPS1PlacePartsPace).
+    draws = setting :draws, true
+    near_perspective = setting :near_perspective, :every_8_pixels
 
     eye = viewer :eye, at: [0.0, 0.0, 0.5]
     phase = 0
@@ -189,10 +193,12 @@ class TestPS1ManyRoomsPace < Minitest::Test
           each_face += 1
         end
         window = [win_left[at], win_top[at], win_right[at], win_bottom[at]]
-        if at < IN_PERSPECTIVE
-          draw_place :corridor, seen_by: eye, faces: drawn, window: window, perspective: :every_8_pixels
-        else
-          draw_place :corridor, seen_by: eye, faces: drawn, window: window, perspective: :none
+        if draws
+          if at < IN_PERSPECTIVE
+            draw_place :corridor, seen_by: eye, faces: drawn, window: window, perspective: near_perspective
+          else
+            draw_place :corridor, seen_by: eye, faces: drawn, window: window, perspective: :none
+          end
         end
       end
     end

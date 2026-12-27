@@ -1,0 +1,214 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "stringio"
+require "place_games"
+require "lowering/ps1/vblank/ir/backends/ps1/test_ps1_place_floor_pace"
+require "lowering/ps1/vblank/ir/backends/ps1/test_ps1_shape_ring_pace"
+require "lowering/ps1/vblank/ir/backends/ps1/test_ps1_many_rooms_pace"
+
+# Where the PlayStation's time goes as it draws a place, part by part, measured in Beetle PSX: the
+# processor's cycles at each address of the program (the emulator's count), gathered by the routine
+# the address is in, and set against the faces filled, which the interpreter counts over the same
+# passes. The parts of a drawing are:
+#
+# - +turning+: the point routine, which turns a corner's point to the viewer and puts it on the screen.
+# - +dividing+: rt_div_fix, which putting a point on the screen calls, and cutting a face at the near
+#   limit.
+# - +choosing+: the place's other routines, which go through the faces, read their corners, pass over
+#   the ones that draw nothing and cut at the near limit.
+# - +filling+: the runtime's face routines, which clip to the screen, cut into squares in perspective
+#   and send to the graphics chip, its waits on the chip included.
+#
+# `screen_spot` draws nothing and is counted apart, and so is the game's own code.
+module PS1PlaceParts
+  DRAWING = %i[turning dividing choosing filling].freeze
+  PARTS = [*DRAWING, :spot, :game, :waiting, :other].freeze
+
+  # +cycles+ a pass by part, +faces+ filled a pass and +frames+ a pass takes.
+  Measured = Data.define(:cycles, :faces, :frames) do
+    def drawing = cycles.values_at(*DRAWING).sum
+    def per_face(part) = cycles.fetch(part) / faces
+
+    # How many faces the processor's time in one frame draws.
+    def faces_in_frame = VBlank::Console::PLAYSTATION.cycles_a_frame * faces / drawing
+
+    # What a game's drawings cost, where +other+ is the same game drawing nothing: the difference
+    # between the two. The statements a drawing writes where the game draws (a list of faces gone
+    # through, a window set) are in the game's own routine, so they are counted as choosing here.
+    def without(other)
+      added = cycles.to_h { |part, spent| [part, spent - other.cycles.fetch(part)] }
+      added[:choosing] += added.fetch(:game)
+      added[:game] = 0.0
+      with(cycles: added)
+    end
+  end
+
+  # A face filler that counts the faces the interpreter hands it and paints nothing.
+  class FaceCounter
+    attr_reader :faces
+
+    def initialize = @faces = 0
+    def fill_face(*, **) = @faces += 1
+  end
+
+  # The passes run before any is measured.
+  SETTLE = 4
+
+  module_function
+
+  def measure(game, passes:, settings: {})
+    rom = game.build_rom(console: :ps1, settings: settings, out: StringIO.new, err: StringIO.new, profile: false)
+    spent, frames = processor_time(rom, passes)
+    cycles = PARTS.to_h { |part| [part, 0.0] }
+    labels = rom.built.code.map { |label, address| [address, label] }.sort
+    spent.each { |address, time| cycles[part_of(label_before(labels, address))] += time.fdiv(passes) }
+    Measured.new(cycles: cycles, faces: faces_filled(game, passes, settings), frames: frames.fdiv(passes))
+  end
+
+  # The emulator's count at each address over +passes+ passes of +rom+, and the frames they took.
+  def processor_time(rom, passes)
+    VBlank::Diagnostics::Emulator.load_ps1!
+    counted = rom.built.waits_counted_at
+    VBlank::Diagnostics::Emulator.with_cartridge(rom, file_name: VBlank::Diagnostics::PS1Profiler::FILE_NAME) do |core|
+      core.run_frame while core.ram_read32(counted) <= SETTLE
+      first = core.ram_read32(counted)
+      core.take_processor_time # the first ask starts the count
+      spent = Hash.new(0)
+      frames = 0
+      while core.ram_read32(counted) < first + passes
+        core.run_frame
+        frames += 1
+        core.take_processor_time.each { |address, time| spent[address] += time }
+      end
+      [spent, frames]
+    end
+  end
+
+  def faces_filled(game, passes, settings)
+    counter = FaceCounter.new
+    program = game.program(console: :ps1, settings: settings)
+    VBlank::IR::Backends::Reference.new.fill_faces_with(counter).run(program, frames: passes)
+    counter.faces.fdiv(passes)
+  end
+
+  def label_before(labels, address)
+    at = (labels.bsearch_index { |start, _| start > address } || labels.length) - 1
+    at.negative? ? "" : labels[at].last
+  end
+
+  # The part the code after +label+ belongs to. A label inside a routine of the game's is the
+  # routine's own with a place in it after.
+  def part_of(label)
+    routine = label.sub(/\.\w+#\d+\z/, "")
+    return routine_part(routine.delete_prefix("routine ")) if routine.start_with?("routine ")
+
+    case routine
+    when /\Art_div_fix/ then :dividing
+    when /\Art_(face|fill_face|gp0)/, /\Art_draw_list_drawn_wait/ then :filling
+    when /\Art_(sleep|stopped)/ then :waiting
+    when "main", /\Art_list/ then :game
+    else :other
+    end
+  end
+
+  def routine_part(name)
+    kind, parts = VBlank::Messages::MadeNames.read(name)
+    return :game unless kind == :place_part
+
+    { "point_turning" => :turning, "spot" => :spot }.fetch(parts[:part], :choosing)
+  end
+end
+
+# What each part of drawing a place costs on the PlayStation, for a floor of 961 faces, a ring of
+# eight balls of 60 faces and a corridor of rooms, straight and in perspective. The floor is seen
+# both standing still and moving. TestPS1PlaceFloorPace, the floor test that was there before this
+# one, keeps its viewer still, and a viewer that has not moved has none of its points turned again:
+# its figures hold no turning, so they are not what turning costs. Only the moving floor shows that.
+class TestPS1PlacePartsPace < Minitest::Test
+  # The floor of TestPS1PlaceFloorPace seen by a viewer that steps left and right, turning back
+  # every 30 passes. A viewer that has not moved since the pass before has none of its points turned
+  # again, and no game holds its viewer still.
+  def self.moving_floor(perspective)
+    level = PlaceGames.big_floor_data
+    VBlank.game("FLOOR PARTS", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      place :floor, **level
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      step = 0.01
+      game_loop do
+        eye.move :left, by: step
+        every(30) { step = step * -1 }
+        clear_screen :black
+        draw_place :floor, seen_by: eye, perspective: perspective
+      end
+    end
+  end
+
+  MOVING = %i[none every_8_pixels].to_h { |perspective| [perspective, moving_floor(perspective)] }
+
+  # The most cycles each part may cost, for each face filled: what was measured when this was
+  # written, with about a tenth to spare, which is more than a build laying its code out differently
+  # in the processor's cache moves it.
+  #
+  # The rooms' turning, dividing and screen_spot are held together, as points: the drawn game's own
+  # sum, not what it adds to the game that only walks. Both games turn every corner for
+  # screen_spot, so their difference would hide a dearer point routine, and it moves more than a
+  # tenth with where each build's code falls in the cache.
+  MOST = {
+    still_floor_straight: { turning: 0, dividing: 60, choosing: 2050, filling: 1230 },
+    still_floor_in_perspective: { turning: 0, dividing: 70, choosing: 2200, filling: 2070 },
+    floor_straight: { turning: 1550, dividing: 570, choosing: 2500, filling: 1660 },
+    floor_in_perspective: { turning: 1600, dividing: 930, choosing: 2700, filling: 2600 },
+    ring_straight: { turning: 1660, dividing: 430, choosing: 3930, filling: 1370 },
+    ring_in_perspective: { turning: 1740, dividing: 850, choosing: 4270, filling: 1740 },
+    rooms_straight: { points: 1800, choosing: 2640, filling: 2150 },
+    rooms_in_perspective: { points: 2350, choosing: 3190, filling: 7580 }
+  }.freeze
+
+  def test_floor_seen_standing_still_straight
+    assert_within_budget(:still_floor_straight, PS1PlaceParts.measure(TestPS1PlaceFloorPace::GAMES.fetch(:none), passes: 8))
+  end
+
+  def test_floor_seen_standing_still_in_perspective
+    assert_within_budget(:still_floor_in_perspective,
+                         PS1PlaceParts.measure(TestPS1PlaceFloorPace::GAMES.fetch(:every_8_pixels), passes: 8))
+  end
+
+  def test_floor_drawn_straight
+    assert_within_budget(:floor_straight, PS1PlaceParts.measure(MOVING.fetch(:none), passes: 60))
+  end
+
+  def test_floor_drawn_in_perspective
+    assert_within_budget(:floor_in_perspective, PS1PlaceParts.measure(MOVING.fetch(:every_8_pixels), passes: 60))
+  end
+
+  def test_ring_of_shapes_drawn_straight = assert_within_budget(:ring_straight, ring(:none))
+  def test_ring_of_shapes_drawn_in_perspective = assert_within_budget(:ring_in_perspective, ring(:every_16_pixels))
+  def test_corridor_of_rooms_drawn_straight = assert_within_budget(:rooms_straight, rooms(:none))
+  def test_corridor_of_rooms_drawn_in_perspective = assert_within_budget(:rooms_in_perspective, rooms(:every_8_pixels))
+
+  private def ring(perspective)
+    PS1PlaceParts.measure(TestPS1ShapeRingPace::RING, passes: 24, settings: { spots: :ahead, perspective: perspective })
+  end
+
+  # The corridor's drawings, over a full sway of its viewer: the game drawing its rooms, less the
+  # game that walks them and draws none, and the drawn game's own point work (MOST).
+  private def rooms(near_perspective)
+    drawn = PS1PlaceParts.measure(TestPS1ManyRoomsPace::CORRIDOR, passes: 48, settings: { near_perspective: near_perspective })
+    walked = PS1PlaceParts.measure(TestPS1ManyRoomsPace::CORRIDOR, passes: 48, settings: { draws: false })
+    added = drawn.without(walked)
+    added.with(cycles: added.cycles.merge(points: drawn.cycles.values_at(:turning, :dividing, :spot).sum))
+  end
+
+  private def assert_within_budget(scene, measured)
+    MOST.fetch(scene).each do |part, most|
+      assert_operator measured.per_face(part), :<=, most,
+                      "#{scene}: #{part} cost #{measured.per_face(part).round} cycles for each face filled"
+    end
+    other = measured.cycles.fetch(:other)
+
+    assert_operator other, :<, measured.drawing / 20, "#{scene}: #{other.round} cycles a pass fell in no part"
+  end
+end

@@ -47,7 +47,7 @@ class TestPS1ShapeRingPace < Minitest::Test
   # One ball, drawn COPIES times a pass. The setting spots: decides where, with the viewer at the
   # middle looking ahead along z: :none draws none, :ahead spreads them across the view nine wholes
   # ahead, :behind puts them nine wholes behind, and :beside two wholes ahead and nine to either
-  # side, past the view's edges.
+  # side, past the view's edges. The setting perspective: is the drawings' (draw_place).
   RING = VBlank.game("BALLS ROUND", consoles: %i[ps1]) do
     screen :bitmap, tear_free: true
     image :tile, width: 8, height: 8, data: Array.new(64) { |k| k.even? ? 0x7FFF : 0x001F }
@@ -58,10 +58,11 @@ class TestPS1ShapeRingPace < Minitest::Test
             when :beside then Array.new(COPIES) { |k| [k.even? ? -9.0 : 9.0, (k - 3.5) * 0.5, 2.0] }
             else []
             end
+    perspective = setting(:perspective, :every_16_pixels)
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
     game_loop do
       clear_screen :black
-      spots.each { |spot| draw_place :ball, seen_by: eye, at: spot }
+      spots.each { |spot| draw_place :ball, seen_by: eye, at: spot, perspective: perspective }
     end
   end
 
