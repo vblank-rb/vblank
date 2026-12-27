@@ -2080,7 +2080,7 @@ module VBlank
           # #emit_stepped_walk can step its own way: its count written in the program, an index to
           # count in, and no frame boundary anywhere in it, so nothing but the walk itself runs
           # while its own numbers are held.
-          def stepped_walk?(node)
+          def console_steps_walk?(node)
             walk = node.pool_walk
             return false unless walk && node.index && strided_list?(walk.links) && walk.step_statements == 2
 

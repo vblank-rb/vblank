@@ -2256,7 +2256,7 @@ module VBlank
           # Only where nothing in the body waits, reads the repeat's index or writes the walk's own
           # variables. What it keeps is in work memory, so a call in the body leaves it alone; a
           # routine's own walk keeps its own. One walk at a time is held.
-          def stepped_walk?(node)
+          def console_steps_walk?(node)
             walk = node.pool_walk
             return false unless walk && node.index && walk.step_statements == 2 && @held_walk.nil?
             return false unless @pool_areas.key?(slot_place(walk.links).area) && children_of(node).first == node.children

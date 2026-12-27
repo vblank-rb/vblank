@@ -34,6 +34,7 @@ module VBlank
       #   console_loop(node), game_loops  the plan's (LoweringPlan)
       #   loop_form                       the plan's too: which shape a repeat can take (LoopForm)
       #   emit_scene(scene)               a scene's routine run, with what its arrival owes
+      #   console_steps_walk?(node)       whether it can step a walk of a pool its own way (#stepped_walk?)
       #
       # What a statement means is Reference's (#exec_if, #exec_repeat, #exec_case), and each console's
       # checked run holds its cartridge to that after every pass. The kinds a console draws and plays
@@ -41,6 +42,11 @@ module VBlank
       module ControlFlow
         # The statements written here (Lowering#statements_written_by), each by its own method.
         STATEMENT_KINDS = %i[if loop repeat break_repeat next_repeat every after case].freeze
+
+        # Whether the repeat +node+, a walk of a pool, is stepped the console's own way, which a
+        # walk that holds a `break` or a `next` never is: a stepped walk has no place for either to
+        # go. So it is asked here, and a console asks only what its own registers can hold.
+        def stepped_walk?(node) = !LoopJumps.jumps_in?(node) && console_steps_walk?(node)
 
         # The numbers a routine keeps of its own for ONE CALL of it, asked for by these names through
         # keep_local: a loop's turns and its count (#emit_repeat), and the scene a `case` read

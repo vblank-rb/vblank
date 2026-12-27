@@ -1432,7 +1432,7 @@ module VBlank
           WALK_BLOCK = 3
           WALK_THING = 4
 
-          def stepped_walk?(node)
+          def console_steps_walk?(node)
             walk = node.pool_walk
             return false unless walk && node.index && walk.step_statements == 2 && pool_block(walk.pool) && @held_walk.nil?
             return false unless children_of(node).first.equal?(node.children) || children_of(node).first == node.children

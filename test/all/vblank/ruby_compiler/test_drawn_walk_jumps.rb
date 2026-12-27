@@ -181,6 +181,37 @@ class TestDrawnWalkJumps < Minitest::Test
     end
   end
 
+  # A walk left early inside a loop of the game's, and one on its own: a `break` leaves the walk
+  # and never the loop around it.
+  def test_break_in_a_walk_inside_a_loop_leaves_the_walk_alone
+    agrees("break in a walk in times", reads: %i[seen alone rounds], passes: 4, on: COMPILER) do
+      screen :tiled
+      image(:drop, "#" => :white) { "########\n" * 8 }
+      drops = Array.new(capacity: 4)
+      seen = 0
+      alone = 0
+      rounds = 0
+      turns = 2
+      game_loop do
+        drops << JumpDrop.new(drops.size + 1, 30, 0) if drops.size < 4
+        turns = 5 - turns
+        turns.times do
+          drops.each do |drop|
+            break if drop.x == 3
+
+            seen += drop.x
+          end
+          rounds += 1
+        end
+        drops.each do |drop|
+          break if drop.x == 2
+
+          alone += drop.x
+        end
+      end
+    end
+  end
+
   def test_break_and_next_in_one_walk_and_in_nested_walks
     agrees("break and next, nested", reads: %i[pairs outer made], passes: 6, on: COMPILER) do
       screen :tiled

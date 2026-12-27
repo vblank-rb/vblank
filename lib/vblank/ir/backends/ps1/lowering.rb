@@ -774,10 +774,9 @@ module VBlank
           # reaches the game's routines or waits, and nothing in it writes the walk's own variables.
           WALK_REGISTERS = %i[s5 s6 s7].freeze
 
-          def stepped_walk?(node)
+          def console_steps_walk?(node)
             walk = node.pool_walk
             return false unless walk && node.index && walk.step_statements == 2 && pool_block(walk.pool) && @held_walk.nil?
-            return false if IR::LoopJumps.jumps_in?(node)
             return false unless (count = folded(node.count)) && count.positive?
 
             links = slot_place(@lists.fetch(walk.links))
