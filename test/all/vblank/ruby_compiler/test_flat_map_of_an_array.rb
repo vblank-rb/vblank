@@ -251,6 +251,46 @@ class TestFlatMapOfAnArray < Minitest::Test
     end
   end
 
+  # A block that gives an Array the game makes, or one that is not written out: the refusal says
+  # which, and what it says to write builds.
+  def test_a_block_that_gives_an_array_the_game_makes_is_refused_in_those_words
+    refused("flat_map of setup's Array, a test picking the Array", /block that gives an Array the game makes as it plays.*`joined << item`/m) do
+      p = [1, 2]
+      s = m = 0
+      game_loop do
+        s += 1
+        t = p.flat_map { |z| s.odd? ? [z, s] : [z] }
+        m = t.sum
+      end
+    end
+    refused("flat_map of an Array the game changes, its block sorting", /block whose last line is not an Array written out.*`\[a, b\]`/m) do
+      s = m = 0
+      game_loop do
+        s += 1
+        p = [s, 2]
+        t = p.flat_map { |z| [s, z].sort }
+        m = t.sum
+      end
+    end
+  end
+
+  def test_what_those_refusals_say_to_write
+    agrees("an each loop that adds each item", reads: %i[m n], passes: 5, on: COMPILER) do
+      p = [1, 2]
+      s = m = n = 0
+      game_loop do
+        s += 1
+        joined = []
+        p.each do |z|
+          joined << z
+          joined << s if s.odd?
+        end
+        m = joined.sum
+        n = joined.size
+      end
+    end
+  end
+
   def test_blocks_that_give_arrays_of_different_lengths
     agrees("marks.flat_map lengths", reads: %i[count total], passes: 6, on: COMPILER) do
       marks = Array.new(capacity: 6)

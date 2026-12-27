@@ -1828,7 +1828,7 @@ module VBlank
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `flat_map`") if jump
         refuse_not_built!(node, "`flat_map` on an Array of objects, or of a kind other than numbers") unless room.is_a?(ArrayRoom) && !room.is_a?(ObjectArrayRoom)
         longest = longest_array_written(block.body)
-        refuse_not_built!(node, "`flat_map` given a block that gives something other than an Array written out") unless longest
+        refuse_flat_map_block!(node, "whose last line is not an Array written out") unless longest
 
         made = room_as_played(array_record(node, nil, ArraySettings.sized_from(room, times: longest)), [room.kind])
         promote_written!(node, block)
@@ -1873,6 +1873,14 @@ module VBlank
           accept_item(node, made, item)
           made.push(item, place(node), making: true)
         end
+      end
+
+      # Refuses a `flat_map` whose block gives what the build cannot join: +gives+ says what the
+      # block is, after "given a block".
+      def refuse_flat_map_block!(node, gives)
+        refuse_not_built_with_fix!(node, "`flat_map` given a block #{gives}",
+                                   why: "`flat_map` here joins Arrays written out, such as `[a, b]`, whose size the build knows.",
+                                   fix: "To fix this, write `joined = []`, then add each item with `joined << item` in an `each` loop.")
       end
 
       # The most items an Array written as what +body+ gives holds, or nil where +body+ can give

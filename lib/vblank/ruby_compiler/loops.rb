@@ -1087,6 +1087,7 @@ module VBlank
       def joined_items(node, arrays)
         arrays.flat_map do |each|
           each = each.items if each.is_a?(Walk::PlayedArray)
+          refuse_flat_map_block!(node, "that gives an Array the game makes as it plays") if each.respond_to?(:capacity)
           refuse_not_built!(node, "`flat_map` given a block that gives something other than an Array") unless each.instance_of?(Array)
           refuse_not_built!(node, "`flat_map` given a block that gives a value the game works out") if each.any? { |item| played?(item) }
           each
