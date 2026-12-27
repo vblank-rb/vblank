@@ -88,6 +88,28 @@ module VBlank
         end
       end
 
+      # One `draw_place` as its line runs, handed to a console's own way of drawing places
+      # (Backends::Reference#draw_places_with), with every value the framework's statements would
+      # read worked out:
+      #
+      #   +line+          the line's Nodes::DrawPlace: the place's name and what the line set for good
+      #   +view+          the View
+      #   +viewer+        where the viewer stands and which way it faces, a Stance of numbers
+      #   +stance+        where the game puts the shape, a Stance of numbers (+arrows+ nil where the
+      #                   shape faces as declared), or nil
+      #   +clip+          the rectangle faces are held to, [left, top, right, bottom]: the view's own,
+      #                   or the line's window held inside it
+      #   +points+        the points table, three numbers a point
+      #   +faces+         the faces table, FACE_STRIDE numbers a face
+      #   +face_list+     the numbers of the faces to draw, in order, or nil for all of them
+      #   +faces_used+    how many faces a place read from a data pack has, or nil
+      #   +slots+         how far along +pictures+ each slot's picture is from the slot's own
+      #   +point_lights+  the light the game adds to each point, or nil
+      #   +pictures+      [bitmap, pixels] for each of the place's pictures, in order
+      #   +shading+       the shading a lit drawing fills with (Nodes::Shading), or nil
+      Request = Data.define(:line, :view, :viewer, :stance, :clip, :points, :faces, :face_list, :faces_used, :slots,
+                            :point_lights, :pictures, :shading)
+
       # The name of +part+ of place +place+ (a table, a list, a variable or a routine).
       def self.name_of(place, part) = Messages::MadeNames.make(:place_part, place: place, part: part)
 

@@ -987,6 +987,16 @@ module VBlank
           self
         end
 
+        # Draw each place the way a console does, not by the framework's own statements: +drawer+ is
+        # handed the screen and a PlaceDrawing::Request, everything one `draw_place` asks for worked
+        # out as its line runs, and draws it; the statements under the line are not run. A console
+        # that turns a place's corners with a chip of its own has its checked run tell the
+        # interpreter so. `screen_spot` is worked out as ever. Returns self.
+        def draw_places_with(drawer)
+          @place_drawer = drawer
+          self
+        end
+
         # Draw each stretched column the way a console's chip does, not by #exec_draw_column_at's
         # own rule: +filler+ is handed the picture, the column of it, and where the column stands,
         # every number still the interpreter's, and paints it on the screen (PS1::CheckedRun).
@@ -4592,9 +4602,55 @@ module VBlank
 
         # A place drawn as a viewer sees it: its statements hand the viewer and the view to the
         # place's routine and call it (see IR::PlaceDrawing). The interpreter works the sums out
-        # itself, so that is all there is to do.
+        # itself, so that is all there is to do, unless a console's own drawer draws places
+        # (#draw_places_with).
         def exec_draw_place(node)
+          return @place_drawer.draw_place(@screen, place_request(node)) if @place_drawer
+
           node.children.each { |child| exec(child) }
+        end
+
+        # What +node+ asks for as its line runs, for a drawer of the console's own.
+        def place_request(node)
+          view = node.view
+          stance = stance_now(node)
+          table_of = ->(part) { @tables.fetch(PlaceDrawing.name_of(node.place, part)).values }
+          PlaceDrawing::Request.new(
+            line: node, view: view, viewer: viewer_now(node.viewer), stance: stance,
+            clip: clip_now(node, view), points: table_of.call(:points), faces: table_of.call(:faces),
+            face_list: node.faces && list_for(node.faces).to_a,
+            faces_used: node.faces_used && @tables.fetch(node.faces_used).values.first,
+            slots: list_for(PlaceDrawing.name_of(node.place, :slots)).to_a,
+            point_lights: node.point_lights && list_for(node.point_lights).to_a,
+            pictures: node.pictures.map { |name| [@bitmaps.fetch(name), @data.fetch(name)] },
+            shading: (@shadings.fetch(node.shading) if node.lit)
+          )
+        end
+
+        # The numbers of viewer +name+ now.
+        def viewer_now(name)
+          x, y, z, *arrows = PlaceDrawing::VIEWER_PARTS.map do |part|
+            @vars[Messages::MadeNames.make(:viewer_part, viewer: name, part: part)]
+          end
+          PlaceDrawing::Stance.new(spot: [x, y, z], arrows: arrows.each_slice(3).to_a)
+        end
+
+        # Where +node+ puts its shape, its values worked out, or nil.
+        def stance_now(node)
+          return unless node.at
+
+          PlaceDrawing::Stance.new(spot: node.at.map { |value| eval_value(value) },
+                                   arrows: node.facing&.map { |arrow| arrow.map { |value| eval_value(value) } })
+        end
+
+        # The rectangle +node+'s faces are held to: +view+'s edges, or the line's window held inside
+        # them.
+        def clip_now(node, view)
+          return [view.left, view.top, view.right, view.bottom] unless node.window
+
+          left, top, right, bottom = node.window.map { |value| eval_value(value) }
+          [left.clamp(view.left, view.right), top.clamp(view.top, view.bottom),
+           right.clamp(view.left, view.right), bottom.clamp(view.top, view.bottom)]
         end
 
         # One face already on the screen, filled with its picture. What is written here is the

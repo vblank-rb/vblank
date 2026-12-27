@@ -243,6 +243,8 @@ module VBlank
           raise RunComparison::AsksTheInterpreter, "to set a run up apart from playing it (`prepare_run`)"
         end
         def fill_faces_with(*) = raise(RunComparison::AsksTheInterpreter, "to fill faces by a console chip's rules (`fill_faces_with`)")
+        def draw_places_with(*) = raise(RunComparison::AsksTheInterpreter,
+                                        "to draw places by a console's own rules (`draw_places_with`)")
         def fill_columns_with(*) = raise(RunComparison::AsksTheInterpreter,
                                          "to fill columns by a console chip's rules (`fill_columns_with`)")
         def mix_see_through_with(*) = raise(RunComparison::AsksTheInterpreter,

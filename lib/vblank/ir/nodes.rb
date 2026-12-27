@@ -1112,25 +1112,61 @@ module VBlank
       # +viewer+ instead and leaves the children alone — that is why this is a kind of its own
       # and not a bare call.
       #
-      # What it is told, each a fact a hardware target needs as much as the statements do:
+      # ## Drawing it another way
       #
-      #   +perspective+  how a picture is laid across a face that leans away; :none stretches it
-      #                  straight between the corners
-      #   +near+         how near a point may be, a fraction with sixteen bits; a face reaching
-      #                  nearer is cut there
-      #   +view_angle+   how wide the view is, in degrees across
-      #   +both_sides+   whether a face is drawn from behind as well as from in front
-      #   +faces+        a list of the faces to draw, in order, or nil for all of them in the
-      #                  order the place declares them
-      #   +window+       four values, the left, top, right and bottom the view is held to as the
-      #                  game runs, or nil for the area drawing is held to
+      # The node holds everything those statements were worked out from, so a target that turns a
+      # place's corners its own way can leave them out and draw from the operands. The place's
+      # tables and lists are named from +place+ (PlaceDrawing.name_of), and the viewer's variables
+      # from +viewer+.
+      #
+      #   +area+          the part of the screen the view covers, [left, top, width, height]
+      #   +perspective+   how a picture is laid across a face that leans away; :none stretches it
+      #                   straight between the corners
+      #   +near+          how near a point may be, a fraction with sixteen bits; a face reaching
+      #                   nearer is cut there
+      #   +view_angle+    how wide the view is, in degrees across
+      #   +both_sides+    whether a face is drawn from behind as well as from in front
+      #   +lit+           whether this drawing's faces are lit by +shading+
+      #   +faces+         a list of the faces to draw, in order, or nil for all of them in the
+      #                   order the place declares them
+      #   +window+        four values, the left, top, right and bottom the view is held to as the
+      #                   game runs, or nil for the area drawing is held to
+      #   +at+            three values, where the shape's middle stands, or nil for a shape drawn
+      #                   where it was declared
+      #   +facing+        the shape's own arrows, right, up and ahead, three values each, or nil
+      #                   for arrows as declared
+      #   +pictures+      the pictures the place's faces can show, in order
+      #   +shading+       the shading the place's lit drawings fill with, or nil
+      #   +point_lights+  the list of light the game adds to each point as it runs, or nil
+      #   +faces_used+    for a place read from a data pack, the table whose one entry is how many
+      #                   faces it has, or nil
       class DrawPlace
         include Node
         kind :draw_place
         category :draw
-        operands place: :name, viewer: :name, perspective: :option, near: :int, view_angle: :int,
-                 both_sides: :flag, faces: :name, window: :list
+        operands place: :name, viewer: :name, area: :list, perspective: :option, near: :int, view_angle: :int,
+                 both_sides: :flag, lit: :flag, faces: :name, window: :list, at: :list, facing: :list,
+                 pictures: :list, shading: :name, point_lights: :name, faces_used: :name
         accesses_nothing
+
+        # The view the place is drawn into (PlaceDrawing::View).
+        def view
+          PlaceDrawing::View.over(*area, degrees: view_angle, near: near, both_sides: both_sides,
+                                         perspective: perspective, lit: lit)
+        end
+
+        # The stance's values are written twice: in +at+ and +facing+, and in the statements under
+        # the node, which hand them to the place's routines. A walk of a node that still has its
+        # statements reads each once, there, so no pass that weighs what a program reads counts one
+        # twice. A node whose statements were taken off has them in the operands alone, and the walk
+        # reads them there.
+        private def walk_tree_afresh(&block)
+          return super if children.empty?
+
+          yield self
+          children.each { |child| child.walk(&block) }
+          (node_fields - %i[at facing]).each { |name| walk_attr(operand_named(name), &block) }
+        end
       end
 
       # One face already on the screen, filled with a picture. Its corners are the first +count+

@@ -284,7 +284,8 @@ module VBlank
         drawn = place_in_view_test(drawing, shape, drawn) if stance
         record(Build.draw_place(name, seen_by.name, *place_handover(drawing, seen_by, view, stance), *drawn,
                                 perspective: perspective, near: view.near, view_angle: view_angle,
-                                both_sides: both_sides == true, faces: faces&.name, window: window_nodes))
+                                both_sides: both_sides == true, faces: faces&.name, window: window_nodes,
+                                **place_request(shape, view, stance)))
       end
 
       # Finds where a point of a place lands on the screen as a viewer sees it, worked out as the
@@ -611,11 +612,24 @@ module VBlank
         held.map { |edge, node| Build.set(drawing.clip_var(edge), node) } + drawing.outside_line_statements(held)
       end
 
-      # The view the place is drawn into: the `inside` area drawing is held to, or the screen.
+      # The view the place is drawn into.
       def place_view(near, view_angle, both_sides, perspective = :none, lit: false)
-        left, top, width, height = @inside_area || [0, 0, screen_width, screen_height]
-        IR::PlaceDrawing::View.over(left, top, width, height, degrees: view_angle, near: near, both_sides: both_sides,
-                                                              perspective: perspective, lit: lit)
+        IR::PlaceDrawing::View.over(*view_area, degrees: view_angle, near: near, both_sides: both_sides,
+                                                perspective: perspective, lit: lit)
+      end
+
+      # The `inside` area drawing is held to, or the screen, as [left, top, width, height].
+      def view_area = @inside_area || [0, 0, screen_width, screen_height]
+
+      # What a drawing's statements are worked out from besides what the line itself gives
+      # (IR::Nodes::DrawPlace): the area of the view, the place's pictures, shading and lights, and
+      # where the shape stands. The stance's values are copies, as the statements hold the ones
+      # given.
+      def place_request(shape, view, stance)
+        { area: view_area.dup, lit: view.lit == 1, at: stance&.spot&.map(&:copy),
+          facing: stance&.arrows&.map { |arrow| arrow.map(&:copy) },
+          pictures: shape.listed_pictures.dup, shading: shape.shading, point_lights: shape.point_lights&.name,
+          faces_used: shape.faces_used_table }
       end
 
       # What the routine is told before it draws: where the viewer is and which way it faces, and

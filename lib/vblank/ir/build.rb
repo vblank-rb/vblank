@@ -235,13 +235,18 @@ module VBlank
                                      top: to_value_node(top), height: to_value_node(height), width: width)
       end
 
-      # Draw place +place+ as viewer +viewer+ sees it; +body+ is the work of doing so on a
-      # target that works it out itself (see Nodes::DrawPlace).
+      # Draw place +place+ as viewer +viewer+ sees it; +body+ is the work of doing so with the
+      # framework's own sums. The keywords are what that work was worked out from, for a target that
+      # draws the place its own way (see Nodes::DrawPlace).
       def draw_place(place, viewer, *body, near:, view_angle:, perspective: :none, both_sides: false, faces: nil,
-                     window: nil)
-        Nodes.build(:draw_place, children: body, place: place, viewer: viewer, perspective: perspective, near: near,
-                                 view_angle: view_angle, both_sides: both_sides, faces: faces,
-                                 window: window&.map { |edge| to_value_node(edge) })
+                     window: nil, area: nil, lit: false, at: nil, facing: nil, pictures: nil, shading: nil,
+                     point_lights: nil, faces_used: nil)
+        values = ->(given) { given&.map { |value| to_value_node(value) } }
+        Nodes.build(:draw_place, children: body, place: place, viewer: viewer, area: area, perspective: perspective,
+                                 near: near, view_angle: view_angle, both_sides: both_sides, lit: lit, faces: faces,
+                                 window: values.call(window), at: values.call(at), facing: facing&.map(&values),
+                                 pictures: pictures, shading: shading, point_lights: point_lights,
+                                 faces_used: faces_used)
       end
 
       # A game's shading: +colors+ its colours, +levels+ for each level of light, darkest first,
