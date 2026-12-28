@@ -67,7 +67,8 @@ module VBlank
                              points_end kept faces records records_end slots pictures
                              last_picture middle_x middle_y focal both_sides spans
                              coarse_cut_mask list listed turn_view record_bytes light_floor
-                         lights lights_copy light_count slot_count slots_copy].freeze
+                         lights lights_copy light_count slot_count slots_copy measures finest
+                         ratio_across ratio_down].freeze
 
             # A face's record (PlaceFaces#records) and its node in the drawing list: a header, the
             # picture's window, and the nine words of a textured quadrangle. A lit line's record has
@@ -198,6 +199,9 @@ module VBlank
               def record_bytes = lit ? LIT_RECORD_BYTES : RECORD_BYTES
               def node_bytes = lit ? LIT_NODE_BYTES : NODE_BYTES
               def node_header = ((node_bytes / 4) - 1) << 24
+
+              # Are its near faces cut into equal pieces (rt_place_pieces)?
+              def pieces? = perspective && !lit
             end
             VARIANTS = Ractor.make_shareable(
               [false, true].product([false, true], [false, true], [false, true])
@@ -224,7 +228,7 @@ module VBlank
                 stack: Memory.distance_from_scratchpad(memory[Faces::FILL_STACK]),
                 place: Memory.distance_from_scratchpad(memory[PLACE]),
                 state: DrawList::StatePlace.for_address(memory[DrawList::STATE_BLOCK]),
-                lit: variants.any?(&:lit), retextures: retextures
+                lit: variants.any?(&:lit), retextures: retextures, pieces: variants.any?(&:pieces?)
               )
               emit_draw_routine(asm, memory, places, variants)
               variants.each { |variant| emit_loop(asm, memory, places, variant) }
@@ -241,6 +245,7 @@ module VBlank
               emit_position_routine(asm, places)
               emit_relight_routine(asm) if variants.any?(&:lit)
               emit_retexture_routine(asm) if retextures
+              PlacePieces.emit(asm, memory, places) if places.pieces
               asm.section
             end
 
@@ -248,7 +253,7 @@ module VBlank
             # whether any line draws lit, and +retextures+ whether any line's records are written
             # with other pictures as the game runs: the code for each is in the routines only then,
             # so that a game without it pays nothing for it.
-            Places = Data.define(:face, :stack, :place, :state, :lit, :retextures)
+            Places = Data.define(:face, :stack, :place, :state, :lit, :retextures, :pieces)
 
             # rt_place_draw: a0 = the line's record. The window, the matrix, the points, and on into
             # the loop.
@@ -1250,6 +1255,7 @@ module VBlank
               asm.sw(:ra, places.place + RUN_END_OFFSET_BYTES, :fp)
               asm.lw(:a3, places.place + LINE_OFFSET_BYTES, :fp)
               asm.nop
+              emit_pieces_branch(asm, places) if places.pieces
               asm.lw(:t0, line_offset(:records), :a3)
               emit_face_number(asm, places)
               asm.sll(:t1, :t0, 6)
@@ -1285,6 +1291,17 @@ module VBlank
               asm.bne(:a2, :zero, "rt_place_cut")
               emit_whole_slow_face(asm, places)
               emit_reject(asm, places)
+            end
+
+            # A face of a line whose near faces are cut into equal pieces goes to rt_place_pieces,
+            # where its record names its corners' kept points: one always clipped names none.
+            def emit_pieces_branch(asm, places)
+              asm.lw(:t0, line_offset(:measures), :a3)
+              asm.lw(:t1, -RECORD_BYTES, :s0)
+              asm.nop
+              asm.beq(:t0, :zero, "rt_place_slow_no_pieces")
+              asm.bne(:t1, :zero, "rt_place_pieces")
+              asm.label("rt_place_slow_no_pieces")
             end
 
             # t0 = the number of the face before s0, t0 having where the line's records start. On a

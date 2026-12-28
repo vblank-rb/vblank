@@ -375,6 +375,20 @@ module VBlank
             end
           end
 
+          # What +line+'s loop works out its edges' counts from (NearPieces.edge_measure): for
+          # each face of +faces+, the weight and the least change of its top, right, bottom and
+          # left edges.
+          def edge_measures(line, faces:, points:)
+            vectors, = packed_vectors(line.view, points)
+            (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
+              corners = Face.read(faces, number).points.map { |point| vectors[point] }
+              NearPieces::EDGES.flat_map do |a, b|
+                edge = NearPieces.edge_measure(corners[a], corners[b], focal: line.view.focal)
+                [edge.weight, edge.least_change]
+              end
+            end
+          end
+
           # The colour of each corner of +face+ under a shading of +levels+ levels, with the
           # light +point_lights+ adds to its points (nil where the game adds none), a number from
           # nought to FacePieces::FULL_COLOR for red, green and blue alike, as the interpreter

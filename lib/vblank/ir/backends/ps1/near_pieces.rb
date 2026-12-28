@@ -75,6 +75,10 @@ module VBlank
           # An edge is counted as if it got at least one in this many of its length deeper.
           LENGTH_SHARE_COUNTED_DEEPER = 4
 
+          # A face's edges by their two corners: top, right, bottom and left, as its corners go
+          # round.
+          EDGES = Ractor.make_shareable([[0, 1], [1, 2], [3, 2], [0, 3]])
+
           # The counts short of the finest a side is cut into, and the finest.
           COARSE_COUNTS = [1, 2, 4, 8].freeze
           FINEST_COUNT = 16
@@ -260,7 +264,7 @@ module VBlank
             near = PlaceFaces.near_depth(view.near, turned.bits)
             face_depth = NearPieces.counted_depth(corners, ratios, near)
             finest = NearPieces.finest_count(request.pictures.map(&:first))
-            sides, own = [[0, 1], [1, 2], [3, 2], [0, 3]].map do |a, b|
+            sides, own = EDGES.map do |a, b|
               from, to = corners.values_at(a, b)
               edge = NearPieces.edge_measure(vectors[a], vectors[b], focal: view.focal)
               change = (from.turned[2] - to.turned[2]).abs

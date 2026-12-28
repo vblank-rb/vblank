@@ -146,7 +146,8 @@ module VBlank
                 coarse_cut_mask: coarse_cut_mask(PlaceFaces.near_depth(view.near, bits), distance),
                 list: line.faces ? @lists.fetch(line.faces).address : 0,
                 listed: line.faces ? listed_records_address(line.faces) : 0,
-                turn_view: turn_view_number(line, bits) }
+                turn_view: turn_view_number(line, bits),
+                **line_piece_words(line, records_label) }
                 .fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
             end
 
@@ -169,6 +170,24 @@ module VBlank
             end
 
             def shading_levels(line) = shading_named(line.shading).levels.length
+
+            # A line's words for cutting its near faces into equal pieces (Runtime::PlacePieces):
+            # where its faces' edges' measures are, the finest count as a power of two, and the
+            # screen's ratios across and down. Nought on a line that cuts none.
+            def line_piece_words(line, records_label)
+              view = line.view
+              unless Runtime::PlaceLoop::Variant.of(line).pieces?
+                return { measures: 0, finest: 0, ratio_across: 0, ratio_down: 0 }
+              end
+
+              distance = PlaceFaces.projection_distance(view.focal)
+              pictures = line.pictures.to_a.map { |name| face_pictures.fetch([name, nil]) }
+              ratios = [[view.middle_x, FacePieces::SCREEN_WIDTH], [view.middle_y, FacePieces::SCREEN_HEIGHT]]
+                       .map { |middle, size| NearPieces.screen_ratio(distance, middle, size) }
+              { measures: "#{records_label[:label]} measures",
+                finest: NearPieces.finest_count(pictures).bit_length - 1,
+                ratio_across: ratios.first, ratio_down: ratios.last }
+            end
 
             # A line's words for the pictures the game changes: where its records keep what each
             # slot's number was when they were last written, and how many slots there are; nought
@@ -291,6 +310,10 @@ module VBlank
                                                   levels: line.lit ? shading_levels(line) : 0)
               asm.data_words(*records.flatten)
               asm.label("#{label} end")
+              return unless Runtime::PlaceLoop::Variant.of(line).pieces?
+
+              asm.label("#{label} measures")
+              asm.data_words(*place_faces.edge_measures(line, faces: faces, points: points).flatten)
             end
           end
         end
