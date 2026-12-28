@@ -72,10 +72,15 @@ module VBlank
 
           private
 
-          # The drawer of the lines the maths chip's loop draws, made from the program.
+          # The drawer of the lines the maths chip's loop draws, made from the program, its
+          # pictures kept with a border or not as the build kept them.
           def build_before_playing(program)
-            @place_faces = PlaceFaces.new(program, polygon_fill: @polygon_fill)
             super
+            borders = !@built_for.equal?(program) || @rom.built.picture_borders
+            @place_faces = PlaceFaces.new(program, polygon_fill: @polygon_fill, borders: borders)
+            names = @place_faces.bordered_pictures
+            bordered = program.walk.select { |node| node.kind == :bitmap && names.include?(node.name) }
+            @faces.bordered_pixels = bordered.map(&:pixels)
           end
 
           # The faces filled the chip's way, and a see-through layer mixed the chip's way, besides
@@ -339,6 +344,13 @@ module VBlank
             def initialize(polygon_fill, clip_box: FacePieces::SCREEN_BOX)
               @polygon_fill = polygon_fill
               @clip_box = clip_box
+              self.bordered_pixels = []
+            end
+
+            # The pixels of each picture kept with a border (PlaceFaces#bordered_pictures), told
+            # apart by which they are and not by what they hold.
+            def bordered_pixels=(pixels)
+              @bordered = Set.new.compare_by_identity.merge(pixels)
             end
 
             # The face the interpreter worked out, painted on +screen+ (a Reference::Framebuffer): its edges
@@ -352,9 +364,12 @@ module VBlank
               held = [[left, area[0]].max, [top, area[1]].max, [right, area[2]].min, [bottom, area[3]].min]
               triangles = FacePieces.triangles(corners: corners, edges: held, spans: spans, width: picture.width,
                                                height: picture.height, levels: shade ? shade.level_count : 0,
-                                               box: @clip_box)
+                                               box: @clip_box, bordered: @bordered.include?(pixels))
               drawing_area = [held[0], held[1], held[2] - 1, held[3] - 1]
-              triangles.each { |triangle| @polygon_fill.paint(screen, triangle.corners, drawing_area, picture, pixels) }
+              triangles.each do |triangle|
+                @polygon_fill.paint(screen, triangle.corners, drawing_area, picture, pixels,
+                                    bordered: @bordered.include?(pixels))
+              end
             end
           end
         end

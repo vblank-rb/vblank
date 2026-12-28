@@ -176,8 +176,8 @@ module VBlank
           # +spans+ the face's perspective, the picture's +width+ and +height+,
           # the +levels+ of the shading it is lit by (nought: not lit; how many
           # there are does not matter to the chip's shading), and the clip +box+
-          # it is cut to.
-          def triangles(corners:, edges:, spans:, width:, height:, levels: 0, box: SCREEN_BOX)
+          # it is cut to. A +bordered+ picture (PlaceFaces#bordered_pictures) is never moved on.
+          def triangles(corners:, edges:, spans:, width:, height:, levels: 0, box: SCREEN_BOX, bordered: false)
             left, top, right, bottom = edges
             return [] if left >= right || top >= bottom
 
@@ -192,7 +192,9 @@ module VBlank
             return [] if face.length < 3
 
             sent = []
-            each_cell(face, spans, edges) { |piece| send_cut_on_picture(piece, width, height, levels, sent) }
+            each_cell(face, spans, edges) do |piece|
+              send_cut_on_picture(piece, width, height, levels, sent, bordered: bordered)
+            end
             sent
           end
 
@@ -708,14 +710,14 @@ module VBlank
           # +piece+ cut on the picture until each part's places run no more than PICTURE_REACH across and
           # down, and each part sent (see the module's note). The part past a cut waits while the part
           # before it is finished.
-          def send_cut_on_picture(piece, width, height, levels, sent)
+          def send_cut_on_picture(piece, width, height, levels, sent, bordered: false)
             waiting = [piece]
             until waiting.empty?
               part = waiting.pop
               while part.length >= 3
                 number, line = find_picture_cut(part, width, height)
                 unless number
-                  send_fan(part, width, height, levels, sent)
+                  send_fan(part, width, height, levels, sent, bordered: bordered)
                   break
                 end
 
@@ -738,10 +740,10 @@ module VBlank
 
           # +piece+ as a fan of triangles from its first corner, its places moved by whole pictures to
           # start between nought and the picture's size, each held to a byte. On a lit face (+levels+ not
-          # nought) each corner carries its colour.
-          def send_fan(piece, width, height, levels, sent)
-            u_base = Int32.bit_and(piece.map { |corner| corner[TEXEL_U] }.min, Int32.sub(0, width))
-            v_base = Int32.bit_and(piece.map { |corner| corner[TEXEL_V] }.min, Int32.sub(0, height))
+          # nought) each corner carries its colour. A +bordered+ picture's places are not moved.
+          def send_fan(piece, width, height, levels, sent, bordered: false)
+            u_base = bordered ? 0 : Int32.bit_and(piece.map { |corner| corner[TEXEL_U] }.min, Int32.sub(0, width))
+            v_base = bordered ? 0 : Int32.bit_and(piece.map { |corner| corner[TEXEL_V] }.min, Int32.sub(0, height))
             shaded = !levels.zero?
             sent_corners = piece.map do |corner|
               [Int32.shift_right(Int32.add(corner[X], 8), 4), Int32.shift_right(Int32.add(corner[Y], 8), 4),

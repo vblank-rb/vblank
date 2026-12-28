@@ -217,8 +217,10 @@ module VBlank
           include ShownSort
 
           # +rooms+ is where the game's tables in groups go (TableRooms), placed in +memory+ already.
-          def initialize(program, memory:, cache: BuildCache.for(PS1, program), rooms: TableRooms.new(program, cache.plan))
+          def initialize(program, memory:, cache: BuildCache.for(PS1, program), rooms: TableRooms.new(program, cache.plan),
+                         picture_borders: true)
             @program = program
+            @picture_borders = picture_borders
             @memory = memory
             @rooms = rooms
             @cache = cache

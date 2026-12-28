@@ -90,7 +90,8 @@ module VBlank
         # places (Memory), for a listing of them. +sharing_variables+ are the variables whose place
         # another of the build's own numbers has too (SharedPlaces).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
-                             :sound_voicing, :recording_names, :slot_places, :work_memory, :sharing_variables) do
+                             :sound_voicing, :recording_names, :slot_places, :work_memory, :sharing_variables,
+                             :picture_borders) do
           # The memories and what was claimed in them, worked out only when a listing asks.
           def memory_areas = work_memory.areas
 
@@ -130,6 +131,30 @@ module VBlank
 
         # +program+ as a PS-X EXE (Cartridge::PS1EXE), carrying its Places.
         def build(program, title: "VBLANK", cache: BuildCache.for(PS1, program))
+          build_exe(program, title: title, cache: cache, picture_borders: true)
+        rescue TextureMemory::Full, Linker::TooBig => e
+          # A face picture's copied column and row take video memory, and main memory in the
+          # program that carries the picture (PlaceFaces#bordered_pictures). A game that fits
+          # without them is built without them; one that does not is refused in the same words by
+          # this second build.
+          built = build_exe(program, title: title, cache: cache, picture_borders: false)
+          log_borders_dropped(title, e)
+          built
+        end
+
+        private
+
+        # Says, where somebody asks (VBLANK_LOG=info), that the game was built without its face
+        # pictures' copied columns and rows, and which memory +refusal+ found too small for them.
+        def log_borders_dropped(title, refusal)
+          memory = refusal.is_a?(Linker::TooBig) ? "main" : "video"
+          VBlank.logger.info("build") do
+            "#{title} keeps no copy of its face pictures' edges, so dots can show along faces. " \
+              "With the copies it did not fit in #{memory} memory."
+          end
+        end
+
+        def build_exe(program, title:, cache:, picture_borders:)
           memory = Memory.new
           sound = Lowering::Sound.sounds?(program)
           songs = sound && Lowering::Sound.songs?(program)
@@ -165,7 +190,7 @@ module VBlank
           Runtime::Tiles.reserve_front_memory(memory, **Lowering::Picture.front_parts(program))
           rooms = TableRooms.new(program, cache.plan)
           rooms.place(memory)
-          lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms)
+          lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
                                              faces: lowering.fills_faces?, gte: lowering.draws_places?,
@@ -189,12 +214,10 @@ module VBlank
                              routines: game_routines(lowering, linked), sound_entries: lowering.sound_entries,
                              sound_voicing: (lowering.sound_voicing if lowering.sound?), recording_names: lowering.recording_names,
                              slot_places: lowering.slot_places, work_memory: memory,
-                             sharing_variables: lowering.sharing_variables)
+                             sharing_variables: lowering.sharing_variables, picture_borders: picture_borders)
           Cartridge::PS1EXE.new(linked.image, title: title, entry: linked.address_of("rt_boot"), load_at: memory.program_at,
                                               built: built, disc_data: (rooms.disc_data if rooms.any?))
         end
-
-        private
 
         def game_routines(lowering, linked)
           lowering.section_routines.map do |label, routine|

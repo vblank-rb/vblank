@@ -803,8 +803,8 @@ class TestPS1PlaceLoop < Minitest::Test
 
   # The loop's picture is compared like any other: a fill with its rule a pixel out fails the run.
   class ShiftedFill < PS1::PolygonFill
-    def paint(screen, corners, area, picture, pixels)
-      super(screen, corners.map { |x, y, u, v| [x + 1, y, u, v] }, area, picture, pixels)
+    def paint(screen, corners, area, picture, pixels, bordered: false)
+      super(screen, corners.map { |x, y, u, v| [x + 1, y, u, v] }, area, picture, pixels, bordered: bordered)
     end
   end
 

@@ -210,8 +210,9 @@ class TestPS1PlaceLight < Minitest::Test
 
   # A colour rounded other than the interpreter rounds it is caught.
   class BrighterFill < PS1::PolygonFill
-    def paint(screen, corners, area, picture, pixels)
-      super(screen, corners.map { |x, y, u, v, c| [x, y, u, v, c && (c + 4)] }, area, picture, pixels)
+    def paint(screen, corners, area, picture, pixels, bordered: false)
+      brighter = corners.map { |x, y, u, v, c| [x, y, u, v, c && (c + 4)] }
+      super(screen, brighter, area, picture, pixels, bordered: bordered)
     end
   end
 

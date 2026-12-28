@@ -107,9 +107,14 @@ module VBlank
               @corners_list_in_face = fits ? name : nil
             end
 
-            # A picture a face shows, as faces lit by one shading (or by none, +shading+ nil) show it: its
-            # record's label, its size, and its texture.
-            FacePicture = Data.define(:label, :width, :height, :texture, :shading)
+            # A picture a face shows, as faces lit by one shading (or by none, +shading+ nil) show
+            # it: its record's label, its size, its texture, and whether it is kept with a border.
+            FacePicture = Data.define(:label, :width, :height, :texture, :shading, :bordered) do
+              # Where the picture lies in its texture page, across and down.
+              def page_place
+                [texture.u_at(texture.x), texture.y % TextureMemory::PAGE_TEXELS]
+              end
+            end
 
             # Each picture a face can show, by [name, the name of the shading it is lit by or nil].
             def face_pictures = (@face_pictures ||= {})
@@ -170,13 +175,16 @@ module VBlank
                 texture = register_face_texture(name)
                 image = @cache.image(picture_named(name))
                 FacePicture.new(label: "face picture #{face_pictures.length}", width: image.width, height: image.height,
-                                texture: texture, shading: shading&.name)
+                                texture: texture, shading: shading&.name,
+                                bordered: place_faces.bordered_pictures.include?(name))
               end
             end
 
-            # The picture +name+ a face shows, made a texture once. Its sides are powers of two, so the
-            # texture window can repeat it; one under LEAST_WINDOW_TEXELS a side is repeated out to that in
-            # the texture, which shows the same texel at every place.
+            # The picture +name+ a face shows, made a texture once. Its sides are powers of two, so
+            # the texture window can repeat it; one under LEAST_WINDOW_TEXELS a side is repeated out
+            # to that in the texture, which shows the same texel at every place. A picture no face
+            # repeats (PlaceFaces#bordered_pictures) needs no window: it is kept with its last
+            # column and row once more past it, wherever in a page it fits.
             def register_face_texture(name)
               face_textures[name] ||= begin
                 image = @cache.image(picture_named(name))
@@ -185,28 +193,43 @@ module VBlank
                                        "#{image.width} and #{image.height} pixels. A face's picture must have sides " \
                                        "of 1, 2, 4, 8, 16, 32, 64, 128 or 256 pixels. To fix this, make the picture one of those sizes."
                 end
-                across = [image.width, LEAST_WINDOW_TEXELS].max
-                down = [image.height, LEAST_WINDOW_TEXELS].max
+                bordered = place_faces.bordered_pictures.include?(name)
+                across, down = [image.width, image.height].map do |side|
+                  bordered ? side + 1 : [side, LEAST_WINDOW_TEXELS].max
+                end
                 colors = Array.new(across * down) do |at|
-                  place = ((at / across % image.height) * image.width) + (at % across % image.width)
+                  line, column = at.divmod(across)
+                  line, column = if bordered
+                                   [[line, image.height - 1].min, [column, image.width - 1].min]
+                                 else
+                                   [line % image.height, column % image.width]
+                                 end
+                  place = (line * image.width) + column
                   image.drawn_at?(place) ? image.color_at(place) : nil
                 end
-                texture_memory.add_texture(width: across, height: down, colors: colors, align: true)
+                texture_memory.add_texture(width: across, height: down, colors: colors, align: !bordered)
               end
             end
 
-            # A picture's record (Runtime::Faces's RECORD_ fields): its texture window, its colour table and
-            # page as a triangle's corners carry them, and its size as masks.
+            # A picture's record (Runtime::Faces's RECORD_ fields): its texture window, its colour
+            # table and page as a triangle's corners carry them, its size as masks, and where its
+            # corners' places are counted from. A bordered picture has no window and no masks, its
+            # places never moved, and counts from where it lies; any other counts from nought, the
+            # window putting it there.
             def face_record(picture)
               h = Console::PS1Hardware
               texture = picture.texture
-              u = texture.u_at(texture.x)
-              v = texture.y % TextureMemory::PAGE_TEXELS
-              window = h::GP0_TEXTURE_WINDOW | window_mask(texture.width) | (window_mask(texture.height) << 5) |
-                       ((u >> 3) << 10) | ((v >> 3) << 15)
               table = texture.table ? texture.table.field : 0
               page = texture.draw_mode & 0x1FF
-              [window, table << 16, page << 16, -picture.width & 0xFFFF_FFFF, -picture.height & 0xFFFF_FFFF]
+              window, masks, origin = if picture.bordered
+                                        [h::GP0_TEXTURE_WINDOW, [0, 0], picture.page_place]
+                                      else
+                                        u, v = picture.page_place
+                                        [h::GP0_TEXTURE_WINDOW | window_mask(texture.width) |
+                                           (window_mask(texture.height) << 5) | ((u >> 3) << 10) | ((v >> 3) << 15),
+                                         [-picture.width & 0xFFFF_FFFF, -picture.height & 0xFFFF_FFFF], [0, 0]]
+                                      end
+              [window, table << 16, page << 16, *masks, *origin]
             end
 
             # The texture window's mask for a side of +texels+: which of u's bits (in eights) are replaced

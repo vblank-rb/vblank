@@ -201,6 +201,10 @@ module VBlank
             RECORD_PAGE_OFFSET_BYTES = 8
             RECORD_ACROSS_MASK_OFFSET_BYTES = 12
             RECORD_DOWN_MASK_OFFSET_BYTES = 16
+            # What a corner's place on the picture is counted from, across and down: where a picture
+            # kept with a border lies in its page, and nought for any other.
+            RECORD_ACROSS_ORIGIN_OFFSET_BYTES = 20
+            RECORD_DOWN_ORIGIN_OFFSET_BYTES = 24
 
             # IR::Reciprocals::TABLE, as the processor reads it.
             RECIPROCALS = "rt face reciprocals"
@@ -668,13 +672,18 @@ module VBlank
               # The picture's place moved down to a whole picture each way, and the face's reach from there no
               # further than PICTURE_REACH (rt_face_send_piece's test): t4 and t5 the moves.
               asm.lw(:t0, at + PICTURE_OFFSET_BYTES, FACE_BASE)
-              [[:s4, :s5, RECORD_ACROSS_MASK_OFFSET_BYTES, :t4], [:s6, :s0, RECORD_DOWN_MASK_OFFSET_BYTES, :t5]].each do |least, most, mask, base|
-                asm.lw(base, mask, :t0)
-                asm.and(base, least, base)
-                asm.subu(:t1, most, base)
-                asm.slti(:t1, :t1, FacePieces::PICTURE_REACH + 1)
-                asm.beq(:t1, :zero, "rt_fill_face_pieces")
-              end
+              [[:s4, :s5, RECORD_ACROSS_MASK_OFFSET_BYTES, RECORD_ACROSS_ORIGIN_OFFSET_BYTES, :t4],
+               [:s6, :s0, RECORD_DOWN_MASK_OFFSET_BYTES, RECORD_DOWN_ORIGIN_OFFSET_BYTES, :t5]]
+                .each do |least, most, mask, origin, base|
+                  asm.lw(base, mask, :t0)
+                  asm.and(base, least, base)
+                  asm.subu(:t1, most, base)
+                  asm.slti(:t1, :t1, FacePieces::PICTURE_REACH + 1)
+                  asm.beq(:t1, :zero, "rt_fill_face_pieces")
+                  # Counted from where a bordered picture lies, so taken off the move.
+                  asm.lw(:t2, origin, :t0)
+                  asm.subu(base, base, :t2)
+                end
               # Each corner's texel as it is sent: moved by the whole pictures, each held to a byte, u | v << 8.
               asm.addiu(:s3, FACE_BASE, records)
               asm.lw(:s2, at + COUNT_OFFSET_BYTES, FACE_BASE)
@@ -1998,8 +2007,9 @@ module VBlank
                 asm.lw(:"t#{i + 4}", offset.call(FacePieces::TEXEL_V), corner)
               end
               asm.lw(:v0, at + PICTURE_OFFSET_BYTES, FACE_BASE)
-              [[%i[t0 t1 t2 t3], RECORD_ACROSS_MASK_OFFSET_BYTES, :a1, "u"],
-               [%i[t4 t5 t6 t7], RECORD_DOWN_MASK_OFFSET_BYTES, :a2, "v"]].each do |(first, *others), mask, base, name|
+              [[%i[t0 t1 t2 t3], RECORD_ACROSS_MASK_OFFSET_BYTES, RECORD_ACROSS_ORIGIN_OFFSET_BYTES, :a1, "u"],
+               [%i[t4 t5 t6 t7], RECORD_DOWN_MASK_OFFSET_BYTES, RECORD_DOWN_ORIGIN_OFFSET_BYTES, :a2, "v"]]
+                .each do |(first, *others), mask, origin, base, name|
                 asm.move(:t8, first)
                 asm.move(:t9, first)
                 others.each_with_index { |texel, i| emit_keep_least_and_most(asm, texel, :t8, :t9, "rt_face_quad_#{name}#{i}") }
@@ -2009,6 +2019,8 @@ module VBlank
                 asm.slti(:t9, :t9, FacePieces::PICTURE_REACH + 1)
                 asm.beq(:t9, :zero, "rt_face_quad_cut")
                 asm.label("rt_face_quad_fits_#{name}")
+                asm.lw(:t8, origin, :v0)
+                asm.subu(base, base, :t8)
               end
               # Each corner's place on the picture as it is sent: moved by the whole pictures, each held to a
               # byte, u | v << 8.
@@ -2245,6 +2257,10 @@ module VBlank
               asm.lw(:v0, at + least_offset_bytes(FacePieces::TEXEL_V), FACE_BASE)
               asm.lw(:t1, RECORD_DOWN_MASK_OFFSET_BYTES, :t0)
               asm.and(:s4, :v0, :t1)
+              [[:s3, RECORD_ACROSS_ORIGIN_OFFSET_BYTES], [:s4, RECORD_DOWN_ORIGIN_OFFSET_BYTES]].each do |base, origin|
+                asm.lw(:t1, origin, :t0)
+                asm.subu(base, base, :t1)
+              end
               asm.lw(:s5, at + CORNER_Y_ADD_OFFSET_BYTES, FACE_BASE)
               asm.lw(:v1, at + LIGHT_FLOOR_OFFSET_BYTES, FACE_BASE)
               asm.lw(:s2, RECORD_PAGE_OFFSET_BYTES, :t0)

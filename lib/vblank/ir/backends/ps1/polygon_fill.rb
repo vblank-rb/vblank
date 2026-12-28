@@ -94,11 +94,18 @@ module VBlank
           end
 
           # Paints on +screen+ what #fill yields of a triangle whose texels are read from +picture+
-          # (its bitmap) with colours +pixels+, repeated as the chip's texture window repeats it; a
-          # see-through texel is left as the screen is, and a shaded corner's colour multiplies it.
-          def paint(screen, corners, area, picture, pixels)
+          # (its bitmap) with colours +pixels+, repeated as the chip's texture window repeats it,
+          # or,
+          # +bordered+, its last column and row read again past it; a see-through texel is left as the
+          # screen is, and a shaded corner's colour multiplies it.
+          def paint(screen, corners, area, picture, pixels, bordered: false)
             fill(corners, area) do |x, y, u, v, c|
-              at = (((v & (picture.height - 1)) * picture.width) + (u & (picture.width - 1))) * 2
+              across, down = if bordered
+                               [[u, picture.width - 1].min, [v, picture.height - 1].min]
+                             else
+                               [u & (picture.width - 1), v & (picture.height - 1)]
+                             end
+              at = ((down * picture.width) + across) * 2
               color = pixels.getbyte(at) | (pixels.getbyte(at + 1) << 8)
               next if picture.transparent && color == picture.transparent
 

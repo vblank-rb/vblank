@@ -82,8 +82,8 @@
       "data": 0
     },
     "cube3d@ps1": {
-      "code": 52312,
-      "data": 5696
+      "code": 52492,
+      "data": 5712
     },
     "dive": {
       "code": 56396,
@@ -238,8 +238,8 @@
       "data": 0
     },
     "lit_corridor@ps1": {
-      "code": 50988,
-      "data": 8284
+      "code": 51168,
+      "data": 8388
     },
     "maze": {
       "code": 3164,
@@ -526,8 +526,8 @@
       "data": 0
     },
     "two_rooms@ps1": {
-      "code": 51508,
-      "data": 9112
+      "code": 51688,
+      "data": 9268
     },
     "wanderers": {
       "code": 2276,

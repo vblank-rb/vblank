@@ -30,7 +30,7 @@ module VBlank
 
             private
 
-            def place_faces = (@place_faces ||= PlaceFaces.new(@program))
+            def place_faces = (@place_faces ||= PlaceFaces.new(@program, borders: @picture_borders))
 
             def retextures?(line)
               list_written?(PlaceDrawing.name_of(line.place, :slots)) && place_faces.one_picture_size?(line)
@@ -307,9 +307,9 @@ module VBlank
             def emit_face_records(asm, label, line)
               pictures = line.pictures.to_a.map do |name|
                 picture = face_pictures.fetch([name, nil])
-                window, table, page, = face_record(picture)
+                window, table, page, _, _, u, v = face_record(picture)
                 PlaceFaces::Picture.new(width: picture.width, height: picture.height, window: window,
-                                        table: table, page: page)
+                                        table: table, page: page, u: u, v: v, bordered: picture.bordered)
               end
               faces = table_values(PlaceDrawing.name_of(line.place, :faces))
               points = table_values(PlaceDrawing.name_of(line.place, :points))

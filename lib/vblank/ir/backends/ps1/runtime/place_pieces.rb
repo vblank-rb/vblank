@@ -121,8 +121,11 @@ module VBlank
             # A lit face's lights too: its sides' in FACE, then the right side's step, on the stack.
             CUT_KEPT_LIGHT_SPANS = Ractor.make_shareable([[LIGHT_LEFT_AT_OFFSET_BYTES, 1],
                                                           [LIGHT_LEFT_STEP_OFFSET_BYTES, 2]])
-            CUT_FRAME_BYTES = CUT_FACE_OFFSET_BYTES +
-                              (CUT_KEPT_SPANS + CUT_KEPT_LIGHT_SPANS).sum { |_, words| words * 4 } + 4
+            # What the face's picture counts its corners' places from, across and down
+            # (Faces::RECORD_ACROSS_ORIGIN_OFFSET_BYTES), after the parts of FACE.
+            CUT_ORIGIN_OFFSET_BYTES = CUT_FACE_OFFSET_BYTES +
+                                      (CUT_KEPT_SPANS + CUT_KEPT_LIGHT_SPANS).sum { |_, words| words * 4 } + 4
+            CUT_FRAME_BYTES = CUT_ORIGIN_OFFSET_BYTES + 8
 
             # The routines that send a row's pieces, by how a face's pieces are told.
             SENT_KINDS = Ractor.make_shareable({ tested: "rt_pieces_send",
@@ -1816,6 +1819,7 @@ module VBlank
             # turned: where each is to the viewer for the cut, and its place on the picture into the
             # row made.
             def emit_corners_turned(asm, places)
+              emit_origin_kept(asm, places)
               asm.addiu(:t0, :fp, face_at(places, SECOND_ROW_OFFSET_BYTES))
               asm.sw(:t0, face_at(places, CURRENT_OFFSET_BYTES), :fp)
               emit_entry_byte(asm, :t0, CUT_COLUMN_OFFSET_BYTES)
@@ -1834,6 +1838,23 @@ module VBlank
               end
             end
 
+            # The piece's face's picture's origins kept in the frame, its slot read from the face's
+            # row (#emit_entry_made). A picture kept with a border is in no slot the game changes,
+            # so the slot's own picture is the one shown, or counts from nought like it.
+            def emit_origin_kept(asm, places)
+              asm.lw(:a3, places.place + PlaceLoop::LINE_OFFSET_BYTES, :fp)
+              asm.lw(:t0, CUT_ENTRY_OFFSET_BYTES, :sp)
+              asm.lw(:t1, line_offset(:pictures), :a3)
+              asm.sll(:t0, :t0, 2)
+              asm.addu(:t0, :t0, :t1)
+              asm.lw(:t0, 0, :t0)
+              asm.nop
+              asm.lw(:t1, Faces::RECORD_ACROSS_ORIGIN_OFFSET_BYTES, :t0)
+              asm.lw(:t2, Faces::RECORD_DOWN_ORIGIN_OFFSET_BYTES, :t0)
+              asm.sw(:t1, CUT_ORIGIN_OFFSET_BYTES, :sp)
+              asm.sw(:t2, CUT_ORIGIN_OFFSET_BYTES + 4, :sp)
+            end
+
             def emit_corner_turned(asm, places, k, along)
               emit_entry_byte(asm, :t0, CUT_COLUMN_OFFSET_BYTES)
               asm.addiu(:t1, :fp, face_at(places, SECOND_ROW_OFFSET_BYTES) + (along * SLOT_BYTES))
@@ -1845,6 +1866,11 @@ module VBlank
               asm.mtc2(:v1, :vz0)
               asm.load(:lbu, :t1, 6, :t0)
               asm.load(:lbu, :t2, 7, :t0)
+              # The rows count from where the picture lies in its page; the cut, from the picture.
+              asm.lw(:t3, CUT_ORIGIN_OFFSET_BYTES, :sp)
+              asm.lw(:t4, CUT_ORIGIN_OFFSET_BYTES + 4, :sp)
+              asm.subu(:t1, :t1, :t3)
+              asm.subu(:t2, :t2, :t4)
               asm.gte(GTE.command_word(:mvmva))
               asm.sll(:t1, :t1, 16)
               asm.sll(:t2, :t2, 16)

@@ -15,8 +15,8 @@ module VBlank
         SCENE_BUDGETS = Ractor.make_shareable([
           SceneBudget.new(:small_faces, "straight faces, about 15 pixels across", 500, 1000),
           SceneBudget.new(:large_faces, "straight faces, about 45 pixels across", 180, 400),
-          SceneBudget.new(:small_faces_in_perspective, "faces in perspective, about 15 pixels across", 400, 800),
-          SceneBudget.new(:large_faces_in_perspective, "faces in perspective, about 45 pixels across", 25, 60),
+          SceneBudget.new(:small_faces_in_perspective, "faces in perspective, about 15 pixels across", 450, 900),
+          SceneBudget.new(:large_faces_in_perspective, "faces in perspective, about 45 pixels across", 40, 100),
           SceneBudget.new(:draw_place_calls, "`draw_place` calls, each of a small `box`", 80, 180)
         ])
 
@@ -71,7 +71,9 @@ module VBlank
             A place of plain colors with no shading is drawn with `:none` already.
           - In a spot picked between two Arrays (`turn == 0 ? red_view : white_view`), write every number as
             a fraction: `0.0`, not `0`.
-          - A face with a picture can show dots along its edges.
+          - For clean edges, make a picture 64 pixels or less each way, and lay it once on a face. A larger
+            picture, a repeated one, and one in a place that `change_picture` changes can show dots of their
+            first row or column along the far edges of a face.
 
           ### A complete example
 

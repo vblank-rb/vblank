@@ -109,7 +109,13 @@ module VBlank
                             "lines of that place are cut so. If a face of a `perspective: :none` line meets a face " \
                             "in perspective, single pixels of the background can show along their edge. On a line " \
                             "that `rom.profile` lists as slower, the picture can be approximately four pixels from " \
-                            "its exact place (two pixels for `:every_pixel`). The picture of a near wall stays on " \
+                            "its exact place (two pixels for `:every_pixel`). In perspective, such a line can " \
+                            "also show single pixels of the background along an edge that two faces share. A " \
+                            "picture of 64 pixels or less each way does not show its first row or column past the " \
+                            "far edges of a face, if no face repeats it and `change_picture` changes no picture of " \
+                            "its place. Other pictures can show dots there. So can the pictures of a place whose " \
+                            "faces come from a data pack, and of a game with too little memory to keep a " \
+                            "copy of their edges. The picture of a near wall stays on " \
                             "the wall as the view turns. A face that is far " \
                             "away or seen straight on is cut into few rectangles or none. The graphics chip lights a " \
                             "face, as the console's own games did: it makes each picture pixel darker by the light, " \

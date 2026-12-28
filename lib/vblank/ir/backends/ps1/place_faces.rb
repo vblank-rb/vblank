@@ -29,7 +29,26 @@ module VBlank
         # A face the loop cannot send, its picture changed to one of another size or running past
         # the chip's texels, goes the slower way: cut at the near limit, its marked corners worked
         # out by the processor, then clipped to the BOX and sent as triangles, in perspective cut
-        # into cells (PS1::FacePieces).
+        # into cells (PS1::FacePieces). A line the loop does not take at all goes that way too: a
+        # place read from a data pack with `faces_used:`, one naming a point or a picture it does
+        # not have, or one with too many points or too big for the chip's numbers (.slow_reasons),
+        # and a lit line whose game adds to or takes from its list of point lights. So
+        # PS1::FacePieces and its cells stay while any face or line is drawn so.
+        #
+        # ### The far edge of a picture
+        #
+        # The chip rounds a place on a picture to the nearest texel, so a corner naming the
+        # picture's size reaches that texel on the face's last pixels, and the texture window
+        # brings it round to the first (psx-spx, "GPU Texture Window"). A small picture that no
+        # face repeats (#bordered_pictures) is instead kept with a border, one more column and row
+        # holding copies of its last ones, and its faces are drawn with the window off, their
+        # corners counted from where it lies in its page. Every other picture keeps the window:
+        # where a face repeats it that wrap is what is wanted, though a face showing it once then
+        # has its first row and column past its far edges, on the last pixels.
+        #
+        # A border takes video memory, so a picture longer than MOST_BORDERED_SIDE_TEXELS either
+        # way has none, and a game whose pictures fit only without borders is built without them
+        # (PS1#build).
         #
         # ### When a face in perspective is one piece
         #
@@ -116,8 +135,12 @@ module VBlank
           Turned = Data.define(:bits, :vectors, :points)
 
           # What a record holds of a picture: its size, its texture window, and its colour table and
-          # page as a triangle's corners carry them (the high halves of their words).
-          Picture = Data.define(:width, :height, :window, :table, :page)
+          # page as a triangle's corners carry them (the high halves of their words). +bordered+, it
+          # is kept with a border (#bordered_pictures), and +u+ and +v+ are where it lies in its
+          # page, which its corners are counted from.
+          Picture = Data.define(:width, :height, :window, :table, :page, :u, :v, :bordered) do
+            def initialize(width:, height:, window:, table:, page:, u: 0, v: 0, bordered: false) = super
+          end
 
           # Where a place's faces table keeps a face's corners: [point, u, v] for each of the four,
           # after its slot.
@@ -221,11 +244,19 @@ module VBlank
 
           # +program+ is the game's: its places' points, and which of their pictures it changes as
           # it runs, are read from it. +polygon_fill+ fills the triangles as the chip does.
-          def initialize(program, polygon_fill: PolygonFill.new)
+          # The longest side, in texels, of a picture kept with a border. A page is 256 texels
+          # across and down, so two pictures of 128 lie side by side in one and two of 129 do not: a
+          # border there halves what fits each way, where on 64 it takes about a quarter.
+          MOST_BORDERED_SIDE_TEXELS = 64
+
+          # +borders+ false, no picture is kept with a border (#bordered_pictures).
+          def initialize(program, polygon_fill: PolygonFill.new, borders: true)
             @polygon_fill = polygon_fill
+            @borders = borders
             tables = program.walk.select { |node| node.kind == :table }
             @tables = tables.to_h { |node| [node.name, node.values] }
-            @lines = program.walk.select { |node| node.kind == :draw_place && tables_given?(node) }
+            @draws = program.walk.select { |node| node.kind == :draw_place }
+            @lines = @draws.select { |node| tables_given?(node) }
             @cut_rules = @lines.group_by(&:place).transform_values { |lines| CutRule.of(lines) }
             @resized_lists = Accesses.lists_resized_once_made(program.walk)
             pictures = program.walk.select { |node| node.kind == :bitmap }
@@ -246,6 +277,43 @@ module VBlank
           def takes?(line) = tables_given?(line) && reasons_of(line).empty?
 
           def takes_any? = lines.any? { |line| takes?(line) }
+
+          # The pictures kept with a border and drawn with no texture window, by name: every face
+          # that can show one keeps its places on it within the picture, the game changes no
+          # picture of a slot it is in, and neither of its sides is longer than
+          # MOST_BORDERED_SIDE_TEXELS.
+          def bordered_pictures
+            @bordered_pictures ||= begin
+              shown = @draws.flat_map { |line| line.pictures.to_a }.uniq
+              windowed = @draws.flat_map { |line| windowed_pictures(line) }
+              small = shown.select { |name| @picture_sizes.fetch(name).max <= MOST_BORDERED_SIDE_TEXELS }
+              (@borders ? small - windowed : []).to_set.freeze
+            end
+          end
+
+          # The pictures +line+ shows that keep the texture window.
+          private def windowed_pictures(line)
+            names = line.pictures.to_a
+            return names unless tables_given?(line)
+
+            # A face naming no picture of the line's, which only a data pack's can, shows one of
+            # them all the same (.face_numbers_out_of_range?), so each may be repeated by it.
+
+            faces = @tables.fetch(PlaceDrawing.name_of(line.place, :faces))
+            changed = @changed_slots.fetch(PlaceDrawing.name_of(line.place, :slots), [])
+            (0...(faces.length / PlaceDrawing::FACE_STRIDE)).flat_map do |number|
+              face = Face.read(faces, number)
+              next names if changed.include?(face.slot) || changed.include?(false)
+              next names unless (0...names.length).cover?(face.slot)
+
+              name = names.fetch(face.slot)
+              within_picture?(face, @picture_sizes.fetch(name)) ? [] : [name]
+            end
+          end
+
+          private def within_picture?(face, size)
+            face.corners.all? { |_, u, v| u.between?(0, size[0] << 16) && v.between?(0, size[1] << 16) }
+          end
 
           # The lines the loop does not draw (SlowLine), in the order written.
           def slow_lines
@@ -286,7 +354,8 @@ module VBlank
             drawing_area = [left, top, right - 1, bottom - 1]
             triangles(request.with(clip: [left, top, right, bottom])).each do |sent|
               picture, pixels = request.pictures[sent.picture]
-              @polygon_fill.paint(screen, sent.corners, drawing_area, picture, pixels)
+              @polygon_fill.paint(screen, sent.corners, drawing_area, picture, pixels,
+                                  bordered: bordered?(request, sent.picture))
             end
           end
 
@@ -315,8 +384,7 @@ module VBlank
           def one_piece?(request, number)
             turned = turn_points(request, viewer_in_shape(request))
             face = Face.read(request.faces, number)
-            picture = request.pictures[picture_number(request, face)].first
-            sent_as_one?(request, face, shape_of(picture), turned, caps_of(request)[number])
+            sent_as_one?(request, face, shape_of(request, picture_number(request, face)), turned, caps_of(request)[number])
           end
 
           # The records +line+'s loop reads, eight words a face, eleven on a lit line: +faces+ its
@@ -338,7 +406,7 @@ module VBlank
               picture = pictures.fetch(face.slot)
               sent_as_is = !always_clipped?(line, face, picture)
               c0, c1, c2, c3 = face.points.map { |point| sent_as_is ? (point + 1) * KEPT_POINT_BYTES : 0 }
-              t0, t1, t2, t3 = texels(face, picture).map { |u, v| u | (v << 8) }
+              t0, t1, t2, t3 = texels(face, picture).map { |u, v| (u + picture.u) | ((v + picture.v) << 8) }
               depth = vectors ? one_piece_depth(line.view, face, vectors, line, caps[number]) : 0
               words = [c1 | (c0 << 16), c2 | (c3 << 16), picture.window, RECORD_COMMAND,
                        t1 | picture.table, t0 | picture.page, t2 | (t3 << 16), depth]
@@ -412,10 +480,15 @@ module VBlank
             (depth - 1).clamp(0, 0xFFFF)
           end
 
-          # A picture's size alone, as the rules read it where no record is made.
-          def shape_of(picture)
-            Picture.new(width: picture.width, height: picture.height, window: 0, table: 0, page: 0)
+          # Picture +number+ of +request+ as the rules read it where no record is made: its size,
+          # and whether it is kept with a border.
+          def shape_of(request, number)
+            picture = request.pictures[number].first
+            Picture.new(width: picture.width, height: picture.height, window: 0, table: 0, page: 0,
+                        bordered: bordered?(request, number))
           end
+
+          def bordered?(request, number) = bordered_pictures.include?(request.line.pictures.to_a[number])
 
           def picture_number(request, face)
             (face.slot + request.slots[face.slot]).clamp(0, request.pictures.length - 1)
@@ -456,8 +529,10 @@ module VBlank
 
           # Each corner's place on the picture as the record holds it: whole texels, moved by whole
           # pictures to start between nought and the picture's size, each held to a byte.
+          # A bordered picture's are as the face gives them, within it, and never moved.
           def texels(face, picture)
             whole = face.corners.map { |_, u, v| [u >> 16, v >> 16] }
+            return whole if picture.bordered
             base_u = whole.map(&:first).min & -picture.width
             base_v = whole.map(&:last).min & -picture.height
             whole.map { |u, v| [[u - base_u, 255].min, [v - base_v, 255].min] }
@@ -465,7 +540,7 @@ module VBlank
 
           def face_triangles(request, face, turned, caps)
             number = picture_number(request, face)
-            shape = shape_of(request.pictures[number].first)
+            shape = shape_of(request, number)
             corners = face.points.map { |point| turned.points[point] }
             if sent_as_one?(request, face, shape, turned, caps)
               quad_triangles(request, face, corners, texels(face, shape), number)
@@ -519,7 +594,8 @@ module VBlank
 
             pieces = FacePieces.triangles(corners: list, edges: request.clip,
                                           spans: request.view.perspective, width: picture.width,
-                                          height: picture.height, levels: levels, box: BOX)
+                                          height: picture.height, levels: levels, box: BOX,
+                                          bordered: picture.bordered)
             pieces.map { |triangle| SentTriangle.new(picture: number, corners: triangle.corners) }
           end
 

@@ -462,7 +462,7 @@ module VBlank
           def cut_in_pieces?(request, face, turned, caps)
             return false if request.view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
 
-            picture = shape_of(request.pictures[picture_number(request, face)].first)
+            picture = shape_of(request, picture_number(request, face))
             !sent_as_one?(request, face, picture, turned, caps) && !always_clipped?(request.line, face, picture)
           end
 
@@ -490,7 +490,7 @@ module VBlank
 
           # The grid of +face+ (.grid) as Corners.
           def grid_of(request, face, turned, caps)
-            picture = shape_of(request.pictures[picture_number(request, face)].first)
+            picture = shape_of(request, picture_number(request, face))
             lights = levels_of(request).zero? ? [0, 0, 0, 0] : PlaceFaces.corner_lights(face, request.point_lights)
             corners = face.points.zip(texels(face, picture), lights).map do |point, (u, v), light|
               [*turned.vectors[point], u, v, light]
@@ -606,7 +606,7 @@ module VBlank
             picture = request.pictures[number].first
             FacePieces.triangles(corners: list, edges: request.clip, spans: Nodes::FillFace::PERSPECTIVE_NONE,
                                  width: picture.width, height: picture.height, levels: levels_of(request),
-                                 box: PlaceFaces::BOX)
+                                 box: PlaceFaces::BOX, bordered: bordered?(request, number))
                       .map { |triangle| PlaceFaces::SentTriangle.new(picture: number, corners: triangle.corners) }
           end
         end
