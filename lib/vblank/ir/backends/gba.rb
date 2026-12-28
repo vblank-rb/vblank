@@ -371,7 +371,12 @@ module VBlank
         # `placement: self`). Nothing for a game whose mix does not wait for them (see
         # #mix_waits_for_gap?).
         # The colour memory's copy at a wait (see PaletteShadow).
-        def emit_palette_pass_ended = @palette_shadow.emit_pass_ended { @background_drawing.emit_held_layers_on }
+        def emit_palette_pass_ended
+          turns_pages = @modes.any_buffered?
+          @palette_shadow.emit_pass_ended(turns_pages: turns_pages) do
+            @background_drawing.emit_held_layers_on
+          end
+        end
 
         def emit_palette_pass_begun = @palette_shadow.emit_pass_begun
 

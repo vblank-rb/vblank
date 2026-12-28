@@ -53,6 +53,30 @@ class TestTintCartridge < Minitest::Test
     end
   end
 
+  # A tear-free screen shows a pass's picture at the page flip after the pass, and its tint with
+  # it. Frame by frame, since a tint that comes a frame early looks right once it holds still.
+  def test_a_tear_free_screens_tint_comes_with_the_picture_it_was_set_with
+    game = VBlank.game("TINTFLIP", consoles: [:gba]) do
+      screen :bitmap, tear_free: true
+      level = 0
+      game_loop do
+        clear_screen :green
+        level += 20 if level < 100
+        tint :red, level
+      end
+    end
+
+    runs = [VBlank::IR::Backends::Reference.new, VBlank::IR::Backends::GBA::CheckedRun.new]
+    pictures = runs.map do |run|
+      seen = []
+      run.each_vblank { |_| seen << run.screen.pixel(120, 80) }
+      run.run(game.program(console: :gba), frames: 8)
+      seen
+    end
+
+    assert_equal(*pictures)
+  end
+
   # A game writes `tint :red, hurt` on every pass of its loop, so the same tint is asked
   # for again and again. It must land in the same place every time — which it does
   # because each rewrite reads the original colors out of the cartridge rather than the

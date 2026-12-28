@@ -26,6 +26,11 @@ class TestLatePages < Minitest::Test
   HEAVY = 13_000              # added to a pass at thirty, runs it into a third frame
   SLOW = 12_000               # added to a pass at sixty, runs it a few rows into a second
 
+  # A pass that changes its colours and ends during the break after its frame.
+  TINTED_ENDS_IN_THE_BREAK = 22_000
+  # ...and one that ends in the last rows of the break, past the last row a copy is begun on.
+  TINTED_ENDS_LATE_IN_THE_BREAK = 26_500
+
   private def late_program(work, late: :wait, pace: 60, extra: 0, every: 0)
     b = Builder.new
     b.instance_eval do
@@ -45,6 +50,25 @@ class TestLatePages < Minitest::Test
     end
     b.finalize_program
     b.program
+  end
+
+  private def tinted_late_program(work, late: 4)
+    game = VBlank.game("LATETINT", consoles: [:gba]) do
+      screen :bitmap, tear_free: true, late: late
+      redder = 0
+      done = 0
+      game_loop do
+        redder = 1 - redder
+        if redder == 1
+          clear_screen :green
+        else
+          clear_screen :blue
+        end
+        tint :red, redder * 50
+        repeat(work) { done += 1 }
+      end
+    end
+    game.program(console: :gba)
   end
 
   private def profile_of(program, title)
@@ -78,6 +102,59 @@ class TestLatePages < Minitest::Test
 
     assert_operator result.fps, :>, 50.0
     assert_equal 0, result.pages_shown_part_way
+  end
+
+  # Colours a pass changed go across with its page, so a late page with new ones is shown in the
+  # break as any other is, and does not wait a whole picture for them.
+  def test_a_late_page_with_new_colors_is_shown_in_the_break
+    require_emulator!
+    result = profile_of(tinted_late_program(TINTED_ENDS_IN_THE_BREAK), "LATETINT")
+
+    assert_operator result.fps, :>, 45.0
+    assert_operator result.pages_shown_at_once, :>, 0
+    assert_equal 0, result.pages_shown_part_way
+  end
+
+  # Each pass of #tinted_late_program draws one of two pictures with colors of its own. Every
+  # frame on the cartridge is one of them, so no page ever wears the other's colors. Read
+  # frame by frame: a pass that runs late shows its page at once, and a checked run cannot
+  # read one.
+  private def assert_pages_wear_their_own_colors(program)
+    model = []
+    interpreter = VBlank::IR::Backends::Reference.new
+    interpreter.each_vblank { |_| model << (0...160).step(8).map { |y| interpreter.screen.pixel(120, y) } }
+    interpreter.run(program, frames: 6)
+
+    played = VBlank::Diagnostics::Verifier.new(assemble_rom(program, name: "LATECOL"), frames: 4)
+    shown = Array.new(40) do
+      played.step(1)
+      (0...160).step(8).map { |y| played.pixel_gba(120, y) }
+    end
+
+    assert_equal [], shown.uniq - model.drop(2), "frames that show no picture the game drew"
+    assert_equal 2, shown.uniq.size, "both pictures are seen"
+  end
+
+  def test_a_late_page_shown_in_the_break_takes_its_colors_with_it
+    require_emulator!
+
+    assert_pages_wear_their_own_colors(tinted_late_program(TINTED_ENDS_IN_THE_BREAK))
+  end
+
+  # A copy of the colors begun near the end of the break runs on into the picture, so a page
+  # finished there waits.
+  def test_a_late_page_with_new_colors_waits_where_the_break_is_nearly_over
+    require_emulator!
+    result = profile_of(tinted_late_program(TINTED_ENDS_LATE_IN_THE_BREAK), "LATEEDGE")
+
+    assert_equal 0, result.pages_shown_at_once
+  end
+
+  # Colors cannot go across part way down, so a page with new ones waits for the break there.
+  def test_a_page_with_new_colors_is_not_shown_part_way_down
+    require_emulator!
+
+    assert_pages_wear_their_own_colors(tinted_late_program(ENDS_NEAR_THE_TOP, late: :show_now))
   end
 
   # A number is a row: a page finished while the screen is still drawing above that row is shown

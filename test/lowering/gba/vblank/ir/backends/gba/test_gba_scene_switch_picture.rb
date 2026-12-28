@@ -16,6 +16,37 @@ class TestGBASceneSwitchPicture < Minitest::Test
     require_emulator!
   end
 
+  # A scene's sprite colors go across as the pass starts, after its page is up. In a game whose
+  # colors change they wait in a copy first, and must not wait for the next gap there.
+  def test_a_scene_sprite_shows_with_its_first_page_in_a_game_that_tints
+    program = VBlank.game("FIRSTSPR", consoles: [:gba]) do
+      image(:ship, "#" => :cyan) { (["#" * 16] * 16).join("\n") }
+      mode = 0
+      pass = 0
+      scene :title do
+        screen :bitmap, tear_free: true
+        sprite :one, at: [30, 60], facing: { still: :ship }, over_picture: true
+        clear_screen :green
+        fill_rect 40, 30, 70, 60, :red
+      end
+      game_loop do
+        pass += 1
+        tint :blue, 50 if pass == 100
+        case mode
+        when 0 then call :title
+        end
+      end
+    end.program(console: :gba)
+    model, console = [Reference.new, GBA::HeadlessRun.new].map do |run|
+      seen = []
+      run.each_vblank { |_| seen << run.screen.pixel(42, 69) }
+      run.run(program, frames: 4)
+      seen
+    end
+
+    assert_equal model.drop(1), console.drop(1)
+  end
+
   def test_a_scenes_words_come_on_screen_at_its_own_places
     assert_same_frames(game do
       scene(:play) { draw_text "PLAY", 0, 0, :white }

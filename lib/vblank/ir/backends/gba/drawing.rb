@@ -1391,9 +1391,6 @@ module VBlank
             wait = @emitter.gensym
             in_break = @emitter.gensym
             @frames.emit_branch_if_on_pace(wait)
-            # Colours the pass worked out and no copy has sent are shown first: a page shown at once would leave
-            # the next pass running when the gap comes, and the colours would wait for ever.
-            @primitives.palette_shadow&.emit_branch_if_changed(wait)
             @primitives.load_var(ACC, LATE_PAGE_ROWS)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, wait, cond: :eq) # this screen waits
@@ -1404,6 +1401,10 @@ module VBlank
             @emitter.emit(ASM.add_imm(TMP, TMP, 1))
             @emitter.emit(ASM.cmp_reg(TMP, ACC))
             @emitter.emit_branch(:bcond, wait, cond: :ge) # below the row the game allows
+            # Colours no copy has sent cannot go across part way down, and a page shown without
+            # them would leave the next pass running when the gap comes, so they would wait
+            # for ever.
+            @primitives.palette_shadow&.emit_branch_if_changed(wait)
             @frames.emit_branch_if_on_pace(wait, spent: true)
 
             @emitter.note_late_page_shown(tears: true)
@@ -1411,6 +1412,7 @@ module VBlank
             @emitter.emit_branch(:b, shown)
 
             @emitter.place_label(in_break)
+            @primitives.palette_shadow&.emit_copy_for_late_page(wait, line: TMP)
             @emitter.note_late_page_shown(tears: false)
             @frames.emit_note_break_spent(false)
             @emitter.emit_branch(:b, shown)

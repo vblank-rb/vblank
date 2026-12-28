@@ -25,6 +25,12 @@ module VBlank
         # what it has written so far is half of a walk: its end copies, if it ends in the gap, or the gap
         # after it does.
         #
+        # A tear-free screen shows the picture a pass drew at the page flip after it, so
+        # its colours wait for the gap of that flip: the interrupt copies them there, and
+        # the pass's end does not. A copy at the end of a quick pass would colour the page
+        # on show, which is the last pass's. A late page shown at once has no gap to wait
+        # for, so its colours are copied as it is shown (#emit_copy_for_late_page).
+        #
         # ### When nothing moved
         #
         # Each write into the copy marks it as changed, and a copy goes across only while the mark is set,
@@ -106,7 +112,12 @@ module VBlank
           # The pass has reached its wait. What it wrote is whole, so the interrupt may copy it; and where the
           # pass ended inside the gap, it is copied now, if anything is waiting to be.
           # The block is what is done once the colours are across: the layers a sending held off come on.
-          def emit_pass_ended
+          # +turns_pages+ says the game has a tear-free screen, on which the copy is left to the
+          # interrupt while such a screen is up.
+          #
+          # Colours still to copy on such a screen leave the layers held off as they are, as
+          # a pass that ends outside the gap does.
+          def emit_pass_ended(turns_pages: false)
             return unless active?
 
             @primitives.store_word_immediate(0, @primitives.var_addr(PASS_RUNNING))
@@ -121,6 +132,11 @@ module VBlank
             @primitives.load_var(ACC, CHANGED)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, nothing_to_copy, cond: :eq)
+            if turns_pages
+              @primitives.load_var(ACC, MODE_STATE)
+              @emitter.emit(ASM.cmp_imm(ACC, MODE_BUFFERED))
+              @emitter.emit_branch(:bcond, outside, cond: :eq)
+            end
             emit_copy
             @emitter.place_label(nothing_to_copy)
             yield # the colours are across, or none were waiting: what a sending held off comes on
@@ -135,8 +151,38 @@ module VBlank
             @primitives.store_word_immediate(0, @primitives.var_addr(PASS_RUNNING))
           end
 
-          # Branch to +label+ when the copy holds colours not yet sent. A late page is not shown at once
-          # then, since the pass that wrote them has not been copied from.
+          # A late page shown at once in the gap takes its colours with it: copy what is
+          # waiting, where the gap has room for it, and branch to +wait+ where it has not.
+          # +line+ holds the line the screen is on, and is kept.
+          def emit_copy_for_late_page(wait, line:)
+            return unless active?
+
+            none = @emitter.gensym
+            @primitives.load_var(ACC, CHANGED)
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, none, cond: :eq)
+            @emitter.emit(ASM.cmp_imm(line, LAST_COPY_LINE))
+            @emitter.emit_branch(:bcond, wait, cond: :hs)
+            emit_copy
+            @emitter.place_label(none)
+          end
+
+          # Send the copy now, for colours that belong to the picture already up. Called in the
+          # gap; branches to +too_late+ where too little of it is left. Keeps the two scratch
+          # registers and uses no flags of the caller's.
+          def emit_copy_in_gap(too_late)
+            @emitter.emit_number(TMP, REG_VCOUNT)
+            @emitter.emit(ASM.load_halfword(TMP, TMP))
+            @emitter.emit(ASM.cmp_imm(TMP, LAST_COPY_LINE))
+            @emitter.emit_branch(:bcond, too_late, cond: :hs)
+            @emitter.emit(ASM.push(ACC, TMP))
+            emit_copy
+            @emitter.emit(ASM.pop(ACC, TMP))
+          end
+
+          # Branch to +label+ when the copy holds colours not yet sent. A late page is not
+          # shown at once part way down the picture then, since its colours cannot be copied
+          # there without tearing.
           def emit_branch_if_changed(label)
             return unless active?
 

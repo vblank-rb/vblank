@@ -942,7 +942,7 @@ module VBlank
             @background_drawing.emit_layers_off_for_sending(SCENE_COLORS_DISPLAY, bits: OBJ_ENABLE)
             @lowering.statement(Build.call(SCENE_COLORS_ROUTINE))
             @primitives.load_var(ACC, SCENE_COLORS_DISPLAY)
-            @background_drawing.emit_layers_back_on_or_held(ACC, bits: OBJ_ENABLE)
+            @background_drawing.emit_layers_back_on_or_held(ACC, bits: OBJ_ENABLE, copy_colors: true)
           end
 
           # Where the display's settings are kept while a scene's sprite colours are sent.

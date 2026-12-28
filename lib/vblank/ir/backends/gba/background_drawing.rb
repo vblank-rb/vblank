@@ -1149,7 +1149,7 @@ module VBlank
           # (#emit_branch_unless_in_pass_gap). With +held+ they are held wherever the sending ended,
           # for a scene whose sending can run past the gap (Drawing::SENDING_ROOM_CYCLES).
           # Uses TMP and ADDR.
-          def emit_layers_back_on_or_held(reg, held: false, bits: held_layer_bits)
+          def emit_layers_back_on_or_held(reg, held: false, bits: held_layer_bits, copy_colors: false)
             emit_without_switched_off_layers(reg) # ...save the ones the game hid
             unless holds_layers?
               @emitter.emit_number(TMP, REG_DISPCNT)
@@ -1157,13 +1157,16 @@ module VBlank
             end
 
             # Where the colours are sent in the gap from a copy (PaletteShadow), the layers come on once that has
-            # been done, which is never before the sending has ended.
-            held ||= @primitives.palette_shadow&.active?
+            # been done. That is the next gap, save with +copy_colors+, for colours that belong to
+            # the picture already up: they go across here, and the layers come on with them.
+            shadow = @primitives.palette_shadow if @primitives.palette_shadow&.active?
+            held ||= shadow && !copy_colors
             @primitives.with_interrupts_held_off do
               write = @emitter.gensym
               unless held
                 held_label = @emitter.gensym
                 emit_branch_unless_in_pass_gap(held_label)
+                shadow&.emit_copy_in_gap(held_label)
                 @emitter.emit_number(TMP, 0) # on now, so nothing is held from an earlier sending
                 @primitives.store_var(TMP, LAYERS_HELD)
                 @emitter.emit_branch(:b, write)

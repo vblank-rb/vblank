@@ -59,12 +59,17 @@ class TestScreenFadeCartridge < Minitest::Test
         flash_screen :red, frames: 6 if frame == 2
       end
     end
-    rom = VBlank::Cartridge::ROM.assemble(GBA.new.lower(prog), title: "FLASH", code: "BFLS", maker: "01")
+    # Every frame, since a flash that comes a frame early looks right once it is over.
+    console, model = [GBA::CheckedRun.new, VBlank::IR::Backends::Reference.new].map do |run|
+      seen = []
+      run.each_vblank { |_| seen << run.screen.pixel(120, 80) }
+      run.run(prog, frames: 14)
+      seen
+    end
 
-    assert assert_emulator_loads_rom(rom, frames: 4).red?(120, 80),
-           "the console really does sting the picture red"
-    assert assert_emulator_loads_rom(rom, frames: 30).green?(120, 80),
-           "and really does leave it as it was drawn"
+    assert_equal model, console
+    assert_includes console, RED, "the console really does sting the picture red"
+    assert_equal console[1], console.last, "and really does leave it as it was drawn"
   end
 
   # The two kinds of screen a game opening on an effect is asked about.
