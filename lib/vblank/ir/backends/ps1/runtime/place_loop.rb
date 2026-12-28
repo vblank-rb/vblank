@@ -1472,6 +1472,8 @@ module VBlank
                 asm.sll(:v0, :v0, k)
                 asm.or(:a2, :a2, :v0)
               end
+              # A piece of a face cut into equal pieces comes in here, its corners turned.
+              asm.label("rt_place_cut_turned")
               asm.sw(:a2, stack + BEHIND_OFFSET_BYTES, :fp)
               asm.sw(:zero, stack + CORNER_OFFSET_BYTES, :fp)
               asm.sw(:zero, stack + MADE_OFFSET_BYTES, :fp)

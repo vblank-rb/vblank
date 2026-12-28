@@ -72,8 +72,9 @@ module VBlank
         # the order 1, 0, 2, 3, as a whole face is. A piece wholly behind the near limit, or whole
         # and wholly past one side of the window, is left out. A piece crossing the near limit, or
         # with a corner outside the box or past what the chip can turn, is cut and clipped by the
-        # processor and sent as triangles (FacePieces). A face with no marked corner is told front
-        # or back once, as a whole; one with a marked corner, piece by piece.
+        # processor and sent as triangles (FacePieces), told front or back by itself. A face with
+        # no marked corner is told front or back once, as a whole; one with a marked corner,
+        # piece by piece.
         module NearPieces
           # The quarter pixels the rule of the counts allows a picture to be off. They are fewer
           # than the two pixels a line is to stay within, since the chip also puts each corner on a
@@ -430,7 +431,7 @@ module VBlank
                 return Piece.new(triangles: piece_quad(request, number, corners, points), slow: false)
               end
             end
-            Piece.new(triangles: cut_piece(request, number, corners, points, marked: marked, bits: bits), slow: true)
+            Piece.new(triangles: cut_piece(request, number, corners, points, bits: bits), slow: true)
           end
 
           # Does a piece with unmarked +points+ lie wholly past one side of +clip+, so that it draws
@@ -455,7 +456,7 @@ module VBlank
 
           # A piece the processor cuts at the near limit and clips to the box, as a face with no
           # perspective is (FacePieces).
-          def cut_piece(request, number, corners, points, marked:, bits:)
+          def cut_piece(request, number, corners, points, bits:)
             view = request.view
             held = corners.map { |corner| [corner.u << 16, corner.v << 16, corner.light] }
             list = if points.none?(&:mark)
@@ -464,7 +465,7 @@ module VBlank
                      cut_at_near(view, points, held, bits)
                    end
             return [] if list.length < 3
-            return [] if marked && view.both_sides != 1 && !polygon_area(list).positive?
+            return [] if view.both_sides != 1 && !polygon_area(list).positive?
 
             picture = request.pictures[number].first
             FacePieces.triangles(corners: list, edges: request.clip, spans: Nodes::FillFace::PERSPECTIVE_NONE,
