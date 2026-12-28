@@ -6,8 +6,7 @@ module VBlank
       class PS1
         # A near face in perspective cut into equal pieces in its own space, worked out in Ruby:
         # the rules the maths chip's loop follows, number for number (PS1::Runtime::PlacePieces).
-        # PlaceFaces mixes them in and draws a near face with no light by them; a lit one it cuts
-        # into FacePieces' cells.
+        # PlaceFaces mixes them in and draws near faces by them, lit or not.
         #
         # ### Why a near face is cut
         #

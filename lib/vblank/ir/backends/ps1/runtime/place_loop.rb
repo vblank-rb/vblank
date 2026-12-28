@@ -46,10 +46,11 @@ module VBlank
           # meet (rt_place_turn_listed), one at a time, rather than all of them three at a time.
           #
           # A line in perspective has loops of its own, which also send a face the slower way where
-          # it is not far enough to be one piece (PlaceFaces.one_piece_depth): the depths in its
-          # record are compared with its corners' kept depths. The slower way then hands
-          # rt_fill_face each corner's nearness, worked out from its depth, and rt_fill_face cuts it
-          # into cells.
+          # it is not far enough to be one piece (PlaceFaces#one_piece_depth): the depth in its
+          # record is compared with its corners' kept depths. The slower way cuts it into equal
+          # pieces (rt_place_pieces). A face the loop cannot send, naming no point, goes to
+          # rt_fill_face with each corner's nearness, worked out from its depth, to be cut into
+          # cells.
           #
           # A lit line's records are longer, holding a colour for each corner, and its node is a
           # shaded quadrangle, whose colours the chip steps across the face and multiplies the
@@ -904,37 +905,17 @@ module VBlank
             end
 
             # Is the face far enough to be one piece (PlaceFaces#far_enough?)? Its record's word 7
-            # holds, less one, the depth it is one piece from anywhere in the box, in its high half,
-            # and with every corner in the window, in its low one; the corners' depths are the
+            # holds, less one, the depth it is one piece from, and the corners' depths are the
             # second words of their kept points. A face that is not goes the slower way.
             def emit_one_piece_test(asm, variant)
-              suffix = variant.suffix
               asm.lw(:a2, (7 * 4) - variant.record_bytes, :s0)
               asm.lw(:t0, 4, :v0)
               asm.lw(:t1, 4, :v1)
               asm.lw(:a3, 4, :a0)
               asm.lw(:a0, 4, :a1)
-              asm.srl(:v0, :a2, 16)
               # Below nought for every corner only where each is past the depth.
-              depths = %i[t0 t1 a3 a0]
-              emit_all_past(asm, :v0, depths)
-              asm.bltz(:v1, "rt_place_node#{suffix}")
-              asm.andi(:v0, :a2, 0xFFFF)
-              emit_all_past(asm, :v0, depths)
+              emit_all_past(asm, :a2, %i[t0 t1 a3 a0])
               asm.bgez(:v1, "rt_place_slow")
-              # Every corner in the window: neither half of either difference below nought.
-              asm.subu(:t0, :t6, :s7)
-              asm.subu(:t1, :at, :t6)
-              asm.or(:t0, :t0, :t1)
-              %i[t7 t8 t9].each do |corner|
-                asm.subu(:t1, corner, :s7)
-                asm.or(:t0, :t0, :t1)
-                asm.subu(:t1, :at, corner)
-                asm.or(:t0, :t0, :t1)
-              end
-              asm.and(:t0, :t0, :s4)
-              asm.bne(:t0, :zero, "rt_place_slow")
-              asm.label("rt_place_node#{suffix}")
             end
 
             # v1 below nought where every one of +depths+ is past +depth+. Changes a1.
