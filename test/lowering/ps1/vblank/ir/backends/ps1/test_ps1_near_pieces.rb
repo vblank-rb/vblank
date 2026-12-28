@@ -97,6 +97,24 @@ class TestPS1NearPieces < Minitest::Test
     end
   end
 
+  # The same, every face lit by a shading with the light +light+ at its corners.
+  def self.lit_game(points, faces, light)
+    listed = listed_faces(faces).map { |face| face.merge(light: light) }
+    VBlank.game("NEAR PIECES", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: WHITE
+      image :block, width: 16, height: 16, data: WHITE_BLOCK
+      image :plain, width: 1, height: 1, data: [0x7C00]
+      shading :fade, colors: [0x7FFF, 0x0000], levels: Array.new(8) { [1, 1] }
+      place :shape, points: points, faces: listed, shading: :fade
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop do
+        clear_screen :black
+        draw_place :shape, seen_by: eye
+      end
+    end
+  end
+
   def self.listed_faces(faces)
     faces.map do |face|
       corners, picture = face.is_a?(Hash) ? face.values_at(:points, :picture) : [face, :tile]
@@ -357,6 +375,64 @@ class TestPS1NearPieces < Minitest::Test
     assert_equal mine, rules.side_counts(unlit, 1)[0]
   end
 
+  # A lit face of one plain colour has no picture to bend, only its light, which shows far less
+  # when it is off: it is cut into fewer parts than the same face with a picture.
+  def test_a_lit_plain_face_is_cut_less_than_one_with_a_picture
+    picture, plain = %i[block plain].map do |name|
+      face = { points: WALL_FACE, picture: name }
+      rules, request = rules_and_request(self.class.lit_game(WALL_AND_FLOOR, [face], [1.0, 1.0, 0.5, 0.5]))
+      LINE_VIEWS.flat_map { |view| rules.side_counts(seen_from(request, *view), 0) }
+    end
+
+    assert(plain.zip(picture).all? { |one, other| one <= other }, "#{plain} #{picture}")
+    assert_operator plain.sum, :<, picture.sum
+  end
+
+  # An edge a plain face shares with a face with a picture is counted as that picture asks, by both.
+  # From three wholes back the plain face alone would count half as many parts.
+  def test_a_lit_plain_face_cuts_the_edge_it_shares_with_a_picture_as_the_picture_asks
+    wall = { points: WALL_FACE, picture: :block }
+    alone_rules, alone = rules_and_request(self.class.lit_game(WALL_AND_FLOOR, [wall], [1.0, 1.0, 0.5, 0.5]))
+    rules, request = rules_and_request(
+      self.class.lit_game(WALL_AND_FLOOR, [wall, FLOOR_FACE], [1.0, 1.0, 0.5, 0.5])
+    )
+
+    [*LINE_VIEWS, [-3.0, 0]].each do |view|
+      seen = seen_from(request, *view)
+      shared = alone_rules.side_counts(seen_from(alone, *view), 0)[2]
+
+      assert_equal shared, rules.side_counts(seen, 0)[2], "from #{view}"
+      assert_equal shared, rules.side_counts(seen, 1)[0], "from #{view}"
+    end
+  end
+
+  # A piece whose corners' greys are within one step of those the screen shows is drawn flat, in
+  # their middle grey. Two pieces side by side then differ by a step at most, as neighbouring
+  # pixels of a shaded wall do.
+  def test_a_slow_gradient_drawn_in_flat_pieces_shows_no_wider_step_than_a_shaded_one
+    rules, request = rules_and_request(self.class.lit_game(WALL_AND_FLOOR, [[1, 0, 3, 2]], [0.55, 0.85, 0.85, 0.55]))
+    spreads = LINE_VIEWS.flat_map do |view|
+      seen = seen_from(request, *view)
+
+      assert_operator widest_step(seen, rules.triangles(seen)), :<=, 1, "from #{view}"
+      piece_grey_spreads(rules.pieces(seen, 0))
+    end
+
+    assert_empty spreads.grep(1..4), "pieces shaded within a step"
+    assert_operator spreads.count(0), :>, 0
+  end
+
+  # A wall lit from 80 of the chip's greys along its top to 84 along its bottom, in one row of
+  # pieces: each is drawn flat at 82, halfway.
+  def test_a_flat_piece_has_the_middle_grey_of_its_corners
+    light = [0.5, 0.5, 0.53125, 0.53125]
+    rules, request = rules_and_request(self.class.lit_game(WALL_AND_FLOOR, [[1, 0, 3, 2]], light))
+    seen = seen_from(request, -20.0, 0)
+
+    assert_equal 1, rules.piece_counts(seen, 0).last
+    assert_equal [82], rules.triangles(seen).flat_map { |triangle| triangle.corners.map(&:last) }.uniq
+  end
+
   # A plain face has no texel a cut could put wrong, so one the chip can draw from its corners
   # is sent as one however near it is, unless it shares an edge with a face that is cut there.
   def test_a_plain_face_is_one_piece_however_near_unless_the_face_beside_it_is_cut
@@ -387,6 +463,25 @@ class TestPS1NearPieces < Minitest::Test
              .map { |x, y| exact.line_distance(sent.corners, x, y, picture) }.max || 0.0
       end.max || 0.0
     end.max
+  end
+
+  # How far apart the greys at the corners of each piece of +pieces+ the chip turns are.
+  def piece_grey_spreads(pieces)
+    pieces.reject { |piece| piece.slow || piece.triangles.empty? }.map do |piece|
+      greys = piece.triangles.flat_map { |sent| sent.corners.map(&:last) }
+      greys.max - greys.min
+    end
+  end
+
+  # The most levels of red two neighbouring pixels of +triangles+ drawn differ by, pixels left
+  # black aside.
+  def widest_step(request, triangles)
+    screen = Reference::Framebuffer.new(width: 320, height: 240, fill: 0)
+    paint(screen, nil, request, triangles)
+    levels = (0...screen.height).map { |y| (0...screen.width).map { |x| screen.pixel(x, y) & 0x1F } }
+    across = levels.flat_map { |row| row.each_cons(2).to_a }
+    down = levels.each_cons(2).flat_map { |upper, lower| upper.zip(lower) }
+    (across + down).reject { |pair| pair.include?(0) }.map { |a, b| (a - b).abs }.max || 0
   end
 
   # The pixels a fill paints.

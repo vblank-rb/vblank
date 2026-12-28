@@ -86,11 +86,28 @@ module VBlank
         # processor and sent as triangles (FacePieces), told front or back by itself. A face with
         # no marked corner is told front or back once, as a whole; one with a marked corner,
         # piece by piece.
+        #
+        # ### A lit piece is often drawn flat
+        #
+        # A lit piece whose corners' greys are within MOST_FLAT_GREY_SPREAD of each other is sent
+        # flat, in the middle of them, in place of shaded. By the emulator's figures (Beetle PSX,
+        # gpu_polygon.c; psx-spx gives none), the chip takes longer to set up a shaded textured
+        # triangle than a flat one, and a piece is two triangles.
+        #
+        # The picture shows no wider step for it. On the brightest texel, one step of what the
+        # screen shows is 128/31 of the chip's greys. Two pieces side by side share the corners on
+        # their edge, and each is within half the spread of them, so they differ by no more than the
+        # spread: a step at most, as neighbouring pixels of a shaded wall do. A shaded piece beside
+        # a flat one differs by half that.
         module NearPieces
           # How many times as far off an edge is allowed to be where every face on it shows one
           # plain colour: with no picture to bend, only its light is off, which is smooth and shows
           # far less.
           PLAIN_ALLOWANCE_FACTOR = 2
+
+          # A lit piece whose greys differ by no more than this is drawn flat: a step of what the
+          # screen shows on the brightest texel.
+          MOST_FLAT_GREY_SPREAD = 4
 
           # The quarter pixels the rule of the counts allows a picture to be off. It is under the
           # distance a line ends up from its place, since the chip also puts each corner on a whole
@@ -560,15 +577,22 @@ module VBlank
             sent = points.zip(corners).map { |point, corner| [point.x, point.y, corner.u, corner.v] }
             levels = levels_of(request)
             unless levels.zero?
-              colors = corners.map { |corner| FacePieces.corner_color(FacePieces.corner_shade(corner.light, levels)) }
-              sent = sent.zip(colors).map { |corner, color| [*corner, color] }
+              greys = corners.map { |corner| FacePieces.corner_color(FacePieces.corner_shade(corner.light, levels)) }
+              sent = sent.zip(piece_greys(greys)).map { |corner, grey| [*corner, grey] }
             end
             c0, c1, c2, c3 = sent
             [PlaceFaces::SentTriangle.new(picture: number, corners: [c1, c0, c2]), PlaceFaces::SentTriangle.new(picture: number, corners: [c0, c2, c3])]
           end
 
+          # The greys a piece whose corners have +greys+ is sent with: the middle of them at every
+          # corner where they are within MOST_FLAT_GREY_SPREAD, their own where not.
+          def piece_greys(greys)
+            least, most = greys.minmax
+            most - least > MOST_FLAT_GREY_SPREAD ? greys : [(least + most) >> 1] * greys.length
+          end
+
           # A piece the processor cuts at the near limit and clips to the box, as a face with no
-          # perspective is (FacePieces).
+          # perspective is (FacePieces). It is shaded: each corner it is cut to has its own light.
           def cut_piece(request, number, corners, points, bits:)
             view = request.view
             held = corners.map { |corner| [corner.u << 16, corner.v << 16, corner.light] }

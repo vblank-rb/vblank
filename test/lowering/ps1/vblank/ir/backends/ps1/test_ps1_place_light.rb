@@ -116,6 +116,18 @@ class TestPS1PlaceLight < Minitest::Test
     assert_lit_loop_draws_as_interpreter(lines: lines)
   end
 
+  # A near wall whose light falls off slowly, so that many of its pieces have corners within one
+  # step and are drawn flat.
+  SLOWLY_LIT_WALL = Ractor.make_shareable(
+    [[[1.0, 1.0, 1.0], [1.0, 1.0, 9.0], [1.0, -1.0, 9.0], [1.0, -1.0, 1.0]],
+     [{ points: [1, 0, 3, 2], picture: :tile, on_picture: WHOLE, light: [0.55, 0.85, 0.85, 0.55] }]]
+  )
+
+  def test_a_slowly_lit_near_wall
+    assert_lit_loop_draws_as_interpreter(shape: SLOWLY_LIT_WALL, lines: [{ perspective: :every_16_pixels }],
+                                         step: [0.02, 0.04], frames: 8)
+  end
+
   def test_a_lit_list_of_faces
     assert_lit_loop_draws_as_interpreter(listed: [24, 3, 2, 9, 14, 0, 30, 22, 17])
   end

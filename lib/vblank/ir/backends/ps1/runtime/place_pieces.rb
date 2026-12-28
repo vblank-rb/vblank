@@ -1518,7 +1518,7 @@ module VBlank
               asm.lw(:t2, SLOT_BYTES, :a1) # corner 2
               asm.lw(:t3, 0, :a1) # corner 3
               emit_piece_tested(asm, name, kind) unless kind == :inside
-              lit ? emit_lit_piece_written(asm) : emit_piece_written(asm)
+              lit ? emit_lit_piece(asm, name) : emit_piece_written(asm)
               asm.label("#{name}_next")
               asm.addiu(:a0, :a0, SLOT_BYTES)
               asm.bne(:a0, :a2, "#{name}_piece") { asm.addiu(:a1, :a1, SLOT_BYTES) }
@@ -1526,13 +1526,56 @@ module VBlank
               emit_piece_unboxed(asm, memory, places, name) unless kind == :inside
             end
 
-            # The node of a piece whose corners' kept words are in t0 to t3, put at s3.
-            def emit_piece_written(asm)
+            # The node of a lit piece: flat, in the middle of its corners' greys, where they are
+            # within NearPieces::MOST_FLAT_GREY_SPREAD, and shaded where not (NearPieces'
+            # piece_greys). Changes t4 to t9.
+            def emit_lit_piece(asm, name)
+              emit_grey_spread(asm, name)
+              asm.subu(:t6, :t5, :t4)
+              asm.sltiu(:t7, :t6, NearPieces::MOST_FLAT_GREY_SPREAD + 1)
+              asm.beq(:t7, :zero, "#{name}_shaded")
+              asm.addu(:t6, :t4, :t5)
+              asm.srl(:t6, :t6, 1) # the middle grey
+              asm.sll(:t7, :t6, 8)
+              asm.or(:t7, :t7, :t6)
+              asm.sll(:t6, :t6, 16)
+              asm.or(:t6, :t6, :t7)
+              asm.lui(:t7, 0x1000) # the command's shading bit, taken off
+              asm.xor(:t7, :s2, :t7)
+              asm.or(:t7, :t7, :t6)
+              asm.li(:t9, ((PlaceLoop::NODE_BYTES / 4) - 1) << 24)
+              emit_piece_written(asm, header: :t9, command: :t7)
+              asm.b("#{name}_next")
+              asm.label("#{name}_shaded")
+              emit_lit_piece_written(asm)
+            end
+
+            # The least of a lit piece's four greys into t4 and the most into t5, each point's grey
+            # read from the halfword after its vector. Changes t6 and t7.
+            def emit_grey_spread(asm, name)
+              asm.load(:lbu, :t4, 4, :a0)
+              asm.move(:t5, :t4)
+              [[SLOT_BYTES + 4, :a0], [4, :a1], [SLOT_BYTES + 4, :a1]].each_with_index do |(at, row), k|
+                asm.load(:lbu, :t6, at, row)
+                asm.slt(:t7, :t6, :t4)
+                asm.beq(:t7, :zero, "#{name}_least#{k}")
+                asm.move(:t4, :t6)
+                asm.label("#{name}_least#{k}")
+                asm.slt(:t7, :t5, :t6)
+                asm.beq(:t7, :zero, "#{name}_most#{k}")
+                asm.move(:t5, :t6)
+                asm.label("#{name}_most#{k}")
+              end
+            end
+
+            # The node of a piece whose corners' kept words are in t0 to t3, put at s3, with
+            # +header+ its first word and +command+ its command.
+            def emit_piece_written(asm, header: :s1, command: :s2)
               asm.addiu(:t8, :s3, PlaceLoop::NODE_BYTES)
-              asm.or(:t8, :t8, :s1)
+              asm.or(:t8, :t8, header)
               asm.sw(:t8, 0, :s3)
               asm.sw(:a3, 4, :s3)
-              asm.sw(:s2, 8, :s3)
+              asm.sw(command, 8, :s3)
               asm.sw(:t1, 12, :s3)
               asm.load(:lhu, :t4, SLOT_BYTES + 6, :a0)
               asm.sw(:t0, 20, :s3)
