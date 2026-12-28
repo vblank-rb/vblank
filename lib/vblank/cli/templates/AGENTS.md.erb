@@ -13,6 +13,7 @@ game that the person asks for, and change the test and `<%= project.script_file 
 Do not keep the paddle because it is there.
 
 <%- if project.consoles.include?(:ps1) -%>
+<%- if project.consoles.one? -%>
 ## The PlayStation game is a 3D scene
 
 Unless the person asks for a flat game, make a 3D scene seen by a camera: places, a
@@ -20,6 +21,24 @@ Unless the person asks for a flat game, make a 3D scene seen by a camera: places
 read "What a PlayStation game looks like" in `.claude/dsl/playstation.md`, in the
 installed gem ("Look up each verb" below tells where). It has a complete example and
 says what a scene affords.
+<%- else -%>
+## One look on all the consoles, and when to use 3D
+
+Make the game look the same on each of its consoles. Do not make the PlayStation
+version 3D because the console can do it.
+
+- If the person asks for 3D, or asks that each console look its best, make the
+  PlayStation version a 3D scene. You do not have to ask first.
+- If you think that 3D is better for the PlayStation version, ask the person before
+  you write any of it. Say that it will look different from the other versions.
+- "Isometric" and "seen at an angle" do not ask for 3D. A flat picture can show a
+  board that way on each console.
+
+When 3D is chosen, make a scene seen by a camera: places, a `viewer` and `draw_place`.
+Before you draw it, read "What a PlayStation game looks like" in
+`.claude/dsl/playstation.md`, in the installed gem ("Look up each verb" below tells
+where). It has a complete example and says what a scene affords.
+<%- end -%>
 <%- if project.other_consoles_with_places.any? -%>
 
 3D on the <%= project.in_words(project.titles_of(project.other_consoles_with_places)) %> is far slower than on the PlayStation,
@@ -29,8 +48,8 @@ and the page's budgets are the PlayStation's alone. Measure each console with
 <%- if project.consoles_without_places.any? -%>
 
 <%= project.in_words(project.titles_of(project.consoles_without_places)) %> <%= project.consoles_without_places.size == 1 ? "draws" : "draw" %> no 3D.
-On <%= project.consoles_without_places.size == 1 ? "it" : "them" %>, draw the game flat. Make this a value of the table in "A game for
-several consoles", and draw the scene or the flat screen by that value.
+If the PlayStation version is 3D, draw the game flat on <%= project.consoles_without_places.size == 1 ? "that console" : "those consoles" %>.
+Make this a value of the table in "A game for several consoles", and draw the scene or the flat screen by that value.
 <%- end -%>
 
 <%- end -%>

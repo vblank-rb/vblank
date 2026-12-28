@@ -32,8 +32,11 @@ module VBlank
         LOOK = <<~'MARKDOWN'
           ## What a PlayStation game looks like
 
-          A PlayStation game is a 3D scene seen by a camera, unless its author asks for a flat one. Give
-          it the console's own look:
+          A game for the PlayStation alone is a 3D scene seen by a camera, unless its author asks for a
+          flat one. A game for other consoles too has one look on all of them, unless its author asks for
+          3D, or for each console to look its best. "Isometric" and "seen at an angle" do not ask for 3D.
+
+          Give a 3D scene the console's own look:
 
           - Few faces and corners that show: a round thing of 8 to 12 `sides:`, a board of flat squares.
           - Plain colors or small pictures (16, 32 or 64 pixels a side), lit from above.

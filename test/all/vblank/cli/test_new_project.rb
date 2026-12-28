@@ -553,6 +553,19 @@ class TestNewProject < Minitest::Test
     assert_match(/^## What a PlayStation game looks like$/, page)
   end
 
+  # Given several consoles, an AI made the PlayStation's version alone 3D, where the person wanted
+  # one look on all of them.
+  def test_the_notes_of_a_game_for_the_playstation_and_others_ask_before_3d
+    project("checkers", "--consoles", "gba,ps1") do |folder, _out, _dir|
+      said = File.read(File.join(folder, "AGENTS.md"))
+
+      refute_match(/The PlayStation game is a 3D scene/, said)
+      assert_match(/look the same on each of its consoles/, said)
+      assert_match(/ask the person before\s+you write any of it/, said)
+      assert_match(/"Isometric".*do not ask for 3D/, said)
+    end
+  end
+
   def test_the_notes_of_a_game_with_no_playstation_say_nothing_of_a_3d_scene
     (VBlank::Console.kits.map(&:name) - %i[ps1]).each do |console|
       project("checkers", "--consoles", console.to_s) do |folder, _out, _dir|
