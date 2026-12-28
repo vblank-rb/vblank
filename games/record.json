@@ -3,44 +3,44 @@
     "game": "79f2c562e76590de59629a9c3e78e5e2db30dad83b2e2266763c9ad3d5c83d20",
     "builds": {
       "gba": {
-        "seconds": 49.6,
-        "allocations": 128184624,
+        "seconds": 38.5,
+        "allocations": 111914657,
         "readings": 10,
         "bodies": 53908,
-        "code": 290604,
-        "data": 40377,
-        "instructions": 632947560951,
-        "peak_bytes": 458620928
+        "code": 289404,
+        "data": 40337,
+        "instructions": 600983468710,
+        "peak_bytes": 417431552
       },
       "snes": {
-        "seconds": 31.5,
-        "allocations": 87410931,
+        "seconds": 25.1,
+        "allocations": 88227089,
         "readings": 10,
         "bodies": 36688,
-        "code": 192714,
+        "code": 192833,
         "data": 23867,
-        "instructions": 394902783890,
-        "peak_bytes": 322945024
+        "instructions": 406886167205,
+        "peak_bytes": 318636032
       },
       "genesis": {
-        "seconds": 29.7,
-        "allocations": 85173400,
+        "seconds": 23.9,
+        "allocations": 81070654,
         "readings": 10,
         "bodies": 36688,
         "code": 130534,
         "data": 17696,
-        "instructions": 401460248281,
-        "peak_bytes": 305856512
+        "instructions": 398143846517,
+        "peak_bytes": 297598976
       },
       "ps1": {
-        "seconds": 43.9,
-        "allocations": 120983433,
+        "seconds": 36.0,
+        "allocations": 114099440,
         "readings": 10,
         "bodies": 53908,
         "code": 355576,
         "data": 52800,
-        "instructions": 566234987695,
-        "peak_bytes": 448184320
+        "instructions": 581381761621,
+        "peak_bytes": 436944896
       }
     }
   }
