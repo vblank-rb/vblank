@@ -27,6 +27,7 @@ module VBlank
             COLUMNS_OFFSET_BYTES = 4 # the power of two the columns are
             ROWS_OFFSET_BYTES = 5
             FRONT_TESTED_OFFSET_BYTES = 6 # one where each piece is told front or back
+            INSIDE_OFFSET_BYTES = 7 # one where the whole face is inside the window and in front
             # The points of the line being built that are turned: the first and the last.
             FIRST_POINT_OFFSET_BYTES = 8
             LAST_POINT_OFFSET_BYTES = 9
@@ -76,7 +77,7 @@ module VBlank
               emit_parts(asm)
               emit_side_taken(asm, places)
               emit_line_points(asm, places)
-              [false, true].each { |front| emit_row_sent(asm, places, front) }
+              %i[tested front_tested inside].each { |kind| emit_row_sent(asm, places, kind) }
             end
 
             def line_offset(field) = PlaceLoop.line_offset(field)
@@ -362,6 +363,7 @@ module VBlank
               asm.sllv(:t0, :t2, :t0)
               asm.sll(:t0, :t0, 8) # first nought, past the columns
               asm.sllv(:t1, :t2, :t1)
+              asm.sb(:t2, face_at(places, INSIDE_OFFSET_BYTES), :fp)
               asm.addiu(:t3, :fp, face_at(places, RANGES_OFFSET_BYTES))
               asm.label("rt_pieces_range_start")
               asm.sh(:t0, 0, :t3)
@@ -373,6 +375,9 @@ module VBlank
                 emit_window_side(asm, places, axis, sign, side)
               end
               emit_near_side(asm, places)
+              asm.b("rt_pieces_ranged")
+              asm.label("rt_pieces_unlooked")
+              asm.sb(:zero, face_at(places, INSIDE_OFFSET_BYTES), :fp)
               asm.label("rt_pieces_ranged")
             end
 
@@ -394,9 +399,9 @@ module VBlank
               asm.cfc2(:t0, :h)
               asm.srl(:v1, :v1, PS1::NearPieces::MOST_TURNED_OFFSET.bit_length - 1)
               asm.andi(:t0, :t0, 0xFFFF)
-              asm.bne(:v1, :zero, "rt_pieces_ranged")
+              asm.bne(:v1, :zero, "rt_pieces_unlooked")
               asm.sltiu(:t1, :t0, PS1::NearPieces::MOST_DROPPING_DISTANCE)
-              asm.beq(:t1, :zero, "rt_pieces_ranged")
+              asm.beq(:t1, :zero, "rt_pieces_unlooked")
               asm.sw(:t0, face_at(places, DISTANCE_OFFSET_BYTES), :fp)
             end
 
@@ -474,6 +479,16 @@ module VBlank
             # and s2 the least along the row's left and right ends; a1 = the row.
             def emit_side_taken(asm, places)
               asm.label("rt_pieces_side")
+              # Not inside where a corner is within the threshold of this side, or past it.
+              asm.subu(:t7, :zero, :t4)
+              asm.slt(:t8, :t7, :t0)
+              %i[t1 t2 t3].each do |value|
+                asm.slt(:t6, :t7, value)
+                asm.or(:t8, :t8, :t6)
+              end
+              asm.beq(:t8, :zero, "rt_pieces_side_within")
+              asm.sb(:zero, face_at(places, INSIDE_OFFSET_BYTES), :fp)
+              asm.label("rt_pieces_side_within")
               asm.slt(:t5, :t4, :t0)
               %i[t1 t2 t3].each do |value|
                 asm.slt(:t6, :t4, value)
@@ -702,13 +717,17 @@ module VBlank
               asm.jal("rt_pieces_turned")
               asm.label("rt_pieces_send_row")
               emit_row_room(asm, memory, places)
-              asm.load(:lbu, :t0, face_at(places, FRONT_TESTED_OFFSET_BYTES), :fp)
-              asm.nop
-              asm.bne(:t0, :zero, "rt_pieces_send_front")
+              asm.load(:lbu, :t0, face_at(places, INSIDE_OFFSET_BYTES), :fp)
+              asm.load(:lbu, :t1, face_at(places, FRONT_TESTED_OFFSET_BYTES), :fp)
+              asm.bne(:t0, :zero, "rt_pieces_send_whole")
+              asm.bne(:t1, :zero, "rt_pieces_send_front")
               asm.jal("rt_pieces_send")
               asm.b("rt_pieces_sent")
               asm.label("rt_pieces_send_front")
               asm.jal("rt_pieces_send_front_tested")
+              asm.b("rt_pieces_sent")
+              asm.label("rt_pieces_send_whole")
+              asm.jal("rt_pieces_send_inside")
               asm.label("rt_pieces_sent")
               asm.lw(:t0, face_at(places, PREVIOUS_OFFSET_BYTES), :fp)
               asm.lw(:t1, face_at(places, CURRENT_OFFSET_BYTES), :fp)
@@ -988,13 +1007,15 @@ module VBlank
               asm.label("rt_pieces_room")
             end
 
-            # rt_pieces_send, and rt_pieces_send_front_tested for a face told front or back piece by
-            # piece: the quadrangles between the row before and this one put at s3.
+            # rt_pieces_send, rt_pieces_send_front_tested for a face told front or back piece by
+            # piece, and rt_pieces_send_inside for one whose every piece is drawn: the quadrangles
+            # between the row before and this one put at s3.
             #
             # a0 and a1 = the two rows' points, a2 = past the row before's; the texture window, the
             # command, and the colour table and page in a3, s2, v0 and v1.
-            def emit_row_sent(asm, places, front)
-              name = front ? "rt_pieces_send_front_tested" : "rt_pieces_send"
+            def emit_row_sent(asm, places, kind)
+              name = { tested: "rt_pieces_send", front_tested: "rt_pieces_send_front_tested",
+                       inside: "rt_pieces_send_inside" }.fetch(kind)
               asm.label(name)
               asm.lw(:t0, face_at(places, ROW_OFFSET_BYTES), :fp)
               asm.lw(:a0, face_at(places, PREVIOUS_OFFSET_BYTES), :fp)
@@ -1027,31 +1048,7 @@ module VBlank
               asm.lw(:t1, SLOT_BYTES, :a0) # corner 1
               asm.lw(:t2, SLOT_BYTES, :a1) # corner 2
               asm.lw(:t3, 0, :a1) # corner 3
-              biased = %i[t4 t5 t6 t7]
-              %i[t0 t1 t2 t3].zip(biased) { |corner, into| asm.xori(into, corner, 0x8000) }
-              biased.each { |register| asm.addu(register, register, :s5) }
-              asm.or(:t8, :t4, :t5)
-              asm.or(:t9, :t6, :t7)
-              asm.or(:t8, :t8, :t9)
-              asm.and(:t8, :t8, :s6)
-              # A corner marked, or outside the box: the slower way, not made yet.
-              asm.bne(:t8, :zero, "#{name}_next")
-              asm.subu(:t8, :t4, :s7)
-              biased.drop(1).each do |register|
-                asm.subu(:t9, register, :s7)
-                asm.and(:t8, :t8, :t9)
-              end
-              if front
-                emit_piece_front_test(asm, name)
-              end
-              asm.subu(:t9, :at, :t4)
-              %i[t5 t6 t7].each do |register|
-                asm.subu(:t4, :at, register)
-                asm.and(:t9, :t9, :t4)
-              end
-              asm.or(:t8, :t8, :t9)
-              asm.and(:t8, :t8, :s4)
-              asm.bne(:t8, :zero, "#{name}_next")
+              emit_piece_tested(asm, name, kind) unless kind == :inside
               asm.addiu(:t8, :s3, PlaceLoop::NODE_BYTES)
               asm.or(:t8, :t8, :s1)
               asm.sw(:t8, 0, :s3)
@@ -1076,6 +1073,35 @@ module VBlank
               asm.addiu(:a0, :a0, SLOT_BYTES)
               asm.bne(:a0, :a2, "#{name}_piece") { asm.addiu(:a1, :a1, SLOT_BYTES) }
               asm.jr(:ra)
+            end
+
+            # A piece left out where a corner is marked or outside the box, where it lies wholly
+            # past one side of the window, and, where each piece is told, where it is seen from
+            # behind. Changes t4 to t9.
+            def emit_piece_tested(asm, name, kind)
+              biased = %i[t4 t5 t6 t7]
+              %i[t0 t1 t2 t3].zip(biased) { |corner, into| asm.xori(into, corner, 0x8000) }
+              biased.each { |register| asm.addu(register, register, :s5) }
+              asm.or(:t8, :t4, :t5)
+              asm.or(:t9, :t6, :t7)
+              asm.or(:t8, :t8, :t9)
+              asm.and(:t8, :t8, :s6)
+              # A corner marked, or outside the box: the slower way, not made yet.
+              asm.bne(:t8, :zero, "#{name}_next")
+              asm.subu(:t8, :t4, :s7)
+              biased.drop(1).each do |register|
+                asm.subu(:t9, register, :s7)
+                asm.and(:t8, :t8, :t9)
+              end
+              emit_piece_front_test(asm, name) if kind == :front_tested
+              asm.subu(:t9, :at, :t4)
+              %i[t5 t6 t7].each do |register|
+                asm.subu(:t4, :at, register)
+                asm.and(:t9, :t9, :t4)
+              end
+              asm.or(:t8, :t8, :t9)
+              asm.and(:t8, :t8, :s4)
+              asm.bne(:t8, :zero, "#{name}_next")
             end
 
             # The piece's diagonals crossed (NCLIP): nought or less, it is seen from behind. Changes
