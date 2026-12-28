@@ -321,7 +321,8 @@ module VBlank
               return unless Runtime::PlaceLoop::Variant.of(line).pieces?
 
               asm.label("#{label} measures")
-              asm.data_words(*place_faces.edge_measures(line, faces: faces, points: points).flatten)
+              measures = place_faces.edge_measures(line, faces: faces, points: points, sizes: pictures)
+              asm.data_words(*measures.flatten)
               emit_face_caps(asm, label, line, faces: faces, points: points, sizes: pictures)
             end
           end

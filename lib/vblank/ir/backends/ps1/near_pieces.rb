@@ -44,6 +44,13 @@ module VBlank
         # picture bends along them. It is the same as holding each part of a near edge to a few
         # dozen pixels on the screen. Both numbers are worked out when the program is built.
         #
+        # ### A lit face of one plain colour
+        #
+        # It has no picture to bend, only its light, so it is cut too, but an edge is allowed
+        # PLAIN_ALLOWANCE_FACTOR times as far off where no face on it has a picture
+        # (.edge_allowed). The light changes smoothly, so a shift in it shows far less than one in
+        # a picture's lines.
+        #
         # ### How near it comes
         #
         # The rule keeps a straight line of a picture within three pixels of where it belongs, two
@@ -80,6 +87,11 @@ module VBlank
         # no marked corner is told front or back once, as a whole; one with a marked corner,
         # piece by piece.
         module NearPieces
+          # How many times as far off an edge is allowed to be where every face on it shows one
+          # plain colour: with no picture to bend, only its light is off, which is smooth and shows
+          # far less.
+          PLAIN_ALLOWANCE_FACTOR = 2
+
           # The quarter pixels the rule of the counts allows a picture to be off. It is under the
           # distance a line ends up from its place, since the chip also puts each corner on a whole
           # pixel. A line that works its picture out at every pixel (`perspective: :every_pixel`)
@@ -132,8 +144,9 @@ module VBlank
 
           # The most parts a face is cut into: +face+ for its own count each way, by its own
           # picture, and +edges+ for its four sides', each by the finest face on that edge. +plain+
-          # is whether it can only show pictures of one texel.
-          Caps = Data.define(:face, :edges, :plain) do
+          # is whether it can only show pictures of one texel, and +plain_edges+ whether every face
+          # on each side can.
+          Caps = Data.define(:face, :edges, :plain_edges, :plain) do
             # As the cartridge reads them: a power of two in three bits each, the face's first.
             def packed = [face, *edges].each_with_index.sum { |most, k| (most.bit_length - 1) << (3 * k) }
           end
@@ -158,6 +171,10 @@ module VBlank
             spans == 1 ? EVERY_PIXEL_ALLOWED_QUARTER_PIXELS : ALLOWED_QUARTER_PIXELS
           end
 
+          # The quarter pixels an edge is allowed, +allowed+ being a picture's and +plain+ whether
+          # no face on the edge has one.
+          def edge_allowed(allowed, plain) = plain ? allowed * PLAIN_ALLOWANCE_FACTOR : allowed
+
           # The Edge from +from+ to +to+, two packed points, under +focal+ (in sixteenths of a
           # pixel) with +allowed+ quarter pixels: its length times the focal length over four times
           # the pixels allowed, and the share of its length it is counted as getting deeper, the
@@ -178,11 +195,11 @@ module VBlank
           # An edge's depth changes by no more than its length and the turning's rounding. Nought
           # where no edge of the face is cut.
           def uncut_depth(corners, caps, focal:, allowed:)
-            depths = EDGES.zip(caps.edges).filter_map do |(a, b), most|
+            depths = EDGES.zip(caps.edges, caps.plain_edges).filter_map do |(a, b), most, plain|
               next if most == 1
 
               from, to = corners.values_at(a, b)
-              edge = edge_measure(from, to, focal: focal, allowed: allowed)
+              edge = edge_measure(from, to, focal: focal, allowed: edge_allowed(allowed, plain))
               squared = from.zip(to).sum { |one, other| (one - other) * (one - other) }
               change = [Integer.sqrt(squared) + TURNING_SLACK, edge.least_change].max
               Integer.sqrt(change.clamp(0, MOST_COUNTED_DEPTH) * edge.weight) + 1
@@ -337,13 +354,17 @@ module VBlank
             read = (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map { |number| PlaceFaces::Face.read(faces, number) }
             held = read.map { |face| pictures_held(line, face, sizes) }
             own = held.map { |pictures| pictures.map { |picture| NearPieces.finest_count(picture) }.max }
+            # A lit face of one texel still has colours a cut can put right.
+            own = own.map { |most| cut_rule(line).lit && most == 1 ? FINEST_COUNT : most }
             ends = read.map { |face| edge_ends(face, points) }
             on_edge = ends.zip(own).each_with_object({}) do |(edges, most), found|
               edges.each { |edge| found[edge] = [found.fetch(edge, 1), most].max }
             end
+            plain = held.map { |pictures| pictures.all? { |picture| picture.width == 1 && picture.height == 1 } }
+            pictured = ends.zip(plain).reject(&:last).flat_map(&:first).to_set
             read.each_index.map do |number|
-              plain = held[number].all? { |picture| picture.width == 1 && picture.height == 1 }
-              Caps.new(face: own[number], edges: ends[number].map { |edge| on_edge.fetch(edge) }, plain: plain)
+              Caps.new(face: own[number], edges: ends[number].map { |edge| on_edge.fetch(edge) },
+                       plain_edges: ends[number].map { |edge| !pictured.include?(edge) }, plain: plain[number])
             end
           end
 
@@ -440,10 +461,10 @@ module VBlank
                        .map { |middle, size| NearPieces.screen_ratio(distance, middle, size) }
             near = PlaceFaces.near_depth(view.near, turned.bits)
             face_depth = NearPieces.counted_depth(corners, ratios, near)
-            sides, own = EDGES.zip(caps.edges).map do |(a, b), most|
+            sides, own = EDGES.zip(caps.edges, caps.plain_edges).map do |(a, b), most, plain|
               from, to = corners.values_at(a, b)
-              edge = NearPieces.edge_measure(vectors[a], vectors[b],
-                                             focal: view.focal, allowed: allowed_for(request.line))
+              allowed = NearPieces.edge_allowed(cut_rule(request.line).allowed, plain)
+              edge = NearPieces.edge_measure(vectors[a], vectors[b], focal: view.focal, allowed: allowed)
               change = (from.turned[2] - to.turned[2]).abs
               [NearPieces.side_count(from, to, edge, ratios, near, most),
                NearPieces.counted_parts(face_depth, change, edge, caps.face)]

@@ -198,6 +198,16 @@ module VBlank
             end
           end
 
+          # How every line of one place cuts its near faces, so that faces two of them draw cut the
+          # edge they share alike: the finest quarter pixels any line asks to be off, and whether
+          # any line draws lit.
+          CutRule = Data.define(:allowed, :lit) do
+            def self.of(lines)
+              new(allowed: lines.map { |line| NearPieces.allowed_quarter_pixels(line.view.perspective) }.min,
+                  lit: lines.any?(&:lit))
+            end
+          end
+
           # A `draw_place` line the loop does not draw, for a profile to name: the call in the
           # game and why (.slow_reasons).
           SlowLine = Data.define(:source, :reasons)
@@ -265,11 +275,7 @@ module VBlank
             tables = program.walk.select { |node| node.kind == :table }
             @tables = tables.to_h { |node| [node.name, node.values] }
             @lines = program.walk.select { |node| node.kind == :draw_place && tables_given?(node) }
-            # The quarter pixels each place's near faces are allowed to be off: the finest any line
-            # of it asks, so two lines that draw faces sharing an edge count it alike.
-            @allowed = @lines.group_by(&:place).transform_values do |lines|
-              lines.map { |line| NearPieces.allowed_quarter_pixels(line.view.perspective) }.min
-            end
+            @cut_rules = @lines.group_by(&:place).transform_values { |lines| CutRule.of(lines) }
             @resized_lists = Accesses.lists_resized_once_made(program.walk)
             pictures = program.walk.select { |node| node.kind == :bitmap }
             @picture_sizes = pictures.to_h { |node| [node.name, [node.width, node.height]] }
@@ -393,13 +399,13 @@ module VBlank
           # What +line+'s loop works out its edges' counts from (NearPieces.edge_measure): for
           # each face of +faces+, the weight and the least change of its top, right, bottom and
           # left edges.
-          def edge_measures(line, faces:, points:)
+          def edge_measures(line, faces:, points:, sizes:)
             vectors, = packed_vectors(line.view, points)
-            (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
+            face_caps(line, faces: faces, points: points, sizes: sizes).each_with_index.map do |caps, number|
               corners = Face.read(faces, number).points.map { |point| vectors[point] }
-              NearPieces::EDGES.flat_map do |a, b|
-                edge = NearPieces.edge_measure(corners[a], corners[b],
-                                               focal: line.view.focal, allowed: allowed_for(line))
+              NearPieces::EDGES.zip(caps.plain_edges).flat_map do |(a, b), plain|
+                allowed = NearPieces.edge_allowed(cut_rule(line).allowed, plain)
+                edge = NearPieces.edge_measure(corners[a], corners[b], focal: line.view.focal, allowed: allowed)
                 [edge.weight, edge.least_change]
               end
             end
@@ -424,8 +430,8 @@ module VBlank
 
           private
 
-          # The quarter pixels +line+'s near faces are allowed to be off.
-          def allowed_for(line) = @allowed.fetch(line.place)
+          # How +line+'s near faces are cut.
+          def cut_rule(line) = @cut_rules.fetch(line.place)
 
           # +words+, a record's eight, as a lit line's record: the command a shaded one with the
           # colour +colors+ has for corner 1, and the other corners' colours after. Three bytes a
@@ -447,21 +453,15 @@ module VBlank
 
           # The depths +face+ is one piece from, as its record holds them: in the window and in the
           # BOX, each one less, and held to the most the chip gives, which no corner then passes.
-          # On a line not lit, both are the depth no edge of it is cut from
-          # (NearPieces.uncut_depth): nought for a face of one texel none of whose edges a neighbour
-          # cuts, which is then sent from any depth the chip can draw it at.
+          # Both are the depth no edge of it is cut from (NearPieces.uncut_depth): nought for a
+          # face of one texel none of whose edges a neighbour cuts, which is then sent from any
+          # depth the chip can draw it at.
           def one_piece_depths(view, face, packed, line, caps)
-            vectors, bits = packed
+            vectors, = packed
             corners = face.points.map { |point| vectors[point] }
-            unless line.lit
-              depth = NearPieces.uncut_depth(corners, caps, focal: view.focal, allowed: allowed_for(line))
-              depth = (depth - 1).clamp(0, 0xFFFF)
-              return [depth, depth]
-            end
-
-            [SCREEN, BOX].map do |region|
-              (self.class.one_piece_depth(corners, view, bits, region) - 1).clamp(0, 0xFFFF)
-            end
+            depth = NearPieces.uncut_depth(corners, caps, focal: view.focal, allowed: cut_rule(line).allowed)
+            depth = (depth - 1).clamp(0, 0xFFFF)
+            [depth, depth]
           end
 
           # A picture's size alone, as the rules read it where no record is made.
@@ -528,7 +528,7 @@ module VBlank
             corners = face.points.map { |point| turned.points[point] }
             if sent_as_one?(request, face, shape, turned, caps)
               quad_triangles(request, face, corners, texels(face, shape), number)
-            elsif levels_of(request).zero? && cut_in_pieces?(request, face, turned, caps)
+            elsif cut_in_pieces?(request, face, turned, caps)
               piece_triangles(request, face, turned, caps)
             else
               clipped_triangles(request, face, corners, shape, number, turned.bits)

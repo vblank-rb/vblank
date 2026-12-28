@@ -201,7 +201,7 @@ module VBlank
               def node_header = ((node_bytes / 4) - 1) << 24
 
               # Are its near faces cut into equal pieces (rt_place_pieces)?
-              def pieces? = perspective && !lit
+              def pieces? = perspective
             end
             VARIANTS = Ractor.make_shareable(
               [false, true].product([false, true], [false, true], [false, true])
@@ -1296,8 +1296,15 @@ module VBlank
             # A face of a line whose near faces are cut into equal pieces goes to rt_place_pieces,
             # where its record names its corners' kept points: one always clipped names none.
             def emit_pieces_branch(asm, places)
-              asm.lw(:t0, line_offset(:measures), :a3)
-              asm.lw(:t1, -RECORD_BYTES, :s0)
+              if places.lit
+                asm.lw(:t1, line_offset(:record_bytes), :a3)
+                asm.lw(:t0, line_offset(:measures), :a3)
+                asm.subu(:t1, :s0, :t1)
+                asm.lw(:t1, 0, :t1)
+              else
+                asm.lw(:t0, line_offset(:measures), :a3)
+                asm.lw(:t1, -RECORD_BYTES, :s0)
+              end
               asm.nop
               asm.beq(:t0, :zero, "rt_place_slow_no_pieces")
               asm.bne(:t1, :zero, "rt_place_pieces")

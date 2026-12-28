@@ -364,25 +364,18 @@ class TestPS1PlaceFaces < Minitest::Test
     assert taken?(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], perspective: :every_16_pixels))
   end
 
-  # Every face a lit line's loop sends in one piece is one the cells rule would send whole
-  # (FacePieces.one_cell?), so it bends its picture no more than that rule allows.
-  def test_a_lit_face_sent_in_one_piece_bends_no_more_than_the_cells_rule
-    assert_every_face_sent_whole("bend too far", light: [1.0, 1.0, 1.0, 1.0]) do |rules, drawing|
-      one_cell?(rules, drawing)
-    end
-  end
-
-  # A face with no light is cut into equal pieces instead (PS1::NearPieces), and one the loop sends
-  # in one piece is one that rule does not cut, nor any edge of it, which a face beside it may
-  # share.
-  def test_a_face_with_no_light_sent_in_one_piece_is_one_the_pieces_rule_does_not_cut
-    assert_every_face_sent_whole("are cut by the pieces rule") do |rules, drawing|
-      rules.piece_counts(drawing, 0) == [1, 1] && rules.side_counts(drawing, 0).all?(1)
+  # A near face is cut into equal pieces (PS1::NearPieces), lit or not, and one the loop sends in
+  # one piece is one that rule does not cut, nor any edge of it, which a face beside it may share.
+  def test_a_face_sent_in_one_piece_is_one_the_pieces_rule_does_not_cut
+    [{}, { light: [1.0, 1.0, 1.0, 1.0] }].each do |settings|
+      assert_every_face_sent_whole("are cut by the pieces rule", **settings) do |rules, drawing|
+        rules.piece_counts(drawing, 0) == [1, 1] && rules.side_counts(drawing, 0).all?(1)
+      end
     end
   end
 
   # A far face goes in one piece, and a face close to the viewer does not.
-  def test_a_far_face_goes_in_one_piece_and_a_near_one_in_cells
+  def test_a_far_face_goes_in_one_piece_and_a_near_one_in_pieces
     ahead = lambda do |distance|
       points = [[-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]].map { |x, y| [x, y, distance] }
       game = self.class.game(points, [[0, 1, 2, 3]], perspective: :every_16_pixels)
@@ -436,16 +429,6 @@ class TestPS1PlaceFaces < Minitest::Test
     other = any.call
     along = first.zip(other).sum { |a, b| a * b }
     [first, unit.call(other.zip(first).map { |part, a| part - (along * a) })]
-  end
-
-  # Would the cells rule send the face of +drawing+, whole on the screen or not, as one piece?
-  private def one_cell?(rules, drawing)
-    view = drawing.view
-    bits = PS1::PlaceFaces.point_bits(drawing.points, near: view.near, focal: view.focal)
-    corners = rules.kept_points(drawing).first(4).map do |point|
-      [point.x * 16, point.y * 16, 0, 0, PS1::PlaceFaces.nearness(point.depth, bits)]
-    end
-    PS1::FacePieces.one_cell?(corners, drawing.view.perspective)
   end
 
   # Draws faces of every size and lean, flat and not, anywhere in front that the box holds, and

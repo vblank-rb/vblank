@@ -77,6 +77,26 @@ class TestPS1NearPieces < Minitest::Test
     end
   end
 
+  # Faces of one plain colour with a shading, face 0 drawn lit by one line and face 1 not by
+  # another.
+  def self.lit_and_unlit_game(points, faces)
+    listed = listed_faces(faces).map { |face| face.merge(light: [1.0, 1.0, 0.5, 0.5]) }
+    VBlank.game("NEAR PIECES", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :plain, width: 1, height: 1, data: [0x7C00]
+      shading :fade, colors: [0x7C00, 0x0000], levels: Array.new(8) { [1, 1] }
+      place :shape, points: points, faces: listed, shading: :fade
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      zeroth = [0]
+      oneth = [1]
+      game_loop do
+        clear_screen :black
+        draw_place :shape, seen_by: eye, faces: zeroth
+        draw_place :shape, seen_by: eye, faces: oneth, lit: false
+      end
+    end
+  end
+
   def self.listed_faces(faces)
     faces.map do |face|
       corners, picture = face.is_a?(Hash) ? face.values_at(:points, :picture) : [face, :tile]
@@ -324,6 +344,17 @@ class TestPS1NearPieces < Minitest::Test
 
     assert_equal [shared, 1, 1, 1], rules.side_counts(request, 1)
     assert_equal [shared, 1], rules.piece_counts(request, 1)
+  end
+
+  # A lit face of one plain colour has colours a cut can put right, so it is cut; a face of the
+  # same place drawn with no light by another line cuts the edge they share as it does.
+  def test_a_lit_line_and_one_with_no_light_cut_an_edge_their_faces_share_alike
+    faces = [WALL_FACE, FLOOR_FACE[:points]].map { |points| { points: points, picture: :plain } }
+    rules, (lit, unlit) = rules_and_requests(self.class.lit_and_unlit_game(WALL_AND_FLOOR, faces))
+    mine = rules.side_counts(lit, 0)[2]
+
+    assert_operator mine, :>, 1
+    assert_equal mine, rules.side_counts(unlit, 1)[0]
   end
 
   # A plain face has no texel a cut could put wrong, so one the chip can draw from its corners

@@ -73,8 +73,29 @@ class TestPS1LitPace < Minitest::Test
     end
   end
 
+  # Lit balls of one colour, a few dozen faces each, near enough that their faces cover a fair
+  # part of the screen.
+  BALLS = VBlank.game("LIT BALLS", consoles: %i[ps1]) do
+    screen :bitmap, tear_free: true
+    shading :fade, colors: [0x7FFF, 0], levels: Array.new(32) { [1, 1] }
+    place :ball, shading: :fade do
+      ball radius: 1.2, color: :white
+    end
+    eye = viewer :eye, at: [0.0, 0.0, 0.0]
+    spin = viewer :spin, at: [0.0, 0.0, 0.0]
+    game_loop do
+      spin.turn :right, by: 7
+      spin.turn :down, by: 3
+      clear_screen :black
+      repeat(5) { |k| draw_place :ball, seen_by: eye, at: [(k * 0.3) - 0.5, 0.0, 4.0], facing: spin.facing }
+    end
+  end
+
   # The most cycles a pass of the lit wall may take.
   MOST_LIT_CYCLES = 480_000
+
+  # The most cycles a pass of the lit balls may take: under half a frame.
+  MOST_BALLS_CYCLES = 225_000
 
   # Lit, a pass takes the frames it takes unlit, and the processor's time stays within its budget.
   def test_lighting_a_wall_across_28_levels_costs_no_frame_and_within_budget
@@ -83,6 +104,15 @@ class TestPS1LitPace < Minitest::Test
 
     assert_equal unlit.passes_by_frames, lit.passes_by_frames
     assert_operator busy_cycles(lit), :<, MOST_LIT_CYCLES
+  end
+
+  # A ball's faces are small and of one colour, so they need next to no cutting for their light.
+  def test_lit_balls_fit_a_frame_within_budget
+    rom = BALLS.build_rom(console: :ps1, out: StringIO.new, err: StringIO.new, profile: false)
+    result = rom.profile(out: StringIO.new, frames: 60, settle: 5)
+
+    assert_equal [1], result.passes_by_frames.keys
+    assert_operator busy_cycles(result), :<, MOST_BALLS_CYCLES
   end
 
   # The cycles the processor was at work for, a pass.
