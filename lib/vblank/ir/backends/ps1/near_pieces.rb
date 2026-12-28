@@ -1,0 +1,306 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class PS1
+        # A near face in perspective cut into equal pieces in its own space, worked out in Ruby:
+        # the rules the maths chip's loop is to follow, number for number. Nothing is drawn by
+        # them yet: PlaceFaces mixes them in and draws near faces by FacePieces' cells.
+        #
+        # ### Why a near face is cut
+        #
+        # The chip steps a picture straight across a triangle (psx-spx, "GPU Render Polygon
+        # Commands"), so a face whose depth changes a lot for its size bends its picture. Cut into
+        # pieces, each bends it less. Pieces equal in the face's own space fall on whole texels of
+        # a picture whose sides are powers of two, and their corners are points the chip turns, so
+        # cutting one costs no divide.
+        #
+        # ### How many pieces
+        #
+        # A face is cut into 1, 2, 4 or 8 pieces each way. Each edge's count comes from its own two
+        # points alone (.side_count), so two faces sharing an edge count it alike. A picture
+        # stepped straight across a piece +length+ / n long, whose depth changes by +change+ / n at
+        # +depth+ ahead, lands furthest off at its middle, by about length * change / (4 n² depth²)
+        # of the piece's own space, which the focal length over the depth puts on the screen. So n
+        # is the least count with n² depth² at least the change of depth times the edge's weight,
+        # the weight being its length times the focal length over four times the pixels allowed
+        # (.edge_weight), worked out when the program is built. The depth is the nearer end's,
+        # held to the near limit and to how near the edge can be while it is on the screen
+        # (.nearest_to_side).
+        #
+        # A face takes the larger count of the two edges running each way. On the edge with the
+        # smaller one, each point is moved back to the nearest of its coarser points
+        # (.side_point), so the outer pieces close onto the edge as its other face cuts it.
+        #
+        # ### The points
+        #
+        # Point j of n between two corners is (a (n - j) + b j) / n, each number rounded down
+        # (.point_between): the same from either end, and every other point of a count of 2 n.
+        #
+        # ### What is sent
+        #
+        # Each piece, row by row from the face's first corner, as a quadrangle given to the chip in
+        # the order 1, 0, 2, 3, as a whole face is. A piece wholly behind the near limit, or whole
+        # and wholly past one side of the window, is left out. A piece crossing the near limit, or
+        # with a corner outside the box or past what the chip can turn, is cut and clipped by the
+        # processor and sent as triangles (FacePieces). A face with no marked corner is told front
+        # or back once, as a whole; one with a marked corner, piece by piece.
+        module NearPieces
+          # The pixels a picture may be off, and on a line the interpreter works out at every pixel.
+          ALLOWED_PIXELS = 2
+          EVERY_PIXEL_ALLOWED_PIXELS = 1
+
+          # The counts short of the finest a side is cut into, and the finest.
+          COARSE_COUNTS = [1, 2, 4].freeze
+          FINEST_COUNT = 8
+
+          # A depth and a change of depth are held to the most the chip's depth holds, so a depth
+          # squared is a word.
+          MOST_COUNTED_DEPTH = 0xFFFF
+
+          # The fraction bits of a screen ratio (.screen_ratio).
+          SCREEN_RATIO_BITS = 16
+
+          # One piece of a face: the triangles the chip is sent for it, none for a piece left out,
+          # and +slow+ for one the processor cuts.
+          Piece = Data.define(:triangles, :slow)
+
+          # A piece's corner before the chip turns it: its point in the shape's own space, packed
+          # as the chip takes it, its texel on the picture and its light.
+          Corner = Data.define(:vector, :u, :v, :light)
+
+          module_function
+
+          # The pixels a picture in perspective with +spans+ may be off.
+          def allowed_pixels(spans) = spans == 1 ? EVERY_PIXEL_ALLOWED_PIXELS : ALLOWED_PIXELS
+
+          # The weight of the edge from +from+ to +to+, two packed points, under +focal+ (in
+          # sixteenths of a pixel): its length times the focal length over four times +allowed+
+          # pixels, the length and the whole each rounded up.
+          def edge_weight(from, to, focal:, allowed:)
+            squared = from.zip(to).sum { |a, b| (a - b) * (a - b) }
+            length = Integer.sqrt(squared)
+            length += 1 if length * length < squared
+            over = PlaceDrawing::SUBPIXEL * 4 * allowed
+            ((length * focal) + over - 1) / over
+          end
+
+          # What a point's distance to the side is multiplied by to give the depth at which it
+          # comes on to the screen: the chip's projection distance over the pixels from the middle
+          # to the screen's farther edge, with SCREEN_RATIO_BITS of fraction. +middle+ is in
+          # sixteenths of a pixel and +size+ the screen's in pixels.
+          def screen_ratio(distance, middle, size)
+            reach = [middle, (size * PlaceDrawing::SUBPIXEL) - middle].max
+            (distance * PlaceDrawing::SUBPIXEL << SCREEN_RATIO_BITS) / reach
+          end
+
+          # How many pieces the edge from +from+ to +to+ (PlaceFaces::KeptPoint) is cut into, with
+          # its +weight+, the screen's +ratios+ across and down, and +near+, the near limit as a
+          # depth. One for an edge wholly behind the near limit.
+          def side_count(from, to, weight, ratios, near)
+            return 1 if from.behind? && to.behind?
+
+            ends = [from.turned, to.turned]
+            to_side = ratios.each_with_index.map { |ratio, axis| nearest_to_side(ends[0][axis], ends[1][axis], ratio) }
+            depth = [ends.map { |turned| turned[2] }.min, near, *to_side].max.clamp(0, MOST_COUNTED_DEPTH)
+            change = (ends[0][2] - ends[1][2]).abs.clamp(0, MOST_COUNTED_DEPTH)
+            COARSE_COUNTS.find { |count| count * count * depth * depth >= change * weight } || FINEST_COUNT
+          end
+
+          # The nearest an edge whose ends lie +first+ and +second+ to the same side of the viewer
+          # can be while it is on the screen; nought for one whose ends lie either side.
+          def nearest_to_side(first, second, ratio)
+            return 0 unless (first.positive? && second.positive?) || (first.negative? && second.negative?)
+
+            ([first.abs, second.abs].min * ratio) >> SCREEN_RATIO_BITS
+          end
+
+          # Point +at+ of +count+ (a power of two) from +from+ to +to+, lists of numbers alike:
+          # each rounded down.
+          def point_between(from, to, at, count)
+            shift = count.bit_length - 1
+            from.zip(to).map { |a, b| ((a * (count - at)) + (b * at)) >> shift }
+          end
+
+          # Point +at+ of +count+ along a side whose own count is +own+: moved back to the nearest
+          # of its own points.
+          def side_point(from, to, at, count, own) = point_between(from, to, at - (at % (count / own)), count)
+
+          # The points of a face with +corners+, a list of numbers each, cut as its +counts+ (top,
+          # right, bottom and left, as its corners go round) say: a row of points for each row of
+          # pieces and one more, each row from the left side to the right.
+          def grid(corners, counts)
+            top, right, bottom, left = counts
+            columns = [top, bottom].max
+            rows = [left, right].max
+            (0..rows).map do |row|
+              ends = [point_between(corners[0], corners[3], row, rows), point_between(corners[1], corners[2], row, rows)]
+              (0..columns).map do |column|
+                if row.zero? then side_point(corners[0], corners[1], column, columns, top)
+                elsif row == rows then side_point(corners[3], corners[2], column, columns, bottom)
+                elsif column.zero? then side_point(corners[0], corners[3], row, rows, left)
+                elsif column == columns then side_point(corners[1], corners[2], row, rows, right)
+                else point_between(*ends, column, columns)
+                end
+              end
+            end
+          end
+
+          public
+
+          # ### A drawing
+
+          # The triangles the chip is sent for +request+ with its near faces in equal pieces, in
+          # order.
+          def triangles_in_pieces(request)
+            turned = turn_points(request, viewer_in_shape(request))
+            face_numbers(request).flat_map do |number|
+              face = PlaceFaces::Face.read(request.faces, number)
+              next face_triangles(request, face, turned) unless cut_in_pieces?(request, face, turned)
+
+              face_in_pieces(request, face, turned).flat_map(&:triangles)
+            end
+          end
+
+          # The pieces (Piece) face +number+ of +request+ is sent as, or nil for one not cut into
+          # equal pieces: sent whole, or seen with no perspective.
+          def pieces(request, number)
+            turned = turn_points(request, viewer_in_shape(request))
+            face = PlaceFaces::Face.read(request.faces, number)
+            face_in_pieces(request, face, turned) if cut_in_pieces?(request, face, turned)
+          end
+
+          # The count of each side of face +number+ of +request+: top, right, bottom and left.
+          def side_counts(request, number)
+            turned = turn_points(request, viewer_in_shape(request))
+            counts_of(request, PlaceFaces::Face.read(request.faces, number), turned)
+          end
+
+          # The points face +number+ of +request+ is cut at, a row of packed points each.
+          def piece_points(request, number)
+            turned = turn_points(request, viewer_in_shape(request))
+            face = PlaceFaces::Face.read(request.faces, number)
+            grid_of(request, face, turned).map { |row| row.map(&:vector) }
+          end
+
+          private
+
+          def cut_in_pieces?(request, face, turned)
+            return false if request.view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
+
+            picture = shape_of(request.pictures[picture_number(request, face)].first)
+            !sent_as_one?(request, face, picture, turned) && !always_clipped?(request.line, face, picture)
+          end
+
+          def counts_of(request, face, turned)
+            view = request.view
+            corners = face.points.map { |point| turned.points[point] }
+            vectors = face.points.map { |point| turned.vectors[point] }
+            distance = PlaceFaces.projection_distance(view.focal)
+            ratios = [[view.middle_x, FacePieces::SCREEN_WIDTH], [view.middle_y, FacePieces::SCREEN_HEIGHT]]
+                       .map { |middle, size| NearPieces.screen_ratio(distance, middle, size) }
+            near = PlaceFaces.near_depth(view.near, turned.bits)
+            allowed = NearPieces.allowed_pixels(view.perspective)
+            [[0, 1], [1, 2], [3, 2], [0, 3]].map do |a, b|
+              weight = NearPieces.edge_weight(vectors[a], vectors[b], focal: view.focal, allowed: allowed)
+              NearPieces.side_count(corners[a], corners[b], weight, ratios, near)
+            end
+          end
+
+          # The grid of +face+ (.grid) as Corners.
+          def grid_of(request, face, turned)
+            picture = shape_of(request.pictures[picture_number(request, face)].first)
+            lights = levels_of(request).zero? ? [0, 0, 0, 0] : PlaceFaces.corner_lights(face, request.point_lights)
+            corners = face.points.zip(texels(face, picture), lights).map do |point, (u, v), light|
+              [*turned.vectors[point], u, v, light]
+            end
+            NearPieces.grid(corners, counts_of(request, face, turned)).map do |row|
+              row.map { |x, y, z, u, v, light| Corner.new(vector: [x, y, z], u: u, v: v, light: light) }
+            end
+          end
+
+          def face_in_pieces(request, face, turned)
+            corners = face.points.map { |point| turned.points[point] }
+            return [] if corners.all?(&:behind?)
+
+            marked = corners.any?(&:mark)
+            return [] unless marked || front?(request.view, corners)
+
+            grid = grid_of(request, face, turned)
+            chip = configured_gte(request.view, viewer_in_shape(request), PlaceFaces.middle_of(request.points),
+                                  turned.bits)
+            near = PlaceFaces.near_depth(request.view.near, turned.bits)
+            kept = grid.map { |row| row.map { |corner| turn_point(chip, corner.vector, near) } }
+            number = picture_number(request, face)
+            (0...(grid.length - 1)).flat_map do |row|
+              (0...(grid[row].length - 1)).map do |column|
+                around = [[row, column], [row, column + 1], [row + 1, column + 1], [row + 1, column]]
+                send_piece(request, number, around.map { |i, j| grid[i][j] }, around.map { |i, j| kept[i][j] },
+                           marked: marked, bits: turned.bits)
+              end
+            end
+          end
+
+          # The piece of picture +number+ with +corners+ (Corner) turned to +points+, in the order
+          # the face's corners go round. +marked+ is whether a corner of the whole face has a mark.
+          def send_piece(request, number, corners, points, marked:, bits:)
+            left_out = Piece.new(triangles: [], slow: false)
+            return left_out if points.all?(&:behind?)
+
+            if points.none?(&:mark)
+              return left_out if past_window?(points, request.clip)
+
+              if points.all? { |point| drawable_by_chip?(point) }
+                return left_out unless !marked || front?(request.view, points)
+
+                return Piece.new(triangles: piece_quad(request, number, corners, points), slow: false)
+              end
+            end
+            Piece.new(triangles: cut_piece(request, number, corners, points, marked: marked, bits: bits), slow: true)
+          end
+
+          # Does a piece with unmarked +points+ lie wholly past one side of +clip+, so that it draws
+          # nothing? The chip draws from a shape's left edge up to its right one, and from its top
+          # down to its bottom, the far one of each left out.
+          def past_window?(points, clip)
+            left, top, right, bottom = clip
+            across, down = points.map { |point| [point.x, point.y] }.transpose
+            across.max <= left || across.min >= right || down.max <= top || down.min >= bottom
+          end
+
+          def piece_quad(request, number, corners, points)
+            sent = points.zip(corners).map { |point, corner| [point.x, point.y, corner.u, corner.v] }
+            levels = levels_of(request)
+            unless levels.zero?
+              colors = corners.map { |corner| FacePieces.corner_color(FacePieces.corner_shade(corner.light, levels)) }
+              sent = sent.zip(colors).map { |corner, color| [*corner, color] }
+            end
+            c0, c1, c2, c3 = sent
+            [PlaceFaces::SentTriangle.new(picture: number, corners: [c1, c0, c2]), PlaceFaces::SentTriangle.new(picture: number, corners: [c0, c2, c3])]
+          end
+
+          # A piece the processor cuts at the near limit and clips to the box, as a face with no
+          # perspective is (FacePieces).
+          def cut_piece(request, number, corners, points, marked:, bits:)
+            view = request.view
+            held = corners.map { |corner| [corner.u << 16, corner.v << 16, corner.light] }
+            list = if points.none?(&:mark)
+                     points.zip(held).map { |point, (u, v, light)| [point.x * 16, point.y * 16, u, v, 0, light] }
+                   else
+                     cut_at_near(view, points, held, bits)
+                   end
+            return [] if list.length < 3
+            return [] if marked && view.both_sides != 1 && !polygon_area(list).positive?
+
+            picture = request.pictures[number].first
+            FacePieces.triangles(corners: list, edges: request.clip, spans: Nodes::FillFace::PERSPECTIVE_NONE,
+                                 width: picture.width, height: picture.height, levels: levels_of(request),
+                                 box: PlaceFaces::BOX)
+                      .map { |triangle| PlaceFaces::SentTriangle.new(picture: number, corners: triangle.corners) }
+          end
+        end
+      end
+    end
+  end
+end

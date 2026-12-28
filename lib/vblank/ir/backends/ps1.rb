@@ -22,6 +22,7 @@ require_relative "ps1/adpcm"
 require_relative "ps1/sound_memory"
 require_relative "ps1/spu_writes" # what each sound is on the sound chip, before the runtime that writes it
 require_relative "ps1/music" # the song table, before the player that reads it
+require_relative "ps1/near_pieces" # a near face cut into equal pieces, by the rules in Ruby
 require_relative "ps1/place_faces" # the chip's face loop's rules, before the runtime writing it
 require_relative "ps1/runtime"
 require_relative "ps1/spu_tables" # the sound chip's numbers and loops a computer's build made as the PlayStation plays

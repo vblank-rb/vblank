@@ -68,6 +68,8 @@ module VBlank
         # draws any quadrangle (psx-spx, "GPU Render Polygon Commands"). The other consoles fill
         # the four corners as one polygon.
         class PlaceFaces
+          include NearPieces
+
           MOST_TRIANGLE_WIDTH = FacePieces::MOST_TRIANGLE_WIDTH
           MOST_TRIANGLE_HEIGHT = FacePieces::MOST_TRIANGLE_HEIGHT
 
@@ -324,9 +326,13 @@ module VBlank
           # the faces its list names, in the list's order, a number that names no face left out.
           def triangles(request)
             turned = turn_points(request, viewer_in_shape(request))
+            face_numbers(request).flat_map { |number| face_triangles(request, Face.read(request.faces, number), turned) }
+          end
+
+          # The numbers of the faces a drawing draws, in order.
+          def face_numbers(request)
             every = 0...(request.faces.length / PlaceDrawing::FACE_STRIDE)
-            numbers = request.face_list&.select { |number| every.cover?(number) } || every
-            numbers.to_a.flat_map { |number| face_triangles(request, Face.read(request.faces, number), turned) }
+            (request.face_list&.select { |number| every.cover?(number) } || every).to_a
           end
 
           # Every point of +request+'s shape as the drawing keeps it (KeptPoint), in the points'
