@@ -172,6 +172,46 @@ module VBlank
       # box size: 1.0, picture: :crate                                      # a cube
       # ```
       #
+      # A crate on a slab, with the viewer going round it:
+      #
+      # ```ruby picture=loop frames=240
+      # VBlank.game "BOX", consoles: %i[gba ps1] do
+      #   screen :bitmap, tear_free: true
+      #   image :crate, "o" => rgb(13, 7, 3),
+      #                 "+" => rgb(24, 16, 8) do
+      #     <<~WOOD
+      #       oooooooo
+      #       o++++++o
+      #       oooooooo
+      #       o++++++o
+      #       o++++++o
+      #       oooooooo
+      #       o++++++o
+      #       oooooooo
+      #     WOOD
+      #   end
+      #   place :yard do
+      #     # a slab, its top at height 0
+      #     box size: [2.4, 0.3, 2.4],
+      #         at: [0.0, -0.15, 0.0],
+      #         color: rgb(20, 22, 24)
+      #     # a crate standing on it
+      #     box size: 1.2, at: [0.0, 0.6, 0.0],
+      #         picture: :crate
+      #   end
+      #   middle = [0.0, 0.2, 0.0]
+      #   eye = viewer :eye, at: [2.0, 1.9, -2.0]
+      #   eye.look_at middle
+      #   once_a_frame do
+      #     eye.orbit :left, around: middle, by: 1.5
+      #   end
+      #   game_loop do
+      #     clear_screen rgb(3, 4, 7)
+      #     draw_place :yard, seen_by: eye
+      #   end
+      # end
+      # ```
+      #
       # * `size:` - how far it is across, up and ahead, as `[across, up, ahead]`, or one number for
       #   a cube.
       # * `at:` - where the middle of the box is, `[x, y, z]`.
@@ -203,6 +243,63 @@ module VBlank
       # disc radius: 0.4, height: 0.3, picture: :crown, color: :red   # a king: the crown on top
       # ```
       #
+      # A checkers piece hops to the next square and back, beside a king:
+      #
+      # ```ruby picture=loop frames=120
+      # VBlank.game "KING", consoles: %i[gba ps1] do
+      #   screen :bitmap, tear_free: true
+      #   image :crown, "r" => :red,
+      #                 "y" => :yellow do
+      #     <<~CROWN
+      #       rrrrrrrr
+      #       rrrrrrrr
+      #       ryryyryr
+      #       ryyyyyyr
+      #       ryyyyyyr
+      #       ryyyyyyr
+      #       rrrrrrrr
+      #       rrrrrrrr
+      #     CROWN
+      #   end
+      #   place :board do
+      #     box size: [3.0, 0.2, 2.0],
+      #         at: [0.0, -0.1, 0.0],
+      #         color: rgb(25, 20, 13)
+      #     # three dark squares on it
+      #     3.times do |n|
+      #       box size: [1.0, 0.02, 1.0],
+      #           at: [n - 1.0, 0.0, n % 2 - 0.5],
+      #           color: rgb(8, 5, 4)
+      #     end
+      #   end
+      #   place :piece do
+      #     disc radius: 0.4, height: 0.16,
+      #          color: :red
+      #   end
+      #   place :king do
+      #     # taller, with a crown on its top
+      #     disc radius: 0.4, height: 0.32,
+      #          picture: :crown, color: :red
+      #   end
+      #   eye = viewer :eye, at: [0.0, 2.2, -1.9]
+      #   eye.look_at [0.0, 0.0, 0.0]
+      #   frame = 0
+      #   once_a_frame { frame = (frame + 1) % 120 }
+      #   game_loop do
+      #     # half a second to hop, half to rest
+      #     hop = [frame % 60, 30].min / 30.0
+      #     up = hop * (1 - hop) * 2
+      #     hop = 1 - hop if frame >= 60
+      #     clear_screen rgb(3, 4, 7)
+      #     draw_place :board, seen_by: eye
+      #     draw_place :piece, seen_by: eye,
+      #                at: [hop - 1, up, hop - 0.5]
+      #     draw_place :king, seen_by: eye,
+      #                at: [1.0, 0.0, -0.5]
+      #   end
+      # end
+      # ```
+      #
       # * `radius:` - from its middle out to its edge.
       # * `height:` - how tall it is.
       # * `at:` - where the middle of its bottom is, `[x, y, z]`, so a disc at height 0 stands on
@@ -229,6 +326,45 @@ module VBlank
       #
       # ```ruby
       # ball radius: 0.5, color: :blue
+      # ```
+      #
+      # A bouncing ball. The shading blends the light smoothly over it, so that it looks round:
+      #
+      # ```ruby picture=loop frames=60
+      # VBlank.game "BALL", consoles: %i[gba ps1] do
+      #   screen :bitmap, tear_free: true
+      #   # 32 blues, from dark to light: at light
+      #   # level n, the ball's color is blue n
+      #   blues = Array.new(32) do |n|
+      #     rgb(n / 3, n * 2 / 3, n)
+      #   end
+      #   shading :smooth, colors: blues,
+      #           levels: Array.new(32) { |n|
+      #             [n] * 32
+      #           }
+      #   place :ball, shading: :smooth do
+      #     ball radius: 0.5, sides: 16,
+      #          color: blues.last
+      #   end
+      #   place :floor do
+      #     box size: [2.4, 0.2, 2.4],
+      #         at: [0.0, -0.1, 0.0],
+      #         color: rgb(25, 20, 13)
+      #   end
+      #   eye = viewer :eye, at: [0.0, 1.8, -2.4]
+      #   eye.look_at [0.0, 0.6, 0.0]
+      #   frame = 0
+      #   once_a_frame { frame = (frame + 1) % 60 }
+      #   game_loop do
+      #     # up and down again in a second
+      #     time = frame / 60.0
+      #     height = time * (1 - time) * 4
+      #     clear_screen rgb(3, 4, 7)
+      #     draw_place :floor, seen_by: eye
+      #     draw_place :ball, seen_by: eye,
+      #                at: [0.0, height + 0.5, 0.0]
+      #   end
+      # end
       # ```
       #
       # * `radius:` - from its middle out to its surface.
