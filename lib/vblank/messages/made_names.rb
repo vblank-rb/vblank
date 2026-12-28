@@ -74,6 +74,16 @@ module VBlank
                      unlink: "taking a thing of %s out of its order",
                      setup_fill: "putting the things setup made in %s, before the game loop" }.freeze
 
+      # What a report calls each of the routines that draw a run of shapes drawn at a spot
+      # (IR::PlaceRun), by its part's name less its number.
+      RUN_JOBS = { draw: "drawing the shapes draw_place sorts, farthest first",
+                   record: "noting a shape for draw_place to draw in its turn",
+                   viewer: "starting a new sort where draw_place is given another viewer",
+                   order: "putting the shapes draw_place sorts in order",
+                   draw_thing: "drawing one of the shapes draw_place sorts",
+                   keep_thing: "keeping the faces of a shape draw_place sorts",
+                   send_faces: "drawing the kept faces of draw_place, farthest first" }.freeze
+
       PLACES_WORDS = "finding where each save_data record lives in save memory"
       DIGIT_WORDS = ->(parts) { "drawing a draw_number's digits (:#{parts[:font]})" }
 
@@ -258,6 +268,10 @@ module VBlank
         # An Array of face numbers the game never changes, given to `draw_place faces:`, as the
         # list it is drawn from.
         fixed_faces: Kind.new(spelling: "__fixed_faces_%{number}", parts: { number: "\\d+" }, words: nil),
+        # The parts of a run of shapes drawn at a spot (IR::PlaceRun): its lists, variables and
+        # the routine that draws it.
+        run_part: Kind.new(spelling: "__run_%{part}", parts: { part: PLAIN },
+                           words: ->(parts) { RUN_JOBS[parts[:part].sub(/_\d+\z/, "").to_sym] }),
         # The twelve variables a viewer is (DSL::Viewer).
         viewer_part: Kind.new(spelling: "__viewer_%{viewer}__%{part}", parts: { viewer: POOL, part: PLAIN }, words: nil),
         # The table of sines every viewer turned by a worked-out angle reads (IR::ViewerMotion::SINES).
@@ -325,6 +339,7 @@ module VBlank
         when :tile_pictures_part then "tile_pictures :#{parts[:group]}"
         when :draw_order then "draw_in_order ##{parts[:number]}"
         when :place_part then "place :#{parts[:place]}"
+        when :run_part then "the faces draw_place keeps to draw farthest first"
         when :start_list then "the copy start_over keeps of #{collection_words(parts[:list], arrays)}"
         when :fixed_faces then "an Array given to `draw_place` as faces:"
         when :saved_number then "the numbers that methods calling themselves keep"

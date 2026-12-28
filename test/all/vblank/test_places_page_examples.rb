@@ -17,7 +17,7 @@ class TestPlacesPageExamples < Minitest::Test
   SKY = "A sky behind the place"
 
   # The lines of the trees' example the tests below change, to look at one thing at a time.
-  ALL_TREES = "trees = [Tree.new(-2.0, 1.0, 0.0), Tree.new(0.0, 3.0, 0.0), Tree.new(2.0, -1.0, 0.0)]"
+  ALL_TREES = "trees = [Tree.new(-2.0, 1.0), Tree.new(0.0, 3.0), Tree.new(2.0, -1.0)]"
   CAMERA = "eye = viewer :eye, at: [0.0, 4.0, -8.0]"
 
   # The trunk, rgb(16, 9, 3).
@@ -69,7 +69,7 @@ class TestPlacesPageExamples < Minitest::Test
     assert_operator before[hills].uniq.length, :>, 1, "the row crosses the hills' outline"
   end
 
-  private def one_tree(x, z) = { ALL_TREES => "trees = [Tree.new(#{x}, #{z}, 0.0)]" }
+  private def one_tree(x, z) = { ALL_TREES => "trees = [Tree.new(#{x}, #{z})]" }
 
   # The pixels of the screen a tree is drawn in, each [across, down] with its color.
   private def tree_pixels(screen)

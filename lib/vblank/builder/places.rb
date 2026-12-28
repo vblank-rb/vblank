@@ -267,6 +267,13 @@ module VBlank
       # `facing:`. Each drawing stands it afresh, so one shape is drawn as many times a pass as the
       # game likes.
       #
+      # Shapes drawn at a spot or turned, one after another, are drawn farthest first, so a near
+      # one covers a far one in whatever order the game draws them. A run of them ends at the next
+      # line that paints anything else, and at the end of the pass, and each is drawn as it stood on
+      # its own line. Shapes near enough to reach into each other are sorted face by face. A shape
+      # apart from every other, and a place drawn where it was declared, are drawn in the order of
+      # their faces.
+      #
       # * `name` - the place's name.
       # * `seen_by:` - the viewer.
       # * `perspective:` - how a picture is laid across a face that leans away. The default works
@@ -287,10 +294,13 @@ module VBlank
       # * `at:` - where the shape's own middle stands now, as `[x, y, z]`.
       # * `facing:` - which way the shape's own arrows point, as `viewer` takes them. `bot.facing`
       #   hands a viewer's over.
+      # * `sorted:` - `false` to draw a shape given `at:` or `facing:` where the game writes it,
+      #   not sorted with the shapes drawn before and after it.
       def draw_place(name, seen_by:, perspective: PERSPECTIVE_NOT_GIVEN, near: NEAR, view_angle: VIEW_ANGLE, both_sides: false,
-                     faces: nil, window: nil, lit: true, at: nil, facing: nil)
+                     faces: nil, window: nil, lit: true, at: nil, facing: nil, sorted: nil)
         DSL::Condition.refuse_as_option!(:draw_place, :both_sides, both_sides)
         DSL::Condition.refuse_as_option!(:draw_place, :lit, lit)
+        DSL::Condition.refuse_as_option!(:draw_place, :sorted, sorted)
         shape = known_place(name, "draw_place")
         refuse_unknown_viewer!(name, seen_by)
         perspective = default_perspective(shape) if PERSPECTIVE_NOT_GIVEN.equal?(perspective)
@@ -303,6 +313,7 @@ module VBlank
         refuse_place_on_plain_screen!(name)
         stance = make_stance("draw_place", name, at, facing)
         refuse_pack_place_moved!("draw_place", shape) if stance
+        refuse_bad_sorted!(name, sorted, stance)
 
         drawing = place_drawing(shape)
         place_draw_routines(drawing)
@@ -311,10 +322,12 @@ module VBlank
         drawn = faces ? drawing.listed_statements(faces.name) : [Build.call(drawing.routine)]
         drawn = [*place_clip(drawing, view, window_nodes), drawing.count_statement, *drawn]
         drawn = place_in_view_test(drawing, shape, drawn) if stance
-        record(Build.draw_place(name, seen_by.name, *place_handover(drawing, seen_by, view, stance), *drawn,
-                                perspective: perspective, near: view.near, view_angle: view_angle,
-                                both_sides: both_sides == true, faces: faces&.name, window: window_nodes,
-                                **place_request(shape, view, stance)))
+        line = record(Build.draw_place(name, seen_by.name, *place_handover(drawing, seen_by, view, stance), *drawn,
+                                       perspective: perspective, near: view.near, view_angle: view_angle,
+                                       both_sides: both_sides == true, faces: faces&.name, window: window_nodes,
+                                       **place_request(shape, view, stance)))
+        note_sorted_line(line, PlaceRuns::SortedLine.new(shape: shape, drawing: drawing, view: view, viewer: seen_by)) if stance && sorted != false
+        line
       end
 
       # Finds where a point of a place lands on the screen as a viewer sees it, worked out as the
@@ -458,6 +471,16 @@ module VBlank
         end
       end
 
+      def refuse_bad_sorted!(name, sorted, stance)
+        unless [nil, true, false].include?(sorted)
+          raise ArgumentError, "draw_place :#{name} was given sorted: #{sorted.inspect}. To fix this, give true or false."
+        end
+        return unless sorted == true && stance.nil?
+
+        raise ArgumentError, "draw_place :#{name} was given sorted: true, but no at: or facing:. Only a shape drawn " \
+                             "at a spot or turned is sorted with the others. To fix this, give at: [0, 0, 0] too."
+      end
+
       def refuse_unknown_spot_point!(shape, point)
         return if point.is_a?(DSL::Value) && !point.fraction?
         return if point.is_a?(Integer) && point.between?(0, shape.point_count - 1)
@@ -597,8 +620,10 @@ module VBlank
       end
 
       # The drawing of +shape+, its variables declared the first time the game draws it or asks
-      # where one of its points lands.
-      def place_drawing(shape)
+      # where one of its points lands. With +keep+, the routine its faces are handed to instead of
+      # being filled, and with +held+, the lists read in place of its slots and lights
+      # (IR::PlaceDrawing).
+      def place_drawing(shape, keep: nil, held: nil)
         drawing = IR::PlaceDrawing.new(shape.name, faces: shape.face_count, points: shape.point_count,
                                                    pictures: shape.drawn_pictures, shading: shape.shading,
                                                    point_lights: shape.point_lights&.name,
@@ -606,7 +631,7 @@ module VBlank
                                                    outcode_test: !@console.face_fill_skips_outside_window,
                                                    fill_by_row_middles: @console.face_fill_by_row_middles,
                                                    faces_used: shape.faces_used_table,
-                                                   numbers_held: shape.from_pack?)
+                                                   numbers_held: shape.from_pack?, keep: keep, held: held)
         @place_variables ||= {}
         @place_variables[shape.name] ||= drawing.variables.each { |variable| ensure_var(variable) }
         drawing

@@ -177,13 +177,14 @@ module VBlank
           end
 
           # Why the chip's loop does not draw the `draw_place` +line+ of a shape of +points+ (three
-          # numbers each), empty where it does. +:pack+ is what the line asks for and the loop
-          # does not do yet; +:points+ and +:size+ are what the chip cannot hold; +:numbers+ is a
-          # faces table, +faces+, naming what the place does not have
+          # numbers each), empty where it does. +:pack+ and +:in_run+ are what the line asks for and
+          # the loop does not do yet; +:points+ and +:size+ are what the chip cannot hold;
+          # +:numbers+ is a faces table, +faces+, naming what the place does not have
           # (.face_numbers_out_of_range?).
           def self.slow_reasons(line, points, faces)
             view = line.view
             asked = { pack: line.faces_used,
+                      in_run: line.in_run,
                       points: points.length / PlaceDrawing::POINT_STRIDE > MOST_POINTS,
                       numbers: face_numbers_out_of_range?(line, points, faces) }
             reasons = asked.filter_map { |reason, holds| reason if holds }

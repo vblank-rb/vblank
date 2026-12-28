@@ -110,6 +110,10 @@ module VBlank
       Request = Data.define(:line, :view, :viewer, :stance, :clip, :points, :faces, :face_list, :faces_used, :slots,
                             :point_lights, :pictures, :shading)
 
+      # The lists a drawing reads in place of its place's picture slots and point lights, by name;
+      # nil where it reads the place's own.
+      Held = Data.define(:slots, :point_lights)
+
       # The name of +part+ of place +place+ (a table, a list, a variable or a routine).
       def self.name_of(place, part) = Messages::MadeNames.make(:place_part, place: place, part: part)
 
@@ -131,8 +135,14 @@ module VBlank
       # its faces are drawn, held to 0 to +faces+ as each drawing starts. Its numbers are the
       # player's, so +numbers_held+ holds each point number and picture slot a face names to those the
       # place has as it is read: a wrong number draws a wrong face, never stops the game.
+      #
+      # +keep+ names a routine each face is handed to instead of being filled, for a shape drawn in
+      # a run (IR::PlaceRun). +held+ (a Held) names the lists such a shape's drawing reads in place
+      # of the slots and the lights, copies taken at its line. A drawing with either has its own
+      # drawing and face routines and shares the rest.
       def initialize(place, faces:, points:, pictures:, shading: nil, point_lights: nil, corners_in_a_loop: false,
-                     outcode_test: true, fill_by_row_middles: false, faces_used: nil, numbers_held: false)
+                     outcode_test: true, fill_by_row_middles: false, faces_used: nil, numbers_held: false, keep: nil,
+                     held: nil)
         @place = place
         @faces = faces
         @points = points
@@ -144,10 +154,13 @@ module VBlank
         @corners_in_a_loop = corners_in_a_loop
         @outcode_test = outcode_test
         @fill_by_row_middles = fill_by_row_middles
+        @keep = keep
+        @held = held
       end
 
-      def routine = name(:draw)
-      def face_routine = name(:face_drawing)
+      def routine = name(:"draw#{"_kept" if @keep}#{"_held" if @held}")
+      def face_routine = name(:"face_drawing#{"_kept" if @keep}#{"_held" if @held}")
+      def keep_routine = name(:keeping)
       def corner_routine = name(:corner)
       def point_routine = name(:point_turning)
       def spot_routine = name(:spot)
@@ -155,7 +168,7 @@ module VBlank
       def handover_routine(number) = name(:"handover_#{number}")
       def points_table = name(:points)
       def faces_table = name(:faces)
-      def slots_list = name(:slots)
+      def slots_list = @held&.slots || name(:slots)
       def corners_list = name(:corners)
       def seen_list = name(:seen)
       def codes_list = name(:codes)
@@ -182,6 +195,7 @@ module VBlank
       # hold never matches a stamp again, so every point is turned afresh from then on: slower, never
       # wrong.
       SEEN_STRIDE = 6
+      SEEN_AHEAD = 2
       SEEN_ACROSS = 3
       SEEN_DOWN = 4
       SEEN_NEARNESS = 5
@@ -681,11 +695,19 @@ module VBlank
       # number that is not one of the place's faces is passed over. The list's length is read
       # once, as the drawing starts.
       def listed_statements(list)
+        [Build.repeat(Build.list_len(list), name(:listed),
+                      Build.set(face_name, Build.list_get(list, var(:listed))),
+                      *one_face_statements)]
+      end
+
+      # The variable holding the number of the face being drawn.
+      def face_name = name(:face)
+
+      # The face whose number is in the face variable drawn, where the place has one.
+      def one_face_statements
         face = var(:face)
         known = Build.binop(:and, Build.binop(:>=, face, 0), Build.binop(:<, face, face_count))
-        [Build.repeat(Build.list_len(list), name(:listed),
-                      Build.set(name(:face), Build.list_get(list, var(:listed))),
-                      Build.if_(known, Build.call(face_routine)))]
+        [Build.if_(known, Build.call(face_routine))]
       end
 
       # One face's statements, the face whose number is in the face variable: turned, cut,
@@ -966,7 +988,7 @@ module VBlank
       # #corner_light for the corner whose entry starts at +at+ and whose point's number is in +point+.
       def looped_corner_light(at, point)
         own = face_entry(Build.binop(:+, at, 3))
-        @point_lights ? Build.binop(:+, own, Build.list_get(@point_lights, var(point))) : own
+        lights_list ? Build.binop(:+, own, Build.list_get(lights_list, var(point))) : own
       end
 
       # Where the point whose number is in the spot's point variable lands, turned and projected
@@ -1058,7 +1080,22 @@ module VBlank
 
       def in_perspective = Build.binop(:!=, Build.var_ref(view_var(:perspective)), Nodes::FillFace::PERSPECTIVE_NONE)
 
+      # The statements of the routine a face of a run is handed to (#keep_routine): its depth, the
+      # average of how far ahead its four points are, then the face kept in +run+ (IR::PlaceRun).
+      def keep_statements(run)
+        depth = Array.new(CORNERS) do |k|
+          number = face_point(face_field(1 + (k * CORNER_FIELDS)))
+          ahead = Build.list_get(seen_list, Build.binop(:+, Build.binop(:*, number, SEEN_STRIDE), SEEN_AHEAD))
+          Build.shift_right(ahead, CORNERS.bit_length - 1)
+        end
+        [Build.set(run.depth_name, depth.reduce { |sum, part| Build.binop(:+, sum, part) }),
+         *run.keep_statements(picture: var(:picture), count: var(:count), corners: corners_list)]
+      end
+
       private
+
+      # The list of the light the game adds to each point, or nil.
+      def lights_list = @held&.point_lights || @point_lights
 
       def name(part) = self.class.name_of(@place, part)
 
@@ -1122,7 +1159,7 @@ module VBlank
       # it runs. The fill holds it to the lightest a corner can be.
       def corner_light(field, number)
         own = face_entry(face_field(field))
-        @point_lights ? Build.binop(:+, own, Build.list_get(@point_lights, number)) : own
+        lights_list ? Build.binop(:+, own, Build.list_get(lights_list, number)) : own
       end
 
       # The offset of the point whose place in the points table is in the point variable from the
@@ -1212,8 +1249,11 @@ module VBlank
         Build.binop(:or, Build.binop(:>, var(:area), 0), Build.binop(:==, Build.var_ref(view_var(:both_sides)), 1))
       end
 
-      # The fill of the corners in the corner list with the face's picture.
+      # The fill of the corners in the corner list with the face's picture, or, for a drawing whose
+      # faces are kept, the call that keeps it.
       def fill_statement
+        return Build.call(@keep) if @keep
+
         edges = CLIP_EDGES.map { |edge| Build.var_ref(clip_var(edge)) }
         perspective = Build.var_ref(view_var(:perspective))
         fill = Build.fill_face(@pictures, var(:picture), corners_list, var(:count), edges, perspective: perspective)

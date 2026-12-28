@@ -11,6 +11,8 @@ module VBlank
         points: "Its place has too many points.",
         point_lights: "The game adds items to its point lights, or takes items from them. Set " \
                       "them by point (`point_lights[point] = value`) to draw it the faster way.",
+        in_run: "Its faces are sorted with the faces of other shapes, which the faster way does " \
+                "not do yet. Give it `sorted: false` to draw it the faster way.",
         numbers: "A face names a point or a picture that the place does not have. Check the " \
                  "data that the pack unpacks.",
         size: "Its place is too big. A point can be 128 from the middle of the place. " \

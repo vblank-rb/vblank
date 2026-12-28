@@ -83,6 +83,7 @@ class TestMadeNames < Minitest::Test
     object_room_search: { part: :freed, room: :ball_room },
     color_face: { color: 31 },
     lit_shape_color: { color: 31 },
+    run_part: { part: :record_1 },
   }.freeze
 
   def test_every_kind_of_name_is_in_the_samples
@@ -125,6 +126,9 @@ class TestMadeNames < Minitest::Test
       MadeNames.make(:shared_rooms, number: 0, part: :let_go) => "taking back the room of a sprite that is not shown",
       MadeNames.make(:pool_part, pool: :guard, part: :remove) => "removing an instance of pool :guard",
       MadeNames.make(:pool_part, pool: :guard_walk, part: :unlink) => "taking an instance of pool :guard_walk out of its order",
+      MadeNames.make(:run_part, part: :draw) => "drawing the shapes draw_place sorts, farthest first",
+      MadeNames.make(:run_part, part: :record_11) => "noting a shape for draw_place to draw in its turn",
+      MadeNames.make(:run_part, part: :viewer_1) => "starting a new sort where draw_place is given another viewer",
       MadeNames.make(:setup_fill, list: :trail) => "filling list :trail a push at a time, before the game loop",
       MadeNames.make(:setup_fill, list: MadeNames.make(:pool_part, pool: :guard, part: :free)) =>
         "filling pool :guard a push at a time, before the game loop",
@@ -178,6 +182,7 @@ class TestMadeNames < Minitest::Test
     assert_equal "canvas :board", said.call(:canvas_part, canvas: :board, part: :pixels)
     assert_equal "draw_in_order #2", said.call(:draw_order, number: 2, part: :keys)
     assert_equal "list :trail", MadeNames.collection_words(:trail)
+    assert_equal "the faces draw_place keeps to draw farthest first", said.call(:run_part, part: :keys)
   end
 
   # The framework's own records are known by their exact names, so another one it may add, named
@@ -185,6 +190,20 @@ class TestMadeNames < Minitest::Test
   def test_only_the_frameworks_own_records_read_as_its_own
     assert_equal "save_data :_extra",
                  MadeNames.collection_words(MadeNames.make(:save_record, record: "_extra", piece: "stage"))
+  end
+
+  # A run's names are a part, some with a number, and a list held for a shape's line is named by
+  # the shape and a part. A shape can be called whatever a run's part is called.
+  def test_a_runs_names_are_never_one_another_or_a_shapes
+    parts = %i[draw record_1 record_11 viewer_1 viewer_11 held lines held_faces]
+    shapes = %i[run run_record record record_1 viewer held].product(%i[draw lines held_faces held_slots])
+    names = parts.map { MadeNames.make(:run_part, part: _1) } +
+            shapes.map { |place, part| MadeNames.make(:place_part, place: place, part: part) }
+
+    assert_equal names.uniq, names
+    assert_equal [:run_part, { part: "record_11" }], MadeNames.read(MadeNames.make(:run_part, part: :record_11))
+    assert_equal [:place_part, { place: "run", part: "held_faces" }],
+                 MadeNames.read(MadeNames.make(:place_part, place: :run, part: :held_faces))
   end
 
   def test_a_pool_name_cannot_end_its_own_names_early

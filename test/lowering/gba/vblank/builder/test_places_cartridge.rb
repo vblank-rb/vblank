@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "all/vblank/dsl/test_sorted_places"
 require "differential"
 require "place_games"
 ShareableConstants.require_file(VBlank.root.join("examples/raycaster").to_s)
@@ -23,6 +24,62 @@ class TestPlacesCartridge < Minitest::Test
 
   def test_a_face_wider_than_the_screen_is_cut_on_the_cartridge_as_on_the_interpreter
     assert_backends_agree(PlaceGames.square(x_scale: 3.0), frames: 3, console_frames: 30, name: "WIDE")
+  end
+
+  # On the console the handler breaks in while the run is drawing, so what it writes then has to
+  # stay written.
+  def test_what_a_timer_handler_writes_while_a_run_is_drawn_stays_written
+    game = VBlank.game("BEAT", consoles: %i[gba]) { instance_exec(&TestSortedPlaces.counting_lights) }
+    rom = assemble_rom(game.program(console: :gba))
+    v = assert_emulator_loads_rom(rom, frames: 60)
+
+    assert_equal 1, v.var(:kept), "#{v.var(:ticks)} ticks counted"
+  end
+
+  # A timer's handler breaks in between any two lines, so a viewer it turns or moves is turned or
+  # moved part way through a run, which stays one run: the near card is never under the far one.
+  # So too where the handler turns it in a routine the pass can call between the two lines, and
+  # this pass does not.
+  def test_a_timer_handler_that_turns_or_moves_the_viewer_does_not_split_a_run
+    colors = %i[red blue]
+    %i[turn move routine].each do |way|
+      game = VBlank.game("BEAT", consoles: %i[gba]) do
+        screen :bitmap, tear_free: true
+        colors.each do |color|
+          place(color) { face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0), color: color }
+        end
+        eye = viewer :eye, at: [0.0, 0.0, -4.0]
+        side = 0.001
+        beat = timer :beat, per_second: 300
+        func(:nudge) { eye.turn :right, by: side }
+        beat.on_tick do
+          case way
+          when :turn then eye.turn :right, by: side
+          when :move then eye.move :right, by: side
+          else call :nudge
+          end
+          side = side * -1
+        end
+        kicked = 0
+        game_loop do
+          kicked = 1 if held(:a)
+          clear_screen :black
+          draw_place :red, seen_by: eye, at: [0.0, 0.0, -2.0]
+          if way == :routine
+            call :nudge if kicked == 1
+          end
+          draw_place :blue, seen_by: eye, at: [0.0, 0.0, 2.0]
+        end
+      end
+      rom = assemble_rom(game.program(console: :gba))
+      v = assert_emulator_loads_rom(rom, frames: 20)
+      far_on_top = Array.new(60) do
+        v.step(1)
+        v.blue?(120, 80)
+      end
+
+      assert_equal 0, far_on_top.count(true), "frames with the far card on top, the handler to #{way}"
+    end
   end
 
   # A place declared from data is the place the calls make, so its cartridge is the same bytes.

@@ -407,6 +407,16 @@ module VBlank
         node
       end
 
+      # Put +node+ in the place of +child+, one of this node's statements.
+      # @return [Node] the new child
+      def replace_child(child, node)
+        at = @children.index { |each| each.equal?(child) }
+        insert_child(at, node)
+        @children.delete_at(at + 1)
+        child.parent = nil
+        node
+      end
+
       # Depth-first, pre-order over this node and every statement under it, an `.else` body
       # included (see #statement_bodies). The `.else` itself is not yielded, only what is in
       # it, so the statements beside one in there are its parent's children, not the `if`'s.

@@ -1,0 +1,933 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "compiled_game"
+require "differential"
+
+# Shapes drawn at a spot or turned (`draw_place ..., at:, facing:`) one after another are a run:
+# the farthest go first, and shapes near enough to reach into each other are sorted face by face.
+# A place with no spot is scenery, drawn where written.
+class TestSortedPlaces < Minitest::Test
+  include CompiledGame
+  include Differential
+
+  RED = VBlank::Testing.shown(:red)
+  BLUE = VBlank::Testing.shown(:blue)
+
+  # A game of two flat squares facing the viewer, each two wholes across, one red and one blue.
+  # The block gives the loop's body, handed the viewer.
+  private def two_cards(&body)
+    compiled_game("SORTED") do
+      screen :bitmap, tear_free: true
+      place :red do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0), color: :red
+      end
+      place :blue do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0), color: :blue
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      instance_exec(eye, &body)
+    end
+  end
+
+  private def screen_of(program) = game_player.run(program, frames: 3).screen
+
+  private def middle_of(program)
+    screen = screen_of(program)
+    screen.pixel(screen.width / 2, screen.height / 2)
+  end
+
+  # The colors in the middle of two cards apart, the first drawn with the point lights full and the
+  # second with them out.
+  private def lamp_lit_cards(sorted:)
+    program = compiled_game("LAMPS") do
+      screen :bitmap, tear_free: true
+      image :white_dot, width: 2, height: 2, data: [0x7FFF] * 4
+      shading :fade, colors: [0x7FFF, 0x0000], levels: [[1, 1], [0, 1]]
+      card = place :card, shading: :fade do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :white_dot, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]], light: 0.0
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :blue
+        4.times { |k| card.point_lights[k] = 1.0 }
+        draw_place :card, seen_by: eye, at: [-1.5, 0.0, 0.0], sorted: sorted
+        4.times { |k| card.point_lights[k] = 0.0 }
+        draw_place :card, seen_by: eye, at: [1.5, 0.0, 0.0], sorted: sorted
+      end
+    end
+    screen = screen_of(program)
+    across = screen.width * 3 / 16
+    [-across, across].map { |side| screen.pixel((screen.width / 2) + side, screen.height / 2) }
+  end
+
+  # Every pixel +alone+ paints, clear of its edges, is that color in +scene+ too: nothing there
+  # covers it. The edges are left out, where one console's fill and another's can differ.
+  private def assert_in_front(alone, scene, color)
+    alone = screen_of(alone)
+    scene = screen_of(scene)
+    inside = (1...(alone.height - 1)).to_a.product((1...(alone.width - 1)).to_a).select do |y, x|
+      (-1..1).to_a.repeated_permutation(2).all? { |dy, dx| alone.pixel(x + dx, y + dy) == color }
+    end
+
+    assert_operator inside.length, :>, 40, "the thing alone paints enough to compare"
+    assert_empty(inside.reject { |y, x| scene.pixel(x, y) == color }, "pixels covered")
+  end
+
+  # Two robots side by side, each a body and an arm reaching across in front of the other's body,
+  # the left one's arm higher than the right one's. No order of the two robots draws both arms in
+  # front: only their faces, sorted together, do.
+  private def robots_game(*shown)
+    compiled_game("ROBOTS") do
+      screen :bitmap, tear_free: true
+      left = shown.include?(:bodies) || shown.include?(:left_arm)
+      right = shown.include?(:bodies) || shown.include?(:right_arm)
+      if left
+        place :left_robot do
+          box size: [1.0, 2.0, 0.5], color: :red, lit: false if shown.include?(:bodies)
+          box size: [2.0, 0.3, 0.3], at: [1.0, 0.5, -0.5], color: :white, lit: false if shown.include?(:left_arm)
+        end
+      end
+      if right
+        place :right_robot do
+          box size: [1.0, 2.0, 0.5], color: :blue, lit: false if shown.include?(:bodies)
+          box size: [2.0, 0.3, 0.3], at: [-1.0, -0.5, -0.5], color: :green, lit: false if shown.include?(:right_arm)
+        end
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :black
+        draw_place :left_robot, seen_by: eye, at: [-1.0, 0.0, 0.0] if left
+        draw_place :right_robot, seen_by: eye, at: [1.0, 0.0, 0.0] if right
+      end
+    end
+  end
+
+  def test_robots_whose_arms_cross
+    both = robots_game(:bodies, :left_arm, :right_arm)
+
+    assert_in_front(robots_game(:left_arm), both, VBlank::Testing.shown(:white))
+    assert_in_front(robots_game(:right_arm), both, VBlank::Testing.shown(:green))
+  end
+
+  # A board of pieces seen from above, drawn by the lines the block gives.
+  private def pieces_game(&pieces)
+    compiled_game("PIECES") do
+      screen :bitmap, tear_free: true
+      place(:piece) { disc radius: 0.5, height: 0.3, color: :red }
+      place(:other) { disc radius: 0.5, height: 0.3, color: :blue }
+      place(:crown) { disc radius: 0.25, height: 0.3, color: :yellow }
+      eye = viewer :eye, at: [0.0, 3.0, -4.0]
+      eye.turn :down, by: 35
+      game_loop do
+        clear_screen :black
+        instance_exec(eye, &pieces)
+      end
+    end
+  end
+
+  # A king is a piece with a crown drawn on top of it after every piece: the far king's crown must
+  # not cover the near piece.
+  def test_a_far_kings_crown_drawn_last_does_not_cover_a_near_piece
+    near = pieces_game { |eye| draw_place :piece, seen_by: eye, at: [0.0, 0.0, -0.4] }
+    drawn = pieces_game do |eye|
+      draw_place :piece, seen_by: eye, at: [0.0, 0.0, -0.4]
+      draw_place :other, seen_by: eye, at: [0.2, 0.0, 0.5]
+      draw_place :crown, seen_by: eye, at: [0.2, 0.3, 0.5]
+    end
+
+    assert_in_front(near, drawn, RED)
+  end
+
+  def test_a_piece_lifted_over_another_covers_it
+    lifted = pieces_game { |eye| draw_place :piece, seen_by: eye, at: [0.0, 0.8, -0.2] }
+    drawn = pieces_game do |eye|
+      draw_place :piece, seen_by: eye, at: [0.0, 0.8, -0.2]
+      draw_place :other, seen_by: eye, at: [0.2, 0.0, 0.8]
+    end
+
+    assert_in_front(lifted, drawn, RED)
+  end
+
+  def test_the_near_thing_covers_the_far_one_drawn_after_it
+    program = two_cards do |eye|
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  def test_a_thing_drawn_unsorted_is_drawn_where_it_is_written
+    program = two_cards do |eye|
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0], sorted: false
+      end
+    end
+
+    assert_equal BLUE, middle_of(program)
+  end
+
+  def test_scenery_is_drawn_where_it_is_written
+    program = two_cards do |eye|
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        draw_place :blue, seen_by: eye
+      end
+    end
+
+    assert_equal BLUE, middle_of(program)
+  end
+
+  def test_other_drawing_between_two_things_ends_the_run
+    program = two_cards do |eye|
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        fill_rect 0, 0, 4, 4, :white
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal BLUE, middle_of(program)
+  end
+
+  # What ends a run is other drawing, never the game's own shape: an `if`, a loop, a method
+  # called and a scene picked all leave the run open.
+  def test_an_if_does_not_end_a_run
+    program = two_cards do |eye|
+      shown = 1
+      game_loop do
+        clear_screen :black
+        if shown == 1
+          draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        end
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  def test_a_loop_does_not_end_a_run
+    program = two_cards do |eye|
+      depths = [-1.0, 1.0]
+      game_loop do
+        clear_screen :black
+        depths.each_with_index do |depth, k|
+          if k == 0
+            draw_place :red, seen_by: eye, at: [0.0, 0.0, depth]
+          else
+            draw_place :blue, seen_by: eye, at: [0.0, 0.0, depth]
+          end
+        end
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  def test_a_called_method_does_not_end_a_run
+    program = two_cards do |eye|
+      func :near_card do
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+      end
+      game_loop do
+        clear_screen :black
+        call :near_card
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  def test_a_scene_picked_does_not_end_a_run
+    program = two_cards do |eye|
+      mode = :play
+      scene :play do
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        call mode
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  def test_things_level_with_each_other_keep_the_order_written
+    program = two_cards do |eye|
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, 0.0]
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 0.0]
+      end
+    end
+
+    assert_equal BLUE, middle_of(program)
+  end
+
+  # A thing of two overlapping squares, the near one written first. Alone, its faces are drawn as
+  # written; with a neighbour in its run, each face takes its own place in the order.
+  private def pairs_game(spots)
+    compiled_game("PAIRS") do
+      screen :bitmap, tear_free: true
+      place :pair do
+        face point(-1.0, 1.0, -0.5), point(1.0, 1.0, -0.5), point(1.0, -1.0, -0.5), point(-1.0, -1.0, -0.5), color: :red
+        face point(-1.0, 1.0, 0.5), point(1.0, 1.0, 0.5), point(1.0, -1.0, 0.5), point(-1.0, -1.0, 0.5), color: :blue
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      across = Array.new(capacity: 2)
+      game_loop do
+        clear_screen :black
+        across.clear
+        spots.each { |x| across << x }
+        across.each { |x| draw_place :pair, seen_by: eye, at: [x, 0.0, 0.0] }
+      end
+    end
+  end
+
+  def test_a_run_of_one_thing_is_drawn_as_written
+    assert_equal BLUE, middle_of(pairs_game([0.0]))
+  end
+
+  def test_the_faces_of_two_things_that_reach_into_each_other_are_sorted
+    assert_equal RED, middle_of(pairs_game([0.0, 2.5]))
+  end
+
+  def test_a_thing_far_from_every_other_is_drawn_as_written
+    assert_equal BLUE, middle_of(pairs_game([0.0, 4.0]))
+  end
+
+  def test_a_thing_drawn_in_an_area_does_not_join_one_drawn_outside_it
+    program = two_cards do |eye|
+      game_loop do
+        clear_screen :black
+        inside 0, 0, 240, 160 do
+          draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        end
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal BLUE, middle_of(program)
+  end
+
+  def test_things_whose_faces_an_array_lists_are_sorted
+    program = two_cards do |eye|
+      listed = [0]
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, faces: listed, at: [0.0, 0.0, -1.0]
+        draw_place :blue, seen_by: eye, faces: listed, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  # A run can grow without end where the game's own numbers say how many turns a loop takes.
+  def test_a_run_whose_length_the_build_cannot_know_is_refused
+    error = assert_raises(ArgumentError) do
+      two_cards do |eye|
+        turns = 1
+        game_loop do
+          turns += 1 if held(:a)
+          clear_screen :black
+          repeat(turns) { draw_place :red, seen_by: eye, at: [0.0, 0.0, 0.0] }
+        end
+      end
+    end
+
+    assert_match(/draw_place :red/, error.message)
+    assert_match(/cannot make room/, error.message)
+    assert_match(/sorted: false/, error.message)
+  end
+
+  def test_pieces_side_by_side_at_one_depth_cover_neither
+    red = pieces_game { |eye| draw_place :piece, seen_by: eye, at: [-0.6, 0.0, 0.0] }
+    blue = pieces_game { |eye| draw_place :other, seen_by: eye, at: [0.6, 0.0, 0.0] }
+    both = pieces_game do |eye|
+      draw_place :piece, seen_by: eye, at: [-0.6, 0.0, 0.0]
+      draw_place :other, seen_by: eye, at: [0.6, 0.0, 0.0]
+    end
+
+    assert_in_front(red, both, RED)
+    assert_in_front(blue, both, BLUE)
+  end
+
+  # A game of +shapes+, a block of places, and +drawn+, the lines drawing them, seen from +at+.
+  private def shapes_game(at:, down: 0, shapes:, &drawn)
+    compiled_game("SHAPES") do
+      screen :bitmap, tear_free: true
+      instance_exec(&shapes)
+      eye = viewer :eye, at: at
+      eye.turn :down, by: down
+      game_loop do
+        clear_screen :black
+        instance_exec(eye, &drawn)
+      end
+    end
+  end
+
+  # The chip stands in front of the wide block's face and off to the side, its middle farther from
+  # the eye than the block's, so only their faces put it in front.
+  def test_a_small_thing_in_front_of_a_big_one_whose_middle_is_nearer_covers_it
+    shapes = proc do
+      place(:block) { box size: [6.0, 2.0, 0.2], color: :blue, lit: false }
+      place(:chip) { box size: [0.3, 0.3, 0.3], color: :red, lit: false }
+    end
+    view = { at: [0.0, 0.0, -3.0], shapes: shapes }
+    chip = shapes_game(**view) { |eye| draw_place :chip, seen_by: eye, at: [2.0, 0.0, -0.5] }
+    both = shapes_game(**view) do |eye|
+      draw_place :chip, seen_by: eye, at: [2.0, 0.0, -0.5]
+      draw_place :block, seen_by: eye, at: [0.0, 0.0, 0.0]
+    end
+
+    assert_in_front(chip, both, RED)
+  end
+
+  def test_a_tall_thing_covers_a_flat_one_beside_it
+    shapes = proc do
+      place(:king) { disc radius: 0.4, height: 2.0, color: :red }
+      place(:flat) { disc radius: 0.5, height: 0.1, color: :blue }
+    end
+    view = { at: [0.0, 3.0, -4.0], down: 35, shapes: shapes }
+    king = shapes_game(**view) { |eye| draw_place :king, seen_by: eye, at: [0.0, 0.0, 0.0] }
+    both = shapes_game(**view) do |eye|
+      draw_place :king, seen_by: eye, at: [0.0, 0.0, 0.0]
+      draw_place :flat, seen_by: eye, at: [0.7, 0.0, 0.6]
+    end
+
+    assert_in_front(king, both, RED)
+  end
+
+  # The eye stands inside the ball round the long beam, which still covers the block beyond it.
+  def test_a_thing_with_the_eye_inside_its_ball_covers_one_beyond_it
+    shapes = proc do
+      place(:beam) { box size: [0.4, 0.4, 9.0], color: :red, lit: false }
+      place(:block) { box size: [4.0, 4.0, 0.4], color: :blue, lit: false }
+    end
+    view = { at: [0.0, 0.0, -4.0], shapes: shapes }
+    beam = shapes_game(**view) { |eye| draw_place :beam, seen_by: eye, at: [0.8, -0.8, 0.0] }
+    both = shapes_game(**view) do |eye|
+      draw_place :beam, seen_by: eye, at: [0.8, -0.8, 0.0]
+      draw_place :block, seen_by: eye, at: [0.0, 0.0, 8.0]
+    end
+
+    assert_in_front(beam, both, RED)
+  end
+
+  # A flat board drawn at a spot reaches into everything on it, so they are one group and sorted
+  # face by face: each square takes its own depth.
+  def test_a_board_drawn_at_a_spot_does_not_cover_the_piece_on_it
+    shapes = proc do
+      place(:piece) { disc radius: 0.4, height: 0.3, color: :red }
+      place :board do
+        4.times do |row|
+          4.times do |column|
+            x = column - 2.0
+            z = row - 2.0
+            face point(x, 0.0, z + 1.0), point(x + 1.0, 0.0, z + 1.0), point(x + 1.0, 0.0, z), point(x, 0.0, z),
+                 color: (row + column).odd? ? :blue : :white
+          end
+        end
+      end
+    end
+    view = { at: [0.0, 4.0, -4.0], down: 45, shapes: shapes }
+    piece = shapes_game(**view) { |eye| draw_place :piece, seen_by: eye, at: [-0.5, 0.0, -0.5] }
+    both = shapes_game(**view) do |eye|
+      draw_place :piece, seen_by: eye, at: [-0.5, 0.0, -0.5]
+      draw_place :board, seen_by: eye, at: [0.0, 0.0, 0.0]
+    end
+
+    assert_in_front(piece, both, RED)
+  end
+
+  def test_a_thing_is_drawn_where_it_stood_at_its_line
+    program = two_cards do |eye|
+      x = 0.0
+      game_loop do
+        x = 0.0
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [x, 0.0, -1.0]
+        x = 5.0
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  def test_the_faces_a_line_lists_are_those_its_array_held_at_the_line
+    program = compiled_game("LISTED") do
+      screen :bitmap, tear_free: true
+      place :card do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0), color: :red
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0), color: :blue
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      listed = [0]
+      game_loop do
+        listed[0] = 0
+        clear_screen :black
+        draw_place :card, seen_by: eye, faces: listed, at: [0.0, 0.0, -1.0]
+        listed[0] = 1
+        draw_place :card, seen_by: eye, faces: listed, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  # The picture slot is changed after the near card's line. The run draws that card as it stood
+  # there, and leaves the slot changed for what is drawn after.
+  def test_a_thing_shows_the_pictures_its_slots_held_at_its_line
+    program = compiled_game("SLOTS") do
+      screen :bitmap, tear_free: true
+      image(:red_dot, "#" => :red) { "##\n##\n" }
+      image(:blue_dot, "#" => :blue) { "##\n##\n" }
+      place :card do
+        pictures :red_dot, :blue_dot
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :red_dot, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]]
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        change_picture :card, slot: :red_dot, to: :red_dot
+        clear_screen :black
+        draw_place :card, seen_by: eye, at: [0.0, 0.0, -1.0]
+        change_picture :card, slot: :red_dot, to: :blue_dot
+        draw_place :card, seen_by: eye, at: [0.0, 0.0, 1.0]
+        draw_place :card, seen_by: eye, at: [2.5, 0.0, 0.0], sorted: false
+      end
+    end
+    screen = screen_of(program)
+
+    assert_equal RED, screen.pixel(screen.width / 2, screen.height / 2)
+    assert_includes (0...screen.width).map { |x| screen.pixel(x, screen.height / 2) }, BLUE
+  end
+
+  def test_a_thing_is_lit_by_the_point_lights_at_its_line
+    program = compiled_game("LIT") do
+      screen :bitmap, tear_free: true
+      image :white_dot, width: 2, height: 2, data: [0x7FFF] * 4
+      shading :fade, colors: [0x7FFF, 0x0000], levels: [[1, 1], [0, 1]]
+      card = place :card, shading: :fade do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :white_dot, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]], light: 0.0
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        4.times { |point| card.point_lights[point] = 1.0 }
+        clear_screen :black
+        draw_place :card, seen_by: eye, at: [0.0, 0.0, -1.0]
+        4.times { |point| card.point_lights[point] = 0.0 }
+        draw_place :card, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal VBlank::Testing.shown(:white), middle_of(program)
+  end
+
+  # A timer handler writes the lights all the while the run is being drawn, and its writes stay.
+  def test_what_a_timer_handler_writes_while_a_run_is_drawn_is_kept
+    program = compiled_game("BEAT") { instance_exec(&TestSortedPlaces.counting_lights) }
+
+    assert_equal 1, game_player.run(program, frames: 40)[:kept]
+  end
+
+  # A game of two lit cards in a run, whose timer handler counts into a light of the card's and
+  # into +ticks+, then sets +kept+ to 1 where the two agree.
+  def self.counting_lights
+    proc do
+      screen :bitmap, tear_free: true
+      image :white_dot, width: 2, height: 2, data: [0x7FFF] * 4
+      shading :fade, colors: [0x7FFF, 0x0000], levels: [[1, 1], [0, 1]]
+      card = place :card, shading: :fade do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :white_dot, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]], light: 0.0
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      ticks = 0
+      kept = 0
+      passes = 0
+      beat = timer :beat, per_second: 500
+      beat.on_tick do
+        card.point_lights[0] += 1.0
+        ticks += 1
+      end
+      game_loop do
+        clear_screen :black
+        draw_place :card, seen_by: eye, at: [0.0, 0.0, -1.0]
+        draw_place :card, seen_by: eye, at: [0.0, 0.0, 1.0]
+        passes += 1
+        beat.stop if passes == 6
+        kept = 1 if passes == 8 && card.point_lights[0] == ticks.to_f
+      end
+    end
+  end
+
+  LEFT_HALF = [0, 0, 120, 160].freeze
+  RIGHT_HALF = [120, 0, 240, 160].freeze
+
+  # A run is one viewer's. Two players see the same two cards from opposite sides, each in half
+  # of the screen: in each half the card nearer that player is the one on top.
+  def test_each_viewer_sorts_the_things_it_sees
+    left = LEFT_HALF
+    right = RIGHT_HALF
+    program = two_cards do |_eye|
+      one = viewer :one, at: [0.0, 0.0, -5.0]
+      two = viewer :two, at: [0.0, 0.0, 5.0]
+      two.turn :right, by: 180
+      game_loop do
+        clear_screen :black
+        draw_place :blue, seen_by: one, at: [0.5, 0.0, 2.0], window: left, both_sides: true
+        draw_place :red, seen_by: one, at: [0.0, 0.0, -2.0], window: left, both_sides: true
+        draw_place :red, seen_by: two, at: [0.0, 0.0, -2.0], window: right, both_sides: true
+        draw_place :blue, seen_by: two, at: [0.5, 0.0, 2.0], window: right, both_sides: true
+      end
+    end
+    screen = screen_of(program)
+
+    assert_equal RED, screen.pixel(115, 80), "player one is nearer red"
+    assert_equal BLUE, screen.pixel(125, 80), "player two is nearer blue"
+  end
+
+  # A mirror: the viewer draws ahead, turns round, draws behind into a small window, and turns
+  # back. What is in the window is on top, though it is farther from the viewer.
+  def test_a_viewer_turned_between_two_lines_ends_the_run
+    program = two_cards do |eye|
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0], both_sides: true
+        eye.turn :right, by: 180
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, -8.0], both_sides: true, window: [80, 40, 240, 200]
+        eye.turn :right, by: 180
+      end
+    end
+
+    assert_equal BLUE, middle_of(program)
+  end
+
+  # A viewer put somewhere else between two lines, its arrows left as they were.
+  def test_a_viewer_moved_between_two_lines_ends_the_run
+    program = two_cards do |eye|
+      game_loop do
+        clear_screen :black
+        eye.at 0.0, 0.0, -4.0
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        eye.at 0.0, 0.0, -12.0
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal BLUE, middle_of(program)
+  end
+
+  # A viewer that sees no line, as one kept for where a thing stands, ends no run as it moves.
+  def test_another_viewer_moved_between_two_lines_ends_no_run
+    program = two_cards do |eye|
+      bot = viewer :bot, at: [0.0, 0.0, 0.0]
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        bot.move :ahead, by: 0.5
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  # The same routine moves the viewer for the pass, between two lines, and for a timer's handler.
+  def test_a_routine_that_moves_the_viewer_ends_the_run_where_the_pass_calls_it
+    program = two_cards do |eye|
+      func(:nudge) { eye.at 0.0, 0.0, -4.0 }
+      beat = timer :beat, per_second: 4
+      beat.on_tick { call :nudge }
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        call :nudge
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+
+    assert_equal BLUE, middle_of(program)
+  end
+
+  # Two cards apart, neither sorted with the other's faces, the picture they show changed between
+  # their lines.
+  def test_a_thing_apart_from_the_rest_shows_the_picture_its_line_had
+    program = compiled_game("SLOTS") do
+      screen :bitmap, tear_free: true
+      image :red_dot, "#" => :red do "##\n##\n" end
+      image :blue_dot, "#" => :blue do "##\n##\n" end
+      place :card do
+        pictures :blue_dot
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :red_dot, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]]
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :black
+        change_picture :card, slot: :red_dot, to: :red_dot
+        draw_place :card, seen_by: eye, at: [-1.5, 0.0, 0.0]
+        change_picture :card, slot: :red_dot, to: :blue_dot
+        draw_place :card, seen_by: eye, at: [1.5, 0.0, 0.0]
+      end
+    end
+    screen = screen_of(program)
+    across = screen.width * 3 / 16
+
+    assert_equal RED, screen.pixel((screen.width / 2) - across, screen.height / 2), "the card on the left"
+    assert_equal BLUE, screen.pixel((screen.width / 2) + across, screen.height / 2), "the card on the right"
+  end
+
+  # Each card as it is drawn where written, which is how its console draws the shading.
+  def test_a_thing_apart_from_the_rest_is_lit_by_the_point_lights_of_its_line
+    left, right = lamp_lit_cards(sorted: true)
+
+    assert_equal lamp_lit_cards(sorted: false), [left, right]
+    refute_equal left, right, "the two lines had different lights"
+  end
+
+  # Two balls moving across each other: each frame shows where the pass that ended put them.
+  def test_moving_things_are_shown_by_the_pass_that_moved_them
+    program = compiled_game("MOVING") { instance_exec(&TestSortedPlaces.moving_balls) }
+
+    assert_backends_agree(program, frames: 36..50, name: "MOVINGRUN")
+  end
+
+  def self.moving_balls
+    proc do
+      screen :bitmap, tear_free: true
+      place(:red) { disc radius: 0.7, height: 0.5, color: :red, sides: 20 }
+      place(:blue) { disc radius: 0.7, height: 0.5, color: :blue, sides: 20 }
+      eye = viewer :eye, at: [0.0, 3.0, -5.0]
+      eye.turn :down, by: 30
+      x = -2.0
+      game_loop do
+        clear_screen :black
+        x += 0.0625
+        draw_place :red, seen_by: eye, at: [x, 0.0, 0.0]
+        draw_place :blue, seen_by: eye, at: [-x, 0.0, 0.3]
+      end
+    end
+  end
+
+  # A pass left early by `next` shows what it drew.
+  def test_a_pass_left_by_next_shows_its_things
+    program = two_cards do |eye|
+      passes = 0
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+        next if passes >= 0
+
+        passes += 1
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  # Five cards near enough to sort together fill the room a loop of five makes for them, each one
+  # shown.
+  def test_a_loop_has_room_for_every_thing_it_draws
+    program = compiled_game("FIVE") do
+      screen :bitmap, tear_free: true
+      place(:card) { face point(-0.45, 0.45, 0.0), point(0.45, 0.45, 0.0), point(0.45, -0.45, 0.0), point(-0.45, -0.45, 0.0), color: :red }
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :black
+        repeat(5) { |k| draw_place :card, seen_by: eye, at: [k.to_f - 2.0, 0.0, 0.0] }
+      end
+    end
+    screen = screen_of(program)
+
+    5.times do |k|
+      assert_equal RED, screen.pixel((screen.width / 2) + ((k - 2) * screen.width / 8), screen.height / 2), "card #{k}"
+    end
+  end
+
+  # Red cards near, drawn before a line that paints something else, and a blue one far after it:
+  # the line ends the run, so blue is painted over red.
+  private def cards_around(&between)
+    two_cards do |eye|
+      image :dot, "#" => :white do
+        "#\n"
+      end
+      record_statement(VBlank::IR::Build.backing_buffer(:corner, width: 4, height: 4))
+      record_statement(VBlank::IR::Build.save_region(:corner, VBlank::IR::Build.int(0), VBlank::IR::Build.int(0)))
+      game_loop do
+        clear_screen :black
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, -1.0]
+        instance_exec(&between)
+        draw_place :blue, seen_by: eye, at: [0.0, 0.0, 1.0]
+      end
+    end
+  end
+
+  def test_words_between_two_things_end_the_run
+    assert_equal BLUE, middle_of(cards_around { draw_text "A", 0, 0, :white })
+  end
+
+  # A number the game works out is drawn a digit at a time, not as words.
+  def test_a_number_between_two_things_ends_the_run
+    assert_equal BLUE, middle_of(cards_around { draw_number frames_since_power_on, 0, 0, :white })
+  end
+
+  def test_a_picture_between_two_things_ends_the_run
+    assert_equal BLUE, middle_of(cards_around { blit :dot, 0, 0 })
+  end
+
+  def test_a_pixel_between_two_things_ends_the_run
+    assert_equal BLUE, middle_of(cards_around { pixel 0, 0, :white })
+  end
+
+  def test_a_camera_move_between_two_things_ends_the_run
+    assert_equal BLUE, middle_of(cards_around { camera 0, 0 })
+  end
+
+  def test_a_background_between_two_things_ends_the_run
+    drawn = cards_around do
+      tiles :marks, "a" => :dot
+      background :field, tiles: :marks, map: "a\n"
+    end
+
+    assert_equal BLUE, middle_of(drawn)
+  end
+
+  def test_pixels_put_back_between_two_things_end_the_run
+    corner = VBlank::IR::Build.restore_region(:corner, VBlank::IR::Build.int(0), VBlank::IR::Build.int(0))
+
+    assert_equal BLUE, middle_of(cards_around { record_statement(corner) })
+  end
+
+  # A run reads the lights, pictures and lists its shapes had at their lines, and leaves the game's
+  # own as the game left them.
+  def test_a_run_leaves_the_game_lists_as_the_game_left_them
+    program = compiled_game("LEFT") do
+      screen :bitmap, tear_free: true
+      image :white_dot, width: 2, height: 2, data: [0x7FFF] * 4
+      shading :fade, colors: [0x7FFF, 0x0000], levels: [[1, 1], [0, 1]]
+      card = place :card, shading: :fade do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :white_dot, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]], light: 0.0
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      listed = [0]
+      kept = 0
+      game_loop do
+        card.point_lights[0] = 1.0
+        listed[0] = 0
+        clear_screen :black
+        draw_place :card, seen_by: eye, faces: listed, at: [0.0, 0.0, -1.0]
+        card.point_lights[0] = 0.5
+        listed[0] = 5
+        draw_place :card, seen_by: eye, faces: listed, at: [0.0, 0.0, 1.0]
+        card.point_lights[0] = 0.25
+        listed[0] = 7
+        fill_rect 0, 0, 4, 4, :white
+        kept = 1 if card.point_lights[0] == 0.25 && listed[0] == 7
+      end
+    end
+
+    assert_equal 1, game_player.run(program, frames: 3)[:kept]
+  end
+
+  # A long flat card reaches from far to the side across in front of a small square. Its middle is
+  # farther from the eye than the square's, so only the ball round it, as wide as it is, puts it
+  # in front.
+  def test_a_long_thing_reaching_in_front_of_a_near_middle_covers_it
+    program = compiled_game("LONG") do
+      screen :bitmap, tear_free: true
+      place(:long) { face point(-8.5, 0.2, 0.0), point(8.5, 0.2, 0.0), point(8.5, -0.2, 0.0), point(-8.5, -0.2, 0.0), color: :red }
+      place(:dot) { face point(-0.2, 0.2, 0.0), point(0.2, 0.2, 0.0), point(0.2, -0.2, 0.0), point(-0.2, -0.2, 0.0), color: :blue }
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop do
+        clear_screen :black
+        draw_place :long, seen_by: eye, at: [8.0, 0.0, 3.0]
+        draw_place :dot, seen_by: eye, at: [0.0, 0.0, 6.9]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  # A game of +others+, spots of cards two wholes square, and a pair at the middle, drawn in the
+  # order the block gives: alone the pair shows its far blue face, written last; sorted with
+  # others, its near red one.
+  private def chain_game(&drawn)
+    compiled_game("CHAIN") do
+      screen :bitmap, tear_free: true
+      place(:card) { face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0), color: :white }
+      place :pair do
+        face point(-1.0, 1.0, -0.5), point(1.0, 1.0, -0.5), point(1.0, -1.0, -0.5), point(-1.0, -1.0, -0.5), color: :red
+        face point(-1.0, 1.0, 0.5), point(1.0, 1.0, 0.5), point(1.0, -1.0, 0.5), point(-1.0, -1.0, 0.5), color: :blue
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :black
+        instance_exec(eye, &drawn)
+      end
+    end
+  end
+
+  # The pair reaches the second card, not the first: only the ball round both cards reaches it.
+  def test_things_joined_reach_what_each_alone_would_not
+    program = chain_game do |eye|
+      draw_place :card, seen_by: eye, at: [-5.0, 0.0, 0.0]
+      draw_place :card, seen_by: eye, at: [-2.5, 0.0, 0.0]
+      draw_place :pair, seen_by: eye, at: [0.0, 0.0, 0.0]
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  # The pair is drawn first and touches neither card: the ball round the two cards, joined as the
+  # last of them is drawn, is what reaches it.
+  def test_a_thing_reached_only_by_things_joined_later_joins_them
+    program = chain_game do |eye|
+      draw_place :pair, seen_by: eye, at: [0.0, 0.0, 0.0]
+      draw_place :card, seen_by: eye, at: [-3.0, 0.0, 0.0]
+      draw_place :card, seen_by: eye, at: [-3.0, 2.6, 0.0]
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  # Far off, the distances of a run are measured coarsely. The card still reaches the pair.
+  def test_things_that_reach_each_other_in_a_wide_run_are_sorted_together
+    program = chain_game do |eye|
+      draw_place :card, seen_by: eye, at: [0.0, 0.0, 1000.0]
+      draw_place :pair, seen_by: eye, at: [0.0, 0.0, 0.0]
+      draw_place :card, seen_by: eye, at: [-2.9, 0.0, 0.0]
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  def test_a_sorted_without_a_spot_is_refused
+    error = assert_raises(ArgumentError) do
+      two_cards do |eye|
+        game_loop { draw_place :red, seen_by: eye, sorted: true }
+      end
+    end
+
+    assert_match(/no at: or facing:/, error.message)
+  end
+end

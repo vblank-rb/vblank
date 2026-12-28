@@ -30,6 +30,7 @@ class TestTrueOrFalseOptions < Minitest::Test
     end,
     "Builder::Places#draw_place both_sides" => ->(b, on) { b.draw_place :room, seen_by: nil, both_sides: on },
     "Builder::Places#draw_place lit" => ->(b, on) { b.draw_place :room, seen_by: nil, lit: on },
+    "Builder::Places#draw_place sorted" => ->(b, on) { b.draw_place :room, seen_by: nil, sorted: on },
     "Builder::SaveData#save_data fast" => ->(b, on) { b.save_data :file, fast: on },
     "Builder::Scenes#func fast" => ->(b, on) { b.func(:work, fast: on) { nil } },
     "Builder::Scenes#func on_chip" => ->(b, on) { b.func(:work, on_chip: on) { nil } },

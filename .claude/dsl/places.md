@@ -155,11 +155,12 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
     with `facing:` turns its light with it.
 - Each one **gives back the numbers of its faces**, which `draw_place ..., faces:` takes, to draw
   one shape of a place alone.
-- A shape's faces look outward, and each shape is drawn whole from any side. **Between shapes
-  nothing is sorted by distance**: the faces of a place are drawn in the order they are declared,
-  a later one over an earlier one, so declare what lies under or behind first. A board is declared
-  before the pieces on it; pieces drawn as places of their own are drawn far ones first. With
-  `both_sides: true` a shape's far sides are drawn too, and can cover its near ones.
+- A shape's faces look outward, and each shape is drawn whole from any side. **In a place drawn on
+  its own, nothing is sorted by distance between its shapes**: its faces are drawn in the order they
+  are declared, a later one over an earlier one, so declare what lies under or behind first. A board
+  is declared before the pieces on it. Pieces drawn as places of their own with `at:` are put
+  farthest first for you (`draw_place`, below). With `both_sides: true` a shape's far sides are
+  drawn too, and can cover its near ones.
 - Friendly errors: a size, radius or height that is not more than 0, `size:` that is not one number
   or three, `sides:` outside 3 to 64, `at:` that is not three numbers, `lit:` that is not true or
   false, a shape that reaches past what a place holds, neither `color:` nor `picture:`, both on a box, a picture on a ball, and a
@@ -314,6 +315,24 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
     variables of its own, worked out each time the line runs. A point the place does not have is a
     friendly error. It works on every console (only sums).
 
+  **Shapes drawn at a spot or turned** (given `at:` or `facing:`) **one after another are drawn
+  farthest first**, so a near piece covers a far one in whatever order the game draws them. The run
+  of them ends at the next line that paints anything else (a `clear_screen`, a rectangle, words, a
+  picture, a place drawn where it was declared) and at the end of the pass, but not at a loop, an
+  `if`, a method you call or the scene you call. **A run is one viewer's**: it ends too where the
+  next line names another viewer, and where the game moves or turns the viewer between two lines, so
+  a split screen or a mirror sorts each view from its own eye. A move by a timer's handler ends no
+  run, since it can come at any moment: the lines after it draw from where it left the viewer.
+  Each shape is drawn as it stood on its own line, with the pictures, lights and `faces:` it had
+  there. **Shapes apart are ordered whole**, and each draws its faces in the order of its shape, as a shape on its own does. **Shapes near enough to
+  reach into each other**, such as two robots whose arms cross, are sorted face by face, farthest
+  first by each face's middle distance, so one large face, such as a floor in one piece, can cover
+  what stands on it: cut it into smaller faces, or give it `sorted: false`. Faces and shapes at the
+  same distance keep the order written. `sorted: false` draws a shape where it is written, over what
+  is there. The build
+  makes room for every face a run can hold, so a loop whose turns it cannot count (`repeat n` where
+  `n` changes) is a friendly error.
+
   **A shape drawn where the game says**: a robot that flies and turns in a room, from one shape
   declared once and drawn as many times a pass as there are robots. Declare the shape round its own
   middle (a place like any other), and give the drawing two settings:
@@ -363,12 +382,11 @@ foot at the middle, and give each drawing a spot and the viewer's arrows:
   person, a sign.
 - `facing: eye.facing` — it faces the camera squarely, tipping and rolling with it: a spark, smoke.
 
-**See-through pixels** (`:transparent` in the picture's key) cut the shape out of the square. **Draw
-the farthest first**: a face drawn later covers one drawn before, and nothing sorts the drawings for
-you. How far ahead a spot lies is `x * ahead[0] + z * ahead[2]`, with `ahead = eye.ahead_arrow`, so
-`sort_by!` puts them in order each pass. A camera that looks steeply down sees the back of an upright
-picture standing behind the spot under it, and a face is seen from its front only: give such a
-drawing `both_sides: true`.
+**See-through pixels** (`:transparent` in the picture's key) cut the shape out of the square. A face
+drawn later covers one drawn before, and drawings given `at:` or `facing:` one after another are put
+farthest first for you (above), so the game draws them in any order. A camera that looks steeply down
+sees the back of an upright picture standing behind the spot under it, and a face is seen from its
+front only: give such a drawing `both_sides: true`.
 
 ```ruby
 screen :bitmap, tear_free: true
@@ -390,8 +408,8 @@ place :tree do
        picture: :tree, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
 end
 
-Tree = Struct.new(:x, :z, :far)
-trees = [Tree.new(-2.0, 1.0, 0.0), Tree.new(0.0, 3.0, 0.0), Tree.new(2.0, -1.0, 0.0)]
+Tree = Struct.new(:x, :z)
+trees = [Tree.new(-2.0, 1.0), Tree.new(0.0, 3.0), Tree.new(2.0, -1.0)]
 eye = viewer :eye, at: [0.0, 4.0, -8.0]
 eye.look_at [0.0, 1.0, 0.0]
 
@@ -400,9 +418,6 @@ game_loop do
   clear_screen :blue
   draw_place :ground, seen_by: eye
 
-  ahead = eye.ahead_arrow
-  trees.each { |tree| tree.far = (tree.x * ahead[0]) + (tree.z * ahead[2]) }
-  trees.sort_by! { |tree| -tree.far }   # the farthest first
   upright = eye.upright_facing
   trees.each { |tree| draw_place :tree, at: [tree.x, 0.0, tree.z], facing: upright, seen_by: eye }
 end
@@ -415,6 +430,9 @@ it. **A blend** is a few bands of `fill_rect`, each a shade on from the one abov
 clouds** are a picture one screen wide, drawn twice side by side and slid by `eye.heading`: at the
 usual `view_angle:` the screen is a quarter turn wide, so a quarter turn slides it one screen.
 
+- A sky made as a shape carried at the eye (`draw_place :sky, at: eye.spot`) must have
+  `sorted: false`. Without it, it is sorted with the shapes drawn after it, and as the viewer stands
+  inside it, it is drawn last and hides what is beyond its walls.
 - The picture has no see-through pixels: its own sky color meets the bands above it.
 - On the Advance the column a picture is drawn at on this screen must be even, so work out half of it
   and double that.

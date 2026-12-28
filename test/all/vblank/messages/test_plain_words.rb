@@ -167,6 +167,27 @@ class TestPlainWords < Minitest::Test
                  "a record named like the job queue is a record, not the queue"
   end
 
+  # The routines that sort the shapes drawn at a spot are the build's own, so a profile says
+  # what each does with them.
+  def test_the_routines_that_sort_shapes_are_named_after_draw_place
+    rom = VBlank.build("SORTWORDS", console: :gba, out: nil, err: nil) do
+      screen :bitmap, tear_free: true
+      place(:chip) { box size: [0.4, 0.4, 0.4], color: :red }
+      eye = viewer :eye, at: [0.0, 0.0, -5.0]
+      game_loop do
+        clear_screen :black
+        draw_place :chip, seen_by: eye, at: [0.0, 0.0, 0.0]
+        draw_place :chip, seen_by: eye, at: [0.3, 0.0, 0.0]
+      end
+    end
+
+    made_up = rom.built.routines.keys.grep(/\A__run_/)
+    refute_empty made_up, "a game that draws shapes at a spot gets routines to sort them with"
+    made_up.each do |name|
+      assert_match(/draw_place/, PlainWords.routine(name), "#{name} is reported in terms of the verb the author typed")
+    end
+  end
+
   # The verb an author typed. A `draw_number` becomes a `draw_digit` node and a `sprite` becomes
   # a `blit_pose`, so a message naming the kind names something nobody wrote. Two messages have
   # to get this right — a guardrail's, and the builder's refusal to put paint in a layer.

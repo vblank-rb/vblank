@@ -252,18 +252,24 @@ module VBlank
           # it: the routine works a picture in perspective into its corners' u and v, and a lit one
           # its lights, in the words themselves. So two places' lists can share the words too.
           #
-          # Only a place's own list, which IR::PlaceDrawing writes and reads as above; a fill of
+          # Only a place's own list, which IR::PlaceDrawing writes and reads as above, or the list a
+          # run of shapes copies each face's corners to before its fill (IR::PlaceRun); a fill of
           # another list is handed its corners by copying them, since its game may read the list
           # again. The names of the lists kept in the words, from +declarations+ ([list_new, shifted]).
           def corner_lists_in_words(program, declarations)
             filled = program.walk.filter_map { |node| node.corners if node.kind == :fill_face }.to_set
             @corner_lists_in_words = declarations.filter_map do |node, ring|
               kind, parts = Messages::MadeNames.read(node.name)
-              next unless filled.include?(node.name) && kind == :place_part && parts[:part] == "corners"
+              next unless filled.include?(node.name) && filled_by_drawing?(kind, parts)
               next unless !ring && (node.width || :word) == :word && node.capacity == CORNER_WORDS.length
 
               node.name
             end.to_set
+          end
+
+          # Is the list, a made name of +kind+ and +parts+, one only a place's drawing fills from?
+          private def filled_by_drawing?(kind, parts)
+            (kind == :place_part && parts[:part] == "corners") || (kind == :run_part && parts[:part] == "filled_corners")
           end
 
           # The fill: its corners read out of their list into the routine's words (unless the list is

@@ -1155,13 +1155,15 @@ module VBlank
       #   +point_lights+  the list of light the game adds to each point as it runs, or nil
       #   +faces_used+    for a place read from a data pack, the table whose one entry is how many
       #                   faces it has, or nil
+      #   +in_run+        true where the shape's faces are kept to be drawn with other shapes',
+      #                   farthest first (IR::PlaceRun), rather than filled by the line
       class DrawPlace
         include Node
         kind :draw_place
         category :draw
         operands place: :name, viewer: :name, area: :list, perspective: :option, near: :int, view_angle: :int,
                  both_sides: :flag, lit: :flag, faces: :name, window: :list, at: :list, facing: :list,
-                 pictures: :list, shading: :name, point_lights: :name, faces_used: :name
+                 pictures: :list, shading: :name, point_lights: :name, faces_used: :name, in_run: :flag
         accesses_nothing
 
         # The view the place is drawn into (PlaceDrawing::View).
