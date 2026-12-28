@@ -1197,6 +1197,25 @@ module VBlank
         variable.become_choice!(variable.fixed_field.seen, place(node))
       end
 
+      # +given+, where it is a handle, given to +variable+ on one side of a test, or in a round, that
+      # the game works out: where that does not run, the place holds nil still.
+      def note_handle_given_on_side(variable, given, node)
+        return unless variable.is_a?(Kinds::NilVariable) && Kinds.read_only_handle?(given) && @builder.unmade_handles.nameable?(given)
+
+        variable.note_handle_written_in_branch(given, place(node))
+      end
+
+      # Writes +given+ to +variable+. A handle whose line has not run yet (UnmadeHandles) is nil
+      # there, and a place that keeps the number of the one it holds keeps nil's.
+      def write_handle_or_nil(variable, given, node)
+        written = variable.write(given, place(node))
+        held = variable.is_a?(Kinds::NilVariable) ? variable.held : variable
+        return written unless held.is_a?(Kinds::ChoiceVariable) && (nil_until_made = unmade_place(given))
+
+        nil_test(nil_until_made).record_branch { variable.write(nil, place(node)) }
+        written
+      end
+
       # Refuses an Array given to a place in a timer's `on_tick` block: the tick runs between any two lines, and the
       # place would hold another Array part way through a line that reads it.
       def refuse_array_given_in_tick!(node, given)
@@ -1218,8 +1237,9 @@ module VBlank
         @builder.note_routine_use(:ivar, name, place(node), of: object, node: node)
         note_handle_made_by_body(node, name, given, named_anyway: true, owner: object)
         written = @places.write_field(object, name, place(node), first_answer_method: first_answer_method(name))
-        @builder.hide_sprite_until_made(given) if @played_depth.positive? && @builder.sprite_made_in_branch?(given) && written.or_nil?
-        answer = assigned(written.write(given, place(node)), given)
+        note_handle_given_on_side(written, given, node) if on_played_side?
+        @builder.hide_sprite_until_made(given) if on_played_side? && @builder.sprite_made_in_branch?(given) && written.or_nil?
+        answer = assigned(write_handle_or_nil(written, given, node), given)
         note_known_field(object, name, given, node)
         answer
       end

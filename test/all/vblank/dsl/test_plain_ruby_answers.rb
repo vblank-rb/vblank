@@ -12821,6 +12821,91 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A place given a sprite on one side of a test holds nil where that side did not run: a local of
+  # the pass, one of a method, a field, and a field that a method called on that side sets.
+  def test_a_place_given_a_sprite_on_one_side_of_a_test_is_nil_on_the_other
+    agrees("sprite given on one side", reads: %i[a b c d e], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = e = 0
+      me = sprite :dot, at: [20, 30]
+      @kept = @taken = nil
+      def take(one) = @taken = one
+      def nearest(one, pass)
+        found = nil
+        found = one if pass.even?
+        found
+      end
+      game_loop do
+        pass += 1
+        near = nil
+        near = me if pass > 3
+        a += near ? near.x : 1000
+        inner = nil
+        if pass > 2
+          inner = me if pass > 5
+        end
+        b += 1 if inner.nil?
+        c += nearest(me, pass) ? 1 : 100
+        d += @kept ? 1 : 100
+        @kept = me if pass == 4
+        e += @taken ? 1 : 100
+        take(me) if pass == 5
+      end
+    end
+  end
+
+  # A place that takes a copy of a sprite whose line has not run takes nil: a field, a Struct's
+  # field, a local of setup's and one of the pass, on one side of a test.
+  def test_a_copy_of_a_sprite_not_made_yet_is_nil
+    agrees("copy of a sprite not made", reads: %i[a b c d], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = 0
+      @me = @copy = nil
+      hand = Struct.new(:held).new(nil)
+      foe = kept = nil
+      func(:make_me) { @me = sprite :dot, at: [20, 30] }
+      func(:make_foe) { foe = sprite :dot, at: [40, 30] }
+      func :look do
+        @copy = @me if pass > 3
+        a += @copy ? 1 : 10
+        hand.held = @me if pass > 2
+        b += hand.held ? hand.held.x : 10
+        kept = foe if pass > 3
+        c += kept ? kept.x : 10
+        near = nil
+        near = foe if pass.even?
+        d += near ? 1 : 10
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make_me if pass == 5
+        call :make_foe if pass == 6
+      end
+    end
+  end
+
+  def test_overlaps_of_a_place_given_a_sprite_on_one_side_of_a_test
+    agrees("overlaps? of a place given on one side", reads: %i[a b], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = 0
+      hero = sprite :dot, at: [60, 50]
+      near = sprite :dot, at: [62, 50]
+      @held = nil
+      game_loop do
+        pass += 1
+        @held = near if pass == 1
+        a += hero.overlaps?(@held) ? 1 : 10
+        close = nil
+        close = near if pass > 2
+        b += 1 if close && hero.overlaps?(close)
+      end
+    end
+  end
+
   def test_each_way_to_ask_a_sprite_for_nil_agrees
     agrees("each way to ask", reads: %i[a b c d e f g h], passes: 5) do
       screen :tiled

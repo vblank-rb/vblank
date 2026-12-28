@@ -802,7 +802,7 @@ module VBlank
             variable.note_handle_written_in_branch(given, place(node)) if variable.is_a?(Kinds::NilVariable)
             @builder.hide_sprite_until_made(given) if variable.or_nil? && @builder.sprite_made_in_branch?(given)
           end
-          return assigned(variable.write(given, place(node)), given)
+          return assigned(write_handle_or_nil(variable, given, node), given)
         end
 
         scope = pass_scope(depth)
@@ -814,7 +814,8 @@ module VBlank
         return keep_var_line_local(scope, name, given) if made_by_var_line?(node, given) && !library_walk?
         return keep_variable_alias(node, scope, name, given) if names_game_variable?(slot, given)
         if slot && slot.value.is_a?(Kinds::Variable)
-          return assigned(slot.value.write(given, place(node)), given)
+          note_handle_given_on_side(slot.value, given, node) if slot.depth < @played_depth
+          return assigned(write_handle_or_nil(slot.value, given, node), given)
         elsif slot && slot.value.is_a?(Branches::Unset)
           # Set from here on this path. Under a played side or loop, the local is unset again
           # after it (Branches#unset_again), where another path left it nil.
@@ -2718,7 +2719,7 @@ module VBlank
         if receiver.equal?(@builder) && !library_walk? && Kinds.read_only_handle?(answer)
           @builder.unmade_handles.note_made(answer, [@routine, @found.file, node.location.start_offset], place(node))
         end
-        @builder.note_sprite_made_in_branch(answer) if name == :sprite && receiver.equal?(@builder) && @played_depth.positive?
+        @builder.note_sprite_made_in_branch(answer) if name == :sprite && receiver.equal?(@builder) && on_played_side?
         # A verb that draws or records gives back the node it made, which VBlank's own code never
         # reads, but for the hooks a handle takes a node from and keeps (NODE_HANDING_VERBS).
         hands_node = node_of_number?(receiver, name) || NODE_HANDING_VERBS.include?(name)

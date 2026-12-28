@@ -199,6 +199,22 @@ class TestWalkedAheadLines < Minitest::Test
     assert_equal shown(:black), picture.pixel(61, 51)
   end
 
+  def test_a_sprite_a_method_called_on_a_side_of_a_test_answers_is_not_shown_before
+    picture = played do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      me = nil
+      pass = 0
+      def made = sprite(:dot, at: [60, 50])
+      game_loop do
+        pass += 1
+        me = made if pass == 50
+      end
+    end.screen
+
+    assert_equal shown(:black), picture.pixel(61, 51)
+  end
+
   private
 
   def field_given_a_sprite_on_each_side
