@@ -65,9 +65,14 @@ class TestWorkerUnpacking < Minitest::Test
 
   # Once the unpacking has ended, so has every worker: a film copies this process to play its sides
   # (Diagnostics::Film), and copies it while nothing else is running in it.
+  #
+  # Ruby goes on counting a Ractor for a moment after Ractor#join has returned for it, so the count
+  # is given time to fall. The seconds only catch a worker that never ends.
   def test_every_worker_has_ended_once_the_unpacking_has
     Dir.mktmpdir do |folder|
       pack_on(3, folder)
+      give_up_at = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30
+      sleep 0.001 until Ractor.count == 1 || Process.clock_gettime(Process::CLOCK_MONOTONIC) > give_up_at
 
       assert_equal 1, Ractor.count, "a worker is still running"
     end
