@@ -6,6 +6,7 @@ verb here; the entries after it tell each one in full.
 ## On this page
 
 - `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
+- Two patterns with no verb of their own: flat pictures that face the viewer, and a sky behind the place.
 
 ## In full
 
@@ -351,6 +352,103 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   A game of rooms draws each room with its own call, far rooms first: the box round a doorway's
   `screen_spot`s is the window of the room beyond (any corner behind: the whole screen; all behind: not
   seen). Worked example: `examples/two_rooms.rb`.
+
+## Flat pictures that face the viewer
+
+A tree, a person or a puff of smoke in a 3D scene is often one flat square with a picture on it,
+turned to face the camera every time it is drawn. Declare the square as a place of its own, with its
+foot at the middle, and give each drawing a spot and the viewer's arrows:
+
+- `facing: eye.upright_facing` — it stands on its foot and turns only about its own trunk: a tree, a
+  person, a sign.
+- `facing: eye.facing` — it faces the camera squarely, tipping and rolling with it: a spark, smoke.
+
+**See-through pixels** (`:transparent` in the picture's key) cut the shape out of the square. **Draw
+the farthest first**: a face drawn later covers one drawn before, and nothing sorts the drawings for
+you. How far ahead a spot lies is `x * ahead[0] + z * ahead[2]`, with `ahead = eye.ahead_arrow`, so
+`sort_by!` puts them in order each pass. A camera that looks steeply down sees the back of an upright
+picture standing behind the spot under it, and a face is seen from its front only: give such a
+drawing `both_sides: true`.
+
+```ruby
+screen :bitmap, tear_free: true
+image :tree, "." => :transparent, "g" => :green, "b" => rgb(16, 9, 3) do
+  <<~ART
+    ...gg...
+    ..gggg..
+    .gggggg.
+    gggggggg
+    .gggggg.
+    ...bb...
+    ...bb...
+    ...bb...
+  ART
+end
+place(:ground) { box size: [10.0, 0.2, 10.0], at: [0.0, -0.1, 0.0], color: :orange }
+place :tree do
+  face point(-1.0, 2.0, 0.0), point(1.0, 2.0, 0.0), point(1.0, 0.0, 0.0), point(-1.0, 0.0, 0.0),
+       picture: :tree, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+end
+
+Tree = Struct.new(:x, :z, :far)
+trees = [Tree.new(-2.0, 1.0, 0.0), Tree.new(0.0, 3.0, 0.0), Tree.new(2.0, -1.0, 0.0)]
+eye = viewer :eye, at: [0.0, 4.0, -8.0]
+eye.look_at [0.0, 1.0, 0.0]
+
+game_loop do
+  eye.orbit :left, around: [0.0, 1.0, 0.0], by: 1
+  clear_screen :blue
+  draw_place :ground, seen_by: eye
+
+  ahead = eye.ahead_arrow
+  trees.each { |tree| tree.far = (tree.x * ahead[0]) + (tree.z * ahead[2]) }
+  trees.sort_by! { |tree| -tree.far }   # the farthest first
+  upright = eye.upright_facing
+  trees.each { |tree| draw_place :tree, at: [tree.x, 0.0, tree.z], facing: upright, seen_by: eye }
+end
+```
+
+## A sky behind the place
+
+A place draws over what is on the screen, so a sky is painted first, each pass, and the place after
+it. **A blend** is a few bands of `fill_rect`, each a shade on from the one above. **Far hills or
+clouds** are a picture one screen wide, drawn twice side by side and slid by `eye.heading`: at the
+usual `view_angle:` the screen is a quarter turn wide, so a quarter turn slides it one screen.
+
+- The picture has no see-through pixels: its own sky color meets the bands above it.
+- On the Advance the column a picture is drawn at on this screen must be even, so work out half of it
+  and double that.
+- A level viewer's horizon is the middle row of the screen. A viewer that looks up or down needs the
+  hills moved up or down by the game.
+
+```ruby
+screen :bitmap, tear_free: true
+pale = rgb(18, 24, 29)
+hills = Array.new(32) do |row|
+  Array.new(screen_width) { |x| row > 16 + (10 * Math.sin(x * 4 * Math::PI / screen_width)) ? rgb(4, 16, 6) : pale }
+end
+image :hills, data: hills
+place(:platform) { box size: [3.0, 0.4, 3.0], at: [0.0, -0.2, 0.0], color: :orange }
+eye = viewer :eye, at: [0.0, 1.5, -5.0]
+horizon = screen_height / 2
+band = (horizon - 32) / 8
+half = screen_width / 2
+
+game_loop do
+  eye.orbit :left, around: [0.0, 1.5, 0.0], by: 1
+
+  clear_screen pale
+  8.times { |k| fill_rect 0, k * band, screen_width, band, rgb(4 + (2 * k), 10 + (2 * k), 22 + k) }
+  # Divide before multiplying: 360 degrees times the width is more than a fraction holds.
+  shift = (eye.heading / 90 * half).to_i % half
+  left = -shift * 2
+  blit :hills, left, horizon - 32
+  blit :hills, left + screen_width, horizon - 32
+  fill_rect 0, horizon, screen_width, screen_height - horizon, :green
+
+  draw_place :platform, seen_by: eye
+end
+```
 
 ## Lighting a place
 

@@ -29,6 +29,10 @@ it the console's own look:
   square) a place of its own, and draw each copy of it with `at:` and `facing:`.
 - `draw_text` and `draw_number` after the places are on top of the scene. `screen_spot` gives the
   pixel where a point of the scene shows, for a mark or a label.
+- Trees, people and signs are flat squares with see-through pictures, each a place drawn with
+  `facing: eye.upright_facing`, the farthest first.
+- A sky is painted before the places: bands of `fill_rect` for a blend, and far hills as a
+  picture slid by `eye.heading`.
 - `places.md` tells each of these in full.
 
 ### Rules of the drawing
