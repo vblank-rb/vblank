@@ -276,7 +276,7 @@ module VBlank
         not_yet("3D turned and projected by the console's maths chip"),
         not_yet("3D lighting and depth haze by the maths chip"),
         not_yet("3D faces sorted by depth with an ordering table"),
-        not_yet("The console's wobbly 3D look, on request"),
+        driven("The console's own wobbly 3D corners", :draw_place),
         not_yet("Full-motion video"),
         driven("24 sound voices with ADPCM samples", :sample, :instrument),
         driven("Voice pitch, left and right volume, and loop points", :song, :sample),
