@@ -158,6 +158,11 @@ module RubyAnswers
 
       def initialize(x, y) = super(x, y, 0, 1.0)
 
+      # Two sprites at one place are two sprites, as the game's are.
+      def ==(other) = equal?(other)
+      def eql?(other) = equal?(other)
+      def hash = object_id
+
       # A case that asks a sprite's edges draws it 8 by 8, every pixel solid.
       def left = x
       def top = y

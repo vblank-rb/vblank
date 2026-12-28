@@ -13140,6 +13140,37 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_two_sprites_at_one_place_are_not_equal
+    agrees("compared at one place", reads: %i[same other], passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = same = other = 0
+      me = foe = nil
+      func(:make) { me = sprite :dot, at: [20, 30] }
+      func(:make_foe) { foe = sprite :dot, at: [20, 30] }
+      game_loop do
+        pass += 1
+        call :make if pass == 2
+        call :make_foe if pass == 3
+        same += me == foe ? 1 : 10
+        other += me != foe ? 1 : 10
+      end
+    end
+  end
+
+  def test_two_sprites_at_one_place_are_two_items_of_an_array
+    agrees("told apart by uniq and -", reads: %i[distinct left keys], passes: 3) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      me = sprite :dot, at: [20, 30]
+      foe = sprite :dot, at: [20, 30]
+      distinct = [me, foe, me].uniq.size
+      left = ([me, foe] - [me]).size
+      keys = { me => 1, foe => 2 }.size
+      game_loop { distinct += 0 }
+    end
+  end
+
   def test_each_way_to_ask_a_sprite_for_nil_agrees
     agrees("each way to ask", reads: %i[a b c d e f g h], passes: 5) do
       screen :tiled
