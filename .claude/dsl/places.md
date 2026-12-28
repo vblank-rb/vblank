@@ -264,8 +264,10 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   place as `:every_8_pixels` puts it: under a pixel, except on a face seen nearly edge on from very
   near, where even every eight pixels is a few pixels off. `:every_8_pixels` works it out every eight
   pixels, never cut; `:every_pixel` at every pixel; `:none` stretches it straight between the
-  corners, cheaper, and it swims on a face that leans steeply. The choice is per call: a game of rooms
-  can draw its near rooms in perspective and its far ones with `:none`, as the old games did. A
+  corners, cheaper, and it swims on a face that leans steeply. **A place with no shading whose pictures
+  are each one pixel, as `color:` faces and shapes are, is drawn `:none`** when a call names no
+  `perspective:`. The choice is per call: a game of rooms can draw its near rooms in perspective and
+  its far ones with `:none`, as the old games did. A
   setting that is not one of these four is a friendly error. **Needs `screen :bitmap, tear_free: true`** (a friendly error on any
   other screen): a place is drawn over a whole frame, and on one page the player would see it drawn. It
   draws over what is there and clears nothing.

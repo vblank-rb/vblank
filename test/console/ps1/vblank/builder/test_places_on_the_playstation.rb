@@ -245,6 +245,47 @@ class TestPlacesOnThePlayStation < Minitest::Test
     refute_empty (60..179).map { |x| screen.pixel(x, 20) }.reject { |color| color == BLACK }, "the rest of its top row is drawn"
   end
 
+  # A floor in one color, lit more on its right than on its left. A place with a shading has
+  # light to bend, so it keeps its perspective where the game names none.
+  #
+  # The interpreter's picture is the measure. The chip blends a colour smoothly where the
+  # interpreter steps through the shading's levels, so a pixel can be a level from it
+  # (.claude/dsl/places.md), and across the floor the two are less than a level apart. Drawn
+  # straight, the chip blends the light over two triangles, and the floor is levels off.
+  def test_a_floor_in_one_color_lit_left_to_right_keeps_to_the_shadings_levels
+    program = lit_floor_left_to_right
+    screen = game_player.run(program, frames: 2).screen
+    expected = VBlank::IR::Backends::Reference.new.run(program, frames: 2).screen
+
+    levels_off = (100..155).step(5).flat_map do |y|
+      (70..170).step(10).map { |x| ((screen.pixel(x, y) & 0x1F) - (expected.pixel(x, y) & 0x1F)).abs }
+    end
+
+    assert_operator levels_off.sum.fdiv(levels_off.size), :<, 1.0
+  end
+
+  # A floor from just past the viewer's feet to eight wholes off, in white, dark at its left
+  # edge and lit at its right, under a shading of thirty-two greys.
+  private def lit_floor_left_to_right
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      greys = (0..31).map { |k| rgb(k, k, k) }
+      shading :fade, colors: greys, levels: (0..31).map { |level| (0..31).map { |k| k * level / 31 } }
+      place :floor, shading: :fade do
+        face point(-3.0, -1.0, 8.0), point(3.0, -1.0, 8.0), point(3.0, -1.0, 1.2), point(-3.0, -1.0, 1.2),
+             color: :white, light: [0.0, 1.0, 1.0, 0.0]
+      end
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop do
+        clear_screen :black
+        draw_place :floor, seen_by: eye
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
   def test_listed_faces_are_drawn_in_the_order_the_list_gives
     small_last = game_player.run(PlaceGames.listed_faces([0, 1]), frames: 2).screen
     small_first = game_player.run(PlaceGames.listed_faces([1, 0]), frames: 2).screen
@@ -325,4 +366,5 @@ class TestPlacesOnThePlayStation < Minitest::Test
   # (IR::PlaceDrawing::OUTCODE_EDGES).
   include PlaceGames::WindowHuggingTests
   include PlaceGames::OneColorFaceTests
+  include PlaceGames::StraightDrawingTests
 end

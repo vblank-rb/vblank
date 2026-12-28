@@ -465,4 +465,5 @@ class TestPlacesOnTheAdvance < Minitest::Test
   # in its own fill (Backends::GBA::Faces#emit_skip_face_outside_edges).
   include PlaceGames::WindowHuggingTests
   include PlaceGames::OneColorFaceTests
+  include PlaceGames::StraightDrawingTests
 end

@@ -83,6 +83,20 @@ class TestPlaces < Minitest::Test
     assert_match(/The settings are :none, :every_16_pixels, :every_8_pixels, :every_pixel/, message)
   end
 
+  # Only a line that names no perspective: gets the place's own.
+  def test_a_perspective_of_nil_or_false_is_refused
+    shape = square
+    [nil, false].each do |given|
+      message = refusal do
+        place(:room, &shape)
+        eye = viewer :eye, at: [0.0, 0.0, 0.0]
+        game_loop { draw_place :room, seen_by: eye, perspective: given }
+      end
+
+      assert_match(/draw_place was given perspective: #{given.inspect}\. The settings are/, message)
+    end
+  end
+
   def test_a_point_further_than_a_place_reaches_is_refused
     message = refusal do
       place :room do

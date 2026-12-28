@@ -74,6 +74,8 @@ module VBlank
       # pixel, and :none stretches the picture straight between a row's ends.
       PERSPECTIVES = IR::Nodes::FillFace::PERSPECTIVE_SPANS.keys.freeze  # :nodoc:
       PERSPECTIVE = IR::Nodes::FillFace::DEFAULT_PERSPECTIVE  # :nodoc:
+      # What `perspective:` is where a line names none.
+      PERSPECTIVE_NOT_GIVEN = Ractor.make_shareable(Object.new)  # :nodoc:
 
       # Declares a place made of flat faces, and returns it.
       #
@@ -272,7 +274,9 @@ module VBlank
       #   the face leans away steeply close by, and steps straight between. `:every_8_pixels` works
       #   it out every eight, `:every_pixel` at each pixel, and `:none` stretches the picture
       #   straight between a row's ends. Old games drew the near rooms of a place in perspective and
-      #   the far ones with `:none`, with a `draw_place` for each.
+      #   the far ones with `:none`, with a `draw_place` for each. A place with no shading whose
+      #   pictures are each one pixel, as faces in one color are, is drawn `:none` when no
+      #   `perspective:` is given.
       # * `near:` - how near a point may be, in wholes. The default is a quarter of a whole.
       # * `view_angle:` - how wide the view is, in degrees across. The default is 90.
       # * `both_sides:` - `true` to draw a face seen from behind too.
@@ -283,12 +287,13 @@ module VBlank
       # * `at:` - where the shape's own middle stands now, as `[x, y, z]`.
       # * `facing:` - which way the shape's own arrows point, as `viewer` takes them. `bot.facing`
       #   hands a viewer's over.
-      def draw_place(name, seen_by:, perspective: PERSPECTIVE, near: NEAR, view_angle: VIEW_ANGLE, both_sides: false,
+      def draw_place(name, seen_by:, perspective: PERSPECTIVE_NOT_GIVEN, near: NEAR, view_angle: VIEW_ANGLE, both_sides: false,
                      faces: nil, window: nil, lit: true, at: nil, facing: nil)
         DSL::Condition.refuse_as_option!(:draw_place, :both_sides, both_sides)
         DSL::Condition.refuse_as_option!(:draw_place, :lit, lit)
         shape = known_place(name, "draw_place")
         refuse_unknown_viewer!(name, seen_by)
+        perspective = default_perspective(shape) if PERSPECTIVE_NOT_GIVEN.equal?(perspective)
         refuse_unknown_perspective!(perspective)
         faces = fixed_faces_list(faces) if fixed_face_numbers?(faces)
         refuse_bad_faces!(name, faces)
@@ -346,7 +351,10 @@ module VBlank
 
         drawing = place_drawing(shape)
         place_spot_routine(drawing)
-        view = place_view(DSL::Fraction.scale(near, DSL::Fraction::DEFAULT_BITS), view_angle, false, drawing.spot_perspective)
+        # A question shares its points with the drawings, so it is asked in no more perspective
+        # than the place is drawn with.
+        spot_perspective = default_perspective(shape) == :none ? :none : drawing.spot_perspective
+        view = place_view(DSL::Fraction.scale(near, DSL::Fraction::DEFAULT_BITS), view_angle, false, spot_perspective)
         @screen_spots = (@screen_spots || 0) + 1
         answers = DSL::ScreenSpot::ANSWERS.to_h do |part|
           variable = IR::PlaceDrawing.name_of(name, :"spot#{@screen_spots}_#{part}")
@@ -515,6 +523,17 @@ module VBlank
         raise ArgumentError, "shading :#{name} has levels: that do not fit its #{colors.length} colours. Each level is a " \
                              "list of #{colors.length} numbers, each the place of a colour in colors:. To fix this, give " \
                              "one or more such lists, darkest first."
+      end
+
+      # The `perspective:` of a drawing that names none. A place with no shading whose pictures are
+      # each one pixel has nothing to bend, and is drawn straight: a face in perspective can leave
+      # dots of the background along its edges on the PlayStation. A shading gives the corners
+      # light, which does bend, so such a place keeps its perspective. A place from the data pack
+      # is not asked.
+      def default_perspective(shape)
+        plain = !shape.from_pack? && shape.shading.nil? &&
+                shape.drawn_pictures.all? { |picture| @images.fetch(picture) == [1, 1] }
+        plain ? :none : PERSPECTIVE
       end
 
       def refuse_unknown_perspective!(perspective)

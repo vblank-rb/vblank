@@ -745,6 +745,117 @@ module PlaceGames
     end
   end
 
+  # Spots that see the middle of the world at a slant, so that the edges faces share slant on the
+  # screen too.
+  SLANTED_EYES = Ractor.make_shareable([[2.0, 2.2, -3.4], [-2.5, 1.5, -3.0], [1.0, 3.5, -2.0], [3.0, 1.0, -2.0],
+                                        [-1.5, 2.8, 3.0]])
+
+  # A box or a disc in one colour, seen from +eye+.
+  def self.plain_shape(shape, eye_at)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      place :thing do
+        if shape == :box
+          box size: [1.8, 1.4, 1.8], color: :green
+        else
+          disc radius: 1.2, height: 0.8, at: [0.0, -0.4, 0.0], color: :red
+        end
+      end
+      eye = viewer :eye, at: eye_at
+      eye.look_at 0.0, 0.0, 0.0
+      game_loop do
+        clear_screen :black
+        draw_place :thing, seen_by: eye
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A floor that runs far ahead of the viewer, drawn with +perspective+, or with none given: its
+  # left half shows the tile and its right half is one colour. With +changeable+, it is one face
+  # showing a picture of one pixel, which the game points at the tile.
+  def self.leaning_floor(perspective: nil, changeable: false)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      image :dot, width: 1, height: 1, data: [:white]
+      place :floor do
+        if changeable
+          pictures :tile
+          face point(-1.5, -1.0, 8.0), point(1.5, -1.0, 8.0), point(1.5, -1.0, 1.6), point(-1.5, -1.0, 1.6),
+               picture: :dot, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+        else
+          face point(-1.5, -1.0, 8.0), point(0.0, -1.0, 8.0), point(0.0, -1.0, 1.6), point(-1.5, -1.0, 1.6),
+               picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+          face point(0.0, -1.0, 8.0), point(1.5, -1.0, 8.0), point(1.5, -1.0, 1.6), point(0.0, -1.0, 1.6), color: :red
+        end
+      end
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop do
+        clear_screen :black
+        change_picture :floor, slot: :dot, to: :tile if changeable
+        if perspective
+          draw_place :floor, seen_by: eye, perspective: perspective
+        else
+          draw_place :floor, seen_by: eye
+        end
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # The tests of how `draw_place` lays pictures where the game names no `perspective:`: straight
+  # for a place with no shading whose pictures are each one pixel, which has nothing to bend, and
+  # in perspective for any other.
+  module StraightDrawingTests
+    BLACK = VBlank::Testing.shown(:black)
+
+    def test_a_box_and_a_disc_in_one_colour_have_no_holes_inside_their_outline
+      %i[box disc].each do |shape|
+        PlaceGames::SLANTED_EYES.each do |eye|
+          screen = game_player.run(PlaceGames.plain_shape(shape, eye), frames: 2).screen
+
+          assert_equal 0, holes_in(screen), "#{shape} from #{eye}"
+        end
+      end
+    end
+
+    def test_a_place_with_a_picture_on_one_face_is_still_drawn_in_perspective
+      assert_drawn_in_perspective(changeable: false)
+    end
+
+    def test_a_place_that_can_change_to_a_bigger_picture_is_still_drawn_in_perspective
+      assert_drawn_in_perspective(changeable: true)
+    end
+
+    private def assert_drawn_in_perspective(changeable:)
+      by_default, in_perspective, straight = [nil, :every_16_pixels, :none].map do |perspective|
+        screen = game_player.run(PlaceGames.leaning_floor(perspective: perspective, changeable: changeable), frames: 2).screen
+        (60...160).flat_map { |y| (0...240).map { |x| screen.pixel(x, y) } }
+      end
+
+      assert_equal in_perspective, by_default
+      refute_equal straight, by_default
+    end
+
+    # The background pixels between the leftmost and the rightmost pixel of a shape in each row. A
+    # box and a disc bulge nowhere inward, so any is a hole.
+    private def holes_in(screen)
+      drawn = 0
+      holes = (20...140).sum do |y|
+        row = (40...200).select { |x| screen.pixel(x, y) != BLACK }
+        drawn += row.length
+        row.empty? ? 0 : row.last - row.first + 1 - row.length
+      end
+      assert_operator drawn, :>, 500, "the shape is on the screen"
+      holes
+    end
+  end
+
   # The tests that a face drawn through a window hugging it is the face drawn on the whole screen, cut
   # to the window, kept once for each console's test of places, which includes them.
   module WindowHuggingTests
