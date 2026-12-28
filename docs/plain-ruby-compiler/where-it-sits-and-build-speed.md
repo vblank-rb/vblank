@@ -31,24 +31,105 @@ the `stop` and `log` kinds to the IR.
 
 ## How fast it builds
 
-Measured on this design's branch: on the largest examples, the
-compiler with its Prism parse is a small part of a build, the game's reading (setup run and
-recording) a few times more, the IR checks about half the reading, and the console's lowering most
-of the build. Prism's parse is already in C and is a small part of a build. On a scratch copy
-of Pokemon Pinball (which builds only part way on this commit) Prism parsed all of the game's files
-in a sliver of the time spent loading them, and the first build on a cold machine
-spent far longer compiling the game's own unpacking as C than in any Ruby phase.
+The compiler stays in Ruby, as the framework is, and Prism, which is in C, is a small part of a build.
+How large the rest of the compiler's work is depends on how a game is written. When the compiler was
+built, on the largest examples, its share was small and the console's lowering was most of the build. A
+game written as ordinary methods is another matter: a computer player, or a board of sprites picked by
+number. It is read several times ([why](#why-a-build-reads-a-game-more-than-once)), each reading runs
+setup again and walks the per-frame code, and the reading is most of its build.
 
-So Prism is not where a build spends its time, and neither is the reading of the game on the examples. The
-compiler stays in Ruby, as the framework is. Budget: on every example and every VBlank game, the
-compiler's reading (its rounds of the walk, any second run of setup, and its compiling walk) takes
-no longer than the removed rewrite's reading of the same game did. The walk interprets only per-frame code, and
-setup, the heavy part, runs as Ruby at Ruby's speed; `once` keeps data work (unpacking art) out of
-the walk. The prototype walked the copyright screen's per-frame code, both rounds, in a few
-milliseconds. If a game misses the budget, the first fixes are in Ruby: cache each method's walk by
-its known inputs, and walk a round only from what the last round changed. C is on the table only
-with a measurement showing the compiler is the slow part after those.
+When a build is slow, find out which part it is before you change anything:
 
+- `VBLANK_LOG=info vblank build game.rb` gives the time of each phase, and for each reading what it took
+  and why the game is read again.
+- `/usr/bin/time -l ruby -I lib bin/vblank build game.rb --console gba` (macOS) gives the instructions
+  the processor ran and the most memory the build held. Compare two builds by these, not by seconds: a
+  busy machine changes the seconds and hardly changes the instructions.
+- Then profile, for time and for memory.
+
+Two things keep the cost from coming back unseen. `TestReadingCounts` holds the readings and bodies of
+small games exactly (a body is one list of lines the compiler walked). `rake games:check` builds
+`games/checkers` and compares its cost with `games/record.json`.
+
+### Figures
+
+Fresh builds, from nothing, on an Apple computer with Ruby 4.1.0-preview2 and `VBLANK_PARALLEL=0`.
+"Before" is commit feeb5e1692, where this work began. "Now" is main at 5a77684deb. Instructions are in
+thousands of millions, memory (maximum resident set size) in MB.
+
+| game, console | instructions before, now | memory before, now | readings before, now | bodies before, now |
+|---|---|---|---|---|
+| a board game, Advance | 1,584, 735 | 3,623, 620 | 8, 6 | 296,507, 107,597 |
+| a board game, Super Nintendo | 1,272, 597 | 2,754, 466 | 8, 6 | 275,829, 92,827 |
+| a board game, Genesis | 1,275, 552 | 3,716, 492 | 8, 6 | 278,783, 94,937 |
+| a board game, PlayStation | 1,687, 822 | 3,311, 808 | 8, 6 | 320,139, 124,477 |
+| `games/checkers`, Advance | 694, 601 | 645, 470 | 9, 10 | 47,286, 53,908 |
+| `games/checkers`, Super Nintendo | 428, 405 | 323, 309 | 9, 10 | 32,526, 36,688 |
+| `games/checkers`, Genesis | 426, 397 | 337, 300 | 9, 10 | 32,526, 36,688 |
+| `games/checkers`, PlayStation | 629, 581 | 471, 423 | 9, 10 | 47,286, 53,908 |
+| another game, Advance | did not build, 501 | did not build, 354 | did not build, 8 | did not build, 373,913 |
+
+`games/checkers` is read once more than before. The added reading lets 9 reads past an Array's end give
+nil, as Ruby does, where the older build stopped the game at them. The board game does not build for
+DOS: it wants 773 KB below the first megabyte, where 600 KB is free.
+
+The build that `vblank run` makes, for the Advance, as a first build, again with nothing changed, and
+again with one number changed:
+
+| game | instructions: first, unchanged, changed | readings |
+|---|---|---|
+| `games/checkers`, before | 545, 544, 542 | 9, 9, 9 |
+| `games/checkers`, now | 492, 131, 475 | 10, 1, 10 |
+| another game, now | 430, 113, 431 | 8, 1, 8 |
+
+### The JIT
+
+A build turns YJIT on. On the same fresh Advance builds, in instructions:
+
+| | a board game | `games/checkers` |
+|---|---|---|
+| YJIT, as a build runs | 735 | 601 |
+| no JIT | 1,235 | 868 |
+| ZJIT | 1,007 | 791 |
+
+A trace set to watch setup can keep YJIT from compiling much of what runs after it.
+[Watching setup](watching-setup.md) tells how that cost was cut.
+
+## Why a build reads a game more than once
+
+The compiler builds the code with what it knows, and a later line can show that wrong: a name it took as
+fixed is one the game changes. Then it reads the game again, knowing more. Each reason to read again,
+and what was done about it:
+
+| why the game is read again | answer |
+|---|---|
+| A line changes a name, a field or an Array that the reading took as fixed | Needed: the code was built as if it never changes. |
+| A place is found to hold one of several objects, or a class to need a room for objects made in play | Needed, for the same reason. |
+| A number is proved to stay below a size | Needed for the smaller code: the proof takes tests out of it. |
+| The settled game stops at a read past an Array's end, where Ruby gives nil | Needed: a reading that tries nil there, only once the game has settled. |
+| The tried nil reaches more places | Needed, until a reading finds nothing new. |
+| A line refuses a tried nil | Needed: that read stops the game again. The build goes back to the settled reading, so it learns a second time what it learnt since. |
+| A game asks a sprite for nil | Needed: the test is played on the settled game, in at most three readings. |
+| A `once` must be made as the game plays, an object changes after it is made, or a line of setup must be watched | Needed: the reading before built it the other way. |
+| The game is unchanged since its last build | Skipped, by the kept reading (`KnownSeed`): one reading, checked against what was kept. |
+| A mistake that no later reading can lift, such as an option that does not exist | Ends early, at the reading that met it. |
+| A reading would start with all that an earlier one started with | Ends early: the build stops with its refusal. |
+
+Each reading of the three games' fresh Advance builds (main at 5a77684deb). None of them is skipped or
+ends early:
+
+| reading | a board game | `games/checkers` | another game |
+|---|---|---|---|
+| 1 | Needed: nothing is known yet. | Needed: nothing is known yet. | Needed: nothing is known yet. |
+| 2 | Needed: fields and Arrays change, and a class needs a room. | Needed: fields and Arrays change. | Needed: fields, Arrays and their lengths change. |
+| 3 | Needed: places hold one of several objects; numbers proved small. | Needed: a name and more fields change; a room. | Needed: two more fields; kinds of number in Arrays. |
+| 4 | Needed: 9 more numbers proved small. It settles. | Needed: two more fields; a second room. | Needed: one more kind of number. It settles. |
+| 5 | Needed: 126 reads past an end are tried as nil. | Needed: room sizes, and numbers proved small. It settles. | Needed: 71 reads are tried as nil. |
+| 6 | Needed: the nil reaches 2 places. Kept. | Needed: 11 reads are tried as nil. | Needed: the nil reaches 58 places. |
+| 7 | | Needed: the nil reaches 4 places. | Needed: a line refuses the nil of 4 reads. |
+| 8 | | Needed: it reaches 4 more. | Needed: those 58 places, learnt again. Kept. |
+| 9 | | Needed: a line refuses the nil of 2 reads. | |
+| 10 | | Needed: 2 places, learnt again. Kept. | |
 
 ## Tried and set aside
 
@@ -72,6 +153,11 @@ says it was not built.
 | Start an edited game from the places its last build found, each named by its file and line | `vblank run` did, and stopped; `vblank build` never did. A place can hold itself up after the edit has taken its reason away, and checking that a reading writes every place it was given does not see it. In each of 12 small games written to try it, a mistake the author had mended went on being said in every later build. In one, a field that held a Symbol before the edit was still kept as one, and the game stopped where a build from nothing plays. Two places that hand nil round between themselves also gave another cartridge from the same source. Building from nothing costs up to 38% more work for a small edit in `vblank run`. On a small board game, a changed number took 394.7 billion instructions and 6 readings, and takes 499.6 and 10 from nothing. On another game, it took 323.0 and 5, and takes 443.6 and 8. A line added above the rest took that game 322.7 and 5, and takes 444.2 and 8. The board game lost the places after such a line, so there it took 532.5 and 11, and takes 498.6 and 10. It was chosen all the same, since a build is to give what its source says: an author who mends a mistake must not go on being told of it, or have the game stop, or get another game than a build from nothing gives. An unchanged game still starts from all its last build found, in one reading. |
 | Keep the answers to the nil questions too, the reads that stop the game among them, where the method each came from and all it calls are unchanged | Not built. Each of the two games would have built in one reading, saving 9 and 7, but it can play wrong. A read stops the game because a method elsewhere refuses its nil, and the edit takes that line out: the kept stop stays, and the game stops where a build from nothing gives nil. The method that refused reads the value, and the method the read is in does not call it, so a rule about what a method calls misses it. A sound rule needs a record of where each value goes, which the compiler does not keep. The answers kept without the stops are refused by the first reading, which costs one reading more than a build from nothing. |
 | Have `vblank run` start an edited game from the places it plays, each named by the path to its node, so that an edit above it does not lose it | Built and reviewed twice, with what kind of thing each place holds kept too, then tried a third time without the kinds. With them, a mistake the author had mended went on being said, or went on stopping the game. Without them it saved 3 readings of a small board game's 10, but only 7% of its instructions, since the first readings are the short ones; another game saved 1 of 8, and 2%. One of the board game's 3 needs only the places; the other 2 need the classes known to need a room as well. And a place alone can go stale. In `if on`, `on = false`, `x = nil`, `end`, the edit takes out the only other line that sets `on`. A build from nothing takes `on` for false and never reads the block. A build that starts with `on` known reads it, finds `on` written there, and so keeps it, and goes on saying that `x` may be nil in every later build. To catch it, a build would have to show that each kept place can be reached from nothing, as [conditional constant propagation](https://dl.acm.org/doi/10.1145/103135.103136) does. |
+| After a line refuses a tried nil, carry the places learnt for the other tried reads into the next reading | It saved one reading of a board game, and it can keep what no longer holds: a place that may be nil can hand nil to the place that hands it back, so neither is dropped when nothing else gives them nil. The check of a reading does not see it, so a small game got another cartridge than a fresh build gives (4,096 bytes of one kind against 2,048), though it played the same. |
+| Keep what setup made, or skip setup on later readings | Not built. On a small board game setup was 2 of a build's 45 seconds. Setup is the game's own Ruby, so what it makes can rest on things the build does not see, and each reading changes the objects it made. |
+| Write the compiler so that YJIT leaves compiled code less often: `kind === x` in place of `x.is_a?(kind)`, and every field of `Walk` set in `initialize` | Built and measured. The exits fell from 15.1 million to 84,000 over two readings and the time did not move; one shape for `Walk` moved it by less than 1%. |
+| Build with ZJIT in place of YJIT | A build takes about a third more instructions than with YJIT (the table above). |
+| Keep a copy of a long Array and compare it with `eql?`, so that a turn of a setup loop beside it does not ask each item again | Not built. It takes about 7 instructions a number where asking takes 390, and only one test has both a long Array and a long setup loop. |
 
 
 ## Why it replaced the source rewrite

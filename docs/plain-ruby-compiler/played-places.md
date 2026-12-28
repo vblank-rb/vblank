@@ -43,7 +43,8 @@ makes `level` played on that dial alone. The compiler finds the played places by
 per-frame code from every game block, writing nothing, and noting every place written; then it
 walks again with those places played, since a test that was known may now be played and reach more
 code. It stops when a round finds no new place. The set only grows and the places are finite, so it
-always stops.
+always stops. Played places are one of several things a build reads the game again for:
+[Why a build reads a game more than once](where-it-sits-and-build-speed.md#why-a-build-reads-a-game-more-than-once).
 
 A place also has a **path**: how setup reaches it from the game block's locals, such as
 `copyright.@screen.@frames`. The path names the place's game variable (`player[:name]` in a test,
