@@ -269,4 +269,177 @@ class TestHashMadeEachPass < Minitest::Test
       end
     end
   end
+
+  # The sprite is given in the third pass, by a func whose body is read before the one that asks.
+  def test_items_that_a_nil_test_of_a_sprite_answers
+    agrees("{ at: boss && 5, way: boss && :up, x: boss&.x }, h[:at] = ...", reads: %i[seen turned at_x], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      boss = nil
+      pass = seen = turned = at_x = 0
+      func(:give) { boss = hero }
+      func :look do
+        h = { at: boss && 5, way: boss && :up, x: boss&.x, side: boss ? :up : :down, n: 3 }
+        seen += h[:at] ? h[:at] : 100
+        turned += h[:way] == :up ? 1 : 10
+        turned += h[:side] == :up ? 100 : 1000
+        at_x = h[:x] || h[:n]
+        h[:at] = (7 if boss)
+        seen += 1000 if h[:at].nil?
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass == 3
+      end
+    end
+  end
+
+  def test_items_nil_on_some_passes
+    agrees("{ at: (pass if pass > 2), way: ... }, merge, h[:n] = nil or a number", reads: %i[seen kept named], passes: 6) do
+      pass = seen = kept = named = 0
+      game_loop do
+        pass += 1
+        h = { at: (pass if pass > 2), way: pass.odd? ? :left : :right, n: 1 }
+        seen += h[:at].nil? ? 100 : h[:at]
+        seen += 1000 if h[:way] == :left
+        g = h.merge(n: (4 if pass == 5))
+        kept += g[:n] || 10
+        kept += 100 unless g.fetch(:at)
+        h[:n] = (8 if pass.odd?)
+        h[:way] = (:up if pass == 4)
+        named = (h[:n] || 0) + (h[:way] == :up ? 50 : 0) + (h[:way].nil? ? 100 : 0)
+      end
+    end
+  end
+
+  def test_an_item_of_setups_hash_written_with_a_number_or_nil
+    agrees("h = { at: 1 } in setup, h[:at] = (7 if pass == 3)", reads: %i[seen], passes: 6) do
+      pass = seen = 0
+      h = { at: 1, n: 3 }
+      func(:turn) { h[:at] = (7 if pass == 3) }
+      game_loop do
+        pass += 1
+        seen += h[:at].nil? ? 1000 : h[:at]
+        call :turn
+      end
+    end
+  end
+
+  # The nil test of `foe` has a side no build makes, so it keeps the build's answer: yes, before the
+  # sprite is there. A game that holds such a Hash would play on that answer unsaid, so it is
+  # refused, by the line of the Hash.
+  def test_items_that_may_be_nil_beside_a_nil_test_the_build_answers_are_refused_in_plain_words
+    refused("{ at: (5 if pass > 2) }, a test of foe with File.read", /`\{ at: \(5 if pass > 2\) \}` cannot run on the console yet/) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      foe = nil
+      pass = seen = 0
+      func(:give) { foe = hero }
+      func :look do
+        h = { at: (5 if pass > 2) }
+        seen += h[:at] ? 1 : 100
+        seen += foe ? 1 : 10
+        seen += File.read("none").size unless foe || pass.positive?
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass == 3
+      end
+    end
+  end
+
+  def test_an_item_written_as_nil_beside_a_nil_test_the_build_answers_is_refused_in_plain_words
+    refused("h[:at] = (5 if pass > 2), a test of foe with File.read", /`\[\]=` given a value that may be nil cannot run on the console yet/) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      foe = nil
+      pass = seen = 0
+      h = { at: 1 }
+      func(:give) { foe = hero }
+      func :look do
+        h[:at] = (5 if pass > 2)
+        seen += h[:at] ? 1 : 100
+        seen += foe ? 1 : 10
+        seen += File.read("none").size unless foe || pass.positive?
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass == 3
+      end
+    end
+  end
+
+  # The test of `boss` can be played and the test of `foe` cannot, which is enough to refuse it.
+  def test_items_that_may_be_nil_where_only_some_nil_tests_are_played_are_refused_in_plain_words
+    refused("{ way: pass > 2 ? :up : :down }, tests of foe and boss", /`\{ way: pass > 2 \? :up : :down \}` cannot run on the console yet/) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      other = sprite :dot, at: [60, 20]
+      foe = boss = nil
+      pass = seen = 0
+      func(:give) { foe = hero }
+      func(:give_boss) { boss = other }
+      func :look do
+        h = { way: pass > 2 ? :up : :down }
+        seen += h[:way] == :up ? 1 : 100
+        seen += foe ? 1 : 10
+        seen += boss ? 1 : 1000
+        seen += File.read("none").size unless foe || pass.positive?
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass == 3
+        call :give_boss if pass == 4
+      end
+    end
+  end
+
+  # `numbers[pass]` is nil from the fourth pass on, and the Hash could keep that. The test of `foe`
+  # keeps the build's answer, so the read stops the game there as it does where nothing keeps nil.
+  def test_a_read_past_an_arrays_end_put_in_a_hash_beside_a_nil_test_the_build_answers_stops_the_game
+    stops("{ n: numbers[pass] }, a test of foe with File.read", /The Array `numbers` has no such item/, passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      foe = nil
+      numbers = [5, 6, 7, 8]
+      pass = seen = 0
+      func(:give) { foe = hero }
+      func :look do
+        h = { at: 1, n: numbers[pass] }
+        seen += h[:n] == 9 ? 8 : 40
+        seen += foe ? 100 : 1000
+        seen += File.read("none").size unless foe || pass.positive?
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass == 2
+      end
+    end
+  end
+
+  def test_a_read_past_an_arrays_end_put_in_a_hash_is_nil_there
+    agrees("{ n: numbers[pass] }, merge(n: numbers[pass]), h[:n] = numbers[pass]", reads: %i[seen], passes: 6) do
+      numbers = [5, 6, 7, 8]
+      pass = seen = 0
+      game_loop do
+        pass += 1
+        h = { at: 1, n: numbers[pass] }
+        seen += h[:n] ? 1 : 10
+        g = h.merge(at: numbers[pass + 1])
+        seen += g[:at] ? 100 : 1000
+        h[:at] = numbers[pass + 2]
+        seen += h[:at] ? 10_000 : 20_000
+      end
+    end
+  end
 end

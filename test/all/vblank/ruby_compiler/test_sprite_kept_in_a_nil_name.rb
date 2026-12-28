@@ -99,6 +99,55 @@ class TestSpriteKeptInANilName < Minitest::Test
     end
   end
 
+  # Each round of the walk has a name of its own for its item, so a number in one round and a sprite
+  # in the next share none.
+  def test_a_walk_of_a_nil_test_beside_a_name
+    agrees("[boss && 5, foe].each", reads: %i[seen], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      other = sprite :dot, at: [60, 20]
+      boss = foe = nil
+      pass = seen = 0
+      func(:give) { boss = hero }
+      func(:give_foe) { foe = other }
+      func(:turn_foe) { foe = hero }
+      func(:look) { [boss && 5, foe].each { |item| seen += item ? 1 : 100 } }
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass == 3
+        call :give_foe if pass == 2
+        call :turn_foe if pass == 4
+      end
+    end
+  end
+
+  # The test of `foe` keeps the build's answer, yes before the sprite is there, and a game with such
+  # a walk would play on that answer unsaid.
+  def test_a_walk_of_a_nil_test_beside_a_test_the_build_answers_is_refused_in_plain_words
+    refused("[boss && 1.5, boss].each, a test of foe with File.read", /A walk of a sprite or another object beside a value the game works out cannot run/) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      boss = foe = nil
+      pass = seen = 0
+      func(:give_foe) { foe = hero }
+      func :look do
+        [boss && 1.5, boss].each { |item| seen += item ? 1 : 100 }
+        seen += foe ? 1 : 10
+        seen += File.read("none").size unless foe || pass.positive?
+      end
+      func(:give) { boss = sprite :dot, at: [60, 20] }
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass == 4
+        call :give_foe if pass == 2
+      end
+    end
+  end
+
   # A test met for the first time in the reading that is refused is the one left out, and not the
   # test round it, which keeps being played.
   def test_a_test_inside_another_that_cannot_be_played_leaves_the_outer_one_right
@@ -130,6 +179,31 @@ class TestSpriteKeptInANilName < Minitest::Test
           call :make_other
           call :give_other
         end
+      end
+    end
+  end
+
+  # What stops the test of `boss` is found out a reading later than most. The test of `foe` has
+  # readings left all the same.
+  def test_a_test_left_out_late_leaves_the_other_sprites_test_right
+    agrees("{ at: boss ? :up : 5, n: foe }", reads: %i[seen], passes: 7, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      boss = foe = nil
+      pass = seen = 0
+      func(:give) { boss = hero }
+      func(:give_foe) { foe = hero }
+      func :look do
+        h = { at: (boss ? :up : 5), n: foe }
+        seen += h[:at] ? 10 : 100
+        seen += h[:n] ? 1 : 3
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass == 3
+        call :give_foe if pass == 4
       end
     end
   end

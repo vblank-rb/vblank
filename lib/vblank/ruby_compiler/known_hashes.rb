@@ -110,9 +110,16 @@ module VBlank
         other.each_key { |key| made[key] = hash_item(node, other, key) }
       end
 
-      # Is +item+ a number, a fraction or true or false that the game works out, which a Hash made
-      # as the game plays keeps in a variable of its own?
-      def held_as_variable?(item) = played?(item) && !library_handle?(item) && !routine_variable?(item) && %i[number fraction flag].include?(Kinds.of(item))
+      # The kinds of value, or of one of them or nil, that a Hash made as the game plays keeps in a
+      # variable of its own.
+      ITEM_KINDS_KEPT = %i[number fraction flag state].freeze
+
+      # Is +item+ one the game works out that a Hash made as the game plays keeps in a variable of
+      # its own (ITEM_KINDS_KEPT)?
+      def held_as_variable?(item)
+        played?(item) && !library_handle?(item) && !routine_variable?(item) &&
+          ITEM_KINDS_KEPT.include?(or_nil?(item) ? item.kind : Kinds.of(item))
+      end
 
       # +hash+, what the line at +node+ made, a literal or a copy of another Hash: noted as the
       # walk's own. Where the game was found to write it, or it holds numbers the game works out
@@ -122,6 +129,7 @@ module VBlank
         site = @builder.variable_site([:made_hash, node.location.start_offset].freeze, place(node))
         return @builder.note_hash_made_in_walk(hash, site) if @builder.outside_frame?
 
+        note_only_built_with_tests(node, hash)
         played_items = hash.each_value.any? { |item| played?(item) }
         @places.note_found(Places::MadeHashKey.new(site: site)) if copied && (played_items || kept_by_tests.any?)
         hash = @builder.choices.line_hash(site, hash) if made_hash_kept?(site)
@@ -132,6 +140,15 @@ module VBlank
           start_keys_by_tests(node, hash, kept_by_tests)
         end
         hash
+      end
+
+      # +hash+, made at +node+, holds a Symbol the game picks, or a value or nil. A game with such a
+      # Hash and a nil test of a sprite that no build plays is refused here
+      # (UnmadeHandles#refuse_without_tests!).
+      def note_only_built_with_tests(node, hash)
+        return unless hash.each_value.any? { |item| (or_nil?(item) || item.is_a?(Kinds::State)) && held_as_variable?(item) }
+
+        @builder.unmade_handles.note_only_built_with_tests(not_built_refusal(node, "`#{node.slice}`"))
       end
 
       # A copy of +hash+ made at +node+: `dup`, `merge` or `select`. +others+ are Hashes whose items
@@ -282,6 +299,7 @@ module VBlank
       # game's own would be that variable, not a copy of it.
       def made_item_start(node, item)
         return item if !played?(item) || kept_as_object?(item)
+        return nil if or_nil?(item) || item.is_a?(Kinds::State)
 
         case Kinds.of(item)
         when :number then 0
@@ -725,6 +743,7 @@ module VBlank
         held = hash.key?(key) ? hash[key] : nil
         held = held.value if held.is_a?(Order::Taken)
         refuse_write_over_field_handle!(node, key) if field_handle?(held) || field_handle?(given)
+        @builder.unmade_handles.note_only_built_with_tests(not_built_refusal(node, "`[]=` given a value that may be nil")) if or_nil?(given)
 
         site = @builder.hash_made_site(hash)
         unless site && made_hash_kept?(site)

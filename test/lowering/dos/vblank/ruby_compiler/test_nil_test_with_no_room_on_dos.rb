@@ -19,8 +19,8 @@ class TestNilTestWithNoRoomOnDOS < Minitest::Test
   def teardown = FileUtils.rm_rf(@folder)
 
   # A game whose +pictures+ big pictures are drawn only on the side taken before `me` is made. Where
-  # +always+, they are drawn anyway.
-  def build_with(pictures, always: false)
+  # +always+, they are drawn anyway. Where +hashed+, a Hash holds a number or nil.
+  def build_with(pictures, always: false, hashed: false)
     names = Array.new(pictures) { |i| :"big#{i}" }
     readings = @readings
     VBlank.build("ROOM", console: :dos, out: StringIO.new, err: StringIO.new) do
@@ -47,6 +47,8 @@ class TestNilTestWithNoRoomOnDOS < Minitest::Test
         pass += 1
         call :make if pass == 1
         call :look
+        h = { at: (pass if pass > 2) } if hashed
+        draw_number h[:at] || 0, 0, 0, :white if hashed
       end
     end
   end
@@ -56,6 +58,17 @@ class TestNilTestWithNoRoomOnDOS < Minitest::Test
 
     assert_match(/sprite|picture|memory|room/, refused.message)
     refute_nil build_with(24)
+  end
+
+  # Such a Hash is built only in a game that plays its nil tests
+  # (UnmadeHandles#refuse_without_tests!), so there is no build to go back to, and what is told is
+  # that the console has no room.
+  def test_a_game_that_wants_its_nil_tests_played_is_told_that_the_console_has_no_room
+    refute_nil build_with(1, hashed: true)
+    refused = assert_raises(VBlank::BuildError) { build_with(24, hashed: true) }
+
+    assert_match(/sprite|picture|memory|room/, refused.message)
+    refute_match(/cannot run on the console yet/, refused.message)
   end
 
   # What the build went back to is what is kept, so an unchanged game does not try the tests again.

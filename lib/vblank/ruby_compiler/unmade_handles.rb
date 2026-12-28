@@ -192,6 +192,24 @@ module VBlank
         raise Refused, "A nil test of a handle whose place holds one of several cannot be played."
       end
 
+      # A line was built that is right for sure only where every nil test of the game's sprites is
+      # played. +refusal+ is what the line is refused with where one is not: here, in a reading that
+      # only tries what a read past an Array's end gives, since the game has a build without it.
+      def note_only_built_with_tests(refusal)
+        raise refusal if @places.untested_handle_lines? && @places.trying_nils?
+
+        @only_with_tests ||= refusal
+      end
+
+      # Refuses a game that keeps the build's answer to a nil test (HandleTrial) where one of its
+      # lines wants them all played. Such an answer is wrong until the sprite is there, and a game
+      # that is refused says so where one that plays wrong does not.
+      def refuse_without_tests!
+        raise @only_with_tests if only_built_with_tests?
+      end
+
+      def only_built_with_tests? = !@only_with_tests.nil?
+
       private
 
       def tested_places = @tested_places ||= @places.tested_handle_lines.grep(HeldPlace).to_h { |held| [held.site, held] }

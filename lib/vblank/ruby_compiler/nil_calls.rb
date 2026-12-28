@@ -483,11 +483,20 @@ module VBlank
         return :stops if stops_given_nil?(receiver, name, arguments, keywords, &may_be_nil)
         return :as_it_is if array?(receiver) && takes_nil_item?(name, arguments, &may_be_nil)
         return :as_it_is if keywords.empty? && reads_by_key?(receiver, name, arguments)
+        return :as_it_is if hash_given_nilable_item?(receiver, name, arguments, &may_be_nil)
         return :item_at_place if array?(receiver) && ITEM_AT_PLACE.include?(name) && yield(other)
         return :included if one_argument && %i[include? member?].include?(name) && array?(receiver)
         return :stops if one_argument && overlap_test?(receiver, name) && or_nil?(other) && other.kind == :choice
 
         :refused
+      end
+
+      # Is `name` a call that puts an item that may be nil in a Hash, which keeps it as a variable
+      # that may be (KnownHashes#held_as_variable?): `merge(at: item)`, `[]=`?
+      def hash_given_nilable_item?(receiver, name, arguments)
+        return false unless receiver.instance_of?(Hash)
+
+        (name == :merge && arguments.empty?) || (name == :[]= && arguments.size == 2 && !yield(arguments.first))
       end
 
       # A read of an Array written straight into a call that refuses a value that may be nil is

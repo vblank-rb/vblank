@@ -791,6 +791,9 @@ module VBlank
       # Does this build answer the nil tests of the handles that +line+ makes itself?
       def untested_handle_line?(line) = @known.include?(UnmadeHandles::Untested.new(line: line))
 
+      # Does this build answer a nil test of a handle itself, where the game does not play it?
+      def untested_handle_lines? = @known.any?(UnmadeHandles::Untested)
+
       # This build played one, so the build after needs to know the line still.
       def note_tested_handle_line(line) = @written << UnmadeHandles::Tested.new(line: line)
 

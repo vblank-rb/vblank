@@ -198,11 +198,14 @@ module VBlank
         lines = settled.undecided_handle_tests(@builder)
         return [settled, following] if lines.empty? || !passes_checks?
 
+        # Told of the answers too: a line may want the tests played (#refuse_without_tests!).
+        following = following&.answering_handle_tests(lines)
         without_tests = SettledWithoutTests.new(block: settled.answering_handle_tests(lines), builder: @builder, following: following)
         settled.release_builder
         VBlank.logger.info("reading") { "Read again for nil tests of sprites to play: #{lines.size}" }
         played = played_handle_tests(RubyCompiler::HandleTrial.of(settled, lines), make)
         if played
+          without_tests.builder.unmade_handles.refuse_without_tests! if played.first.answers_handle_tests?
           @without_handle_tests = without_tests
           return played
         end
@@ -210,6 +213,7 @@ module VBlank
         VBlank.logger.info("handle tests") { "every nil test of a sprite keeps the build's answer" }
         @builder = without_tests.builder
         @block = without_tests.block
+        @builder.unmade_handles.refuse_without_tests!
         [@block, following]
       end
 
@@ -292,10 +296,11 @@ module VBlank
       end
 
       # The game as it would be with every nil test of a handle answered while it is built, or nil
-      # where this one plays none. For a build that is refused after the game was read (a console
-      # with no room for what a test's other side holds): the game then does what it did without the
-      # tests, its refusal included. It is what the last round is kept as from here on, so the next
-      # build of the unchanged game starts from it.
+      # where this one plays none, or is right only with them played
+      # (UnmadeHandles#refuse_without_tests!). For a build that is refused after the game was read
+      # (a console with no room for what a test's other side holds): the game then does what it did
+      # without the tests, its refusal included. It is what the last round is kept as from here on,
+      # so the next build of the unchanged game starts from it.
       def without_handle_tests
         return unless @block.is_a?(RubyCompiler::GameBlock) && @block.plays_handle_tests?
 
@@ -304,8 +309,12 @@ module VBlank
                   elsif before.following then @read_again.call(before.following)
                   else dup.back_to(before)
                   end
+        return if without.wants_handle_tests?
+
         without.keep_as_last_round(@seed, saving: @reading_seconds.to_f + without.reading_seconds.to_f)
       end
+
+      protected def wants_handle_tests? = @builder.unmade_handles.only_built_with_tests?
 
       protected def back_to(before)
         @block = before.block

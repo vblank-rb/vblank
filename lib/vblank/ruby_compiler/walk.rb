@@ -494,9 +494,11 @@ module VBlank
       # A class variable met in code that runs as the game plays (ClassVariables).
       def refuse_class_variable!(node) = raise(ClassVariables.refusal(node.name, place(node)))
 
-      def refuse_not_built!(node, what)
+      def refuse_not_built!(node, what) = raise(not_built_refusal(node, what))
+
+      def not_built_refusal(node, what)
         file = node.equal?(@call_node) ? @caller_file : @found.file
-        raise Refused.not_built_yet(place(node), what).pointed_at(node, file)
+        Refused.not_built_yet(place(node), what).pointed_at(node, file)
       end
 
       # ...with words of its own for why, and +fix+ for what to write instead.
@@ -654,7 +656,25 @@ module VBlank
         return Kinds::Variable.new(@builder, given, Kinds.of(given)) if read_where_used && given.is_a?(DSL::Value) && !changed
         return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && (given.handle? || verbs_own?(given)) && !changed
 
-        item_local(given, node) || Kinds::Variable.made(@builder, :local, given, place(node))
+        item_local(given, node) || walk_local(given, node)
+      end
+
+      # A variable of the walk's own for the parameter at +node+, given +given+. Beside objects, it
+      # is built only where the game's nil tests are played (UnmadeHandles#refuse_without_tests!).
+      def walk_local(given, node)
+        return Kinds::Variable.made(@builder, :local, given, place(node)) unless beside_objects_of_walk?(given, node)
+
+        @builder.unmade_handles.note_only_built_with_tests(not_built_refusal(node, "A walk of a sprite or another object beside a value the game works out"))
+        Kinds::Variable.made(@builder, :local_beside_objects, given, place(node))
+      end
+
+      # Is +given+ no object, where other rounds of the walk give the parameter at +node+ one of
+      # several objects (`[count, foe].each`)? Such a walk is written out round by round
+      # (#walk_of_choices) and each round has a variable of its own, so what the others hold need
+      # not go into one place with it.
+      def beside_objects_of_walk?(given, node)
+        @builder.choices.choice?(@builder.variable_site(:local, place(node))) && !choice_of(given) &&
+          %i[number fraction flag state words].include?(or_nil?(given) ? given.kind : Kinds.of(given))
       end
 
       # Is +given+ the read of a variable of its own that a verb asking the block for an answer

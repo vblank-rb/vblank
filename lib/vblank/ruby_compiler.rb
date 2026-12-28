@@ -334,6 +334,9 @@ module VBlank
       # Does this game play a nil test of a handle?
       def plays_handle_tests? = known.any?(UnmadeHandles::Tested)
 
+      # Does the build answer a nil test of a handle in this game, and not the game?
+      def answers_handle_tests? = known.any?(UnmadeHandles::Untested)
+
       # This game, with the nil tests of the handles that +lines+ make answered by the build.
       def answering_handle_tests(lines)
         rebuilt_with(known: known | lines.map { |line| UnmadeHandles::Untested.new(line: line) })
