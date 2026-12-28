@@ -19,7 +19,9 @@ module VBlank
         # ### How many pieces
         #
         # Each edge is cut into 1, 2, 4, 8 or 16 parts, its count from its own two points alone
-        # (.side_count), so two faces sharing an edge count it alike. A face takes, each way, the
+        # (.side_count), so two faces sharing an edge count it alike, and never into more than the
+        # place's smallest picture has texels (.finest_count): a part narrower than a texel would
+        # have its corners rounded to the texel before. A face takes, each way, the
         # largest of the counts of its two edges running that way and of its own
         # (.counted_parts): an edge can lie off the screen where it comes near, above the top of it
         # say, while the face's middle is seen there, so the face is counted at the nearest any of
@@ -124,10 +126,17 @@ module VBlank
           # How many parts the edge from +from+ to +to+ (PlaceFaces::KeptPoint) is cut into, with
           # its +edge+ (Edge), the screen's +ratios+ across and down, and +near+, the near limit as
           # a depth. One for an edge wholly behind the near limit.
-          def side_count(from, to, edge, ratios, near)
+          def side_count(from, to, edge, ratios, near, finest)
             return 1 if from.behind? && to.behind?
 
-            counted_parts(counted_depth([from, to], ratios, near), (from.turned[2] - to.turned[2]).abs, edge)
+            counted_parts(counted_depth([from, to], ratios, near), (from.turned[2] - to.turned[2]).abs, edge, finest)
+          end
+
+          # The most parts anything is cut into on a place whose pictures are +pictures+: no more
+          # than the fewest texels any of them has across or down, a power of two.
+          def finest_count(pictures)
+            texels = pictures.map { |picture| [picture.width, picture.height].min }.min
+            [FINEST_COUNT, 1 << (texels.bit_length - 1)].min
           end
 
           # The depth something with the points +corners+ (PlaceFaces::KeptPoint) is counted at:
@@ -142,10 +151,11 @@ module VBlank
           end
 
           # The least count of parts for +edge+ (Edge), whose depth changes by +change+, seen at
-          # +depth+.
-          def counted_parts(depth, change, edge)
+          # +depth+, and no more than +finest+.
+          def counted_parts(depth, change, edge, finest)
             counted = [change, edge.least_change].max.clamp(0, MOST_COUNTED_DEPTH)
-            COARSE_COUNTS.find { |count| count * count * depth * depth >= counted * edge.weight } || FINEST_COUNT
+            count = COARSE_COUNTS.find { |coarse| coarse * coarse * depth * depth >= counted * edge.weight }
+            [count || FINEST_COUNT, finest].min
           end
 
           # The nearest something whose points lie +distances+ to the same side of the viewer can
@@ -249,11 +259,13 @@ module VBlank
                        .map { |middle, size| NearPieces.screen_ratio(distance, middle, size) }
             near = PlaceFaces.near_depth(view.near, turned.bits)
             face_depth = NearPieces.counted_depth(corners, ratios, near)
+            finest = NearPieces.finest_count(request.pictures.map(&:first))
             sides, own = [[0, 1], [1, 2], [3, 2], [0, 3]].map do |a, b|
               from, to = corners.values_at(a, b)
               edge = NearPieces.edge_measure(vectors[a], vectors[b], focal: view.focal)
               change = (from.turned[2] - to.turned[2]).abs
-              [NearPieces.side_count(from, to, edge, ratios, near), NearPieces.counted_parts(face_depth, change, edge)]
+              [NearPieces.side_count(from, to, edge, ratios, near, finest),
+               NearPieces.counted_parts(face_depth, change, edge, finest)]
             end.transpose
             [sides, [0, 1].map { |way| (sides.values_at(way, way + 2) + own.values_at(way, way + 2)).max }]
           end

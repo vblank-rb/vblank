@@ -128,6 +128,17 @@ class TestPS1NearPieces < Minitest::Test
     assert_operator near, :>=, 4
   end
 
+  # A part narrower than a texel would have its corners rounded to the texel before, and the
+  # picture would step along the edge, so no edge is cut finer than the place's smallest picture
+  # has texels. The same for every face of the place, so two faces still count an edge alike.
+  def test_no_edge_is_cut_finer_than_a_picture_has_texels
+    wall = [[1.0, 1.0, 1.0], [1.0, 1.0, 3.0], [1.0, -1.0, 3.0], [1.0, -1.0, 1.0]]
+    rules, request = rules_and_request(self.class.game(wall, [[0, 1, 2, 3]]))
+
+    assert_equal 8, rules.side_counts(request, 0).max
+    assert_equal 8, rules.piece_counts(request, 0).max
+  end
+
   # The corridor's mortar lines, and every other straight line of its pictures, are drawn within two
   # pixels of where they belong by every piece the chip turns, down the middle of it, at a slant
   # and most of a whole from a wall. A piece crossing the near limit is left out, and so is a view
