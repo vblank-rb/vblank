@@ -539,6 +539,39 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # An AI with no notes on the look makes a flat game that happens to run on a PlayStation, so its
+  # notes send it to the part of the page that says what one looks like.
+  def test_the_notes_of_a_playstation_game_send_an_ai_to_what_one_looks_like
+    project("checkers", "--consoles", "ps1") do |folder, _out, _dir|
+      notes = File.read(File.join(folder, "AGENTS.md"))
+
+      assert_includes notes, '"What a PlayStation game looks like" in `.claude/dsl/playstation.md`'
+      assert_match(/3D scene.*camera/m, notes)
+      refute_match(/draws? no 3D|far slower/, notes)
+    end
+    page = File.read(VBlank.root.join(".claude/dsl/playstation.md"))
+    assert_match(/^## What a PlayStation game looks like$/, page)
+  end
+
+  def test_the_notes_of_a_game_with_no_playstation_say_nothing_of_a_3d_scene
+    (VBlank::Console.kits.map(&:name) - %i[ps1]).each do |console|
+      project("checkers", "--consoles", console.to_s) do |folder, _out, _dir|
+        refute_match(/3D|camera|looks like/, File.read(File.join(folder, "AGENTS.md")), console.to_s)
+      end
+    end
+  end
+
+  # A game for the PlayStation and a console that draws no place has a flat screen to make too.
+  def test_the_notes_name_the_consoles_of_the_game_that_draw_no_3d
+    project("checkers", "--consoles", "gba,gbc,ps1,dos") do |folder, _out, _dir|
+      notes = File.read(File.join(folder, "AGENTS.md"))
+
+      said = notes.gsub(/\s+/, " ")
+      assert_match(/Game Boy Color and DOS draw no 3D/, said)
+      assert_match(/3D on the Game Boy Advance is far slower.*budgets are the PlayStation's alone/, said)
+    end
+  end
+
   # The notes send a reader to pages inside the installed gem, so the gem must hold each one.
   def test_the_pages_the_ai_is_sent_to_are_there
     project("checkers", "--consoles", "all") do |folder, _out, _dir|

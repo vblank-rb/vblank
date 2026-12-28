@@ -118,6 +118,17 @@ module VBlank
         console_titles.map { |title| ".claude/dsl/#{title.downcase.tr(' ', '-')}.md" }
       end
 
+      # The consoles of the game whose build draws no 3D place (Console::HardwareFeatures).
+      def consoles_without_places
+        drawing = Console::HardwareFeatures::TARGETS.select do |target|
+          target.features.any? { |feature| feature.driven? && feature.verbs.include?(:draw_place) }
+        end
+        consoles - drawing.map(&:console)
+      end
+
+      # The consoles of the game besides the PlayStation that draw 3D places.
+      def other_consoles_with_places = consoles - consoles_without_places - %i[ps1]
+
       # The console `vblank memory` can list, or nil.
       def memory_console
         consoles.find { |console| VBlank::Console.for(console).memory_listed? }
@@ -155,7 +166,9 @@ module VBlank
 
       def consoles_literal = "%i[#{consoles.join(' ')}]"
 
-      def console_titles = consoles.map { |console| VBlank::Console.described(console).title }
+      def console_titles = titles_of(consoles)
+
+      def titles_of(names) = names.map { |console| VBlank::Console.described(console).title }
 
       def in_words(words) = words.size == 1 ? words.first : "#{words[0...-1].join(', ')} and #{words.last}"
 
