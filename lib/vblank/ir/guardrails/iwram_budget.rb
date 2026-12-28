@@ -385,11 +385,13 @@ module VBlank
               "fits.#{made_variables_message(copy_bytes)}"
           end
 
-          # A place's memory is its points', so capacities and widths do nothing for it.
+          # A place's memory is its points', so capacities and widths do nothing for it. Each place
+          # has its own, however many times it is drawn.
           def place_advice(users)
             return "" unless users.first.label.start_with?("place ")
 
-            " For a place, use fewer points: give a disc or a ball fewer `sides:`, or split the place into two."
+            " For a place, use fewer points. Give a disc or a ball fewer `sides:`. If one shape repeats, make " \
+              "a place of it alone, and draw that place each time with `at:`."
           end
 
           # What the author can look for in their own lines.
