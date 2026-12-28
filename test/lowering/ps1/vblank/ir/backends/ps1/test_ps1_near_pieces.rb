@@ -205,6 +205,19 @@ class TestPS1NearPieces < Minitest::Test
     assert_operator past, :>, 3, "the piece moved back into the window is kept"
   end
 
+  # A face's pieces are flat and do not overlap, so those the processor cuts can be sent after
+  # the rest of the face: the loop then keeps its place in the face while it fills them.
+  def test_a_faces_cut_pieces_are_sent_after_its_others
+    floor = [[2.0, -0.1, -2.0], [-2.0, -0.1, -2.0], [-2.0, -0.1, 6.0], [2.0, -0.1, 6.0]] # near row first
+    rules, request = rules_and_request(self.class.game(floor, [[0, 1, 2, 3]]))
+    pieces = rules.pieces(request, 0)
+    cut, quads = pieces.partition(&:slow)
+
+    painting = pieces.reject { |piece| piece.triangles.empty? }
+    assert_operator painting.index(&:slow), :<, painting.rindex { |piece| !piece.slow }, "a cut piece before a quad"
+    assert_equal (quads + cut).flat_map(&:triangles), rules.triangles_in_pieces(request)
+  end
+
   private
 
   # How far, in screen pixels, the lines of constant u or v of a face's picture are drawn from

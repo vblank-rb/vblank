@@ -8,10 +8,12 @@ module VBlank
           # rt_place_pieces: a near face of a line in perspective, not lit, cut into equal pieces
           # and put in the list of drawing commands, as PS1::NearPieces has it in Ruby.
           #
-          # The face's four corners are turned again for where they are to the viewer (MVMVA),
-          # each edge's count is worked out from them, and the face is walked a row of points at a
-          # time: the row's points stepped from its two ends, turned three at a time (RTPT), and a
-          # quadrangle sent for each pair of points of the row before and this one.
+          # The face's four corners are turned again for where they are to the viewer (MVMVA), each
+          # edge's count is worked out from them, and the face is walked a row of points at a time:
+          # the row's points stepped from its two ends, turned three at a time (RTPT), and a
+          # quadrangle sent for each pair of points of the row before and this one. The pieces the
+          # chip cannot take are listed meanwhile, and the processor cuts and fills them once the
+          # last row is sent.
           #
           # Comes from rt_place_slow with a3 = the line, s0 past the face's record and t2 to t5 the
           # kept words of corners 1, 0, 2 and 3. It goes back to the loop's next run.
@@ -54,47 +56,61 @@ module VBlank
             # The points of the line being built that are turned: the first and the last.
             FIRST_POINT_OFFSET_BYTES = 352
             LAST_POINT_OFFSET_BYTES = 353
-            # Where a row's send keeps its way back while a piece goes the slower way.
-            SEND_RETURN_OFFSET_BYTES = 356
+            # How many of the face's pieces are listed to be cut by the processor, a halfword.
+            CUT_COUNT_OFFSET_BYTES = 354
             STEP_RIGHT_STACK_OFFSET_BYTES = 144
             RIGHT_STACK_OFFSET_BYTES = 160
 
             unless SECOND_ROW_OFFSET_BYTES + (ROW_SLOTS * SLOT_BYTES) <= RANGES_OFFSET_BYTES &&
                    DISTANCE_OFFSET_BYTES + 4 <= RANGES_OFFSET_BYTES &&
-                   SEND_RETURN_OFFSET_BYTES + 4 <= Faces::BYTES &&
+                   CUT_COUNT_OFFSET_BYTES + 2 <= Faces::BYTES &&
                    ROW_SLOTS * SLOT_BYTES <= STEP_RIGHT_STACK_OFFSET_BYTES &&
                    RIGHT_STACK_OFFSET_BYTES + 16 <= Faces::FILL_STACK_BYTES
               raise "the pieces' rows do not fit in the scratchpad"
             end
 
-            # The frame a piece the processor cuts is kept aside in, on the stack: the registers the
-            # send goes on with, the piece's four kept words, a row of the faces table made for it,
-            # and the pieces' working memory, which the cutting and filling writes over. FACE is
-            # kept but for what the chip has (CHIP_OFFSET_BYTES), which the filler moves on.
-            SLOW_KEPT_REGISTERS = %i[a0 a1 a2 a3 v0 v1 s0 s1 s2 s4 s5 s6 s7 at ra].freeze
-            SLOW_WORDS_OFFSET_BYTES = SLOW_KEPT_REGISTERS.length * 4
-            SLOW_RUN_OFFSET_BYTES = SLOW_WORDS_OFFSET_BYTES + 16
-            SLOW_NEXT_OFFSET_BYTES = SLOW_RUN_OFFSET_BYTES + 4
-            SLOW_COLUMN_OFFSET_BYTES = SLOW_NEXT_OFFSET_BYTES + 4
-            SLOW_RETURN_OFFSET_BYTES = SLOW_COLUMN_OFFSET_BYTES + 4
-            SLOW_ROW_OFFSET_BYTES = SLOW_RETURN_OFFSET_BYTES + 4
-            SLOW_ENTRY_OFFSET_BYTES = SLOW_ROW_OFFSET_BYTES + 4
-            SLOW_FACE_OFFSET_BYTES = SLOW_ENTRY_OFFSET_BYTES + (PlaceDrawing::FACE_STRIDE * 4)
-            KEPT_FACE_SPANS = Ractor.make_shareable([[0, Faces::CHIP_OFFSET_BYTES],
-                                                     [Faces::CHIP_OFFSET_BYTES + (Faces::CHIP_WORDS * 4),
-                                                      Faces::BYTES]])
-            SLOW_STACK_OFFSET_BYTES = SLOW_FACE_OFFSET_BYTES + KEPT_FACE_SPANS.sum { |from, to| to - from }
-            KEPT_STACK_BYTES = 176
-            SLOW_FRAME_BYTES = SLOW_STACK_OFFSET_BYTES + KEPT_STACK_BYTES
+            # The pieces the processor cuts are listed as the rows are sent and drawn after the
+            # face's last row, when the pieces have no more use of their working memory but what
+            # makes a cut piece again. An entry is the piece's four kept words, then its column and
+            # row, a byte each. A face has no more pieces than the finest count each way, all of
+            # which can be cut.
+            CUT_LIST = "pieces of a face to cut"
+            CUT_ENTRY_BYTES = 20
+            CUT_COLUMN_OFFSET_BYTES = 16
+            CUT_ROW_OFFSET_BYTES = 17
+            CUT_LIST_BYTES = PS1::NearPieces::FINEST_COUNT * PS1::NearPieces::FINEST_COUNT * CUT_ENTRY_BYTES
+
+            # The frame the cut pieces are drawn from, on the stack, kept once a face: the registers
+            # the loop goes on with, where the list is read and ends, the way back from a row made
+            # again, a row of the faces table made for the piece being cut, and the face's numbers
+            # and corners, which the cutting and filling writes over.
+            CUT_KEPT_REGISTERS = %i[s0 s1 s4 s5 s6 s7 at].freeze
+            CUT_RUN_OFFSET_BYTES = CUT_KEPT_REGISTERS.length * 4
+            CUT_NEXT_OFFSET_BYTES = CUT_RUN_OFFSET_BYTES + 4
+            CUT_AT_OFFSET_BYTES = CUT_NEXT_OFFSET_BYTES + 4
+            CUT_END_OFFSET_BYTES = CUT_AT_OFFSET_BYTES + 4
+            CUT_RETURN_OFFSET_BYTES = CUT_END_OFFSET_BYTES + 4
+            CUT_ENTRY_OFFSET_BYTES = CUT_RETURN_OFFSET_BYTES + 4
+            CUT_FACE_OFFSET_BYTES = CUT_ENTRY_OFFSET_BYTES + (PlaceDrawing::FACE_STRIDE * 4)
+            # The parts of FACE kept in the frame, [offset, words]: the numbers from the sides'
+            # counts on, and the corners.
+            CUT_KEPT_SPANS = Ractor.make_shareable([[SIDES_OFFSET_BYTES, 2],
+                                                    [CORNERS_OFFSET_BYTES, 4 * CORNER_BYTES / 4]])
+            CUT_FRAME_BYTES = CUT_FACE_OFFSET_BYTES + CUT_KEPT_SPANS.sum { |_, words| words * 4 }
 
             # A texel in a word as the rows step it: u in the low half, v in the high one.
             TEXEL_HALVES = 0x00FF_00FF
 
             module_function
 
+            # The list of the pieces a face's processor cuts, for a game whose loop cuts its near
+            # faces.
+            def reserve(memory) = memory.reserve(CUT_LIST, CUT_LIST_BYTES)
+
             def emit(asm, memory, places)
               asm.label("rt_place_pieces")
               emit_face_seen(asm, places)
+              asm.sh(:zero, face_at(places, CUT_COUNT_OFFSET_BYTES), :fp)
               emit_corners(asm, places)
               emit_counts(asm, places)
               emit_ranges(asm, places)
@@ -104,10 +120,9 @@ module VBlank
               emit_parts(asm)
               emit_side_taken(asm, places)
               emit_line_points(asm, places)
-              %i[tested front_tested inside].each { |kind| emit_row_sent(asm, places, kind) }
-              emit_slow_piece(asm, places)
+              %i[tested front_tested inside].each { |kind| emit_row_sent(asm, memory, places, kind) }
+              emit_cut_listed(asm, memory, places)
               emit_row_again(asm, places)
-              emit_copy(asm)
             end
 
             def line_offset(field) = PlaceLoop.line_offset(field)
@@ -769,9 +784,13 @@ module VBlank
               asm.sllv(:t4, :t4, :t3)
               asm.bne(:t2, :t4, "rt_pieces_next_row")
 
-              # Done: the list's cursor kept, and on with a new run of the loop.
+              # Done: the list's cursor kept, the pieces listed for the processor cut, and on with a
+              # new run of the loop.
+              asm.load(:lhu, :t1, face_at(places, CUT_COUNT_OFFSET_BYTES), :fp)
               asm.lui(:t0, places.state.high)
               asm.sw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
+              asm.bne(:t1, :zero, "rt_pieces_cut_listed")
+              asm.label("rt_pieces_finished")
               asm.lw(:a3, places.place + PlaceLoop::LINE_OFFSET_BYTES, :fp)
               asm.lw(:t0, places.place + PlaceLoop::RUN_OFFSET_BYTES, :fp)
               asm.lw(:s2, line_offset(:kept), :a3)
@@ -1043,7 +1062,7 @@ module VBlank
             #
             # a0 and a1 = the two rows' points, a2 = past the row before's; the texture window, the
             # command, and the colour table and page in a3, s2, v0 and v1.
-            def emit_row_sent(asm, places, kind)
+            def emit_row_sent(asm, memory, places, kind)
               name = { tested: "rt_pieces_send", front_tested: "rt_pieces_send_front_tested",
                        inside: "rt_pieces_send_inside" }.fetch(kind)
               asm.label(name)
@@ -1103,7 +1122,7 @@ module VBlank
               asm.addiu(:a0, :a0, SLOT_BYTES)
               asm.bne(:a0, :a2, "#{name}_piece") { asm.addiu(:a1, :a1, SLOT_BYTES) }
               asm.jr(:ra)
-              emit_piece_unboxed(asm, places, name) unless kind == :inside
+              emit_piece_unboxed(asm, memory, places, name) unless kind == :inside
             end
 
             # A piece left out where a corner is marked or outside the box, where it lies wholly
@@ -1117,7 +1136,7 @@ module VBlank
               asm.or(:t9, :t6, :t7)
               asm.or(:t8, :t8, :t9)
               asm.and(:t8, :t8, :s6)
-              # A corner marked, or outside the box: the slower way.
+              # A corner marked, or outside the box: the processor's to cut.
               asm.bne(:t8, :zero, "#{name}_unboxed")
               asm.subu(:t8, :t4, :s7)
               biased.drop(1).each do |register|
@@ -1136,8 +1155,10 @@ module VBlank
             end
 
             # A piece of +name+'s row with a corner marked or outside the box: left out where all
-            # four are behind the near limit, and cut by the processor otherwise (rt_pieces_slow).
-            def emit_piece_unboxed(asm, places, name)
+            # four are behind the near limit, and listed for the processor to cut otherwise
+            # (rt_pieces_cut_listed). a0 = its first corner in the row before, t0 to t3 its four
+            # kept words. Changes t4 to t7.
+            def emit_piece_unboxed(asm, memory, places, name)
               asm.label("#{name}_unboxed")
               asm.and(:t4, :t0, :t1)
               asm.and(:t5, :t2, :t3)
@@ -1150,94 +1171,107 @@ module VBlank
               asm.xor(:t6, :t6, :t5)
               asm.or(:t4, :t4, :t6)
               asm.beq(:t4, :zero, "#{name}_next")
-              asm.sw(:ra, face_at(places, SEND_RETURN_OFFSET_BYTES), :fp)
-              asm.jal("rt_pieces_slow")
-              asm.lw(:ra, face_at(places, SEND_RETURN_OFFSET_BYTES), :fp)
-              asm.b("#{name}_next")
+              asm.load(:lhu, :t4, face_at(places, CUT_COUNT_OFFSET_BYTES), :fp)
+              asm.li(:t5, memory[CUT_LIST])
+              asm.sll(:t6, :t4, 4)
+              asm.sll(:t7, :t4, 2)
+              asm.addu(:t6, :t6, :t7) # an entry is CUT_ENTRY_BYTES
+              asm.addu(:t5, :t5, :t6)
+              [:t0, :t1, :t2, :t3].each_with_index { |register, i| asm.sw(register, i * 4, :t5) }
+              asm.lw(:t6, face_at(places, PREVIOUS_OFFSET_BYTES), :fp)
+              asm.lw(:t7, face_at(places, ROW_OFFSET_BYTES), :fp)
+              asm.subu(:t6, :a0, :t6)
+              asm.srl(:t6, :t6, 3) # its column
+              asm.sb(:t6, CUT_COLUMN_OFFSET_BYTES, :t5)
+              asm.addiu(:t7, :t7, -1) # and its row
+              asm.sb(:t7, CUT_ROW_OFFSET_BYTES, :t5)
+              asm.addiu(:t4, :t4, 1)
+              asm.b("#{name}_next") { asm.sh(:t4, face_at(places, CUT_COUNT_OFFSET_BYTES), :fp) }
             end
 
-            # rt_pieces_slow: the piece whose first corner is at a0 in the row before, t0 to t3 its
-            # four kept words, cut and filled as a face with a corner marked is
-            # (PlaceFaces#cut_at_near and FacePieces, with no perspective). Everything the send goes
-            # on with is kept.
-            def emit_slow_piece(asm, places)
-              asm.label("rt_pieces_slow")
-              asm.addiu(:sp, :sp, -SLOW_FRAME_BYTES)
-              SLOW_KEPT_REGISTERS.each_with_index { |register, i| asm.sw(register, i * 4, :sp) }
-              %i[t0 t1 t2 t3].each_with_index do |register, i|
-                asm.sw(register, SLOW_WORDS_OFFSET_BYTES + (i * 4), :sp)
-              end
+            # rt_pieces_cut_listed: t1 = how many pieces the face's list holds. Each is cut and
+            # filled as a face with a corner marked is (PlaceFaces#cut_at_near and FacePieces, with
+            # no perspective), and on to rt_pieces_finished. A face is flat, so its pieces do not
+            # overlap and these can come after its others.
+            def emit_cut_listed(asm, memory, places)
+              asm.label("rt_pieces_cut_listed")
+              asm.addiu(:sp, :sp, -CUT_FRAME_BYTES)
+              CUT_KEPT_REGISTERS.each_with_index { |register, i| asm.sw(register, i * 4, :sp) }
               asm.lw(:t0, places.place + PlaceLoop::RUN_OFFSET_BYTES, :fp)
-              asm.lw(:t1, places.place + PlaceLoop::NEXT_OFFSET_BYTES, :fp)
-              asm.sw(:t0, SLOW_RUN_OFFSET_BYTES, :sp)
-              asm.sw(:t1, SLOW_NEXT_OFFSET_BYTES, :sp)
-              asm.lw(:t0, face_at(places, PREVIOUS_OFFSET_BYTES), :fp)
-              asm.lw(:t1, face_at(places, ROW_OFFSET_BYTES), :fp)
-              asm.subu(:t0, :a0, :t0)
-              asm.srl(:t0, :t0, 3) # the piece's column
-              asm.addiu(:t1, :t1, -1) # and its row
-              asm.sw(:t0, SLOW_COLUMN_OFFSET_BYTES, :sp)
-              asm.sw(:t1, SLOW_ROW_OFFSET_BYTES, :sp)
-              emit_working_memory(asm, places, kept: true)
+              asm.lw(:t2, places.place + PlaceLoop::NEXT_OFFSET_BYTES, :fp)
+              asm.sw(:t0, CUT_RUN_OFFSET_BYTES, :sp)
+              asm.sw(:t2, CUT_NEXT_OFFSET_BYTES, :sp)
+              asm.li(:t3, memory[CUT_LIST])
+              asm.sw(:t3, CUT_AT_OFFSET_BYTES, :sp)
+              asm.sll(:t0, :t1, 4)
+              asm.sll(:t2, :t1, 2)
+              asm.addu(:t0, :t0, :t2)
+              asm.addu(:t0, :t0, :t3)
+              asm.sw(:t0, CUT_END_OFFSET_BYTES, :sp)
+              emit_face_kept(asm, places, kept: true)
+
+              asm.label("rt_pieces_cut_next")
+              emit_face_kept(asm, places, kept: false)
               emit_entry_made(asm, places)
               emit_corners_turned(asm, places)
               emit_cut_handed(asm, places)
-              asm.label("rt_pieces_slow_back")
-              emit_working_memory(asm, places, kept: false)
-              asm.lw(:t0, SLOW_RUN_OFFSET_BYTES, :sp)
-              asm.lw(:t1, SLOW_NEXT_OFFSET_BYTES, :sp)
+
+              asm.label("rt_pieces_cut_back")
+              asm.lw(:t0, CUT_AT_OFFSET_BYTES, :sp)
+              asm.lw(:t1, CUT_END_OFFSET_BYTES, :sp)
+              asm.addiu(:t0, :t0, CUT_ENTRY_BYTES)
+              asm.bne(:t0, :t1, "rt_pieces_cut_next") { asm.sw(:t0, CUT_AT_OFFSET_BYTES, :sp) }
+
+              asm.lw(:t0, CUT_RUN_OFFSET_BYTES, :sp)
+              asm.lw(:t1, CUT_NEXT_OFFSET_BYTES, :sp)
               asm.sw(:t0, places.place + PlaceLoop::RUN_OFFSET_BYTES, :fp)
               asm.sw(:t1, places.place + PlaceLoop::NEXT_OFFSET_BYTES, :fp)
+              # The line's cuts in perspective, which a cut piece is filled without.
+              asm.lw(:a3, places.place + PlaceLoop::LINE_OFFSET_BYTES, :fp)
               asm.lui(:t0, places.state.high)
+              asm.lw(:t1, line_offset(:spans), :a3)
               asm.lw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
-              %i[t0 t1 t2 t3].each_with_index do |register, i|
-                asm.lw(register, SLOW_WORDS_OFFSET_BYTES + (i * 4), :sp)
-              end
-              SLOW_KEPT_REGISTERS.each_with_index { |register, i| asm.lw(register, i * 4, :sp) }
-              asm.jr(:ra) { asm.addiu(:sp, :sp, SLOW_FRAME_BYTES) }
+              asm.sw(:t1, places.face + Faces::SPANS_OFFSET_BYTES, :fp)
+              CUT_KEPT_REGISTERS.each_with_index { |register, i| asm.lw(register, i * 4, :sp) }
+              asm.b("rt_pieces_finished") { asm.addiu(:sp, :sp, CUT_FRAME_BYTES) }
             end
 
-            # The pieces' working memory copied into the frame, or back where +kept+ is false.
-            def emit_working_memory(asm, places, kept:)
-              spans = KEPT_FACE_SPANS.map { |from, to| [face_at(places, from), to - from] }
-              spans << [stack_at(places, 0), KEPT_STACK_BYTES]
-              spans.reduce(SLOW_FACE_OFFSET_BYTES) do |frame, (offset, bytes)|
-                ends = [[:fp, offset], [:sp, frame]]
+            # The parts of FACE a cut piece is made again from, into the frame, or back where +kept+
+            # is false: two words at a time, so that no load is waited for.
+            def emit_face_kept(asm, places, kept:)
+              CUT_KEPT_SPANS.reduce(CUT_FACE_OFFSET_BYTES) do |frame, (offset, words)|
+                ends = [[:fp, face_at(places, offset)], [:sp, frame]]
                 ends.reverse! unless kept
-                asm.addiu(:t0, ends[0][0], ends[0][1])
-                asm.addiu(:t1, ends[1][0], ends[1][1])
-                asm.jal("rt_pieces_copy") { asm.li(:t2, bytes / 4) }
-                frame + bytes
+                (from, from_offset), (to, to_offset) = ends
+                (0...words).each_slice(2) do |pair|
+                  %i[t0 t1].zip(pair) { |register, n| asm.lw(register, from_offset + (n * 4), from) if n }
+                  %i[t0 t1].zip(pair) { |register, n| asm.sw(register, to_offset + (n * 4), to) if n }
+                end
+                frame + (words * 4)
               end
-            end
-
-            # rt_pieces_copy: t2 words from t0 to t1. Changes t0 to t3.
-            def emit_copy(asm)
-              asm.label("rt_pieces_copy")
-              asm.lw(:t3, 0, :t0)
-              asm.addiu(:t0, :t0, 4)
-              asm.addiu(:t2, :t2, -1)
-              asm.sw(:t3, 0, :t1)
-              asm.bne(:t2, :zero, "rt_pieces_copy") { asm.addiu(:t1, :t1, 4) }
-              asm.jr(:ra)
             end
 
             # The row of the faces table the filler reads of the piece: the face's picture's slot,
             # and each corner's place on the picture, put there as the corners are made.
             def emit_entry_made(asm, places)
               asm.lw(:a3, places.place + PlaceLoop::LINE_OFFSET_BYTES, :fp)
-              asm.lw(:s0, SLOW_KEPT_REGISTERS.index(:s0) * 4, :sp)
+              asm.lw(:s0, CUT_KEPT_REGISTERS.index(:s0) * 4, :sp)
               asm.lw(:t0, line_offset(:records), :a3)
+              PlaceLoop.emit_face_number(asm, places)
               asm.lw(:t1, line_offset(:faces), :a3)
-              asm.subu(:t0, :s0, :t0)
-              asm.srl(:t0, :t0, 5)
-              asm.addiu(:t0, :t0, -1) # the face's number
               asm.sll(:t2, :t0, 6)
               asm.sll(:t0, :t0, 2)
               asm.addu(:t0, :t0, :t2)
               asm.addu(:t0, :t0, :t1)
               asm.lw(:t1, 0, :t0)
-              asm.sw(:t1, SLOW_ENTRY_OFFSET_BYTES, :sp)
+              asm.sw(:t1, CUT_ENTRY_OFFSET_BYTES, :sp)
+            end
+
+            # +into+ = the piece's +offset+ byte of its entry in the list.
+            def emit_entry_byte(asm, into, offset)
+              asm.lw(into, CUT_AT_OFFSET_BYTES, :sp)
+              asm.nop
+              asm.load(:lbu, into, offset, into)
             end
 
             # The piece's four corners made again from the face's, as the rows make them, and
@@ -1246,14 +1280,15 @@ module VBlank
             def emit_corners_turned(asm, places)
               asm.addiu(:t0, :fp, face_at(places, SECOND_ROW_OFFSET_BYTES))
               asm.sw(:t0, face_at(places, CURRENT_OFFSET_BYTES), :fp)
-              asm.lw(:t0, SLOW_COLUMN_OFFSET_BYTES, :sp)
+              emit_entry_byte(asm, :t0, CUT_COLUMN_OFFSET_BYTES)
+              asm.nop
               asm.sb(:t0, face_at(places, FIRST_POINT_OFFSET_BYTES), :fp)
               asm.addiu(:t0, :t0, 1)
               asm.sb(:t0, face_at(places, LAST_POINT_OFFSET_BYTES), :fp)
               # Corners 0 and 1 are on the row's first line, at its column and the next; 2 and 3 on
               # the line after, at the next column and its own.
               [[0, [[0, 0], [1, 1]]], [1, [[2, 1], [3, 0]]]].each do |below, corners|
-                asm.lw(:a1, SLOW_ROW_OFFSET_BYTES, :sp)
+                emit_entry_byte(asm, :a1, CUT_ROW_OFFSET_BYTES)
                 asm.nop
                 asm.addiu(:a1, :a1, below)
                 asm.jal("rt_pieces_row_again") { asm.sw(:a1, face_at(places, ROW_OFFSET_BYTES), :fp) }
@@ -1262,7 +1297,7 @@ module VBlank
             end
 
             def emit_corner_turned(asm, places, k, along)
-              asm.lw(:t0, SLOW_COLUMN_OFFSET_BYTES, :sp)
+              emit_entry_byte(asm, :t0, CUT_COLUMN_OFFSET_BYTES)
               asm.addiu(:t1, :fp, face_at(places, SECOND_ROW_OFFSET_BYTES) + (along * SLOT_BYTES))
               asm.sll(:t0, :t0, 3)
               asm.addu(:t0, :t0, :t1)
@@ -1275,8 +1310,8 @@ module VBlank
               asm.gte(GTE.command_word(:mvmva))
               asm.sll(:t1, :t1, 16)
               asm.sll(:t2, :t2, 16)
-              asm.sw(:t1, SLOW_ENTRY_OFFSET_BYTES + PlaceLoop.uv_offset(k), :sp)
-              asm.sw(:t2, SLOW_ENTRY_OFFSET_BYTES + PlaceLoop.uv_offset(k) + 4, :sp)
+              asm.sw(:t1, CUT_ENTRY_OFFSET_BYTES + PlaceLoop.uv_offset(k), :sp)
+              asm.sw(:t2, CUT_ENTRY_OFFSET_BYTES + PlaceLoop.uv_offset(k) + 4, :sp)
               turned = places.stack + PlaceLoop::TURNED_OFFSET_BYTES + (k * PlaceLoop::TURNED_BYTES)
               registers = %i[t3 t4 t5]
               registers.zip(%i[mac1 mac2 mac3]) { |register, mac| asm.mfc2(register, mac) }
@@ -1284,33 +1319,33 @@ module VBlank
               registers.each_with_index { |register, n| asm.sw(register, turned + (n * 4), :fp) }
             end
 
-            # The slower way's numbers set for the piece, and on into the cut: the filler with no
-            # perspective, and back to rt_pieces_slow_back whether it fills the piece or passes it
-            # over.
+            # The cut's numbers set for the piece and the loop's registers for the filler, and on
+            # into the cut: the filler with no perspective, and back to rt_pieces_cut_back whether
+            # it fills the piece or passes it over.
             def emit_cut_handed(asm, places)
               stack = places.stack
               asm.move(:a2, :zero) # a bit for each corner behind
+              asm.lw(:t2, CUT_AT_OFFSET_BYTES, :sp)
               PlaceDrawing::CORNERS.times do |k|
-                asm.lw(:t0, SLOW_WORDS_OFFSET_BYTES + (k * 4), :sp)
+                asm.lw(:t0, k * 4, :t2)
                 asm.lui(:t1, PlaceLoop::BEHIND >> 16)
                 asm.sw(:t0, stack + PlaceLoop::SXY_OFFSET_BYTES + (k * 4), :fp)
                 asm.xor(:t0, :t0, :t1)
                 asm.sltiu(:t0, :t0, 1)
                 asm.sll(:t0, :t0, k)
                 asm.or(:a2, :a2, :t0)
-                asm.sw(:zero, stack + PlaceLoop::LIGHT_OFFSET_BYTES + (k * 4), :fp) if places.lit
               end
               asm.sw(:zero, stack + PlaceLoop::CORNER_OFFSET_BYTES, :fp)
               asm.sw(:zero, stack + PlaceLoop::MADE_OFFSET_BYTES, :fp)
-              asm.addiu(:t0, :sp, SLOW_ENTRY_OFFSET_BYTES)
+              asm.addiu(:t0, :sp, CUT_ENTRY_OFFSET_BYTES)
               asm.sw(:t0, stack + PlaceLoop::ENTRY_OFFSET_BYTES, :fp)
-              asm.lui(:t0, places.state.high)
-              asm.sw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
-              asm.la(:t0, "rt_pieces_slow_back")
+              asm.la(:t0, "rt_pieces_cut_back")
               asm.sw(:t0, places.place + PlaceLoop::RUN_OFFSET_BYTES, :fp)
               asm.sw(:t0, places.place + PlaceLoop::NEXT_OFFSET_BYTES, :fp)
               asm.sw(:zero, places.face + Faces::SPANS_OFFSET_BYTES, :fp)
-              asm.lw(:s7, SLOW_KEPT_REGISTERS.index(:s7) * 4, :sp)
+              CUT_KEPT_REGISTERS.each_with_index { |register, i| asm.lw(register, i * 4, :sp) }
+              asm.lui(:t0, places.state.high)
+              asm.lw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
               asm.lw(:a3, places.place + PlaceLoop::LINE_OFFSET_BYTES, :fp)
               asm.j("rt_place_cut_turned")
             end
@@ -1320,7 +1355,7 @@ module VBlank
             # edges' own, as when the rows were walked. Changes t0 to t9, v0, v1, a0 to a3.
             def emit_row_again(asm, places)
               asm.label("rt_pieces_row_again")
-              asm.sw(:ra, SLOW_RETURN_OFFSET_BYTES, :sp)
+              asm.sw(:ra, CUT_RETURN_OFFSET_BYTES, :sp)
               asm.load(:lbu, :a2, face_at(places, ROWS_OFFSET_BYTES), :fp)
               asm.li(:t0, 1)
               asm.sllv(:t0, :t0, :a2)
@@ -1357,7 +1392,7 @@ module VBlank
               asm.jal("rt_pieces_row")
               emit_end_snapped(asm, places, 3, 0, 3, nil, "_again")
               emit_end_snapped(asm, places, 1, 1, 2, :last, "_again")
-              asm.lw(:ra, SLOW_RETURN_OFFSET_BYTES, :sp)
+              asm.lw(:ra, CUT_RETURN_OFFSET_BYTES, :sp)
               asm.jr(:ra)
             end
 

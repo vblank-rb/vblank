@@ -289,14 +289,17 @@ module VBlank
           # ### A drawing
 
           # The triangles the chip is sent for +request+ with its near faces in equal pieces, in
-          # order.
+          # order. The pieces of a face that the processor cuts come after its others: a face is
+          # flat, so its pieces do not overlap and the picture is the same, and the loop reaches
+          # them with nothing of the face's pieces left to do.
           def triangles_in_pieces(request)
             turned = turn_points(request, viewer_in_shape(request))
             face_numbers(request).flat_map do |number|
               face = PlaceFaces::Face.read(request.faces, number)
               next face_triangles(request, face, turned) unless cut_in_pieces?(request, face, turned)
 
-              face_in_pieces(request, face, turned).flat_map(&:triangles)
+              cut, quads = face_in_pieces(request, face, turned).partition(&:slow)
+              (quads + cut).flat_map(&:triangles)
             end
           end
 

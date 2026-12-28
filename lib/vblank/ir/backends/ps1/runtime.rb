@@ -28,18 +28,19 @@ module VBlank
   module IR
     module Backends
       class PS1
-        # The runtime every PlayStation program carries: from power-on to the game's first line (Boot),
-        # the arithmetic too long to write in place (Int32), the frame, the interrupt and the pads
-        # (Frame, Pads), the lists (Lists), the list of drawing commands the DMA hands to the graphics chip
-        # (DrawList), the painted screen (Paint), the faces of a place (Faces), and
-        # the sound chip (Sound).
+        # The runtime every PlayStation program carries: from power-on to the game's first line
+        # (Boot), the arithmetic too long to write in place (Int32), the frame, the interrupt and
+        # the pads (Frame, Pads), the lists (Lists), the list of drawing commands the DMA hands to
+        # the graphics chip (DrawList), the painted screen (Paint), the faces of a place (Faces),
+        # and the sound chip (Sound).
         #
         # How its routines are called. With JAL, from anywhere in the program, and they return with
-        # `jr ra`. Their numbers are in ARGUMENTS (a0, a1, a2, a3, then t4 to t7) and their answer in v0.
-        # A routine may change at, v0, v1, the argument registers and t0 to t9, and keeps s0 to s7, gp
-        # and sp as it found them; one that calls another keeps its own return address on the stack.
-        # gp points into the region the game keeps its numbers in (Memory::BASE), fp at the scratchpad
-        # (Memory::SCRATCHPAD_FIRST), and nothing changes either; k0 and k1 are the interrupt's.
+        # `jr ra`. Their numbers are in ARGUMENTS (a0, a1, a2, a3, then t4 to t7) and their answer
+        # in v0. A routine may change at, v0, v1, the argument registers and t0 to t9, and keeps s0
+        # to s7, gp and sp as it found them; one that calls another keeps its own return address on
+        # the stack. gp points into the region the game keeps its numbers in (Memory::BASE), fp at
+        # the scratchpad (Memory::SCRATCHPAD_FIRST), and nothing changes either; k0 and k1 are the
+        # interrupt's.
         module Runtime
           ARGUMENTS = %i[a0 a1 a2 a3 t4 t5 t6 t7].freeze
 
@@ -117,10 +118,11 @@ module VBlank
                        place_loop: [], place_retextures: false)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
+            PlacePieces.reserve(memory) if place_loop.any?(&:pieces?)
             Frame.reserve_interrupt_stack(memory) if faces
-            # A game with timers whose screen can be a tear-free painted one: its handlers paint ahead, on the page
-            # after the pass's (Frame#emit_ticks_on_next_page). A screen drawn from tiles is never painted on, unless
-            # the game also hands over to a painted one.
+            # A game with timers whose screen can be a tear-free painted one: its handlers paint
+            # ahead, on the page after the pass's (Frame#emit_ticks_on_next_page). A screen drawn
+            # from tiles is never painted on, unless the game also hands over to a painted one.
             ticks_paint_ahead = !frame_begins.nil? && (tiled.nil? || tiled.crosses)
             list_bytes = DrawList.list_bytes(columns: columns, pixelates: pixelates)
             DrawList.reserve_late(memory, held_back: ticks_paint_ahead, list_bytes: list_bytes)
@@ -133,7 +135,8 @@ module VBlank
                                     crosses: tiled ? tiled.crosses : false, count_at: count_at)
             Pads.emit(asm, memory)
             Lists.emit(asm, memory)
-            # The wait places the sprites over a tear-free picture before the timers (Frame#emit_ticks_on_next_page).
+            # The wait places the sprites over a tear-free picture before the timers
+            # (Frame#emit_ticks_on_next_page).
             Paint.emit(asm, memory, faces: faces, shown_by: shown_by, placed_before_ticks: ticks_paint_ahead, camera: camera,
                                     pixelates: pixelates)
             Columns.emit(asm, memory, faces: faces) if columns
@@ -164,18 +167,19 @@ module VBlank
             [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *loop, Faces.section(memory)]
           end
 
-          # The runtime's sections placed after the game's: for a game that fills faces (+faces+), the routine
-          # working out a face's cells (Faces.cells_section).
+          # The runtime's sections placed after the game's: for a game that fills faces (+faces+),
+          # the routine working out a face's cells (Faces.cells_section).
           def late_sections(memory, faces: false) = faces ? [Faces.cells_section(memory)] : []
 
-          # The runtime place +name+, as the distance from gp an instruction names. The runtime's places
-          # are reserved first, so every one is within reach of gp.
+          # The runtime place +name+, as the distance from gp an instruction names. The runtime's
+          # places are reserved first, so every one is within reach of gp.
           def at(memory, name) = Memory.distance_from_base(memory[name]) || raise(LoweringError, "#{name} is out of gp's reach")
 
           # What a game needs before its first line: its variables that do not start at nought (the
-          # table "game_starts": each place, then its number, a word each, and a place of nought after
-          # the last), its lists' headers, its pictures in video RAM, its loops in sound memory (+sound+),
-          # and the whole screen to draw on, two pages of it for a screen drawn from tiles (+tiles+).
+          # table "game_starts": each place, then its number, a word each, and a place of nought
+          # after the last), its lists' headers, its pictures in video RAM, its loops in sound
+          # memory (+sound+), and the whole screen to draw on, two pages of it for a screen drawn
+          # from tiles (+tiles+).
           def emit_start(asm, sound: false, tiles: false)
             asm.label("rt_start")
             asm.addiu(:sp, :sp, -4)
@@ -197,8 +201,9 @@ module VBlank
             asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
           end
 
-          # What moves on at each frame boundary, once the buttons are read (Reference#advance_frame's
-          # middle): the game's timers, through its routine +routine+, or nothing for a game with none.
+          # What moves on at each frame boundary, once the buttons are read
+          # (Reference#advance_frame's middle): the game's timers, through its routine +routine+, or
+          # nothing for a game with none.
           def emit_frame_begins(asm, routine)
             asm.label("rt_frame_begins")
             routine ? asm.j(routine) : asm.jr(:ra)
