@@ -252,6 +252,9 @@ module VBlank
                              end),
         # The picture of one pixel that a face of a place in one color shows.
         color_face: Kind.new(spelling: "__color_face_%{color}", parts: { color: "\\d+" }, words: nil),
+        # The same for a color the light of a shape made (Place#box, #disc, #ball), darker than
+        # the one the game gave.
+        lit_shape_color: Kind.new(spelling: "__lit_shape_color_%{color}", parts: { color: "\\d+" }, words: nil),
         # An Array of face numbers the game never changes, given to `draw_place faces:`, as the
         # list it is drawn from.
         fixed_faces: Kind.new(spelling: "__fixed_faces_%{number}", parts: { number: "\\d+" }, words: nil),

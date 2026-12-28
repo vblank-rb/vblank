@@ -40,6 +40,9 @@ module VBlank
       CAPACITY = 256
       BLACK = 0x0000
 
+      # What to do where a lit shape draws a color the screen's `colors:` leave out.
+      SHAPE_LIGHT_FIX = "To fix this, give the shape `lit: false`, or use a screen without `colors:`."
+
       # Build the palette for a program, or raise Palette::Overflow if it names more
       # distinct colors than fit.
       #
@@ -370,6 +373,10 @@ module VBlank
       # A picture is where an unexpected color usually comes from, because nobody typed it —
       # so say which picture, not just which color.
       def unplaceable_message(bitmap, value)
+        if lit_shape_picture?(bitmap.name)
+          return "The light of a shape made the color #{name_for(value & 0x7FFF)}, which the screen does not " \
+                 "show. A screen given `colors:` shows those colors and no others. #{SHAPE_LIGHT_FIX}"
+        end
         if color_face_picture?(bitmap.name)
           color = name_for(value & 0x7FFF)
           return "A face of a place has the color #{color}, which the screen does not show. A screen given " \
@@ -388,12 +395,26 @@ module VBlank
         one = missing.length == 1
         "This program draws with #{one ? 'a color' : "#{missing.length} colors"} the screen was " \
           "not given: #{named}#{more}. A screen given `colors:` shows those colors and no others. " \
-          "Add #{one ? 'it' : 'them'} to that list, or draw with a color that is already in it."
+          "#{missing_fix(missing, roots)}"
+      end
+
+      # The one way out of +missing+ colors, which a lit shape changes: its light makes colors
+      # the game did not write.
+      def missing_fix(missing, roots)
+        from_light = missing.count { |value| lit_shape_picture?(picture_holding(value, roots)) }
+        if from_light.zero?
+          "Add #{missing.length == 1 ? 'it' : 'them'} to that list, or draw with a color that is already in it."
+        elsif from_light == missing.length
+          SHAPE_LIGHT_FIX
+        else
+          "To fix this, use a screen without `colors:`, or give the shape `lit: false` and add the other colors."
+        end
       end
 
       def describe_color(value, roots)
         picture = picture_holding(value, roots)
         return name_for(value) unless picture
+        return "#{name_for(value)} (made by the light of a shape)" if lit_shape_picture?(picture)
         return "#{name_for(value)} (on a face of a place)" if color_face_picture?(picture)
 
         "#{name_for(value)} (in the picture :#{picture})"
@@ -401,6 +422,9 @@ module VBlank
 
       # Is +name+ the picture of a face in one color, which the game never named?
       def color_face_picture?(name) = Messages::MadeNames.read(name)&.first == :color_face
+
+      # Is +name+ the picture of a color the light of a shape made, darker than the one given?
+      def lit_shape_picture?(name) = Messages::MadeNames.read(name)&.first == :lit_shape_color
 
       # Say :magenta rather than #7C1F where the color has a name people write.
       def name_for(value) = Graphics::Color.name_for(value)

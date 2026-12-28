@@ -121,16 +121,16 @@ place(:marble) { ball radius: 0.5, color: :blue }
 draw_place :piece, at: [x, 0.0, z], seen_by: eye
 ```
 
-- `box size:, at: [0, 0, 0], color: or picture:` — six sides. `size:` is `[across, up, ahead]`, or
+- `box size:, at: [0, 0, 0], color: or picture:, lit: true` — six sides. `size:` is `[across, up, ahead]`, or
   one number for a cube. **`at:` is the middle of the box.** Each side shows the whole of
   `picture:`, stretched to it, the right way up from outside (on the top, ahead is up; on the
   bottom, near is up).
-- `disc radius:, height:, at: [0, 0, 0], sides: 12, color: or picture:` — a flat round piece,
+- `disc radius:, height:, at: [0, 0, 0], sides: 12, color: or picture:, lit: true` — a flat round piece,
   a pillar where it is tall. **`at:` is the middle of its bottom**, so a piece at height 0 stands
   on a board whose top is at 0. `picture:` goes on its top and bottom, the whole of it over the
   circle's square, seen from above with ahead up. With `color:` too, the side is that color (a
   king: a crown on top and a red side); without, the picture goes round the side as well.
-- `ball radius:, at: [0, 0, 0], sides: 12, color:` — **`at:` is the middle of the ball.** One
+- `ball radius:, at: [0, 0, 0], sides: 12, color:, lit: true` — **`at:` is the middle of the ball.** One
   color, no picture.
 - `sides:` is how many flat sides go round a disc or a ball, from 3 to 64; a ball has half as many
   from its bottom to its top. A side faces the near edge, so a disc seen from in front has a flat
@@ -139,6 +139,19 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   when the game is built. To move a shape as the game runs, make a place of it alone and draw it
   with `draw_place ..., at:, facing:` (below). The shape's own `at:` is then counted from the
   spot that the drawing gives.
+- **A shape is lit as it is made**, from above, a little to the left of the near side and in
+  front. Its top is its color as given, so it matches a face written by hand in that color. The
+  near side is darker, then the left, the right, the far side and the bottom, and none is black.
+  `lit: false` shows every side in its color as given.
+  - In a place **with no shading**, each face's color is darkened when the place is made, in eight
+    steps, so a ball takes at most seven shades of its color, the color as given among them, from the
+    screen's 256. A picture is shown as it is. A disc with `picture:` and `color:` has a darkened side and
+    its picture on top as drawn.
+  - In a place **with a shading** (below), the light is each corner's `light:`, smooth over a ball
+    and round a disc's side, and sharp at a box's edges. Pictures are lit the same way. The shading
+    says what each color becomes, so a color that is not in the shading's `colors:` is not darkened.
+  - The light stays with the shape, and nothing lights it while the game runs: a shape drawn turned
+    with `facing:` turns its light with it.
 - Each one **gives back the numbers of its faces**, which `draw_place ..., faces:` takes, to draw
   one shape of a place alone.
 - A shape's faces look outward, and each shape is drawn whole from any side. **Between shapes
@@ -147,8 +160,8 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   before the pieces on it; pieces drawn as places of their own are drawn far ones first. With
   `both_sides: true` a shape's far sides are drawn too, and can cover its near ones.
 - Friendly errors: a size, radius or height that is not more than 0, `size:` that is not one number
-  or three, `sides:` outside 3 to 64, `at:` that is not three numbers, a shape that reaches past
-  what a place holds, neither `color:` nor `picture:`, both on a box, a picture on a ball, and a
+  or three, `sides:` outside 3 to 64, `at:` that is not three numbers, `lit:` that is not true or
+  false, a shape that reaches past what a place holds, neither `color:` nor `picture:`, both on a box, a picture on a ball, and a
   picture that is not declared or whose sides are not a power of two.
 
 ## The viewer

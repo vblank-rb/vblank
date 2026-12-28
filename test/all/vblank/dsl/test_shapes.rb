@@ -47,6 +47,10 @@ class TestShapes < Minitest::Test
     assert_match(/-8191 to 8191/, message)
   end
 
+  def test_a_lit_that_is_not_true_or_false_is_refused
+    assert_match(/lit: :no/, refusal { box size: 1, color: :red, lit: :no })
+  end
+
   def test_a_shape_with_neither_a_color_nor_a_picture_is_refused
     assert_match(/box with no color: and no picture:/, refusal { box size: 1 })
     assert_match(/disc with no color: and no picture:/, refusal { disc radius: 1, height: 1 })
@@ -78,5 +82,34 @@ class TestShapes < Minitest::Test
     end
 
     assert_match(/fewer `sides:`/, errors.string)
+  end
+
+  # A screen given `colors:` shows only those, and a lit shape draws its color darker too.
+  def test_a_color_the_light_of_a_shape_made_is_named_as_such_with_the_ways_out
+    error = assert_raises(VBlank::BuildError) { box_on_given_colors(lit: true) }
+
+    assert_match(/made by the light of a shape/, error.message)
+    assert_match(/`lit: false`, or use a screen without `colors:`/, error.message)
+    refute_match(/on a face of a place/, error.message)
+    assert_equal 1, error.message.scan("To fix this").size
+    refute_match(/Add (it|them) to that list/, error.message)
+    assert box_on_given_colors(lit: false)
+  end
+
+  # Where a color the game wrote is missing too, the one way out covers both.
+  def test_a_color_of_the_games_own_missing_beside_a_lights_is_told_with_one_way_out
+    error = assert_raises(VBlank::BuildError) { box_on_given_colors(lit: true, colors: %i[black]) }
+
+    assert_equal 1, error.message.scan("To fix this").size
+    assert_match(/screen without `colors:`, or give the shape `lit: false` and add the other colors/, error.message)
+  end
+
+  private def box_on_given_colors(lit:, colors: %i[black red])
+    VBlank.build("GIVEN", console: :gba, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap, tear_free: true, colors: colors
+      place(:room) { box size: 1, color: :red, lit: lit }
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop { draw_place :room, seen_by: eye }
+    end
   end
 end

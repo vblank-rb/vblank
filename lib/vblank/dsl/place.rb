@@ -65,11 +65,13 @@ module VBlank
       # The most of a value's inspect a refusal shows.
       INSPECT_LENGTH = 60 # :nodoc:
 
-      # +name+ is the place's name, and +images+ each declared picture's [width, height] by name.
-      # The block gives the name of the picture of one pixel a face in one color shows, for a color.
-      def initialize(name, images, &one_color_picture)
+      # +name+ is the place's name, +images+ each declared picture's [width, height] by name, and
+      # +shaded+ whether a shading lights the place. The block gives the name of the picture of one
+      # pixel a face in one color shows, for a color.
+      def initialize(name, images, shaded: false, &one_color_picture)
         @name = name
         @images = images
+        @shaded = shaded
         @one_color_picture = one_color_picture
         @points = []
         @faces = []
@@ -154,7 +156,7 @@ module VBlank
         refuse_wrong_point_count!(points)
         points.each { |point| refuse_unknown_point!(point) }
         refuse_unfit_face_look!(picture, on_picture, color)
-        return add_face(one_color_picture_of(color), points, [[0, 0]] * points.length, light) unless color.nil?
+        return add_color_face(points, color, light) unless color.nil?
 
         picture = listed_picture_named(picture) if picture.is_a?(Integer)
         picture = picture.to_sym if picture.is_a?(String)
@@ -175,15 +177,23 @@ module VBlank
       # * `at:` - where the middle of the box is, `[x, y, z]`.
       # * `color:` - its one color, as #face takes it.
       # * `picture:` - in place of a color, a picture each side shows whole, stretched to the side.
+      # * `lit:` - false to show every side in its color as given.
+      #
+      # A shape is lit from above, a little to the left and in front, so its top is its color as
+      # given and its other sides are darker. In a place with a shading, that is the light of each
+      # corner, as `face ..., light:` gives it, and the shading says what each color becomes. In a
+      # place with none, each face's color is darkened when the place is made, and a picture is
+      # shown as it is. The light stays with the shape, so it turns with a shape drawn turned.
       #
       # Returns the numbers of its faces, which `draw_place ..., faces:` takes to draw them alone.
-      def box(size:, at: MIDDLE, color: nil, picture: nil)
+      def box(size:, at: MIDDLE, color: nil, picture: nil, lit: true)
         sizes = size.is_a?(Numeric) ? [size] * 3 : size
         refuse_unfit_box_size!(size, sizes)
         refuse_unfit_shape_spot!("box", at)
         refuse_no_shape_look!("box", color, picture)
         refuse_two_shape_looks!("box", color, picture)
-        add_shape("box", Shapes.box(sizes, at), color: color, picture: picture)
+        refuse_unfit_shape_lit!("box", lit)
+        add_shape("box", Shapes.box(sizes, at), color: color, picture: picture, lit: lit)
       end
 
       # Adds a disc: a flat round piece standing on its bottom, a pillar where it is tall.
@@ -202,15 +212,17 @@ module VBlank
       # * `picture:` - a picture on its top and bottom, the whole of it over the circle's square,
       #   seen from above with ahead up. With `color:` too, the side is that color; without, the
       #   picture goes round the side as well.
+      # * `lit:` - false to leave it unlit, as #box takes it.
       #
       # Returns the numbers of its faces.
-      def disc(radius:, height:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil)
+      def disc(radius:, height:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil, lit: true)
         refuse_unfit_shape_length!("disc", :radius, radius)
         refuse_unfit_shape_length!("disc", :height, height)
         refuse_unfit_shape_sides!("disc", sides)
         refuse_unfit_shape_spot!("disc", at)
         refuse_no_shape_look!("disc", color, picture)
-        add_shape("disc", Shapes.disc(radius, height, sides, at), color: color, picture: picture)
+        refuse_unfit_shape_lit!("disc", lit)
+        add_shape("disc", Shapes.disc(radius, height, sides, at), color: color, picture: picture, lit: lit)
       end
 
       # Adds a ball, its middle at `at:`.
@@ -224,15 +236,17 @@ module VBlank
       # * `sides:` - how many flat sides go round it, from 3 to 64. It has half as many from its
       #   bottom to its top.
       # * `color:` - its color, as #face takes it.
+      # * `lit:` - false to leave it unlit, as #box takes it.
       #
       # Returns the numbers of its faces.
-      def ball(radius:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil)
+      def ball(radius:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil, lit: true)
         refuse_unfit_shape_length!("ball", :radius, radius)
         refuse_unfit_shape_sides!("ball", sides)
         refuse_unfit_shape_spot!("ball", at)
         refuse_ball_picture!(picture)
         refuse_no_ball_color!(color)
-        add_shape("ball", Shapes.ball(radius, sides, at), color: color, picture: nil)
+        refuse_unfit_shape_lit!("ball", lit)
+        add_shape("ball", Shapes.ball(radius, sides, at), color: color, picture: nil, lit: lit)
       end
 
       # A color from red, green and blue amounts from 0 to 31 each, as `rgb` makes one in the rest
@@ -359,19 +373,24 @@ module VBlank
 
       # The points and faces of +shape+ (a Shapes::Shape), named +what+ in a refusal: its sides in
       # +color+, or showing +picture+, or the two where both are given, the picture on its caps.
-      # Returns the faces' numbers.
-      def add_shape(what, shape, color:, picture:)
+      # With +lit+, the light is each corner's where a shading lights the place, and in each face's
+      # color where none does. Returns the faces' numbers.
+      def add_shape(what, shape, color:, picture:, lit:)
         outer_labels = [@point_label, @face_label]
         @point_label = "a point of a #{what}"
         @face_label = "a face of a #{what}"
         width, height = shape_picture_size(picture) if picture
+        color = color_number(color) unless color.nil?
         numbers = shape.points.map { |spot| point(*spot) }
         shape.sides.map do |side|
           corners = side.corners.map { |k| numbers[k] }
+          light = lit && @shaded ? side.normals.map { |normal| Shapes.light_level(normal) } : 1.0
           if picture && (color.nil? || side.part == :cap)
-            face(*corners, picture: picture, on_picture: side.spots.map { |across, down| [across * width, down * height] })
+            spots = side.spots.map { |across, down| [across * width, down * height] }
+            face(*corners, picture: picture, on_picture: spots, light: light)
           else
-            face(*corners, color: color)
+            shown = lit && !@shaded ? Shapes.lit_color(color, side.normals) : color
+            add_color_face(corners, shown, light, made_by_light: shown != color)
           end
         end
       ensure
@@ -430,6 +449,13 @@ module VBlank
                              "picture, not both. To fix this, remove color: or picture:."
       end
 
+      def refuse_unfit_shape_lit!(what, lit)
+        return if [true, false].include?(lit)
+
+        raise ArgumentError, "place :#{@name} has a #{what} with lit: #{shortened(lit)}. lit: is true or false. To fix " \
+                             "this, give lit: false, or remove lit:."
+      end
+
       def refuse_ball_picture!(picture)
         return if picture.nil?
 
@@ -456,13 +482,24 @@ module VBlank
         @faces.length - 1
       end
 
+      # A face of +points+ in one +color+; returns its number. +made_by_light+ where the light of
+      # a shape made the color, so that a refusal of it says so.
+      def add_color_face(points, color, light, made_by_light: false)
+        add_face(one_color_picture_of(color, made_by_light), points, [[0, 0]] * points.length, light)
+      end
+
       # The one-pixel picture of +color+, which the place draws with from now on.
-      def one_color_picture_of(color)
-        refuse_color_worked_out!(color)
-        color = color.to_sym if color.is_a?(String) && Graphics::Color::PRESETS.key?(color.to_sym)
-        picture = @one_color_picture.call(Graphics::Color.resolve(color))
+      def one_color_picture_of(color, made_by_light)
+        picture = @one_color_picture.call(color_number(color), made_by_light)
         @color_pictures << picture unless @color_pictures.include?(picture)
         picture
+      end
+
+      # The 15-bit number of a face's +color+: a name, a hex string or a number.
+      def color_number(color)
+        refuse_color_worked_out!(color)
+        color = color.to_sym if color.is_a?(String) && Graphics::Color::PRESETS.key?(color.to_sym)
+        Graphics::Color.resolve(color)
       end
 
       def refuse_color_worked_out!(color)

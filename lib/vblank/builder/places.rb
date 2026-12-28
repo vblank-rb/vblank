@@ -91,7 +91,7 @@ module VBlank
       # ```
       #
       # The block can also name whole shapes, `box`, `disc` and `ball` (Place#box, Place#disc,
-      # Place#ball), which make their own points and faces.
+      # Place#ball), which make their own points and faces and light them as they are made.
       #
       # ```ruby
       # place :piece do
@@ -136,7 +136,9 @@ module VBlank
         end
         refuse_unknown_shading!(name, shading)
 
-        shape = DSL::Place.new(name, @images) { |color| one_color_picture(color) }
+        shape = DSL::Place.new(name, @images, shaded: !shading.nil?) do |color, made_by_light|
+          one_color_picture(color, made_by_light)
+        end
         shape.pictures(*pictures)
         if from_pack
           declare_place_from_pack(shape, points, faces, faces_used)
@@ -546,9 +548,10 @@ module VBlank
 
       # The picture of one pixel that a face in +color+ (15 bits) shows, made the first time a
       # face asks for the color, and shared by every face of that color in the game. Each build
-      # that draws a place draws it as it draws any picture.
-      def one_color_picture(color)
-        name = Messages::MadeNames.make(:color_face, color: color)
+      # that draws a place draws it as it draws any picture. A color the light of a shape made
+      # has pictures named apart, for a refusal to say where it came from.
+      def one_color_picture(color, made_by_light)
+        name = Messages::MadeNames.make(made_by_light ? :lit_shape_color : :color_face, color: color)
         pin_declarations { image(name, width: 1, height: 1, data: [color]) } unless @images.key?(name)
         name
       end
