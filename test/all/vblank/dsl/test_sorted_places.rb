@@ -387,6 +387,65 @@ class TestSortedPlaces < Minitest::Test
     assert_equal RED, middle_of(program)
   end
 
+  # Two rows of three squares, red, green and blue, one row above the other, each drawn with a
+  # list of the faces to draw: +upper+ for the top row and then +lower+ for the bottom one, the
+  # game's one Array filled again between them. +height+ is how far each row is from the middle:
+  # at 0.6 the two reach each other and their faces are sorted together, at 1.4 they stay apart.
+  # Gives the colors seen at the three squares of each row.
+  private def listed_rows(upper, lower, height:)
+    squares = [-0.9, -0.3, 0.3].flat_map do |left|
+      [[left, 0.3, 0.0], [left + 0.6, 0.3, 0.0], [left + 0.6, -0.3, 0.0], [left, -0.3, 0.0]]
+    end
+    faces = %i[red green blue].each_with_index.map { |color, k| { points: Array.new(4) { |n| (4 * k) + n }, color: color } }
+    program = compiled_game("LISTED") do
+      screen :bitmap, tear_free: true
+      place(:row, points: squares, faces: faces)
+      eye = viewer :eye, at: [0.0, 0.0, -5.0]
+      seen = Array.new(capacity: 3)
+      game_loop do
+        clear_screen :black
+        seen.clear
+        upper.each { |face| seen << face }
+        draw_place :row, seen_by: eye, faces: seen, at: [0.0, height, 0.0]
+        seen.clear
+        lower.each { |face| seen << face }
+        draw_place :row, seen_by: eye, faces: seen, at: [0.0, 0.0 - height, 0.0]
+      end
+    end
+    screen = screen_of(program)
+    squares_across = [-0.6, 0.0, 0.6]
+    [height, -height].map do |row|
+      y = (screen.height / 2) - (row * screen.width / 10).round
+      squares_across.map { |x| screen.pixel((screen.width / 2) + (x * screen.width / 10).round, y) }
+    end
+  end
+
+  # The colors of a row of which the faces +listed+ are drawn.
+  private def row_colors(listed)
+    %i[red green blue].each_with_index.map { |color, k| listed.include?(k) ? VBlank::Testing.shown(color) : 0 }
+  end
+
+  private def assert_each_row_shows_its_own_list(upper, lower)
+    [1.4, 0.6].each do |height|
+      assert_equal [row_colors(upper), row_colors(lower)], listed_rows(upper, lower, height: height),
+                   "faces #{upper} above faces #{lower}, the rows #{height} from the middle"
+    end
+  end
+
+  def test_a_list_of_faces_shorter_than_its_room_draws_only_the_faces_in_it
+    assert_each_row_shows_its_own_list([1], [1])
+  end
+
+  def test_an_empty_list_of_faces_draws_nothing
+    assert_each_row_shows_its_own_list([0, 1, 2], [])
+    assert_each_row_shows_its_own_list([], [0, 1, 2])
+  end
+
+  def test_each_shape_of_a_run_draws_its_own_list_of_faces_however_long
+    assert_each_row_shows_its_own_list([0, 1, 2], [1])
+    assert_each_row_shows_its_own_list([2], [0, 1])
+  end
+
   # A run can grow without end where the game's own numbers say how many turns a loop takes.
   def test_a_run_whose_length_the_build_cannot_know_is_refused
     error = assert_raises(ArgumentError) do

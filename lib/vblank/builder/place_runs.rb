@@ -121,15 +121,16 @@ module VBlank
                          snapshot: snapshot)
       end
 
-      # The lists the run draws +line+'s shape from in place of its picture slots and point lights,
-      # where the game writes either as it runs: copies are put there as the run draws, so the
-      # game's own lists are never written over, whatever writes them meanwhile (a timer's
-      # handler). nil where neither is copied.
+      # The lists the run draws +line+'s shape from in place of its picture slots, point lights and
+      # list of faces, where the game writes any as it runs: copies are put there as the run draws,
+      # so the game's own lists are never written over, whatever writes them meanwhile (a timer's
+      # handler). nil where none is copied.
       def held_lists(line, copied, capacities)
         shape = @sorted_lines[line].shape
-        parts = { slots: @sorted_lines[line].drawing.slots_list, point_lights: shape.point_lights&.name }
+        parts = { slots: @sorted_lines[line].drawing.slots_list, point_lights: shape.point_lights&.name,
+                  faces: line.faces }
         names = parts.to_h do |part, list|
-          next [part, nil] unless copied.include?(list)
+          next [part, nil] unless list && copied.include?(list)
 
           held = IR::PlaceDrawing.name_of(shape.name, :"held_#{part}")
           declare_held_list(held, capacities.fetch(list))
@@ -188,9 +189,9 @@ module VBlank
         fills << fill unless fills.include?(fill)
         declare_routine_at_finalize(IR::PlaceRun.record_routine(number),
                                     record_statements(line, number, fills.index(fill), sorted, run, copied))
-        IR::PlaceRun::Kind.new(fill: fill, restore: restore_statements(sorted, run, copied - [line.faces], held),
-                               draw: face_statements_from(line, drawing, run, copied),
-                               keep: face_statements_from(line, kept, run, copied))
+        IR::PlaceRun::Kind.new(fill: fill, restore: restore_statements(line, sorted, run, copied, held),
+                               draw: [run_drawing(line, sorted, drawing, held)],
+                               keep: face_statements_from(line, kept, held))
       end
 
       # The drawing at +line+ made a keeping of its shape, the +number+th way, under the same
@@ -232,8 +233,9 @@ module VBlank
 
       # The drawing set up again as the line left it: the viewer, the view, the window, and the
       # copies of the lists the game may have changed since, put in the +held+ ones.
-      def restore_statements(sorted, run, copied, held)
+      def restore_statements(line, sorted, run, copied, held)
         drawing = sorted.drawing
+        capacities = list_capacities
         number = @place_views.fetch(drawing.routine).fetch(sorted.view)
         edges = IR::PlaceDrawing::CLIP_EDGES
         clips = edges.map { |edge| Build.set(drawing.clip_var(edge), run.kept_clip(edge)) }
@@ -243,19 +245,36 @@ module VBlank
          *clips, *drawing.outside_line_statements(window),
          drawing.handover_changed_statement, drawing.count_statement,
          *run.copy_start_statements,
-         *copied.flat_map { |list| run.restore_statements(held_name(sorted, held, list)) }]
+         *copied.flat_map { |list| run.restore_statements(held_name(line, sorted, held, list), capacities.fetch(list)) }]
       end
 
       # The list of +held+ that the copy of +list+ is put in.
-      def held_name(sorted, held, list) = list == sorted.drawing.slots_list ? held.slots : held.point_lights
+      def held_name(line, sorted, held, list)
+        return held.faces if list == line.faces
+
+        list == sorted.drawing.slots_list ? held.slots : held.point_lights
+      end
 
       # The faces of the shape handed to +drawing+'s face routine: all, or the line's list of them,
       # or the copy of that list kept with the shape.
-      def face_statements_from(line, drawing, run, copied)
+      def face_statements_from(line, drawing, held)
         return [Build.call(drawing.routine)] unless line.faces
-        return drawing.listed_statements(line.faces) unless copied.include?(line.faces)
 
-        run.copied_face_statements(face: drawing.face_name, body: drawing.one_face_statements)
+        drawing.listed_statements(held&.faces || line.faces)
+      end
+
+      # A drawing of the shape of +line+ as the run draws it alone: the line again, the viewer and
+      # the window now read from the place's own variables, which #restore_statements set, and any
+      # list the game writes read from the copies in +held+. It is a `draw_place`, so a target that
+      # draws places its own way draws it that way too.
+      def run_drawing(line, sorted, drawing, held)
+        window = IR::PlaceDrawing::CLIP_EDGES.map { |edge| Build.var_ref(drawing.clip_var(edge)) }
+        Build.draw_place(line.place, line.viewer, *face_statements_from(line, drawing, held),
+                         perspective: line.perspective, near: line.near, view_angle: line.view_angle,
+                         both_sides: line.both_sides, faces: held&.faces || line.faces, window: window,
+                         area: line.area, lit: line.lit, pictures: line.pictures.to_a, shading: line.shading,
+                         point_lights: held&.point_lights || line.point_lights, faces_used: line.faces_used,
+                         slots: held&.slots, from_run: true)
       end
 
       # The drawing of +shape+ that reads the +held+ lists, its routines made the first time.

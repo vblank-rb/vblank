@@ -112,7 +112,7 @@ module VBlank
 
       # The lists a drawing reads in place of its place's picture slots and point lights, by name;
       # nil where it reads the place's own.
-      Held = Data.define(:slots, :point_lights)
+      Held = Data.define(:slots, :point_lights, :faces)
 
       # The name of +part+ of place +place+ (a table, a list, a variable or a routine).
       def self.name_of(place, part) = Messages::MadeNames.make(:place_part, place: place, part: part)

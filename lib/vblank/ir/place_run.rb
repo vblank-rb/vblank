@@ -189,22 +189,15 @@ module VBlank
       def copy_start_statements = [Build.set(name(:stored), item(:snapshot_at, var(:thing)))]
 
       # The next list of the shape's copies put into the list +list+, one the run's drawing reads
-      # in place of the game's own.
-      def restore_statements(list)
+      # in place of the game's own, with room for +most+ items. It is emptied first, so it holds
+      # as many as the copy does: a drawing goes through a list of faces to its length.
+      def restore_statements(list, most)
         stored = var(:stored)
         length = item(:snapshots, stored)
-        [Build.repeat(length, name(:word),
-                      Build.list_set(list, var(:word), item(:snapshots, Build.binop(:+, stored, Build.binop(:+, var(:word), 1))))),
+        [Build.list_new(list, most, empties: true),
+         Build.repeat(length, name(:word),
+                      Build.list_push(list, item(:snapshots, Build.binop(:+, stored, Build.binop(:+, var(:word), 1))))),
          Build.add(name(:stored), Build.binop(:+, item(:snapshots, stored), 1))]
-      end
-
-      # The next list of the shape's copies, a list of face numbers, gone through: each item set
-      # into the variable +face+ and +body+ run.
-      def copied_face_statements(face:, body:)
-        stored = var(:stored)
-        [Build.repeat(item(:snapshots, stored), name(:listed),
-                      Build.set(face, item(:snapshots, Build.binop(:+, stored, Build.binop(:+, var(:listed), 1)))),
-                      *body)]
       end
 
       private

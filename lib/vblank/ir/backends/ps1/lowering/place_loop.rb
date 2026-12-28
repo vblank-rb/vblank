@@ -32,8 +32,11 @@ module VBlank
 
             def place_faces = (@place_faces ||= PlaceFaces.new(@program, borders: @picture_borders))
 
+            # The list of picture slots +line+ reads: its place's own, or a run's copy of it.
+            def slot_list_name(line) = line.slots || PlaceDrawing.name_of(line.place, :slots)
+
             def retextures?(line)
-              list_written?(PlaceDrawing.name_of(line.place, :slots)) && place_faces.one_picture_size?(line)
+              list_written?(slot_list_name(line)) && place_faces.one_picture_size?(line)
             end
 
             # The routines the program needs: those it reaches, less the drawing of a place whose
@@ -42,7 +45,10 @@ module VBlank
               replaced = place_faces.lines.group_by(&:place).flat_map do |place, lines|
                 next [] unless lines.all? { |line| place_faces.takes?(line) }
 
-                [PlaceDrawing.name_of(place, :draw), PlaceDrawing.name_of(place, :face_drawing)]
+                # A run's drawing of a shape kept calls routines of its own, reading its copies
+                # of lists.
+                [PlaceDrawing.name_of(place, :draw), PlaceDrawing.name_of(place, :face_drawing),
+                 *lines.select(&:from_run).flat_map { |line| line.walk.flat_map(&:callees) }]
               end
               return @plan.called if replaced.empty?
 
@@ -60,7 +66,7 @@ module VBlank
             # Is a call of +target+ the call the loop draws in place of?
             def drawn_by_loop?(target)
               line = @line_drawn_by_loop
-              line && !line.faces && target == PlaceDrawing.name_of(line.place, :draw)
+              line && !line.faces && (line.from_run || target == PlaceDrawing.name_of(line.place, :draw))
             end
 
             # Is +node+, a repeat, the walk of a list of faces that the loop draws in place of?
@@ -122,7 +128,7 @@ module VBlank
               key = records_key(line, bits)
               made = { label: "place records #{records.length}", line: line }
               records_label = records[key] ||= made
-              slots = @lists.fetch(PlaceDrawing.name_of(line.place, :slots))
+              slots = @lists.fetch(slot_list_name(line))
               raise LoweringError, "a place's slots are not words" unless slots.slot_bytes == 4
 
               half_pixel = PlaceDrawing::SUBPIXEL / 2
@@ -194,7 +200,7 @@ module VBlank
             def line_slot_words(line, records_label)
               return { slot_count: 0, slots_copy: 0 } unless retextures?(line)
 
-              count = @lists.fetch(PlaceDrawing.name_of(line.place, :slots)).capacity
+              count = @lists.fetch(slot_list_name(line)).capacity
               name = "the pictures written into #{records_label[:label]}"
               records_label[:slots_copy] ||= @memory.reserve(name, count * 4)
               { slot_count: count, slots_copy: records_label[:slots_copy] }

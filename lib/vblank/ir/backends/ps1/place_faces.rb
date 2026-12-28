@@ -177,7 +177,7 @@ module VBlank
           end
 
           # Why the chip's loop does not draw the `draw_place` +line+ of a shape of +points+ (three
-          # numbers each), empty where it does. +:pack+ and +:in_run+ are what the line asks for and
+          # numbers each), empty where it does. +:pack+ is what the line asks for and
           # the loop does not do yet; +:points+ and +:size+ are what the chip cannot hold;
           # +:numbers+ is a faces table, +faces+, naming what the place does not have
           # (.face_numbers_out_of_range?).
@@ -256,7 +256,8 @@ module VBlank
             @borders = borders
             tables = program.walk.select { |node| node.kind == :table }
             @tables = tables.to_h { |node| [node.name, node.values] }
-            @draws = program.walk.select { |node| node.kind == :draw_place }
+            # A line whose shape a run keeps draws nothing; the run's `draw_place` of it does.
+            @draws = program.walk.select { |node| node.kind == :draw_place && !node.in_run }
             @lines = @draws.select { |node| tables_given?(node) }
             @cut_rules = @lines.group_by(&:place).transform_values { |lines| CutRule.of(lines) }
             @resized_lists = Accesses.lists_resized_once_made(program.walk)
@@ -275,7 +276,7 @@ module VBlank
           end
 
           # Does the loop draw the `draw_place` +line+ (.slow_reasons)?
-          def takes?(line) = tables_given?(line) && reasons_of(line).empty?
+          def takes?(line) = !line.in_run && tables_given?(line) && reasons_of(line).empty?
 
           def takes_any? = lines.any? { |line| takes?(line) }
 
