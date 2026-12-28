@@ -649,7 +649,7 @@ module VBlank
             # thing about the whole picture at a time, and the interpreter models the same
             # rule. So asking for a tint puts away whatever fade was in force. A light's
             # darkening is not a fade, and stays.
-            @raster.emit_unless_light_holds_blend { @emitter.write_reg16(REG_BLDY, 0) } if @program_fades
+            @raster.emit_unless_light_holds_blend { @primitives.flip_registers.emit_write(REG_BLDY, 0) } if @program_fades
 
             done = @emitter.gensym
             asked = tint_statement_steps(color, amount, fraction_bits)

@@ -16,6 +16,9 @@ module VBlank
           # The copy of the colour memory a write meant for it goes to instead (see PaletteShadow), where the build has one.
           attr_accessor :palette_shadow
 
+          # The effect registers a tear-free screen's page flip writes (FlipRegisters).
+          attr_accessor :flip_registers
+
           def palette_written_at(address) = @palette_shadow ? @palette_shadow.written_at(address) : address
 
           def initialize(emitter:, memory:)

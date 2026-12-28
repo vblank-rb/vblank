@@ -222,18 +222,18 @@ module VBlank
             @palette_tint.emit_state_steps_in_sixteenths(KEPT) # a walk's steps, in the display's sixteenths
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, off, cond: :eq)
-            @primitives.store_halfword_acc(REG_BLDY)
+            @primitives.flip_registers.emit_store(REG_BLDY)
             emit_whole_screen_window
             @emitter.emit(ASM.lsr_imm(ACC, KEPT, @palette_tint.state_shift))
             @emitter.emit(ASM.tst_imm(ACC, PaletteTint::DARKEN))
             @emitter.emit_branch(:bcond, brighten, cond: :eq)
-            @emitter.write_reg16(REG_BLDCNT, BLD_DARKEN | placed_fade.blend_target_bits(nil))
+            @primitives.flip_registers.emit_write(REG_BLDCNT, BLD_DARKEN | placed_fade.blend_target_bits(nil))
             @emitter.emit_branch(:b, done)
             @emitter.place_label(brighten)
-            @emitter.write_reg16(REG_BLDCNT, BLD_BRIGHTEN | placed_fade.blend_target_bits(nil))
+            @primitives.flip_registers.emit_write(REG_BLDCNT, BLD_BRIGHTEN | placed_fade.blend_target_bits(nil))
             @emitter.emit_branch(:b, done)
             @emitter.place_label(off)
-            @emitter.write_reg16(REG_BLDCNT, 0)
+            @primitives.flip_registers.emit_write(REG_BLDCNT, 0)
             @emitter.place_label(done)
           end
 
@@ -243,10 +243,10 @@ module VBlank
             emit_fade_control(node)
 
             if (steps = constant_fade_steps(node))
-              @emitter.write_reg16(REG_BLDY, steps)
+              @primitives.flip_registers.emit_write(REG_BLDY, steps)
             else
               @lowering.value(display_steps_value(node))
-              @primitives.store_halfword_acc(REG_BLDY)
+              @primitives.flip_registers.emit_store(REG_BLDY)
             end
           end
 
@@ -271,11 +271,12 @@ module VBlank
             # The window's edges are the console's pixels, and the game gave its own: each is shown
             # pixel_size of them across and down in a game of big pixels.
             edges = reaches ? area.map { |edge| edge * @layout.pixel_size } : nil
-            @emitter.write_reg16(REG_WIN0H, edges ? (edges[0] << 8) | edges[2] : 0)
-            @emitter.write_reg16(REG_WIN0V, edges ? (edges[1] << 8) | edges[3] : 0)
+            flip = @primitives.flip_registers
+            flip.emit_write(REG_WIN0H, edges ? (edges[0] << 8) | edges[2] : 0)
+            flip.emit_write(REG_WIN0V, edges ? (edges[1] << 8) | edges[3] : 0)
             inside, outside = fade_window_switches(reaches)
-            @emitter.write_reg16(REG_WININ, inside)
-            @emitter.write_reg16(REG_WINOUT, outside)
+            flip.emit_write(REG_WININ, inside)
+            flip.emit_write(REG_WINOUT, outside)
           end
 
           # What the window's two regions are told: every layer shows in both, and the darkening
@@ -295,7 +296,7 @@ module VBlank
 
           def emit_fade_control(node)
             mode = node.toward == :white ? BLD_BRIGHTEN : BLD_DARKEN
-            @emitter.write_reg16(REG_BLDCNT, mode | placed_fade.blend_target_bits(node.under))
+            @primitives.flip_registers.emit_write(REG_BLDCNT, mode | placed_fade.blend_target_bits(node.under))
             # Where this fade sits in the stack, for the window twins to read. Only a
             # program that has twins writes it (see ScreenLayout, which makes the PlacedFade).
             @primitives.store_word_immediate(placed_fade.fade_stack_index(node.under), @primitives.var_addr(EFFECT_LINE)) if placed_fade.any?
@@ -352,7 +353,7 @@ module VBlank
             @emitter.emit_branch(:bcond, hand_back, cond: :eq)
             emit_fade_control(node)
             @emitter.emit(ASM.mov_reg(ACC, FADE_HELD))
-            @primitives.store_halfword_acc(REG_BLDY)
+            @primitives.flip_registers.emit_store(REG_BLDY)
             @emitter.emit_branch(:b, done)
             @emitter.place_label(hand_back)
             @layer_blend.emit_restore_layer_blend
@@ -563,7 +564,7 @@ module VBlank
             if (size = @primitives.const_int(node.size))
               field = (Blocks.size(size, largest) * pixel_size) - 1
               pair = field | (field << MOSAIC_DOWN_SHIFT)
-              return @emitter.write_reg16(REG_MOSAIC, pair | (pair << MOSAIC_SPRITES_SHIFT))
+              return @primitives.flip_registers.emit_write(REG_MOSAIC, pair | (pair << MOSAIC_SPRITES_SHIFT))
             end
 
             @lowering.value(node.size)
@@ -576,7 +577,7 @@ module VBlank
             @emitter.emit(ASM.sub_imm(ACC, ACC, 1))
             @emitter.emit(ASM.orr_reg_lsl(ACC, ACC, ACC, MOSAIC_DOWN_SHIFT)) # across and down
             @emitter.emit(ASM.orr_reg_lsl(ACC, ACC, ACC, MOSAIC_SPRITES_SHIFT)) # ...and the same pair again for sprites
-            @primitives.store_halfword_acc(REG_MOSAIC)
+            @primitives.flip_registers.emit_store(REG_MOSAIC)
           end
 
           # An amount past either end settles at that end rather than running off it, the

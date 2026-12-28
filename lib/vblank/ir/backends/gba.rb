@@ -78,6 +78,7 @@ require_relative "gba/palette_banks" # sixteen colours to a picture, and the pic
 require_relative "gba/border_sprites" # a smaller screen shown in the middle of this one, with a border round it
 require_relative "gba/palette_tint"
 require_relative "gba/palette_shadow" # a copy of the colour memory, sent in the gap, so a late walk cannot tear
+require_relative "gba/flip_registers"  # effect registers kept for a tear-free screen's page flip
 require_relative "gba/layer_blend"
 require_relative "gba/bios_compress"
 require_relative "gba/screen_layout" # where every background and sprite goes, worked out before any code
@@ -462,6 +463,7 @@ module VBlank
           @primitives.claim_first_address_for_fill_scratch # before anything else names a variable
           @palette_shadow = PaletteShadow.new(emitter: @emit, primitives: @primitives)
           @primitives.palette_shadow = @palette_shadow
+          @primitives.flip_registers = FlipRegisters.new(emitter: @emit, primitives: @primitives)
           @divide = Divide.new(emitter: @emit, memory: @memory, primitives: @primitives)
           @frames = Frames.new(emitter: @emit, primitives: @primitives)
           @bookkeeping = (PassBookkeeping.new(emitter: @emit, primitives: @primitives, memory: @memory) if checked)
@@ -1191,6 +1193,7 @@ module VBlank
           @uses_save = program.walk.any? { |node| SAVE_KINDS.include?(node.kind) }
           @save.use_memory(IR::SaveLayout.memory_of(program))
           prepare_palette(program) if @modes.any_buffered?
+          @primitives.flip_registers.prepare(program, modes: @modes, fading: @fading)
           @faces.prepare_shadings(program, palette: @palette)
           # The colour tables a tint walks: the tear-free screen's, and the ones the layout
           # made for the scenery and the sprites (see PaletteTint's class comment).
@@ -1321,7 +1324,7 @@ module VBlank
           # border are copied in once the picture it ran into is drawn.
           stopping = lambda do
             @palette_shadow.emit_pass_ended_for_stop
-            @drawing.emit_camera_shown_at_stop
+            @drawing.emit_flip_writes_at_stop
           end
           @bookkeeping&.emit_stopping(frames: @uses_vblank, pass_over: stopping) do
             @sprite_drawing.emit_game_rows_back_at_stop(wait: false)
@@ -1330,7 +1333,7 @@ module VBlank
           @fault_stops.emit_fault_routine(before: -> { @audio.emit_own_sounds_pass_ended }) do
             @palette_shadow.emit_pass_ended_for_stop
             @rumble.emit_stop
-            @drawing.emit_camera_shown_at_stop
+            @drawing.emit_flip_writes_at_stop
             @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
           end
           # The interrupt dispatcher itself, reached only via the vector. When it was worth
@@ -1501,7 +1504,7 @@ module VBlank
           @audio.emit_requests_published_at_stop # ...and the sound program hears what it asked for
           return @bookkeeping.emit_halt if @bookkeeping
 
-          @drawing.emit_camera_shown_at_stop
+          @drawing.emit_flip_writes_at_stop
           @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
           @emit.note_pass_wait(:halted)
           @statements.emit_halt(node)

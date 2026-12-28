@@ -188,7 +188,7 @@ module VBlank
           def emit_restore_layer_blend
             if @scenes_say_control
               @primitives.load_var(ACC, SCENE_CONTROL)
-              @primitives.store_halfword_acc(REG_BLDCNT)
+              @primitives.flip_registers.emit_store(REG_BLDCNT)
             else
               emit_blend_targets
             end
@@ -329,7 +329,7 @@ module VBlank
           # (see #blend_control_by_scene), before anything of that scene is drawn.
           def emit_blend_targets
             control = blend_control(first_screen_that_blends)
-            @emitter.write_reg16(REG_BLDCNT, control)
+            @primitives.flip_registers.emit_write(REG_BLDCNT, control)
             # ...and it stands as the scene's answer until a scene gives its own.
             @primitives.store_word_immediate(control, @primitives.var_addr(SCENE_CONTROL)) if @scenes_say_control
           end
@@ -395,8 +395,7 @@ module VBlank
           # code when the bit is the other way from +run_when_set+.
           def emit_guarded_by_fade_bit(run_when_set:)
             skip = @emitter.gensym
-            @emitter.emit_number(TMP, REG_BLDCNT)
-            @emitter.emit(ASM.load_halfword(TMP, TMP))
+            @primitives.flip_registers.emit_load(TMP, REG_BLDCNT)
             @emitter.emit(ASM.tst_imm(TMP, FADE_HOLDS_BLEND))
             # The test leaves "equal" when the bit is clear.
             @emitter.emit_branch(:bcond, skip, cond: run_when_set ? :eq : :ne)

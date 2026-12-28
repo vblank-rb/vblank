@@ -634,6 +634,9 @@ module VBlank
             @primitives.store_word_immediate(MODE_DIRECT, @primitives.var_addr(MODE_STATE))
             @scene_entry.emit_clear_used_markers # a new display: nothing any scene put up is there
             @background_drawing.emit_forget_all_held_tiles # ...nor any cell change waiting for it
+            # No flip follows on this screen, so what waited for one goes to the display here. The
+            # kept tint comes after, so nothing that waited lands on top of it.
+            @primitives.flip_registers.emit_apply
             @effects.emit_kept_tint_on_entry(IR::Modes::DIRECT)
           end
 
@@ -656,6 +659,7 @@ module VBlank
             @background_drawing.emit_display_control_written(value | held)
             @primitives.store_word_immediate(MODE_TILED, @primitives.var_addr(MODE_STATE))
             @scene_entry.emit_clear_used_markers # a new display: nothing any scene put up is there
+            @primitives.flip_registers.emit_apply # no flip follows on this screen
           end
 
           # Send the sprites' colours and pictures again and clear their table, coming back to a
@@ -710,6 +714,7 @@ module VBlank
             @background_drawing.emit_display_control_written(value | held)
             @primitives.store_word_immediate(MODE_AFFINE, @primitives.var_addr(MODE_STATE))
             @scene_entry.emit_clear_used_markers # a new display: nothing any scene put up is there
+            @primitives.flip_registers.emit_apply # no flip follows on this screen
           end
 
           # Emitted at the top of each scene when a program switches the hardware per
@@ -1433,14 +1438,15 @@ module VBlank
             @emitter.place_label(skip)
           end
 
-          # On a tear-free screen the camera is shown with the page painted with it, at the next
-          # flip (ScreenEffects#emit_camera_axis). A stopped game has no next flip, so the camera
-          # is written as it stops, in the gap below the picture that follows one more drawing of
-          # it: the page shown at the last flip is seen as it was, and moved from then on. The line
-          # being drawn is polled rather than waited for through an interrupt: a game can halt
-          # inside a timer's handler, where no interrupt arrives to end that wait. Uses ACC and TMP.
-          def emit_camera_shown_at_stop
-            return unless @layout.camera_at_flip
+          # On a tear-free screen the camera and the whole-picture effects (FlipRegisters) are
+          # shown with the page painted with them, at the next flip. A stopped game has no next
+          # flip, so they are written as it stops, in the gap below the picture that follows one
+          # more drawing of it: the page shown at the last flip is seen as it was, and changed
+          # from then on. The line being drawn is polled rather than waited for through an
+          # interrupt: a game can halt inside a timer's handler, where no interrupt arrives to
+          # end that wait. Uses ACC, TMP and ADDR.
+          def emit_flip_writes_at_stop
+            return unless @layout.camera_at_flip || @primitives.flip_registers.active?
 
             @primitives.load_var(ACC, MODE_STATE)
             @emitter.emit(ASM.cmp_imm(ACC, MODE_BUFFERED))
@@ -1449,7 +1455,8 @@ module VBlank
             @emitter.emit_number(TMP, REG_VCOUNT)
             emit_poll_line_while(:hs) # through this gap, so the page just shown is seen as it was
             emit_poll_line_while(:lo) # ...then through the picture, to the next gap
-            @effects.emit_camera_shown_with_page
+            @effects.emit_camera_shown_with_page if @layout.camera_at_flip
+            @primitives.flip_registers.emit_apply
             @emitter.place_label(skip)
           end
 
@@ -1481,6 +1488,7 @@ module VBlank
             @emitter.emit(ASM.sub_reg(ACC, TMP, ACC))            # the other page
             @primitives.store_var(ACC, BACKBUF)
             @effects.emit_camera_shown_with_page if @layout.camera_at_flip
+            @primitives.flip_registers.emit_apply
           end
 
           # Plot one pixel. With constant coordinates the VRAM address is known now,
