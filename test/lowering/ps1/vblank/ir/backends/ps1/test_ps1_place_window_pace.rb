@@ -35,9 +35,9 @@ class TestPS1PlaceWindowPace < Minitest::Test
   end
 
   # The most cycles a pass may take for the strips through each window: outside them all, and for
-  # the near wall through the narrow window and the one over half of it. Each is what was measured
-  # with a little room, and under what drawing without passing anything over takes.
-  MOST_CYCLES = { outside: 260_000, narrow: 480_000, half: 730_000 }.freeze
+  # the near wall through the narrow window and the one over its top half. Each is what was
+  # measured with a little room, and well under what it takes with nothing left out.
+  MOST_CYCLES = { outside: 110_000, narrow: 480_000, half: 500_000 }.freeze
 
   # Faces the near limit cuts are tested too: drawn through a window they lie wholly outside of,
   # the strips are passed over.
@@ -46,7 +46,7 @@ class TestPS1PlaceWindowPace < Minitest::Test
   end
 
   # The same wall seen turned a little, so it reaches into the view; the setting window: :whole draws it
-  # four times a pass on the whole screen, :half through a window from x 40 on, over half of it, and
+  # four times a pass on the whole screen, :half through a window over its top half, and
   # :narrow through a window 20 pixels wide and 40 high on its near part.
   NEAR_WALL = VBlank.game("NEAR WALL", consoles: %i[ps1]) do
     screen :bitmap, tear_free: true
@@ -59,7 +59,7 @@ class TestPS1PlaceWindowPace < Minitest::Test
              picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
       end
     end
-    window = { whole: nil, half: [40, 0, 240, 160], narrow: [80, 60, 100, 100] }.fetch(setting(:window, :whole))
+    window = { whole: nil, half: [0, 0, 240, 80], narrow: [80, 60, 100, 100] }.fetch(setting(:window, :whole))
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
     eye.turn :left, by: 0.3
     game_loop do
