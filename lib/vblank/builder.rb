@@ -856,6 +856,7 @@ module VBlank
       check_saves_keep_everything!
       lay_out_save_records
       emit_bodies(emitted, default_screen_mode, holding_back: true) # the saves' routines, which start_over reads
+      hide_sprites_made_late # every line of the game is read, and start_over's routine copies the starts
       emit_bodies(emitted, default_screen_mode)
       restore_pinned_declarations # every routine is built by now, so nothing more is taken back
       finalize_array_pixel_lists # ...and every Array a run shows has the list it will have
@@ -1376,26 +1377,61 @@ module VBlank
     # #boot_count before the line. An internal hook, not a verb.
     def line_starts_of(_sprite, booted) = @boot_inits.drop(booted).select { |start| start.kind == :set }
 
-    # A `sprite` line in a branch the game plays made +sprite+. An internal hook of
-    # RubyCompiler::Walk, not a verb.
-    def note_sprite_made_in_branch(sprite)
-      (@sprites_made_in_branch ||= {}.compare_by_identity)[sprite] = true
+    # A `sprite` line that may not have run by the first frame. +shown+ is the variable of whether
+    # its sprite is on the screen, +shows+ the statement of the line that sets it, +added+ true
+    # where that statement is there for this alone, and +scene+ the scene whose body the line is in,
+    # or nil.
+    LateSpriteLine = Data.define(:shown, :shows, :added, :scene)
+
+    # A `sprite` line made +sprite+, +booted+ being #boot_count before the line. Ruby has no sprite
+    # before the line runs, so where the first pass can end before it has, the sprite starts hidden
+    # and the line shows it. Which lines those are is known once every body is built
+    # (#hide_sprites_made_late). An internal hook of RubyCompiler::Walk, not a verb.
+    def note_sprite_line(sprite, booted)
+      return unless recording_late_line?
+
+      shown = sprite.shown_variable
+      start = line_starts_of(sprite, booted).find { |each| each.var == shown }
+      return unless start && start.value.kind == :int && start.value.value == 1
+
+      # Where the line sets the sprite's start again (#record_sprite_start_again), it shows it too.
+      again = @sprite_start_again&.reverse_each&.find { |each| each.var == shown }
+      shows = again || record_statement(IR::Build.set(shown, IR::Build.int(1)))
+      (@late_sprite_lines ||= []) << LateSpriteLine.new(shown: shown, shows: shows, added: again.nil?, scene: @current_scene_gate && @building_routine)
     end
 
-    # Did a `sprite` line in a branch the game plays make +sprite+? Not a sprite made in setup and
-    # only handed on by the branch.
-    def sprite_made_in_branch?(sprite) = !!@sprites_made_in_branch&.key?(sprite)
+    # Is what is recorded now anything but a line straight in setup, in the game loop or in the body
+    # of a scene, which runs on the first pass there is of each?
+    private def recording_late_line?
+      building_callable_routine? || @container_stack.size > 2 || !%i[loop func].include?(@container_stack[1]&.kind || :loop)
+    end
 
-    # A sprite handed to a name that is nil until a branch the game plays runs makes no sprite in
-    # Ruby before then: it starts hidden, and the line shows it. An internal hook of
-    # RubyCompiler::Walk, not a verb.
-    def hide_sprite_until_made(sprite)
-      shown = sprite.shown_variable
-      at = @boot_inits.index do |start|
-        start.kind == :set && start.var == shown && start.value.kind == :int && start.value.value == 1
+    # Hides from power-on each sprite whose line may not have run by the end of the first pass, or,
+    # in a scene's body, of the scene's first pass: a scene shows its sprites only while it is up. A
+    # sprite that is never hidden is one no line changes, which a console writes once and not on
+    # every pass (IR::Movement), so the others are left as they are.
+    private def hide_sprites_made_late
+      lines = (@late_sprite_lines || []).select { |line| in_program?(line.shows) }
+      return if lines.empty?
+
+      pass = IR::FirstPass.new(@program, starts: @boot_inits, each_frame: @per_frame_routines + @per_pass_routines)
+      ran = Hash.new { |known, scene| known[scene] = scene ? pass.of_scene(scene) : pass.of_program }
+      lines.group_by(&:shown).each do |shown, of_sprite|
+        always = of_sprite.any? { |line| ran[line.scene].include?(line.shows) }
+        always ? of_sprite.each { |line| line.shows.parent.children.delete_if { |child| child.equal?(line.shows) } if line.added } : start_hidden(shown, of_sprite)
       end
-      @boot_inits[at] = IR::Build.set(shown, IR::Build.int(0)) if at
-      record_statement(IR::Build.set(shown, IR::Build.int(1)))
+    end
+
+    private def start_hidden(shown, lines)
+      @boot_inits.map! { |start| start.kind == :set && start.var == shown ? IR::Build.set(shown, IR::Build.int(0)) : start }
+      # The statement is needed now: it is no longer one to drop where nothing else writes it
+      # (#drop_unneeded_sprite_starts).
+      @sprite_start_again&.reject! { |start| lines.any? { |line| line.shows.equal?(start) } }
+    end
+
+    private def in_program?(node)
+      node = node.parent while node.parent
+      node.equal?(@program)
     end
 
     # The sprite line a body runs again: the statement that ends the sprite's start state, the start

@@ -1238,7 +1238,6 @@ module VBlank
         note_handle_made_by_body(node, name, given, named_anyway: true, owner: object)
         written = @places.write_field(object, name, place(node), first_answer_method: first_answer_method(name))
         note_handle_given_on_side(written, given, node) if on_played_side?
-        @builder.hide_sprite_until_made(given) if on_played_side? && @builder.sprite_made_in_branch?(given) && written.or_nil?
         answer = assigned(write_handle_or_nil(written, given, node), given)
         note_known_field(object, name, given, node)
         answer

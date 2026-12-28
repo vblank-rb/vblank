@@ -798,10 +798,7 @@ module VBlank
         note_handle_made_by_body(node, name, given, named_anyway: true) unless pass_local?(depth)
         unless pass_local?(depth)
           variable = setup_variable(node, depth, name)
-          if @played_depth.positive?
-            variable.note_handle_written_in_branch(given, place(node)) if variable.is_a?(Kinds::NilVariable)
-            @builder.hide_sprite_until_made(given) if variable.or_nil? && @builder.sprite_made_in_branch?(given)
-          end
+          variable.note_handle_written_in_branch(given, place(node)) if @played_depth.positive? && variable.is_a?(Kinds::NilVariable)
           return assigned(write_handle_or_nil(variable, given, node), given)
         end
 
@@ -2718,11 +2715,13 @@ module VBlank
                    run.call(arguments, keywords)
                  end
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
-        @builder.record_sprite_start_again(answer, booted) if name == :sprite && receiver.equal?(@builder) && (@routine || !library_walk?)
+        if name == :sprite && receiver.equal?(@builder)
+          @builder.record_sprite_start_again(answer, booted) if @routine || !library_walk?
+          @builder.note_sprite_line(answer, booted)
+        end
         if receiver.equal?(@builder) && !library_walk? && Kinds.read_only_handle?(answer)
           @builder.unmade_handles.note_made(answer, [@routine, @found.file, node.location.start_offset], place(node))
         end
-        @builder.note_sprite_made_in_branch(answer) if name == :sprite && receiver.equal?(@builder) && on_played_side?
         # A verb that draws or records gives back the node it made, which VBlank's own code never
         # reads, but for the hooks a handle takes a node from and keeps (NODE_HANDING_VERBS).
         hands_node = node_of_number?(receiver, name) || NODE_HANDING_VERBS.include?(name)

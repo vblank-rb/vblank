@@ -127,6 +127,9 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   answered yes: a test of an item picked in play from several sprites, and, once the sprite is made,
   of a place that one body gives a sprite another body made.
   Where one line gives a field several sprites (a round of a loop), the field is read as the last.
+  Whatever holds it, a sprite is not on the screen before its line has run: where the first pass can
+  end before that (IR::FirstPass), it starts hidden and its line shows it
+  (Builder#hide_sprites_made_late). Any other starts shown, and a console writes it once.
 - **`&&`, `||`, `and`, `or` and a `when`'s second test** whose right side does something (a check, a
   change of a number, a write of a local, a `break`, `next` or `return`) are a branch the game takes
   (Branches#joined_test), so `i < q.size && q[i] == 3` reads the item only where Ruby does. On a line of
