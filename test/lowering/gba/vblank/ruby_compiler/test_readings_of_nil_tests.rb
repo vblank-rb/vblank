@@ -111,6 +111,59 @@ class TestReadingsOfNilTests < Minitest::Test
     end
   end
 
+  # A game whose `look` compares one sprite with another, as +compared+ says: two setup made that
+  # are in no place that starts nil (:named), one of those and one in a place that starts nil
+  # (:one_place), or places that start nil, which a `func` each gives a sprite it makes (:made) or
+  # one of setup's (:given). It compares none for :none.
+  def game_comparing(compared)
+    readings = @readings
+    VBlank.game("COMPARES", consoles: %i[gba]) do
+      File.write(readings, "x", mode: "a")
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      near = sprite :dot, at: [0, 4]
+      far = sprite :dot, at: [9, 4]
+      me = foe = held = nil
+      func(:make_me) { me = sprite :dot, at: [18, 4] }
+      func(:make_foe) { foe = sprite :dot, at: [27, 4] }
+      func(:take) { held = near }
+      func :look do
+        seen += 1 if compared == :named && near == far
+        seen += 1 if compared == :one_place && far == me
+        seen += 1 if compared == :made && me == foe
+        seen += 1 if compared == :given && held == near
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make_me if pass == 2
+        call :make_foe if pass == 3
+        call :take if pass == 4
+      end
+    end
+  end
+
+  # Two sprites are equal while both places hold nil, so one such place settles nothing.
+  def test_a_compare_of_sprites_that_no_two_places_hold_nil_for_takes_no_reading_more
+    without, = readings_of(game_comparing(:none))
+    %i[named one_place].each do |compared|
+      with, = readings_of(game_comparing(compared))
+
+      assert_equal without, with, compared.to_s
+    end
+  end
+
+  def test_a_compare_of_places_that_start_nil_takes_the_few_readings_of_a_nil_test
+    without, = readings_of(game_comparing(:none))
+    %i[made given].each do |compared|
+      with, stopped = readings_of(game_comparing(compared))
+
+      assert_nil stopped
+      assert_operator with, :<=, without + MOST_MORE, compared.to_s
+    end
+  end
+
   # The mistake is told as it is, before any test of a sprite is played.
   def test_a_mistake_of_the_authors_is_told_with_no_reading_more
     without, = readings_of(game_testing(8, tested: false, mistaken: true))

@@ -691,6 +691,7 @@ module VBlank
       # Ruby's Struct asks: the one object, or equal by the member's own method? Ruby's own `===` asks
       # the same of the object it is called on.
       def member_test(node, one, other, relation)
+        return truth(compare_of_sprites(one, :==, other)) if sprites_compared?(one, :==, [other], {})
         return true if one.equal?(other) && !played?(one) && !made?(one)
 
         answer = choice_member_test(node, one, other, relation)

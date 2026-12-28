@@ -120,7 +120,10 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   each, that one body gives and another sets back to nil, or that is given one on a side of a test,
   keeps the number of the one it holds, or nil's (FixedField#unset_handle_for?,
   NilVariable#write, Walk#note_handle_given_on_side). So does a place that one
-  body gives a sprite setup made, where a line tests it for nil (UnmadeHandles::HeldPlace). Still
+  body gives a sprite setup made, where a line tests it for nil (UnmadeHandles::HeldPlace). `==`,
+  `!=`, `equal?` and a `when` between two sprites ask both places for nil: two are equal while both
+  hold nil, and a sprite is not equal to a place it has not been given to
+  (NilCalls#compare_of_sprites). Still
   answered yes: a test of an item picked in play from several sprites, and, once the sprite is made,
   of a place that one body gives a sprite another body made.
   Where one line gives a field several sprites (a round of a loop), the field is read as the last.

@@ -662,6 +662,7 @@ module VBlank
       # Ruby's `given === subject`, +given+ being a `when`'s at +condition+.
       def given_matches(condition, subject, given)
         return words_when_test(condition, subject, given) if words?(subject) || words?(given)
+        return truth(compare_of_sprites(subject, :==, given)) if sprites_compared?(subject, :==, [given], {})
         return class_question(condition, given, subject) if class_question?(given, :===, [subject])
         answer = choice_when_test(condition, subject, given)
         return answer unless answer.equal?(ArrayCalls::NOT_ANSWERED)

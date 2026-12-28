@@ -263,10 +263,11 @@ module VBlank
           return same_as_made(choice, other) unless other.in_room?
           return false unless shares_members?(choice, [@builder.choices.slots(other.room)])
         else
-          unless Kinds::MadeVariable.keepable?(other)
+          unless Kinds::MadeVariable.keepable?(other) || Kinds.sprite?(other)
             unused_until_asked(other.is_a?(Kinds::State) ? other.handle : other)
             return false
           end
+          ask_places_given(other) if Kinds.sprite?(other)
           return one_of_test(choice, choice.members.select { |each| Places.same?(other, each.object) })
         end
         choice.handle == @builder.choices.number_of(other)
@@ -292,6 +293,7 @@ module VBlank
         end
         if one && Walk::VALUE_COMPARES.include?(name) && !game_method?(receiver, name)
           return same_as_choice(node, receiver, name, arguments.first) if made_or_setup?(receiver)
+          return choice_compare(node, arguments.first, name, receiver) if Kinds.sprite?(receiver) && Walk::SPRITE_COMPARES.include?(name)
           return choice_test(node, arguments.first) { |object| apply(node, receiver, name, [object], {}) } unless array?(receiver) || receiver.is_a?(Walk::PlayedArray)
         end
         return ArrayCalls::NOT_ANSWERED if takes_nil?(receiver, name)

@@ -121,11 +121,18 @@ module VBlank
       # made does not say whether the place holds one.
       def note_several(handles) = handles.each { |handle| @several[handle] = true }
 
+      # Did a line of game code make +handle+?
+      def made_by_line?(handle) = @lines.key?(handle)
+
+      # Can a place that +handle+ was read from hold nil still? Asked before a line asks for nil
+      # (#place_of), where the answer can turn on another handle.
+      def may_be_nil?(handle) = @read_from.key?(handle) || line_may_not_have_run?(handle)
+
       # The place that says whether +given+ is nil still, or nil where it is no such handle, or its
       # line has run on every way to here. It is asked in +statement+ (a Prism node) of +file+.
       def place_of(given, file, statement)
         note_places_asked(given, file, statement) if @read_from.key?(given)
-        return nil unless @beside_nil.key?(given) && @lines.key?(given) && !made_on_way_here?(given)
+        return nil unless line_may_not_have_run?(given)
 
         note_asked_in(@lines.fetch(given), file, statement.location) if statement
         return flag(given) if tested?(given)
@@ -174,6 +181,8 @@ module VBlank
       end
 
       def spans_in(file) = @asked_in.values.flatten.select { |span| span.file == file }
+
+      def line_may_not_have_run?(handle) = @beside_nil.key?(handle) && @lines.key?(handle) && !made_on_way_here?(handle)
 
       def tested?(handle) = @places.tested_handle_line?(@lines.fetch(handle))
 

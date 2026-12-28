@@ -12965,6 +12965,181 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Two places that a `func` each gives a sprite of its own are equal while both are nil: a local, a
+  # field and a Struct's field, asked in each way, and with one set back to nil.
+  def test_two_places_given_a_sprite_each_are_equal_while_both_are_nil
+    agrees("two places both nil", reads: %i[a b c d e f g], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = e = f = g = 0
+      me = foe = nil
+      @near = nil
+      hand = Struct.new(:held).new(nil)
+      func(:make_me) { me = sprite :dot, at: [60, 50] }
+      func(:make_foe) { foe = sprite :dot, at: [90, 50] }
+      func(:make_near) { @near = sprite :dot, at: [20, 30] }
+      func(:make_held) { hand.held = sprite :dot, at: [30, 30] }
+      func(:drop) { @near = nil }
+      func :look do
+        a += me == foe ? 1 : 100
+        b += me != foe ? 1 : 100
+        c += me.equal?(foe) ? 1 : 100
+        case me
+        when foe then d += 1
+        else d += 100
+        end
+        e += @near == hand.held ? 1 : 100
+        f += 1 if me && me == foe
+        g += foe == me ? 1 : 100
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make_me if pass == 3
+        call :make_foe if pass == 5
+        call :make_near if pass == 2
+        call :drop if pass == 6
+        call :make_held if pass == 7
+      end
+    end
+  end
+
+  # A place that a `func` gives a sprite of setup's is not equal to that sprite before it is given,
+  # though the sprite is there from the first frame.
+  def test_a_place_is_not_equal_to_a_sprite_of_setup_before_it_is_given_it
+    agrees("place and sprite of setup", reads: %i[a b c d e f g], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = e = f = g = 0
+      item = sprite :dot, at: [20, 30]
+      held = nil
+      @kept = @other = nil
+      items = [item, sprite(:dot, at: [60, 50])]
+      pair = Struct.new(:one, :two)
+      def same?(one, two) = one == two
+      func(:pick_up) { held = item }
+      func(:keep) { @kept = item }
+      func(:keep_other) { @other = item }
+      func :look do
+        a += held == item ? 1 : 100
+        b += item != held ? 1 : 100
+        c += 1 if @kept.equal?(item)
+        d += same?(@kept, held) ? 1 : 100
+        e += @kept == @other ? 1 : 100
+        f += pair.new(@kept, 1) == pair.new(item, 1) ? 1 : 100
+        g += items.count { |each| each == held }
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :pick_up if pass == 3
+        call :keep if pass == 2
+        call :keep_other if pass == 5
+      end
+    end
+  end
+
+  # The one compare of the game is of two Structs, whose members are the place and the sprite.
+  def test_two_structs_that_hold_a_place_and_a_sprite_of_setup_are_not_equal_before_it_is_given_it
+    agrees("structs of a place and a sprite", reads: %i[a], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = 0
+      item = sprite :dot, at: [20, 30]
+      @kept = nil
+      pair = Struct.new(:one, :two)
+      func(:keep) { @kept = item }
+      func(:look) { a += pair.new(@kept, 1) == pair.new(item, 1) ? 1 : 100 }
+      game_loop do
+        pass += 1
+        call :look
+        call :keep if pass == 3
+      end
+    end
+  end
+
+  # Two tables of the same numbers are equal in Ruby, though they are two things of the build's, and
+  # a background is kept in no place that can say nil. Neither is compared by which one it is.
+  def test_two_tables_or_a_background_compared_are_refused
+    refused("two tables", /`==` on .*cannot run on the console yet/) do
+      screen :tiled
+      ta = table :ta, [1, 2, 3]
+      tb = table :tb, [1, 2, 3]
+      seen = 0
+      game_loop { seen += ta == tb ? 1 : 100 }
+    end
+    refused("backgrounds in Structs", /cannot run on the console yet/) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      tiles :ground, "g" => :dot
+      pass = seen = 0
+      board = other = nil
+      pair = Struct.new(:one, :two)
+      func(:make) { board = background :board, tiles: :ground, map: ["g"] }
+      func(:make_other) { other = background :other, tiles: :ground, map: ["g"] }
+      func(:look) { seen += pair.new(board, 1) == pair.new(other, 1) ? 1 : 100 }
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 2
+        call :make_other if pass == 4
+      end
+    end
+  end
+
+  # A place that holds one of several sprites is compared with a sprite by which one it holds.
+  def test_a_place_that_holds_one_of_several_sprites_compared_with_one
+    agrees("one of several and a sprite", reads: %i[a b c d], passes: 9) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = 0
+      near = sprite :dot, at: [20, 30]
+      far = sprite :dot, at: [60, 50]
+      @me = @kept = nil
+      func(:take_near) { @me = near }
+      func(:take_far) { @me = far }
+      func(:keep) { @kept = near }
+      func :look do
+        a += @me == near ? 1 : 100
+        b += near == @me ? 1 : 100
+        c += far != @me ? 1 : 100
+        d += 1 if @me && @me == @kept
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :take_near if pass == 2 || pass == 7
+        call :take_far if pass == 4
+        call :keep if pass == 8
+      end
+    end
+  end
+
+  # Where the side a compare had never taken holds a line no build makes, the build answers the
+  # compare, and the game plays the rest.
+  def test_a_compare_of_a_sprite_whose_other_side_cannot_be_built
+    agrees("compare, other side refused", reads: %i[seen], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      item = sprite :dot, at: [20, 30]
+      held = nil
+      func(:pick_up) { held = item }
+      func :look do
+        if held == item
+          seen += held.x
+        else
+          seen += File.read("none").size
+        end
+      end
+      game_loop do
+        pass += 1
+        call :pick_up if pass == 1
+        call :look
+      end
+    end
+  end
+
   def test_each_way_to_ask_a_sprite_for_nil_agrees
     agrees("each way to ask", reads: %i[a b c d e f g h], passes: 5) do
       screen :tiled

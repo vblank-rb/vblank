@@ -2022,6 +2022,7 @@ module VBlank
         receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)
         return picked_name_call(node, receiver, name, arguments, keywords) if picked_name_call?(receiver, name, arguments, keywords)
         return picked_value_call(node, receiver, name, arguments, keywords) if walked_verb_given_name?(receiver, name, arguments, keywords)
+        return compare_of_sprites(receiver, name, arguments.first) if sprites_compared?(receiver, name, arguments, keywords)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
         if words_asked?(receiver, arguments)
           return words_call(node, receiver, name, arguments, keywords)
@@ -2965,6 +2966,9 @@ module VBlank
 
       # Those a handle answers: `eql?` of one is not built, whether it is nil or not.
       NIL_COMPARES = (VALUE_COMPARES - %i[eql?]).freeze
+
+      # Those two sprites answer, each of which asks whether they are one.
+      SPRITE_COMPARES = %i[== != equal?].freeze
 
       # Is +name+ a number, a flag, a Symbol or nil, known or played, compared with an object of the
       # game's own?

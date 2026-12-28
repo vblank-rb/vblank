@@ -308,6 +308,7 @@ module VBlank
         # nil is equal to nothing but nil.
         unused_until_asked(other) unless made?(other)
         return present_compare_or_both_nil(node, receiver, name, other) if may_be_nil?(other)
+        return compare_with_unmade_handle(node, receiver, name, other) if both_may_be_nil?(receiver, other)
 
         of_nil = other.nil? ? !differs : differs
         where_present(node, receiver, of_nil) { apply(node, taken_held(receiver), name, [other], {}) }
@@ -322,6 +323,58 @@ module VBlank
         return equal unless name == :!=
 
         equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
+      end
+
+      # Is +name+ asked whether two sprites the build knows are one? Not of two tables: Ruby's are
+      # Arrays, equal where their numbers are.
+      def sprites_compared?(receiver, name, arguments, keywords)
+        Walk::SPRITE_COMPARES.include?(name) && arguments.one? && keywords.empty? &&
+          Kinds.sprite?(receiver) && Kinds.sprite?(arguments.first)
+      end
+
+      # +name+ of two sprites that the build knows, each read from a place that can hold nil still
+      # (UnmadeHandles). Two of them are equal while both places hold nil. One sprite read from two
+      # places is equal to itself, but not where setup made it and only one place has been given it:
+      # that place is asked for nil, and keeps it from the next build on.
+      def compare_of_sprites(one, name, other)
+        unmade = @builder.unmade_handles
+        equal = if one.equal?(other)
+                  ask_places_given(one)
+                  true
+                else
+                  [one, other].all? { |each| unmade.may_be_nil?(each) } && both_tests(nil_test(one), nil_test(other))
+                end
+        name == :!= ? opposite_test(equal) : equal
+      end
+
+      # Asks for nil the places that +handle+, where setup made it, was read from: one can hold nil
+      # while another holds the handle. A handle that a line of the game made is in no place before
+      # the line has run, so a compare that found it has no need to ask.
+      def ask_places_given(handle)
+        nil_test(handle) unless @builder.unmade_handles.made_by_line?(handle)
+      end
+
+      # Can both +given+, a value that may be nil, and +handle+, a sprite the build knows, be nil
+      # here?
+      def both_may_be_nil?(given, handle)
+        return false unless Kinds.sprite?(handle)
+
+        if known_present?(given)
+          ask_places_given(handle)
+          return false
+        end
+        !unmade_place(handle).nil?
+      end
+
+      # +name+, `==` or a relative, of +given+, which may be nil, and +handle+, whose line may not have
+      # run yet.
+      def compare_with_unmade_handle(node, given, name, handle)
+        same = where_present(node, given, false) do
+          held = taken_held(given)
+          choice?(held) ? same_choice(held, handle) : held.equal?(handle)
+        end
+        equal = either_test(both_tests(nil_test(given), nil_test(handle)), same)
+        name == :!= ? opposite_test(equal) : equal
       end
 
       # Does the class of the objects +given+ may hold compare them in its own way?
@@ -509,6 +562,7 @@ module VBlank
           return !truth(apply(node, receiver, :==, [other], {})) if differs && takes_nil?(receiver, :==)
         end
         return present_compare_or_both_nil(node, other, name, receiver) if may_be_nil?(receiver)
+        return compare_with_unmade_handle(node, other, name, receiver) if both_may_be_nil?(other, receiver)
 
         unused_until_asked(receiver) unless made?(receiver)
         where_present(node, other, differs) { apply(node, receiver, name, [taken_held(other)], {}) }
@@ -553,6 +607,7 @@ module VBlank
         refuse_not_built!(condition, "A `when` of a class with its own `===` on a value that may be nil") if given.is_a?(Module) && !core_method?(given, :===, Module)
 
         return present_compare_or_both_nil(condition, subject, :==, given) if may_be_nil?(given)
+        return compare_with_unmade_handle(condition, subject, :==, given) if both_may_be_nil?(subject, given)
 
         # Ruby's own answer for nil: a class matches it where nil is one of it.
         of_nil = given.is_a?(Module) ? NilClass <= given || false : false
