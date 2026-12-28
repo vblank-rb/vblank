@@ -1,0 +1,96 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "stringio"
+
+# How much of a game a build reads, counted for small games of the shapes that once made a build
+# take minutes: readings (the times the whole game is read) and bodies (the lists of lines walked
+# in all of them). Both are the same on every machine, so each is held exactly. A change that moves
+# one has a reason to say: see the table of readings in
+# docs/plain-ruby-compiler/where-it-sits-and-build-speed.md.
+class TestReadingCounts < Minitest::Test
+  runs_on_the_main_ractor! # a trace on methods of the compiler
+
+  # The readings and bodies of a build of +game+ from nothing.
+  private def counts(game)
+    readings = bodies = 0
+    read = TracePoint.new(:call) { readings += 1 }
+    walk = TracePoint.new(:call) { bodies += 1 }
+    read.enable(target: VBlank::Cartridge::EvaluatedGame.instance_method(:run_block))
+    walk.enable(target: VBlank::RubyCompiler::Exits.instance_method(:walk_lines))
+    game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new)
+    [readings, bodies]
+  ensure
+    read.disable
+    walk.disable
+  end
+
+  # Four sprites picked by number and faced from a table of four, in a game that names +others+
+  # Symbols no sprite is faced with.
+  private def board(others)
+    VBlank.game("BOARD", consoles: %i[gba]) do
+      screen :tiled
+      faces = { 1 => :dot, 2 => :ring, 3 => :cross, 4 => :box }
+      faces.each_value { |name| image(name, "#" => :red) { "########\n" * 8 } }
+      modes = (0...others).map { |at| :"mode_#{at}" }
+      pieces = (0...4).map { |at| sprite :"piece_#{at}", at: [at * 12, 0], facing: faces.values.to_h { |name| [name, name] } }
+      mode = :mode_0
+      n = 0
+      game_loop do
+        n += 1
+        mode = modes[n % modes.size]
+        pieces[n % 4].face faces.fetch(n % 4 + 1) if mode != :mode_1
+      end
+    end
+  end
+
+  # A background of +kinds+ tiles, whose cells the game writes with a tile's number it works out.
+  private def floor_written_by_number(kinds)
+    VBlank.game("FLOOR", consoles: %i[gba]) do
+      screen :tiled
+      image(:dot, "#" => :red) { "########\n" * 8 }
+      keys = (0...kinds).map { |at| (48 + at).chr }
+      tiles :set, keys.to_h { |key| [key, :dot] }
+      floor = background :floor, tiles: :set, map: Array.new(20) { keys[0] * 30 }
+      cells = Array.new(120) { |at| at % keys.size }
+      place = 0
+      game_loop do
+        place = (place + 1) % 30
+        cells[place] = place % keys.size
+        8.times { |row| floor.set_tile place, row, cells[((place % 4) * 20) + row] }
+      end
+    end
+  end
+
+  # A game that reads past an Array's end, where one read must stop and the other can give nil.
+  private def game_reading_past_the_end
+    VBlank.game("NILS", consoles: %i[gba]) do
+      screen :tiled
+      items = [1, 2, 3]
+      at = sum = seen = 0
+      game_loop do
+        at += 1
+        seen += 1 if items[at & 7]
+        last = items[at % 5]
+        (0..last).each { |n| sum += n } if at < 0
+        draw_number seen + sum, 10, 10, :white
+      end
+    end
+  end
+
+  def test_the_names_a_game_has_beside_a_tables_do_not_add_to_what_is_read
+    assert_equal([2, 100], counts(board(3)))
+    assert_equal([2, 100], counts(board(30)))
+  end
+
+  def test_the_tiles_a_background_has_do_not_add_to_what_a_worked_out_tile_reads
+    few = counts(floor_written_by_number(4))
+
+    assert_equal few, counts(floor_written_by_number(40))
+    assert_equal 1014, few.last
+  end
+
+  def test_reads_past_an_arrays_end_are_tried_as_nil_once_the_game_has_settled
+    assert_equal([4, 19], counts(game_reading_past_the_end))
+  end
+end
