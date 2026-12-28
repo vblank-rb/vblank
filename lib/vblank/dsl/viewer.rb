@@ -195,7 +195,7 @@ module VBlank
 
       # Circles the viewer round a spot, looking at it, and returns the viewer.
       #
-      # Each time the line runs, the viewer goes +by+ degrees further round, at the same height and
+      # Each time the line runs, the viewer goes `by:` degrees further round, at the same height and
       # as far out as it stands now, and turns to the spot with the horizon level. `:left` and
       # `:right` are the way the viewer goes. Straight above the spot, the view spins.
       #
