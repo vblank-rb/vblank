@@ -154,6 +154,57 @@ class TestPS1NearPieces < Minitest::Test
     assert_operator worst.max, :<=, 2.0, "pixels, view by view: #{worst.map { |each| each.round(1) }}"
   end
 
+  # Pieces outside the view are left out before their points are turned, worked out from where
+  # the face's corners are to the viewer. Each piece left out that way is one that paints nothing
+  # by the rules piece by piece: over the corridor and the two rooms from the views the counts
+  # were set by, through the rooms' doorway and over the whole screen.
+  def test_no_piece_left_out_before_it_is_turned_would_paint
+    require File.expand_path("examples/lit_corridor.rb", VBlank.root)
+    require File.expand_path("examples/two_rooms.rb", VBlank.root)
+    left_out = corridor_and_room_views.sum do |rules, request|
+      painting_pieces_left_out(rules, request)
+    end
+
+    assert_operator left_out, :>, 5000, "pieces left out before turning, over the views"
+  end
+
+  # The same over faces of every slant and size, in front of the viewer, beside and behind, seen
+  # through the whole screen and through small windows in it.
+  def test_no_piece_of_a_random_face_left_out_would_paint
+    dice = Random.new(19)
+    points = []
+    faces = (0...60).map do
+      corner = Array.new(3) { (dice.rand(-6.0..6.0) * 4).round / 4.0 }
+      across, down = Array.new(2) { Array.new(3) { (dice.rand(-4.0..4.0) * 4).round / 4.0 } }
+      from = points.length
+      points.push(corner, corner.zip(across).map(&:sum), corner.zip(across, down).map(&:sum), corner.zip(down).map(&:sum))
+      (from...(from + 4)).to_a
+    end
+    program = self.class.game(points, faces)
+    rules, request = rules_and_request(program)
+    windows = [[0, 0, 320, 240], [0, 0, 90, 240], [200, 60, 320, 130], [150, 110, 170, 130]]
+    left_out = [[0.0, 0, 0.0], [1.5, 40, 0.5], [-2.0, 130, -1.0], [0.5, 250, 2.0]].product(windows).sum do |view, window|
+      painting_pieces_left_out(rules, seen_from(request, *view).with(clip: window))
+    end
+
+    assert_operator left_out, :>, 2000, "pieces left out before turning, over the views"
+  end
+
+  # A face whose far edge is cut into fewer parts than its middle: the points moved back along
+  # that edge reach into the window when the columns they started from do not.
+  def test_a_piece_on_an_edge_cut_coarser_than_its_face_is_not_left_out_too_soon
+    points = [[0.25, -4.75, 0.5], [4.5, -4.0, -0.25], [2.75, 0.0, -2.5], [-1.5, -0.75, -1.75]]
+    rules, request = rules_and_request(self.class.game(points, [[0, 1, 2, 3]]))
+    seen = seen_from(request, 2.04, 190, 0.67).with(clip: [164, 141, 278, 227])
+
+    painting_pieces_left_out(rules, seen)
+
+    first, past = rules.shown_columns(seen, 0).fetch(7)
+
+    assert_operator first, :<=, 3
+    assert_operator past, :>, 3, "the piece moved back into the window is kept"
+  end
+
   private
 
   # How far, in screen pixels, the lines of constant u or v of a face's picture are drawn from
@@ -242,6 +293,52 @@ class TestPS1NearPieces < Minitest::Test
 
     def cross(a, b)
       [(a[1] * b[2]) - (a[2] * b[1]), (a[2] * b[0]) - (a[0] * b[2]), (a[0] * b[1]) - (a[1] * b[0])]
+    end
+  end
+
+  # The corridor from 24 views and the two rooms' drawings from 15: each with the rules it is
+  # asked of.
+  def corridor_and_room_views
+    corridor_rules, corridor = rules_and_request(LitCorridor::GAME)
+    program = TwoRooms::GAME.program(console: :ps1)
+    recorder = Recorder.new
+    Reference.new.draw_places_with(recorder).run(program, frames: 1)
+    room_rules = PS1::PlaceFaces.new(program)
+    corridors = [0.0, 1.0, 2.5, 4.0, 5.5, 7.0].product([0, 20, 45, 90]).map do |ahead, degrees|
+      [corridor_rules, seen_from(corridor, ahead, degrees)]
+    end
+    rooms = [-1.2, 0.0, 1.2].product([0, 30, 60, 90, 180]).flat_map do |ahead, degrees|
+      recorder.requests.map { |request| [room_rules, seen_from(request, ahead, degrees)] }
+    end
+    corridors + rooms
+  end
+
+  # How many pieces of +request+'s faces are left out before turning, each held to paint nothing
+  # when it is worked out piece by piece.
+  def painting_pieces_left_out(rules, request)
+    fill = PS1::PolygonFill.new
+    rules.face_numbers(request).sum do |number|
+      every = rules.pieces(request, number, dropping: false)
+      next 0 if every.nil? || every.empty?
+
+      shown = rules.shown_columns(request, number)
+      columns = every.length / shown.length
+      every.each_slice(columns).with_index.sum do |row, at|
+        first, past = shown[at]
+        row.each_with_index.count do |piece, column|
+          next false if column >= first && column < past
+
+          piece.triangles.each do |sent|
+            picture, pixels = request.pictures[sent.picture]
+            drawn = Pixels.new
+            left, top, right, bottom = request.clip
+            fill.paint(drawn, sent.corners, [left, top, right - 1, bottom - 1], picture, pixels)
+
+            assert_empty drawn.at, "face #{number} row #{at} column #{column} is left out and paints"
+          end
+          true
+        end
+      end
     end
   end
 

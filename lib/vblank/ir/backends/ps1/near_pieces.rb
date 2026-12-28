@@ -57,6 +57,15 @@ module VBlank
         # Point j of n between two corners is (a (n - j) + b j) / n, each number rounded down
         # (.point_between): the same from either end, and every other point of a count of 2 n.
         #
+        # ### What is left out before it is turned
+        #
+        # A face is flat, so how far a point of it is past one side of the window (or behind the
+        # near limit) goes up or down evenly along a row of points and down a column (.sides_of). So
+        # each row of pieces is told, from how far past each side its two ends are, which of its
+        # columns can show (.shown_row), and only those points need turning. Only a piece that
+        # paints nothing is left out: a side is passed by some pixels to spare, and by more than
+        # rounding can move a point from where the face's corners say it is.
+        #
         # ### What is sent
         #
         # Each piece, row by row from the face's first corner, as a quadrangle given to the chip in
@@ -74,6 +83,23 @@ module VBlank
 
           # An edge is counted as if it got at least one in this many of its length deeper.
           LENGTH_SHARE_COUNTED_DEEPER = 4
+
+          # How far a point of a piece can be, along one of the viewer's arrows, from where the
+          # face's corners as turned put it: its point in the shape is rounded down, and so is each
+          # turning. It is under ten; this allows more.
+          TURNING_SLACK = 16
+
+          # How many pixels past a side of the window a point must be to count as past it: the chip
+          # rounds to the nearest pixel and its divide is not exact (psx-spx, "GTE Division
+          # Inaccuracy").
+          SIDE_MARGIN_PIXELS = 4
+
+          # A side's numbers are held to this many fewer bits, so a row's sum with them is one word.
+          SIDE_SHIFT = 5
+
+          # A face with a corner this far from the viewer along any arrow, or farther, is not looked
+          # at for pieces to leave out: its numbers would not fit a word.
+          MOST_TURNED_OFFSET = 1 << 19
 
           # A face's edges by their two corners: top, right, bottom and left, as its corners go
           # round.
@@ -200,6 +226,59 @@ module VBlank
             end
           end
 
+          # One side a piece can be wholly past: a point is past it by +values+ (one for each of the
+          # face's corners) where that is more than +threshold+.
+          Side = Data.define(:values, :threshold)
+
+          # The four sides of +window+ and the near limit, for a face with +corners+
+          # (PlaceFaces::KeptPoint): +distance+ is the chip's projection distance, +middle+ the
+          # screen's middle in sixteenths of a pixel and +near+ the near limit as a depth. None
+          # where a corner is too far to work them out.
+          def sides_of(corners, window:, distance:, middle:, near:)
+            turned = corners.map(&:turned)
+            return [] if turned.any? { |point| point.any? { |part| part.abs >= MOST_TURNED_OFFSET } }
+
+            left, top, right, bottom = window
+            across, down = middle.map { |at| at / PlaceDrawing::SUBPIXEL }
+            behind = Side.new(values: turned.map { |point| near - point[2] }, threshold: TURNING_SLACK)
+            [[0, 1, right - across], [0, -1, across - left], [1, 1, bottom - down], [1, -1, down - top]]
+              .map do |axis, sign, pixels|
+                reach = pixels + SIDE_MARGIN_PIXELS
+                values = turned.map { |point| ((sign * distance * point[axis]) - (reach * point[2])) >> SIDE_SHIFT }
+                Side.new(values: values, threshold: (((distance + reach.abs) * TURNING_SLACK) >> SIDE_SHIFT) + 1)
+              end << behind
+          end
+
+          # The columns of row +row+ of pieces that can show, as the first and the one past the last
+          # (none where the first is not below it), for a face with sides +sides+ (.sides_of), its
+          # edges counted +counts+ and cut into +columns+ by +rows+ pieces.
+          #
+          # A side's number at the row's two ends is taken as low as any point of the row's left and
+          # right ends can have it, so every point is at least as far past the side as the line
+          # between the two says. Along the top and bottom edges a point can be moved back to an
+          # edge's own point, +lag+ columns before its own.
+          def shown_row(sides, counts, row, columns, rows)
+            top, right, bottom, left = counts
+            lag = [row.zero? ? (columns / top) - 1 : 0, row == rows - 1 ? (columns / bottom) - 1 : 0].max
+            sides.reduce([0, columns]) do |(first, past), side|
+              v0, v1, v2, v3 = side.values
+              near_end = [row - (row % (rows / left)), row + 1].map { |at| number_between(v0, v3, at, rows) }.min
+              far_end = [row - (row % (rows / right)), row + 1].map { |at| number_between(v1, v2, at, rows) }.min
+              limit = side.threshold
+              if near_end > limit && far_end > limit then [first, 0]
+              elsif far_end > limit
+                [first, [past, (((limit - near_end) * columns) / (far_end - near_end)) + 1 + lag].min]
+              elsif near_end > limit
+                from = -((-(near_end - limit) * columns) / (near_end - far_end))
+                [[first, from - 1].max, past]
+              else [first, past]
+              end
+            end
+          end
+
+          # Number +at+ of +count+ (a power of two) from +from+ to +to+, rounded down.
+          def number_between(from, to, at, count) = point_between([from], [to], at, count).first
+
           public
 
           # ### A drawing
@@ -218,10 +297,20 @@ module VBlank
 
           # The pieces (Piece) face +number+ of +request+ is sent as, or nil for one not cut into
           # equal pieces: sent whole, or seen with no perspective.
-          def pieces(request, number)
+          def pieces(request, number, dropping: true)
             turned = turn_points(request, viewer_in_shape(request))
             face = PlaceFaces::Face.read(request.faces, number)
-            face_in_pieces(request, face, turned) if cut_in_pieces?(request, face, turned)
+            face_in_pieces(request, face, turned, dropping: dropping) if cut_in_pieces?(request, face, turned)
+          end
+
+          # The columns of each row of pieces of face +number+ of +request+ that can show
+          # (.shown_row), or nil for a face not cut into equal pieces.
+          def shown_columns(request, number)
+            turned = turn_points(request, viewer_in_shape(request))
+            face = PlaceFaces::Face.read(request.faces, number)
+            return unless cut_in_pieces?(request, face, turned)
+
+            shown_rows(request, face, turned, *counts_of(request, face, turned))
           end
 
           # The count of each side of face +number+ of +request+: top, right, bottom and left.
@@ -287,7 +376,17 @@ module VBlank
             end
           end
 
-          def face_in_pieces(request, face, turned)
+          def shown_rows(request, face, turned, counts, (columns, rows))
+            view = request.view
+            sides = NearPieces.sides_of(face.points.map { |point| turned.points[point] },
+                                        window: request.clip,
+                                        distance: PlaceFaces.projection_distance(view.focal),
+                                        middle: [view.middle_x, view.middle_y],
+                                        near: PlaceFaces.near_depth(view.near, turned.bits))
+            (0...rows).map { |row| NearPieces.shown_row(sides, counts, row, columns, rows) }
+          end
+
+          def face_in_pieces(request, face, turned, dropping: true)
             corners = face.points.map { |point| turned.points[point] }
             return [] if corners.all?(&:behind?)
 
@@ -300,8 +399,11 @@ module VBlank
             near = PlaceFaces.near_depth(request.view.near, turned.bits)
             kept = grid.map { |row| row.map { |corner| turn_point(chip, corner.vector, near) } }
             number = picture_number(request, face)
+            shown = shown_rows(request, face, turned, *counts_of(request, face, turned)) if dropping
             (0...(grid.length - 1)).flat_map do |row|
               (0...(grid[row].length - 1)).map do |column|
+                next Piece.new(triangles: [], slow: false) if shown && !column.between?(shown[row][0], shown[row][1] - 1)
+
                 around = [[row, column], [row, column + 1], [row + 1, column + 1], [row + 1, column]]
                 send_piece(request, number, around.map { |i, j| grid[i][j] }, around.map { |i, j| kept[i][j] },
                            marked: marked, bits: turned.bits)
