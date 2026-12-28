@@ -381,7 +381,7 @@ class TestOnceTraces < Minitest::Test
 
   # `sort` asks each item how it compares, which no line of the game's shows.
   def test_a_once_in_which_ruby_calls_a_method_of_the_games_is_made_as_the_game_plays
-    FalseClass.class_eval { def <=>(_other) = TraceShed.tank.left > 90 ? 1 : 0 }
+    FalseClass.class_eval { def <=>(other) = Ractor.main? ? (TraceShed.tank.left > 90 ? 1 : 0) : super }
     reasons = played_reasons do
       oil = TraceShed.tank
       n = 0
@@ -430,7 +430,7 @@ class TestOnceTraces < Minitest::Test
   # `each_slice` asks a Range how many it holds.
   def test_a_once_whose_range_ruby_asks_for_a_size_of_the_games_is_made_as_the_game_plays
     reasons = putting_back(Range, :size) do
-      Range.class_eval { def size = TraceShed.tank.left }
+      Range.class_eval { def size = Ractor.main? ? TraceShed.tank.left : rubys_size }
       played_reasons do
         oil = TraceShed.tank
         n = 0
@@ -452,7 +452,7 @@ class TestOnceTraces < Minitest::Test
   # so only the game's Hash answers with the oil.
   def test_a_once_whose_hash_ruby_asks_for_a_default_of_the_games_is_made_as_the_game_plays
     reasons = putting_back(Hash, :default) do
-      Hash.class_eval { def default(*key) = self == { wick: 1 } ? TraceShed.tank.left : rubys_default(*key) }
+      Hash.class_eval { def default(*key) = Ractor.main? && self == { wick: 1 } ? TraceShed.tank.left : rubys_default(*key) }
       played_reasons do
         oil = TraceShed.tank
         n = 0
@@ -468,7 +468,7 @@ class TestOnceTraces < Minitest::Test
 
   # `upto` compares two numbers at each step, and asks whether what that gives is nil.
   def test_a_once_whose_count_ruby_asks_for_nil_by_a_method_of_the_games_is_made_as_the_game_plays
-    FalseClass.class_eval { def nil? = TraceShed.tank.left > 9000 }
+    FalseClass.class_eval { def nil? = Ractor.main? && TraceShed.tank.left > 9000 }
     reasons = played_reasons do
       oil = TraceShed.tank
       n = 0
@@ -573,13 +573,13 @@ class TestOnceTraces < Minitest::Test
   private
 
   # Runs the block, which gives +kind+, a class of Ruby's own, another method +name+, and then gives
-  # it back Ruby's. Until then Ruby's goes by a name of its own (`rubys_default`).
+  # it back Ruby's, which goes by a name of its own from then on (`rubys_default`). Other tests run
+  # in Ractors meanwhile, so the method given answers as Ruby's does in every Ractor but this one.
   def putting_back(kind, name)
-    kind.alias_method(:"rubys_#{name}", name)
+    kind.alias_method(:"rubys_#{name}", name) unless kind.method_defined?(:"rubys_#{name}")
     yield
   ensure
     kind.alias_method(name, :"rubys_#{name}")
-    kind.remove_method(:"rubys_#{name}")
   end
 
   # Why each `once` of the game runs as the game plays, as the build warns, or as it is told where
