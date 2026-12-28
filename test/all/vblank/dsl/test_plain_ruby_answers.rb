@@ -12906,6 +12906,65 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A local and a field that one `func` gives a sprite setup made are nil until it has run, though
+  # the sprite itself is there from the first frame.
+  def test_a_place_one_func_gives_a_sprite_of_setup_is_nil_before
+    agrees("sprite of setup given by a func", reads: %i[a b c d e], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = e = 0
+      item = sprite :dot, at: [20, 30]
+      held = nil
+      @kept = @passed_on = nil
+      def holding?(one) = one ? 1 : 100
+      func(:pick_up) { held = item }
+      func(:keep) { @kept = item }
+      func(:pass_on) { @passed_on = @kept }
+      func :look do
+        a += held ? held.x : 1000
+        b += 1 if @kept.nil?
+        c += holding?(@kept)
+        d += held&.x || 1000
+        e += @passed_on ? 1 : 100
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :pick_up if pass == 3
+        call :keep if pass == 4
+        call :pass_on if pass == 2 || pass == 6
+      end
+    end
+  end
+
+  # Where the other side of the test holds a line no build makes, the build answers that test, and
+  # the game plays the rest.
+  def test_a_place_given_a_sprite_of_setup_whose_other_side_cannot_be_built
+    agrees("sprite of setup, other side refused", reads: %i[seen late], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = late = 0
+      item = sprite :dot, at: [20, 30]
+      held = other = nil
+      func(:pick_up) { held = item }
+      func(:make_other) { other = sprite :dot, at: [60, 50] }
+      func :look do
+        if held
+          seen += held.x
+        else
+          seen += File.read("none").size
+        end
+        late += other ? 1 : 100
+      end
+      game_loop do
+        pass += 1
+        call :pick_up if pass == 1
+        call :look
+        call :make_other if pass == 4
+      end
+    end
+  end
+
   def test_each_way_to_ask_a_sprite_for_nil_agrees
     agrees("each way to ask", reads: %i[a b c d e f g h], passes: 5) do
       screen :tiled

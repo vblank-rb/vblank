@@ -162,6 +162,7 @@ module VBlank
 
         def read
           @read_while_empty = true if @held.nil?
+          @builder.unmade_handles.note_read_from(@site, @held) if @counted && @held.is_a?(FixedField)
           @held&.read
         end
         def read_after(given) = @held&.read_after(given)
@@ -177,6 +178,7 @@ module VBlank
             return self
           end
           @held.write(value, place)
+          @builder.unmade_handles.note_given(@site) if @counted && @held.is_a?(FixedField)
           self
         end
 

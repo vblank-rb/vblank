@@ -23,6 +23,14 @@ module VBlank
     # which notes the lines whose handles were asked about (#lines_asked). HandleTrial then has it
     # read again with those tests played.
     #
+    # ### A handle that setup made
+    #
+    # With `held = item` in a `func`, where setup made `item`, the sprite is there from power-on and
+    # no line that makes it can tell whether `held` holds it yet. So where a line tests `held` for
+    # nil, the place is noted (HeldPlace) and not a line, and in the readings that play the test it
+    # keeps which handle it holds, or nil. `item` is the same handle, so a test of `item` notes the
+    # place too. That costs a variable and changes no answer.
+    #
     # Method: the annotation of a prebuilt constant that can be None, as RPython's annotator keeps
     # it (SomePBC.can_be_None): None and one object is a fact of its own, a test of it is played,
     # and a plain use is not checked. RPython tests a null pointer. Ours is a byte for each handle,
@@ -32,6 +40,20 @@ module VBlank
       # it: known of a build where the nil tests of its handles are played, or are not to be.
       Tested = Data.define(:line)
       Untested = Data.define(:line)
+
+      # A place that starts nil and is given +handle+, one that setup made, by its site and the
+      # name Choices gives the handle (Choices::APart). It is asked, tested and left out as a line
+      # is.
+      HeldPlace = Data.define(:site, :handle)
+
+      # What a build knows that plays the nil tests of +line+'s handles. One of a HeldPlace is
+      # played by the place keeping which handle it holds, or nil (Kinds::ChoiceVariable).
+      def self.known_to_test(line)
+        tested = Tested.new(line: line)
+        return [tested] unless line.is_a?(HeldPlace)
+
+        [tested, Places::ChoicePlace.new(site: line.site), Places::ChoiceMember.new(site: line.site, member: line.handle)]
+      end
 
       def initialize(builder, places)
         @builder = builder
@@ -43,6 +65,9 @@ module VBlank
         @several = {}.compare_by_identity
         @asked = {}.compare_by_identity
         @flags = {}.compare_by_identity
+        @read_from = Hash.new { |fields, handle| fields[handle] = {} }.compare_by_identity
+        @given_at = Hash.new { |marks, site| marks[site] = [] }
+        @places_asked = {}
         @asked_in = Hash.new { |spans, line| spans[line] = [] }
       end
 
@@ -68,6 +93,30 @@ module VBlank
       # A place that started nil holds +handle+ and no other.
       def note_beside_nil(handle) = @beside_nil[handle] = true
 
+      # The place at +site+, which started nil, is given a handle, and holds it from here on.
+      def note_given(site) = @given_at[site] << @builder.statement_mark
+
+      # The handle of +field+ (a Kinds::FixedField) is read from the place at +site+, which started
+      # nil.
+      def note_read_from(site, field)
+        handle = field.read
+        return if @lines.key?(handle) || on_way_here?(@given_at.fetch(site, []))
+
+        @read_from[handle][site] = field
+      end
+
+      # The place at +site+ is asked for nil in +statement+ (a Prism node) of +file+, a test the
+      # game plays. Where this build knows the place to be tested, the build after needs to know it
+      # still.
+      def note_played_test(site, file, statement)
+        held = tested_places[site] or return
+        @places.note_tested_handle_line(held)
+        note_asked_in(held, file, statement.location) if statement
+      end
+
+      # Does the place at +site+ keep nil in this build only for its tests (HeldPlace)?
+      def tested_place?(site) = tested_places.key?(site)
+
       # One place holds each of +handles+ in turn, and is read as the last: whether that one is
       # made does not say whether the place holds one.
       def note_several(handles) = handles.each { |handle| @several[handle] = true }
@@ -75,6 +124,7 @@ module VBlank
       # The place that says whether +given+ is nil still, or nil where it is no such handle, or its
       # line has run on every way to here. It is asked in +statement+ (a Prism node) of +file+.
       def place_of(given, file, statement)
+        note_places_asked(given, file, statement) if @read_from.key?(given)
         return nil unless @beside_nil.key?(given) && @lines.key?(given) && !made_on_way_here?(given)
 
         note_asked_in(@lines.fetch(given), file, statement.location) if statement
@@ -84,8 +134,12 @@ module VBlank
         nil
       end
 
-      # The lines of the handles whose tests the build answered and the game is to play.
-      def lines_asked = @asked.keys.reject { |handle| @several.key?(handle) }.map { |handle| @lines.fetch(handle) }.uniq
+      # The lines of the handles whose tests the build answered and the game is to play, and the
+      # places that hold one setup made. A place read as the last of several is left as it is.
+      def lines_asked
+        lines = @asked.keys.reject { |handle| @several.key?(handle) }.map { |handle| @lines.fetch(handle) }
+        lines.uniq + @places_asked.select { |_, field| field.seen.one? }.keys
+      end
 
       # Of the lines that make a handle, those whose nil test holds a line that +error+ names, the
       # innermost test of each. Where none does (`return unless me` and a refused line after it),
@@ -106,6 +160,8 @@ module VBlank
 
       private
 
+      def tested_places = @tested_places ||= @places.tested_handle_lines.grep(HeldPlace).to_h { |held| [held.site, held] }
+
       # A statement of game code, its +lines+ in +file+ (its base name), that asks whether the
       # handle that the line +made_by+ makes is nil.
       Span = Data.define(:made_by, :file, :lines)
@@ -122,7 +178,20 @@ module VBlank
       def tested?(handle) = @places.tested_handle_line?(@lines.fetch(handle))
 
       # A line in a container that is still open ran before anything recorded in it now.
-      def made_on_way_here?(handle) = @marks.key?(handle) && @marks[handle].any? { |mark| !@builder.recorded_after(mark).nil? }
+      def made_on_way_here?(handle) = @marks.key?(handle) && on_way_here?(@marks[handle])
+
+      def on_way_here?(marks) = marks.any? { |mark| !@builder.recorded_after(mark).nil? }
+
+      def note_places_asked(handle, file, statement)
+        return unless nameable?(handle)
+
+        name = Choices::APart.new(key: @places.part_key(handle))
+        @read_from[handle].each do |site, field|
+          held = HeldPlace.new(site: site, handle: name)
+          note_asked_in(held, file, statement.location) if statement
+          @places_asked[held] = field
+        end
+      end
 
       def flag(handle)
         @flags[handle] ||= begin
@@ -155,7 +224,7 @@ module VBlank
       def self.of(settled, lines) = new(settled: settled, tested: lines, reading: reading_of(settled, lines))
 
       def self.reading_of(block, lines)
-        block.rebuilt_with(known: block.known | lines.map { |line| UnmadeHandles::Tested.new(line: line) })
+        block.rebuilt_with(known: block.known | lines.flat_map { |line| UnmadeHandles.known_to_test(line) })
       end
 
       # The trial after a reading that found more to know, which +following+ knows, and the tests of

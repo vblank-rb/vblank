@@ -68,7 +68,16 @@ module VBlank
       # --- tests ---
 
       # The truth of +given+, a test the game makes. One that is true is not nil.
-      def or_nil_truth(given) = tested(given.truth(@builder), held: [taken(given)])
+      def or_nil_truth(given)
+        note_place_asked(given)
+        tested(given.truth(@builder), held: [taken(given)])
+      end
+
+      # +given+ (an OrNil) is asked for nil: where it is read from a place whose tests are being tried
+      # (UnmadeHandles::HeldPlace), a refusal on a side of the test is told by it.
+      def note_place_asked(given)
+        @builder.unmade_handles.note_played_test(given.choice.source, @found.file, @statement_walked) if given.choice&.source
+      end
 
       # Is +given+ nil: a test the game makes, or true or false where the build knows. Each kind
       # of value that may be nil says so in its own way: a place that is nil or of one kind
@@ -77,7 +86,9 @@ module VBlank
       # one of them.
       def nil_test(given)
         case given
-        when Kinds::OrNil then tested(given.nil_test(@builder), failed: [taken(given)])
+        when Kinds::OrNil
+          note_place_asked(given)
+          tested(given.nil_test(@builder), failed: [taken(given)])
         when Kinds::Mixed then given.nilable? ? given.nil_test : false
         when Kinds::Words then words_nil_test(given)
         else (nil_until_made = unmade_place(given)) ? nil_test(nil_until_made) : given.nil?
@@ -89,7 +100,10 @@ module VBlank
 
       # Is +given+ not nil (#nil_test)?
       def present_test(given)
-        return tested(given.present_test(@builder), held: [taken(given)]) if or_nil?(given)
+        if or_nil?(given)
+          note_place_asked(given)
+          return tested(given.present_test(@builder), held: [taken(given)])
+        end
 
         test = nil_test(given)
         test.is_a?(DSL::Condition) ? opposite(test) : !test
@@ -174,11 +188,17 @@ module VBlank
       def or_stop(given, message)
         return given unless or_nil?(given)
 
-        unless known_present?(given)
+        unless known_present?(given) || used_unchecked?(given)
           given.nil_test(@builder).record_branch { @builder.record_nil_stop(message, given.absent) }
           note_present(given)
         end
         taken_held(given)
+      end
+
+      # Is +given+ read from a place that keeps nil only for its tests (UnmadeHandles::HeldPlace)? A
+      # plain use of it is not checked, as one of a sprite a body's line makes is not.
+      def used_unchecked?(given)
+        given.is_a?(Kinds::OrNil) && !given.choice&.source.nil? && @builder.unmade_handles.tested_place?(given.choice.source)
       end
 
       # What +given+, known not to be nil, holds, as this walk holds it.

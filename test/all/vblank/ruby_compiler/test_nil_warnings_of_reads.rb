@@ -58,6 +58,20 @@ class TestNilWarningsOfReads < Minitest::Test
     assert_match(/can stop as it plays.*for nil/, said)
   end
 
+  # `hud` tests `@me`, so the place keeps nil until `start` has run. `play` uses it with no test,
+  # which is not checked: the build cannot tell that `start` runs first, and it does.
+  def test_a_sprite_of_setup_one_func_gives_is_not_warned_of_where_another_tests_it
+    game = game_given_a_sprite_of_setup(drops: false)
+
+    agrees("given by a func, tested in another", reads: %i[seen at], passes: 5, &game)
+    refute_match(/can stop as it plays/, warnings_of(&game))
+  end
+
+  # The near miss: a func sets the place back to nil, so it can be nil where `play` uses it.
+  def test_a_sprite_of_setup_a_func_can_take_back_is_warned_of
+    assert_match(/can stop as it plays.*for nil/, warnings_of(&game_given_a_sprite_of_setup(drops: true)))
+  end
+
   # The near miss: `v` is nil by the game's own `nil` and by a read past the end, on one line.
   def test_a_line_that_both_kinds_of_nil_reach_is_warned_of
     said = warnings_of do
@@ -309,6 +323,30 @@ class TestNilWarningsOfReads < Minitest::Test
         hits += 100 if cursor == 2
         other = cursor
         hits += other * 4
+      end
+    end
+  end
+
+  private def game_given_a_sprite_of_setup(drops:)
+    proc do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = at = 0
+      hero = sprite :dot, at: [30, 30]
+      @me = nil
+      func(:start) { @me = hero }
+      func(:drop) { @me = nil } if drops
+      func :play do
+        @me.x += 1
+        at = @me.x
+      end
+      func(:hud) { seen += 1 if @me }
+      game_loop do
+        pass += 1
+        call :start if pass == 1
+        call :play
+        call :hud
+        call :drop if drops && pass == 40
       end
     end
   end

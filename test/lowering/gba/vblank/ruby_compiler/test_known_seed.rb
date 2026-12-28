@@ -512,6 +512,39 @@ class TestKnownSeed < Minitest::Test
     assert_equal digest_with_no_seed(edited), seeded
   end
 
+  # A place that a `func` gives a sprite of setup's keeps a number while a line asks it for nil. An
+  # edit that takes the line out takes the number out, and one that puts it back brings it back.
+  def test_an_edit_of_a_nil_test_of_a_picked_up_sprite_is_the_game_built_from_nothing
+    path = File.join(@folder, "picked_up.rb")
+    asked = "s += held ? 1 : 100"
+    [asked, "s += 1", asked, "s += held ? 2 : 100"].each_with_index do |line, at|
+      edited = game_picking_up(path, line, at * 100)
+
+      assert_equal digest_with_no_seed(edited), digest_of(edited), "edit #{at}, #{line.inspect}"
+    end
+  end
+
+  # The game whose `look` runs +line+, written as #written_game writes one.
+  private def game_picking_up(path, line, age)
+    File.write(path, <<~GAME)
+      VBlank.game "PICKED", consoles: %i[gba] do
+        image(:dot, "r" => :red) { (["rrrrrrrr"] * 8).join("\\n") }
+        item = sprite(:dot, at: [0, 0])
+        held = nil
+        k = s = 0
+        func(:pick_up) { held = item }
+        func(:look) { #{line} }
+        game_loop do
+          k += 1
+          call :look
+          call :pick_up if k == 3
+        end
+      end
+    GAME
+    File.utime(Time.now + age, Time.now + age, path)
+    Module.new.module_eval(File.read(path), path, 1)
+  end
+
   # The game whose loop runs +line+, written to +path+ and read as a game file is, +age+ seconds on
   # from now so that each writing of the file is seen.
   private def written_game(path, line, age)

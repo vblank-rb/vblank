@@ -786,6 +786,8 @@ module VBlank
       # Are the nil tests of the handles that +line+ makes played in this build (UnmadeHandles)?
       def tested_handle_line?(line) = @known.include?(UnmadeHandles::Tested.new(line: line))
 
+      def tested_handle_lines = @known.grep(UnmadeHandles::Tested).map(&:line)
+
       # This build played one, so the build after needs to know the line still.
       def note_tested_handle_line(line) = @written << UnmadeHandles::Tested.new(line: line)
 
