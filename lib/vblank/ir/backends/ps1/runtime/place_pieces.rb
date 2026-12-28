@@ -27,6 +27,16 @@ module VBlank
             COLUMNS_OFFSET_BYTES = 4 # the power of two the columns are
             ROWS_OFFSET_BYTES = 5
             FRONT_TESTED_OFFSET_BYTES = 6 # one where each piece is told front or back
+            # The points of the line being built that are turned: the first and the last.
+            FIRST_POINT_OFFSET_BYTES = 8
+            LAST_POINT_OFFSET_BYTES = 9
+            # Held only while the rows' columns are worked out: the pixels to each side of the
+            # window from the screen's middle, and the chip's projection distance.
+            REACHES_OFFSET_BYTES = 8
+            DISTANCE_OFFSET_BYTES = 24
+            # Two bytes a row of pieces: the first of its columns that can show, and the one past
+            # the last.
+            RANGES_OFFSET_BYTES = 128
             CORNERS_OFFSET_BYTES = 32 # x, y, z and the texel, a word each, by corner
             CORNER_BYTES = 16
             STEP_LEFT_OFFSET_BYTES = 96 # the left side's change over all the rows
@@ -59,10 +69,13 @@ module VBlank
               emit_face_seen(asm, places)
               emit_corners(asm, places)
               emit_counts(asm, places)
+              emit_ranges(asm, places)
               emit_rows(asm, memory, places)
               emit_row_built(asm, places)
               emit_row_turned(asm, places)
               emit_parts(asm)
+              emit_side_taken(asm, places)
+              emit_line_points(asm, places)
               [false, true].each { |front| emit_row_sent(asm, places, front) }
             end
 
@@ -339,6 +352,299 @@ module VBlank
               asm.jr(:ra)
             end
 
+            # The columns of each row that can show (NearPieces.shown_row), a first and one past the
+            # last a byte each at RANGES: every column to start with, and each side the face reaches
+            # past takes some away (rt_pieces_side). Changes t0 to t9, a0 to a3, v0, v1, s2 and ra.
+            def emit_ranges(asm, places)
+              asm.load(:lbu, :t0, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
+              asm.load(:lbu, :t1, face_at(places, ROWS_OFFSET_BYTES), :fp)
+              asm.li(:t2, 1)
+              asm.sllv(:t0, :t2, :t0)
+              asm.sll(:t0, :t0, 8) # first nought, past the columns
+              asm.sllv(:t1, :t2, :t1)
+              asm.addiu(:t3, :fp, face_at(places, RANGES_OFFSET_BYTES))
+              asm.label("rt_pieces_range_start")
+              asm.sh(:t0, 0, :t3)
+              asm.addiu(:t1, :t1, -1)
+              asm.bgtz(:t1, "rt_pieces_range_start") { asm.addiu(:t3, :t3, 2) }
+              emit_far_left_whole(asm, places)
+              emit_reaches(asm, places)
+              [[0, 1], [0, -1], [1, 1], [1, -1]].each_with_index do |(axis, sign), side|
+                emit_window_side(asm, places, axis, sign, side)
+              end
+              emit_near_side(asm, places)
+              asm.label("rt_pieces_ranged")
+            end
+
+            # A face with a corner too far for the sides' numbers to fit a word, or seen with too
+            # long a projection distance, keeps every column.
+            def emit_far_left_whole(asm, places)
+              asm.move(:v1, :zero)
+              0.step(44, 16) do |from|
+                registers = %i[t0 t1 t2 t3].first([4, (48 - from) / 4].min)
+                registers.each_with_index do |register, i|
+                  asm.lw(register, face_at(places, TURNED_OFFSET_BYTES + from + (i * 4)), :fp)
+                end
+                registers.each do |register|
+                  asm.sra(:t4, register, 31)
+                  asm.xor(register, register, :t4)
+                  asm.or(:v1, :v1, register)
+                end
+              end
+              asm.cfc2(:t0, :h)
+              asm.srl(:v1, :v1, PS1::NearPieces::MOST_TURNED_OFFSET.bit_length - 1)
+              asm.andi(:t0, :t0, 0xFFFF)
+              asm.bne(:v1, :zero, "rt_pieces_ranged")
+              asm.sltiu(:t1, :t0, PS1::NearPieces::MOST_DROPPING_DISTANCE)
+              asm.beq(:t1, :zero, "rt_pieces_ranged")
+              asm.sw(:t0, face_at(places, DISTANCE_OFFSET_BYTES), :fp)
+            end
+
+            # The pixels from the screen's middle to each side of the window, and the margin past
+            # it: right, left, bottom, top. The middle is where the chip has it, and the window's
+            # corners are in s7 and at with the box's bias.
+            def emit_reaches(asm, places)
+              asm.cfc2(:t0, :ofx)
+              asm.cfc2(:t1, :ofy)
+              %i[t0 t1].each do |middle|
+                asm.sra(middle, middle, 12)
+                asm.addiu(middle, middle, -PlaceDrawing::SUBPIXEL / 2)
+                asm.sra(middle, middle, 4)
+              end
+              margin = PS1::NearPieces::SIDE_MARGIN_PIXELS
+              asm.andi(:t2, :at, 0xFFFF)
+              asm.addiu(:t2, :t2, PlaceFaces::BOX_LEFT + margin)
+              asm.subu(:t2, :t2, :t0) # to the right side
+              asm.andi(:t3, :s7, 0xFFFF)
+              asm.addiu(:t3, :t3, PlaceFaces::BOX_LEFT - margin)
+              asm.subu(:t3, :t0, :t3) # to the left one
+              asm.srl(:t4, :at, 16)
+              asm.addiu(:t4, :t4, PlaceFaces::BOX_TOP + margin)
+              asm.subu(:t4, :t4, :t1) # to the bottom
+              asm.srl(:t5, :s7, 16)
+              asm.addiu(:t5, :t5, PlaceFaces::BOX_TOP - margin)
+              asm.subu(:t5, :t1, :t5) # to the top
+              %i[t2 t3 t4 t5].each_with_index do |register, side|
+                asm.sw(register, face_at(places, REACHES_OFFSET_BYTES + (side * 4)), :fp)
+              end
+            end
+
+            # One side of the window: how far past it each corner is, into t0 to t3, and how far a
+            # point must be to count as past it, into t4 (NearPieces.sides_of).
+            def emit_window_side(asm, places, axis, sign, side)
+              asm.lw(:a0, face_at(places, DISTANCE_OFFSET_BYTES), :fp)
+              asm.lw(:a1, face_at(places, REACHES_OFFSET_BYTES + (side * 4)), :fp)
+              %i[t0 t1 t2 t3].each_with_index do |value, k|
+                asm.lw(value, face_at(places, TURNED_OFFSET_BYTES + (k * 12) + (axis * 4)), :fp)
+                asm.lw(:t4, face_at(places, TURNED_OFFSET_BYTES + (k * 12) + 8), :fp)
+                asm.mult(value, :a0)
+                asm.mflo(value)
+                sign.negative? ? asm.subu(value, :zero, value) : asm.nop
+                asm.nop
+                asm.mult(:t4, :a1)
+                asm.mflo(:t4)
+                asm.subu(value, value, :t4)
+                asm.sra(value, value, PS1::NearPieces::SIDE_SHIFT)
+              end
+              asm.sra(:t5, :a1, 31)
+              asm.xor(:t4, :a1, :t5)
+              asm.subu(:t4, :t4, :t5)
+              asm.addu(:t4, :t4, :a0)
+              # The slack is a power of two, under the two the values are shifted by.
+              asm.srl(:t4, :t4, PS1::NearPieces::SIDE_SHIFT - (PS1::NearPieces::TURNING_SLACK.bit_length - 1))
+              asm.jal("rt_pieces_side") { asm.addiu(:t4, :t4, 1) }
+            end
+
+            def emit_near_side(asm, places)
+              %i[t0 t1 t2 t3].each_with_index do |value, k|
+                asm.lw(value, face_at(places, TURNED_OFFSET_BYTES + (k * 12) + 8), :fp)
+              end
+              asm.lw(:a3, places.place + PlaceLoop::LINE_OFFSET_BYTES, :fp)
+              asm.lw(:a0, line_offset(:near), :a3)
+              %i[t0 t1 t2 t3].each { |value| asm.subu(value, :a0, value) }
+              asm.jal("rt_pieces_side") { asm.li(:t4, PS1::NearPieces::TURNING_SLACK) }
+            end
+
+            # rt_pieces_side: t0 to t3 = how far past a side each corner is, t4 = how far is past
+            # it. Takes from each row's columns the ones wholly past it (NearPieces.shown_row).
+            # Changes t0 to t9, a0 to a3, v0, v1 and s2.
+            #
+            # t5 and t6 = the left and the right side's numbers down the rows, as many rows' worth
+            # at once; t7 and t8 their changes; t9 and a0 what they are at the edges' own points; v1
+            # and s2 the least along the row's left and right ends; a1 = the row.
+            def emit_side_taken(asm, places)
+              asm.label("rt_pieces_side")
+              asm.slt(:t5, :t4, :t0)
+              %i[t1 t2 t3].each do |value|
+                asm.slt(:t6, :t4, value)
+                asm.or(:t5, :t5, :t6)
+              end
+              asm.beq(:t5, :zero, "rt_pieces_side_done")
+              asm.load(:lbu, :a2, face_at(places, ROWS_OFFSET_BYTES), :fp)
+              asm.load(:lbu, :t5, face_at(places, SIDES_OFFSET_BYTES + 3), :fp) # the left edge's
+              asm.load(:lbu, :t6, face_at(places, SIDES_OFFSET_BYTES + 1), :fp) # the right edge's
+              asm.li(:t9, 1)
+              { a3: :t5, v0: :t6 }.each do |mask, own|
+                asm.subu(own, :a2, own)
+                asm.sllv(mask, :t9, own)
+                asm.addiu(mask, mask, -1)
+              end
+              asm.sllv(:t5, :t0, :a2)
+              asm.sllv(:t6, :t1, :a2)
+              asm.subu(:t7, :t3, :t0)
+              asm.subu(:t8, :t2, :t1)
+              asm.move(:a1, :zero)
+              asm.addiu(:t0, :fp, face_at(places, RANGES_OFFSET_BYTES))
+
+              asm.label("rt_pieces_side_row")
+              emit_side_end(asm, "left", :a3, :t5, :t7, :t9, :v1)
+              emit_side_end(asm, "right", :v0, :t6, :t8, :a0, :s2)
+              asm.slt(:t1, :t4, :v1) # the left ends past it
+              asm.slt(:t2, :t4, :s2) # and the right ones
+              asm.and(:t3, :t1, :t2)
+              asm.beq(:t3, :zero, "rt_pieces_side_partly")
+              asm.b("rt_pieces_side_next") { asm.sb(:zero, 1, :t0) }
+              asm.label("rt_pieces_side_partly")
+              asm.bne(:t2, :zero, "rt_pieces_side_past")
+              asm.beq(:t1, :zero, "rt_pieces_side_next")
+              emit_side_first(asm, places)
+              asm.label("rt_pieces_side_past")
+              emit_side_last(asm, places)
+              asm.label("rt_pieces_side_next")
+              asm.addiu(:a1, :a1, 1)
+              asm.li(:t1, 1)
+              asm.sllv(:t1, :t1, :a2)
+              asm.bne(:a1, :t1, "rt_pieces_side_row") { asm.addiu(:t0, :t0, 2) }
+              asm.label("rt_pieces_side_done")
+              asm.jr(:ra)
+            end
+
+            # The least a side's number is along one end of row a1: at the edge's own point before
+            # the row's top, or at the row's foot.
+            def emit_side_end(asm, name, mask, sum, step, held, least)
+              asm.and(:t1, :a1, mask)
+              asm.bne(:t1, :zero, "rt_pieces_side_#{name}")
+              asm.srav(held, sum, :a2)
+              asm.label("rt_pieces_side_#{name}")
+              asm.addu(sum, sum, step)
+              asm.srav(least, sum, :a2)
+              asm.slt(:t1, held, least)
+              asm.beq(:t1, :zero, "rt_pieces_side_#{name}_least")
+              asm.move(least, held)
+              asm.label("rt_pieces_side_#{name}_least")
+            end
+
+            # The left end past the side and the right one not: the row's first column is at least
+            # the one before the first point not past it.
+            def emit_side_first(asm, places)
+              asm.load(:lbu, :t3, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
+              asm.subu(:t2, :v1, :t4)
+              asm.subu(:t1, :v1, :s2)
+              asm.sllv(:t2, :t2, :t3)
+              asm.addu(:t2, :t2, :t1)
+              asm.addiu(:t2, :t2, -1)
+              asm.divu(:t2, :t1)
+              asm.mflo(:t2)
+              asm.load(:lbu, :t3, 0, :t0)
+              asm.addiu(:t2, :t2, -1)
+              asm.slt(:t1, :t3, :t2)
+              asm.beq(:t1, :zero, "rt_pieces_side_next")
+              asm.sb(:t2, 0, :t0)
+              asm.b("rt_pieces_side_next")
+            end
+
+            # The right end past the side and the left one not: the columns end where the first
+            # point past it is, and the columns a point of the first or last row can be moved back
+            # later.
+            def emit_side_last(asm, places)
+              asm.load(:lbu, :t3, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
+              asm.subu(:t2, :t4, :v1)
+              asm.subu(:t1, :s2, :v1)
+              asm.sllv(:t2, :t2, :t3)
+              asm.divu(:t2, :t1)
+              asm.move(:t3, :zero) # the lag
+              asm.bne(:a1, :zero, "rt_pieces_side_below")
+              emit_lag(asm, places, 0, :t3)
+              asm.label("rt_pieces_side_below")
+              asm.li(:t1, 1)
+              asm.sllv(:t1, :t1, :a2)
+              asm.addiu(:t1, :t1, -1)
+              asm.bne(:a1, :t1, "rt_pieces_side_lagged")
+              emit_lag(asm, places, 2, :t2)
+              asm.slt(:t1, :t3, :t2)
+              asm.beq(:t1, :zero, "rt_pieces_side_lagged")
+              asm.move(:t3, :t2)
+              asm.label("rt_pieces_side_lagged")
+              asm.mflo(:t2)
+              asm.addu(:t2, :t2, :t3)
+              asm.addiu(:t2, :t2, 1)
+              asm.load(:lbu, :t3, 1, :t0)
+              asm.nop
+              asm.slt(:t1, :t2, :t3)
+              asm.beq(:t1, :zero, "rt_pieces_side_next")
+              asm.sb(:t2, 1, :t0)
+              asm.b("rt_pieces_side_next")
+            end
+
+            # +into+ = one less than how many of the face's columns each part of edge +edge+ spans.
+            def emit_lag(asm, places, edge, into)
+              asm.load(:lbu, :t1, face_at(places, SIDES_OFFSET_BYTES + edge), :fp)
+              asm.load(:lbu, into, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
+              asm.subu(into, into, :t1)
+              asm.li(:t1, 1)
+              asm.sllv(into, :t1, into)
+              asm.addiu(into, into, -1)
+            end
+
+            # rt_pieces_line: a1 = a line of points, from nought to the rows. The first and the last
+            # of its points the rows either side of it show are kept, the last nought where neither
+            # shows anything. A line that ends at the seventeenth point starts where the chip's
+            # threes end there too. Changes t0 to t7.
+            def emit_line_points(asm, places)
+              asm.label("rt_pieces_line")
+              asm.li(:t0, PS1::NearPieces::FINEST_COUNT * 2) # the first
+              asm.move(:t1, :zero) # the last
+              asm.load(:lbu, :t2, face_at(places, ROWS_OFFSET_BYTES), :fp)
+              asm.li(:t3, 1)
+              asm.sllv(:t2, :t3, :t2)
+              [-1, 0].each_with_index do |below, i|
+                skip = "rt_pieces_line#{i}"
+                asm.addiu(:t4, :a1, below)
+                asm.bltz(:t4, skip)
+                asm.slt(:t5, :t4, :t2)
+                asm.beq(:t5, :zero, skip)
+                asm.sll(:t4, :t4, 1)
+                asm.addu(:t4, :t4, :fp)
+                asm.load(:lbu, :t5, face_at(places, RANGES_OFFSET_BYTES), :t4)
+                asm.load(:lbu, :t6, face_at(places, RANGES_OFFSET_BYTES) + 1, :t4)
+                asm.slt(:t7, :t5, :t6)
+                asm.beq(:t7, :zero, skip)
+                asm.slt(:t7, :t5, :t0)
+                asm.beq(:t7, :zero, "#{skip}_first")
+                asm.move(:t0, :t5)
+                asm.label("#{skip}_first")
+                asm.slt(:t7, :t1, :t6)
+                asm.beq(:t7, :zero, skip)
+                asm.move(:t1, :t6)
+                asm.label(skip)
+              end
+              asm.li(:t2, PS1::NearPieces::FINEST_COUNT)
+              asm.bne(:t1, :t2, "rt_pieces_line_done")
+              asm.li(:t2, PS1::NearPieces::FINEST_COUNT - 2)
+              asm.label("rt_pieces_line_three")
+              asm.slt(:t3, :t0, :t2)
+              asm.bne(:t3, :zero, "rt_pieces_line_three") { asm.addiu(:t2, :t2, -3) }
+              asm.addiu(:t2, :t2, 3)
+              asm.bgez(:t2, "rt_pieces_line_from")
+              asm.move(:t2, :zero)
+              asm.label("rt_pieces_line_from")
+              asm.move(:t0, :t2)
+              asm.label("rt_pieces_line_done")
+              asm.sb(:t0, face_at(places, FIRST_POINT_OFFSET_BYTES), :fp)
+              asm.sb(:t1, face_at(places, LAST_POINT_OFFSET_BYTES), :fp)
+              asm.jr(:ra)
+            end
+
             # The face walked a row at a time. The first row is built and turned, then each row
             # after it, and the pieces between it and the row before sent.
             def emit_rows(asm, memory, places)
@@ -363,6 +669,8 @@ module VBlank
               asm.sw(:zero, face_at(places, ROW_OFFSET_BYTES), :fp)
 
               # The first row: corner 0 to corner 1, counted as the top edge.
+              asm.jal("rt_pieces_line") { asm.move(:a1, :zero) }
+              emit_skipped_unshown(asm, places, "rt_pieces_next_row")
               emit_end_loaded(asm, places, 0, %i[t0 t1 t2 t3])
               emit_end_loaded(asm, places, 1, %i[t4 t5 t6 t7])
               emit_snapped_along(asm, places, 0)
@@ -382,6 +690,8 @@ module VBlank
               emit_middle_row(asm, places)
               asm.b("rt_pieces_row_turned")
               asm.label("rt_pieces_last_row")
+              asm.jal("rt_pieces_line") { asm.move(:a1, :t0) }
+              emit_skipped_unshown(asm, places, "rt_pieces_send_row")
               emit_end_loaded(asm, places, 3, %i[t0 t1 t2 t3])
               emit_end_loaded(asm, places, 2, %i[t4 t5 t6 t7])
               emit_snapped_along(asm, places, 2)
@@ -390,6 +700,7 @@ module VBlank
               asm.label("rt_pieces_row_turned")
               asm.lw(:t8, face_at(places, CURRENT_OFFSET_BYTES), :fp)
               asm.jal("rt_pieces_turned")
+              asm.label("rt_pieces_send_row")
               emit_row_room(asm, memory, places)
               asm.load(:lbu, :t0, face_at(places, FRONT_TESTED_OFFSET_BYTES), :fp)
               asm.nop
@@ -418,6 +729,13 @@ module VBlank
               asm.jr(:t0)
             end
 
+            # On to +label+ where no point of the line is turned. Changes a0.
+            def emit_skipped_unshown(asm, places, label)
+              asm.load(:lbu, :a0, face_at(places, LAST_POINT_OFFSET_BYTES), :fp)
+              asm.nop
+              asm.beq(:a0, :zero, label)
+            end
+
             # Corner +k+'s four numbers into +registers+.
             def emit_end_loaded(asm, places, k, registers)
               registers.each_with_index do |register, i|
@@ -441,6 +759,7 @@ module VBlank
             # points across, then its two end points moved back to those sides' own where their
             # counts are smaller.
             def emit_middle_row(asm, places)
+              asm.jal("rt_pieces_line") { asm.move(:a1, :t0) }
               asm.load(:lbu, :a2, face_at(places, ROWS_OFFSET_BYTES), :fp)
               asm.li(:a3, TEXEL_HALVES)
               [[%i[t0 t1 t2 t3], left_step(places), left_at(places)],
@@ -455,6 +774,7 @@ module VBlank
                 end
                 asm.and(registers.last, registers.last, :a3)
               end
+              emit_skipped_unshown(asm, places, "rt_pieces_send_row")
               asm.load(:lbu, :a0, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
               asm.move(:a1, :zero)
               asm.lw(:t8, face_at(places, CURRENT_OFFSET_BYTES), :fp)
@@ -525,12 +845,22 @@ module VBlank
               asm.subu(:t7, :t7, :t3)
               %i[t0 t1 t2 t3].each { |register| asm.sllv(register, register, :a0) }
               %i[t4 t5 t6 t7].each { |register| asm.sllv(register, register, :a1) }
+              # On to the first point turned.
+              asm.load(:lbu, :a3, face_at(places, FIRST_POINT_OFFSET_BYTES), :fp)
+              asm.load(:lbu, :t9, face_at(places, LAST_POINT_OFFSET_BYTES), :fp)
+              asm.srlv(:v1, :a3, :a1) # the steps before it
+              { t0: :t4, t1: :t5, t2: :t6, t3: :t7 }.each do |sum, step|
+                asm.multu(step, :v1)
+                asm.mflo(:v0)
+                asm.addu(sum, sum, :v0)
+              end
               asm.li(:a2, 1)
-              asm.sllv(:t9, :a2, :a0) # points still to come after this one
               asm.sllv(:a2, :a2, :a1)
               asm.addiu(:a2, :a2, -1)
+              asm.sll(:v0, :a3, 3)
+              asm.addu(:t8, :t8, :v0)
+              asm.move(:a1, :a3) # the point's number
               asm.addiu(:a3, :a0, 8)
-              asm.move(:a1, :zero) # the point's number
               asm.label("rt_pieces_row_point")
               asm.srav(:v0, :t0, :a0)
               asm.srav(:v1, :t1, :a0)
@@ -559,6 +889,11 @@ module VBlank
               asm.lw(:v1, 4, :t8)
               asm.sw(:v0, SLOT_BYTES, :t8)
               asm.sw(:v1, SLOT_BYTES + 4, :t8)
+              asm.li(:a2, PS1::NearPieces::FINEST_COUNT)
+              asm.beq(:t9, :a2, "rt_pieces_row_padded")
+              asm.sw(:v0, 2 * SLOT_BYTES, :t8)
+              asm.sw(:v1, (2 * SLOT_BYTES) + 4, :t8)
+              asm.label("rt_pieces_row_padded")
               asm.jr(:ra)
             end
 
@@ -570,11 +905,13 @@ module VBlank
               vectors = %i[vxy0 vz0 vxy1 vz1 vxy2 vz2]
               asm.label("rt_pieces_turned")
               asm.lw(:a3, places.place + PlaceLoop::LINE_OFFSET_BYTES, :fp)
-              asm.load(:lbu, :t0, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
-              asm.li(:t9, 1)
+              asm.load(:lbu, :t0, face_at(places, FIRST_POINT_OFFSET_BYTES), :fp)
+              asm.load(:lbu, :t9, face_at(places, LAST_POINT_OFFSET_BYTES), :fp)
               asm.lw(:v1, line_offset(:near), :a3)
-              asm.sllv(:t9, :t9, :t0)
+              asm.subu(:t9, :t9, :t0)
               asm.addiu(:t9, :t9, 1) # points to turn
+              asm.sll(:t0, :t0, 3)
+              asm.addu(:t8, :t8, :t0)
               asm.label("rt_pieces_turned_three")
               points.each_with_index { |register, i| asm.lw(register, i * 4, :t8) }
               asm.nop
@@ -659,12 +996,23 @@ module VBlank
             def emit_row_sent(asm, places, front)
               name = front ? "rt_pieces_send_front_tested" : "rt_pieces_send"
               asm.label(name)
+              asm.lw(:t0, face_at(places, ROW_OFFSET_BYTES), :fp)
               asm.lw(:a0, face_at(places, PREVIOUS_OFFSET_BYTES), :fp)
               asm.lw(:a1, face_at(places, CURRENT_OFFSET_BYTES), :fp)
-              asm.load(:lbu, :t0, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
-              asm.li(:a2, SLOT_BYTES)
-              asm.sllv(:a2, :a2, :t0)
-              asm.addu(:a2, :a0, :a2)
+              asm.sll(:t0, :t0, 1)
+              asm.addu(:t0, :t0, :fp)
+              asm.load(:lbu, :t1, face_at(places, RANGES_OFFSET_BYTES) - 2, :t0) # the first
+              asm.load(:lbu, :t2, face_at(places, RANGES_OFFSET_BYTES) - 1, :t0) # past the last
+              asm.nop
+              asm.slt(:t3, :t1, :t2)
+              asm.bne(:t3, :zero, "#{name}_shown")
+              asm.jr(:ra)
+              asm.label("#{name}_shown")
+              asm.sll(:t1, :t1, 3)
+              asm.sll(:t2, :t2, 3)
+              asm.addu(:a2, :a0, :t2)
+              asm.addu(:a0, :a0, :t1)
+              asm.addu(:a1, :a1, :t1)
               asm.lw(:a3, -PlaceLoop::RECORD_BYTES + 8, :s0) # the texture window
               asm.lw(:s2, -PlaceLoop::RECORD_BYTES + 12, :s0) # the command
               asm.lw(:v0, -PlaceLoop::RECORD_BYTES + 16, :s0) # the colour table

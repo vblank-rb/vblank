@@ -101,6 +101,9 @@ module VBlank
           # at for pieces to leave out: its numbers would not fit a word.
           MOST_TURNED_OFFSET = 1 << 19
 
+          # The same for a chip's projection distance this long, or longer.
+          MOST_DROPPING_DISTANCE = 1 << 11
+
           # A face's edges by their two corners: top, right, bottom and left, as its corners go
           # round.
           EDGES = Ractor.make_shareable([[0, 1], [1, 2], [3, 2], [0, 3]])
@@ -233,10 +236,11 @@ module VBlank
           # The four sides of +window+ and the near limit, for a face with +corners+
           # (PlaceFaces::KeptPoint): +distance+ is the chip's projection distance, +middle+ the
           # screen's middle in sixteenths of a pixel and +near+ the near limit as a depth. None
-          # where a corner is too far to work them out.
+          # where a corner is too far to work them out, or the projection distance too long.
           def sides_of(corners, window:, distance:, middle:, near:)
             turned = corners.map(&:turned)
-            return [] if turned.any? { |point| point.any? { |part| part.abs >= MOST_TURNED_OFFSET } }
+            held = turned.flatten.all? { |part| part >= -MOST_TURNED_OFFSET && part < MOST_TURNED_OFFSET }
+            return [] unless held && distance < MOST_DROPPING_DISTANCE
 
             left, top, right, bottom = window
             across, down = middle.map { |at| at / PlaceDrawing::SUBPIXEL }
