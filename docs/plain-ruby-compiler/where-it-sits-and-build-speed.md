@@ -53,7 +53,7 @@ small games exactly (a body is one list of lines the compiler walked). `rake gam
 
 ### Figures
 
-Fresh builds, from nothing, on an Apple computer with Ruby 4.1.0-preview2 and `VBLANK_PARALLEL=0`.
+Fresh builds, from nothing, on an Apple computer with Ruby 4.1.0 and `VBLANK_PARALLEL=0`.
 "Before" is commit feeb5e1692, where this work began. "Now" is main at 5a77684deb. Instructions are in
 thousands of millions, memory (maximum resident set size) in MB.
 
