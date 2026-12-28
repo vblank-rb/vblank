@@ -90,6 +90,15 @@ module VBlank
       # end
       # ```
       #
+      # The block can also name whole shapes, `box`, `disc` and `ball` (Place#box, Place#disc,
+      # Place#ball), which make their own points and faces.
+      #
+      # ```ruby
+      # place :piece do
+      #   disc radius: 0.4, height: 0.16, color: :red
+      # end
+      # ```
+      #
       # A place lit by a shading is drawn lit. Each face's corners give their light with
       # `face ..., light: [...]`, the place's point lights add to it as the game runs, and each
       # pixel is the colour the shading gives for the light it has reached.

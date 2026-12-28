@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `place :cube do … end` or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
+- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
 
 ## In full
 
@@ -100,6 +100,56 @@ one, **right**, **up** and **ahead**). Worked example: `test/console/gba/vblank/
   Color, the Super Nintendo and the Genesis change the slot as well, though they refuse to draw the
   place. Worked examples: `examples/cube3d.rb` (hold START), and `PlaceGames.changing_door` in
   `test/place_games.rb`, a door through three pictures by a worked-out number.
+
+## Boxes, discs and balls
+
+A place's block can name a whole shape, and the points, faces and picture corners are worked out
+for it. A shape mixes with `point` and `face` in one place.
+
+```ruby
+place :piece do
+  disc radius: 0.4, height: 0.16, color: :red
+end
+
+place :board do
+  box size: [8.4, 0.3, 8.4], at: [0.0, -0.15, 0.0], color: :orange   # its top at height 0
+  face point(-4.0, 0.0, 4.0), point(-3.0, 0.0, 4.0), point(-3.0, 0.0, 3.0), point(-4.0, 0.0, 3.0),
+       color: :white
+end
+place(:marble) { ball radius: 0.5, color: :blue }
+
+draw_place :piece, at: [x, 0.0, z], seen_by: eye
+```
+
+- `box size:, at: [0, 0, 0], color: or picture:` — six sides. `size:` is `[across, up, ahead]`, or
+  one number for a cube. **`at:` is the middle of the box.** Each side shows the whole of
+  `picture:`, stretched to it, the right way up from outside (on the top, ahead is up; on the
+  bottom, near is up).
+- `disc radius:, height:, at: [0, 0, 0], sides: 12, color: or picture:` — a flat round piece,
+  a pillar where it is tall. **`at:` is the middle of its bottom**, so a piece at height 0 stands
+  on a board whose top is at 0. `picture:` goes on its top and bottom, the whole of it over the
+  circle's square, seen from above with ahead up. With `color:` too, the side is that color (a
+  king: a crown on top and a red side); without, the picture goes round the side as well.
+- `ball radius:, at: [0, 0, 0], sides: 12, color:` — **`at:` is the middle of the ball.** One
+  color, no picture.
+- `sides:` is how many flat sides go round a disc or a ball, from 3 to 64; a ball has half as many
+  from its bottom to its top. A side faces the near edge, so a disc seen from in front has a flat
+  side ahead. A disc of 12 is 22 faces and a ball of 12 is 72.
+- A shape's size, `at:`, `radius:` and `height:` are numbers written in the game: a place is made
+  when the game is built. To move a shape as the game runs, make a place of it alone and draw it
+  with `draw_place ..., at:, facing:` (below). The shape's own `at:` is then counted from the
+  spot that the drawing gives.
+- Each one **gives back the numbers of its faces**, which `draw_place ..., faces:` takes, to draw
+  one shape of a place alone.
+- A shape's faces look outward, and each shape is drawn whole from any side. **Between shapes
+  nothing is sorted by distance**: the faces of a place are drawn in the order they are declared,
+  a later one over an earlier one, so declare what lies under or behind first. A board is declared
+  before the pieces on it; pieces drawn as places of their own are drawn far ones first. With
+  `both_sides: true` a shape's far sides are drawn too, and can cover its near ones.
+- Friendly errors: a size, radius or height that is not more than 0, `size:` that is not one number
+  or three, `sides:` outside 3 to 64, `at:` that is not three numbers, a shape that reaches past
+  what a place holds, neither `color:` nor `picture:`, both on a box, a picture on a ball, and a
+  picture that is not declared or whose sides are not a power of two.
 
 ## The viewer
 

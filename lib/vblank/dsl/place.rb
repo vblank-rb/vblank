@@ -16,6 +16,15 @@ module VBlank
     # draw_place :cube, seen_by: eye
     # ```
     #
+    # A place's block can also name a whole shape, `box`, `disc` or `ball`, which makes the points
+    # and faces itself.
+    #
+    # ```ruby
+    # place :piece do
+    #   disc radius: 0.4, height: 0.16, color: :red
+    # end
+    # ```
+    #
     # A place is points and faces. A point is a spot in space, three numbers: across (x, to the
     # right), up (y) and ahead (z). A face is a flat side joining three or four of the points in
     # order, with a picture on it or in one color (`color:`). A face's corners set where on its
@@ -40,6 +49,9 @@ module VBlank
       # ones it cannot do without.
       FACE_KEYS = %i[points picture on_picture light color].freeze # :nodoc:
       PICTURE_FACE_KEYS = %i[picture on_picture].freeze # :nodoc:
+
+      # The middle of the place, where a shape goes if the game gives no at:.
+      MIDDLE = [0, 0, 0].freeze # :nodoc:
 
       # What each of a point's numbers, and each of a corner's on its picture, is called in a refusal.
       POINT_AXES = %w[x y z].freeze # :nodoc:
@@ -149,6 +161,78 @@ module VBlank
         refuse_unknown_picture!(picture)
         refuse_mismatched_corners!(points, on_picture)
         add_face(picture, points, on_picture, light).tap { list_picture(picture) }
+      end
+
+      # Adds a box: six flat sides, its middle at `at:`.
+      #
+      # ```ruby
+      # box size: [8.0, 0.25, 8.0], at: [0.0, -0.125, 0.0], color: :white   # a board, its top at 0
+      # box size: 1.0, picture: :crate                                      # a cube
+      # ```
+      #
+      # * `size:` - how far it is across, up and ahead, as `[across, up, ahead]`, or one number for
+      #   a cube.
+      # * `at:` - where the middle of the box is, `[x, y, z]`.
+      # * `color:` - its one color, as #face takes it.
+      # * `picture:` - in place of a color, a picture each side shows whole, stretched to the side.
+      #
+      # Returns the numbers of its faces, which `draw_place ..., faces:` takes to draw them alone.
+      def box(size:, at: MIDDLE, color: nil, picture: nil)
+        sizes = size.is_a?(Numeric) ? [size] * 3 : size
+        refuse_unfit_box_size!(size, sizes)
+        refuse_unfit_shape_spot!("box", at)
+        refuse_no_shape_look!("box", color, picture)
+        refuse_two_shape_looks!("box", color, picture)
+        add_shape("box", Shapes.box(sizes, at), color: color, picture: picture)
+      end
+
+      # Adds a disc: a flat round piece standing on its bottom, a pillar where it is tall.
+      #
+      # ```ruby
+      # disc radius: 0.4, height: 0.16, color: :red
+      # disc radius: 0.4, height: 0.3, picture: :crown, color: :red   # a king: the crown on top
+      # ```
+      #
+      # * `radius:` - from its middle out to its edge.
+      # * `height:` - how tall it is.
+      # * `at:` - where the middle of its bottom is, `[x, y, z]`, so a disc at height 0 stands on
+      #   the ground.
+      # * `sides:` - how many flat sides go round it, from 3 to 64.
+      # * `color:` - its color, as #face takes it.
+      # * `picture:` - a picture on its top and bottom, the whole of it over the circle's square,
+      #   seen from above with ahead up. With `color:` too, the side is that color; without, the
+      #   picture goes round the side as well.
+      #
+      # Returns the numbers of its faces.
+      def disc(radius:, height:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil)
+        refuse_unfit_shape_length!("disc", :radius, radius)
+        refuse_unfit_shape_length!("disc", :height, height)
+        refuse_unfit_shape_sides!("disc", sides)
+        refuse_unfit_shape_spot!("disc", at)
+        refuse_no_shape_look!("disc", color, picture)
+        add_shape("disc", Shapes.disc(radius, height, sides, at), color: color, picture: picture)
+      end
+
+      # Adds a ball, its middle at `at:`.
+      #
+      # ```ruby
+      # ball radius: 0.5, color: :blue
+      # ```
+      #
+      # * `radius:` - from its middle out to its surface.
+      # * `at:` - where its middle is, `[x, y, z]`.
+      # * `sides:` - how many flat sides go round it, from 3 to 64. It has half as many from its
+      #   bottom to its top.
+      # * `color:` - its color, as #face takes it.
+      #
+      # Returns the numbers of its faces.
+      def ball(radius:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil)
+        refuse_unfit_shape_length!("ball", :radius, radius)
+        refuse_unfit_shape_sides!("ball", sides)
+        refuse_unfit_shape_spot!("ball", at)
+        refuse_ball_picture!(picture)
+        refuse_no_ball_color!(color)
+        add_shape("ball", Shapes.ball(radius, sides, at), color: color, picture: nil)
       end
 
       # A color from red, green and blue amounts from 0 to 31 each, as `rgb` makes one in the rest
@@ -272,6 +356,94 @@ module VBlank
       end
 
       private
+
+      # The points and faces of +shape+ (a Shapes::Shape), named +what+ in a refusal: its sides in
+      # +color+, or showing +picture+, or the two where both are given, the picture on its caps.
+      # Returns the faces' numbers.
+      def add_shape(what, shape, color:, picture:)
+        outer_labels = [@point_label, @face_label]
+        @point_label = "a point of a #{what}"
+        @face_label = "a face of a #{what}"
+        width, height = shape_picture_size(picture) if picture
+        numbers = shape.points.map { |spot| point(*spot) }
+        shape.sides.map do |side|
+          corners = side.corners.map { |k| numbers[k] }
+          if picture && (color.nil? || side.part == :cap)
+            face(*corners, picture: picture, on_picture: side.spots.map { |across, down| [across * width, down * height] })
+          else
+            face(*corners, color: color)
+          end
+        end
+      ensure
+        @point_label, @face_label = outer_labels
+      end
+
+      # The [width, height] of a shape's +picture+, named as a face names one.
+      def shape_picture_size(picture)
+        picture = listed_picture_named(picture) if picture.is_a?(Integer)
+        picture = picture.to_sym if picture.is_a?(String)
+        refuse_unknown_picture!(picture)
+        @images.fetch(picture)
+      end
+
+      def refuse_unfit_box_size!(given, sizes)
+        return if sizes.is_a?(Array) && sizes.length == 3 && sizes.all? { |each| positive_number?(each) }
+
+        raise ArgumentError, "place :#{@name} has a box with size: #{shortened(given)}. size: is one number for a " \
+                             "cube, or [across, up, ahead], each more than 0. To fix this, give a size like " \
+                             "[2.0, 0.5, 2.0]."
+      end
+
+      def refuse_unfit_shape_length!(what, key, length)
+        return if positive_number?(length)
+
+        raise ArgumentError, "place :#{@name} has a #{what} with #{key}: #{shortened(length)}. #{key}: is a number " \
+                             "more than 0. To fix this, give a number like 0.5."
+      end
+
+      def refuse_unfit_shape_sides!(what, sides)
+        return if sides.is_a?(Integer) && sides.between?(Shapes::FEWEST_SIDES, Shapes::MOST_SIDES)
+
+        raise ArgumentError, "place :#{@name} has a #{what} with sides: #{shortened(sides)}. sides: is a whole " \
+                             "number from #{Shapes::FEWEST_SIDES} to #{Shapes::MOST_SIDES}. To fix this, give a " \
+                             "number like #{Shapes::SIDES}."
+      end
+
+      def refuse_unfit_shape_spot!(what, at)
+        return if at.is_a?(Array) && at.length == 3 && at.all?(Numeric)
+
+        raise ArgumentError, "place :#{@name} has a #{what} with at: #{shortened(at)}. at: is three numbers, x, y " \
+                             "and z. To fix this, give at: [x, y, z]."
+      end
+
+      def refuse_no_shape_look!(what, color, picture)
+        return unless color.nil? && picture.nil?
+
+        raise ArgumentError, "place :#{@name} has a #{what} with no color: and no picture:. To fix this, give color: " \
+                             "or picture:."
+      end
+
+      def refuse_two_shape_looks!(what, color, picture)
+        return if color.nil? || picture.nil?
+
+        raise ArgumentError, "place :#{@name} has a #{what} with color: and picture:. A #{what} has one color or a " \
+                             "picture, not both. To fix this, remove color: or picture:."
+      end
+
+      def refuse_ball_picture!(picture)
+        return if picture.nil?
+
+        raise ArgumentError, "place :#{@name} has a ball with picture:. A ball has one color. To fix this, give " \
+                             "color:, and remove picture:."
+      end
+
+      def refuse_no_ball_color!(color)
+        return unless color.nil?
+
+        raise ArgumentError, "place :#{@name} has a ball with no color:. To fix this, give color:."
+      end
+
+      def positive_number?(number) = number.is_a?(Numeric) && number.positive?
 
       # The face of +points+ showing +picture+, its corners on it at +spots+; returns its number.
       def add_face(picture, points, spots, light)

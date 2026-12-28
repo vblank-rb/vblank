@@ -381,8 +381,15 @@ module VBlank
             "This program reserves about #{human_size(total)} of memory for its data. But " \
               "#{memory_message(console)}#{reserved_message(reserved)}#{work_reserved_message(work_reserved)} The biggest users are #{top_users(users)}. To fix this, use a " \
               "smaller capacity for #{arrays_written? ? 'an Array' : 'a pool or a list'}. Or use fewer fields. Or use narrower items " \
-              "(`width: :byte`).#{variables_advice(console)}#{save_record_advice(users)} Then it all " \
+              "(`width: :byte`).#{variables_advice(console)}#{save_record_advice(users)}#{place_advice(users)} Then it all " \
               "fits.#{made_variables_message(copy_bytes)}"
+          end
+
+          # A place's memory is its points', so capacities and widths do nothing for it.
+          def place_advice(users)
+            return "" unless users.first.label.start_with?("place ")
+
+            " For a place, use fewer points: give a disc or a ball fewer `sides:`, or split the place into two."
           end
 
           # What the author can look for in their own lines.
