@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
+- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
 
 ## In full
 
@@ -189,6 +189,19 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
     arrows straight in; they are taken as given, not squared up).
   - `eye.spot`, `eye.right_arrow`, `eye.up_arrow`, `eye.ahead_arrow` — read them back, three fractions
     each; `eye.facing` gives all three arrows as `facing:` takes them.
+  - `eye.heading` — the way the viewer looks round the compass, in degrees: a fraction from 0 up to
+    360, for a sky that slides, a compass or a map. **0 is along the place's own ahead, and it grows
+    as the viewer turns to its right**: `turn :right, by: 90` adds 90, `turn :left, by: 90` from 0
+    gives 270, and `orbit :left` grows it too, since going left round a spot turns the viewer to its
+    right. Tipping and rolling do not change it; tipped past straight up or down, the viewer looks
+    back the way it came, and reads so. **Within about a degree of straight up or down a rolled view
+    can read otherwise**: there is no way round to read off where it looks, so its right arrow gives
+    it, which is the way it faced before it tipped, turned by its roll. A camera that looks straight
+    down is best put there by `look_at` or one turn, not by many tiny ones: turns of under a quarter
+    of a degree can leave it a little past straight down, where it reads the opposite way. It is
+    given to the nearest eighth of a degree, so a viewer turned to 90 reads 90; many small turns can
+    leave it an eighth out, as they leave the arrows. It is read when the line runs, and it works on
+    every console (only sums).
   - **Say what to look at instead of turning** (a game needs no angle for any of these). A spot is
     `[x, y, z]`, or the three one after another: numbers from -8191 to 8191, or numbers the game keeps
     (`piece.spot` of another viewer too). Each leaves the horizon level, so a roll is taken out.
@@ -231,7 +244,7 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
       `duration:`.
     - **What they cost**: in cycles, on the Advance (of 280,000 a frame) a `look_at` about 1,800, a step
       of a circle about 1,400 and a frame of a glide about 1,400; on the PlayStation (of 566,000) about
-      2,100, 2,100 and 3,800. Asking again for the glide already under way costs about 300. A game that
+      2,100, 2,100 and 3,800. A `heading` is about 320 on either. Asking again for the glide already under way costs about 300. A game that
       uses any of them carries the table of sines and one of arctangents (about 2K in all), and a game
       that uses none builds the same bytes. They are sums, so they work on every console; `draw_place`
       is refused where it always is.

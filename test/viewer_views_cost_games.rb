@@ -2,13 +2,13 @@
 
 require "stringio"
 
-# What looking at a spot, a step of a circle and a frame of a glide cost, for each console's cost
-# test: a game that runs the one against the same game running none, as the share of a frame each
-# spends awake. A look and a step of a circle run eight times a pass; a glide steps once a frame by
-# itself, on a glide too long to end.
+# What looking at a spot, a step of a circle, a frame of a glide and a reading of the heading cost,
+# for each console's cost test: a game that runs the one against the same game running none, as the
+# share of a frame each spends awake. A look, a step of a circle and a reading run eight times a
+# pass; a glide steps once a frame by itself, on a glide too long to end.
 module ViewerViewsCostGames
   # How many times a frame each runs.
-  TIMES_A_FRAME = { look: 8, orbit: 8, glide_step: 1 }.freeze
+  TIMES_A_FRAME = { look: 8, orbit: 8, glide_step: 1, heading: 8 }.freeze
 
   def self.game(console, operation)
     VBlank.game("VIEWS #{operation}", consoles: [console]) do
@@ -21,6 +21,7 @@ module ViewerViewsCostGames
         case operation
         when :look then repeat(8) { eye.look_at [t, 0, 0] }
         when :orbit then repeat(8) { eye.orbit :left, around: [0.0, 0.0, 0.0], by: 1 }
+        when :heading then repeat(8) { x = eye.heading }
         end
         x = eye.spot[0]
       end

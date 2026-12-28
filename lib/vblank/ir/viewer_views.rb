@@ -52,7 +52,21 @@ module VBlank
 
       # Where the arrow ahead lies this flat along the floor or less, it is too near straight up
       # or down to tell the heading from, and the arrow to the right tells it.
+      #
+      # Two limits, because one cannot do both jobs. The right arrow gives the heading with the
+      # roll added, so too wide a limit lets a roll turn the answer. Many small turns leave a viewer
+      # tipped "straight down" a little past it, where the ahead arrow points back, so too narrow a
+      # limit lets a slow pitch pass vertical and read the opposite way.
+      #
+      # This one is for look_at, orbit and glide_to, which turn the picture by the answer: a jump
+      # of half a turn shows, so it is wide (about 4 degrees). It holds a quarter turn made in
+      # steps of a tenth of a degree.
       NEAR_UPRIGHT = ONE / 16
+
+      # The limit for a heading a game reads (DSL::Viewer#heading and #upright_facing), where a
+      # roll must not turn the answer: about a degree. It holds a quarter turn made in steps of a
+      # quarter of a degree.
+      READING_NEAR_UPRIGHT = ONE / 64
 
       # A glide notices that the game moved the viewer when any of its numbers is further than
       # this from what the glide wrote there: about a thousandth of a whole.
@@ -66,6 +80,11 @@ module VBlank
       # A viewer within this many degrees of the way a view faces already has that view: an eighth
       # of a degree, about the error of an angle read back from the arrows.
       SAME_FACING = ONE / 8
+
+      # A heading a game reads is given to the nearest step of this many degrees, so that the
+      # error of reading it back from the arrows does not show: a viewer turned to 90 reads 90,
+      # and one turned all the way round reads 0, not a whisker under 360.
+      HEADING_STEP = ONE / 8
 
       # Two ends of a glide this near to opposite each other round the spot count as opposite,
       # and the viewer goes round to its left.
@@ -157,12 +176,23 @@ module VBlank
          set(:ahead_z, times(var(:cos_h), var(:cos_t)))]
       end
 
-      # The faced part set to the heading the viewer has now, from its arrows (NEAR_UPRIGHT).
-      def heading_now_statements
-        flat = %i[ahead_x ahead_z].map { |part| Build.binop(:>, Build.absolute(var(part)), NEAR_UPRIGHT) }
+      # The faced part set to the heading the viewer has now, from its arrows: from the ahead arrow
+      # where it lies further than +near+ along the floor (NEAR_UPRIGHT, READING_NEAR_UPRIGHT).
+      def heading_now_statements(near = NEAR_UPRIGHT)
+        flat = %i[ahead_x ahead_z].map { |part| Build.binop(:>, Build.absolute(var(part)), near) }
         told = Build.if_(Build.binop(:or, *flat), *@angles.find(var(:ahead_x), var(:ahead_z), part(:faced)))
         told.else = Build.else_(*@angles.find(Build.neg(var(:right_z)), var(:right_x), part(:faced)))
         [told]
+      end
+
+      # The heading a game reads (DSL::Viewer#heading), left in the faced part: the way the arrows
+      # face now, from 0 up to 360, to the nearest HEADING_STEP. +heading_now+ is the routine
+      # holding #heading_now_statements.
+      def heading_read_statements(heading_now)
+        nearest = Build.binop(:&, Build.binop(:+, var(:faced), HEADING_STEP / 2), -HEADING_STEP)
+        [Build.call(heading_now),
+         set(:faced, nearest),
+         Build.if_(Build.binop(:<, var(:faced), 0), set(:faced, Build.binop(:+, var(:faced), WHOLE_TURN)))]
       end
 
       # The viewer turned to the spot in the spot parts, level. On the spot itself nothing is

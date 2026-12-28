@@ -86,6 +86,27 @@ module VBlank
       # The viewer's ahead arrow, the way it looks: three fractions, across, up and ahead.
       def ahead_arrow = %i[ahead_x ahead_y ahead_z].map { |part| read(part) }
 
+      # The way the viewer looks round the compass, in degrees: a fraction from 0 up to 360.
+      #
+      # 0 is along the place's own ahead. It grows as the viewer turns to its right, so `turn
+      # :right, by: 90` adds 90, and going left round a spot (`orbit :left`) grows it too. Tipping
+      # and rolling do not change it; tipped past straight up or down, the viewer looks back the way
+      # it came. Within about a degree of straight up or down, its right arrow gives it: the
+      # way it faced before it tipped, turned by its roll if it is rolled. It is given to the
+      # nearest eighth of a degree.
+      #
+      # ```ruby
+      # draw_text "NORTH", :center, 8, :white if eye.heading < 45 || eye.heading > 315
+      # ```
+      def heading
+        @builder.record_statement(IR::Build.call(heading_read_routine))
+        @headings_read = (@headings_read || 0) + 1
+        answer = variable(:"heading_read#{@headings_read}")
+        @builder.declare_viewer_variables([answer])
+        @builder.record_statement(IR::Build.copy(answer, variable(:faced)))
+        Value.new(@builder, IR::Build.var_ref(answer), name: answer, fraction_bits: BITS)
+      end
+
       # The way the viewer faces, as `facing:` takes it: its right, up and ahead arrows.
       #
       # A game can keep a second viewer for a thing that moves, move and turn it with the
@@ -371,6 +392,12 @@ module VBlank
       def heading_now_routine = routine(:heading_now) { views.heading_now_statements }
 
       def look_routine = routine(:look) { views.look_statements(face_routine, heading_now_routine) }
+
+      def heading_reading_routine
+        routine(:heading_reading) { views.heading_now_statements(IR::ViewerViews::READING_NEAR_UPRIGHT) }
+      end
+
+      def heading_read_routine = routine(:heading_read) { views.heading_read_statements(heading_reading_routine) }
 
       def circle_routine = routine(:circle) { views.circle_statements(face_routine, heading_now_routine) }
 
