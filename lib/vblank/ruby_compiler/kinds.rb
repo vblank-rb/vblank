@@ -324,9 +324,9 @@ module VBlank
           @fields = room.field_kinds.keys.to_h { |name| [name, RoomField.new(room, name, self)] }
         end
 
-        # The same object, its slot's number held as +index+ (a value Order took): what another
+        # The same object, its slot's number held as +number+ (a value Order took): what another
         # walk holds.
-        def with_index(index) = Made.in_room(@room, index).tap { |made| made.source = @source }
+        def with_slot_number(number) = Made.in_room(@room, number).tap { |made| made.source = @source }
 
         # The number of the object's slot, read now.
         def slot_number = @settle_index ? @settle_index.call(@index) : @index

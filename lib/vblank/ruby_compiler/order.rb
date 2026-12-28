@@ -85,7 +85,7 @@ module VBlank
       def with_slot_number_taken(made)
         index = made.index.is_a?(Taken) ? made.index : taken(made.slot_number)
         index.slot_kind ||= made.room.kind.name if index.is_a?(Taken)
-        made.with_index(index).tap do |held|
+        made.with_slot_number(index).tap do |held|
           node = @found.node
           held.settle_index = ->(number) { settled(number, node) }
         end
@@ -106,7 +106,7 @@ module VBlank
       # +made+, an object kept by value, with every field read now: what is handed to another walk,
       # a method's, which takes it as its own (#taken_made).
       def carried(made)
-        return made.with_index(made.slot_number) if made.is_a?(Kinds::Made) && made.in_room?
+        return made.with_slot_number(made.slot_number) if made.is_a?(Kinds::Made) && made.in_room?
         return made.with_base(made.start) if made.is_a?(PooledArray)
         return made unless made.is_a?(Kinds::Made) && made.value?
 

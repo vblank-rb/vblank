@@ -381,7 +381,7 @@ module VBlank
       def own_value_taken(given, node)
         case given
         when Kinds::Made
-          return given.with_index(own_number_taken(:slot, given.slot_number, node)) if given.in_room?
+          return given.with_slot_number(own_number_taken(:slot, given.slot_number, node)) if given.in_room?
           return given unless given.value?
 
           given.copied(given.fields.keys.to_h { |field| [field, own_value_taken(given.value_of(field), node)] })
