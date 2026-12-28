@@ -1171,9 +1171,11 @@ module VBlank
         object = slot_of_setup_object(object, node) if room_object?(object)
         return made_field(node, object, name) if object.is_a?(Kinds::Made)
 
+        @builder.note_walking_body(self)
         @places.note_field_use(object, name, place(node), routine: @routine)
         @builder.note_routine_use(:ivar, name, place(node), of: object, node: node)
         variable = @places.read_field(object, name, place(node))
+        keep_which_handle(variable, node) if variable.is_a?(Kinds::NilVariable) && variable.fixed_field&.nameable_with?
         if variable
           known = known_field_answer(object, name, variable, node)
           return known ? known.first : variable.read
@@ -1183,6 +1185,16 @@ module VBlank
         start = Places.field_start(object, name)
         @builder.var_copies.note_used(start, [object.__id__, name], name.to_s)
         start
+      end
+
+      # Where several bodies give +variable+ a handle of their own, and this body, which gave it
+      # none, reads it: Ruby gives the one the body that ran last gave it, so the place keeps which
+      # it holds from the next build on. (No line is named for a refusal: where a handle given later
+      # has no name to keep, the field is read as the last one the walk met.)
+      def keep_which_handle(variable, node)
+        return unless Kinds.unset_handle_for?(variable, self, nil)
+
+        variable.become_choice!(variable.fixed_field.seen, place(node))
       end
 
       # Refuses an Array given to a place in a timer's `on_tick` block: the tick runs between any two lines, and the
@@ -1199,6 +1211,7 @@ module VBlank
         object = slot_of_setup_object(object, node) if room_object?(object)
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 
+        @builder.note_walking_body(self)
         stop_on_frozen!(node, object)
         note_second_name(node, name, given, field: true)
         refuse_routine_change_outside!(node, object) if @builder.walking_unpacking_routine? && !object.equal?(@builder)

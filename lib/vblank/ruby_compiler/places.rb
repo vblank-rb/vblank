@@ -962,8 +962,12 @@ module VBlank
           return
         end
 
-        line = record ? "The line `#{record.source}`" : "A `once`"
-        @unplaceable << "#{record ? "#{record.place}: " : ''}#{line} makes #{Kinds::Variable.class_words(made)}, and a place that holds one of several " \
+        at = record ? record.place : @builder.unmade_handles.made_at(made)
+        line = if record then "The line `#{record.source}`"
+               elsif at then "This line"
+               else "A `once`"
+               end
+        @unplaceable << "#{at ? "#{at}: " : ''}#{line} makes #{Kinds::Variable.class_words(made)}, and a place that holds one of several " \
                         "objects can hold it before the line in a pass. The build does not have the object there. To fix this, make the part above the game loop."
       end
 

@@ -224,8 +224,9 @@ module VBlank
       end
 
       # Is the walk on one side of a test the game works out, or in a round it works out? What it
-      # sets there may or may not happen as the game plays (Kinds::FixedField#write asks).
-      def on_played_side? = @played_depth.positive?
+      # sets there may or may not happen as the game plays (Kinds::FixedField#write asks). A method
+      # called on a side of a test has a walk of its own, which starts on no side.
+      def on_played_side? = @played_depth.positive? || @builder.recording_under_game_test?
 
       # Is the walk in a loop the game runs (a `while`, or a block it runs again and again)?
       def in_played_loop? = @loops.any?(&:played)
@@ -2715,7 +2716,7 @@ module VBlank
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         @builder.record_sprite_start_again(answer, booted) if name == :sprite && receiver.equal?(@builder) && (@routine || !library_walk?)
         if receiver.equal?(@builder) && !library_walk? && Kinds.read_only_handle?(answer)
-          @builder.unmade_handles.note_made(answer, [@routine, @found.file, node.location.start_offset])
+          @builder.unmade_handles.note_made(answer, [@routine, @found.file, node.location.start_offset], place(node))
         end
         @builder.note_sprite_made_in_branch(answer) if name == :sprite && receiver.equal?(@builder) && @played_depth.positive?
         # A verb that draws or records gives back the node it made, which VBlank's own code never

@@ -287,7 +287,9 @@ module VBlank
         one = arguments.one? && keywords.empty?
         return ArrayCalls::NOT_ANSWERED if class_question?(receiver, name, arguments) || (name == :with && data_with?(receiver))
 
-        return choice_test(node, arguments.first) { |object| apply(node, receiver, name, [object], {}) } if one && comparable?(receiver, name)
+        if one && (comparable?(receiver, name) || overlap_test?(receiver, name))
+          return choice_test(node, arguments.first) { |object| apply(node, receiver, name, [object], {}) }
+        end
         if one && Walk::VALUE_COMPARES.include?(name) && !game_method?(receiver, name)
           return same_as_choice(node, receiver, name, arguments.first) if made_or_setup?(receiver)
           return choice_test(node, arguments.first) { |object| apply(node, receiver, name, [object], {}) } unless array?(receiver) || receiver.is_a?(Walk::PlayedArray)

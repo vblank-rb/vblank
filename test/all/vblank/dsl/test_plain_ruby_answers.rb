@@ -12645,6 +12645,182 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A field two bodies each give a sprite holds the one the body that ran last gave it, and nil
+  # before either ran.
+  def test_a_field_two_funcs_each_give_a_sprite_holds_the_last_one_given
+    agrees("field two funcs make", reads: %i[seen touched], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = touched = 0
+      @me = nil
+      wall = sprite :dot, at: [60, 50]
+      func(:left) { @me = sprite :dot, at: [20, 30] }
+      func(:right) { @me = sprite :dot, at: [57, 50] }
+      func :look do
+        if @me
+          @me.x += 1
+          seen += @me.x
+          touched += 1 if @me.overlaps?(wall)
+        else
+          seen += 1000
+        end
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :right if pass == 3
+        call :left if pass == 5
+      end
+    end
+  end
+
+  # The same field of a part, given sprites that setup made.
+  def test_a_field_of_a_part_two_funcs_each_give_a_sprite_of_setup
+    agrees("part's field two funcs give", reads: %i[seen], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      near = sprite :dot, at: [20, 30]
+      far = sprite :dot, at: [60, 50]
+      hand = Struct.new(:held).new(nil)
+      func(:take_near) { hand.held = near }
+      func(:take_far) { hand.held = far }
+      func(:look) { seen += hand.held ? hand.held.x : 1 }
+      game_loop do
+        pass += 1
+        call :look
+        call :take_near if pass == 3
+        call :take_far if pass == 5
+      end
+    end
+  end
+
+  # `overlaps?` handed a field that two bodies each give a sprite asks the one it holds.
+  def test_overlaps_of_a_field_two_funcs_each_give_a_sprite
+    agrees("overlaps? of a field two funcs give", reads: %i[seen turned], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = turned = 0
+      hero = sprite :dot, at: [60, 50]
+      near = sprite :dot, at: [62, 50]
+      far = sprite :dot, at: [20, 30]
+      @me = nil
+      func(:take_near) { @me = near }
+      func(:take_far) { @me = far }
+      func :look do
+        seen += hero.overlaps?(@me) ? 1 : 10
+        turned += @me.overlaps?(hero) ? 1 : 10
+      end
+      game_loop do
+        pass += 1
+        call :take_near if pass == 1 || pass == 6
+        call :take_far if pass == 4
+        call :look
+      end
+    end
+  end
+
+  def test_overlaps_of_a_place_that_holds_nil_stops_the_game
+    stops("overlaps? given nil", /`overlaps\?` is given nil, and it needs a sprite/, passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      hero = sprite :dot, at: [60, 50]
+      near = sprite :dot, at: [62, 50]
+      far = sprite :dot, at: [20, 30]
+      @me = nil
+      func(:take_near) { @me = near }
+      func(:take_far) { @me = far }
+      func(:look) { seen += hero.overlaps?(@me) ? 1 : 10 }
+      game_loop do
+        pass += 1
+        call :look
+        call :take_near if pass == 2
+        call :take_far if pass == 3
+      end
+    end
+  end
+
+  # One body makes the sprite and another sets the place back to nil: a field, a Struct's field and
+  # a local, and a local given a sprite of setup's.
+  def test_a_place_one_func_gives_a_sprite_and_another_sets_back_to_nil
+    agrees("made by one func, nil by another", reads: %i[a b c d], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = 0
+      item = sprite :dot, at: [60, 50]
+      @me = nil
+      hand = Struct.new(:held).new(nil)
+      foe = kept = nil
+      func(:make_me) { @me = sprite :dot, at: [20, 30] }
+      func(:make_held) { hand.held = sprite :dot, at: [30, 30] }
+      func(:make_foe) { foe = sprite :dot, at: [40, 30] }
+      func(:keep) { kept = item }
+      func :drop do
+        @me = nil
+        hand.held = nil
+        foe = nil
+        kept = nil
+      end
+      func :look do
+        a += @me ? @me.x : 1
+        b += hand.held ? hand.held.x : 1
+        c += foe ? foe.x : 1
+        d += kept ? kept.x : 1
+      end
+      game_loop do
+        pass += 1
+        call :look
+        if pass == 3
+          call :make_me
+          call :make_held
+          call :make_foe
+        end
+        call :keep if pass == 2 || pass == 7
+        call :drop if pass == 5
+      end
+    end
+  end
+
+  # The sprites one line makes in the rounds of a loop share its name, so the build cannot say which
+  # of them the field holds.
+  def test_a_field_given_a_sprite_in_each_round_and_set_back_to_nil_is_refused
+    refused("rounds make, a func sets nil", /A field that holds a sprite, changed,/) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      @me = nil
+      func(:make) { [10, 40].each { |v| @me = sprite :dot, at: [v, 50] } }
+      func(:drop) { @me = nil }
+      func(:look) { seen += @me ? @me.x : 1 }
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 3
+        call :drop if pass == 6
+      end
+    end
+  end
+
+  # The refusal of a sprite the build cannot name before its line runs says where that line is.
+  def test_a_field_given_a_sprite_and_then_one_in_each_round_is_refused_by_the_line
+    refused("one sprite, then rounds", /test_plain_ruby_answers\.rb:\d+: This line makes a sprite, and a place that holds one of several/) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      @me = nil
+      func(:make) { @me = sprite :dot, at: [60, 50] }
+      func(:look) { seen += @me ? @me.x : 100 }
+      func(:make_more) { [10, 60].each { |x| @me = sprite :dot, at: [x, 50] } }
+      game_loop do
+        pass += 1
+        call :make if pass == 3
+        call :look
+        call :make_more if pass == 5
+      end
+    end
+  end
+
   def test_each_way_to_ask_a_sprite_for_nil_agrees
     agrees("each way to ask", reads: %i[a b c d e f g h], passes: 5) do
       screen :tiled

@@ -134,17 +134,21 @@ module VBlank
         end
 
         # Can every handle the field has held, and +given+, be named from one build of the game to
-        # the next? A handle a scene body makes as the game is built cannot, so the place cannot
-        # keep which of them it holds.
+        # the next? A second handle that one line of a body makes for a field (a round of a loop)
+        # cannot, so the place cannot keep which of them it holds.
         def nameable_with?(given = nil)
-          [*@seen, given].compact.all? { |each| @builder.compiled_places.part_key(each) }
+          [*@seen, given].compact.all? { |each| @builder.unmade_handles.nameable?(each) }
         end
+
+        # Has each handle the field has held a name of its own from one build of the game to the
+        # next? The sprites one line makes in the rounds of a loop share the name of the line.
+        def nameable_apart? = nameable_with? && @builder.unmade_handles.named_apart?(@seen)
 
         # Is this field set by several bodies to different handles, read now by +body+, a walk that
         # has not set it? Ruby gives the handle the body that ran last set; the walk can only give
         # the last body built. A field set by one body alone is no such case. A read made before a
         # second body sets the field is kept (+place+ names its line) and refused when that
-        # happens (#write).
+        # happens (#write), unless +place+ is nil.
         def unset_handle_for?(body, place)
           return false if @writers.empty? || @writers.key?(body)
 
@@ -185,8 +189,8 @@ module VBlank
           # Which side of a test or round the game works out runs is known only as it plays.
           raise Refused.not_built_yet(place, "A local set to a handle on one side of a test the game works out, or in a round it works out,") if played
 
-          unless @unwritten_reads.empty?
-            raise Refused.not_built_yet(@unwritten_reads.first, "A local that several scene bodies set to a handle of their own, read before its body sets it,")
+          if (read_at = @unwritten_reads.compact.first)
+            raise Refused.not_built_yet(read_at, "A local that several scene bodies set to a handle of their own, read before its body sets it,")
           end
 
           @held = given

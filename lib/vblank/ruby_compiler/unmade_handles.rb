@@ -37,6 +37,7 @@ module VBlank
         @builder = builder
         @places = places
         @lines = {}.compare_by_identity
+        @made_at = {}.compare_by_identity
         @marks = Hash.new { |marks, handle| marks[handle] = [] }.compare_by_identity
         @beside_nil = {}.compare_by_identity
         @several = {}.compare_by_identity
@@ -46,11 +47,23 @@ module VBlank
       end
 
       # The +line+ of game code just walked made +handle+, or was given it again (Rehearsal).
-      def note_made(handle, line)
+      def note_made(handle, line, place = nil)
+        @made_at[handle] = place if place
         @lines[handle] = line
         @builder.record_statement(IR::Build.set(flag(handle).absent.name, 0)) if tested?(handle)
         @marks[handle] << @builder.statement_mark
       end
+
+      # The file and line of game code that made +handle+, or nil.
+      def made_at(handle) = @made_at[handle]
+
+      # Is +handle+ known by the same name in every build? One that a line of a body made is where
+      # the line is its name. Its place in the list of declared sprites changes with the order the
+      # bodies are walked in.
+      def nameable?(handle) = @lines.key?(handle) ? !@places.body_made_path(handle).nil? : !@places.part_key(handle).nil?
+
+      # Has each of +handles+ a name that no other of them has?
+      def named_apart?(handles) = handles.map { |handle| @places.part_key(handle) }.uniq.size == handles.size
 
       # A place that started nil holds +handle+ and no other.
       def note_beside_nil(handle) = @beside_nil[handle] = true

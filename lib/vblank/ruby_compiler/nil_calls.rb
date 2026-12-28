@@ -404,6 +404,7 @@ module VBlank
         return :as_it_is if keywords.empty? && reads_by_key?(receiver, name, arguments)
         return :item_at_place if array?(receiver) && ITEM_AT_PLACE.include?(name) && yield(other)
         return :included if one_argument && %i[include? member?].include?(name) && array?(receiver)
+        return :stops if one_argument && overlap_test?(receiver, name) && or_nil?(other) && other.kind == :choice
 
         :refused
       end
@@ -440,6 +441,9 @@ module VBlank
         %i[[]= fetch].include?(name) && arguments.size == 2 && !yield(arguments.first)
       end
 
+      # Does +name+ ask a sprite whether it overlaps another?
+      def overlap_test?(receiver, name) = name == :overlaps? && Kinds.read_only_handle?(receiver)
+
       def array?(value) = value.is_a?(ArrayRoom) || value.instance_of?(Array)
 
       # Is +name+ on +receiver+ a verb, or a method of a handle of the game's, given a number that
@@ -456,7 +460,8 @@ module VBlank
       def given_or_stop(node, given, name)
         return given unless or_nil?(given)
 
-        or_stop(given, "#{place(node)}: `#{name}` is given nil, and it needs a #{given.kind == :state ? 'name' : 'number'}. " \
+        needed = { state: "name", choice: "sprite" }.fetch(given.kind, "number")
+        or_stop(given, "#{place(node)}: `#{name}` is given nil, and it needs a #{needed}. " \
                        "To fix this, test the value for nil before this line.")
       end
 

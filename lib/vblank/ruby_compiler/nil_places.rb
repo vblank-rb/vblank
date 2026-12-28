@@ -172,8 +172,8 @@ module VBlank
 
             learn(value, place)
           end
-          if @held.is_a?(FixedField) && @held.needs_pick?(value)
-            become_choice!([*@held.seen, value], place)
+          if @held.is_a?(FixedField) && (@held.needs_pick?(value) || (value.nil? && @held.nameable_apart?))
+            become_choice!([*@held.seen, value].compact, place)
             return self
           end
           @held.write(value, place)
