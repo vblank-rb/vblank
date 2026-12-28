@@ -250,6 +250,8 @@ module VBlank
                              words: lambda do |parts|
                                "drawing place :#{parts[:place]}" if parts[:part] == "draw"
                              end),
+        # The picture of one pixel that a face of a place in one color shows.
+        color_face: Kind.new(spelling: "__color_face_%{color}", parts: { color: "\\d+" }, words: nil),
         # An Array of face numbers the game never changes, given to `draw_place faces:`, as the
         # list it is drawn from.
         fixed_faces: Kind.new(spelling: "__fixed_faces_%{number}", parts: { number: "\\d+" }, words: nil),

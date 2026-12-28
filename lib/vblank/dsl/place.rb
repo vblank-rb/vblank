@@ -18,10 +18,10 @@ module VBlank
     #
     # A place is points and faces. A point is a spot in space, three numbers: across (x, to the
     # right), up (y) and ahead (z). A face is a flat side joining three or four of the points in
-    # order, with a picture on it. A face's corners set where on its picture each of its points
-    # falls (`on_picture:`, in the picture's own pixels, across then down). The picture repeats
-    # past its edges like wallpaper, so a corner may fall at 200 on a picture 64 pixels wide, or
-    # at -70.
+    # order, with a picture on it or in one color (`color:`). A face's corners set where on its
+    # picture each of its points falls (`on_picture:`, in the picture's own pixels, across then
+    # down). The picture repeats past its edges like wallpaper, so a corner may fall at 200 on a
+    # picture 64 pixels wide, or at -70.
     #
     # The block runs while the game is built, and the place's shape never changes as the game
     # runs. Which picture each face shows can change: each picture the place lists has a slot
@@ -38,8 +38,8 @@ module VBlank
 
       # The keys a face takes when the place is declared from data (#declare_from_data), and the
       # ones it cannot do without.
-      FACE_KEYS = %i[points picture on_picture light].freeze # :nodoc:
-      NEEDED_FACE_KEYS = %i[points picture on_picture].freeze # :nodoc:
+      FACE_KEYS = %i[points picture on_picture light color].freeze # :nodoc:
+      PICTURE_FACE_KEYS = %i[picture on_picture].freeze # :nodoc:
 
       # What each of a point's numbers, and each of a corner's on its picture, is called in a refusal.
       POINT_AXES = %w[x y z].freeze # :nodoc:
@@ -54,12 +54,15 @@ module VBlank
       INSPECT_LENGTH = 60 # :nodoc:
 
       # +name+ is the place's name, and +images+ each declared picture's [width, height] by name.
-      def initialize(name, images)
+      # The block gives the name of the picture of one pixel a face in one color shows, for a color.
+      def initialize(name, images, &one_color_picture)
         @name = name
         @images = images
+        @one_color_picture = one_color_picture
         @points = []
         @faces = []
         @listed_pictures = []
+        @color_pictures = []
         @point_label = POINT_LABEL
         @face_label = FACE_LABEL
       end
@@ -70,12 +73,18 @@ module VBlank
       # Each point, [x, y, z] as fractions with sixteen bits.
       attr_reader :points # :nodoc:
 
-      # Each face, its slot number and its corners, each [point, u, v, light] (each a fraction with
-      # sixteen bits), four of them: a face of three gives its last corner twice.
+      # Each face, its picture's name and its corners, each [point, u, v, light] (each a fraction
+      # with sixteen bits), four of them: a face of three gives its last corner twice.
       attr_reader :faces # :nodoc:
 
-      # Every picture the place lists, by number: the picture each slot shows to start with.
+      # Every picture the game can name in this place, by number: the picture each of those slots
+      # shows to start with.
       attr_reader :listed_pictures # :nodoc:
+
+      # Every picture the place draws with, by slot: the ones the game can name, then the one-pixel
+      # picture of each color a face has. A color's slot comes after them, so a face in one color
+      # changes no picture's number.
+      def drawn_pictures = @listed_pictures + @color_pictures # :nodoc:
 
       # The shading the place is lit by (`place :mine, shading: :fade`), or nil.
       attr_accessor :shading # :nodoc:
@@ -108,40 +117,49 @@ module VBlank
         @points.length - 1
       end
 
-      # Adds a flat side joining three or four points, with a picture on it, and returns its
-      # number.
+      # Adds a flat side joining three or four points, in one color or with a picture on it, and
+      # returns its number.
       #
-      # The points go in order round the face. Each point's corner falls on the picture where
-      # `on_picture:` sets, in the same order. A place drawn with a shading blends the corners'
-      # light across the face.
+      # The points go in order round the face. A face has `color:`, or `picture:` and
+      # `on_picture:`. With a picture, each point's corner falls on it where `on_picture:` sets,
+      # in the same order. A place drawn with a shading blends the corners' light across the face.
       #
       # ```ruby
+      # face a, b, c, d, color: :red
       # face a, b, c, d, picture: :crate, on_picture: [[0, 0], [64, 0], [64, 64], [0, 64]]
       # face a, b, c, picture: 2, on_picture: [[0, 0], [32, 0], [0, 32]], light: [1.0, 0.5, 0.5]
       # ```
       #
       # * `points` - three or four point numbers, from #point.
+      # * `color:` - the face's one color: a name, a hex string or a number `rgb` gives.
       # * `picture:` - a declared picture's name, or the number of one the place lists already (see
       #   #pictures), as a level file numbers its pictures. A name may be a String, as a file read
       #   with JSON gives one. Each side of the picture is 1, 2, 4, 8, 16, 32, 64, 128 or 256 pixels.
       # * `on_picture:` - one `[across, down]` for each point.
       # * `light:` - how lit each corner is, from 0 (dark) to 1 (as bright as the shading goes):
       #   one number for each point, or one for them all.
-      def face(*points, picture:, on_picture:, light: 1.0)
+      def face(*points, picture: nil, on_picture: nil, color: nil, light: 1.0)
         refuse_wrong_point_count!(points)
         points.each { |point| refuse_unknown_point!(point) }
+        refuse_unfit_face_look!(picture, on_picture, color)
+        return add_face(one_color_picture_of(color), points, [[0, 0]] * points.length, light) unless color.nil?
+
         picture = listed_picture_named(picture) if picture.is_a?(Integer)
         picture = picture.to_sym if picture.is_a?(String)
         refuse_unknown_picture!(picture)
         refuse_mismatched_corners!(points, on_picture)
-        lights = corner_lights(points, light)
-        corners = points.zip(on_picture, lights).map do |point, spot, lit|
-          [point, *spot.zip(PICTURE_AXES).map { |number, axis| scale_corner_on_picture(number, axis) }, lit]
-        end
-        corners << corners.last if corners.length == 3
-        list_picture(picture)
-        @faces << [@listed_pictures.index(picture), corners]
-        @faces.length - 1
+        add_face(picture, points, on_picture, light).tap { list_picture(picture) }
+      end
+
+      # A color from red, green and blue amounts from 0 to 31 each, as `rgb` makes one in the rest
+      # of the game, for a face's `color:` written in the place's block.
+      def rgb(r, g, b)
+        Graphics::Color.rgb(*[r, g, b].map { |amount| DSL::Value.whole(amount) })
+      end
+
+      # The same from amounts from 0 to 255 each, as `rgb8` makes one.
+      def rgb8(r, g, b)
+        Graphics::Color.rgb8(*[r, g, b].map { |amount| DSL::Value.whole(amount) })
       end
 
       # Lists pictures the place can show that no face starts with.
@@ -175,6 +193,7 @@ module VBlank
       def picture_number(picture)
         return picture if listed_number?(picture)
 
+        refuse_place_without_named_pictures!
         if picture.is_a?(Integer)
           raise ArgumentError, "place :#{@name} has no picture #{picture}. It lists #{@listed_pictures.length} " \
                                "pictures, numbered from 0. To fix this, give a number from 0 to " \
@@ -192,6 +211,7 @@ module VBlank
         return slot if listed_number?(slot)
         return @listed_pictures.index(slot) if @listed_pictures.include?(slot)
 
+        refuse_place_without_named_pictures!
         raise ArgumentError, "place :#{@name} has no slot #{slot.inspect}. Each slot has the name of a picture that " \
                              "the place lists: #{@listed_pictures.map(&:inspect).join(', ')}. To fix this, give one " \
                              "of those names, or its number from 0 to #{@listed_pictures.length - 1}."
@@ -246,15 +266,71 @@ module VBlank
       def points_table = @points.flatten # :nodoc:
 
       # The faces as a table holds them (see IR::PlaceDrawing::FACE_STRIDE).
-      def faces_table = @faces.flat_map { |slot, corners| [slot, *corners.flatten] } # :nodoc:
+      def faces_table # :nodoc:
+        slots = drawn_pictures.each_with_index.to_h
+        @faces.flat_map { |picture, corners| [slots.fetch(picture), *corners.flatten] }
+      end
 
       private
+
+      # The face of +points+ showing +picture+, its corners on it at +spots+; returns its number.
+      def add_face(picture, points, spots, light)
+        lights = corner_lights(points, light)
+        corners = points.zip(spots, lights).map do |point, spot, lit|
+          [point, *spot.zip(PICTURE_AXES).map { |number, axis| scale_corner_on_picture(number, axis) }, lit]
+        end
+        corners << corners.last if corners.length == 3
+        @faces << [picture, corners]
+        @faces.length - 1
+      end
+
+      # The one-pixel picture of +color+, which the place draws with from now on.
+      def one_color_picture_of(color)
+        refuse_color_worked_out!(color)
+        color = color.to_sym if color.is_a?(String) && Graphics::Color::PRESETS.key?(color.to_sym)
+        picture = @one_color_picture.call(Graphics::Color.resolve(color))
+        @color_pictures << picture unless @color_pictures.include?(picture)
+        picture
+      end
+
+      def refuse_color_worked_out!(color)
+        return unless color.is_a?(DSL::Value)
+
+        raise ArgumentError, "place :#{@name} has #{@face_label} with a color that the game works out. A place is " \
+                             "made when the game is built. To fix this, give color: a color name, a hex string or " \
+                             "a number that rgb gives."
+      end
+
+      # A face has color:, or picture: with on_picture:.
+      def refuse_unfit_face_look!(picture, on_picture, color)
+        given = [("picture:" if picture), ("on_picture:" if on_picture)].compact
+        if color.nil?
+          return if picture
+
+          raise ArgumentError, "place :#{@name} has #{@face_label} with no picture: and no color:. A face shows a " \
+                               "picture or has one color. To fix this, give picture: and on_picture:, or color:."
+        end
+        return if given.empty?
+
+        raise ArgumentError, "place :#{@name} has #{@face_label} with color: and #{given.join(' and ')}. A face has " \
+                             "one color or a picture, not both. To fix this, remove color:, or remove " \
+                             "#{given.join(' and ')}."
+      end
 
       def list_picture(picture)
         @listed_pictures << picture unless @listed_pictures.include?(picture)
       end
 
       def listed_number?(number) = number.is_a?(Integer) && number.between?(0, @listed_pictures.length - 1)
+
+      # A place whose faces are all in one color has no picture to name.
+      def refuse_place_without_named_pictures!
+        return unless @listed_pictures.empty?
+
+        raise ArgumentError, "place :#{@name} has no slot and no picture to name. Its faces each have one color, " \
+                             "and change_picture works on a picture. To fix this, give a face picture: and " \
+                             "on_picture:, or list one with `pictures` in the place."
+      end
 
       # The name of picture number +number+ among those the place lists, for a face that names its
       # picture by number. Raises a friendly error for a number the place does not list.
@@ -328,11 +404,12 @@ module VBlank
       end
 
       def refuse_missing_face_key!(shown)
-        missing = NEEDED_FACE_KEYS - shown.keys
+        missing = %i[points] - shown.keys
+        missing += PICTURE_FACE_KEYS - shown.keys unless shown.key?(:color)
         return if missing.empty?
 
-        raise ArgumentError, "place :#{@name} has #{@face_label} with no #{missing.first}:. A face needs " \
-                             "#{keys_listed(NEEDED_FACE_KEYS)}. To fix this, give it #{missing.first}:."
+        raise ArgumentError, "place :#{@name} has #{@face_label} with no #{missing.first}:. A face needs points:, " \
+                             "and #{keys_listed(PICTURE_FACE_KEYS)} or color:. To fix this, give it #{missing.first}:."
       end
 
       def refuse_face_points_not_list!(shown)

@@ -77,8 +77,8 @@ module VBlank
 
       # Declares a place made of flat faces, and returns it.
       #
-      # The block declares its points and faces. Each face names its corner points, the picture
-      # laid on it, and where the corners are on that picture.
+      # The block declares its points and faces. Each face names its corner points, and either its
+      # one color or the picture laid on it and where the corners are on that picture.
       #
       # ```ruby
       # place :cube do
@@ -127,7 +127,7 @@ module VBlank
         end
         refuse_unknown_shading!(name, shading)
 
-        shape = DSL::Place.new(name, @images)
+        shape = DSL::Place.new(name, @images) { |color| one_color_picture(color) }
         shape.pictures(*pictures)
         if from_pack
           declare_place_from_pack(shape, points, faces, faces_used)
@@ -535,6 +535,15 @@ module VBlank
                              "frame drawn. To fix this, write `screen :bitmap, tear_free: true` first."
       end
 
+      # The picture of one pixel that a face in +color+ (15 bits) shows, made the first time a
+      # face asks for the color, and shared by every face of that color in the game. Each build
+      # that draws a place draws it as it draws any picture.
+      def one_color_picture(color)
+        name = Messages::MadeNames.make(:color_face, color: color)
+        pin_declarations { image(name, width: 1, height: 1, data: [color]) } unless @images.key?(name)
+        name
+      end
+
       # The place's points and faces as tables, and the slots its faces show their pictures
       # through as a list. A slot holds how far along the place's pictures its picture is from
       # the slot's own, so a list full of nought shows each slot its own picture: that is what
@@ -548,7 +557,7 @@ module VBlank
 
       # The lists a place's drawing works in, wherever its points and faces come from.
       def declare_place_lists(shape)
-        list(IR::PlaceDrawing.name_of(shape.name, :slots), capacity: shape.listed_pictures.length, full_of: 0)
+        list(IR::PlaceDrawing.name_of(shape.name, :slots), capacity: shape.drawn_pictures.length, full_of: 0)
         list(IR::PlaceDrawing.name_of(shape.name, :corners),
              capacity: IR::Nodes::FillFace::MOST_CORNERS * IR::Nodes::FillFace::CORNER_NUMBERS, full_of: 0)
         list(IR::PlaceDrawing.name_of(shape.name, :seen), capacity: shape.point_count * IR::PlaceDrawing::SEEN_STRIDE,
@@ -560,7 +569,7 @@ module VBlank
       # where one of its points lands.
       def place_drawing(shape)
         drawing = IR::PlaceDrawing.new(shape.name, faces: shape.face_count, points: shape.point_count,
-                                                   pictures: shape.listed_pictures, shading: shape.shading,
+                                                   pictures: shape.drawn_pictures, shading: shape.shading,
                                                    point_lights: shape.point_lights&.name,
                                                    corners_in_a_loop: !@console.code_cache_bytes.nil?,
                                                    outcode_test: !@console.face_fill_skips_outside_window,
@@ -641,7 +650,7 @@ module VBlank
       def place_request(shape, view, stance)
         { area: view_area.dup, lit: view.lit == 1, at: stance&.spot&.map(&:copy),
           facing: stance&.arrows&.map { |arrow| arrow.map(&:copy) },
-          pictures: shape.listed_pictures.dup, shading: shape.shading, point_lights: shape.point_lights&.name,
+          pictures: shape.drawn_pictures, shading: shape.shading, point_lights: shape.point_lights&.name,
           faces_used: shape.faces_used_table }
       end
 

@@ -323,6 +323,66 @@ class TestPlaces < Minitest::Test
     assert_match(/points: and faces:/, no_block)
   end
 
+  private def face_refusal(**look)
+    refusal do
+      place :room do
+        a = point(-1.0, 1.0, 2.0)
+        b = point(1.0, 1.0, 2.0)
+        c = point(1.0, -1.0, 2.0)
+        face a, b, c, **look
+      end
+    end
+  end
+
+  def test_a_face_given_a_color_and_a_picture_or_neither_is_refused
+    both = face_refusal(color: :red, picture: :wall, on_picture: [[0, 0], [2, 0], [2, 2]])
+    spots = face_refusal(color: :red, on_picture: [[0, 0], [2, 0], [2, 2]])
+    neither = face_refusal
+
+    assert_match(/color: and picture: and on_picture:/, both)
+    assert_match(/color: and on_picture:/, spots)
+    assert_match(/no picture: and no color:/, neither)
+  end
+
+  def test_a_face_whose_color_the_game_works_out_is_refused
+    message = refusal do
+      shade = var :shade, 3
+      place :room do
+        face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 2.0), point(1.0, -1.0, 2.0), color: shade
+      end
+    end
+
+    assert_match(/color that the game works out/, message)
+  end
+
+  def test_changing_a_picture_of_a_place_with_only_colors_is_refused
+    message = refusal do
+      place :room do
+        face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 2.0), point(1.0, -1.0, 2.0), color: :red
+      end
+      change_picture :room, slot: :wall, to: 0
+    end
+
+    assert_match(/no slot and no picture/, message)
+  end
+
+  # The color's one-pixel picture is the library's, so no message names it.
+  def test_a_face_color_the_screen_was_not_given_is_named_as_a_color_on_a_face
+    error = assert_raises(StandardError) do
+      VBlank.build("FACES", console: :gba, out: StringIO.new, err: StringIO.new) do
+        screen :bitmap, tear_free: true, colors: %i[black white]
+        place :room do
+          face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 2.0), point(1.0, -1.0, 2.0), color: :red
+        end
+        eye = viewer :eye, at: [0.0, 0.0, 0.0]
+        game_loop { draw_place :room, seen_by: eye }
+      end
+    end
+
+    assert_match(/red \(on a face of a place\)/, error.message)
+    refute_match(/__/, error.message)
+  end
+
   def test_a_facing_that_is_not_three_square_arrows_is_refused
     message = refusal { viewer :eye, at: [0.0, 0.0, 0.0], facing: { right: [1, 0, 0], up: [1, 0, 0], ahead: [0, 0, 1] } }
 

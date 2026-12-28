@@ -324,4 +324,5 @@ class TestPlacesOnThePlayStation < Minitest::Test
   # Faces through windows hugging them, passed over in the shared drawing when wholly outside
   # (IR::PlaceDrawing::OUTCODE_EDGES).
   include PlaceGames::WindowHuggingTests
+  include PlaceGames::OneColorFaceTests
 end

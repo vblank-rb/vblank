@@ -595,6 +595,156 @@ module PlaceGames
     builder.program
   end
 
+  # A floor close below the viewer, seen at a slant: its left half a face in one colour, red, its
+  # right half a face showing the tile, and beyond them a wall in one colour, green. The viewer is
+  # turned a little, so no side runs straight across. Where the middle of each face lands is asked
+  # every pass and kept in x0 and y0 (the red half), x1 and y1 (the tile) and x2 and y2 (the wall).
+  # With +data+ the place is declared from points: and faces:, its names as a JSON file gives them.
+  def self.color_and_picture_floor(data: false)
+    points = [[-1.2, -0.5, 2.4], [0.0, -0.5, 2.4], [1.2, -0.5, 2.4], [1.2, -0.5, 0.4], [0.0, -0.5, 0.4],
+              [-1.2, -0.5, 0.4], [-1.2, 0.5, 2.4], [1.2, 0.5, 2.4], [-0.5, -0.5, 1.2], [0.5, -0.5, 1.2],
+              [0.0, 0.0, 2.4]]
+    red = [0, 1, 4, 5]
+    tiled = [1, 2, 3, 4]
+    wall = [6, 7, 2, 0]
+    corners = [[0, 0], [8, 0], [8, 8], [0, 8]]
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: TILE
+      if data
+        place :room, points: points, faces: [{ points: red, color: "red" },
+                                             { points: tiled, picture: "tile", on_picture: corners },
+                                             { points: wall, color: :green }]
+      else
+        place :room do
+          points.each { |spot| point(*spot) }
+          face(*red, color: :red)
+          face(*tiled, picture: :tile, on_picture: corners)
+          face(*wall, color: rgb(0, 31, 0))
+        end
+      end
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      eye.turn :left, by: 8
+      x0 = 0
+      y0 = 0
+      x1 = 0
+      y1 = 0
+      x2 = 0
+      y2 = 0
+      game_loop do
+        clear_screen :black
+        draw_place :room, seen_by: eye
+        left = screen_spot(:room, 8, seen_by: eye)
+        x0 = left.x
+        y0 = left.y
+        right = screen_spot(:room, 9, seen_by: eye)
+        x1 = right.x
+        y1 = right.y
+        far = screen_spot(:room, 10, seen_by: eye)
+        x2 = far.x
+        y2 = far.y
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A wall of two squares two wholes ahead, the left one a face in one colour, red (x 0 to 119),
+  # and the right one a door showing a picture (x 120 to 239), whose slot is pointed each pass at
+  # door picture 0, green, door picture 1, blue, and at a number that is not one of the place's
+  # pictures, which is passed over. `drawn` is the number of the pass last drawn.
+  def self.color_beside_changing_door
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      image :door0, width: 8, height: 8, data: Array.new(64, :green)
+      image :door1, width: 8, height: 8, data: Array.new(64, :blue)
+      hall = place :hall do
+        face point(-2.0, 1.0, 2.0), point(0.0, 1.0, 2.0), point(0.0, -1.0, 2.0), point(-2.0, -1.0, 2.0), color: :red
+        face point(0.0, 1.0, 2.0), point(2.0, 1.0, 2.0), point(2.0, -1.0, 2.0), point(0.0, -1.0, 2.0),
+             picture: :door0, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]]
+        pictures :door1
+      end
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      passes = 0
+      drawn = 0
+      game_loop do
+        clear_screen :black
+        change_picture :hall, slot: :door0, to: (passes % 3) + hall.picture_number(:door0)
+        draw_place :hall, seen_by: eye, perspective: :none
+        drawn = passes
+        passes += 1
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # The colour of the door on pass +pass+ of color_beside_changing_door.
+  def self.door_beside_color(pass) = [:green, :blue, :blue][pass % 3]
+
+  # The square face (x 60 to 179, y 20 to 139) in one colour, white, lit by the shading at +light+.
+  def self.lit_color_square(light:)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      shading :fade, colors: SHADES, levels: SHADE_LEVELS
+      place :wall, shading: :fade do
+        face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 2.0), point(1.0, -1.0, 2.0), point(-1.0, -1.0, 2.0),
+             color: :white, light: light
+      end
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop do
+        clear_screen :black
+        draw_place :wall, seen_by: eye
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # The tests of a face in one colour, kept once for each console's test of places.
+  module OneColorFaceTests
+    def test_a_face_in_one_colour_is_drawn_in_it_beside_a_face_showing_a_picture_close_and_at_a_slant
+      [false, true].each do |data|
+        played = game_player.run(PlaceGames.color_and_picture_floor(data: data), frames: 3)
+        screen = played.screen
+        how = data ? "from data" : "by calls"
+
+        assert_block_of(shown(:red), screen, played[:x0], played[:y0], "the floor's left half, #{how}")
+        assert_block_of(shown(:green), screen, played[:x2], played[:y2], "the far wall, #{how}")
+        tiles = PlaceGames::TILE.map { |color| shown(color) }
+        assert_includes tiles, screen.pixel(played[:x1], played[:y1]), "the floor's right half shows the tile, #{how}"
+      end
+    end
+
+    def test_a_face_in_one_colour_keeps_it_while_the_door_beside_it_changes_pictures
+      (2..8).each do |frames|
+        played = game_player.run(PlaceGames.color_beside_changing_door, frames: frames)
+        pass = played[:drawn]
+
+        assert_equal shown(:red), played.screen.pixel(60, 80), "the face in one colour, pass #{pass}"
+        assert_equal shown(PlaceGames.door_beside_color(pass)), played.screen.pixel(180, 80), "the door, pass #{pass}"
+      end
+    end
+
+    def test_a_face_in_one_colour_is_lit_by_the_places_shading
+      bright = game_player.run(PlaceGames.lit_color_square(light: 1.0), frames: 2).screen.pixel(119, 79)
+      dim = game_player.run(PlaceGames.lit_color_square(light: 0.5), frames: 2).screen.pixel(119, 79)
+
+      assert_equal shown(:white), bright
+      assert_operator dim & 0x1F, :<, bright & 0x1F, "half light is darker"
+      assert_operator dim & 0x1F, :>, 0, "and not black"
+    end
+
+    # The 5 by 5 pixels round +x+, +y+ are all +color+.
+    private def assert_block_of(color, screen, x, y, what)
+      block = (-2..2).flat_map { |down| (-2..2).map { |across| screen.pixel(x + across, y + down) } }
+      assert_equal [color], block.uniq, "#{what}, round (#{x}, #{y})"
+    end
+  end
+
   # The tests that a face drawn through a window hugging it is the face drawn on the whole screen, cut
   # to the window, kept once for each console's test of places, which includes them.
   module WindowHuggingTests

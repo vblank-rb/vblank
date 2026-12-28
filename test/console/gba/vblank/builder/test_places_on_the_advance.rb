@@ -464,4 +464,5 @@ class TestPlacesOnTheAdvance < Minitest::Test
   # Faces through windows hugging them. The Advance's cartridge passes over a face outside its window
   # in its own fill (Backends::GBA::Faces#emit_skip_face_outside_edges).
   include PlaceGames::WindowHuggingTests
+  include PlaceGames::OneColorFaceTests
 end

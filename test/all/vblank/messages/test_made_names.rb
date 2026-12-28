@@ -81,6 +81,7 @@ class TestMadeNames < Minitest::Test
     picked_cells: { number: 2 },
     blit_routine: { form: "see_through" },
     object_room_search: { part: :freed, room: :ball_room },
+    color_face: { color: 31 },
   }.freeze
 
   def test_every_kind_of_name_is_in_the_samples

@@ -370,6 +370,13 @@ module VBlank
       # A picture is where an unexpected color usually comes from, because nobody typed it —
       # so say which picture, not just which color.
       def unplaceable_message(bitmap, value)
+        if color_face_picture?(bitmap.name)
+          color = name_for(value & 0x7FFF)
+          return "A face of a place has the color #{color}, which the screen does not show. A screen given " \
+                 "`colors:` shows those colors and no others. To fix this, add #{color} to that list, or give the " \
+                 "face a color that is in it."
+        end
+
         "The picture :#{bitmap.name} holds the color #{name_for(value & 0x7FFF)}, which the " \
           "screen does not show. A screen given `colors:` shows those colors and no others, so " \
           "either add this one to that list or use a picture drawn from the colors already in it."
@@ -386,8 +393,14 @@ module VBlank
 
       def describe_color(value, roots)
         picture = picture_holding(value, roots)
-        picture ? "#{name_for(value)} (in the picture :#{picture})" : name_for(value)
+        return name_for(value) unless picture
+        return "#{name_for(value)} (on a face of a place)" if color_face_picture?(picture)
+
+        "#{name_for(value)} (in the picture :#{picture})"
       end
+
+      # Is +name+ the picture of a face in one color, which the game never named?
+      def color_face_picture?(name) = Messages::MadeNames.read(name)&.first == :color_face
 
       # Say :magenta rather than #7C1F where the color has a name people write.
       def name_for(value) = Graphics::Color.name_for(value)

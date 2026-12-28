@@ -12,15 +12,18 @@ verb here; the entries after it tell each one in full.
 A first-person view of a place built from flat faces, seen from a spot the game chooses. The words:
 a **place** is points in space and the faces that join them; a **point** is three numbers, across
 (x, to the right), up (y) and ahead (z); a **face** is a flat side joining three or four points in
-order, with a **picture** on it; a face's **corners** say where on its picture each of its points
+order, with a **picture** on it or in one **color**; a face's **corners** say where on its picture each of its points
 falls; a **viewer** is the spot the place is seen from and which way it faces (three arrows of length
 one, **right**, **up** and **ahead**). Worked example: `test/console/gba/vblank/builder/test_places_on_the_advance.rb`.
 
 ## Declaring a place
 
 - `place :cube do … end` → the place — declare a place. Inside the block, `point x, y, z` makes a
-  point and returns its number, and `face a, b, c, d, picture: :crate, on_picture: [[0, 0], [64, 0],
-  [64, 64], [0, 64]]` joins three or four points with a picture. `on_picture:` is one `[across, down]`
+  point and returns its number, and `face a, b, c, d, color: :red` joins three or four points with a
+  side of one color: a name, a hex string, or a number `rgb` or `rgb8` gives. No picture is needed.
+  `face a, b, c, d, picture: :crate, on_picture: [[0, 0], [64, 0],
+  [64, 64], [0, 64]]` joins them with a picture instead. A face has a color or a picture, not both
+  (a friendly error). `on_picture:` is one `[across, down]`
   for each point, in the picture's own pixels and in the same order. **The picture repeats past its
   edges like wallpaper**, so a corner can fall at 200 on a picture 64 pixels wide, or at -70, and the
   picture's width and height must each be 1, 2, 4, 8, 16, 32, 64, 128 or 256 pixels (a friendly error
@@ -29,14 +32,17 @@ one, **right**, **up** and **ahead**). Worked example: `test/console/gba/vblank/
   -8191 to 8191 picture pixels. The place is written into the cartridge as it is declared (or read
   from the data pack, below) and does not change shape as the game runs. **Each face shows its picture through a slot**, one for each picture
   the place lists, named after it; a place declared in a scene or a `part` the game starts over shows
-  each slot its own picture again. Friendly errors: neither a block nor data (the next entry), no faces, a face of other than three or
+  each slot its own picture again. A face of one color is not among them: it has no name or number
+  for `change_picture`, and it changes no other picture's number. It costs a picture of one pixel for
+  each color in the game, and takes `light:` and `shading:` as a picture's face does. Friendly errors: neither a block nor data (the next entry), no faces, a face of other than three or
   four points, a point the place does not have, a picture that is not declared, `on_picture:` that does
   not give one spot for each point, a number out of range, a name with two underscores in a row or one
   at its end, and a second place of the same name.
 - **A place from data**, as a game reads a level from a file: `place :mine, points: [[x, y, z], ...],
   faces: [{ points: [0, 1, 2, 3], picture: :rock, on_picture: [[0, 0], [64, 0], [64, 64], [0, 64]],
   light: 0.5 }, ...]`, with no block. Each face is a hash of what `face` takes, its points by their
-  number in `points:` (from 0); `light:` may be left out. `pictures: %i[rock moss]` lists pictures
+  number in `points:` (from 0); `light:` may be left out. A face in one color has `color:` in place
+  of `picture:` and `on_picture:`, and a color name may be a string. `pictures: %i[rock moss]` lists pictures
   first, as `pictures` does in a block (it works beside a block too), so a face can name its picture
   by its number among them (`picture: 1`), as a level file numbers its pictures; `face` in a block
   takes a number the same way. `shading:` works as for a block. The place is the one the same `point`
