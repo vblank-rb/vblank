@@ -101,17 +101,21 @@ module VBlank
                             "one picture pixel away from where the other consoles put them. In perspective, the " \
                             "processor cuts a face into rectangles, and the picture is exact at the corners of each " \
                             "rectangle. The rectangles are small where the face is near and at a slant. They are " \
-                            "narrow in the direction where the distance changes. Thus the picture of a face with no " \
-                            "light is approximately three pixels or less from its exact place. On a lit face it is " \
-                            "approximately four pixels or less. With `perspective: :every_pixel`, both are " \
-                            "approximately two pixels or less, and the faces are cut into more rectangles, which " \
-                            "draws slower. If a `draw_place` line of a place asks for `:every_pixel`, all the lines " \
-                            "of that place with no light are cut so. If a face of a `perspective: :none` line meets " \
-                            "a face in perspective, single pixels of the background can show along their edge. The " \
-                            "picture of a near wall stays on the wall as the view turns. A face that is far " \
+                            "narrow in the direction where the distance changes. Thus the picture of a face is " \
+                            "approximately three pixels or less from its exact place, lit or not. With " \
+                            "`perspective: :every_pixel` it is approximately two pixels or less. The faces are then " \
+                            "cut into more rectangles, and a place seen close takes approximately 30% more of the " \
+                            "processor's time. If one `draw_place` line of a place asks for `:every_pixel`, all the " \
+                            "lines of that place are cut so. If a face of a `perspective: :none` line meets a face " \
+                            "in perspective, single pixels of the background can show along their edge. On a line " \
+                            "that `rom.profile` lists as slower, the picture can be approximately four pixels from " \
+                            "its exact place (two pixels for `:every_pixel`). The picture of a near wall stays on " \
+                            "the wall as the view turns. A face that is far " \
                             "away or seen straight on is cut into few rectangles or none. The graphics chip lights a " \
                             "face, as the console's own games did: it makes each picture pixel darker by the light, " \
-                            "which changes smoothly across the face. If the shading makes each colour darker evenly, " \
+                            "which changes smoothly across the face. Where the light on a small part of a face " \
+                            "changes by less than the screen can show, that part is drawn in one shade, which is " \
+                            "faster. If the shading makes each colour darker evenly, " \
                             "a pixel is mostly one level or less from the shading's colour. If the shading changes " \
                             "colours in another way, the pixel is the picture's colour made darker. With " \
                             "`perspective: :none`, the light of a large face that leans can be many levels off. Cut " \

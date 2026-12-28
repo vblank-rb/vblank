@@ -5,7 +5,7 @@ require "stringio"
 
 # What lighting a place costs on the PlayStation, measured in Beetle PSX (Diagnostics::PS1Profiler). A
 # game of the console's day lit its walls with a shading of many levels, its own fade tables, and light
-# that fell off steeply down a corridor; the chip shaded each triangle itself (PS1::FacePieces), so a
+# that fell off steeply down a corridor; the chip shaded each triangle itself, so a
 # wall crossing most of the levels cost about what it cost unlit.
 class TestPS1LitPace < Minitest::Test
   # Thirty-two levels: level 31 is each colour as it is, each level below a thirty-second darker.
@@ -92,7 +92,7 @@ class TestPS1LitPace < Minitest::Test
   end
 
   # The most cycles a pass of the lit wall may take.
-  MOST_LIT_CYCLES = 480_000
+  MOST_LIT_CYCLES = 330_000
 
   # The most cycles a pass of the lit balls may take: under half a frame.
   MOST_BALLS_CYCLES = 225_000
