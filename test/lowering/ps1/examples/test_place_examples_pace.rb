@@ -27,12 +27,12 @@ class TestPlaceExamplesPaceOnThePlayStation < Minitest::Test
 
   # The most of a frame the processor may be at work for in a pass of the lit corridor: what was
   # measured with a little room.
-  MOST_LIT_BUSY = 0.9
+  MOST_LIT_BUSY = 0.6
 
   # Standing at the start of the corridor, the lamp's ring of walls lit and the rest dimmer: lit, a
   # pass takes the frames the corridor drawn unlit takes, and the processor's time stays within its
-  # budget. The budget is its own, not a share of the unlit one: near faces with no light are cut
-  # into pieces by the maths chip (PS1::NearPieces), and lit ones on the processor.
+  # budget. The budget is its own, not a share of the unlit one: near faces are cut into pieces by
+  # the maths chip (PS1::NearPieces), lit ones with a light for each corner of a piece as well.
   def test_the_lit_corridor_runs_as_fast_as_unlit_and_within_its_budget
     lit = profile(LitCorridor)
     unlit = profile(LitCorridor, lit: false)
