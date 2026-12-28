@@ -107,8 +107,10 @@ module VBlank
                             "away or seen straight on is cut into few rectangles or none. The graphics chip lights a " \
                             "face, as the console's own games did: it makes each picture pixel darker by the light, " \
                             "which changes smoothly across the face. If the shading makes each colour darker evenly, " \
-                            "a pixel is one level or less from the shading's colour. If the shading changes colours " \
-                            "in another way, the pixel is the picture's colour made darker."),
+                            "a pixel is mostly one level or less from the shading's colour. If the shading changes " \
+                            "colours in another way, the pixel is the picture's colour made darker. With " \
+                            "`perspective: :none`, the light of a large face that leans can be many levels off. Cut " \
+                            "such a face into faces of 64 pixels or less on screen."),
           clear_screen: works,
           inside: works,
           grid: works,
@@ -395,8 +397,9 @@ module VBlank
           "`shows: #{layer.shows.value}, shows_behind: #{layer.behind.value}`"
         end
 
-        # What .claude/dsl/playstation.md says: every answer, in the order ANSWERS gives them, and
-        # what the PlayStation's build does not make yet — +not_yet+, the lowering's own list of the
+        # What .claude/dsl/playstation.md says: how a PlayStation game looks and what a scene
+        # affords (ps1_style.rb), then every answer, in the order ANSWERS gives them, and what the
+        # PlayStation's build does not make yet. +not_yet+ is the lowering's own list of the
         # program's kinds it refuses for now, by what they are part of (Kit#answers_page).
         def self.reference(not_yet: {})
           <<~MARKDOWN
@@ -406,8 +409,13 @@ module VBlank
             `vblank build`, which makes a program for each console, or `--console ps1` for the
             PlayStation's alone) is the same game on another machine: a 320×240 screen (`screen_width`,
             `screen_height`), pictures drawn by its graphics chip, colours of fifteen bits and lists of
-            256. The build makes a PS-X EXE, the file an emulator or a loader on a real console runs. Every
-            verb has one of three answers there:
+            256. The build makes a PS-X EXE, the file an emulator or a loader on a real console runs.
+
+            #{LOOK}
+            #{budget_words}
+            ## What every verb does
+
+            Every verb has one of three answers on a PlayStation:
 
             - **works** — the same game, played the same way.
             - **partly** — the verb works, but for the parts listed under it.

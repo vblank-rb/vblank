@@ -12,4 +12,5 @@ require_relative "answers/color"    # The Game Boy Color's answers
 require_relative "answers/snes"     # The Super Nintendo's answers
 require_relative "answers/genesis"  # The Sega Genesis's answers
 require_relative "answers/ps1"      # The PlayStation's answers
+require_relative "answers/ps1_style" # How a PlayStation game looks, and what a scene affords
 require_relative "answers/dos"      # DOS's answers

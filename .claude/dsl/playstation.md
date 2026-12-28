@@ -4,8 +4,121 @@ A game built for the PlayStation too (`VBlank.game "NAME", consoles: %i[gba ps1]
 `vblank build`, which makes a program for each console, or `--console ps1` for the
 PlayStation's alone) is the same game on another machine: a 320×240 screen (`screen_width`,
 `screen_height`), pictures drawn by its graphics chip, colours of fifteen bits and lists of
-256. The build makes a PS-X EXE, the file an emulator or a loader on a real console runs. Every
-verb has one of three answers there:
+256. The build makes a PS-X EXE, the file an emulator or a loader on a real console runs.
+
+## What a PlayStation game looks like
+
+A PlayStation game is a 3D scene seen by a camera, unless its author asks for a flat one. Give
+it the console's own look:
+
+- Few faces and corners that show: a round thing of 8 to 12 `sides:`, a board of flat squares.
+- Plain colors or small pictures (16, 32 or 64 pixels a side), lit from above.
+- Corners that move by a pixel as the camera moves. The console draws them that way, so leave them.
+- Pictures that bend a little on a face that leans away.
+
+### What a scene is made of
+
+- `screen :bitmap, tear_free: true` is a picture of 320 × 240. On each pass: `clear_screen`, then
+  the places, then the text.
+- `place` holds shapes: `box`, `disc` and `ball`, or `point` and `face` for a shape of your own.
+  Each takes a `color:` or a `picture:` (an `image`; a `ball` takes a color only). `box`, `disc`
+  and `ball` come lit. For light that changes across a face, give the place a `shading`.
+- `viewer` is the camera. `orbit` circles a spot, `glide_to` moves to another view and `look_at`
+  turns to a thing that moves.
+- `draw_place :name, seen_by: eye` draws a place. Make each thing that moves (a piece, a cursor
+  square) a place of its own, and draw each copy of it with `at:` and `facing:`.
+- `draw_text` and `draw_number` after the places are on top of the scene. `screen_spot` gives the
+  pixel where a point of the scene shows, for a mark or a label.
+- `places.md` tells each of these in full.
+
+### Rules of the drawing
+
+- What is drawn later covers what was drawn before, however far away each is. Draw far things
+  first: keep the camera on one side of the board, or choose the order from where it is (`eye.spot`).
+- A place with pictures or a shading is drawn in perspective unless the call says otherwise. That
+  keeps its pictures and light in place, and costs many times more on a face that is large on screen.
+  So cut a big floor or wall into faces of 64 pixels or less on screen, and write `perspective: :none`
+  on its `draw_place`: cheap, and it looks almost the same. Name no perspective for a larger face
+  whose picture or light changes across it, or for a face that itself goes from dark to full light.
+  A place of plain colors with no shading is drawn with `:none` already.
+- In a spot picked between two Arrays (`turn == 0 ? red_view : white_view`), write every number as
+  a fraction: `0.0`, not `0`.
+- A face with a picture can show dots along its edges.
+
+### A complete example
+
+A board, sixteen pieces, a camera that swings from side to side and a line of text:
+
+```ruby
+Board = VBlank.game "BOARD", consoles: %i[ps1] do
+  screen :bitmap, tear_free: true
+
+  place :board do
+    box size: [8, 0.4, 8], at: [0, -0.2, 0], color: :orange # its top is at height 0
+    8.times do |row|
+      8.times do |column|
+        next if (row + column).even?
+
+        left = column - 4
+        near = row - 4
+        face point(left, 0, near + 1), point(left + 1, 0, near + 1),
+             point(left + 1, 0, near), point(left, 0, near), color: :gray
+      end
+    end
+  end
+  place(:red) { disc radius: 0.4, height: 0.2, sides: 10, color: :red }
+  place(:white) { disc radius: 0.4, height: 0.2, sides: 10, color: :white }
+
+  eye = viewer :eye, at: [-4, 6, -6]
+  eye.look_at [0, 0, 0]
+  to_right = true
+
+  game_loop do
+    if to_right
+      eye.glide_to [4, 6, -6], looking_at: [0, 0, 0], frames: 180
+    else
+      eye.glide_to [-4, 6, -6], looking_at: [0, 0, 0], frames: 180
+    end
+    to_right = !to_right unless eye.gliding?
+
+    clear_screen :black
+    draw_place :board, seen_by: eye
+    # The camera stays on the near side of the board, so the far rows are drawn first.
+    4.times do |k|
+      left = (2 * k) - 3.5
+      draw_place :white, at: [left, 0, 3.5], seen_by: eye
+      draw_place :white, at: [left + 1, 0, 2.5], seen_by: eye
+      draw_place :red, at: [left, 0, -2.5], seen_by: eye
+      draw_place :red, at: [left + 1, 0, -3.5], seen_by: eye
+    end
+    draw_text "RED TO PLAY", :center, 8, :white
+  end
+end
+```
+
+### What a scene affords
+
+A pass of the game loop that fits in one frame gives 60 pictures a second, and one that takes two
+gives 30. Plan with these, counting the faces turned to the camera (a closed shape shows about
+half of its faces):
+
+| in one pass | 60 a second | 30 a second |
+|---|---|---|
+| straight faces, about 15 pixels across | 500 | 1000 |
+| straight faces, about 45 pixels across | 180 | 400 |
+| faces in perspective, about 15 pixels across | 400 | 800 |
+| faces in perspective, about 45 pixels across | 25 | 60 |
+| `draw_place` calls, each of a small `box` | 80 | 180 |
+
+A straight face is a plain color in a place with no shading, or any face drawn with
+`perspective: :none`. A face in perspective has a picture or a shading and is drawn without that.
+Each row is a scene of one kind alone: a scene of two kinds shares the frame between them. A board
+of 64 squares, 24 discs of 12 sides and a moving camera take under half a frame. `vblank profile`
+tells what a game takes.
+
+## What every verb does
+
+Every verb has one of three answers on a PlayStation:
 
 - **works** — the same game, played the same way.
 - **partly** — the verb works, but for the parts listed under it.
@@ -44,7 +157,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `change_picture` — works: every picture the place lists is in video memory from the start, so a change copies nothing.
 - `shading` — works: a shading is data in the program.
 - `screen_spot` — works: the processor turns and projects the point, as the drawing of a place does.
-- `draw_place` — works: it draws as on the other consoles. The PlayStation's maths chip turns and projects the corners for a line that it can take, and the processor does this for the other lines. `rom.profile` lists the slower lines and tells you why. The graphics chip fills each face, by its own rules. Thus some pixels of a face's picture are one pixel or one picture pixel away from where the other consoles put them. In perspective, the processor cuts a face into rectangles, and the picture is exact at the corners of each rectangle. The rectangles are small where the face is near and at a slant. They are narrow in the direction where the distance changes. Thus the picture is approximately four pixels or less from its exact place (two pixels for `perspective: :every_pixel`), and the picture of a near wall stays on the wall as the view turns. A face that is far away or seen straight on is cut into few rectangles or none. The graphics chip lights a face, as the console's own games did: it makes each picture pixel darker by the light, which changes smoothly across the face. If the shading makes each colour darker evenly, a pixel is one level or less from the shading's colour. If the shading changes colours in another way, the pixel is the picture's colour made darker.
+- `draw_place` — works: it draws as on the other consoles. The PlayStation's maths chip turns and projects the corners for a line that it can take, and the processor does this for the other lines. `rom.profile` lists the slower lines and tells you why. The graphics chip fills each face, by its own rules. Thus some pixels of a face's picture are one pixel or one picture pixel away from where the other consoles put them. In perspective, the processor cuts a face into rectangles, and the picture is exact at the corners of each rectangle. The rectangles are small where the face is near and at a slant. They are narrow in the direction where the distance changes. Thus the picture is approximately four pixels or less from its exact place (two pixels for `perspective: :every_pixel`), and the picture of a near wall stays on the wall as the view turns. A face that is far away or seen straight on is cut into few rectangles or none. The graphics chip lights a face, as the console's own games did: it makes each picture pixel darker by the light, which changes smoothly across the face. If the shading makes each colour darker evenly, a pixel is mostly one level or less from the shading's colour. If the shading changes colours in another way, the pixel is the picture's colour made darker. With `perspective: :none`, the light of a large face that leans can be many levels off. Cut such a face into faces of 64 pixels or less on screen.
 - `clear_screen` — works: the same as on the Advance.
 - `inside` — works: the same as on the Advance.
 - `grid` — works: the same as on the Advance.

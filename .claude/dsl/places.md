@@ -373,21 +373,27 @@ a corridor whose lamp flickers.
   a flicker), a fraction from a list the place has, one for each point, all 0 at the start. A
   corner's light is its face's `light:` plus its point's, held to 0..1.
 - `draw_place :hall, seen_by: eye, lit: false` draws a lit place unlit, as its pictures are.
-- The levels step evenly across a face whatever the `perspective:`. A light of 0.5 with 8 levels is
-  level 4. Every lit colour is in the tear-free screen's 256 colours, so a shading of many colours
-  takes room there.
+- On the Advance the levels step evenly across a face whatever the `perspective:`. On the
+  PlayStation the light of a large face depends on it (under "Each console"). A light of 0.5 with 8
+  levels is level 4. Every lit colour is in the tear-free screen's 256 colours, so a shading of many
+  colours takes room there.
 - **Each console**: the Advance looks each pixel up in a table the build makes from the shading, so
   every pixel is exactly the colour the shading gives. A lit pixel costs one load more than an unlit
   one: about two thirds again the unlit fill's cost with `:none`, and about half again in
-  perspective. A game that lights no place carries none of it. The PlayStation lights a
-  face the way its own games did: its graphics chip shades each triangle, carrying a colour at each
-  corner from the corner's light and multiplying every texel's red, green and blue by the colour it
-  steps across the triangle. So the light falls smoothly rather than in the shading's steps, and a lit face
-  costs about what it does unlit however many levels its shading has and however steeply its light
-  falls. Where the shading darkens each colour evenly (a game's fade tables), a pixel is within a level
-  of the shading's colour; a shading that does anything else (a tint, a fog) is drawn as the colour
-  made darker. Any picture can be lit there; a picture given as numbers is its colours made darker, as
-  the chip shades by colour and reads no tables.
+  perspective. A game that lights no place carries none of it. The PlayStation lights a face the way
+  its own games did: its graphics chip shades each triangle, carrying a colour at each corner from
+  the corner's light and multiplying every texel's red, green and blue by the colour it steps across
+  the triangle. So the light falls smoothly rather than in the shading's steps, and a lit face costs
+  about what it does unlit however many levels its shading has and however steeply its light falls.
+  Where the shading darkens each colour evenly (a game's fade tables), a pixel is mostly within a
+  level of the shading's colour. The chip shades a face as two triangles, so a large face that
+  leans, drawn with `perspective: :none`, can be many levels off where its light changes across it.
+  In perspective the face is cut into pieces and the light holds. Cut a big floor or wall into faces
+  of 64 pixels or less on screen, and `:none` holds it too. A face lit at two opposite corners alone
+  can be levels off either way, until it is cut into faces that each carry a part of the change. A
+  shading that does anything else (a tint, a fog) is drawn as the colour made darker. Any picture
+  can be lit there; a picture given as numbers is its colours made darker, as the chip shades by
+  colour and reads no tables.
 
 ## How it is drawn
 
