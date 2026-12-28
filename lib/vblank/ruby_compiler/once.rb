@@ -200,8 +200,7 @@ module VBlank
         record = @builder.made_once(key) do
           reads = []
           # A line of its own for `proc`, so the block keeps the line and column it was written at.
-          source = "proc \\\n#{' ' * block.location.start_column}#{block.slice}.call"
-          made = run_as_setup(node, source, block.location.start_line - 1, site, reads)
+          made = run_as_setup(node, block.location.start_line - 1, site, reads) { |text| "proc \\\n#{' ' * block.location.start_column}#{text}.call" }
           @places.note_made(made, made_path(block))
           SetupOnce.new(made: made, marks: [], answer_key: answer_key.with(reads: reads))
         end
@@ -257,9 +256,8 @@ module VBlank
           return now
         end
 
-        source = "#{' ' * written.location.start_column}#{written.slice}"
         reads = []
-        made = run_as_setup(node, source, written.location.start_line, site, reads)
+        made = run_as_setup(node, written.location.start_line, site, reads) { |text| "#{' ' * written.location.start_column}#{text}" }
         # Ruby works the right side out again on the next pass.
         unless made
           @places.share_make_once(@self, name, place(node))
@@ -312,9 +310,8 @@ module VBlank
           return kept
         end
 
-        source = "#{' ' * written.location.start_column}#{written.slice}"
         reads = []
-        made = @places.making_item(hash, name) { run_as_setup(node, source, written.location.start_line, site, reads) }
+        made = @places.making_item(hash, name) { run_as_setup(node, written.location.start_line, site, reads) { |text| "#{' ' * written.location.start_column}#{text}" } }
         # Ruby works the right side out again on the next pass.
         return logical_write_item(node) unless made
 
@@ -371,19 +368,22 @@ module VBlank
         key if [Symbol, Integer, String].any? { |kind| key.is_a?(kind) }
       end
 
-      # Runs +source+ (Ruby, written at +line+ of the walk's file) as setup code: in the binding of
-      # the game block, or of the part whose method the walk is in, with the pass's known locals in
-      # it. Where the once at +site+ is one Ruby runs as the game plays (it reaches a played place,
+      # Runs the code of the once at +node+ as setup code: in the binding of the game block, or of
+      # the part whose method the walk is in, with the pass's known locals in it. The block given is
+      # handed the text of that code, and gives the Ruby to run from +line+ of the walk's file on.
+      #
+      # Where the once at +site+ is one Ruby runs as the game plays (it reaches a played place,
       # or changes one setup made), the build stops to start again with it marked (MadeAsPlayed),
       # with setup's parts put back. The fields make-onces set that it reads go in +read+ (AnswerKey#reads).
-      def run_as_setup(node, source, line, site, read)
+      def run_as_setup(node, line, site, read)
         binding = setup_binding
         reads = SetupWatch.reads_of(once_code(node))
         roots = []
         reason = played_reach(node, reads, binding, roots, read)
         reached = @places.reach(roots)
         reason ||= @places.played_in(reached)&.then { |found| "reaches #{found}, which the game changes as it plays" }
-        reason ||= allow_list_reason(node, binding)
+        list = allow_list(node, binding)
+        reason ||= list.reason(once_code(node))
         before = @self.equal?(@builder) ? reached : reached.merge(@places.reach([[@self, [:self]]]))
         reason = known_once_reason(reason)
         made_as_played!(node, site, before, reason) if reason
@@ -398,7 +398,10 @@ module VBlank
           begin
             # The game's own code, read from its file, run as setup runs it: what `once` means.
             @builder.noting_verb_error do
-              SetupWatch.new(@places, place(node), read).watching { @builder.keeping_array_settings { binding.eval(source, @found.file, line) } } # rubocop:disable Security/Eval -- setup code the game wrote
+              watch = SetupWatch.new(@places, place(node), read)
+              @builder.keeping_array_settings do
+                watch.run(once_code(node), binding, @found.file, line, methods: list.methods_that_can_run) { |text| yield text }
+              end
             end
           rescue ReachesPlayed => e
             reason = e.reason
@@ -444,15 +447,14 @@ module VBlank
       # The code of the once or the make-once at +node+ that runs as setup.
       def once_code(node) = node.is_a?(Prism::CallNode) ? node.block : node.value
 
-      # Why the once at +node+, whose setup code would run in +binding+, does what only the game
-      # playing can do, read from its code (OnceAllowList), or nil where it may run while the game
-      # builds.
+      # What reads the code of the once at +node+, whose setup code would run in +binding+, for why
+      # it does what only the game playing can do (OnceAllowList#reason).
       #
       # An item's `||=` has none of the calls that hand a block on: no test yet holds an item made
       # through a block to Ruby's answer.
-      def allow_list_reason(node, binding)
+      def allow_list(node, binding)
         OnceAllowList.new(builder: @builder, self_object: @self, nesting: @found.nesting, blocks: !node.is_a?(Prism::IndexOrWriteNode),
-                          outer: ->(name) { local_held(name, binding) }, missing: [PLAYED_LOCAL, NOT_A_LOCAL]).reason(once_code(node))
+                          outer: ->(name) { local_held(name, binding) }, missing: [PLAYED_LOCAL, NOT_A_LOCAL])
       end
 
       # Why the once at +node+ whose tree reads +reads+ (SetupWatch::Reads), to run in +binding+, is made as

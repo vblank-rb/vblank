@@ -76,7 +76,9 @@ makes it played at once.
 While the block runs, each method and block of a game file it enters is held to the same rule by
 its own tree (RubyCompiler::SetupWatch, a TracePoint that skips VBlank's own methods): a played
 local or a played field of its `self` it names, and what the locals, fields, constants, globals
-and class variables it names hold. A method of VBlank's that the block reaches through `super`
+and class variables it names hold. The trace is on the methods that OnceAllowList found the block can
+call, where no other can run, and on the whole process where one may (see
+[Watching setup](watching-setup.md)). A method of VBlank's that the block reaches through `super`
 or a verb is not looked at: VBlank's code reads no place of the game's, and where it calls back
 into the game's own code, that code is a frame of a game file and is held to the rule.
 A verb of the builder or a handle's method that answers a value the game works out (`pressed(:a)`)

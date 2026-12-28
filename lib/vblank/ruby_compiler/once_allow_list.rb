@@ -72,6 +72,20 @@ module VBlank
       # Where Ruby's own library is, whose methods are written in Ruby and are not the game's.
       RUBY_LIBRARY = RbConfig::CONFIG.fetch("rubylibdir").dup.freeze
 
+      # The classes of Ruby's own that a value of a once can be.
+      RUBYS_KINDS = [NilClass, TrueClass, FalseClass, Integer, Float, String, Symbol, Array, Hash, Range,
+                     Enumerator, Enumerator::ArithmeticSequence].freeze
+
+      # What the methods of CORE, and a String with a value in it, ask of the values they are
+      # handed, by names that no line of the once has: how a value compares, adds and counts on,
+      # how it keys a Hash, how it turns into words, a number or an Array, whether it is nil, what a
+      # Hash gives for a key it lacks, and how many a Range holds.
+      ASKED_BY_RUBY = %i[== === eql? hash <=> < <= > >= + - succ each coerce
+                         to_s to_str to_i to_int to_f to_a to_ary to_hash
+                         initialize_copy initialize_dup initialize_clone
+                         respond_to? respond_to_missing? method_missing
+                         default size nil?].freeze
+
       # The verbs that declare something the cartridge holds, run where the once is.
       DECLARATIONS = %i[image mirror upside_down colors color rgb rgb8 table define_sound song songs sound_effects
                         sample instrument font tiles tile_pictures].freeze
@@ -148,6 +162,10 @@ module VBlank
         @fields = {}
         @field_reads = []
         @entered = []
+        @made_kinds = []
+        @asked_verb = false
+        @asked_names = []
+        @calls_missed = false
       end
 
       # Why the code at +node+ must run as the game plays (words that follow "It"), or nil where it is on the list.
@@ -163,18 +181,60 @@ module VBlank
         end
       end
 
+      # Every method of the game's that can run when the code #reason let through does, for a watch
+      # to be set on those alone (SetupWatch#run). Nil where such a watch would miss something:
+      #
+      # - VBlank's code may call the game's own with what a verb is handed (`table :hills, Hills.new`
+      #   asks the game's object for its numbers), and no line that was read shows that call.
+      # - An object of a class kept in a room is not played while the code that makes it runs, and
+      #   the watch knows it by its `initialize`, which can be Ruby's own (a Struct's).
+      # - A call can run another method than the one that was read. The reading takes an item of a
+      #   list for a thing of its class, and a String for one like any other, and that one item or
+      #   String can have a method of its own. A constant can come from the game's `const_missing`,
+      #   which runs again when the once does. And a value can be nil, false or a Float where it was
+      #   taken for something else (#game_method_of_rubys_missed?).
+      def methods_that_can_run
+        return if @asked_verb || @calls_missed || @made_kinds.any? { |kind| @builder.room_class?(kind) }
+
+        methods = @entered.map { |each| each.key.first }.uniq
+        methods unless game_method_of_rubys_missed?(methods)
+      end
+
       private
 
       def disallow!(words) = throw(:disallowed, words)
+
+      # Did the game give one of Ruby's own classes a method that the once may call, and that is not
+      # among +methods+, those that were read?
+      #
+      # A value the reading takes for a thing of one class can be another at two kinds of place, and
+      # is one of Ruby's own there: nil, where a list has no such item or no line set the name, and
+      # another of the classes that answer the same methods of CORE (false for true, a Float for an
+      # Integer). On Ruby's own classes a call by any name the once has runs none of the game's code
+      # unless the game gave them a method of that name. Ruby's code calls some by itself
+      # (ASKED_BY_RUBY).
+      def game_method_of_rubys_missed?(methods)
+        (@asked_names | ASKED_BY_RUBY).any? { |name| rubys_methods_of_game(name).any? { |found| !methods.include?(found) } }
+      end
+
+      # The methods called +name+ that the game gave Ruby's own classes, or what those include.
+      def rubys_methods_of_game(name)
+        @builder.compiled_places.rubys_methods_of_game(name) do
+          having = RUBYS_KINDS.select { |kind| kind.method_defined?(name) || kind.private_method_defined?(name) }
+          having.map { |kind| kind.instance_method(name) }.uniq.select { |found| game_method?(found) }
+        end
+      end
 
       # Every read of a local or field met before a line that set it another way read something else.
       def check_assumed!(reads)
         reads.each { |key, type| same?(type, yield(key)) or disallow!("reads `#{Array(key).last}`, set to more than one kind of thing") }
       end
 
-      # The Type of +object+, a value setup holds.
+      # The Type of +object+, a value setup holds. Ruby's own code reads inside a String, and by a
+      # method of the String's own where it has one.
       def known(object)
         kind = Kernel.instance_method(:class).bind_call(object)
+        @calls_missed ||= kind == String && own_methods?(object, kind)
         Type.new(kind, object, Module === object || !Ractor.shareable?(object) ? :held : :fixed, known_item(object, kind)) # rubocop:disable Style/CaseEquality -- any value
       end
 
@@ -184,7 +244,21 @@ module VBlank
 
         items = kind == Hash ? object.values : object
         classes = items.map { |item| Kernel.instance_method(:class).bind_call(item) }.uniq
-        classes.one? && items.all? { |item| Ractor.shareable?(item) } ? Type.new(classes.first, ANY, :fixed, nil) : nil
+        return nil unless classes.one? && items.all? { |item| Ractor.shareable?(item) }
+
+        @calls_missed ||= items.any? { |item| own_methods?(item, classes.first) }
+        Type.new(classes.first, ANY, :fixed, nil)
+      end
+
+      # Has +object+, a +kind+, a method of its own, public or private, that others of its class do
+      # not have?
+      def own_methods?(object, kind)
+        return true unless Kernel.instance_method(:singleton_methods).bind_call(object).empty?
+
+        Kernel.instance_method(:private_methods).bind_call(object, false).any? do |name|
+          !kind.private_method_defined?(name) ||
+            Kernel.instance_method(:method).bind_call(object, name).owner != kind.instance_method(name).owner
+        end
       end
 
       def of(kind, held = :fixed, item = nil) = Type.new(kind, ANY, held, item)
@@ -446,7 +520,9 @@ module VBlank
       # The constant +name+ seen from code written inside +nesting+ (innermost first), as Ruby finds it.
       def constant(nesting, name)
         nesting.each { |scope| return scope.const_get(name, false) if scope.const_defined?(name, false) }
-        (nesting.first || Object).const_get(name)
+        scope = nesting.first || Object
+        @calls_missed ||= !scope.const_defined?(name)
+        scope.const_get(name)
       rescue NameError
         disallow!("names `#{name}`, which is not set yet")
       end
@@ -615,8 +691,10 @@ module VBlank
       end
 
       # The UnboundMethod a call of +name+ on +receiver+ reaches. Kernel's `method` is bound by hand, so an
-      # object that has a `method` of its own is not asked.
+      # object that has a `method` of its own is not asked. Every call is looked up here, so here is
+      # where the names the once calls are noted.
       def method_of(receiver, name)
+        @asked_names |= [name]
         return InitializeWatch.unwrapped(receiver.kind.instance_method(name)) if ANY.equal?(receiver.object)
 
         Kernel.instance_method(:method).bind_call(receiver.object, name).unbind
@@ -644,6 +722,7 @@ module VBlank
       # A routine's body is game code, walked where the routine is called, so the once does
       # not run it: only the name is given here, and the routine is declared as the once runs.
       def declaration(name, block, frame)
+        @asked_verb = true
         return nil if name == :func
 
         DECLARATIONS.include?(name) or disallow!("asks the game's `#{name}`, which is not a verb that only declares")
@@ -830,6 +909,8 @@ module VBlank
       # `new` of +kind+: a game class whose `initialize` is read with the object as made, a Struct or Data, or an
       # Array or Hash.
       def new_type(kind, positional, keywords, block, frame)
+        @made_kinds << kind
+        @asked_names |= [:new]
         made = of(kind, :made)
         # Ruby's own `new`, or the compiler's stand-in for it that takes an Array's settings off (ArraySettings).
         rubys = ruby_new?(kind)

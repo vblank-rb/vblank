@@ -505,6 +505,7 @@ module VBlank
         @chosen_owners = {}
         @chosen_entry_labels = {} # what the game writes for a Hash's entry that has a chosen name
         @chosen_made = Set.new
+        @rubys_methods_of_game = {}
         # What the builder holds before the game's setup runs is VBlank's own.
         @builders_own = builder.instance_variables.to_set.freeze
       end
@@ -512,6 +513,11 @@ module VBlank
       # +name+, for a variable that is no setup local's, or a name like it where one of a game block's is
       # named that: a place of setup keeps the name the game gave it, whichever the walk meets first.
       def name_beside_setup(name) = @roots.any? { |root| @root_names.fetch(root).include?(name) } ? :"#{name}_here" : name
+
+      # The methods called +name+ that the game gave Ruby's own classes, found by the block the
+      # first time this reading asks (OnceAllowList). Kept here and not by Source.remembered, which
+      # would hold every reading in memory until the build ends.
+      def rubys_methods_of_game(name) = @rubys_methods_of_game[name] ||= yield
 
       # Each room this build made for an Array (ArrayRoom).
       def array_rooms = @array_rooms.values

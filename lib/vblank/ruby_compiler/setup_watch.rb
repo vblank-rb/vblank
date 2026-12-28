@@ -5,15 +5,16 @@ module VBlank
     # What a once's block is watched for while it runs as setup code (Once#run_as_setup), beyond
     # what its own tree names: the game's own methods and blocks it runs, and the verbs it asks.
     #
-    # Before the block runs, the once is held to what its own code can reach (Once#played_reach):
-    # if that holds a played place, the once is made as the game plays. A method or block of the
-    # game's that the block calls can reach more, through what its own tree names. So the block
-    # runs under a TracePoint, and each method or block of a game file it enters is held to the
-    # same rule: a played local of setup or played field of its `self` that the tree names, or a local,
-    # field, constant, global or class variable it names that holds something reaching a played
-    # place. A call that finds places or objects by a name or a value given (`send`, `const_get`) is
-    # never run: OnceAllowList plays the once before. VBlank's own methods are not looked at: the verbs
-    # reach no place of the game's, and where one calls back into the game's code, that is a frame of its own.
+    # Before the block runs, the once is held to what its own code can reach (Once#played_reach): if
+    # that holds a played place, the once is made as the game plays. A method or block of the game's
+    # that the block calls can reach more, through what its own tree names. So the block runs under
+    # a TracePoint (#run says what it is set on), and each method or block of a game file it enters
+    # is held to the same rule: a played local of setup or played field of its `self` that the tree
+    # names, or a local, field, constant, global or class variable it names that holds something
+    # reaching a played place. A call that finds places or objects by a name or a value given
+    # (`send`, `const_get`) is never run: OnceAllowList plays the once before. VBlank's own methods
+    # are not looked at: the verbs reach no place of the game's, and where one calls back into the
+    # game's code, that is a frame of its own.
     #
     # A field a make-once sets is nil to Ruby until that runs, so what the code reads of one is noted, and one
     # that may still be nil makes the once played (Places#share_make_once): by a method of the game's, whose
@@ -23,7 +24,8 @@ module VBlank
     # that is no `var` line's) is one Ruby asks on a pass, so it makes the once played too.
     #
     # Method: dynamic analysis under a TracePoint, of what a block runs beyond what its own tree
-    # names.
+    # names, set only on the methods that a call graph made first has in it (OnceAllowList). The
+    # block's own inner blocks are told of by a call put into their text (source instrumentation).
     class SetupWatch
       # Read in a tree: the locals and the instance variables it names, the names it looks up where
       # it is (+looked_up+: constants, globals, class variables, each as written), whether it names
@@ -102,6 +104,32 @@ module VBlank
                   self_named: found[:self_named], by_name: found[:by_name])
       end
 
+      # Runs the setup code of a once in +binding+, as what +file+ has from +line+ on, and gives
+      # what it gives. +code+ is its tree: the block of the once, or the right side of a make-once.
+      # The block given makes the Ruby to run out of that tree's text. Raises Once::ReachesPlayed
+      # as #watching does.
+      #
+      # ### Where the trace is set
+      #
+      # A trace of the whole process marks every method there is, and Ruby never takes the marks off
+      # (docs/plain-ruby-compiler/watching-setup.md). So the trace is set on +methods+ alone, where
+      # those are all of the game's that can run (OnceAllowList#methods_that_can_run). It is set on
+      # the whole process where +methods+ is nil, and where a watched field may be read by a method
+      # written in C, which has nothing to set a trace on.
+      #
+      # The blocks of the once itself are made anew each time it runs, and a trace on each would
+      # cost a build all that YJIT has compiled. So their text is given a call that tells of their
+      # start (#telling_text).
+      def run(code, binding, file, line, methods:)
+        return watching { binding.eval(yield(code.slice), file, line) } if methods.nil? || @watched.any? # rubocop:disable Security/Eval -- setup code the game wrote
+
+        watching_methods(methods) { binding.eval(yield(telling_text(code)), file, line) } # rubocop:disable Security/Eval -- setup code the game wrote
+      end
+
+      # Tells the watch that runs now that a block of its once starts on +line+ of +file+, with the
+      # names of +binding+. Gives nil, as a block with nothing in it does.
+      def self.block_starts(binding, file, line) = Ractor.current[RUNNING].block_starts!(binding, file, line)
+
       # Runs the block, raising Once::ReachesPlayed where the code it runs reaches a played place or
       # asks a verb what the game works out.
       def watching(&)
@@ -110,7 +138,55 @@ module VBlank
         TracePoint.new(*events) { |point| refuse_played_event!(point) }.enable(target_thread: Thread.current, &)
       end
 
+      # Holds the block that starts on +line+ of +file+ to the played places (.block_starts asks).
+      def block_starts!(binding, file, line)
+        refuse_played_frame!(BlockStart.new(path: file, lineno: line, event: :b_call, method_id: nil, self: binding.receiver, binding: binding))
+        nil
+      end
+
       private
+
+      # The start of a block, as a TracePoint would tell of it.
+      BlockStart = Data.define(:path, :lineno, :event, :method_id, :self, :binding)
+
+      # Where a Ractor keeps the watch whose once runs in it now.
+      RUNNING = :vblank_ruby_compiler_setup_watch
+
+      # Runs the block as #watching does, with the trace set on +methods+ and the blocks written in
+      # them, and with this the watch that .block_starts tells.
+      #
+      # The trace is not told what a method answers: only a verb of VBlank's answers what the game
+      # works out, and none runs here.
+      def watching_methods(methods)
+        thread = Thread.current
+        # A method is traced once a build.
+        kept = methods.map do |method|
+          KeptTraces.current.watch(method, :call, :b_call) { |point| refuse_played_event!(point) if Thread.current.equal?(thread) }
+        end
+        Ractor.current[RUNNING] = self
+        yield
+      ensure
+        Ractor.current[RUNNING] = nil
+        kept&.each(&:disable)
+      end
+
+      # The text of +code+ with a call of .block_starts first in each block, on the block's own
+      # line.
+      def telling_text(code)
+        text = code.slice.b
+        from = code.location.start_offset
+        blocks_in(code).sort_by { |block| -block_body_start(block) }.each do |block|
+          text.insert(block_body_start(block) - from, "::VBlank::RubyCompiler::SetupWatch.block_starts(::Kernel.binding, __FILE__, #{block.location.start_line});")
+        end
+        text.force_encoding(code.slice.encoding)
+      end
+
+      def blocks_in(code)
+        inside = code.compact_child_nodes.flat_map { |child| blocks_in(child) }
+        code.is_a?(Prism::BlockNode) ? [code, *inside] : inside
+      end
+
+      def block_body_start(block) = (block.body&.location || block.closing_loc).start_offset
 
       def refuse_played_event!(point)
         note_made_here!(point)
@@ -121,7 +197,8 @@ module VBlank
         point.event == :return ? refuse_played_verb_answer!(point) : refuse_played_frame!(point)
       end
 
-      # A method or block of the game's: what its tree reads, held to the build's played places.
+      # A method or block of the game's, at +point+ (a TracePoint, or a BlockStart): what its tree
+      # reads, held to the build's played places.
       def refuse_played_frame!(point)
         reads = frame_reads(point) or return
         receiver = point.self

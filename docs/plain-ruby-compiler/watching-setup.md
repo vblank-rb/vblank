@@ -90,12 +90,12 @@ of Wolfenstein 3D.
 | 6 | `PerFrameVerbs` | What are the block's variables? | The block: 55 | Same, set once |
 | 7 | `ReadingVerbs`, scenes | What does `initialize` begin with? | Each one: 40 | Same, set once |
 | 8 | `KeptPlaces`, `ReadingVerbs` | What does the caller hold? | Process: 689 | Caller: 1.7 M |
-| 9 | `SetupWatch` | Does a `once` block read what is played? | Process: 0 | Process: 0 |
+| 9 | `SetupWatch` | Does a `once` block read what is played? | Process: 0 | Its methods: 0 |
 | 10 | `MachineReads` | Does unpacking read `ENV`? | Process: 25 | Process: 25 |
 | 11 | `OutsideState`, `InitializeWatch` | A fallback, where a wrapper fails | Both: 0 | Both: 0 |
 
 A count of 0 means the game has no such line. Number 10 runs only in a build that compiles the
-unpacking. Numbers 1, 2 and 8 still set a trace over the whole process in the games that need one:
+unpacking. Numbers 1, 2, 8 and 9 still set a trace over the whole process in the games that need one:
 "What was done" says which. M is a million. Number 8 now counts lines of the calling methods, many
 more events than before, and they cost a build of 140 s about 0.6 s. A trace over the whole process
 costs far more by its marks than by its events.
@@ -116,7 +116,8 @@ Can each be answered with no trace, or with a narrow one?
 - **6, the block's variables:** a call could be written into the block. The trace is narrow.
 - **7, scenes:** a module placed in front of `initialize` could tell. The trace is narrow.
 - **8, the caller's variables: yes.** A trace on that one method will do, or a debug inspector.
-- **9, a `once` block: no.** It must see each call.
+- **9, a `once` block: a narrow one, for most.** It must see each call, and the build has already
+  read which methods the block should call. Where that reading can be wrong, no.
 - **10, unpacking:** a hook on the objects it asks about could tell.
 - **11, the fallbacks:** already the rare case.
 
@@ -130,6 +131,33 @@ reached `game_loop`. `BelowLoop` now reads the statements after the loop from th
 call on the way out is a plain statement, Ruby can only go on with those. The trace is set when the
 loop is inside a block or a loop, when something other than `func` or `scene` follows, or when the
 game wrote its own `func` or `scene`.
+
+**The watch on a `once` is set on the methods it can call.** Before a `once` runs, `OnceAllowList`
+reads every line it can reach, and refuses one with a call it cannot follow to one `def`. So the
+build has a list of the methods that can run, and `SetupWatch` sets its trace on those. The blocks
+written in the `once` itself are new each time it runs, and a trace on one throws away what YJIT has
+compiled. So a call that tells of the block's start is put into its text, and no `once` has a trace of
+its own.
+
+The list can be wrong, because the reading guesses the class of a value, and a call on a value of
+another class can run another method. These are the guesses it makes, and with each the trace goes
+over the whole process, as before, where the guess can matter:
+
+- **An item of a list that never changes is a plain thing of its class.** One item can have a method
+  of its own (`def LAMP.frames`), and then the build watches everything.
+- **A String is like any other.** Ruby's own code compares and joins Strings, and one String can have a
+  method of its own (`def TITLE.==(other)`). Then the build watches everything.
+- **A value is not nil, and `true` stands for both `true` and `false`.** An item past the end of a list
+  is nil, and an Integer can be a Float. That matters only where the game gave one of Ruby's own
+  classes a method, of a name that the `once` calls or that Ruby calls by itself (`to_s`, `<=>`,
+  `==`, `size`). Only such a name counts: a game or a gem may give nil other methods.
+- **A constant stays what it was when it was read.** One that the game's `const_missing` works out is
+  worked out again as the `once` runs.
+
+Three more cases need the whole process, because no line that was read shows what must be watched: the
+`once` asks one of VBlank's verbs, whose code may call the game's; it makes, at any depth, an object of a
+class the game also makes as it plays; or it may read a field that another `||=` sets, which a reader
+written in C can do.
 
 **A trace on the game's own code is set once a build.** A build runs the game's block again until it
 finds nothing new, and each round set the same traces. `KeptTraces` sets each once and gives it a
