@@ -272,7 +272,7 @@ module VBlank
         # call (IR::SelfCalls).
         saved_number: Kind.new(spelling: "__saved_%{variable}", parts: { variable: ANY }, words: nil),
         # What a full room of objects does on a game built by the plain Ruby compiler
-        # (RubyCompiler::RoomSearch).
+        # (RubyCompiler::FullRoom).
         object_room_search: Kind.new(spelling: "__object_room_%{part}_%{room}", parts: { part: "freed|loop", room: ANY },
                                      words: lambda do |parts|
                                        if parts[:part] == "freed"

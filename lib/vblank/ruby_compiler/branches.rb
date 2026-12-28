@@ -444,17 +444,18 @@ module VBlank
       # `case` at +node+: its subject worked out once, as it is then (Order), then each `when` in turn.
       def case_of(node, wanted:)
         subject = node.predicate ? taken(value(node.predicate)) : NO_SUBJECT
-        return nil if !wanted && scenes_picked?(node, subject)
+        return nil if !wanted && dispatch_scenes_picked(node, subject)
 
         refuse_scene_case!(node, subject, wanted) if calls_scene?(node)
         case_clauses(node, node.conditions, subject, node.else_clause, wanted)
       end
 
-      # Does the `case` at +node+ pick scenes by +subject+, a number: each `when` whole numbers, or constants of
-      # them, and one `call` of a scene? Recorded as the one dispatch that runs scenes, where it does.
-      def scenes_picked?(node, subject)
+      # Records the `case` at +node+ as the one dispatch that runs scenes, where it picks them by
+      # +subject+, a number: each `when` whole numbers, or constants of them, and one `call` of a
+      # scene. Gives whether it did.
+      def dispatch_scenes_picked(node, subject)
         return false unless node.else_clause&.statements.nil? && node.conditions.all? { |clause| scene_clause?(clause) }
-        return fixed_scenes_picked?(node, subject) if subject.is_a?(Integer) || subject.is_a?(Symbol)
+        return dispatch_fixed_scenes_picked(node, subject) if subject.is_a?(Integer) || subject.is_a?(Symbol)
         return false unless subject.is_a?(Order::Taken)
 
         # The subject itself, never a copy of it: nothing is recorded between where it was read and this dispatch, so
@@ -469,7 +470,7 @@ module VBlank
       # changes it): Ruby runs the scene the `when` names, so the dispatch is recorded too, over a
       # variable (FixedPicks). A value the line writes out (`case 0`) stays the chain of tests, as
       # does a `case` none of whose `when` holds the value: it runs nothing (#note_case_miss).
-      def fixed_scenes_picked?(node, subject)
+      def dispatch_fixed_scenes_picked(node, subject)
         return false if [Prism::IntegerNode, Prism::SymbolNode].any? { |kind| node.predicate.is_a?(kind) }
 
         picked = node.conditions.map { |clause| [clause.conditions.map { |each| value(each) }, called_name(clause)] }

@@ -487,7 +487,7 @@ module VBlank
         note_start(member, record.items&.size, record.settings.capacity, multiple_of: record.settings.multiple_of)
         note_memory_ask(record.settings, @pools.words_of(member))
         array = PooledArray.new(self, base, member: member, record: record)
-        array.fill(items)
+        array.replace(items)
         @makings << @builder.statement_mark.last
         array
       end
@@ -734,7 +734,7 @@ module VBlank
         (making ? @pool.fills : @pool.pushes) << @builder.statement_mark.last
       end
 
-      def drop(from)
+      def remove_end!(from)
         left = stepped(size - 1)
         if from == :front
           @builder.repeat(left) { |at| move_item(at, at + 1) }
@@ -758,7 +758,7 @@ module VBlank
         @pool.items[item_at(to)] = read_number(from)
       end
 
-      def compact
+      def compact!
         kept = @builder.hidden_variable(:copy)
         kept.write_value(0)
         @builder.repeat(size) do |at|
@@ -771,7 +771,7 @@ module VBlank
       end
 
       # The Array made here, holding +items+, or nothing.
-      def fill(items)
+      def replace(items)
         items = (items || []).map { |item| apart_from_rows(item) }
         set_size(items.size) unless known_size
         return if empty_for_good?

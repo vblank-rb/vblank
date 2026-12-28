@@ -595,7 +595,7 @@ module VBlank
         return true if made.equal?(other)
 
         outside = @comparing || 0
-        if compares_itself?(node, made) || compares_itself?(node, other) || outside >= Methods::MOST_CALLS_DEEP
+        if can_hold_own_class?(node, made) || can_hold_own_class?(node, other) || outside >= Methods::MOST_CALLS_DEEP
           refuse_not_built!(node, "`#{relation}` of two #{kind} objects that can hold others of their own class")
         end
         begin
@@ -751,7 +751,7 @@ module VBlank
 
       # Can +made+, a Struct or Data in a room, hold another of its class, in a member or in what a
       # member holds? Ruby compares such objects to any depth, which the walk, written out, has not.
-      def compares_itself?(node, made)
+      def can_hold_own_class?(node, made)
         made = slot_of_setup_object(made, node) if room_object?(made)
         return false unless made?(made) && made.in_room?
 

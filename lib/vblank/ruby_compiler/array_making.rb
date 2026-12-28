@@ -80,7 +80,7 @@ module VBlank
         refuse_kept_items!(record.node, items, kinds)
         room = @builder.made_arrays.make_room(record, kinds.uniq)
         items.each { |item| accept_item(record.node, room, item) }
-        room.fill(items)
+        room.replace(items)
         room
       end
 

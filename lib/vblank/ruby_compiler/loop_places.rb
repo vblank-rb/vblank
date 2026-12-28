@@ -66,7 +66,7 @@ module VBlank
       def loop_places_below(index, count)
         return nil if @ruby_compiler_places.known?(Places::UnprovenLoop.new(index: index, proof: :below))
 
-        count.is_a?(Integer) ? count : PerFrameVerbs::MOST_PLACES
+        count.is_a?(Integer) ? count : PerFrameVerbs::FIRST_NUMBER_PAST_INT32
       end
 
       # The node counting the loop, where it is the size of an Array: a list's length, or the size cell of a row.

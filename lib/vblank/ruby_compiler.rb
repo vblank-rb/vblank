@@ -104,7 +104,7 @@ require_relative "ruby_compiler/exits"            # Leaving a method or block pa
 require_relative "ruby_compiler/making"           # Objects made in per-frame code
 require_relative "ruby_compiler/object_room"      # The room of many slots a class's objects live in
 require_relative "ruby_compiler/array_memory"      # Which memory a room is in, from its Arrays' `fast:`
-require_relative "ruby_compiler/room_search"      # What a room does when every slot is held
+require_relative "ruby_compiler/full_room"        # What a room does when every slot is held
 require_relative "ruby_compiler/array_calls"      # What per-frame code asks of an Array
 require_relative "ruby_compiler/array_records"    # A frozen Array of records read as a table for each field
 require_relative "ruby_compiler/object_array_calls" # What per-frame code asks of an Array of the game's objects

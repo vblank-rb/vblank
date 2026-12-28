@@ -251,16 +251,17 @@ module VBlank
       # The Site of +target+, a node of the game's file +path+, by where it starts.
       def site_of(path, target)
         found = []
-        collect(program(path), [], [], false, found) { |node| same_node?(node, target) }
+        collect_sites(program(path), [], [], false, found) { |node| same_node?(node, target) }
         found.first
       end
 
       def collect_calls(node, name, found)
-        collect(node, [], [], false, found) { |each| each.is_a?(Prism::CallNode) && each.name == name }
+        collect_sites(node, [], [], false, found) { |each| each.is_a?(Prism::CallNode) && each.name == name }
       end
 
-      # Each node under +node+ the block picks, as a Site. +walked+ is whether a block a walk reads is around it.
-      def collect(node, scopes, nesting, walked, found, &wanted)
+      # Adds each node under +node+ the block picks to +found+, as a Site. +walked+ is whether a
+      # block a walk reads is around it.
+      def collect_sites(node, scopes, nesting, walked, found, &wanted)
         found << Site.new(call: node, scopes: scopes.reverse, nesting: nesting.reverse, walked: walked) if wanted.call(node)
         if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
           nesting = [*nesting, [nesting.last, node.constant_path.slice].compact.join("::")]
@@ -268,7 +269,7 @@ module VBlank
         scopes = [*scopes, node] if Source::SCOPES.any? { |kind| node.is_a?(kind) }
         walks = node.is_a?(Prism::CallNode) && WALKED.include?(node.name) && own_call?(node)
         node.compact_child_nodes.each do |child|
-          collect(child, scopes, nesting, walked || (walks && child.equal?(node.block)), found, &wanted)
+          collect_sites(child, scopes, nesting, walked || (walks && child.equal?(node.block)), found, &wanted)
         end
       end
 
@@ -360,7 +361,7 @@ module VBlank
       # The call whose block is +block+, a block of the game's file +path+: a block in setup is always handed to a call.
       def owner_call(path, block)
         found = []
-        collect(program(path), [], [], false, found) { |node| node.is_a?(Prism::CallNode) && !node.block.nil? && same_node?(node.block, block) }
+        collect_sites(program(path), [], [], false, found) { |node| node.is_a?(Prism::CallNode) && !node.block.nil? && same_node?(node.block, block) }
         found.first.call
       end
 

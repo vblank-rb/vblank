@@ -42,8 +42,8 @@ module VBlank
         refuse_unkept!(right, place)
         refuse_zero!(builder, right, place) if name == :/ || REMAINDERS.include?(name)
         case name
-        when :+ then sum(builder, left, name, right, place) { |one, other| one + other }
-        when :- then sum(builder, left, name, right, place) { |one, other| one - other }
+        when :+ then add_or_subtract(builder, left, name, right, place) { |one, other| one + other }
+        when :- then add_or_subtract(builder, left, name, right, place) { |one, other| one - other }
         when :* then product(builder, left, right, place)
         when :/ then quotient(builder, left, right, place)
         else as_fraction(builder, left, name, place) % as_fraction(builder, right, name, place)
@@ -82,7 +82,7 @@ module VBlank
 
       # The block's answer of +left+ and +right+. Where one is a known fraction, the number is held to what
       # the answer fits, and the sum is right even where the number alone wraps.
-      def sum(builder, left, name, right, place)
+      def add_or_subtract(builder, left, name, right, place)
         known = [left, right].find { |side| side.is_a?(Float) }
         return yield(as_fraction(builder, left, name, place), as_fraction(builder, right, name, place)) unless known
 

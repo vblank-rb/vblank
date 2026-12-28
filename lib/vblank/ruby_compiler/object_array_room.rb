@@ -75,7 +75,7 @@ module VBlank
       end
 
       # The item at +from+ (:front or :back) let go of and dropped; the Array holds one.
-      def drop(from)
+      def remove_end!(from)
         let_go_at(from == :front ? 0 : size - 1)
         super
       end

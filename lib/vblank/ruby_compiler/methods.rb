@@ -1192,7 +1192,8 @@ module VBlank
       # it holds from the next build on. (No line is named for a refusal: where a handle given later
       # has no name to keep, the field is read as the last one the walk met.)
       def keep_which_handle(variable, node)
-        return unless Kinds.unset_handle_for?(variable, self, nil)
+        Kinds.note_unwritten_read(variable, self, nil)
+        return unless Kinds.unset_handle_for?(variable, self)
 
         variable.become_choice!(variable.fixed_field.seen, place(node))
       end

@@ -556,7 +556,7 @@ module VBlank
       end
 
       # The item at +from+ (:front or :back) dropped; the Array holds one.
-      def drop(from) = [@list, @absent, @tag, *@slot_lists].compact.each { |list| from == :front ? list.shift : list.pop }
+      def remove_end!(from) = [@list, @absent, @tag, *@slot_lists].compact.each { |list| from == :front ? list.shift : list.pop }
 
       # Every item dropped.
       def clear
@@ -567,7 +567,7 @@ module VBlank
       end
 
       # The nils taken out, the items after each moved up.
-      def compact
+      def compact!
         kept = @builder.hidden_variable(:copy)
         kept.write_value(0)
         @builder.repeat(size) do |at|
@@ -579,7 +579,7 @@ module VBlank
         end
         dropped = @builder.hidden_variable(:copy)
         dropped.write_value(size - kept)
-        @builder.repeat(dropped) { drop(:back) }
+        @builder.repeat(dropped) { remove_end!(:back) }
       end
 
       # A test of whether any item is nil.

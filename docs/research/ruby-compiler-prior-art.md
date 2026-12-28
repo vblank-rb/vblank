@@ -384,7 +384,7 @@ changes in play, no interval can say so. ABCD is the method to read then.
 
 ### 9. Objects and Arrays made in play, with no heap
 
-*Files: `making.rb`, `object_room.rb`, `room_search.rb`, `array_room.rb`, `array_pools.rb`,
+*Files: `making.rb`, `object_room.rb`, `full_room.rb`, `array_room.rb`, `array_pools.rb`,
 `array_making.rb`, `row_liveness.rb`.*
 
 **The methods.** There are three, and we use all three.

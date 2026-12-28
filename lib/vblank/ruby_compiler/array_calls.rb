@@ -1661,7 +1661,7 @@ module VBlank
       # `compact!` at +node+. What it gives, the Array or nil where no item was, is no value a place keeps.
       def compact_array(node, room)
         refuse_not_built!(node, "The answer of `compact!`") unless unused?(node)
-        room.compact if room.or_nil? && !room.empty_for_good?
+        room.compact! if room.or_nil? && !room.empty_for_good?
         nil
       end
 
@@ -1728,7 +1728,7 @@ module VBlank
       # in variables of its own with the byte beside it, before the Array drops it.
       def keep_mixed_item(room, item, from, site)
         kept = copy_mixed_item(item)
-        room.drop(from)
+        room.remove_end!(from)
         kept
       end
 
@@ -1754,7 +1754,7 @@ module VBlank
         from = name == :pop ? :back : :front
         if unused?(node)
           (!array_empty(room)).open_branch
-          room.drop(from)
+          room.remove_end!(from)
           @builder.close_branch
           return nil
         end
@@ -1763,7 +1763,7 @@ module VBlank
         if @builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?
           taken_item = item_where(node, room, !array_empty(room), dropped: true) do |value, absent, slots|
             store_item(room, from == :back ? room.size - 1 : 0, value, absent, slots)
-            room.drop(from)
+            room.remove_end!(from)
           end
           return note_nil_answer(taken_item, site)
         end
@@ -1773,7 +1773,7 @@ module VBlank
 
         kept = @builder.hidden_variable(:taken, like: item)
         kept.write_value(item)
-        room.drop(from)
+        room.remove_end!(from)
         note_array_answer(room, kept, site)
         @builder.mark_promoted(kept, @builder.promoted_sources(item))
       end

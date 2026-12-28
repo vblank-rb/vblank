@@ -26,7 +26,7 @@ module VBlank
     # spoiled by this, which nothing reads again: the game stops either way.
     #
     # Method: trial deletion of rings of counted objects, as Nim does, run only when a room is full.
-    class RoomSearch
+    class FullRoom
       # Two classes' rooms or more, or one, whose objects can hold each other in a loop, and each field
       # that leads from one to the next.
       Cycle = Data.define(:rooms, :fields)

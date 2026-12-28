@@ -133,7 +133,7 @@ module VBlank
         from = name == :pop ? :back : :front
         if unused?(node)
           (!array_empty(room)).open_branch
-          room.drop(from)
+          room.remove_end!(from)
           @builder.close_branch
           return nil
         end
@@ -141,7 +141,7 @@ module VBlank
         stop_where(array_empty(room)) { no_object_message(node, room, name) }
         slot = @builder.hidden_variable(:copy)
         slot.write_value(room.read_number(from == :back ? room.size - 1 : 0))
-        room.drop(from)
+        room.remove_end!(from)
         Kinds::Made.in_room(room.object_room, slot)
       end
 

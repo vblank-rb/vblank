@@ -2547,7 +2547,7 @@ module VBlank
       # The names of those made.
       def object_step_variable_names = @ruby_compiler_object_steps.values.map(&:name)
 
-      # Declares +name+, a routine of a full room's (RoomSearch), with the body the block records,
+      # Declares +name+, a routine of a full room's (FullRoom), with the body the block records,
       # once.
       def declare_room_routine(name, &) = @functions.key?(name) || declare_func(name, &)
 
@@ -2607,7 +2607,7 @@ module VBlank
         @ruby_compiler_part_places << place if own
         found = own ? @ruby_compiler_setup_parts.owners(key.name, setup_binding) : nil
         # A list a line gave back from what a method holds was made before it, in another part.
-        older = own && @ruby_compiler_setup_parts.existed_before?(key.name, setup_binding)
+        older = own && @ruby_compiler_setup_parts.ask_if_older(key.name, setup_binding)
         found = @ruby_compiler_setup_parts.older_object_unknown(key.name) if found.is_a?(Array) && older
         return found if found.is_a?(Array)
 
@@ -2618,12 +2618,12 @@ module VBlank
       end
 
       # Did the object the game block's local +name+ holds exist before the line that set it ran?
-      # Then it was made before, and keeps its owner. SetupParts#existed_before? answers from
+      # Then it was made before, and keeps its owner. SetupParts#ask_if_older answers from
       # whether a constructor the line called returned the object; for an Array, Hash, String or
       # Range, which a literal makes with no call to see, an object another local of the game block
       # reaches is older (Places#older_object_in_game_block?).
       def setup_object_older?(name)
-        found = @ruby_compiler_setup_parts.existed_before?(name, @ruby_compiler_setup_binding)
+        found = @ruby_compiler_setup_parts.ask_if_older(name, @ruby_compiler_setup_binding)
         found.nil? ? @ruby_compiler_places.older_object_in_game_block?(name) : found
       end
 
@@ -3425,7 +3425,7 @@ module VBlank
       private
 
       # One past the biggest number that a place of 32 bits holds: no sum below it has wrapped.
-      MOST_PLACES = IR::Int32::MAX + 1
+      FIRST_NUMBER_PAST_INT32 = IR::Int32::MAX + 1
 
       # #place_below, of the working-out +node+.
       def number_below(node)
@@ -3437,7 +3437,7 @@ module VBlank
           when :clamped then node.max.value + 1 if [node.min, node.max].all? { |each| each.kind == :int } && node.min.value.between?(0, node.max.value)
           when :binop then binop_below(node)
           end
-        below if below && below <= MOST_PLACES
+        below if below && below <= FIRST_NUMBER_PAST_INT32
       end
 
       def binop_below(node)
@@ -4007,14 +4007,14 @@ module VBlank
       end
 
       # Builds every routine, and then what a full room does, which reads every room the game's
-      # lines made (RoomSearch): its routines are built by the second call.
+      # lines made (FullRoom): its routines are built by the second call.
       def emit_bodies(emitted, default_screen_mode, holding_back: false)
         rehearse_bodies(default_screen_mode)
         late, others = @functions.partition { |name, _| @ruby_compiler_places.late_routine?(name.to_s.delete_prefix("_scene_").to_sym) }
         @functions.replace([*others, *late].to_h) unless late.empty?
         super(emitted, default_screen_mode, holding_back: holding_back)
         walk_late_loop
-        super(emitted, default_screen_mode, holding_back: holding_back) if RoomSearch.emit_full_room_code!(self, object_rooms)
+        super(emitted, default_screen_mode, holding_back: holding_back) if FullRoom.emit_full_room_code!(self, object_rooms)
         # The first call ends once every line of the game is walked.
         return unless holding_back
 

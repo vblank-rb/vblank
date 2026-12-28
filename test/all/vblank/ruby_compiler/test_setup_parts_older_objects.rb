@@ -85,7 +85,8 @@ class OlderObjectsBare < BasicObject
   def list = [0, 0]
 end
 
-# Which part an object a call with a block gave belongs to, when the object is older than the line (SetupParts#existed_before?).
+# Which part an object a call with a block gave belongs to, when the object is older than the line
+# (SetupParts#ask_if_older).
 class TestSetupPartsOlderObjects < Minitest::Test
   include RubyAnswers
 

@@ -37,12 +37,12 @@ module VBlank
     # the object in the pass it was taken in, so no local of the pass can have come by one through
     # it. So a chain of any length is let go of a link at a time, as the game makes objects, and
     # never in one long walk. A room found full first has every free slot of the rooms whose
-    # objects can hold its own let go of what it still holds (RoomSearch), so it is never full of
+    # objects can hold its own let go of what it still holds (FullRoom), so it is never full of
     # objects only freed ones hold.
     #
     # Objects that hold each other in a loop keep their slots for ever, as Ruby's would not
     # (decision E). Where a loop holds slots of a full room, the stop names it, and looking for one
-    # costs nothing until then (RoomSearch).
+    # costs nothing until then (FullRoom).
     #
     # ### A field that may be nil
     #
@@ -77,7 +77,7 @@ module VBlank
       WIDTHS = { number: :word, fraction: :word, flag: :byte, state: :byte, object: :word, choice: :word, words: :byte }.freeze
 
       # The pass a slot was last made or let go of in, where nothing it holds is left to let go of:
-      # one never taken, and one RoomSearch has been through.
+      # one never taken, and one FullRoom has been through.
       PASS_HOLDING_NOTHING = -1
 
       attr_reader :kind, :capacity, :field_kinds
@@ -367,7 +367,7 @@ module VBlank
       def held_room(name) = @builder.object_room_of(@held_kinds.fetch(name))
 
       # The stop where every slot is held: what happened, why it can, and the setting that gives
-      # the class more room. +loop_words+ name a loop of objects that holds slots of it (RoomSearch).
+      # the class more room. +loop_words+ name a loop of objects that holds slots of it (FullRoom).
       def full_message(place, loop_words = nil)
         "#{place}: The room for #{@kind.name} objects is full. It holds #{@capacity} of them, and this line makes one " \
           "more. #{"#{loop_words} " if loop_words}An object keeps its place in the room while a variable or a field holds it. " \
@@ -558,6 +558,7 @@ module VBlank
         return write_mixed_nil(name, slot, place) if value.nil? && mixed?(name)
         return write_mixed_fraction(name, slot, value, place) if field == :number && mixed_fraction?(name) && Kinds::Variable.fraction_value?(value)
         return note_mixed_fraction_given(name) if value.is_a?(Kinds::Mixed) && value.fraction? && field == :number && !mixed_fraction?(name)
+        note_nil_beside_two_kinds(name, field, value)
         return write_mixed(name, slot, value, place) if mixing?(name, field, value)
 
         given = value.is_a?(Kinds::OrNil) ? value.kind : Kinds.of(value)
@@ -613,10 +614,11 @@ module VBlank
       # of one: no loop, call or wait.
       HELD_AT_ONCE_KINDS = Set[*IR::Unchanging::PARTS.keys, :list_get, :list_set, :set, :add, :sub, :if, :else].freeze
 
-      # The made-on list's set of a slot just taken, +set+ in +container+, taken out where the first place to
-      # hold the object holds it before any line can look for a slot: held, the slot is not free whatever its
-      # made-on number says, and when the place lets go it sets that number to the pass. Only for a room
-      # whose objects hold none, where a full room's search (RoomSearch) reads the made-on list of held slots.
+      # The made-on list's set of a slot just taken, +set+ in +container+, taken out where the first
+      # place to hold the object holds it before any line can look for a slot: held, the slot is not
+      # free whatever its made-on number says, and when the place lets go it sets that number to the
+      # pass. Only for a room whose objects hold none, where a full room's search (FullRoom) reads
+      # the made-on list of held slots.
       def drop_made_on_set(set, container)
         lines = container.children
         at = lines.index { |line| line.equal?(set) } or return
@@ -924,14 +926,21 @@ module VBlank
       # Does writing +value+ into the field +name+, of kind +field+, make the field hold true or
       # false and a whole number at different times, or is it one that already does?
       def mixing?(name, field, value)
-        return false unless %i[flag number].include?(field) && Kinds::Variable.mixable?(value)
-
-        # A field that may be nil beside one kind and is given the other kind keeps all three, and
-        # the game is built again from the start knowing it.
-        @builder.note_mixed_nil(field_site(name)) if or_nil?(name) && (value.is_a?(Kinds::Mixed) || Kinds.of(value) != field)
-        !or_nil?(name) && (mixed?(name) || value.is_a?(Kinds::Mixed) || Kinds.of(value) != field)
+        !or_nil?(name) && flag_or_number?(field, value) && (mixed?(name) || other_kind?(field, value))
       end
-      private :mixing?
+
+      # Notes the field +name+, of kind +field+, where it may be nil and +value+ is of the other
+      # kind of true or false and a whole number: it keeps all three, and the game is built again
+      # from the start knowing it.
+      def note_nil_beside_two_kinds(name, field, value)
+        @builder.note_mixed_nil(field_site(name)) if or_nil?(name) && flag_or_number?(field, value) && other_kind?(field, value)
+      end
+
+      # Are a field of kind +field+ and +value+ each true or false, or a whole number?
+      def flag_or_number?(field, value) = %i[flag number].include?(field) && Kinds::Variable.mixable?(value)
+
+      def other_kind?(field, value) = value.is_a?(Kinds::Mixed) || Kinds.of(value) != field
+      private :mixing?, :note_nil_beside_two_kinds, :flag_or_number?, :other_kind?
 
       # +value+, true or false or a whole number or one that is either (Kinds::Mixed), written into
       # the field +name+ of the object in slot +slot+: the number, and the byte beside it that says
@@ -1198,7 +1207,7 @@ module VBlank
                                            "kept in a field of #{kind_words},")
       end
 
-      # What the last object of slot +found+ still holds, let go of, where RoomSearch has not.
+      # What the last object of slot +found+ still holds, let go of, where FullRoom has not.
       def let_go_of_freed_fields!(found)
         freed = @made_on[found] > PASS_HOLDING_NOTHING
         freed.open_branch

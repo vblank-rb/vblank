@@ -155,12 +155,12 @@ Kinds::RoomField). Decisions, each the one easiest to undo:
   free at once where nothing else holds it. So a chain is let go of a link at a time, with no
   recursion and no long walk in one pass. A room found full first has every freed object
   of the rooms that can hold its objects, through any number of fields, let go of what it holds,
-  round after round until a round frees nothing (RoomSearch#let_go_of_freed!, at most one round
+  round after round until a round frees nothing (FullRoom#let_go_of_freed!, at most one round
   for each slot and one more), and then looks for a slot again. A game with no object in a field
   has none of this.
 - **Decision E**: objects that hold each other in a loop keep their slots when nothing else holds them,
   where Ruby's collector would free them. When a room is full, and not before, the game looks for
-  such a loop among the objects that can hold the room's (RoomSearch#find_loop!): it takes each
+  such a loop among the objects that can hold the room's (FullRoom#find_loop!): it takes each
   field's hold off what it holds, so what is left with a holder is held by a place, marks what those
   and the objects of this pass reach, and what is left unreached is held by a loop alone. The stop
   then says that objects that hold each other in a loop keep places in the room, and names each field

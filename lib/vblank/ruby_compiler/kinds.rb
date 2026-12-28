@@ -49,9 +49,16 @@ module VBlank
       # (Choices), each a part setup made, and a call on it a branch on which, each side calling the
       # one it is. Is +variable+ a place that several scene bodies set to handles, which +body+ (a
       # Walk) reads without having set it (FixedField#unset_handle_for?)?
-      def self.unset_handle_for?(variable, body, place)
+      def self.unset_handle_for?(variable, body)
         held = variable.is_a?(NilVariable) ? variable.fixed_field : variable
-        held.is_a?(FixedField) && held.unset_handle_for?(body, place)
+        held.is_a?(FixedField) && held.unset_handle_for?(body)
+      end
+
+      # Notes that +body+ reads +variable+ at +place+, where it is such a place with one writer so
+      # far (FixedField#note_unwritten_read).
+      def self.note_unwritten_read(variable, body, place)
+        held = variable.is_a?(NilVariable) ? variable.fixed_field : variable
+        held.note_unwritten_read(body, place) if held.is_a?(FixedField)
       end
 
       def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite) || value.is_a?(DSL::Sprite) || value.is_a?(DSL::PackTilePictureGroup) || value.is_a?(DSL::StatusBar) || value.is_a?(DSL::Mark) || value.is_a?(DSL::Background)
@@ -148,15 +155,17 @@ module VBlank
 
         # Is this field set by several bodies to different handles, read now by +body+, a walk that
         # has not set it? Ruby gives the handle the body that ran last set; the walk can only give
-        # the last body built. A field set by one body alone is no such case. A read made before a
-        # second body sets the field is kept (+place+ names its line) and refused when that
-        # happens (#write), unless +place+ is nil.
-        def unset_handle_for?(body, place)
-          return false if @writers.empty? || @writers.key?(body)
+        # the last body built. A field set by one body alone is no such case.
+        def unset_handle_for?(body) = @shared && set_by_others_only?(body)
 
-          @unwritten_reads << place unless @shared
-          @shared
+        # Notes a read by +body+, which has not set the field, made before a second body sets it:
+        # refused when that happens (#write), naming +place+, its line, unless that is nil.
+        def note_unwritten_read(body, place)
+          @unwritten_reads << place if !@shared && set_by_others_only?(body)
         end
+
+        def set_by_others_only?(body) = !@writers.empty? && !@writers.key?(body)
+        private :set_by_others_only?
 
         def read = @held
 

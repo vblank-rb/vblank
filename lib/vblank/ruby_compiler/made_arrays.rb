@@ -205,7 +205,7 @@ module VBlank
 
       # The Array made again, holding +items+ (values of its kind or nil), worked out before it is
       # emptied.
-      def fill(items)
+      def replace(items)
         return if empty_for_good?
 
         items = items.map { |item| apart_from_items(item) }
@@ -342,7 +342,7 @@ module VBlank
 
         @lines_that_add = rooms.sum { |room| room.pushes.size } + pools.sum { |pool| pool.pushes.size + pool.fills.size }
         @found = {}.compare_by_identity
-        find(@program, [])
+        index_statements(@program, [])
         rooms.each do |room|
           room.note_taken_back! unless room.made_by.nil? || @found.key?(room.made_by)
           room.note_most_added(most_added(room))
@@ -382,10 +382,11 @@ module VBlank
 
       private
 
-      def find(node, around)
+      # Keeps what each statement under +node+ is inside, by statement (@found).
+      def index_statements(node, around)
         @found[node] = around
         inside = [*around, node]
-        node.statement_bodies.each { |child| find(child, inside) }
+        node.statement_bodies.each { |child| index_statements(child, inside) }
       end
 
       # The most times a statement in +around+ runs in a pass, or nil. +seen+ are the routines asked

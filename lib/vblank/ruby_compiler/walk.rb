@@ -759,7 +759,8 @@ module VBlank
         @builder.note_walking_body(self)
         @builder.note_routine_use(:local, node.name, place(node), node: node)
         variable = @places.read(place_key(node.depth, node.name), @binding, place(node))
-        if variable && Kinds.unset_handle_for?(variable, self, place(node))
+        Kinds.note_unwritten_read(variable, self, place(node))
+        if variable && Kinds.unset_handle_for?(variable, self)
           # A place that held nil keeps which handle it holds from the next build on.
           picked = variable.is_a?(Kinds::NilVariable) && variable.fixed_field.nameable_with?
           refuse_handle_read_before_set!(node) unless picked

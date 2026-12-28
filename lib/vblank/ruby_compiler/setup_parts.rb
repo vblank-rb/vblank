@@ -602,23 +602,23 @@ module VBlank
         @within_binding = nil
       end
 
-      # Did the object the local +name+ holds exist before the line that set it ran? True or false; nil where that line was not
-      # watched (it never ran as a line of the game block) or made an Array, Hash, String or Range
-      # (#older_than_line?).
+      # Asks whether the object the local +name+ holds existed before the line that set it ran.
+      # Gives true or false, or nil where that line was not watched (it never ran as a line of the
+      # game block) or made an Array, Hash, String or Range (#older_than_line?).
       #
       # Where the line is still being watched, as when one line holds the call and the statements
       # after it, the answer is read from +binding+ (the game block's) as it stands now.
       #
       # Where the line was not watched, the name is noted as well (#unwatched_locals_asked), and the
       # answer stands only in a game that puts no part back and keeps none.
-      def existed_before?(name, binding = nil)
+      def ask_if_older(name, binding = nil)
         @unwatched_locals_asked << name if @unwatched_locals.include?(name)
         return @older[name] if @older.key?(name)
 
         older_than_line?(binding.local_variable_get(name)) if binding && @marked.key?(name)
       end
 
-      # The locals #existed_before? was asked about whose lines `name = call { ... }` were not
+      # The locals #ask_if_older was asked about whose lines `name = call { ... }` were not
       # watched.
       #
       # ### Why no line is watched until it is asked about

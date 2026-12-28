@@ -27,7 +27,7 @@ module VBlank
       # The counter of a `while` on +test+ that is about to be built, or nil.
       def while_counter(test) # :nodoc:
         counter, below = counter_and_bound(test.node)
-        return unless counter && below <= PerFrameVerbs::MOST_PLACES
+        return unless counter && below <= PerFrameVerbs::FIRST_NUMBER_PAST_INT32
         return if @ruby_compiler_places.known?(Places::UnprovenLoop.new(index: counter, proof: :below))
 
         lines = @container_stack.last.children
@@ -72,7 +72,7 @@ module VBlank
       # A step small enough that a counter below the loop's bound cannot go round past the largest
       # number to a negative one.
       def step_up?(node, counter)
-        node.kind == :add && node.var == counter && node.operand.kind == :int && node.operand.value.between?(1, PerFrameVerbs::MOST_PLACES)
+        node.kind == :add && node.var == counter && node.operand.kind == :int && node.operand.value.between?(1, PerFrameVerbs::FIRST_NUMBER_PAST_INT32)
       end
 
       # Is every write of the counter of +loop+ after the line that sets it a step up of it, with

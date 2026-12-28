@@ -63,7 +63,7 @@ class TestReadingVerbsCost < Minitest::Test
   # The nodes of a game file the build of +game+ visits to find where a verb is called.
   def file_passes_for(&game)
     Ractor.current[:reading_verbs_visits] = 0
-    trace = TracePoint.new(:call) { |point| Ractor.current[:reading_verbs_visits] += 1 if point.method_id == :collect }
+    trace = TracePoint.new(:call) { |point| Ractor.current[:reading_verbs_visits] += 1 if point.method_id == :collect_sites }
     trace.enable(target_thread: Thread.current) { built_program(:compiled, &game) }
     Ractor.current[:reading_verbs_visits]
   end
