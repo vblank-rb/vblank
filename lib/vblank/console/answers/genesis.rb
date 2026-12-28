@@ -356,7 +356,6 @@ module VBlank
           music_volume: works,
           fade_music_in: works,
           fade_music_out: works,
-          legacy_sound: works,
           sound_driver: works("#{Answers::DRIVER_RATE} A request with `now: true` starts at the call. " \
                               "`effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's " \
                               "`sent_after_rows:` are refused: this build does not make them yet."),

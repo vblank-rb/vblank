@@ -162,7 +162,6 @@ module VBlank
           song: works("#{Answers::PAN_LEAD} #{Answers::NEAREST_SIDE} #{Answers::RECORDINGS_FROM_BOTH} #{Answers::NO_FM_PARTS}"),
           play_song: works, stop_music: works, hold_music: works, release_music: works,
           music_volume: works, fade_music_in: works, fade_music_out: works,
-          legacy_sound: works,
           sound_driver: works("#{Answers::DRIVER_RATE} " \
                               "The timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, " \
                               "`silent_music_stops_ticks: true` and a request's `sent_after_rows:`. A request with " \

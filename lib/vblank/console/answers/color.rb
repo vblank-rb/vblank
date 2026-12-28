@@ -331,7 +331,6 @@ module VBlank
           music_volume: works,
           fade_music_in: works,
           fade_music_out: works,
-          legacy_sound: works,
           sound_driver: works("#{Answers::DRIVER_RATE} " \
                               "A driver at the screen's own rate (`interrupts_per_second: 4_194_304 / 70_224r`) is woken by " \
                               "the vertical blank and takes no timer, at any tempo, with its habits, `sent_after_rows:` and " \

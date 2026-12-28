@@ -272,7 +272,6 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `music_volume` — works: the same as on the Advance.
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
-- `legacy_sound` — works: the same as on the Advance.
 - `sound_driver` — works: A rate it names says how often the driver wakes, not how sound effects count (`sound.md`). The timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:`, a request's `sent_after_rows:`, and `now: true` on a song or a sound effect, which the first wake after the call takes up.
 - `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
 - `songs` — works: see `song`. A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts. If the game sets its music volume, such a note is refused: this build does not make it yet.
@@ -286,8 +285,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
 A game with songs or sound effects that writes no `sound_driver` plays on the PlayStation's sound
 timer, woken once a frame (59.83 a second), so the music keeps time however long the game's passes
-are. `legacy_sound`, written before the first sound, is the way back: the sound is then walked once
-a frame by the game, as it was before the timer. A game that only beeps starts no timer either way.
+are. A game that only beeps starts no timer.
 
 With `now: true` a request is heard at the next wake, which can be up to a frame after the
 call. A faster `sound_driver interrupts_per_second:` hears it sooner, and steps each wobble, swell

@@ -590,7 +590,7 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
     "takes no name" => %i[
       box built_for_computer? camera camera_follows chance clock console debug_halt fade_level
       fade_music_in fade_music_out frames_since_power_on halt hide_sprites hold_frame hold_music inside
-      iris_in iris_out iris_shut? legacy_sound max_players music_volume pixelate_in pixelate_size
+      iris_in iris_out iris_shut? max_players music_volume pixelate_in pixelate_size
       players_connected pulse random_numbers randomize release_music rumble save_list
       screen_height screen_width seed shake_screen stop_music stop_wave wait_vblank
     ],

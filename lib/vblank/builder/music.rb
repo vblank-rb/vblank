@@ -74,7 +74,7 @@ module VBlank
       #
       # A whole game that plays a tune Beethoven wrote:
       #
-      # ```ruby sound=play frames=420
+      # ```ruby sound=play frames=438
       # VBlank.game "ODE", consoles: %i[gba] do
       #   song :ode do
       #     tempo 132
@@ -83,9 +83,9 @@ module VBlank
       #          C4 C4 D4 E4].each do |pitch|
       #         note pitch, :quarter
       #       end
-      #       note :E4, :dotted_quarter
-      #       note :D4, :eighth
-      #       note :D4, :half
+      #       note :D4, :dotted_quarter
+      #       note :C4, :eighth
+      #       note :C4, :half
       #     end
       #     voice :bass, plays: :triangle do
       #       %i[C3 G3 C3 G3
@@ -618,16 +618,15 @@ module VBlank
                              "sound effect that way yet. Remove `now:`. The effect then starts a moment later."
       end
 
-      # Describes how the original's sound driver keeps time, once for the whole game, before its songs
-      # and sound effects (Audio::SoundDriver says what each setting is). A port reads these from its
-      # original, and every build then plays the effects and songs on the beats the original did. Every
-      # setting left out keeps VBlank's own way, except the timer: a plain `sound_driver` puts the
-      # game's sound on the console's own sound timer, at a rate chosen for that console.
-      # Name `interrupts_per_second:` only to match an
-      # original's driver.
+      # Describes how the original's sound driver keeps time, once for the whole game, before
+      # its songs and sound effects. A port reads these from its original, and every build then
+      # plays the effects and songs on the beats the original did. Every setting left out keeps
+      # VBlank's own way, except the timer: a plain `sound_driver` puts the game's sound on the
+      # console's own sound timer, at a rate chosen for that console. Name
+      # `interrupts_per_second:` only to match an original's driver.
       #
-      # A game that only beeps, with no song and no sound effect, starts no timer, so the rate means
-      # nothing for it.
+      # A game that only beeps, with no song and no sound effect, starts no timer, so the rate
+      # means nothing for it.
       #
       # ```ruby
       # sound_driver   # the console's own timer: the right choice for a new game
@@ -635,6 +634,35 @@ module VBlank
       #              tick_count_at_song_start: 255 / 256r, effects_start: :on_next_tick,
       #              silent_music_stops_ticks: true
       # ```
+      #
+      # A driver is a small program that wakes many times a second and moves the sound on. It
+      # counts in ticks, the steps that notes are measured in: each wake adds the tempo to a
+      # count, and a tick is where the count comes round.
+      #
+      # * `interrupts_per_second:` - how often the driver wakes: a whole number or a fraction
+      #   such as `8000 / 96r`. Left out, it is the console's own rate.
+      # * `effects_tempo:` - `:own`, each sound effect at the tempo written for it, or `:song`,
+      #   every effect at the tempo of the song that plays. The default is `:own`.
+      # * `tick_count_at_song_start:` - where the start of a song sets the count, as a share of
+      #   a tick from 0 up to 1. With 255 / 256r a tick comes at once.
+      # * `effects_start:` - `:at_once`, a sound effect starts on the first wake after the game
+      #   asks, or `:on_next_tick`, it waits for the next tick. The default is `:at_once`.
+      # * `silent_music_stops_ticks:` - true to stop the count while the music is at volume 0,
+      #   so the effects wait until the music is heard again.
+      # * `cuts_own_notes:` - true where each recorded note of an effect stops the note before
+      #   it, so that its notes never overlap.
+      # * `note_fade_out:` - how many seconds a note takes to fall to silence at its end, at
+      #   most a frame: 1 / 240r.
+      # * `effects_take_voices_from_song:` - true where a sound effect keeps the voice it took
+      #   from a song. The song is then silent on that voice until a song is played again.
+      # * `first_wake_at:` - when the driver first wakes, in seconds from the start of the
+      #   game's first pass.
+      # * `keeps_last_request:` - true where the driver hears only the last effect and the last
+      #   song that the game asked for since its last wake. Left out, it hears them all.
+      # * `effects_at_once:` - the most sound effects that run at one time. One asked for past
+      #   that waits until another ends, the highest `priority` first.
+      #
+      # Every setting but the rate has an original to match. A new game needs none of them.
       def sound_driver(**settings)
         refuse_sound_driver_with_legacy_sound! if @legacy_sound
         if @sound_driver && !@sound_driver_by_default
@@ -664,7 +692,7 @@ module VBlank
       # legacy_sound
       # music = songs :music, { title: TITLE }
       # ```
-      def legacy_sound
+      def legacy_sound # :nodoc:
         raise ArgumentError, "The game has `legacy_sound` two times. Write it one time." if @legacy_sound
 
         refuse_sound_driver_with_legacy_sound! if @sound_driver && !@sound_driver_by_default

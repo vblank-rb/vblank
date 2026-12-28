@@ -31,7 +31,6 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 - A block in place of the data, on `sample`, `instrument`, `chip_song`, `chip_effect`, `songs` and `sound_effects` — `sample(:door, rate: 22_050) { render(...) }`: run only where sound is built, so `--slice silent` skips the work (`slices.md`).
 - `sound_driver` — puts the game's sound on the console's own sound timer, once for the game (`Audio::SoundDriver`). A game names no rate unless it is a port matching an original's driver (`interrupts_per_second:, effects_tempo:, effects_start:, …` below); `sent_after_rows:` on a request. Every example that makes sound writes a plain `sound_driver` (breakout, snake, snake_buffered, pacman, corridor, shmup, piano, pong_gbc, chip_band, jukebox), so they play on the timer on every console they name. The one place without it is piano on the Genesis, whose tune is a song that must keep step with its pictures.
 
-- `legacy_sound` — keeps the game's sound walked once a frame, for a game that must sound as it did. It will go away.
 - `sound_driver_clock :timer, first_wake_after:` / `sound_driver_clock :frames` — change the clock the sound driver wakes on, between the frame's pace and its timer.
 
 ## In full
@@ -53,14 +52,11 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 
 - **On the PlayStation a game with nothing written plays on the sound timer.** A game with songs or sound effects
   and no `sound_driver` plays there as if it wrote a plain one: its sound keeps time from the sound timer, not from
-  the game's passes. On the other consoles it is walked once a frame, as before. **`legacy_sound` keeps the old
-  sound** (`Console::Description#sound_timer_by_default` says which consoles have the default). `legacy_sound` is for a game that must sound as it did before that: it walks every
-  song and effect once a frame, with no timer. It will go away, so a new game does not write it. Write it before the
-  first song, sound effect, beep, noise, wave or recording, and not with `sound_driver`; the build refuses either.
+  the game's passes. On the other consoles it is walked once a frame, as before
+  (`Console::Description#sound_timer_by_default` says which consoles have the default).
   A game that only beeps (or only plays a wave or a noise), with no song and no sound effect, starts no sound timer
   on any console, whether it names `sound_driver` or not: the pass that asks for a sound makes it. An
   `interrupts_per_second:` it names means nothing, and is not refused. One sound effect or song starts the timer.
-  On a console that does not have the default, `legacy_sound` changes nothing.
 
 - **A plain `sound_driver` wakes the sound at the console's own rate.** A game with no original to match names no rate. The rate is what that console's own sound drivers commonly used (`Console::Description#sound_timer_rate`, with its source beside it, and `docs/sound-timer-rates.md` for the research and what is not verified), and the interpreter plays the same rate for the console it plays as. The PlayStation wakes once a frame, 59.83 a second (libsnd's `SS_TICK60`), as its games do. The Advance, the Color and the Genesis wake twice a frame (119.46, 119.46 and 119.85 a second): their own drivers wake once a frame, from the vertical blank, and their default is still the rate it had when a wake walked one tick at most. The Super Nintendo wakes 125 a second (timer 0 at a divisor of 64): at its own drivers' 250 or 500, this library's sound program cannot keep an ordinary song in time. A wake there plays one tick, so a game whose song ticks faster than 125 a second gets the slowest timer that keeps up with it, as does a game with an effect that fast on a driver that counts its effects (the settings listed next). At 125 one sound effect over a four part song, or a vibrato in a three part song, can already bring a warning that the sound can fall behind. The warning comes from a high estimate, so the game can still keep time. DOS wakes 140 a second, the rate Keen Dreams plays its music at. `interrupts_per_second:` still overrides it, for a port that matches an original's driver. **Sound effects can have any tempos, and a tempo that changes**, in a game that names none of the settings that name a count (listed next), whatever rate it names: each note is on the wake nearest its exact time from the effect's start, so a first note lasts its whole length whenever the game asks. The settings that name a count say how the original's driver counts: `effects_tempo: :song`, `tick_count_at_song_start:`, `silent_music_stops_ticks: true` (silent music stops the count), and `effects_start: :on_next_tick` while the effects have one tempo. A rate is not one. A game that names one keeps one tempo for all its effects on one count that runs free, as its original's driver does: a first note lasts what is left of the tick it is asked for in, and the build refuses another tempo.
 

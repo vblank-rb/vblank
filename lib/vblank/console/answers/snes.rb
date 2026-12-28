@@ -362,7 +362,6 @@ module VBlank
           music_volume: works,
           fade_music_in: works,
           fade_music_out: works,
-          legacy_sound: works,
           sound_driver: works("#{Answers::DRIVER_RATE} " \
                               "Every setting, `effects_start: :on_next_tick` and `silent_music_stops_ticks: true` " \
                               "too, and a request's `sent_after_rows:`, played by the program on the sound CPU. A request with " \
