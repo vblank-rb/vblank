@@ -328,10 +328,13 @@ module VBlank
           end
 
           # Whether a `screen` line sets the screen up: one above the game loop, or one at the top
-          # of a scene.
+          # of a scene in a game that switches the hardware per scene, where the setting up writes
+          # the screen the game starts on. In a game with one kind of screen a scene's line writes
+          # nothing (#emit_screen), so the screen is set up as for a game with no line.
           def screen_set_up?(program)
             program.children.take_while { |statement| statement.kind != :loop }.any? { |statement| sets_screen?(statement) } ||
-              program.walk.any? { |node| node.kind == :screen && scene_handover.scene_screen?(node) }
+              (@layout.modes.switched_per_scene? &&
+                program.walk.any? { |node| node.kind == :screen && scene_handover.scene_screen?(node) })
           end
           private :screen_set_up?
 
