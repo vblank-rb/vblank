@@ -133,7 +133,8 @@ module VBlank
       def self.words_for_variable(name) = worked_out_clause(variable_words(name))
 
       # A game's number by its variable's name, or as WORKED_OUT_NUMBER_WORDS; anything else as Ruby
-      # writes it.
+      # writes it. A refusal that quotes an Array of Arrays asks it of each number
+      # (Builder::Places#stance_words).
       def self.short_words_for(given)
         return given.inspect unless game_number?(given)
 
@@ -160,7 +161,7 @@ module VBlank
         node = given.respond_to?(:node) ? given.node : given
         name || (node.name if node.kind == :var_ref)
       end
-      private_class_method :short_words_for, :variable_words, :worked_out_clause, :variable_name_of
+      private_class_method :variable_words, :worked_out_clause, :variable_name_of
     end
   end
 end

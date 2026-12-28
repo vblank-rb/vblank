@@ -301,7 +301,8 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
     the game works out (whole or fractions).
   - `facing: { right: [...], up: [...], ahead: [...] }` — which way the shape's own arrows point now,
     three arrows of three numbers or values, as `viewer` takes them; left out, the shape faces as it
-    was declared. The arrows are taken as given, as `eye.face` takes them, so arrows that are not of
+    was declared. Each arrow is read as `at:` is: its numbers are those it has when the line runs, and
+    it can be an Array the game changes or picks. The arrows are taken as given, as `eye.face` takes them, so arrows that are not of
     length one and square to each other draw the shape bent.
 
   A robot that moves and turns with the viewer's own words keeps a viewer of its own and hands it

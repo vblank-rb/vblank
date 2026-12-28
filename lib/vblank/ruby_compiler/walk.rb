@@ -3358,6 +3358,8 @@ module VBlank
             refuse_not_built!(element, "`#{element.slice}`")
           end
           key = value(element.key)
+          next found[key] = stance_arrows(element.value) if written_stances.key?(element.value)
+
           found[key] = key == :stop_when ? loop_test(element.value) : taken(argument_value(element.value))
         end
       end

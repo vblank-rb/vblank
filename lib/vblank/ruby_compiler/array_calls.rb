@@ -63,9 +63,28 @@ module VBlank
         keywords, positional = (node.arguments&.arguments || []).partition { |each| each.is_a?(Prism::KeywordHashNode) }
         spots = SPOT_ARGUMENT_VERBS.include?(node.name) && positional.one? ? positional : []
         pairs = keywords.flat_map(&:elements).grep(Prism::AssocNode)
-        spots += pairs.select { |pair| pair.key.is_a?(Prism::SymbolNode) && pair.key.unescaped == SPOT_KEYWORDS[node.name].to_s }
-                      .map(&:value)
+        spots += values_keyed(pairs, SPOT_KEYWORDS[node.name])
+        # Each arrow of a `facing:` written in the call is three numbers, picked as a spot is.
+        stances = PLACE_SPOT_VERBS.include?(node.name) ? values_keyed(pairs, :facing).grep(Prism::HashNode) : []
+        spots += stances.flat_map { |stance| stance.elements.grep(Prism::AssocNode).map(&:value) }
         spots.each { |spot| spot_picks[unparenthesized(spot)] = true }
+        stances.each { |stance| written_stances[stance] = true if symbol_keyed?(stance) }
+      end
+
+      def symbol_keyed?(hash) = hash.elements.all? { |each| each.is_a?(Prism::AssocNode) && each.key.is_a?(Prism::SymbolNode) }
+
+      # The `facing:` Hashes written in a call that takes a stance.
+      def written_stances = @written_stances ||= {}.compare_by_identity
+
+      # The arrows of the `facing:` written at +node+, walked one by one. Nothing but the call can
+      # reach a Hash written there, so it is not made as a Hash the game keeps, which holds no
+      # Array and number both: the verb refuses a number where an arrow belongs by the arrow's name.
+      def stance_arrows(node)
+        node.elements.to_h { |pair| [pair.key.unescaped.to_sym, taken(argument_value(pair.value))] }
+      end
+
+      def values_keyed(pairs, key)
+        pairs.select { |pair| pair.key.is_a?(Prism::SymbolNode) && pair.key.unescaped == key.to_s }.map(&:value)
       end
 
       def spot_picks = @spot_picks ||= {}.compare_by_identity
@@ -90,8 +109,15 @@ module VBlank
         end
         key = SPOT_KEYWORDS[name]
         keywords = keywords.merge(key => spot_items(node, name, keywords[key])) if keywords.key?(key)
+        if PLACE_SPOT_VERBS.include?(name) && keywords[:facing].is_a?(Hash)
+          keywords = keywords.merge(facing: keywords[:facing].transform_values { |arrow| arrow_items(node, name, arrow) })
+        end
         [arguments, keywords]
       end
+
+      # +arrow+ of a `facing:`, three numbers as a spot is, handed to the verb as `at:` is: a written
+      # Array with numbers the game works out is each number as it was when the Array was made.
+      def arrow_items(node, name, arrow) = verb_argument(node, name, spot_items(node, name, settled(arrow, node)))
 
       # +given+ as the three items of the spot, where it is an Array the game changes. Anything
       # else is handed on as it is.

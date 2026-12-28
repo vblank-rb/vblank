@@ -734,31 +734,49 @@ module VBlank
         IR::PlaceDrawing::Stance.new(spot: spot.map(&fraction), arrows: arrows)
       end
 
+      # What an `at:` or a `facing:` was given, as a refusal quotes it: each number the game keeps
+      # by its name, and nothing as Ruby inspects it, which for the library's own objects is pages
+      # of their insides.
+      def stance_words(given)
+        case given
+        when Hash then "{#{given.map { |key, held| "#{key}: #{stance_words(held)}" }.join(', ')}}"
+        when Array then "[#{given.map { |held| stance_words(held) }.join(', ')}]"
+        when Numeric, Symbol, String, nil, true, false then given.inspect
+        when DSL::Value then Messages::PlainWords.short_words_for(given)
+        when DSL::Viewer then "a viewer"
+        else "something that is not a number"
+        end
+      end
+
       # A number or a value the game works out, as a stance takes.
       def stance_number?(number) = number.is_a?(Numeric) || number.is_a?(DSL::Value)
 
+      def three_stance_numbers?(three) = three.is_a?(Array) && three.length == 3 && three.all? { |n| stance_number?(n) }
+
       def refuse_bad_stance_spot!(verb, name, spot)
-        numbers = spot.is_a?(Array) && spot.length == 3 && spot.all? { |n| stance_number?(n) }
-        unless numbers
-          raise ArgumentError, "#{verb} :#{name} was given at: #{spot.inspect}. at: needs three numbers: across, up " \
+        unless three_stance_numbers?(spot)
+          raise ArgumentError, "#{verb} :#{name} was given at: #{stance_words(spot)}. at: needs three numbers: across, up " \
                                "and ahead. To fix this, give `at: [x, y, z]`, with numbers or values the game works out."
         end
         return if spot.all? { |n| n.is_a?(DSL::Value) || n.abs <= DSL::Place::FURTHEST }
 
-        raise ArgumentError, "#{verb} :#{name} was given at: #{spot.inspect}. Each number of at: is from " \
+        raise ArgumentError, "#{verb} :#{name} was given at: #{stance_words(spot)}. Each number of at: is from " \
                              "-#{DSL::Place::FURTHEST} to #{DSL::Place::FURTHEST}. To fix this, give numbers in that range."
       end
 
       def refuse_bad_facing!(verb, name, facing)
         arrows = facing.is_a?(Hash) && facing.keys.sort == IR::PlaceDrawing::ARROWS.sort &&
                  facing.values_at(*IR::PlaceDrawing::ARROWS)
-        fits = arrows && arrows.all? { |arrow| arrow.is_a?(Array) && arrow.length == 3 && arrow.all? { |n| stance_number?(n) } }
-        unless fits
-          raise ArgumentError, "#{verb} :#{name} was given facing: #{facing.inspect}. facing: needs three arrows: " \
+        unfit = arrows && IR::PlaceDrawing::ARROWS.find { |arrow| !three_stance_numbers?(facing[arrow]) }
+        if !arrows || unfit
+          # One arrow of the three is quoted by itself: the others can be long, and say nothing.
+          given = unfit ? "#{unfit}: #{stance_words(facing[unfit])} in its facing:" : "facing: #{stance_words(facing)}"
+          raise ArgumentError, "#{verb} :#{name} was given #{given}. facing: needs three arrows: " \
                                "right:, up: and ahead:, each three numbers. To fix this, give arrows like " \
                                "`facing: { right: [1, 0, 0], up: [0, 1, 0], ahead: [0, 0, 1] }`, or `facing: bot.facing`."
         end
-        reason = arrows.flatten.all?(Numeric) && DSL::Viewer.unfit_arrows_reason(arrows)
+        # The arrows written as numbers are checked, whatever the others are.
+        reason = DSL::Viewer.unfit_arrows_reason(arrows.select { |arrow| arrow.all?(Numeric) })
         return unless reason
 
         raise ArgumentError, "#{verb} :#{name} was given a facing: that cannot be: #{reason}. Each arrow has a " \
