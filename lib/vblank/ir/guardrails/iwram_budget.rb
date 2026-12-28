@@ -486,7 +486,17 @@ module VBlank
               "#{cold.one? ? 'It is' : 'The biggest of them are'} #{biggest}. " \
               "To fix this, use a smaller capacity for #{arrays_written? ? 'an Array' : 'a pool or a list'}. Or use " \
               "fewer fields. Or use narrower items (`width: :byte`). If #{one} is small, remove `fast: false` " \
-              "from it. Then the build can put it in the #{quick}."
+              "from it. Then the build can put it in the #{quick}.#{run_advice(cold)}"
+          end
+
+          # The faces of a run of shapes have no capacity a game gives, so the fix for them is to
+          # keep shapes out of the run.
+          def run_advice(cold)
+            return "" unless cold.any? { |user| user.node&.kind == :list_new && Messages::MadeNames.run_list?(user.node.name) }
+
+            " The faces draw_place keeps are those of the shapes drawn one after another at a spot. To make " \
+              "them fewer, give a shape `sorted: false` if nothing needs to be drawn over it or under it, such as " \
+              "a floor."
           end
 
           # What the build reserves in the roomier memory for itself, where it reserves anything there.

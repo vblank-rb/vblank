@@ -44,6 +44,33 @@ class TestPlacesCartridge < Minitest::Test
     assert_equal build.call(false), build.call(true)
   end
 
+  # The faces a run keeps can be more than the console's memory holds; the build says what to do.
+  def test_a_run_too_big_for_the_memory_is_told_which_shapes_to_leave_out
+    said = StringIO.new
+    build = -> { VBlank.build("TOO MANY", console: :gba, out: said, err: said) do
+      screen :bitmap, tear_free: true
+      place :floor do
+        30.times do |row|
+          30.times do |column|
+            face point(column, 0.0, row + 1.0), point(column + 1.0, 0.0, row + 1.0), point(column + 1.0, 0.0, row),
+                 color: :white
+          end
+        end
+      end
+      eye = viewer :eye, at: [0.0, 3.0, -4.0]
+      game_loop do
+        draw_place :floor, seen_by: eye, at: [0.0, 0.0, 0.0]
+        draw_place :floor, seen_by: eye, at: [0.0, 1.0, 0.0]
+      end
+    end }
+
+    assert_raises(VBlank::BuildError) { build.call }
+    assert_match(/roomier memory/, said.string)
+    assert_match(/sorted: false/, said.string)
+    assert_match(/the faces draw_place keeps to draw farthest first/, said.string)
+    refute_match(/__/, said.string, "no name the build made up")
+  end
+
   # On the console the handler breaks in while the run is drawing, so what it writes then has to
   # stay written.
   def test_what_a_timer_handler_writes_while_a_run_is_drawn_stays_written

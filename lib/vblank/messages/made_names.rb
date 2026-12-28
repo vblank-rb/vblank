@@ -356,6 +356,9 @@ module VBlank
         local.start_with?("the ") ? local : "the Array `#{local}`"
       end
 
+      # Whether +list_name+ is a list a run of shapes drawn at a spot is kept in (IR::PlaceRun).
+      def self.run_list?(list_name) = read(list_name)&.first == :run_part
+
       # Is +list_name+ one a save_data record keeps for itself? Its size follows what the record
       # keeps, so what to do about a big one is keep less, not give it a smaller capacity.
       def self.save_list?(list_name)
