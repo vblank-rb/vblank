@@ -634,9 +634,11 @@ module VBlank
             @primitives.store_word_immediate(MODE_DIRECT, @primitives.var_addr(MODE_STATE))
             @scene_entry.emit_clear_used_markers # a new display: nothing any scene put up is there
             @background_drawing.emit_forget_all_held_tiles # ...nor any cell change waiting for it
-            # No flip follows on this screen, so what waited for one goes to the display here. The
-            # kept tint comes after, so nothing that waited lands on top of it.
+            # No flip follows on this screen, so what waited for one goes to the display here: the
+            # colour effect, and the camera. The kept tint comes after, so nothing that waited
+            # lands on top of it.
             @primitives.flip_registers.emit_apply
+            @effects.emit_camera_shown_with_page if @layout.camera_at_flip
             @effects.emit_kept_tint_on_entry(IR::Modes::DIRECT)
           end
 

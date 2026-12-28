@@ -100,6 +100,95 @@ class TestGBAFlipRegisters < Minitest::Test
     assert_shows_as_interpreter(game, [[123, 83]])
   end
 
+  # The loop sets the camera for whichever screen is up, so whether it waits for the flip is
+  # asked as the game runs.
+  def test_a_camera_set_between_scenes_comes_with_the_picture_of_its_pass
+    game = VBlank.game("FLIPCAMERA", consoles: [:gba]) do
+      mode = 0
+      pass = 0
+      scene :title do
+        screen :bitmap, tear_free: true
+        clear_screen :green
+        fill_rect 40, 40, 20, 20, :red
+      end
+      scene :field do
+        screen :bitmap
+        clear_screen :blue
+      end
+      game_loop do
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+        pass += 1
+        camera pass, 0
+        mode = 1 if pass == 100
+      end
+    end
+
+    assert_shows_as_interpreter(game, [[30, 50], [33, 50], [36, 50], [39, 50], [50, 50]])
+  end
+
+  # A painted screen has no flip, so the camera kept for the one that will not come is written as
+  # it takes over. The frame of the change is left out: it drops the last tear-free page.
+  def test_a_camera_set_as_a_painted_screen_takes_over_is_shown
+    game = VBlank.game("CAMENTER", consoles: [:gba]) do
+      mode = 0
+      pass = 0
+      scene :title do
+        screen :bitmap, tear_free: true
+        clear_screen :green
+      end
+      scene :field do
+        screen :bitmap
+        clear_screen :white
+        fill_rect 40, 40, 60, 60, :red
+      end
+      game_loop do
+        pass += 1
+        mode = 1 if pass == 4
+        camera 30, 0 if pass == 4
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+      end
+    end
+    model, console = frames_of(game, [[15, 50], [45, 50], [80, 50]])
+
+    assert_equal model.drop(5), console.drop(5)
+  end
+
+  # ...and one moved while it is up goes to the display at once.
+  def test_a_camera_moved_on_a_painted_screen_moves_it
+    game = VBlank.game("CAMPAINT", consoles: [:gba]) do
+      mode = 0
+      pass = 0
+      scene :title do
+        screen :bitmap, tear_free: true
+        clear_screen :green
+      end
+      scene :field do
+        screen :bitmap
+        clear_screen :white
+        fill_rect 40, 40, 60, 60, :red
+      end
+      game_loop do
+        pass += 1
+        mode = 1 if pass == 3
+        camera pass * 4, 0
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+      end
+    end
+    model, console = frames_of(game, [[15, 50], [45, 50], [80, 50]])
+
+    assert_operator model.drop(5).uniq.size, :>, 1, "the camera moves nothing"
+    assert_equal model.drop(5), console.drop(5)
+  end
+
   # No page flip follows a game that stops, so what was waiting for one is written as it stops.
   def test_a_fade_on_the_pass_a_game_stops_on_is_shown
     game = VBlank.game("FADEHALT", consoles: [:gba]) do

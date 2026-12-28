@@ -87,7 +87,23 @@ module VBlank
             @emitter.emit(ASM.lsl_imm(ACC, ACC, 8))      # ...into the 8-fraction-bit format
             @layout.border&.emit_corner_off_reference(way)
             @primitives.store_var(ACC, CAMERA_AT_FLIP.fetch(reg)) if @layout.camera_at_flip
-            @primitives.store_word_acc(reg) unless @lowering.mode == :buffered
+            emit_camera_unless_page_flips(reg)
+          end
+
+          # ACC to the display's +reg+ at once, save on a tear-free screen, where the flip writes
+          # it. A game with other screens too sets the camera from its loop and its funcs for
+          # whichever screen is up, so there the screen is asked about as the game runs.
+          def emit_camera_unless_page_flips(reg)
+            unless @layout.camera_at_flip && @layout.modes.modes_in_use.size > 1
+              return (@primitives.store_word_acc(reg) unless @lowering.mode == :buffered)
+            end
+
+            flips = @emitter.gensym
+            @primitives.load_var(TMP, MODE_STATE)
+            @emitter.emit(ASM.cmp_imm(TMP, MODE_BUFFERED))
+            @emitter.emit_branch(:bcond, flips, cond: :eq)
+            @primitives.store_word_acc(reg)
+            @emitter.place_label(flips)
           end
 
           # Where the camera stands for the page the flip shows next, by the register it goes to.
