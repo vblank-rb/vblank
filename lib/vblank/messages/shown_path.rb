@@ -26,12 +26,30 @@ module VBlank
 
       # +source+, "/full/path/cave.rb:12", as "levels/cave.rb:12" for a game file in +game_folder+,
       # or as "cave.rb:12" outside it. +game_folder+ is nil for a program built from no file.
+      #
+      # The two paths are compared as they are written first, so that a linked folder inside the
+      # game is shown where the game has it. One file has two full paths where a folder on the way
+      # to it is a link, as macOS's /var is, so where that does not match, links are followed.
       def of(source, game_folder)
         path = source.to_s
-        inside = game_folder && "#{File.expand_path(game_folder)}/"
-        full = File.expand_path(path) if inside
-        inside && full.start_with?(inside) ? full.delete_prefix(inside) : AuthorSource.file_and_line(path)
+        return path if path.empty?
+
+        shown = game_folder && (below(File.expand_path(path), File.expand_path(game_folder)) ||
+                                below(real_source(path), real_path(game_folder)))
+        shown || AuthorSource.file_and_line(path)
       end
+
+      # +full+ as named from +folder+, or nil where it is not below it.
+      def below(full, folder) = (full.delete_prefix("#{folder}/") if full.start_with?("#{folder}/"))
+
+      # +source+, a file and its line, with every link on the way to the file followed.
+      def real_source(source)
+        file, line = source.split(/(?=:\d+\z)/)
+        "#{real_path(file)}#{line}"
+      end
+
+      # +path+ in full with every link on the way followed. A path to nothing is only made full.
+      def real_path(path) = File.exist?(path) ? File.realpath(path) : File.expand_path(path)
     end
   end
 end

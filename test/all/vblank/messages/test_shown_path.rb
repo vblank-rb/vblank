@@ -92,6 +92,50 @@ class TestShownPath < Minitest::Test
     assert_equal "#{path} line 3: this line is not Ruby that can be read.", error.relative_to(File.expand_path("/home/pat")).message
   end
 
+  # One file has two full paths where a folder on the way to it is a link, as macOS's /var is,
+  # and the game file and the files it loads are not always named the same way.
+  def test_a_file_below_a_game_folder_reached_through_a_link_is_shown_from_it
+    Dir.mktmpdir do |folder|
+      real = File.join(File.realpath(folder), "pong")
+      link = File.join(folder, "linked")
+      Dir.mkdir(real)
+      File.write(File.join(real, "cave.rb"), "")
+      File.symlink(real, link)
+      shown = VBlank::Messages::ShownPath
+
+      assert_equal "cave.rb:3", shown.of("#{real}/cave.rb:3", link)
+      assert_equal "cave.rb:3", shown.of("#{link}/cave.rb:3", real)
+    end
+  end
+
+  # A part of a game can be a link to a folder kept elsewhere. It is shown where the game has it.
+  def test_a_file_in_a_linked_folder_inside_the_game_folder_is_shown_through_the_link
+    Dir.mktmpdir do |folder|
+      game = File.join(folder, "game")
+      Dir.mkdir(game)
+      Dir.mkdir(File.join(folder, "engine"))
+      File.write(File.join(folder, "engine", "cave.rb"), "")
+      File.symlink(File.join(folder, "engine"), File.join(game, "engine"))
+
+      assert_equal "engine/cave.rb:3", VBlank::Messages::ShownPath.of("#{game}/engine/cave.rb:3", game)
+    end
+  end
+
+  def test_a_file_that_does_not_exist_in_a_linked_game_folder_is_shown_from_it
+    Dir.mktmpdir do |folder|
+      link = File.join(folder, "linked")
+      Dir.mkdir(File.join(folder, "pong"))
+      File.symlink(File.join(folder, "pong"), link)
+
+      assert_equal "lib/gone.rb:3", VBlank::Messages::ShownPath.of("#{link}/lib/gone.rb:3", link)
+    end
+  end
+
+  def test_no_source_is_shown_as_nothing
+    assert_equal "", VBlank::Messages::ShownPath.of("", "/home/pat/pong")
+    assert_equal "", VBlank::Messages::ShownPath.of(nil, nil)
+  end
+
   def test_a_file_outside_the_game_folder_is_shown_by_its_name
     shown = VBlank::Messages::ShownPath
 
