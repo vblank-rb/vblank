@@ -324,12 +324,6 @@ module Meadow
     view_y = 0
 
     game_loop do
-      # The room's name, in the corner: the scene of the room that is up shows its own words.
-      case room
-      when 0 then call :cabin
-      when 1 then call :meadow
-      end
-
       # The hero walks, and can step into a door, only while he is not already in one.
       unless in_door
         hero_x -= SPEED if held(:left)
@@ -372,6 +366,13 @@ module Meadow
         end
         in_door = false
         pixelate_in
+      end
+
+      # The room's name, in the corner: the scene of the room that is up shows its own words.
+      # Called after the swap, so the new room's first frame has its name.
+      case room
+      when 0 then call :cabin
+      when 1 then call :meadow
       end
 
       # The view keeps the hero in the middle of the screen, and stops at the room's

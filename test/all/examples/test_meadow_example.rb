@@ -60,12 +60,13 @@ module MeadowWalk
   end
 
   # The walk as its pictures, and the two frames that bound the change: the first one in
-  # blocks at all, and the first one whose name is the meadow's.
+  # blocks at all, and the first one whose name is the meadow's. The first picture of all is from
+  # before the cabin's words have shown, so it is not looked at.
   private def walk_through_door
     pictures = pictures_of_walk_out
     cabin_name = lettering(pictures[2])
     broke_up = pictures.find_index { |picture| block_sizes(picture).any? }
-    swapped = pictures.find_index { |picture| lettering(picture) != cabin_name }
+    swapped = (2...pictures.size).find { |at| lettering(pictures[at]) != cabin_name }
     [pictures, broke_up, swapped]
   end
 end
