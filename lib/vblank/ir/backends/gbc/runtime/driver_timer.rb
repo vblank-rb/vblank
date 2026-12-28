@@ -108,14 +108,15 @@ module VBlank
             # a driver that wakes too seldom for a tempo is refused.
             def self.refuse_wakes_too_far_apart!(program, wakes)
               fastest = IR::Tunes.fastest_driver_tick_rate(program)
-              return if fastest.nil? || Rational(fastest) / wakes <= MOST_SONG_TICKS_A_WAKE
-
               console = program.described_console
-              range = Console.for(console.name).sound_rate_range_text(program, most: IR::Tunes.highest_interrupt_rate(console))
+              kit = Console.for(console.name)
+              return if fastest.nil? || Rational(fastest) / wakes <= kit.wake_tick_limit
+
+              range = kit.sound_rate_range_text(program, most: IR::Tunes.highest_interrupt_rate(console))
               raise GBC::LoweringError,
                     "The sound driver wakes #{IR::Tunes.timer_rate_words(wakes)}. Between two wakes, a song or " \
                     "sound effect moves #{(Rational(fastest) / wakes).ceil} ticks. The #{console.title} counts " \
-                    "#{MOST_SONG_TICKS_A_WAKE} at most. To fix this, give `sound_driver` an `interrupts_per_second:` " \
+                    "#{kit.wake_tick_limit} at most. To fix this, give `sound_driver` an `interrupts_per_second:` " \
                     "of #{range}."
             end
 
@@ -300,7 +301,6 @@ module VBlank
             # The most counts a wait for the first wake after a change of the clock can have: LEFT
             # holds one more than the whole counts in it.
             MOST_WAIT_COUNTS = 65_534
-            MOST_SONG_TICKS_A_WAKE = 255 # A byte
             # The most counts the timer is set for at once: a wait longer than this is taken in
             # pieces.
             MOST_COUNTS = 200

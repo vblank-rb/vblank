@@ -522,8 +522,9 @@ module VBlank
     class ColorKit < LoweredKit
       def answers = Answers::Color
 
-      # A wake keeps its song's and effects' whole ticks in a byte.
-      def wake_tick_limit = IR::Backends::GBC::Runtime::DriverTimer::MOST_SONG_TICKS_A_WAKE
+      # A wake keeps its song's and effects' whole ticks in a byte (DriverTimer). Written here, not
+      # read from there: a data pack is made with this file and not with the Color's build.
+      def wake_tick_limit = 255
       def answers_page = answers.reference(not_yet: IR::Backends::GBC::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends.console_build(:GBC, title: title)
       def cartridge = Cartridge::GBCROM
