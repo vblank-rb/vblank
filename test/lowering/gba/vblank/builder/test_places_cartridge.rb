@@ -26,6 +26,24 @@ class TestPlacesCartridge < Minitest::Test
     assert_backends_agree(PlaceGames.square(x_scale: 3.0), frames: 3, console_frames: 30, name: "WIDE")
   end
 
+  # One shape that nothing else follows has nothing to sort with: it costs what it did unsorted.
+  def test_a_run_of_one_shape_builds_the_same_cartridge_as_it_does_unsorted
+    build = ->(sorted) do
+      game = VBlank.game("ONE", consoles: %i[gba]) do
+        screen :bitmap, tear_free: true
+        place(:card) { face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), color: :red }
+        eye = viewer :eye, at: [0.0, 0.0, -4.0]
+        game_loop do
+          clear_screen :black
+          draw_place :card, seen_by: eye, at: [0.0, 0.0, 0.0], sorted: sorted
+        end
+      end
+      assemble_rom(game.program(console: :gba)).buffer
+    end
+
+    assert_equal build.call(false), build.call(true)
+  end
+
   # On the console the handler breaks in while the run is drawing, so what it writes then has to
   # stay written.
   def test_what_a_timer_handler_writes_while_a_run_is_drawn_stays_written
