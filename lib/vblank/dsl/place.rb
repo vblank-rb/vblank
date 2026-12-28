@@ -450,6 +450,7 @@ module VBlank
       end
 
       def refuse_unfit_shape_lit!(what, lit)
+        Condition.refuse_as_option!(what, :lit, lit)
         return if [true, false].include?(lit)
 
         raise ArgumentError, "place :#{@name} has a #{what} with lit: #{shortened(lit)}. lit: is true or false. To fix " \

@@ -37,6 +37,9 @@ class TestTrueOrFalseOptions < Minitest::Test
     "Builder::Scenes#scene loads_first" => ->(b, on) { b.scene(:play, loads_first: on) { nil } },
     "Builder::DataPacks#data_pack cache" => ->(b, on) { b.data_pack from: nil, cache: on },
     "Builder#table signed" => ->(b, on) { b.table :nums, [1, 2], signed: on },
+    "DSL::Place#box lit" => ->(b, on) { b.place(:room) { box size: 1, color: :red, lit: on } },
+    "DSL::Place#disc lit" => ->(b, on) { b.place(:room) { disc radius: 1, height: 1, color: :red, lit: on } },
+    "DSL::Place#ball lit" => ->(b, on) { b.place(:room) { ball radius: 1, color: :red, lit: on } },
     "DSL::PackSlots#numbers signed" => lambda do |_b, on|
       VBlank::DSL::PackSlots.new(platform: :gba).numbers :speeds, count: 1, width: :byte, signed: on
     end,

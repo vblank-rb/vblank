@@ -51,6 +51,20 @@ class TestShapes < Minitest::Test
     assert_match(/lit: :no/, refusal { box size: 1, color: :red, lit: :no })
   end
 
+  def test_a_lit_that_is_a_test_the_game_works_out_is_refused_as_the_other_options_are
+    lines = { "box" => ->(on) { box size: 1, color: :red, lit: on },
+              "disc" => ->(on) { disc radius: 1, height: 1, color: :red, lit: on },
+              "ball" => ->(on) { ball radius: 1, color: :red, lit: on } }
+
+    lines.each do |verb, line|
+      b = VBlank::Builder.new
+      on = b.var(:n, 0) > 3
+      message = assert_raises(ArgumentError) { b.place(:room) { instance_exec(on, &line) } }.message
+
+      assert_match(/`#{verb}` takes `lit:` as true or false.*a test the game works out/, message)
+    end
+  end
+
   def test_a_shape_with_neither_a_color_nor_a_picture_is_refused
     assert_match(/box with no color: and no picture:/, refusal { box size: 1 })
     assert_match(/disc with no color: and no picture:/, refusal { disc radius: 1, height: 1 })
