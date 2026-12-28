@@ -5,7 +5,8 @@ require "test_helper"
 # Faces that share an edge never show the background between them, on the cartridge's own picture
 # in Beetle PSX: a box, a flat disc of four-sided faces, and a narrow face, far enough to be drawn
 # whole, beside a wide one that is cut. Each game draws its shape from twelve views at once, one in
-# each cell of a grid, so one picture holds them all.
+# each cell of a grid, so one picture holds them all. The box and the disc are drawn lit as well,
+# and with every other face lit and the rest not.
 class TestPS1SharedEdges < Minitest::Test
   PS1 = VBlank::IR::Backends::PS1
   ACROSS = 4
@@ -59,21 +60,30 @@ class TestPS1SharedEdges < Minitest::Test
   end
 
   # +faces+ of +points+ drawn from each of +views+ in a cell of its own, in perspective
-  # +perspective+, moved to a spot by +at:+ where +spot+ says so.
-  def self.grid_game(points, faces, views, perspective:, spot:)
+  # +perspective+, moved to a spot by +at:+ where +spot+ says so. With +light+, a light for each
+  # corner, turned a corner on from face to face, the faces are lit; with +half_unlit+ the odd
+  # faces are drawn with no light by a line of their own.
+  def self.grid_game(points, faces, views, perspective:, spot:, light: nil, half_unlit: false)
     corners = [[0, 0], [8, 0], [8, 8], [0, 8]]
-    listed = faces.map { |numbers| { points: numbers, picture: :tile, on_picture: corners } }
+    listed = faces.each_with_index.map do |numbers, k|
+      { points: numbers, picture: :tile, on_picture: corners, light: light&.rotate(k) }.compact
+    end
+    even, odd = (0...faces.length).partition(&:even?)
     VBlank.game("SHARED EDGES", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       image :tile, width: 8, height: 8, data: Array.new(64, 0x7FFF)
-      place :shape, points: points, faces: listed
+      shading :fade, colors: [0x7FFF, 0x0000], levels: Array.new(8) { [1, 1] } if light
+      place :shape, points: points, faces: listed, shading: (:fade if light)
       eyes = views.each_with_index.map { |from, k| viewer :"eye#{k}", at: from }
       game_loop do
         clear_screen :black
         eyes.each_with_index do |eye, k|
           eye.look_at 0.0, 0.0, 0.0
           inside((k % ACROSS) * CELL, (k / ACROSS) * CELL, CELL, CELL) do
-            if spot
+            if half_unlit
+              draw_place :shape, seen_by: eye, perspective: perspective, faces: even
+              draw_place :shape, seen_by: eye, perspective: perspective, faces: odd, lit: false
+            elsif spot
               draw_place :shape, seen_by: eye, perspective: perspective, at: [0.0, 0.0, 0.0]
             else
               draw_place :shape, seen_by: eye, perspective: perspective
@@ -110,13 +120,17 @@ class TestPS1SharedEdges < Minitest::Test
     assert(found.all? { |_, painted| painted.positive? }, "#{what}: a view shows nothing")
   end
 
-  private def assert_shape_has_no_holes(points, faces, views)
+  private def assert_shape_has_no_holes(points, faces, views, **lighting)
     cells = Array.new(ACROSS * DOWN) { |k| [(k % ACROSS) * CELL, (k / ACROSS) * CELL, CELL, CELL] }
     PERSPECTIVES.product([false, true]).each do |perspective, spot|
-      game = self.class.grid_game(points, faces, views, perspective: perspective, spot: spot)
+      game = self.class.grid_game(points, faces, views, perspective: perspective, spot: spot, **lighting)
       assert_no_holes(game, "#{perspective}, #{spot ? 'at a spot' : 'where it is'}", cells)
     end
   end
+
+  # A light that changes much across a face, so its pieces are shaded, and one that changes so
+  # little that many pieces are drawn flat.
+  LIGHTS = Ractor.make_shareable([[1.0, 0.5, 0.9, 0.6], [0.7, 0.6, 0.65, 0.6]])
 
   # The strips at each of SPOTS, seen from where the game starts.
   def self.strips_game(perspective)
@@ -140,6 +154,19 @@ class TestPS1SharedEdges < Minitest::Test
 
   def test_a_flat_disc_of_faces
     assert_shape_has_no_holes(DISC, DISC_FACES, self.class.views(1.6, 6.0, about: [-0.9, 0.9], tipped: [-0.8, 0.8]))
+  end
+
+  def test_a_lit_box
+    LIGHTS.each { |light| assert_shape_has_no_holes(CUBE, CUBE_FACES, self.class.views(1.2, 4.0), light: light) }
+  end
+
+  def test_a_lit_flat_disc_of_faces
+    views = self.class.views(1.6, 6.0, about: [-0.9, 0.9], tipped: [-0.8, 0.8])
+    LIGHTS.each { |light| assert_shape_has_no_holes(DISC, DISC_FACES, views, light: light) }
+  end
+
+  def test_a_box_with_lit_faces_beside_faces_with_no_light
+    assert_shape_has_no_holes(CUBE, CUBE_FACES, self.class.views(1.2, 4.0), light: LIGHTS.last, half_unlit: true)
   end
 
   # The narrow strips are small enough to be drawn whole and the wide ones are not: the edge a

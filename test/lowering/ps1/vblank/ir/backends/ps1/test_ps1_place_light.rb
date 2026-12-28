@@ -124,8 +124,19 @@ class TestPS1PlaceLight < Minitest::Test
   )
 
   def test_a_slowly_lit_near_wall
-    assert_lit_loop_draws_as_interpreter(shape: SLOWLY_LIT_WALL, lines: [{ perspective: :every_16_pixels }],
-                                         step: [0.02, 0.04], frames: 8)
+    %i[every_16_pixels every_pixel].each do |perspective|
+      assert_lit_loop_draws_as_interpreter(shape: SLOWLY_LIT_WALL, lines: [{ perspective: perspective }],
+                                           step: [0.02, 0.04], frames: 8)
+    end
+  end
+
+  # Light the game adds to a near face's points reaches its pieces, shaded and flat.
+  def test_light_the_game_adds_to_a_near_face
+    lamp = [[2, 1, 0.3], [3, 2, -0.4], [5, 0, 1.5], [6, 3, 0.02]]
+    %i[every_16_pixels every_pixel].each do |perspective|
+      assert_lit_loop_draws_as_interpreter(shape: SLOWLY_LIT_WALL, lines: [{ perspective: perspective }],
+                                           lamp: lamp, step: [0.02, 0.04], frames: 8)
+    end
   end
 
   def test_a_lit_list_of_faces
@@ -178,6 +189,23 @@ class TestPS1PlaceLight < Minitest::Test
     rules = PS1::PlaceFaces.new(program)
 
     refute(rules.lines.any? { |line| rules.takes?(line) })
+  end
+
+  # A floor face under a viewer whose near limit cuts its nearest row of pieces, the row's edge
+  # behind the limit and so cut into fewer parts than the face. The processor fills those pieces,
+  # with the light along that edge taken at the edge's own points as the other pieces have it.
+  # The face is turned each way, so that each of its four sides is that edge in turn.
+  NEAR_FLOOR = Ractor.make_shareable([[-1.0, -0.6, 0.9], [1.0, -0.6, 0.9], [1.0, -0.6, 3.0],
+                                      [-1.0, -0.6, 3.0]])
+
+  def test_light_on_the_pieces_the_near_limit_cuts
+    lines = [{ perspective: :every_16_pixels, both_sides: true, near: 1.0 }]
+    4.times do |turn|
+      face = { points: [0, 1, 2, 3].rotate(turn), picture: :tile, on_picture: WHOLE,
+               light: [1.0, 0.0, 0.6, 0.2] }
+      assert_lit_loop_draws_as_interpreter(shape: [NEAR_FLOOR, [face]], lines: lines,
+                                           step: [0.0, 0.0], frames: 3)
+    end
   end
 
   # A colour rounded other than the interpreter rounds it is caught.
