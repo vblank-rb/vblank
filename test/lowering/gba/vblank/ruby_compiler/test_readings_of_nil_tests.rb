@@ -121,6 +121,39 @@ class TestReadingsOfNilTests < Minitest::Test
     refute_match(/nil test/, @said.string)
   end
 
+  # A read past an Array's end stops the game until a last reading tries to give nil there. The nil
+  # tests are played before that, on the game that stops.
+  def test_a_nil_test_is_played_in_a_game_that_also_reads_past_the_end_of_an_array
+    game = VBlank.game("TESTS", consoles: %i[gba]) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      items = [1, 2, 3]
+      pass = missing = total = 0
+      me = nil
+      func(:make) { me = sprite :dot, at: [0, 4] }
+      func :look do
+        if me
+          me.x += 1
+        else
+          missing += 1
+        end
+      end
+      game_loop do
+        pass += 1
+        call :look
+        items[0] = pass & 3
+        last = items[pass & 7]
+        (0..last).each { |n| total += n } if (pass & 7) < 3
+        call :make if pass == 2
+        draw_number missing + total, 10, 10, :white
+      end
+    end
+    played = VBlank::IR::Backends::Reference.new
+    played.run(game.program, frames: 2)
+
+    assert_equal 2, played[:missing]
+  end
+
   def test_the_log_names_what_a_refused_test_met
     readings_of(game_testing(2, refused: 1))
 

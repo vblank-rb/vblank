@@ -217,6 +217,37 @@ class TestKnownSeed < Minitest::Test
     assert_operator rounds_from_nothing, :>, 1
   end
 
+  # A place that a `func` gives a sprite of setup's. The settled game keeps a number there, since a
+  # line asks the place for nil.
+  private def game_picking_up_a_sprite
+    runs_file = @runs_file
+    VBlank.game("SEEDED", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      item = sprite(:dot, at: [3, 4])
+      held = nil
+      pass = seen = 0
+      func(:pick_up) { held = item }
+      func(:look) { seen += held ? 1 : 100 }
+      game_loop do
+        pass += 1
+        call :look
+        call :pick_up if pass == 3
+      end
+    end
+  end
+
+  def test_an_unchanged_game_that_picks_up_a_sprite_is_built_in_one_round
+    first = digest_of(game_picking_up_a_sprite)
+    forget_setup_runs
+    second = digest_of(game_picking_up_a_sprite)
+
+    assert_equal 1, setup_runs, "the unchanged game starts from what was kept"
+    assert_equal first, second
+    assert_equal cartridge_digest(game_picking_up_a_sprite), second
+  end
+
   def test_the_second_build_takes_one_round_and_the_same_bytes
     first = digest_of_build
     rounds_without_a_seed = setup_runs
@@ -428,6 +459,7 @@ class TestKnownSeed < Minitest::Test
   def test_an_unchanged_game_is_read_once_stops_and_all_and_builds_the_same_bytes
     game = game_reading_past_the_end
     first = digest_of(game)
+    assert_equal 1, @said.string.scan("last round kept").size, "of the readings that settled, the last is kept"
     forget_setup_runs
 
     again = digest_of(game)
@@ -711,6 +743,39 @@ class TestKnownSeed < Minitest::Test
       assert_equal cartridge_digest(game_changed_unseen(unseen)), again
       FileUtils.rm_f(Dir.glob(File.join(@folder, "*.known")))
     end
+  end
+
+  # A game that asks whether its sprite is there yet, only where +unseen+ says so. The build's own
+  # answer is that it is, and with that the line builds nothing.
+  private def game_asking_for_a_sprite_unseen(unseen)
+    VBlank.game("UNSEEN", consoles: %i[gba]) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      me = nil
+      func(:make) { me = sprite :dot, at: [3, 4] }
+      func :look do
+        seen += 1 if unseen[:asks] && !me
+        seen += 10 if pass == 5
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 3
+        draw_number seen, 10, 10, :white
+      end
+    end
+  end
+
+  def test_a_kept_round_with_a_nil_test_nothing_has_settled_is_thrown_away
+    unseen = {}
+    digest_of(game_asking_for_a_sprite_unseen(unseen))
+    unseen[:asks] = true
+
+    again = digest_of(game_asking_for_a_sprite_unseen(unseen))
+
+    assert_match(/rejected: 0 places added, 0 not needed/, @said.string)
+    assert_equal cartridge_digest(game_asking_for_a_sprite_unseen(unseen)), again
   end
 
   def test_a_kept_round_that_stops_is_thrown_away_and_the_game_built_from_nothing
