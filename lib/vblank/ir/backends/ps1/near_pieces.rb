@@ -18,20 +18,37 @@ module VBlank
         #
         # ### How many pieces
         #
-        # A face is cut into 1, 2, 4 or 8 pieces each way. Each edge's count comes from its own two
-        # points alone (.side_count), so two faces sharing an edge count it alike. A picture
-        # stepped straight across a piece +length+ / n long, whose depth changes by +change+ / n at
-        # +depth+ ahead, lands furthest off at its middle, by about length * change / (4 n² depth²)
-        # of the piece's own space, which the focal length over the depth puts on the screen. So n
-        # is the least count with n² depth² at least the change of depth times the edge's weight,
-        # the weight being its length times the focal length over four times the pixels allowed
-        # (.edge_weight), worked out when the program is built. The depth is the nearer end's,
-        # held to the near limit and to how near the edge can be while it is on the screen
-        # (.nearest_to_side).
+        # Each edge is cut into 1, 2, 4, 8 or 16 parts, its count from its own two points alone
+        # (.side_count), so two faces sharing an edge count it alike. A face takes, each way, the
+        # largest of the counts of its two edges running that way and of its own
+        # (.counted_parts): an edge can lie off the screen where it comes near, above the top of it
+        # say, while the face's middle is seen there, so the face is counted at the nearest any of
+        # it can be on the screen, as its edges are.
         #
-        # A face takes the larger count of the two edges running each way. On the edge with the
-        # smaller one, each point is moved back to the nearest of its coarser points
-        # (.side_point), so the outer pieces close onto the edge as its other face cuts it.
+        # A picture stepped straight across a part +length+ / n long, whose depth changes by
+        # +change+ / n at +depth+ ahead, lands furthest off at its middle, by about
+        # length * change / (4 n² depth²) of the face's own space, which the focal length over the
+        # depth puts on the screen. So n is the least count with n² depth² at least the change of
+        # depth times the edge's weight, the weight being its length times the focal length over
+        # four times the pixels allowed (.edge_measure). The depth is the nearer end's, held to the
+        # near limit and to how near the edge can be while it is on the screen (.nearest_to_side).
+        #
+        # An edge is also counted as if it got at least a quarter of its length deeper, however
+        # little it does: a wall's upright edges get no deeper at all, yet must be cut where they
+        # are near, or the parts beside them are long slivers fanning out from one corner, and the
+        # picture bends along them. It is the same as holding each part of a near edge to a few
+        # dozen pixels on the screen. Both numbers are worked out when the program is built.
+        #
+        # ### How near it comes
+        #
+        # The rule keeps a straight line of a picture within two pixels of where it belongs, until
+        # a face is so near that a piece is down to one texel of its picture: its corners can name
+        # only whole texels, and a texel is then dozens of pixels. A piece crossing the near limit
+        # has its cut corners rounded to whole texels, with the same effect.
+        #
+        # On an edge with a smaller count than its face takes, each point is moved back to the
+        # nearest of the edge's own points (.side_point), so the outer pieces close onto the edge
+        # as its other face cuts it.
         #
         # ### The points
         #
@@ -47,13 +64,18 @@ module VBlank
         # processor and sent as triangles (FacePieces). A face with no marked corner is told front
         # or back once, as a whole; one with a marked corner, piece by piece.
         module NearPieces
-          # The pixels a picture may be off, and on a line the interpreter works out at every pixel.
-          ALLOWED_PIXELS = 2
-          EVERY_PIXEL_ALLOWED_PIXELS = 1
+          # The quarter pixels the rule of the counts allows a picture to be off. They are fewer
+          # than the two pixels a line is to stay within, since the chip also puts each corner on a
+          # whole pixel. A line the interpreter works out at every pixel is allowed the same: fewer
+          # cuts more pieces and brings no line nearer.
+          ALLOWED_QUARTER_PIXELS = 3
+
+          # An edge is counted as if it got at least one in this many of its length deeper.
+          LENGTH_SHARE_COUNTED_DEEPER = 4
 
           # The counts short of the finest a side is cut into, and the finest.
-          COARSE_COUNTS = [1, 2, 4].freeze
-          FINEST_COUNT = 8
+          COARSE_COUNTS = [1, 2, 4, 8].freeze
+          FINEST_COUNT = 16
 
           # A depth and a change of depth are held to the most the chip's depth holds, so a depth
           # squared is a word.
@@ -66,24 +88,28 @@ module VBlank
           # and +slow+ for one the processor cuts.
           Piece = Data.define(:triangles, :slow)
 
+          # What an edge's count is worked out from besides where the chip turns its ends to: its
+          # weight, and the least change of depth it is counted as having. Both are the edge's own,
+          # whatever the view (.edge_measure).
+          Edge = Data.define(:weight, :least_change)
+
           # A piece's corner before the chip turns it: its point in the shape's own space, packed
           # as the chip takes it, its texel on the picture and its light.
           Corner = Data.define(:vector, :u, :v, :light)
 
           module_function
 
-          # The pixels a picture in perspective with +spans+ may be off.
-          def allowed_pixels(spans) = spans == 1 ? EVERY_PIXEL_ALLOWED_PIXELS : ALLOWED_PIXELS
-
-          # The weight of the edge from +from+ to +to+, two packed points, under +focal+ (in
-          # sixteenths of a pixel): its length times the focal length over four times +allowed+
-          # pixels, the length and the whole each rounded up.
-          def edge_weight(from, to, focal:, allowed:)
+          # The Edge from +from+ to +to+, two packed points, under +focal+ (in sixteenths of a
+          # pixel): its length times the focal length over four times the pixels allowed, and the
+          # share of its length it is counted as getting deeper, the length and each result rounded
+          # up.
+          def edge_measure(from, to, focal:)
             squared = from.zip(to).sum { |a, b| (a - b) * (a - b) }
             length = Integer.sqrt(squared)
             length += 1 if length * length < squared
-            over = PlaceDrawing::SUBPIXEL * 4 * allowed
-            ((length * focal) + over - 1) / over
+            over = PlaceDrawing::SUBPIXEL * ALLOWED_QUARTER_PIXELS
+            Edge.new(weight: ((length * focal) + over - 1) / over,
+                     least_change: (length + LENGTH_SHARE_COUNTED_DEEPER - 1) / LENGTH_SHARE_COUNTED_DEEPER)
           end
 
           # What a point's distance to the side is multiplied by to give the depth at which it
@@ -95,25 +121,39 @@ module VBlank
             (distance * PlaceDrawing::SUBPIXEL << SCREEN_RATIO_BITS) / reach
           end
 
-          # How many pieces the edge from +from+ to +to+ (PlaceFaces::KeptPoint) is cut into, with
-          # its +weight+, the screen's +ratios+ across and down, and +near+, the near limit as a
-          # depth. One for an edge wholly behind the near limit.
-          def side_count(from, to, weight, ratios, near)
+          # How many parts the edge from +from+ to +to+ (PlaceFaces::KeptPoint) is cut into, with
+          # its +edge+ (Edge), the screen's +ratios+ across and down, and +near+, the near limit as
+          # a depth. One for an edge wholly behind the near limit.
+          def side_count(from, to, edge, ratios, near)
             return 1 if from.behind? && to.behind?
 
-            ends = [from.turned, to.turned]
-            to_side = ratios.each_with_index.map { |ratio, axis| nearest_to_side(ends[0][axis], ends[1][axis], ratio) }
-            depth = [ends.map { |turned| turned[2] }.min, near, *to_side].max.clamp(0, MOST_COUNTED_DEPTH)
-            change = (ends[0][2] - ends[1][2]).abs.clamp(0, MOST_COUNTED_DEPTH)
-            COARSE_COUNTS.find { |count| count * count * depth * depth >= change * weight } || FINEST_COUNT
+            counted_parts(counted_depth([from, to], ratios, near), (from.turned[2] - to.turned[2]).abs, edge)
           end
 
-          # The nearest an edge whose ends lie +first+ and +second+ to the same side of the viewer
-          # can be while it is on the screen; nought for one whose ends lie either side.
-          def nearest_to_side(first, second, ratio)
-            return 0 unless (first.positive? && second.positive?) || (first.negative? && second.negative?)
+          # The depth something with the points +corners+ (PlaceFaces::KeptPoint) is counted at:
+          # its nearest corner's, held to +near+ and to how near it can be while it is on the
+          # screen, across and down (.nearest_to_side).
+          def counted_depth(corners, ratios, near)
+            turned = corners.map(&:turned)
+            to_side = ratios.each_with_index.map do |ratio, axis|
+              nearest_to_side(turned.map { |point| point[axis] }, ratio)
+            end
+            [turned.map { |point| point[2] }.min, near, *to_side].max.clamp(0, MOST_COUNTED_DEPTH)
+          end
 
-            ([first.abs, second.abs].min * ratio) >> SCREEN_RATIO_BITS
+          # The least count of parts for +edge+ (Edge), whose depth changes by +change+, seen at
+          # +depth+.
+          def counted_parts(depth, change, edge)
+            counted = [change, edge.least_change].max.clamp(0, MOST_COUNTED_DEPTH)
+            COARSE_COUNTS.find { |count| count * count * depth * depth >= counted * edge.weight } || FINEST_COUNT
+          end
+
+          # The nearest something whose points lie +distances+ to the same side of the viewer can
+          # be while it is on the screen; nought where they lie either side.
+          def nearest_to_side(distances, ratio)
+            return 0 unless distances.all?(&:positive?) || distances.all?(&:negative?)
+
+            (distances.map(&:abs).min * ratio) >> SCREEN_RATIO_BITS
           end
 
           # Point +at+ of +count+ (a power of two) from +from+ to +to+, lists of numbers alike:
@@ -127,13 +167,12 @@ module VBlank
           # of its own points.
           def side_point(from, to, at, count, own) = point_between(from, to, at - (at % (count / own)), count)
 
-          # The points of a face with +corners+, a list of numbers each, cut as its +counts+ (top,
-          # right, bottom and left, as its corners go round) say: a row of points for each row of
-          # pieces and one more, each row from the left side to the right.
-          def grid(corners, counts)
+          # The points of a face with +corners+, a list of numbers each, its edges counted +counts+
+          # (top, right, bottom and left, as its corners go round) and cut into +columns+ by +rows+
+          # pieces: a row of points for each row of pieces and one more, each row from the left
+          # side to the right.
+          def grid(corners, counts, columns, rows)
             top, right, bottom, left = counts
-            columns = [top, bottom].max
-            rows = [left, right].max
             (0..rows).map do |row|
               ends = [point_between(corners[0], corners[3], row, rows), point_between(corners[1], corners[2], row, rows)]
               (0..columns).map do |column|
@@ -174,7 +213,13 @@ module VBlank
           # The count of each side of face +number+ of +request+: top, right, bottom and left.
           def side_counts(request, number)
             turned = turn_points(request, viewer_in_shape(request))
-            counts_of(request, PlaceFaces::Face.read(request.faces, number), turned)
+            counts_of(request, PlaceFaces::Face.read(request.faces, number), turned).first
+          end
+
+          # The columns and rows of pieces face +number+ of +request+ is cut into.
+          def piece_counts(request, number)
+            turned = turn_points(request, viewer_in_shape(request))
+            counts_of(request, PlaceFaces::Face.read(request.faces, number), turned).last
           end
 
           # The points face +number+ of +request+ is cut at, a row of packed points each.
@@ -193,6 +238,8 @@ module VBlank
             !sent_as_one?(request, face, picture, turned) && !always_clipped?(request.line, face, picture)
           end
 
+          # The count of each edge of +face+ (top, right, bottom and left), and the columns and
+          # rows of pieces it is cut into.
           def counts_of(request, face, turned)
             view = request.view
             corners = face.points.map { |point| turned.points[point] }
@@ -201,11 +248,14 @@ module VBlank
             ratios = [[view.middle_x, FacePieces::SCREEN_WIDTH], [view.middle_y, FacePieces::SCREEN_HEIGHT]]
                        .map { |middle, size| NearPieces.screen_ratio(distance, middle, size) }
             near = PlaceFaces.near_depth(view.near, turned.bits)
-            allowed = NearPieces.allowed_pixels(view.perspective)
-            [[0, 1], [1, 2], [3, 2], [0, 3]].map do |a, b|
-              weight = NearPieces.edge_weight(vectors[a], vectors[b], focal: view.focal, allowed: allowed)
-              NearPieces.side_count(corners[a], corners[b], weight, ratios, near)
-            end
+            face_depth = NearPieces.counted_depth(corners, ratios, near)
+            sides, own = [[0, 1], [1, 2], [3, 2], [0, 3]].map do |a, b|
+              from, to = corners.values_at(a, b)
+              edge = NearPieces.edge_measure(vectors[a], vectors[b], focal: view.focal)
+              change = (from.turned[2] - to.turned[2]).abs
+              [NearPieces.side_count(from, to, edge, ratios, near), NearPieces.counted_parts(face_depth, change, edge)]
+            end.transpose
+            [sides, [0, 1].map { |way| (sides.values_at(way, way + 2) + own.values_at(way, way + 2)).max }]
           end
 
           # The grid of +face+ (.grid) as Corners.
@@ -215,7 +265,8 @@ module VBlank
             corners = face.points.zip(texels(face, picture), lights).map do |point, (u, v), light|
               [*turned.vectors[point], u, v, light]
             end
-            NearPieces.grid(corners, counts_of(request, face, turned)).map do |row|
+            sides, (columns, rows) = counts_of(request, face, turned)
+            NearPieces.grid(corners, sides, columns, rows).map do |row|
               row.map { |x, y, z, u, v, light| Corner.new(vector: [x, y, z], u: u, v: v, light: light) }
             end
           end

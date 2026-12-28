@@ -117,7 +117,122 @@ class TestPS1NearPieces < Minitest::Test
     assert_empty cracked, "a crack from [ahead, degrees turned]"
   end
 
+  # An edge that gets no deeper, like a wall's upright side, is still cut where it comes near, so
+  # that the pieces beside it are not long slivers.
+  def test_an_edge_that_gets_no_deeper_is_cut_where_it_is_near
+    wall = [[1.0, 1.0, 1.0], [1.0, 1.0, 9.0], [1.0, -1.0, 9.0], [1.0, -1.0, 1.0]]
+    rules, request = rules_and_request(self.class.game(wall, [[0, 1, 2, 3]]))
+    _, far, _, near = rules.side_counts(request, 0)
+
+    assert_operator near, :>, far
+    assert_operator near, :>=, 4
+  end
+
+  # The corridor's mortar lines, and every other straight line of its pictures, are drawn within two
+  # pixels of where they belong by every piece the chip turns, down the middle of it, at a slant
+  # and most of a whole from a wall. A piece crossing the near limit is left out, and so is a view
+  # half a whole from a wall: there a piece is one texel of the picture, and its corners can name
+  # only whole texels, many pixels apart.
+  def test_a_straight_line_of_a_picture_stays_within_two_pixels
+    require File.expand_path("examples/lit_corridor.rb", VBlank.root)
+    rules, request = rules_and_request(LitCorridor::GAME)
+    worst = [[1.0, 20, 0.0], [0.9, 35, 0.3], [0.0, 0, 0.0], [4.0, 45, -0.5]].map do |ahead, degrees, across|
+      worst_line_distance(rules, seen_from(request, ahead, degrees, across))
+    end
+
+    assert_operator worst.max, :<=, 2.0, "pixels, view by view: #{worst.map { |each| each.round(1) }}"
+  end
+
   private
+
+  # How far, in screen pixels, the lines of constant u or v of a face's picture are drawn from
+  # where they belong, at the worst pixel of +request+'s pieces the chip turns, every other pixel
+  # of the screen looked at.
+  def worst_line_distance(rules, request)
+    fill = PS1::PolygonFill.new
+    (0...(request.faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
+      pieces = rules.pieces(request, number) or next 0.0
+      face = PS1::PlaceFaces::Face.read(request.faces, number)
+      exact = ExactPicture.new(request, face)
+      pieces.reject(&:slow).flat_map(&:triangles).map do |sent|
+        picture, pixels = request.pictures[sent.picture]
+        drawn = Pixels.new
+        fill.paint(drawn, sent.corners, [0, 0, 319, 239], picture, pixels)
+        drawn.at.select { |x, y| x.even? && y.even? }
+             .map { |x, y| exact.line_distance(sent.corners, x, y, picture) }.max || 0.0
+      end.max || 0.0
+    end.max
+  end
+
+  # The pixels a fill paints.
+  class Pixels
+    attr_reader :at
+
+    def initialize = @at = []
+    def set_pixel(x, y, _color) = @at << [x, y]
+  end
+
+  # Where on its picture a face that is a parallelogram truly shows each pixel: the ray through the
+  # pixel met with the face's plane.
+  class ExactPicture
+    def initialize(request, face)
+      view = request.view
+      @focal = view.focal / 16.0
+      @middle = [view.middle_x / 16.0, view.middle_y / 16.0]
+      origin, across, _, down = corners_from_viewer(request, face)
+      across = across.zip(origin).map { |a, b| a - b }
+      down = down.zip(origin).map { |a, b| a - b }
+      @for_across = cross(down, origin)
+      @for_down = cross(origin, across)
+      @over = cross(across, down)
+      first, second, _, fourth = face.corners.map { |_, u, v| [u / 65_536.0, v / 65_536.0] }
+      @first = first
+      @across_texels = second.zip(first).map { |a, b| a - b }
+      @down_texels = fourth.zip(first).map { |a, b| a - b }
+    end
+
+    # How far from where they belong the chip draws the lines through pixel (x, y) of the triangle
+    # with +corners+: its texel's error each way over how fast the true texel changes there.
+    def line_distance(corners, x, y, picture)
+      drawn = chip_texel(corners, x, y)
+      true_here, right, below = [[x, y], [x + 1, y], [x, y + 1]].map { |at| texel(*at) }
+      [picture.width, picture.height].each_with_index.map do |size, axis|
+        off = drawn[axis] - true_here[axis]
+        off -= size * (off / size.to_f).round
+        off.abs / Math.hypot(right[axis] - true_here[axis], below[axis] - true_here[axis])
+      end.max
+    end
+
+    private
+
+    def corners_from_viewer(request, face)
+      spot = request.viewer.spot.map { |part| part / 65_536.0 }
+      right, up, ahead = request.viewer.arrows.map { |arrow| arrow.map { |part| part / 65_536.0 } }
+      face.corners.map do |point, *|
+        from = request.points[point * 3, 3].map { |part| part / 65_536.0 }.zip(spot).map { |a, b| a - b }
+        [right, up.map(&:-@), ahead].map { |arrow| from.zip(arrow).sum { |a, b| a * b } }
+      end
+    end
+
+    def texel(x, y)
+      ray = [(x - @middle[0]) / @focal, (y - @middle[1]) / @focal, 1.0]
+      over, across, down = [@over, @for_across, @for_down].map { |normal| ray.zip(normal).sum { |a, b| a * b } }
+      @first.zip(@across_texels, @down_texels).map { |first, a, d| first + (((a * across) + (d * down)) / over) }
+    end
+
+    # The chip's texel at (x, y) of a triangle, before it is rounded to a whole one.
+    def chip_texel(corners, x, y)
+      (x0, y0, u0, v0), (x1, y1, u1, v1), (x2, y2, u2, v2) = corners
+      area = ((x1 - x0) * (y2 - y0)) - ((x2 - x0) * (y1 - y0))
+      s = (((x - x0) * (y2 - y0)) - ((x2 - x0) * (y - y0))).fdiv(area)
+      t = (((x1 - x0) * (y - y0)) - ((x - x0) * (y1 - y0))).fdiv(area)
+      [u0 + (s * (u1 - u0)) + (t * (u2 - u0)), v0 + (s * (v1 - v0)) + (t * (v2 - v0))]
+    end
+
+    def cross(a, b)
+      [(a[1] * b[2]) - (a[2] * b[1]), (a[2] * b[0]) - (a[0] * b[2]), (a[0] * b[1]) - (a[1] * b[0])]
+    end
+  end
 
   def rules_and_request(game)
     program = game.program(console: :ps1)
@@ -126,11 +241,12 @@ class TestPS1NearPieces < Minitest::Test
     [PS1::PlaceFaces.new(program), recorder.requests.last]
   end
 
-  # +request+ with its viewer +ahead+ wholes along and turned +degrees+ to the right.
-  def seen_from(request, ahead, degrees)
+  # +request+ with its viewer +ahead+ wholes along and +across+ to the right, turned +degrees+ to
+  # the right.
+  def seen_from(request, ahead, degrees, across = 0.0)
     sine, cosine = [Math.sin(degrees * Math::PI / 180), Math.cos(degrees * Math::PI / 180)]
     arrows = [[cosine, 0, -sine], [0, 1, 0], [sine, 0, cosine]].map { |arrow| arrow.map { |part| (part * ONE).round } }
-    request.with(viewer: Stance.new(spot: [0, 0, (ahead * ONE).round], arrows: arrows))
+    request.with(viewer: Stance.new(spot: [(across * ONE).round, 0, (ahead * ONE).round], arrows: arrows))
   end
 
   def paint(screen, rules, request, triangles)
