@@ -186,7 +186,7 @@ module VBlank
     class GameBlock < Proc
       # What a build writes while it runs: the builder the game is built on, and what the game keeps outside its
       # build, as its first build found it (OutsideState).
-      Kept = Struct.new(:outside, :builder) do
+      Kept = Struct.new(:outside, :builder, :finding_handle_tests) do
         # Notes what the game whose block is +setup+ keeps outside its build as its first build starts, and puts it back as
         # each later one does (OutsideState): Ruby runs setup once.
         def note_outside(setup)
@@ -229,6 +229,7 @@ module VBlank
           extend(PerFrameVerbs)
           GameBlock.kept(token).builder = self
           start_compiling(settings, known, played_onces, changing_sites, room_classes, watched_locals)
+          unmade_handles.find_tests! if GameBlock.kept(token).finding_handle_tests
           note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
           note_game_file(File.expand_path(setup.source_location.first))
           note_game_block(setup)
@@ -321,6 +322,13 @@ module VBlank
         builder.unmade_handles.lines_asked.reject do |line|
           known.include?(UnmadeHandles::Tested.new(line: line)) || known.include?(UnmadeHandles::Untested.new(line: line))
         end
+      end
+
+      # This game, whose reading plays every nil test of a handle that it finds
+      # (UnmadeHandles#find_tests!). A game built again from it does not.
+      def finding_handle_tests
+        GameBlock.kept(@token).finding_handle_tests = true
+        self
       end
 
       # Does this game play a nil test of a handle?

@@ -98,4 +98,146 @@ class TestSpriteKeptInANilName < Minitest::Test
       game_loop { m += 1; call :play }
     end
   end
+
+  # A test met for the first time in the reading that is refused is the one left out, and not the
+  # test round it, which keeps being played.
+  def test_a_test_inside_another_that_cannot_be_played_leaves_the_outer_one_right
+    agrees("if bar.nil?, if foe, File.read", reads: %i[seen], passes: 7, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      foe = bar = made = other = nil
+      func(:make) { made = sprite :dot, at: [10, 99] }
+      func(:give) { foe = made }
+      func(:make_other) { other = sprite :dot, at: [20, 99] }
+      func(:give_other) { bar = other }
+      func :look do
+        seen += bar ? 5 : 39
+        if bar.nil? && pass.negative?
+          if foe || pass.positive?
+            seen += 1
+          else
+            seen += File.read("none").size
+          end
+        end
+      end
+      game_loop do
+        pass += 1
+        call :look
+        if pass == 4
+          call :make
+          call :give
+          call :make_other
+          call :give_other
+        end
+      end
+    end
+  end
+
+  # Two lines that no game can be built with, the second in a test inside the first one's side. With
+  # the test of `p1` left out that side is not built at all, so the test of `p3` is still played.
+  def test_a_test_beside_nested_ones_that_cannot_be_played_stays_right
+    agrees("p3 ? 1 : 100 before if p1, if p2, if p3", reads: %i[oth], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = oth = 0
+      p1 = p2 = p3 = nil
+      func(:give1) { p1 = sprite :dot, at: [9, 90] }
+      func(:give2) { p2 = sprite :dot, at: [18, 90] }
+      func(:give3) { p3 = sprite :dot, at: [27, 90] }
+      func :look do
+        oth += p3 ? 1 : 100
+        if p1 || pass.positive?
+          seen += 1
+        else
+          seen += File.read("none").size
+          if p2 || pass.positive?
+            seen += 2
+          else
+            seen += 7
+            if p3 || pass.positive?
+              seen += 3
+            else
+              seen += File.read("none").size
+            end
+          end
+        end
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give1 if pass == 4
+        call :give2 if pass == 3
+        call :give3 if pass == 2
+      end
+    end
+  end
+
+  # Both tests of `outer` are left out, in one reading after another, and that leaves readings
+  # enough to play the test of `baz`.
+  def test_a_test_beside_two_refused_one_after_the_other_stays_right
+    agrees("baz ? 1 : 100, next if p1, p2 ? 1 : File.read", reads: %i[oth], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = oth = 0
+      it2 = sprite :dot, at: [30, 50]
+      baz = p1 = p2 = s1 = s2 = nil
+      func(:make1) { s1 = sprite :dot, at: [9, 90] }
+      func(:give1) { p1 = s1 }
+      func(:make2) { s2 = sprite :dot, at: [19, 90] }
+      func(:give2) { p2 = s2 }
+      func(:give_baz) { baz = it2 }
+      func :outer do
+        next if p1 || pass.positive?
+
+        seen += File.read("none").size
+        seen += p2 || pass.positive? ? 1 : File.read("none").size
+      end
+      func :look do
+        oth += baz ? 1 : 100
+        call :outer
+      end
+      game_loop do
+        pass += 1
+        call :look
+        if pass == 4
+          call :make1
+          call :give1
+        end
+        if pass == 3
+          call :make2
+          call :give2
+        end
+        call :give_baz if pass == 2
+      end
+    end
+  end
+
+  # The test of `foe` keeps the build's answer, which is right here: it is given before it is asked.
+  def test_a_walk_of_one_of_several_sprites_beside_a_test_the_build_answers
+    agrees("[boss, 7].each, a test of foe with File.read", reads: %i[seen], passes: 7, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      other = sprite :dot, at: [60, 20]
+      boss = foe = nil
+      pass = seen = 0
+      func(:give) { boss = hero }
+      func(:give_other) { boss = other }
+      func(:give_foe) { foe = hero }
+      func :look do
+        [boss, 7].each { |item| seen += item ? 1 : 100 }
+        h = { at: boss }
+        seen += h[:at] ? 10 : 1000
+        seen += File.read("none").size unless foe || pass.positive?
+      end
+      game_loop do
+        pass += 1
+        call :give_foe if pass == 1
+        call :look
+        call :give if pass == 3
+        call :give_other if pass == 5
+      end
+    end
+  end
 end

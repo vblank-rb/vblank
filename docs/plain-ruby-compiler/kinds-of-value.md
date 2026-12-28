@@ -114,10 +114,12 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
 - **A sprite or a background in a place that starts nil** is the thing itself in every body, since a verb
   is handed it while the game is built. A test for nil reads a byte that the line making it clears
   (UnmadeHandles). The tests are played only once the game has settled without them, and one whose
-  other side cannot be built is answered by the build, as yes. At most three readings go to it: a
+  other side cannot be built is answered by the build, as yes. At most three readings go to it,
+  and three more where a line of another side is refused, however many tests there are and however deep
+  one is inside another: a
   game that would take more keeps every answer of the build's. (A read past an Array's end on one of those
   sides can take one more, as any such read does.) Where a place that keeps which sprite it holds (below)
-  is refused, that place alone is left out, and the other tests have three readings of their own. A place that several bodies give a sprite
+  is refused, that place alone is left out. A place that several bodies give a sprite
   each, that one body gives and another sets back to nil, or that is given one on a side of a test,
   keeps the number of the one it holds, or nil's (FixedField#unset_handle_for?,
   NilVariable#write, Walk#note_handle_given_on_side). So does a place that

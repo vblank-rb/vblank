@@ -228,7 +228,7 @@ module VBlank
         # wait for that: the test around it keeps the build's answer.
         refused = @builder.kept_error and raise(refused)
         asked = round.undecided_handle_tests(@builder)
-        if round_settled?(round, following) && asked.empty?
+        if round_settled?(round, following) && asked.empty? && !@builder.unmade_handles.found_tests?
           refuse_failed_checks!
           yield round, following
         end
@@ -236,7 +236,7 @@ module VBlank
         trial.learning(following || round, asked)
       rescue StandardError => e
         VBlank.logger.info("handle tests") { "a reading that plays them was refused: #{e.class}: #{e.message.lines.first&.chomp}" }
-        trial.without_refused(e, @builder.unmade_handles)
+        trial.finding(round.undecided_handle_tests(@builder)).without_refused(e, @builder.unmade_handles)
       ensure
         round&.release_builder
       end
