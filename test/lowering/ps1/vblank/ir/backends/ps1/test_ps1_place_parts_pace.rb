@@ -198,11 +198,20 @@ class TestPS1PlacePartsPace < Minitest::Test
   # sum, not what it adds to the game that only walks. Both games turn every corner for
   # screen_spot, so their difference would hide a dearer point routine, and it moves more than a
   # tenth with where each build's code falls in the cache.
+  #
+  # ### A floor in perspective
+  #
+  # Its filling is dearer than cells made it, and its whole drawing a face too (MOST_FLOOR_DRAWING),
+  # for one reason. A face with no light is one piece only from the depth no edge of it is cut from
+  # (PS1::NearPieces.uncut_depth). Past the depth at which the cells sent it whole, the pieces rule
+  # still cuts some faces' edges in two, and a face beside one shares that edge: sent whole, it
+  # would leave a gap along it. Those faces, and the ones between the two depths, now go through
+  # the pieces' routines.
   MOST = {
     still_floor_straight: { turning: 3, dividing: 55, choosing: 270, filling: 110 },
-    still_floor_in_perspective: { turning: 3, dividing: 140, choosing: 420, filling: 700 },
+    still_floor_in_perspective: { turning: 3, dividing: 140, choosing: 420, filling: 1230 },
     floor_straight: { turning: 80, dividing: 60, choosing: 280, filling: 120 },
-    floor_in_perspective: { turning: 80, dividing: 165, choosing: 445, filling: 820 },
+    floor_in_perspective: { turning: 80, dividing: 165, choosing: 445, filling: 1160 },
     ring_straight: { turning: 90, dividing: 5, choosing: 365, filling: 155 },
     ring_in_perspective: { turning: 85, dividing: 5, choosing: 405, filling: 145 },
     rooms_straight: { points: 2250, choosing: 900, filling: 1650 },
@@ -212,6 +221,10 @@ class TestPS1PlacePartsPace < Minitest::Test
   # The rooms' whole drawing a face, walked game taken off: the maths chip's loop moved work from
   # part to part, so the parts alone do not say that a room got cheaper.
   MOST_ROOMS_DRAWING = { rooms_straight: 2800, rooms_in_perspective: 9500 }.freeze
+
+  # A floor's whole drawing a face in perspective, which is what a game feels: work moves from one
+  # part to another as routines are named.
+  MOST_FLOOR_DRAWING = { still_floor_in_perspective: 1550, floor_in_perspective: 1550 }.freeze
 
   # Twenty faces of the floor's thousand points, named by a list, in front of a viewer that walks.
   def self.short_list_game
@@ -245,8 +258,8 @@ class TestPS1PlacePartsPace < Minitest::Test
   end
 
   def test_floor_seen_standing_still_in_perspective
-    assert_within_budget(:still_floor_in_perspective,
-                         PS1PlaceParts.measure(TestPS1PlaceFloorPace::GAMES.fetch(:every_8_pixels), passes: 8))
+    assert_floor_within_budget(:still_floor_in_perspective,
+                               PS1PlaceParts.measure(TestPS1PlaceFloorPace::GAMES.fetch(:every_8_pixels), passes: 8))
   end
 
   def test_floor_drawn_straight
@@ -261,16 +274,11 @@ class TestPS1PlacePartsPace < Minitest::Test
     assert_operator measured.drawing / measured.faces, :<=, 1000
   end
 
-  def test_floor_drawn_in_perspective
-    assert_within_budget(:floor_in_perspective, PS1PlaceParts.measure(MOVING.fetch(:every_8_pixels), passes: 60))
-  end
-
   # The faces far enough to be one piece go the loop's fast way, as a straight floor's do; the
-  # nearer ones are cut into cells the slower way, and are what most of this is.
-  def test_a_moving_floor_drawn_in_perspective_costs_no_more_than_1700_cycles_a_face
-    measured = PS1PlaceParts.measure(MOVING.fetch(:every_8_pixels), passes: 60)
-
-    assert_operator measured.drawing / measured.faces, :<=, 1700
+  # nearer ones are cut into pieces, and are what most of this is.
+  def test_floor_drawn_in_perspective
+    assert_floor_within_budget(:floor_in_perspective,
+                               PS1PlaceParts.measure(MOVING.fetch(:every_8_pixels), passes: 60))
   end
 
   def test_ring_of_shapes_drawn_straight = assert_within_budget(:ring_straight, ring(:none))
@@ -279,6 +287,13 @@ class TestPS1PlacePartsPace < Minitest::Test
 
   def test_corridor_of_rooms_drawn_in_perspective
     assert_rooms_within_budget(:rooms_in_perspective, :every_8_pixels)
+  end
+
+  private def assert_floor_within_budget(scene, measured)
+    assert_within_budget(scene, measured)
+    each = measured.drawing / measured.faces
+
+    assert_operator each, :<=, MOST_FLOOR_DRAWING.fetch(scene), "#{scene}: #{each.round} cycles for each face filled"
   end
 
   private def assert_rooms_within_budget(scene, near_perspective)
