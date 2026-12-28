@@ -157,7 +157,8 @@ over the whole process, as before, where the guess can matter:
 Three more cases need the whole process, because no line that was read shows what must be watched: the
 `once` asks one of VBlank's verbs, whose code may call the game's; it makes, at any depth, an object of a
 class the game also makes as it plays; or it may read a field that another `||=` sets, which a reader
-written in C can do.
+written in C can do. A `once` with a block written in the text of a heredoc needs it too: that text is
+on the lines below, where no call is put.
 
 **A trace on the game's own code is set once a build.** A build runs the game's block again until it
 finds nothing new, and each round set the same traces. `KeptTraces` sets each once and gives it a

@@ -558,6 +558,18 @@ class TestOnceTraces < Minitest::Test
     end
   end
 
+  # The text of a heredoc is below the `once`, and so is a block written in it.
+  def test_a_once_with_a_block_in_a_heredoc_answers_as_ruby_does
+    agrees("a once with a block in a heredoc", reads: %i[n], passes: 3) do
+      n = 0
+      game_loop do
+        n += once { [1, 2].sum { |each| each } + <<~WORDS.size }
+          #{[1, 2].map { |each| each * 50 }.sum} lamps
+        WORDS
+      end
+    end
+  end
+
   private
 
   # Runs the block, which gives +kind+, a class of Ruby's own, another method +name+, and then gives

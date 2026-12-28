@@ -121,9 +121,11 @@ module VBlank
       # cost a build all that YJIT has compiled. So their text is given a call that tells of their
       # start (#telling_text).
       def run(code, binding, file, line, methods:)
-        return watching { binding.eval(yield(code.slice), file, line) } if methods.nil? || @watched.any? # rubocop:disable Security/Eval -- setup code the game wrote
+        methods = nil if @watched.any?
+        text = telling_text(code) if methods
+        return watching { binding.eval(yield(code.slice), file, line) } unless text # rubocop:disable Security/Eval -- setup code the game wrote
 
-        watching_methods(methods) { binding.eval(yield(telling_text(code)), file, line) } # rubocop:disable Security/Eval -- setup code the game wrote
+        watching_methods(methods) { binding.eval(yield(text), file, line) } # rubocop:disable Security/Eval -- setup code the game wrote
       end
 
       # Tells the watch that runs now that a block of its once starts on +line+ of +file+, with the
@@ -171,12 +173,15 @@ module VBlank
       end
 
       # The text of +code+ with a call of .block_starts first in each block, on the block's own
-      # line.
+      # line, or nil where a block is written below it, in the text of a heredoc.
       def telling_text(code)
         text = code.slice.b
         from = code.location.start_offset
         blocks_in(code).sort_by { |block| -block_body_start(block) }.each do |block|
-          text.insert(block_body_start(block) - from, "::VBlank::RubyCompiler::SetupWatch.block_starts(::Kernel.binding, __FILE__, #{block.location.start_line});")
+          at = block_body_start(block) - from
+          return nil if at > text.bytesize
+
+          text.insert(at, "::VBlank::RubyCompiler::SetupWatch.block_starts(::Kernel.binding, __FILE__, #{block.location.start_line});")
         end
         text.force_encoding(code.slice.encoding)
       end

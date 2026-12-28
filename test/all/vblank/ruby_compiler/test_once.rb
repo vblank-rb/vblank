@@ -101,6 +101,38 @@ end
 class TestOnce < Minitest::Test
   include RubyAnswers
 
+  # Ruby reads the text of a `<<~` from the lines below the one it is written on.
+  def test_a_once_with_words_written_on_the_lines_below_it
+    agrees("once { <<~WORDS.size }", reads: %i[a b c d], passes: 2, on: COMPILER) do
+      a = b = c = d = 0
+      game_loop do
+        a = once { <<~WORDS.size }
+          one
+          two
+        WORDS
+        @tall ||= <<~WORDS.size + [<<~MORE, "x"].size
+
+          one
+            two
+        WORDS
+        MORE
+        b = @tall
+        c = once { [<<~WORDS.size, <<~MORE.size].sum } + [<<~LAST].size
+          #{1 + 1} words
+        WORDS
+          more
+        MORE
+          last
+        LAST
+        d = once do
+          <<~WORDS.size
+            all of it inside
+          WORDS
+        end
+      end
+    end
+  end
+
   def test_once_makes_a_part_one_time
     agrees("x = once { Counter.new }", reads: %i[m], passes: 3, on: COMPILER) do
       m = 0

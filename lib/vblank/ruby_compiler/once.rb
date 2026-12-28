@@ -399,8 +399,10 @@ module VBlank
             # The game's own code, read from its file, run as setup runs it: what `once` means.
             @builder.noting_verb_error do
               watch = SetupWatch.new(@places, place(node), read)
+              code = once_code(node)
+              below = heredocs_below(code)
               @builder.keeping_array_settings do
-                watch.run(once_code(node), binding, @found.file, line, methods: list.methods_that_can_run) { |text| yield text }
+                watch.run(code, binding, @found.file, line, methods: list.methods_that_can_run) { |text| "#{yield text}#{below}" }
               end
             end
           rescue ReachesPlayed => e
@@ -446,6 +448,27 @@ module VBlank
 
       # The code of the once or the make-once at +node+ that runs as setup.
       def once_code(node) = node.is_a?(Prism::CallNode) ? node.block : node.value
+
+      # The lines below +code+ that hold the text of the heredocs it opens (`<<~WORDS`), each with
+      # its last line, as Ruby would read them after +code+ alone. Empty where +code+ holds them.
+      def heredocs_below(code)
+        code_end = code.location.end_offset
+        below = heredocs_in(code).select { |each| each.opening_loc.start_offset < code_end && each.closing_loc.start_offset >= code_end }
+        below.sort_by { |each| each.closing_loc.start_offset }.map { |each| "\n#{heredoc_lines(each)}" }.join
+      end
+
+      # The text of the heredoc +node+ and its last line, as its file has them.
+      def heredoc_lines(node)
+        text = node.is_a?(Prism::StringNode) ? node.content_loc : node.parts.first&.location
+        last = node.closing_loc.start_line
+        first = [text&.start_line, last].compact.min
+        node.location.source_lines[(first - 1)...last].join.chomp
+      end
+
+      def heredocs_in(node)
+        inside = node.compact_child_nodes.flat_map { |child| heredocs_in(child) }
+        node.respond_to?(:heredoc?) && node.heredoc? ? [node, *inside] : inside
+      end
 
       # What reads the code of the once at +node+, whose setup code would run in +binding+, for why
       # it does what only the game playing can do (OnceAllowList#reason).
