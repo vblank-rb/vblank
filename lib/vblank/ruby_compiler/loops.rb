@@ -869,6 +869,8 @@ module VBlank
         end
         return struct_each_pair(node, receiver, block) if struct_walk?(receiver, node.name, arguments, keywords) && node.name == :each_pair
         receiver = struct_members_as_array(node, receiver) if struct_walk?(receiver, node.name, arguments, keywords)
+        return walk_of_choices(node, receiver, arguments, keywords) if holds_choice?(receiver)
+
         receiver = room_of_made(receiver) if receiver.is_a?(Walk::PlayedArray) && made_array?(receiver)
         return map_walk(node, receiver, block) if map_walk?(node, receiver, arguments, keywords)
         return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, node.name, arguments, keywords, block: true)

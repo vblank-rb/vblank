@@ -315,7 +315,8 @@ class TestRefusals < Minitest::Test
     refused("a,b of changing", /An Array that the game changes, taken apart into a block's names,/, on: :compiled) { m = 0; xs = [1,2]; game_loop { m += 1; xs[0] = m; [xs].each { |a, b| m += a } } }
     refused("expr::X", /`pr::ARR`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); game_loop { m += pr::ARR } }
     refused("[*m]", /`\*m`/, on: :compiled) { m = 0; game_loop { m += 1; m += [*m, 1].size } }
-    refused("[choice]", /One of several objects, in a written-out Array,/, on: :compiled) { m = 0; a = RefusedLineP.new(1); b = RefusedLinePt.new(1, 2); @c = a; game_loop { m += 1; @c = m.even? ? a : b; [@c, 1].each { |x| m += 1 } } }
+    refused("[choice].include?", /`include\?` on an Array with one of several objects in it/, on: :compiled) { m = 0; a = RefusedLineP.new(1); b = RefusedLinePt.new(1, 2); @c = a; game_loop { m += 1; @c = m.even? ? a : b; m += 1 if [@c, 1].include?(a) } }
+    agrees("[choice].each", reads: %i[m n], passes: 4, on: %i[compiled]) { m = n = 0; a = RefusedLineP.new(1); b = RefusedLinePt.new(1, 2); @c = a; game_loop { m += 1; @c = m.even? ? a : b; [@c, 1].each { |x| n += x == 1 ? 10 : 1 } } }
     refused("&blk", /`&blk` given to `each_with_index`/, on: :compiled) { m = 0; blk = proc { |x| m += x }; game_loop { m += 1; [1].each_with_index(&blk) } }
     refused("clamp 1 arg", /`clamp` given 1 arguments/, on: :compiled) { m = 0; n = 0; game_loop { m += 1; n = m.clamp(3) } }
     refused("2 < flag", /`>` on TrueClass/, on: :compiled) { m = 0; game_loop { m += 1; m += 1 if 2 < (m > 1) } }

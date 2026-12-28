@@ -84,8 +84,10 @@ module VBlank
 
           item = value(element.value)
           item = settled(item, element) unless routine_variable?(item)
+          # The place it was read from may be given another object while the Hash is in use.
+          item = copy_taken(taken(item), element) if choice_of(item)
           played_alone = played?(item) && !library_handle?(item) && !held_as_variable?(item)
-          refused = item.is_a?(Kinds::Made) || (played_alone && !field_handle?(item) && !routine_variable?(item))
+          refused = item.is_a?(Kinds::Made) || (played_alone && !field_handle?(item) && !routine_variable?(item) && !choice_of(item))
           refuse_not_built!(element, "`#{node.slice}`") if refused
 
           made[key] = item

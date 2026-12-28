@@ -126,6 +126,9 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   (NilCalls#compare_of_sprites). Still
   answered yes: a test of an item picked in play from several sprites, and, once the sprite is made,
   of a place that one body gives a sprite another body made.
+  A written-out Array or Hash takes what such a place holds as its line runs, and a walk of the Array
+  is written out item by item (ArrayCalls#walk_of_choices); an Array worked out from it (`dup`, `+`,
+  `compact`), or read at a place the game works out, is refused.
   Where one line gives a field several sprites (a round of a loop), the field is read as the last.
   Whatever holds it, a sprite is not on the screen before its line has run: where the first pass can
   end before that (IR::FirstPass), it starts hidden and its line shows it

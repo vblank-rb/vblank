@@ -13140,6 +13140,103 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Each item of a written-out Array is the sprite its place holds as the line runs, or nil.
+  def test_a_written_out_array_of_places_that_hold_one_of_several_sprites
+    agrees("walked and asked", reads: %i[a b c d e f moved], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = e = f = moved = 0
+      bat = sprite :dot, at: [20, 30]
+      owl = sprite :dot, at: [21, 90]
+      foe = me = nil
+      func(:give) { foe = pass > 5 ? owl : bat }
+      func(:make) { me = sprite :dot, at: [60, 50] }
+      func(:drop) { foe = nil }
+      func :look do
+        [bat, foe].each { |thing| thing.x += 1 if thing }
+        moved = bat.x
+        a += [me, foe].count { |thing| thing }
+        b += [me, foe].all? ? 1 : 100
+        c += [*[foe], owl].sum { |thing| thing ? thing.y : 1 }
+        [foe, me].each_with_index { |thing, at| d += at + 1 if thing }
+        found = [me, foe].find { |thing| thing && thing.y < 60 }
+        e += found ? found.y : 1
+        [foe, me].each do |thing|
+          next unless thing
+          next if thing.y == 50
+
+          f += thing.y
+        end
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 2
+        call :give if pass == 3 || pass == 6
+        call :drop if pass == 5
+      end
+    end
+  end
+
+  # An Array, a Hash or a name takes the sprite a place holds, and keeps it when the place is given
+  # another or nil.
+  def test_a_sprite_taken_from_a_place_stays_when_the_place_is_given_another
+    agrees("taken, then changed", reads: %i[a b c d], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = 0
+      bat = sprite :dot, at: [20, 30]
+      owl = sprite :dot, at: [21, 90]
+      foe = nil
+      func(:give) { foe = pass > 4 ? owl : bat }
+      func :look do
+        things = [foe, bat]
+        named = { one: foe, two: bat }
+        kept = foe
+        foe = owl if pass > 1
+        a += things[0] ? things[0].y : 1
+        b += named[:one] ? named[:one].y : 1
+        c += kept ? kept.y : 1
+        foe = nil if pass == 3 || pass == 6
+        named.each_value { |thing| d += thing ? thing.y : 1 }
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give if pass > 3
+      end
+    end
+  end
+
+  # `foe || bat` is what `foe` holds, one of two sprites, or `bat` while `foe` is nil.
+  def test_one_of_several_sprites_or_another
+    agrees("one of several or another", reads: %i[a b c], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = 0
+      bat = sprite :dot, at: [20, 30]
+      owl = sprite :dot, at: [21, 90]
+      me = foe = nil
+      func(:make) { me = sprite :dot, at: [60, 50] }
+      func(:give) { foe = pass > 5 ? owl : me }
+      func(:drop) { foe = nil }
+      func :look do
+        chosen = foe || bat
+        chosen.x += 1
+        a += chosen.x
+        b += (foe || me || bat).y
+        c += foe ? 100 : 1
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 2
+        call :give if pass == 3 || pass == 6
+        call :drop if pass == 5
+      end
+    end
+  end
+
   def test_two_sprites_at_one_place_are_not_equal
     agrees("compared at one place", reads: %i[same other], passes: 4) do
       screen :tiled

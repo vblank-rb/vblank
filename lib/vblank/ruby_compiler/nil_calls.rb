@@ -39,7 +39,7 @@ module VBlank
       end
 
       def known_present?(given)
-        @builder.shortcuts.proved?(:not_nil) { @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted, placing: true) && !origin_written_since?(noted) } }
+        @builder.shortcuts.proved?(:not_nil) { @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_value?(noted.value, given) && !written_since?(noted, placing: true) && !origin_written_since?(noted) } }
       end
 
       # May what +noted+, a copy, was made from have been written since the copy was made? Only
@@ -60,6 +60,15 @@ module VBlank
         return copy_origin_name(one.handle) == copy_origin_name(other.handle) if one.handle.handle? && other.handle.handle?
 
         !one.handle.handle? && !other.handle.handle? && one.handle.node.same_shape?(other.handle.node)
+      end
+
+      # Are +noted+ and +given+ reads of one place (#same_place?), and nothing was written to it
+      # between them? A copy keeps what the place held when it was made, so what a line then wrote
+      # there says nothing of the copy.
+      def same_value?(noted, given)
+        return false unless same_place?(noted, given)
+
+        (noted.handle.handle? && noted.handle.name == given.handle.name) || [noted, given].none? { |each| older_than_origin?(each) }
       end
 
       # +given+ (an OrNil) is not nil on the paths that go on from here.

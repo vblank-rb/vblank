@@ -33,6 +33,31 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     assert_equal VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:red)), screen.pixel(2, 2)
   end
 
+  # The sprite is there from pass three and the background from pass five, so passes three to eight
+  # count one each, and the first two a hundred.
+  def test_a_background_or_a_sprite_each_nil_until_a_func_gives_it_is_nil_until_the_first_is_given
+    program = compiled_program do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      tiles :ground, "#" => :dot
+      field = background :field, tiles: :ground, map: ["#"]
+      pass = seen = 0
+      land = me = foe = nil
+      func(:make) { foe = sprite :dot, at: [50, 90] }
+      func(:give) { me = foe }
+      func(:give_land) { land = field }
+      game_loop do
+        pass += 1
+        call :make if pass == 2
+        call :give if pass == 3
+        call :give_land if pass == 5
+        seen += (land || me).nil? ? 100 : 1 if pass < 9
+      end
+    end
+
+    assert_equal 206, game_player.run(program, frames: 14)[:seen]
+  end
+
   def test_a_sprite_local_set_in_each_scene_is_the_one_that_scene_made
     program = compiled_program do
       screen :tiled

@@ -44,6 +44,10 @@ module VBlank
       # (PerFrameVerbs#variable_site): an expression starts where its own left side does.
       Spot = Data.define(:location)
 
+      # The kind of a side that gives one of several handles, by the +kinds+ of those
+      # (#joined_kind).
+      SeveralHandles = Data.define(:kinds)
+
       # How a refusal names the kinds only a side of a chain has (#joined_kind).
       JOINED_KIND_WORDS = { object: "an object", mixed: "a value of more than one kind" }.freeze
 
@@ -294,7 +298,17 @@ module VBlank
       # +given+ goes into the place of the answer of +chain+, which holds values of +kinds+.
       def note_joined_kind(chain, kinds, given)
         kinds << joined_kind(given)
-        refuse_two_kinds!(chain.node, kinds.compact.uniq) if kinds.compact.uniq.size > 1 && !kinds_share_one_place?(kinds)
+        joined = kinds_beside_several_handles(kinds.compact.uniq)
+        refuse_two_kinds!(chain.node, joined) if joined.size > 1 && !kinds_share_one_place?(joined)
+      end
+
+      # +kinds+ with each SeveralHandles as the kind it is beside the others: that of its handles
+      # where the side beside it gives one handle of that kind, and an object everywhere else.
+      def kinds_beside_several_handles(kinds)
+        several, others = kinds.partition { |kind| kind.is_a?(SeveralHandles) }
+        return others if several.empty? || (others.size == 1 && several.all? { |side| side.kinds == others })
+
+        others | [:object]
       end
 
       # Are +kinds+ kinds one place may hold together (Kinds::MIXABLE_KINDS, or a place that already
@@ -396,6 +410,7 @@ module VBlank
       # What kind of value +given+ is, for two that go into one place: nil for nil.
       def joined_kind(given)
         return nil if given.nil? || given.equal?(Loops::ENDS_BY_LEAVING)
+        return SeveralHandles.new(kinds: choice_of(given).members.map(&:kind).uniq) if choice_of_handles?(choice_of(given))
         return :object if Kinds::Variable.object?(given)
         return :array if @builder.made_arrays.array?(given)
         return given.kind if or_nil?(given)

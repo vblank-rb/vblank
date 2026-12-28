@@ -169,7 +169,7 @@ module VBlank
         return unless given.value.is_a?(Kinds::OrNil) && given.copy.is_a?(Kinds::OrNil) && given.value.handle.handle?
 
         (@copy_origins ||= {})[given.copy.handle.name] = copy_origin(given.value.handle) || given.value
-        (@copy_marks ||= {})[given.copy.handle.name] = given.mark
+        (@copies_taken ||= {})[given.copy.handle.name] = given
       end
 
       # The name of the variable that +handle+ is a copy of, taken as far back as copies go, or its
@@ -180,7 +180,15 @@ module VBlank
       def copy_origin(handle) = @copy_origins&.fetch(handle.name, nil)
 
       # Where the build stood when +handle+, a copy, was read from what it is a copy of.
-      def copy_mark(handle) = @copy_marks&.fetch(handle.name, nil)
+      def copy_mark(handle) = @copies_taken&.fetch(handle.name, nil)&.mark
+
+      # Is +value+ a copy of a place that may have been written since, so that it holds what the
+      # place held before?
+      def older_than_origin?(value)
+        return false unless value.handle.handle? && (taken = @copies_taken&.fetch(value.handle.name, nil))
+
+        written_since?(taken) || older_than_origin?(taken.value)
+      end
 
       # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to
       # be one of fewer than the variable may hold, is one of those.

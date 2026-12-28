@@ -1328,7 +1328,6 @@ module VBlank
 
           item = taken(value(element))
           refuse_not_built!(element, "#{Kinds::Variable.kind_words(item.kind).sub(/\Aa/, 'A')} made as the game plays, in a written-out Array,") if made?(item)
-          refuse_not_built!(element, "One of several objects, in a written-out Array,") if item.is_a?(Taken) && choice_of(item.value)
           refuse_not_built!(element, "An Array made in per-frame code that the game changes, in a written-out Array,") if item.is_a?(MadeArrayRoom) || item.is_a?(PooledArray) || (item.is_a?(Taken) && or_nil?(item.value) && item.value.array)
           [item]
         end
@@ -2076,6 +2075,8 @@ module VBlank
         if receiver.is_a?(PlayedArray)
           answer = played_array_call(node, receiver, name, arguments)
           return answer unless answer.equal?(NOT_ANSWERED)
+          return walk_of_choices(node, receiver, arguments, keywords) if holds_choice?(receiver)
+
           refuse_not_built!(node, "`#{name}` on an Array of values the game works out") unless made_array?(receiver)
 
           return apply(node, room_of_made(receiver), name, arguments, keywords)
