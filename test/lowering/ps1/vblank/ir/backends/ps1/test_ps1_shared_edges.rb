@@ -148,6 +148,44 @@ class TestPS1SharedEdges < Minitest::Test
     end
   end
 
+  # A lit box, disc or ball made by its verb, of one colour, its light falling off across it, from
+  # each of +views+ in a cell of its own.
+  def self.lit_shape_game(shape, views)
+    VBlank.game("LIT SHAPES", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      shading :fade, colors: [0x7FFF, 0x0000], levels: Array.new(8) { [1, 1] }
+      thing = place :thing, shading: :fade do
+        case shape
+        when :box then box size: [1.1, 1.0, 1.1], color: :white
+        when :disc then disc radius: 0.75, height: 0.6, at: [0.0, -0.3, 0.0], color: :white
+        else ball radius: 0.75, color: :white
+        end
+      end
+      eyes = views.each_with_index.map { |from, k| viewer :"eye#{k}", at: from }
+      game_loop do
+        thing.point_lights[0] = 0.2
+        thing.point_lights[1] = 0.6
+        clear_screen :black
+        eyes.each_with_index do |eye, k|
+          eye.look_at 0.0, 0.0, 0.0
+          inside((k % ACROSS) * CELL, (k / ACROSS) * CELL, CELL, CELL) { draw_place :thing, seen_by: eye }
+        end
+      end
+    end
+  end
+
+  # A shape made by its verb keeps its perspective where it has a shading, so its lit faces are
+  # cut into pieces: no background shows inside it, and the cartridge draws what the rules say.
+  def test_a_lit_box_disc_and_ball_made_by_name
+    cells = Array.new(ACROSS * DOWN) { |k| [(k % ACROSS) * CELL, (k / ACROSS) * CELL, CELL, CELL] }
+    views = self.class.views(1.5, 3.5, about: [-1.2, 1.2], tipped: [-0.9, 0.9])
+    %i[box disc ball].each do |shape|
+      game = self.class.lit_shape_game(shape, views)
+      assert_no_holes(game, shape, cells)
+      PS1::CheckedRun.new.run(game.program(console: :ps1), frames: 4)
+    end
+  end
+
   def test_a_box_seen_from_near_and_far
     assert_shape_has_no_holes(CUBE, CUBE_FACES, self.class.views(1.2, 4.0))
   end
