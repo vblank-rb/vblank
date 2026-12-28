@@ -403,6 +403,50 @@ class TestGBASceneSwitchPicture < Minitest::Test
     end.program(console: :gba)
   end
 
+  # A painted picture is not in the memory sprite pictures go to, so it stays up while a scene
+  # taking over sends its own, however late its colors go across.
+  def test_a_painted_screen_stays_up_while_a_scene_sends_its_sprites
+    program = VBlank.game("PAINTSEND", consoles: [:gba]) do
+      screen :bitmap, tear_free: true
+      image(:ship, "#" => :cyan) { (["#" * 16] * 16).join("\n") }
+      image(:rock, "#" => :yellow) { (["#" * 16] * 16).join("\n") }
+      showing = 0
+      pass = 0
+      scene(:title) do
+        sprite :one, at: [20, 60], facing: { still: :ship }, over_picture: true
+        clear_screen :green
+      end
+      scene(:field) do
+        sprite :two, at: [100, 60], facing: { still: :rock }, over_picture: true
+        clear_screen :white
+      end
+      game_loop do
+        pass += 1
+        case showing
+        when 0 then call :title
+        when 1 then call :field
+        end
+        tint :red, (pass * 7) % 60
+        showing = (pass / 8) % 2
+      end
+    end.program(console: :gba)
+
+    model = []
+    interpreter = Reference.new
+    interpreter.each_vblank { |_| model << interpreter.screen.pixel(200, 20) }
+    interpreter.run(program, frames: 30)
+
+    # Every frame the console shows is looked at, the ones in the middle of a sending too.
+    played = VBlank::Diagnostics::Verifier.new(assemble_rom(program, name: "PAINTSEND"), frames: 4)
+    shown = Array.new(20) do
+      played.step(1)
+      played.pixel_gba(200, 20)
+    end
+
+    assert_equal [], shown.uniq - model, "frames that show no picture the game drew"
+    assert_operator shown.uniq.size, :>, 4, "the painted pictures are not seen changing"
+  end
+
   private def assert_same_frames(program)
     shown, model = frames_of(program)
     # The screen is held off, white, until the first wait ends, so frame 1 is left out.

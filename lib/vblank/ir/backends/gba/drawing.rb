@@ -1207,18 +1207,28 @@ module VBlank
             return yield unless art_held?(name)
 
             off = @emitter.gensym
+            bits = art_held_layer_bits(name)
             @sprite_drawing.emit_hide_game_rows if @layout.border
             @primitives.load_var(ACC, SCENE_ART_FOLLOWS)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, off, cond: :ne)
-            @background_drawing.emit_layers_off_for_sending(SCENE_SEND_DISPLAY)
+            @background_drawing.emit_layers_off_for_sending(SCENE_SEND_DISPLAY, bits: bits)
             @emitter.place_label(off)
             yield
             @emitter.emit_number(ACC, 0)
             @primitives.store_var(ACC, SCENE_ART_FOLLOWS)
             @primitives.load_var(ACC, SCENE_SEND_DISPLAY)
-            @background_drawing.emit_layers_back_on_or_held(ACC, held: first_picture_held?(name))
+            @background_drawing.emit_layers_back_on_or_held(ACC, held: first_picture_held?(name), bits: bits)
             emit_game_rows_back_in_gap if @layout.border && !first_picture_held?(name)
+          end
+
+          # What a sending of +name+'s sprite pictures holds off. A painted screen's picture is
+          # not in the memory they go to, so it stays up and only the sprites go off.
+          def art_held_layer_bits(name)
+            bits = @background_drawing.held_layer_bits
+            return bits unless IR::Modes::BITMAP_MODES.include?(scene_handover.arrival(name).mode)
+
+            bits & OBJ_ENABLE
           end
 
           # A scene whose sending can run past the gap holds its first picture whatever the timing.
