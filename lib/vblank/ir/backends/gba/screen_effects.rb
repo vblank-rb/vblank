@@ -146,17 +146,28 @@ module VBlank
             # A fade takes the tint's place, so no tint is left to put back on a change of screen.
             @palette_tint.emit_clear_remembered_tint if @palette_tint.tint_crosses_screens?
 
-            # On a screen drawn through a color table the two effects are separate pieces
-            # of hardware, so nothing puts a tint away by itself. The display still holds
-            # one whole-picture effect at a time — that is the rule the DSL states and the
-            # interpreter models — so a fade puts the colors back. Only a program that
-            # tints such a screen emits this, and the check inside is one compare.
-            if @palette_tint.moves_color_table? && @palette_tint.palette_screen?(node)
-              @palette_tint.emit_lift_palette_tint(@layout.modes.mode_at(node))
-            end
+            emit_lift_tint_from_tables(node) if @palette_tint.moves_color_table?
             return emit_fade_beside_see_through(node) if @layer_blend.see_through?
 
             emit_fade_registers(node)
+          end
+
+          # On a screen drawn through a color table the two effects are separate pieces of
+          # hardware, so nothing puts a tint away by itself. The display still holds one
+          # whole-picture effect at a time — that is the rule the DSL states and the
+          # interpreter models — so a fade puts the colors back. Only a program that tints
+          # such a screen emits this, and the check inside is one compare. Where the game
+          # tints across screens, this statement runs for whichever one is up.
+          def emit_lift_tint_from_tables(node)
+            unless @palette_tint.tint_crosses_screens?
+              return unless @palette_tint.palette_screen?(node)
+
+              return @palette_tint.emit_lift_palette_tint(@layout.modes.mode_at(node))
+            end
+
+            emit_for_each_screen_kind do |mode|
+              @palette_tint.emit_lift_palette_tint(mode) unless mode == IR::Modes::DIRECT
+            end
           end
 
           # A fade that moves the colors rather than asking the display to blend — which

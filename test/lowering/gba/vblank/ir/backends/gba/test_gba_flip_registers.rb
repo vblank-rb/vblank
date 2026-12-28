@@ -211,4 +211,31 @@ class TestGBAFlipRegisters < Minitest::Test
 
     assert_equal model, console, "what the screen shows once the game has stopped"
   end
+
+  # The tint is in the colors and the fade is the display's, so the fade has to take the tint
+  # out of them. With a second kind of screen in the game, which screen is up is asked first.
+  def test_a_fade_takes_a_tint_off_in_a_game_with_a_second_screen
+    assert_shows_as_interpreter(VBlank.game("TWOTINT", consoles: [:gba]) do
+      pass = 0
+      mode = 0
+      scene :title do
+        screen :bitmap, tear_free: true
+        clear_screen :green
+      end
+      scene :field do
+        screen :bitmap
+        clear_screen :white
+      end
+      game_loop do
+        pass += 1
+        mode = 1 if pass == 100
+        tint :red, 50 if pass == 4
+        fade :black, 50 if pass == 6
+        case mode
+        when 0 then call :title
+        when 1 then call :field
+        end
+      end
+    end)
+  end
 end
