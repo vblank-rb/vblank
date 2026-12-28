@@ -187,6 +187,8 @@ module VBlank
       # ```
       #
       # * `spot` - across, up and ahead: three numbers or values, in an Array or one after another.
+      #   The Array can be one that the game changes, or one of two that it picks between. It is
+      #   read when the line runs.
       def look_at(*spot)
         record_spot("look_at", spot)
         @builder.record_statement(IR::Build.call(look_routine))

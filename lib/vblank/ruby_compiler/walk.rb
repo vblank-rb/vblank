@@ -1655,6 +1655,7 @@ module VBlank
         note_used_at_once(written.first, refuses_nil_operand?(receiver, :[])) if node.name == :[]= && written.size == 2
         held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
         note_verb_arguments_used_at_once(written) if !played?(held) && Calls.verb?(held, node.name)
+        note_spot_picks(node, held)
         values, keywords = taken_arguments(node)
         receiver_live = lazy_unwritten?(receiver)
         handles_live = receiver_live || own_method(held, node.name) || Calls.verb?(held, node.name) ||
@@ -2071,6 +2072,7 @@ module VBlank
         return state_call(node, receiver, name, arguments) if receiver.is_a?(Kinds::State)
         return class_question(node, arguments.first, receiver) if number_or_flag_kind_asked?(receiver, name, arguments)
         return class_question(node, receiver, arguments.first) if class_question?(receiver, name, arguments) && keywords.empty?
+        arguments, keywords = spot_arrays_read(node, receiver, name, arguments, keywords) if takes_spot?(receiver, name)
         return array_argument_call(node, receiver, name, arguments, keywords) if array_handed?(receiver, name, arguments, keywords)
         return make_array_by_call(node, receiver, name, arguments, keywords) if array_made_by?(receiver, name, arguments)
         if receiver.is_a?(PlayedArray)

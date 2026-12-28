@@ -712,6 +712,39 @@ class TestArrayTables < Minitest::Test
     end
   end
 
+  # An Array of rows read at a worked-out number is refused with what to write in its place.
+  def test_a_row_picked_by_a_worked_out_number_says_what_to_write
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        k = 0
+        far = 0
+        rows = [[1.5, 0.0], [2.5, 0.0]]
+        game_loop do
+          k += 1
+          row = rows[k & 1]
+          far = 1 if row[0] > 2.0
+        end
+      end
+    end
+
+    assert_includes error.message, "`case k when 0 then rows[0] else rows[1] end`"
+    assert_match(/one Array for each column/, error.message)
+  end
+
+  # The line that refusal says to write, as it says it, gives what Ruby gives.
+  def test_the_case_the_row_refusal_says_to_write_builds
+    agrees("far", reads: %i[far], passes: 6, on: COMPILER) do
+      k = 0
+      far = 0
+      rows = [[1.5, 0.0], [2.5, 0.0]]
+      game_loop do
+        k = 1 - k
+        row = case k when 0 then rows[0] else rows[1] end
+        far += 1 if row[0] > 2.0
+      end
+    end
+  end
+
   # --- what building costs ---
 
   # Twenty reads whose nil the game tells, and twenty Arrays found changed after they were read, are

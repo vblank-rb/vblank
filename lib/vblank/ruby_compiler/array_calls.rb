@@ -38,7 +38,80 @@ module VBlank
       # What a call gives where it is none of these on an Array the game does not change.
       NOT_ANSWERED = Object.new.freeze
 
+      # The verbs that take a spot, three numbers: the viewer's, and those of the game that draw
+      # or ask about a place.
+      VIEWER_SPOT_VERBS = %i[look_at glide_to orbit].freeze
+      PLACE_SPOT_VERBS = %i[draw_place screen_spot].freeze
+
+      # Those of them whose one argument can be the spot, and the keyword of each that is one.
+      SPOT_ARGUMENT_VERBS = %i[look_at glide_to].freeze
+      SPOT_KEYWORDS = { glide_to: :looking_at, orbit: :around, draw_place: :at, screen_spot: :at }.freeze
+
       private
+
+      def takes_spot?(receiver, name)
+        return VIEWER_SPOT_VERBS.include?(name) if receiver.is_a?(DSL::Viewer)
+
+        receiver.equal?(@builder) && PLACE_SPOT_VERBS.include?(name)
+      end
+
+      # Notes each argument of the call at +node+ that gives a spot, where +receiver+ takes one, so
+      # that an `if` or a `case` written there is known to pick a spot (#refuse_mixed_spot!).
+      def note_spot_picks(node, receiver)
+        return unless takes_spot?(receiver, node.name)
+
+        keywords, positional = (node.arguments&.arguments || []).partition { |each| each.is_a?(Prism::KeywordHashNode) }
+        spots = SPOT_ARGUMENT_VERBS.include?(node.name) && positional.one? ? positional : []
+        pairs = keywords.flat_map(&:elements).grep(Prism::AssocNode)
+        spots += pairs.select { |pair| pair.key.is_a?(Prism::SymbolNode) && pair.key.unescaped == SPOT_KEYWORDS[node.name].to_s }
+                      .map(&:value)
+        spots.each { |spot| spot_picks[unparenthesized(spot)] = true }
+      end
+
+      def spot_picks = @spot_picks ||= {}.compare_by_identity
+
+      # Refuses +given+, on one side of the branch at +node+, where the branch picks a spot and
+      # that side writes it with whole numbers and fractions both, as `[0, 6.5, -7]`: a picked
+      # Array is kept as one kind of number.
+      def refuse_mixed_spot!(node, given)
+        return unless spot_picks[node] && given.instance_of?(Array) && given.size == 3
+        return unless given.any?(Integer) && given.any?(Float)
+
+        refuse_not_built_with_fix!(node, "A spot picked between Arrays that holds whole numbers and fractions,",
+                                   why: "The game keeps a picked Array's numbers as one kind.",
+                                   fix: "To fix this, write every number of each spot as a fraction: `0.0`, not `0`.")
+      end
+
+      # The arguments and keywords of +name+ with each spot given as an Array the game changes,
+      # or picks, read into its three numbers as they are when the line runs.
+      def spot_arrays_read(node, receiver, name, arguments, keywords)
+        if arguments.one? && SPOT_ARGUMENT_VERBS.include?(name) && receiver.is_a?(DSL::Viewer)
+          arguments = [spot_items(node, name, arguments.first)]
+        end
+        key = SPOT_KEYWORDS[name]
+        keywords = keywords.merge(key => spot_items(node, name, keywords[key])) if keywords.key?(key)
+        [arguments, keywords]
+      end
+
+      # +given+ as the three items of the spot, where it is an Array the game changes. Anything
+      # else is handed on as it is.
+      def spot_items(node, name, given)
+        return given unless holds_array_room?(given)
+
+        room = given.is_a?(ArrayRoom) ? given : changing_array_room(given, node)
+        return given unless room
+
+        refuse_array_not_spot!(node, name, room)
+        Array.new(3) { |k| apply(node, room, :[], [k], {}) }
+      end
+
+      def refuse_array_not_spot!(node, name, room)
+        return if %i[number fraction].include?(room.kind) && !room.or_nil? && !room.mixed? && room.known_size == 3
+
+        raise Refused.at(place(node), "`#{name}`", why: "It takes a spot, which is three numbers. This Array does not " \
+                                                         "keep three numbers as the game plays.",
+                                                    fix: "To fix this, give three numbers: [x, y, z].")
+      end
 
       # The room of +given+, where it is an Array that per-frame code changes, or nil.
       def changing_array_room(given, node)
@@ -588,6 +661,7 @@ module VBlank
         return :words if items.all?(String)
 
         other = items.find { |item| !ArrayTable::KINDS.key?(Kinds.of(item)) || played?(item) }
+        refuse_row_table!(node) if other.is_a?(Array) && use == READ_AT_PLACE
         refuse_table!(node, Kinds::Variable.class_words(other), use) if other
 
         kinds = items.map { |item| Kinds.of(item) }.uniq
@@ -596,6 +670,16 @@ module VBlank
       end
 
       def refuse_table!(node, held, use) = refuse_not_built!(node, "An Array that holds #{held}, #{use},")
+
+      # A row picked by a number the game works out: says the two ways to write it.
+      def refuse_row_table!(node)
+        refuse_not_built_with_fix!(node, "An Array that holds an Array, #{READ_AT_PLACE},",
+                                   why: "The game can pick a row by a number written in the code, but not by a number that it " \
+                                        "works out.",
+                                   fix: "To fix this, pick the row with `case`, with the last row after `else`: " \
+                                        "`case k when 0 then rows[0] else rows[1] end`. Or keep one Array for each " \
+                                        "column, and read `xs[k]`, `ys[k]`.")
+      end
 
       # The item of +array+, an Array the game only reads, at +at+, a place it works out, asked by +name+.
       def read_known_array(node, array, at, name)

@@ -192,6 +192,14 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   - **Say what to look at instead of turning** (a game needs no angle for any of these). A spot is
     `[x, y, z]`, or the three one after another: numbers from -8191 to 8191, or numbers the game keeps
     (`piece.spot` of another viewer too). Each leaves the horizon level, so a roll is taken out.
+    - A spot can also be an Array of three numbers that the game changes, or one of two that it
+      picks: `eye.look_at(turn == 0 ? red_side : white_side)`, `spot[0] += 1.0` then
+      `eye.look_at spot`. It is read when the line runs. The same goes for `orbit around:`,
+      `glide_to` and `looking_at:`, and for the `at:` of `draw_place` and `screen_spot`. The Array
+      must keep three numbers. A row of an Array of rows picked by a number (`sides[turn]`) is not
+      built yet: pick the row with `case`, the last row after `else`
+      (`case turn when 0 then sides[0] else sides[1] end`), or with `? :`. In a spot picked between
+      Arrays, write every number as a fraction: `0.0`, not `0`.
     - `eye.look_at [0, 0, 0]` — turn to a spot from where the viewer stands. A spot straight above or
       below tips it straight up or down and keeps the way round it faced. The spot it stands on changes
       nothing.
@@ -212,10 +220,8 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
         stays. A different one, another length too, even half way, starts from where the viewer is. A
         glide to the view the viewer already has does not run, and `gliding?` is false at once. Moving
         or turning the viewer any other way meanwhile stops the glide where the game put it.
-      - The checkers swing between turns, `side` being `-7.0` or `7.0`:
-        `eye.glide_to [0.0, 6.0, side], looking_at: [0, 0, 0], frames: 60`. Keep the number that
-        differs, like `side`: an Array picked while the game runs (`sides[turn]`, `a ? b : c`) is not
-        built yet.
+      - The checkers swing between turns, each side's view an Array:
+        `eye.glide_to(turn == 0 ? red_view : white_view, looking_at: [0, 0, 0], frames: 60)`.
       - **A glide goes to a view that stays put.** One that changes on every pass starts again on every
         pass and hardly moves. To follow a thing that moves, put the viewer there on each pass:
         `eye.at x, 6.0, z - 7.0` then `eye.look_at [x, 0.0, z]`.

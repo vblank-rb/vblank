@@ -54,6 +54,33 @@ module ShapeGames
     seen(**VIEWS.fetch(view), faces: faces, shading: shading, &shapes)
   end
 
+  # A game drawing a box of one whole each way, four ahead of the viewer, `at:` an Array: one
+  # the game changes, or with +picked+ one of two it picks between. It starts two wholes left of
+  # the middle and ends one whole right.
+  def self.box_at_an_array(picked:)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      place(:thing) { box size: 1.0, color: :red, lit: false }
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      passes = 0
+      spot = [-2.0, 0.0, 0.0]
+      right = [1.0, 0.0, 0.0]
+      game_loop do
+        clear_screen :black
+        if picked
+          draw_place :thing, seen_by: eye, at: (passes < 1 ? spot : right)
+        else
+          spot[0] = 1.0 if passes >= 1
+          draw_place :thing, seen_by: eye, at: spot
+        end
+        passes += 1
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
   # What a shape draws, on every console that draws a place.
   module ShapeTests
     BLACK = VBlank::Testing.shown(:black)
@@ -178,6 +205,16 @@ module ShapeGames
       tiles = PlaceGames::TILE.map { |color| shown(color) }
 
       [[120, 80], [105, 80], [135, 80]].each { |x, y| assert_includes tiles, screen.pixel(x, y), "(#{x}, #{y})" }
+    end
+
+    def test_a_shape_is_drawn_at_an_array_the_game_changes_or_picks
+      [false, true].each do |picked|
+        screen = game_player.run(ShapeGames.box_at_an_array(picked: picked), frames: 8).screen
+        how = picked ? "picked" : "changed"
+
+        assert_equal shown(:red), screen.pixel(154, 80), "the box, #{how}, is a whole right of the middle"
+        assert_equal BLACK, screen.pixel(60, 80), "and not two left of it, #{how}"
+      end
     end
 
     # Each shape gives back its faces' numbers, so a game can draw some of them alone.

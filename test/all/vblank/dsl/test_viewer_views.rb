@@ -198,6 +198,120 @@ class TestViewerViews < Minitest::Test
     assert_operator played[:mx], :<, played[:half_width] - 8
   end
 
+  # --- a spot picked while the game runs ---
+
+  # A game that looks at the board's middle, or at the mark east of it, as the game picks.
+  private def game_picking_spot(last)
+    play_game(8) do |eye|
+      middle = [0.0, 0.0, 0.0]
+      east = [1.0, 0.0, 0.0]
+      passes = 0
+      game_loop do
+        first = last == :middle ? east : middle
+        second = last == :middle ? middle : east
+        eye.look_at(passes < 3 ? first : second)
+        passes += 1
+      end
+    end
+  end
+
+  def test_looking_at_one_of_two_spots_the_game_picks_between
+    assert_in_the_middle(game_picking_spot(:middle))
+    played = game_picking_spot(:east)
+    assert_operator played[:mx], :<, played[:half_width] - 8, "it looks east now, so the middle is to the west"
+  end
+
+  # People write a camera spot as `[0, 6.5, -7]`. A spot picked between such Arrays is not built
+  # yet, and the refusal says what to write.
+  def test_a_spot_picked_with_whole_numbers_and_fractions_says_to_write_fractions
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      play_game(1) do |eye|
+        turn = 0
+        game_loop do
+          turn += 1
+          eye.look_at(turn > 1 ? [0, 6.5, -7] : [0, 6.5, 7])
+        end
+      end
+    end
+
+    assert_match(/write every number of each spot as a fraction: `0.0`, not `0`/, error.message)
+    assert_match(/test_viewer_views\.rb:\d+/, error.message)
+  end
+
+  def test_looking_at_a_spot_the_game_keeps_in_an_array
+    played = play_game(8) do |eye|
+      spot = [1.0, 0.0, 0.0]
+      passes = 0
+      game_loop do
+        spot[0] = 0.0 if passes == 3
+        eye.look_at(spot)
+        passes += 1
+      end
+    end
+
+    assert_in_the_middle(played)
+  end
+
+  def test_circling_a_spot_the_game_keeps_in_an_array
+    played = play_game(8) do |eye|
+      spot = [1.0, 0.0, 0.0]
+      game_loop do
+        spot[0] = 0.0
+        eye.orbit :left, around: spot, by: 0
+      end
+    end
+
+    assert_in_the_middle(played)
+  end
+
+  def test_gliding_to_a_view_the_game_picks_and_keeps_in_arrays
+    played = play_game(8) do |eye|
+      near = [0.0, 6.0, -7.0]
+      far = [0.0, 6.0, 7.0]
+      target = [1.0, 0.0, 0.0]
+      turn = 0
+      game_loop do
+        turn = 1
+        target[0] = 0.0
+        eye.glide_to(turn == 0 ? near : far, looking_at: target, frames: 1)
+      end
+    end
+
+    assert_in_the_middle(played)
+    assert_spot [0, 6, 7], played
+  end
+
+  # A place drawn moved to a spot kept in an Array: the viewer looks east of the board, and the
+  # board's middle, moved there, lands in the middle of the screen.
+  def test_asking_where_a_point_lands_of_a_place_moved_to_an_array
+    played = play_game(8) do |eye|
+      offset = [0.0, 0.0, 0.0]
+      moved_x = 0
+      game_loop do
+        offset[0] = 1.0
+        eye.look_at 1.0, 0.0, 0.0
+        moved_x = screen_spot(:marks, MIDDLE, seen_by: eye, at: offset).x
+      end
+    end
+
+    assert_in_delta played[:half_width], played[:moved_x], PIXEL
+  end
+
+  def test_an_array_that_is_not_three_numbers_is_refused_as_a_spot
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      play_game(1) do |eye|
+        spot = [0.0, 0.0]
+        game_loop do
+          spot[0] = 1.0
+          eye.look_at(spot)
+        end
+      end
+    end
+
+    assert_match(/three numbers/, error.message)
+    assert_match(/test_viewer_views\.rb:\d+/, error.message)
+  end
+
   def test_looking_straight_down_keeps_the_way_round_the_viewer_faced
     north = play(3) do |eye, passes|
       eye.at 0.0, 8.0, 0.0 if passes == 0

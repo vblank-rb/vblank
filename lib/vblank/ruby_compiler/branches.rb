@@ -405,6 +405,7 @@ module VBlank
       def keep_answer(node, answer, given, name = :answer)
         return answer if given.equal?(Loops::ENDS_BY_LEAVING)
 
+        refuse_mixed_spot!(node, given)
         refuse_object_beside_self_call!(node, @answers_self_call_of && object_answer?(given))
         return answer.write(given, place(node)) if answer
 
