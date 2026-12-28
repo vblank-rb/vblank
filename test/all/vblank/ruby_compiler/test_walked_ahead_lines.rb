@@ -304,6 +304,194 @@ class TestWalkedAheadLines < Minitest::Test
     assert_equal [shown(:white), shown(:black)], [title.pixel(21, 11), playing.pixel(41, 11)]
   end
 
+  # In each game the first pass goes by without the call that makes the sprite. What it reads of an
+  # Array decides that, which the build does not know.
+  def test_a_sprite_made_where_a_number_was_not_changed_back_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = n = 0
+      late = [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+      game_loop do
+        pass += 1
+        n = 1
+        n = 0 if late[pass] == 0
+        call :make if n == 1
+      end
+    end
+  end
+
+  def test_a_sprite_made_in_a_loop_of_an_unknown_count_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = 0
+      late = [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+      game_loop do
+        pass += 1
+        late[pass].times { call :make }
+      end
+    end
+  end
+
+  def test_a_sprite_made_where_a_loop_of_an_unknown_count_changed_a_number_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = n = 0
+      rounds = [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1]
+      game_loop do
+        pass += 1
+        n = 1
+        rounds[pass].times { n = 0 }
+        call :make if n == 1
+      end
+    end
+  end
+
+  # The scene the number starts as leaves +n+ alone. The one that runs writes it.
+  def test_a_sprite_made_where_no_scene_wrote_a_number_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = n = mode = 0
+      late = [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1]
+      scene(:quiet) { }
+      scene(:writing) { n = 1 }
+      game_loop do
+        pass += 1
+        n = 0
+        mode = late[pass]
+        call({ 0 => :quiet, 1 => :writing }, number: mode)
+        call :make if n == 0
+      end
+    end
+  end
+
+  # The number starts as the scene that makes the sprite, but every pass writes it anew.
+  def test_a_sprite_of_a_scene_the_first_pass_did_not_pick_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = mode = 0
+      late = [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1]
+      scene(:making) { call :make }
+      scene(:quiet) { }
+      game_loop do
+        pass += 1
+        mode = late[pass]
+        call({ 0 => :making, 1 => :quiet }, number: mode)
+      end
+    end
+  end
+
+  # The scene that makes the sprite is the one every pass sets first, and not the one the number
+  # starts as. The build does not know which of the two the first pass went on with.
+  def test_a_sprite_of_a_scene_each_pass_sets_and_then_changes_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = 0
+      mode = 1
+      late = [1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+      scene(:making) { call :make }
+      scene(:quiet) { }
+      game_loop do
+        pass += 1
+        mode = 0
+        mode = 1 if late[pass] == 1
+        call({ 0 => :making, 1 => :quiet }, number: mode)
+      end
+    end
+  end
+
+  # The number starts as the scene that makes the sprite, and is taken one down before the scene
+  # is picked.
+  def test_a_sprite_of_a_scene_a_subtraction_left_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = 0
+      mode = 1
+      late = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1]
+      scene(:making) { call :make }
+      scene(:quiet) { }
+      game_loop do
+        pass += 1
+        mode -= 1
+        mode = 1 if late[pass] == 1
+        call({ 1 => :making, 0 => :quiet }, number: mode)
+        mode = 1
+      end
+    end
+  end
+
+  # Each frame adds one to +n+, also while the first scene is up.
+  def test_a_sprite_made_where_each_frame_changed_a_number_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = n = mode = 0
+      once_a_frame { n += 1 }
+      scene(:first) { }
+      scene(:second) { sprite :dot, at: [20, 10] if n == 0 || n >= 5 }
+      game_loop do
+        pass += 1
+        mode = 1 if pass == 3
+        call({ 0 => :first, 1 => :second }, number: mode)
+      end
+    end
+  end
+
+  # The first scene counts +n+ up through the same `func` as the second, and so it is three on the
+  # second scene's first pass, not one.
+  def test_a_sprite_made_where_another_scene_changed_a_number_is_not_shown_before
+    assert_made_on_pass_five do
+      pass = n = mode = 0
+      func(:count) { n += 1 }
+      scene(:first) { call :count }
+      scene :second do
+        call :count
+        sprite :dot, at: [20, 10] if n == 1 || n == 5
+      end
+      game_loop do
+        pass += 1
+        mode = 1 if pass == 3
+        call({ 0 => :first, 1 => :second }, number: mode)
+      end
+    end
+  end
+
+  def test_a_sprite_made_where_start_over_put_a_number_back_is_not_shown_before
+    game = compiled_program do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      pass = 0
+      part :play
+      n = 0
+      func(:make) { sprite :dot, at: [20, 10] }
+      game_loop do
+        pass += 1
+        n = 5 if pass == 1 || pass == 5
+        start_over :play if pass == 1
+        call :make if n == 5
+      end
+    end
+
+    assert_shown_from_pass_five game
+  end
+
+  def test_a_sprite_made_where_start_over_ran_under_a_test_is_not_shown_before
+    game = compiled_program do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      pass = 0
+      late = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1]
+      part :play
+      n = 0
+      func(:make) { sprite :dot, at: [20, 10] }
+      game_loop do
+        pass += 1
+        n = 5
+        start_over :play if late[pass] == 0
+        call :make if n == 5
+      end
+    end
+
+    assert_shown_from_pass_five game
+  end
+
+  # The line runs on every pass, which makes no new sprite: `hide` holds until a `show`.
+  def test_a_painted_sprite_made_on_every_pass_stays_hidden
+    picture = game_player.run(painted_sprite_hidden_on_pass_three, frames: 6).screen
+
+    assert_equal shown(:black), picture.pixel(21, 11)
+  end
+
   # A `func` two scenes call is one sprite, shown once the first scene to call it is up. The first
   # scene here does not.
   def test_a_sprite_of_a_func_a_later_scene_calls_is_not_shown_before
@@ -361,6 +549,39 @@ class TestWalkedAheadLines < Minitest::Test
   end
 
   private
+
+  # A game whose `func` :make makes a sprite, and +rest+, which first makes it on pass five.
+  def assert_made_on_pass_five(&rest)
+    game = compiled_program do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      func(:make) { sprite :dot, at: [20, 10] }
+      instance_exec(&rest)
+    end
+    assert_shown_from_pass_five game
+  end
+
+  def assert_shown_from_pass_five(game)
+    before = game_player.run(game, frames: 4).screen
+    after = game_player.run(game, frames: 9).screen
+
+    assert_equal [shown(:black), shown(:white)], [before.pixel(21, 11), after.pixel(21, 11)]
+  end
+
+  def painted_sprite_hidden_on_pass_three
+    compiled_program do
+      screen :bitmap
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      pass = 0
+      dot = nil
+      func(:make) { dot = sprite :dot, at: [20, 10] }
+      game_loop do
+        pass += 1
+        call :make
+        dot.hide if pass == 3
+      end
+    end
+  end
 
   def assert_made_hidden(kind)
     game = compiled_program do

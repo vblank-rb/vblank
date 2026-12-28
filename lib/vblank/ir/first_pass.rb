@@ -33,22 +33,17 @@ module VBlank
 
       # The statements that have always run once the program's first pass ends, by identity.
       def of_program
-        @known = numbers_at_power_on
         # What a scene's number starts as decides which scene is up first, though a button on that
         # very pass can pick another.
-        @started = @known.dup
-        follow(@program.children)
+        follow(@program.children, numbers_at_power_on, untested: numbers_at_power_on)
       end
 
-      # The same of the body of the scene +name+, on the first pass the scene is up. Only what no
-      # other body writes is still known then: whether a `once` of its own has run.
+      # The same of the body of the scene +name+, on the first pass the scene is up. Only what is
+      # written nowhere but on the way through the scene is still known then: whether a `once` of
+      # its own has run.
       def of_scene(name)
-        routine = @routines.fetch(name)
-        own = routines_reached([routine]) << name
-        others = written_in(@program.children.reject { |child| child.kind == :func && own.include?(child.name) })
-        @known = numbers_at_power_on.reject { |name, _| others.include?(name) }
-        @started = {}
-        follow(routine.children)
+        elsewhere = written_without(name)
+        follow(@routines.fetch(name).children, numbers_at_power_on.reject { |number, _| elsewhere.include?(number) }, untested: {})
       end
 
       private
@@ -57,7 +52,11 @@ module VBlank
         @starts.each_with_object({}) { |start, known| known[start.var] = number(start.value, known) if start.kind == :set }
       end
 
-      def follow(body)
+      # Follows +body+ from the numbers +known+, and gives the statements that ran. +untested+ is
+      # each number as it is where none of the tests on the way that nobody knows holds.
+      def follow(body, known, untested:)
+        @known = known
+        @untested = untested
         @ran = Set.new.compare_by_identity
         @entered = []
         run_all(body)
@@ -91,7 +90,7 @@ module VBlank
         when :case then run_picked(node)
         when :wait_vblank then @each_frame.each { |name| run_routine(name) }
         when :break_repeat, :next_repeat, :halt, :stop then return :left
-        else forget([node])
+        else forget([node], tested: false)
         end
         node.kind == :loop ? :left : true
       end
@@ -120,7 +119,7 @@ module VBlank
 
       def run_routine(name)
         routine = @routines[name]
-        return if routine.nil?
+        return start_over if routine.nil?
         return forget([routine]) if @entered.include?(name)
 
         @entered.push(name)
@@ -132,19 +131,39 @@ module VBlank
       # have been picked too.
       def run_picked(node)
         value = @known[node.var]
-        scene = node.clauses.to_h[value || @started[node.var]]
+        scene = node.clauses.to_h[value || unchanged_since_power_on(node.var)]
         run_routine(scene) if scene
         forget([node]) unless value
       end
 
-      def write(name, value)
-        @known[name] = @unsteady.include?(name) ? nil : value
+      # The number +name+ starts as, or nil where it is another by now though none of the tests that
+      # nobody knows held: then any scene can be the first one up.
+      def unchanged_since_power_on(name)
+        number = @untested[name]
+        number if number == numbers_at_power_on[name]
       end
 
-      # What +nodes+ and the routines they call can write is known no more.
-      def forget(nodes)
+      def write(name, value)
+        value = nil if @unsteady.include?(name)
+        @known[name] = value
+        @untested[name] = value
+      end
+
+      # What +nodes+ and the routines they call can write is known no more. Where they run in any
+      # case, not under a test (+tested+), that is so of the numbers unless a test holds too.
+      def forget(nodes, tested: true)
         names = names_written(nodes)
-        names.equal?(ANY) ? @known.clear : names.each { |name| @known.delete(name) }
+        (tested ? [@known] : [@known, @untested]).each do |numbers|
+          names.equal?(ANY) ? numbers.clear : names.each { |name| numbers.delete(name) }
+        end
+        start_over if routines_called(nodes).any? { |name| !@routines.key?(name) }
+      end
+
+      # The one routine that is not in the program yet puts numbers of the game back to what they
+      # start as (Builder::Parts#start_over). Only the numbers that are that now are still known.
+      def start_over
+        starts = numbers_at_power_on
+        @known.select! { |name, value| starts[name] == value }
       end
 
       def sum(name, operand)
@@ -181,16 +200,27 @@ module VBlank
 
       def written_in_routine(name) = @written_in_routine[name] ||= written_in([@routines.fetch(name)])
 
-      # The names of the routines +nodes+ call, however deep.
-      def routines_reached(nodes)
-        reached = Set.new
+      # Every variable written on a way through the program that does not go through the scene
+      # +name+, or ANY. A routine the scene shares with another body is on one.
+      def written_without(name)
+        outside = @program.children.reject { |child| child.kind == :func } + @routines.values_at(*@each_frame).compact
+        reached = routines_called(outside, past: name).select { |called| @routines.key?(called) }
+        Accesses.names(written_in(outside), *reached.map { |called| written_in_routine(called) })
+      end
+
+      # The names of the routines in the program that +nodes+ call, however deep.
+      def routines_reached(nodes) = routines_called(nodes).select { |name| @routines.key?(name) }
+
+      # The names of the routines +nodes+ call, however deep, but for +past+ and what only it calls.
+      def routines_called(nodes, past: nil)
+        called = Set.new
         waiting = callees_in(nodes)
         while (name = waiting.pop)
-          next unless @routines.key?(name) && reached.add?(name)
+          next if name == past || !called.add?(name) || !@routines.key?(name)
 
           waiting.concat(@callees_in_routine[name] ||= callees_in([@routines.fetch(name)]))
         end
-        reached
+        called
       end
 
       def callees_in(nodes) = nodes.flat_map { |node| node.walk.flat_map(&:callees) }.uniq
