@@ -1050,6 +1050,18 @@ class TestSortedPlaces < Minitest::Test
     assert_equal RED, middle_of(program)
   end
 
+  # The pair stands left of two cards it does not touch, and is looked at first, since its left
+  # edge is leftmost. Only the ball round the two cards, joined later, reaches back to it.
+  def test_a_group_that_grows_back_over_a_thing_already_passed_takes_it_in
+    program = chain_game do |eye|
+      draw_place :card, seen_by: eye, at: [3.4, 1.35, 0.0]
+      draw_place :card, seen_by: eye, at: [3.4, -1.35, 0.0]
+      draw_place :pair, seen_by: eye, at: [0.0, 0.0, 0.0]
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
   # Far off, the distances of a run are measured coarsely. The card still reaches the pair.
   def test_things_that_reach_each_other_in_a_wide_run_are_sorted_together
     program = chain_game do |eye|

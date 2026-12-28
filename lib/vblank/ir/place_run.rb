@@ -45,6 +45,11 @@ module VBlank
       KEY_BITS = 8
       KEY_DIGITS = 1 << KEY_BITS
       KEY_PASSES = 4
+      # A ball's left edge is made a number from nought two digits long, and every edge is
+      # nearer than NO_EDGE.
+      EDGE_BIAS = 1 << 14
+      EDGE_PASSES = 2
+      NO_EDGE = 1 << 30
       # The most shapes whose balls are sorted by insertion, which costs little for a few; more are
       # sorted a digit at a time.
       MOST_INSERTION_SORTED = 64
@@ -72,7 +77,7 @@ module VBlank
       VARIABLES = %i[count things viewer top_word slot scratch depth at face thing fill corners_here start word
                      digit position held eye_x eye_y eye_z base_x base_y base_z size scale
                      current again other live first group_end done members listed
-                     dx dy dz across reach big small grown middled stored snapshot_top].freeze
+                     active kept expired lo dx dy dz across reach big small grown middled stored snapshot_top].freeze
 
       # +faces+ and +things+ are the most a run holds; +viewer_parts+ how many numbers a viewer
       # is; and +snapshot+ the most words a shape's copied lists take.
@@ -91,6 +96,9 @@ module VBlank
 
       # The routine that keeps a shape the +number+th way.
       def self.record_routine(number) = name_of(:"record_#{number}")
+
+      # The name a routine putting a run's shapes in order takes (#order_statements).
+      def self.order_routine = name_of(:order)
 
       # The routine run before a line drawn for the +number+th viewer (#viewer_statements).
       def self.viewer_routine(number) = name_of(:"viewer_#{number}")
@@ -184,6 +192,14 @@ module VBlank
                    Build.set(name(:things), 0))]
       end
 
+      # The shapes put in the order they are drawn in, thing_order: their balls scaled, those that
+      # touch made one group, the groups sorted farthest first and the shapes of each kept
+      # together in the order written.
+      def order_statements
+        [*measure_statements, *scale_statements, *group_balls_statements, *owner_statements,
+         *rank_statements, *order_things_statements]
+      end
+
       # Where the shape being drawn has its copy of the next list: read from the variable stored,
       # moved on past it.
       def copy_start_statements = [Build.set(name(:stored), item(:snapshot_at, var(:thing)))]
@@ -260,14 +276,6 @@ module VBlank
         kinds.each_with_index.map { |kind, number| Build.if_(Build.binop(:==, line, number), *yield(kind)) }
       end
 
-      # The shapes put in the order they are drawn in, thing_order: their balls scaled, those that
-      # touch made one group, the groups sorted farthest first and the shapes of each kept
-      # together in the order written.
-      def order_statements
-        [*measure_statements, *scale_statements, *group_balls_statements, *owner_statements,
-         *rank_statements, *order_things_statements]
-      end
-
       # The farthest a middle or the eye stands from the first shape's middle along an arrow, or
       # the greatest radius.
       def measure_statements
@@ -300,26 +308,93 @@ module VBlank
                       set_item(:ball_radius, var(:at), Build.binop(:+, scaled.call(item(:radius, var(:at))), 2)))]
       end
 
-      # Each shape's ball joined to the groups before it in turn: any live group it touches is
-      # taken into it, over again while the grown ball takes in another.
+      # Balls joined into groups until no two groups' balls touch. The balls are taken in order of
+      # their left edges and each is tested against the groups that still reach as far right as
+      # its own left edge, so things spread across the view are each tested against few. A group
+      # that grows back past one that had dropped out is tested against every ball before it.
       def group_balls_statements
-        merge = merge_statements
-        pair = Build.if_(Build.binop(:==, item(:alone, var(:other)), 1),
-                         Build.set(name(:dx), Build.binop(:-, item(:ball_x, var(:other)), item(:ball_x, var(:current)))),
-                         Build.set(name(:across), Build.binop(:+, item(:ball_radius, var(:other)), item(:ball_radius, var(:current)))),
-                         Build.if_(Build.binop(:<=, Build.absolute(var(:dx)), var(:across)),
-                                   *%i[y z].map { |axis| Build.set(name(:"d#{axis}"), Build.binop(:-, item(:"ball_#{axis}", var(:other)), item(:"ball_#{axis}", var(:current)))) },
-                                   Build.if_(Build.binop(:<=, sum_of_squares(%i[dx dy dz].map { var(_1) }),
-                                                         Build.binop(:*, var(:across), var(:across))),
-                                             *merge)))
-        [Build.repeat(var(:things), name(:current),
+        [*left_edge_order_statements,
+         Build.set(name(:active), 0),
+         Build.set(name(:expired), -NO_EDGE),
+         Build.repeat(var(:things), name(:position),
+                      Build.set(name(:current), item(:group_order, var(:position))),
                       set_item(:alone, var(:current), 1),
                       set_item(:parent, var(:current), var(:current)),
-                      Build.set(name(:again), 1),
-                      Build.repeat(var(:things), name(:position),
-                                   Build.set(name(:again), 0),
-                                   Build.repeat(var(:current), name(:other), pair),
-                                   stop_when: Build.binop(:==, var(:again), 0)))]
+                      *drop_passed_groups_statements,
+                      *join_current_statements,
+                      set_item(:spare, var(:active), var(:current)),
+                      Build.add(name(:active), 1))]
+      end
+
+      # The balls' numbers put in group_order by their left edges, smallest first.
+      def left_edge_order_statements
+        ball = var(:at)
+        keys = Build.repeat(var(:things), name(:at),
+                            set_item(:ball_keys, ball, Build.binop(:+, left_edge(ball), EDGE_BIAS)),
+                            set_item(:group_order, ball, ball))
+        [keys, Build.set(name(:live), var(:things)), *sorted_by_key_statements(EDGE_PASSES)]
+      end
+
+      # The groups that reach no farther right than the current ball's left edge leave the ones it
+      # is tested against, the farthest right any of them reached kept.
+      def drop_passed_groups_statements
+        other = var(:other)
+        keep = Build.if_(Build.binop(:>=, var(:reach), var(:lo)),
+                         set_item(:spare, var(:kept), other),
+                         Build.add(name(:kept), 1))
+        keep.else = Build.else_(Build.if_(Build.binop(:>, var(:reach), var(:expired)),
+                                          Build.set(name(:expired), var(:reach))))
+        [Build.set(name(:lo), left_edge(var(:current))),
+         Build.set(name(:kept), 0),
+         Build.repeat(var(:active), name(:at),
+                      Build.set(name(:other), item(:spare, var(:at))),
+                      Build.if_(Build.binop(:==, item(:alone, other), 1),
+                                Build.set(name(:reach), Build.binop(:+, item(:ball_x, other), item(:ball_radius, other))),
+                                keep)),
+         Build.set(name(:active), var(:kept))]
+      end
+
+      # The current ball takes in every group it touches, over again while the grown ball takes in
+      # another. Where it has grown back to where a group dropped out reached, every ball before it
+      # is tested again.
+      def join_current_statements
+        other = var(:other)
+        restore = Build.if_(Build.binop(:==, item(:alone, other), 1),
+                            set_item(:spare, var(:active), other),
+                            Build.add(name(:active), 1))
+        all_again = Build.if_(Build.binop(:<=, left_edge(var(:current)), var(:expired)),
+                              Build.set(name(:active), 0),
+                              Build.set(name(:expired), -NO_EDGE),
+                              Build.repeat(var(:position), name(:at),
+                                           Build.set(name(:other), item(:group_order, var(:at))),
+                                           restore))
+        [Build.set(name(:again), 1),
+         Build.repeat(var(:things), name(:word),
+                      Build.set(name(:again), 0),
+                      all_again,
+                      Build.repeat(var(:active), name(:at),
+                                   Build.set(name(:other), item(:spare, var(:at))),
+                                   touching_statements),
+                      stop_when: Build.binop(:==, var(:again), 0))]
+      end
+
+      def left_edge(ball) = Build.binop(:-, item(:ball_x, ball), item(:ball_radius, ball))
+
+      # The group +other+ taken into the current ball where the two touch.
+      def touching_statements
+        other = var(:other)
+        current = var(:current)
+        apart = ->(axis) { Build.binop(:-, item(:"ball_#{axis}", other), item(:"ball_#{axis}", current)) }
+        both = Build.binop(:+, item(:ball_radius, other), item(:ball_radius, current))
+        within = Build.binop(:<=, sum_of_squares(%i[dx dy dz].map { var(_1) }),
+                             Build.binop(:*, var(:across), var(:across)))
+        Build.if_(Build.binop(:==, item(:alone, other), 1),
+                  Build.set(name(:dx), apart.call(:x)),
+                  Build.set(name(:across), both),
+                  Build.if_(Build.binop(:<=, Build.absolute(var(:dx)), var(:across)),
+                            Build.set(name(:dy), apart.call(:y)),
+                            Build.set(name(:dz), apart.call(:z)),
+                            Build.if_(within, *merge_statements)))
       end
 
       # The group +other+ taken into the ball of +current+: the smaller of two balls holding both
@@ -359,14 +434,15 @@ module VBlank
          Build.set(name(:again), 1)]
       end
 
-      # Each shape's group, named by the live ball its chain of parents ends at, taken from the
-      # last shape back, each parent after its child.
+      # Each shape's group, named by the live ball its chain of parents ends at. A ball's parent
+      # was taken after it (#group_balls_statements), so the shapes are named in the order their
+      # balls were taken, from the last back, and each parent is named before its child.
       def owner_statements
         thing = var(:thing)
         kept = Build.if_(Build.binop(:==, item(:alone, thing), 1), set_item(:owner, thing, thing))
         kept.else = Build.else_(set_item(:owner, thing, item(:owner, item(:parent, thing))))
         [Build.repeat(var(:things), name(:at),
-                      Build.set(name(:thing), Build.binop(:-, Build.binop(:-, var(:things), 1), var(:at))),
+                      Build.set(name(:thing), item(:group_order, Build.binop(:-, Build.binop(:-, var(:things), 1), var(:at)))),
                       kept)]
       end
 
@@ -380,7 +456,19 @@ module VBlank
                             set_item(:ball_keys, t, Build.binop(:-, KEY_BIAS, power)),
                             set_item(:group_order, var(:live), t),
                             Build.add(name(:live), 1))
-        passes = @things <= MOST_INSERTION_SORTED ? [insertion_statements] : Array.new(KEY_PASSES) do |pass|
+        [Build.set(name(:live), 0),
+         Build.repeat(var(:things), name(:at), collect),
+         *sorted_by_key_statements(KEY_PASSES),
+         Build.repeat(var(:live), name(:at), set_item(:rank, item(:group_order, var(:at)), var(:at)))]
+      end
+
+      # The first +live+ balls in group_order put in order by their keys, smallest first: by
+      # insertion where few, else a digit at a time over +passes+, an even number, so that they
+      # end in group_order.
+      def sorted_by_key_statements(passes)
+        return insertion_statements if @things <= MOST_INSERTION_SORTED
+
+        Array.new(passes) do |pass|
           taken = pass.even? ? :group_order : :spare
           into = pass.even? ? :spare : :group_order
           digit = lambda do |group|
@@ -388,11 +476,7 @@ module VBlank
             Build.binop(:&, bits, KEY_DIGITS - 1)
           end
           sort_pass(var(:live), Build.int(KEY_DIGITS), into, ->(at) { item(taken, at) }, digit)
-        end
-        [Build.set(name(:live), 0),
-         Build.repeat(var(:things), name(:at), collect),
-         *passes.flatten(1),
-         Build.repeat(var(:live), name(:at), set_item(:rank, item(:group_order, var(:at)), var(:at)))]
+        end.flatten(1)
       end
 
       # The live balls in group_order put in order by their keys, smallest first, balls with the
