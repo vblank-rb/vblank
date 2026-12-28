@@ -13,8 +13,9 @@ class TestViewerViewsCost < Minitest::Test
   FRAME_CYCLES = 280_896
 
   # Measured: a look 1,800 cycles, a step of a circle 1,400, a frame of a glide 1,400, a reading
-  # of the heading 320.
-  BOUNDS = { look: 2_400, orbit: 1_800, glide_step: 2_000, heading: 420 }.freeze
+  # of the heading 320, of the upright facing 40 level and 610 turned while tipped.
+  BOUNDS = { look: 2_400, orbit: 1_800, glide_step: 2_000, heading: 420,
+             upright: 150, upright_tipped: 800 }.freeze
 
   BOUNDS.each do |operation, bound|
     define_method(:"test_a_#{operation}_costs_under_#{bound}_cycles") do

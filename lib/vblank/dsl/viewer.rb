@@ -101,10 +101,7 @@ module VBlank
       def heading
         @builder.record_statement(IR::Build.call(heading_read_routine))
         @headings_read = (@headings_read || 0) + 1
-        answer = variable(:"heading_read#{@headings_read}")
-        @builder.declare_viewer_variables([answer])
-        @builder.record_statement(IR::Build.copy(answer, variable(:faced)))
-        Value.new(@builder, IR::Build.var_ref(answer), name: answer, fraction_bits: BITS)
+        kept_answer(:"heading_read#{@headings_read}", IR::Build.var_ref(variable(:faced)))
       end
 
       # The way the viewer faces, as `facing:` takes it: its right, up and ahead arrows.
@@ -116,6 +113,31 @@ module VBlank
       # draw_place :robot, seen_by: eye, at: bot.spot, facing: bot.facing
       # ```
       def facing = { right: right_arrow, up: up_arrow, ahead: ahead_arrow }
+
+      # The way the viewer faces with its tip and roll left out, as `facing:` takes it: its right,
+      # up and ahead arrows, up being straight up.
+      #
+      # A flat picture drawn with it stands on its foot and turns only about its own trunk to face
+      # the camera, as trees, people and signs do. A picture drawn with `facing: eye.facing` faces
+      # the camera squarely instead, as sparks and smoke do. Looking straight up or down, a standing
+      # picture faces the way #heading gives there.
+      #
+      # ```ruby
+      # draw_place :tree, at: [3.0, 0.0, 5.0], seen_by: eye, facing: eye.upright_facing
+      # ```
+      #--
+      # A level viewer's right arrow is the answer (IR::ViewerViews#upright_statements), so a game
+      # pays for working the heading out only where its camera is rolled or was turned while tipped.
+      #++
+      def upright_facing
+        @builder.record_statement(IR::Build.call(upright_routine))
+        @uprights_read = (@uprights_read || 0) + 1
+        sine = IR::Build.var_ref(variable(:sin_h))
+        cosine = IR::Build.var_ref(variable(:cos_h))
+        right_x, right_z, ahead_x, ahead_z = { right_x: cosine, right_z: IR::Build.neg(sine), ahead_x: sine, ahead_z: cosine }
+                                             .map { |part, node| kept_answer(:"upright#{@uprights_read}_#{part}", node) }
+        { right: [right_x, 0, right_z], up: [0, 1, 0], ahead: [ahead_x, 0, ahead_z] }
+      end
 
       # Puts the viewer at a spot, and returns the viewer so calls chain.
       #
@@ -398,6 +420,17 @@ module VBlank
       end
 
       def heading_read_routine = routine(:heading_read) { views.heading_read_statements(heading_reading_routine) }
+
+      def upright_routine = routine(:upright) { views.upright_statements(heading_reading_routine) }
+
+      # A fraction read now and kept: +node+ put in a variable of its own, +part+, which each line
+      # that reads has apart, so what one line read stands while the viewer turns on.
+      def kept_answer(part, node)
+        answer = variable(part)
+        @builder.declare_viewer_variables([answer])
+        @builder.record_statement(IR::Build.set(answer, node))
+        Value.new(@builder, IR::Build.var_ref(answer), name: answer, fraction_bits: BITS)
+      end
 
       def circle_routine = routine(:circle) { views.circle_statements(face_routine, heading_now_routine) }
 

@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
+- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
 
 ## In full
 
@@ -189,6 +189,12 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
     arrows straight in; they are taken as given, not squared up).
   - `eye.spot`, `eye.right_arrow`, `eye.up_arrow`, `eye.ahead_arrow` — read them back, three fractions
     each; `eye.facing` gives all three arrows as `facing:` takes them.
+  - `eye.upright_facing` — the same three arrows with the viewer's tip and roll left out, up being
+    straight up. A flat picture drawn with `facing: eye.upright_facing` stands on its foot and turns
+    only about its own trunk to face the camera (a tree, a person, a sign); one drawn with
+    `facing: eye.facing` faces the camera squarely (a spark, a puff of smoke). Looking straight up
+    or down, it faces the way `eye.heading` gives there. Read when the line runs, and it works on
+    every console.
   - `eye.heading` — the way the viewer looks round the compass, in degrees: a fraction from 0 up to
     360, for a sky that slides, a compass or a map. **0 is along the place's own ahead, and it grows
     as the viewer turns to its right**: `turn :right, by: 90` adds 90, `turn :left, by: 90` from 0
@@ -244,7 +250,7 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
       `duration:`.
     - **What they cost**: in cycles, on the Advance (of 280,000 a frame) a `look_at` about 1,800, a step
       of a circle about 1,400 and a frame of a glide about 1,400; on the PlayStation (of 566,000) about
-      2,100, 2,100 and 3,800. A `heading` is about 320 on either. Asking again for the glide already under way costs about 300. A game that
+      2,100, 2,100 and 3,800. A `heading` is about 320 on either, and an `upright_facing` under 100 (about 600 to 800 for a viewer that is rolled, or was turned while tipped). Asking again for the glide already under way costs about 300. A game that
       uses any of them carries the table of sines and one of arctangents (about 2K in all), and a game
       that uses none builds the same bytes. They are sums, so they work on every console; `draw_place`
       is refused where it always is.

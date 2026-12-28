@@ -195,6 +195,18 @@ module VBlank
          Build.if_(Build.binop(:<, var(:faced), 0), set(:faced, Build.binop(:+, var(:faced), WHOLE_TURN)))]
       end
 
+      # The sine and cosine of the way round the viewer faces, left in sin_h and cos_h, for
+      # DSL::Viewer#upright_facing. A viewer that is upright and not rolled has them in its right
+      # arrow already, which costs a test. Any other works its heading out: rolled, or turned
+      # while tipped, its right arrow is not level, and tipped past straight up its right arrow
+      # would turn a standing picture's back to it.
+      def upright_statements(heading_now)
+        level = Build.binop(:and, Build.binop(:==, var(:right_y), 0), Build.binop(:>, var(:up_y), 0))
+        upright = Build.if_(level, set(:sin_h, Build.neg(var(:right_z))), set(:cos_h, var(:right_x)))
+        upright.else = Build.else_(Build.call(heading_now), *sine_and_cosine(var(:faced), :sin_h, :cos_h))
+        [upright]
+      end
+
       # The viewer turned to the spot in the spot parts, level. On the spot itself nothing is
       # changed; straight above or below it, the viewer keeps the way round it faces.
       # +face+ is the routine holding #facing_statements and +heading_now+ the one holding
