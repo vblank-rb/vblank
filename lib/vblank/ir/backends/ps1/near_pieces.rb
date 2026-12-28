@@ -46,7 +46,8 @@ module VBlank
         #
         # ### How near it comes
         #
-        # The rule keeps a straight line of a picture within two pixels of where it belongs, until
+        # The rule keeps a straight line of a picture within three pixels of where it belongs, two
+        # on a line that works its picture out at every pixel (#allowed_quarter_pixels), until
         # a face is so near that a piece is down to one texel of its picture: its corners can name
         # only whole texels, and a texel is then dozens of pixels. A piece crossing the near limit
         # has its cut corners rounded to whole texels, with the same effect.
@@ -79,11 +80,13 @@ module VBlank
         # no marked corner is told front or back once, as a whole; one with a marked corner,
         # piece by piece.
         module NearPieces
-          # The quarter pixels the rule of the counts allows a picture to be off. They are fewer
-          # than the two pixels a line is to stay within, since the chip also puts each corner on a
-          # whole pixel. A line the interpreter works out at every pixel is allowed the same: fewer
-          # cuts more pieces and brings no line nearer.
-          ALLOWED_QUARTER_PIXELS = 3
+          # The quarter pixels the rule of the counts allows a picture to be off. It is under the
+          # distance a line ends up from its place, since the chip also puts each corner on a whole
+          # pixel. A line that works its picture out at every pixel (`perspective: :every_pixel`)
+          # is allowed less, which cuts more pieces. A place takes the finest any of its lines asks,
+          # so faces two of them draw are counted alike along the edge they share.
+          ALLOWED_QUARTER_PIXELS = 5
+          EVERY_PIXEL_ALLOWED_QUARTER_PIXELS = 3
 
           # An edge is counted as if it got at least one in this many of its length deeper.
           LENGTH_SHARE_COUNTED_DEEPER = 4
@@ -150,30 +153,36 @@ module VBlank
 
           module_function
 
+          # The quarter pixels allowed for a line whose picture is worked out +spans+ pixels apart.
+          def allowed_quarter_pixels(spans)
+            spans == 1 ? EVERY_PIXEL_ALLOWED_QUARTER_PIXELS : ALLOWED_QUARTER_PIXELS
+          end
+
           # The Edge from +from+ to +to+, two packed points, under +focal+ (in sixteenths of a
-          # pixel): its length times the focal length over four times the pixels allowed, and the
-          # share of its length it is counted as getting deeper, the length and each result rounded
-          # up.
-          def edge_measure(from, to, focal:)
+          # pixel) with +allowed+ quarter pixels: its length times the focal length over four times
+          # the pixels allowed, and the share of its length it is counted as getting deeper, the
+          # length and each result rounded up.
+          def edge_measure(from, to, focal:, allowed:)
             squared = from.zip(to).sum { |a, b| (a - b) * (a - b) }
             length = Integer.sqrt(squared)
             length += 1 if length * length < squared
-            over = PlaceDrawing::SUBPIXEL * ALLOWED_QUARTER_PIXELS
+            over = PlaceDrawing::SUBPIXEL * allowed
             Edge.new(weight: ((length * focal) + over - 1) / over,
                      least_change: (length + LENGTH_SHARE_COUNTED_DEEPER - 1) / LENGTH_SHARE_COUNTED_DEEPER)
           end
 
           # The least depth from which no edge of a face with the corners +corners+ (packed points)
-          # and the caps +caps+ is cut, under +focal+: a face that far ahead is one piece, and so is
-          # every edge it shares with a face beside it, which is counted no nearer (.side_count).
+          # and the caps +caps+ is cut, under +focal+ with +allowed+ quarter pixels: a face that far
+          # ahead is one piece, and so is every edge it shares with a face beside it, which is
+          # counted no nearer (.side_count).
           # An edge's depth changes by no more than its length and the turning's rounding. Nought
           # where no edge of the face is cut.
-          def uncut_depth(corners, caps, focal:)
+          def uncut_depth(corners, caps, focal:, allowed:)
             depths = EDGES.zip(caps.edges).filter_map do |(a, b), most|
               next if most == 1
 
               from, to = corners.values_at(a, b)
-              edge = edge_measure(from, to, focal: focal)
+              edge = edge_measure(from, to, focal: focal, allowed: allowed)
               squared = from.zip(to).sum { |one, other| (one - other) * (one - other) }
               change = [Integer.sqrt(squared) + TURNING_SLACK, edge.least_change].max
               Integer.sqrt(change.clamp(0, MOST_COUNTED_DEPTH) * edge.weight) + 1
@@ -433,7 +442,8 @@ module VBlank
             face_depth = NearPieces.counted_depth(corners, ratios, near)
             sides, own = EDGES.zip(caps.edges).map do |(a, b), most|
               from, to = corners.values_at(a, b)
-              edge = NearPieces.edge_measure(vectors[a], vectors[b], focal: view.focal)
+              edge = NearPieces.edge_measure(vectors[a], vectors[b],
+                                             focal: view.focal, allowed: allowed_for(request.line))
               change = (from.turned[2] - to.turned[2]).abs
               [NearPieces.side_count(from, to, edge, ratios, near, most),
                NearPieces.counted_parts(face_depth, change, edge, caps.face)]

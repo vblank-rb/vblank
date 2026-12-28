@@ -25,24 +25,62 @@ class TestPS1NearPieces < Minitest::Test
   WHITE = Ractor.make_shareable(Array.new(64, 0x7FFF))
   CORNERS_OF_PICTURE = Ractor.make_shareable([[0, 0], [8, 0], [8, 8], [0, 8]])
   CORNERS_OF_PLAIN = Ractor.make_shareable([[0, 0], [1, 0], [1, 1], [0, 1]])
+  WHITE_BLOCK = Ractor.make_shareable(Array.new(256, 0x7FFF))
+  CORNERS_OF = Ractor.make_shareable({ tile: CORNERS_OF_PICTURE, plain: CORNERS_OF_PLAIN,
+                                       block: [[0, 0], [16, 0], [16, 16], [0, 16]] })
+
+  # The corridor example's shape: a ring of four corners every two wholes ahead, with its walls,
+  # floor, ceiling and end.
+  CORRIDOR_POINTS = Ractor.make_shareable((0..5).flat_map do |ring|
+    [[-1.0, 1.0], [1.0, 1.0], [1.0, -1.0], [-1.0, -1.0]].map { |x, y| [x, y, ring * 2.0] }
+  end)
+  CORRIDOR_FACES = Ractor.make_shareable((0..4).flat_map do |ring|
+    n = ring * 4
+    f = n + 4
+    [[n, f, f + 3, n + 3], [f + 1, n + 1, n + 2, f + 2], [n + 3, f + 3, f + 2, n + 2], [n, n + 1, f + 1, f]]
+  end.push([20, 21, 22, 23]).map { |points| { points: points, picture: :block } })
 
   # A game drawing one place of +points+ and +faces+ (each the numbers of its corners' points, or
-  # that with the picture it shows), in perspective.
-  def self.game(points, faces)
-    listed = faces.map do |face|
-      corners, picture = face.is_a?(Hash) ? face.values_at(:points, :picture) : [face, :tile]
-      { points: corners, picture: picture, on_picture: picture == :plain ? CORNERS_OF_PLAIN : CORNERS_OF_PICTURE }
-    end
+  # that with the picture it shows), in +perspective+.
+  def self.game(points, faces, perspective: :every_8_pixels)
+    listed = listed_faces(faces)
     VBlank.game("NEAR PIECES", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       image :tile, width: 8, height: 8, data: WHITE
+      image :block, width: 16, height: 16, data: WHITE_BLOCK
       image :plain, width: 1, height: 1, data: [0x7C00]
       place :shape, points: points, faces: listed
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
         clear_screen :black
-        draw_place :shape, seen_by: eye, perspective: :every_8_pixels
+        draw_place :shape, seen_by: eye, perspective: perspective
       end
+    end
+  end
+
+  # The same, its face 0 drawn by one line in +first+ perspective and its face 1 by another in
+  # +second+.
+  def self.two_line_game(points, faces, first, second)
+    listed = listed_faces(faces)
+    VBlank.game("NEAR PIECES", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :block, width: 16, height: 16, data: WHITE_BLOCK
+      place :shape, points: points, faces: listed
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      zeroth = [0]
+      oneth = [1]
+      game_loop do
+        clear_screen :black
+        draw_place :shape, seen_by: eye, faces: zeroth, perspective: first
+        draw_place :shape, seen_by: eye, faces: oneth, perspective: second
+      end
+    end
+  end
+
+  def self.listed_faces(faces)
+    faces.map do |face|
+      corners, picture = face.is_a?(Hash) ? face.values_at(:points, :picture) : [face, :tile]
+      { points: corners, picture: picture, on_picture: CORNERS_OF.fetch(picture) }
     end
   end
 
@@ -144,19 +182,61 @@ class TestPS1NearPieces < Minitest::Test
     assert_equal 8, rules.piece_counts(request, 0).max
   end
 
-  # The corridor's mortar lines, and every other straight line of its pictures, are drawn within two
-  # pixels of where they belong by every piece the chip turns, down the middle of it, at a slant
-  # and most of a whole from a wall. A piece crossing the near limit is left out, and so is a view
-  # half a whole from a wall: there a piece is one texel of the picture, and its corners can name
-  # only whole texels, many pixels apart.
-  def test_a_straight_line_of_a_picture_stays_within_two_pixels
+  # The views the straight lines are measured from: down the corridor at a slant, and most of a
+  # whole from a wall. A view half a whole from a wall is left out: there a piece is one texel of
+  # the picture, and its corners can name only whole texels, many pixels apart.
+  # The last view is the one that shows pieces allowed further from exact than they are now.
+  LINE_VIEWS = Ractor.make_shareable(
+    [[1.0, 20, 0.0], [0.9, 35, 0.3], [0.0, 0, 0.0], [4.0, 45, -0.5], [7.35, 16, 0.14]]
+  )
+
+  # The corridor's mortar lines, and every other straight line of its pictures, are drawn within
+  # three pixels of where they belong by every piece the chip turns, down the middle of it. A
+  # piece crossing the near limit is left out.
+  def test_a_straight_line_of_a_picture_stays_within_three_pixels
     require File.expand_path("examples/lit_corridor.rb", VBlank.root)
     rules, request = rules_and_request(LitCorridor::GAME, lit: false)
-    worst = [[1.0, 20, 0.0], [0.9, 35, 0.3], [0.0, 0, 0.0], [4.0, 45, -0.5]].map do |ahead, degrees, across|
-      worst_line_distance(rules, seen_from(request, ahead, degrees, across))
+
+    assert_lines_within(3.0, rules, request)
+  end
+
+  # A line that works its picture out at every pixel is cut finer, and keeps them within two.
+  def test_a_line_worked_out_at_every_pixel_stays_within_two_pixels
+    rules, request = rules_and_request(self.class.game(CORRIDOR_POINTS, CORRIDOR_FACES, perspective: :every_pixel))
+
+    assert_lines_within(2.0, rules, request)
+  end
+
+  def test_a_line_worked_out_at_every_pixel_cuts_more_pieces
+    totals = %i[every_16_pixels every_pixel].map do |perspective|
+      rules, request = rules_and_request(self.class.game(CORRIDOR_POINTS, CORRIDOR_FACES, perspective: perspective))
+      LINE_VIEWS.sum do |view|
+        seen = seen_from(request, *view)
+        rules.face_numbers(seen).sum { |number| rules.pieces(seen, number)&.length || 1 }
+      end
     end
 
-    assert_operator worst.max, :<=, 2.0, "pixels, view by view: #{worst.map { |each| each.round(1) }}"
+    assert_operator totals[1], :>, totals[0]
+  end
+
+  # Two floor faces that share an edge running away from the viewer, far enough off that the two
+  # allowances cut it differently.
+  SHORT_FLOOR = Ractor.make_shareable([[-2.0, -1.0, 9.0], [0.3, -1.0, 9.0], [-0.2, -1.0, 5.0], [-2.0, -1.0, 5.0],
+                                       [1.5, -1.0, 7.0], [1.5, -1.0, 5.0]])
+
+  # Two lines of one place can ask for different allowances. The finest of them is used for both,
+  # so the edge their faces share is counted alike.
+  def test_two_lines_of_one_place_in_different_perspective_cut_a_shared_edge_alike
+    faces = [[0, 1, 2, 3], [1, 4, 5, 2]].map { |points| { points: points, picture: :block } }
+    rules, (first, second) = rules_and_requests(self.class.two_line_game(SHORT_FLOOR, faces,
+                                                                         :every_pixel, :every_16_pixels))
+
+    [-6.0, -2.0, 0.0, 1.5, 2.0].each do |ahead|
+      mine = rules.side_counts(seen_from(first, ahead, 0), 0)[1]
+      theirs = rules.side_counts(seen_from(second, ahead, 0), 1)[3]
+
+      assert_equal mine, theirs, "from #{ahead} ahead"
+    end
   end
 
   # Pieces outside the view are left out before their points are turned, worked out from where
@@ -395,10 +475,21 @@ class TestPS1NearPieces < Minitest::Test
   end
 
   def rules_and_request(game, settings = {})
+    rules, requests = rules_and_requests(game, settings)
+    [rules, requests.last]
+  end
+
+  def rules_and_requests(game, settings = {})
     program = game.program(console: :ps1, settings: settings)
     recorder = Recorder.new
     Reference.new.draw_places_with(recorder).run(program, frames: 1)
-    [PS1::PlaceFaces.new(program), recorder.requests.last]
+    [PS1::PlaceFaces.new(program), recorder.requests]
+  end
+
+  def assert_lines_within(pixels, rules, request)
+    worst = LINE_VIEWS.map { |view| worst_line_distance(rules, seen_from(request, *view)) }
+
+    assert_operator worst.max, :<=, pixels, "pixels, view by view: #{worst.map { |each| each.round(1) }}"
   end
 
   # +request+ with its viewer +ahead+ wholes along and +across+ to the right, turned +degrees+ to

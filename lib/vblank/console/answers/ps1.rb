@@ -102,10 +102,12 @@ module VBlank
                             "processor cuts a face into rectangles, and the picture is exact at the corners of each " \
                             "rectangle. The rectangles are small where the face is near and at a slant. They are " \
                             "narrow in the direction where the distance changes. Thus the picture of a face with no " \
-                            "light is approximately two pixels or less from its exact place. On a lit face it is " \
-                            "approximately four pixels or less (two pixels for `perspective: :every_pixel`). If " \
-                            "a face of a `perspective: :none` line meets a face in perspective, single pixels of " \
-                            "the background can show along their edge. The " \
+                            "light is approximately three pixels or less from its exact place. On a lit face it is " \
+                            "approximately four pixels or less. With `perspective: :every_pixel`, both are " \
+                            "approximately two pixels or less, and the faces are cut into more rectangles, which " \
+                            "draws slower. If a `draw_place` line of a place asks for `:every_pixel`, all the lines " \
+                            "of that place with no light are cut so. If a face of a `perspective: :none` line meets " \
+                            "a face in perspective, single pixels of the background can show along their edge. The " \
                             "picture of a near wall stays on the wall as the view turns. A face that is far " \
                             "away or seen straight on is cut into few rectangles or none. The graphics chip lights a " \
                             "face, as the console's own games did: it makes each picture pixel darker by the light, " \

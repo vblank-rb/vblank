@@ -265,6 +265,11 @@ module VBlank
             tables = program.walk.select { |node| node.kind == :table }
             @tables = tables.to_h { |node| [node.name, node.values] }
             @lines = program.walk.select { |node| node.kind == :draw_place && tables_given?(node) }
+            # The quarter pixels each place's near faces are allowed to be off: the finest any line
+            # of it asks, so two lines that draw faces sharing an edge count it alike.
+            @allowed = @lines.group_by(&:place).transform_values do |lines|
+              lines.map { |line| NearPieces.allowed_quarter_pixels(line.view.perspective) }.min
+            end
             @resized_lists = Accesses.lists_resized_once_made(program.walk)
             pictures = program.walk.select { |node| node.kind == :bitmap }
             @picture_sizes = pictures.to_h { |node| [node.name, [node.width, node.height]] }
@@ -393,7 +398,8 @@ module VBlank
             (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
               corners = Face.read(faces, number).points.map { |point| vectors[point] }
               NearPieces::EDGES.flat_map do |a, b|
-                edge = NearPieces.edge_measure(corners[a], corners[b], focal: line.view.focal)
+                edge = NearPieces.edge_measure(corners[a], corners[b],
+                                               focal: line.view.focal, allowed: allowed_for(line))
                 [edge.weight, edge.least_change]
               end
             end
@@ -417,6 +423,9 @@ module VBlank
           end
 
           private
+
+          # The quarter pixels +line+'s near faces are allowed to be off.
+          def allowed_for(line) = @allowed.fetch(line.place)
 
           # +words+, a record's eight, as a lit line's record: the command a shaded one with the
           # colour +colors+ has for corner 1, and the other corners' colours after. Three bytes a
@@ -445,7 +454,8 @@ module VBlank
             vectors, bits = packed
             corners = face.points.map { |point| vectors[point] }
             unless line.lit
-              depth = (NearPieces.uncut_depth(corners, caps, focal: view.focal) - 1).clamp(0, 0xFFFF)
+              depth = NearPieces.uncut_depth(corners, caps, focal: view.focal, allowed: allowed_for(line))
+              depth = (depth - 1).clamp(0, 0xFFFF)
               return [depth, depth]
             end
 
