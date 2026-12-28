@@ -157,10 +157,17 @@ module VBlank
         @reading_seconds = earlier_seconds
       end
 
-      # Runs +round+ and gives the block to read next, or nil where +round+ is kept.
+      # Runs +round+ and gives the block to read next, or nil where +round+ is kept. The log says
+      # what the reading took and why the game is read again.
       private def read_round(round, make)
+        began = RubyCompiler::KnownSeed.cpu_seconds
         again = RubyCompiler.build_onces_known(round) { run_block(round, make) }
-        RubyCompiler.next_reading(round, @builder, again)
+        following = RubyCompiler.next_reading(round, @builder, again)
+        VBlank.logger.info("reading") do
+          took = format("%.1f s CPU", RubyCompiler::KnownSeed.cpu_seconds - began)
+          "#{@readings}: #{took}. #{RubyCompiler::ReadingReason.words(round, following)}"
+        end
+        following
       end
 
       # Did +round+ find nothing new, where +following+ is the block to read after it?
@@ -193,6 +200,7 @@ module VBlank
 
         without_tests = SettledWithoutTests.new(block: settled.answering_handle_tests(lines), builder: @builder, following: following)
         settled.release_builder
+        VBlank.logger.info("reading") { "Read again for nil tests of sprites to play: #{lines.size}" }
         played = played_handle_tests(RubyCompiler::HandleTrial.of(settled, lines), make)
         if played
           @without_handle_tests = without_tests

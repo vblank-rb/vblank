@@ -97,6 +97,8 @@ require_relative "ruby_compiler/once_allow_list"  # Whether a once may run while
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/rehearsal"        # A body walked twice, to make its handles first
 require_relative "ruby_compiler/unmade_handles"   # Nil tests of a sprite its line has not made yet
+# Must load after places and unmade_handles: it words the facts they keep.
+require_relative "ruby_compiler/reading_reason"   # Why a game is read again, for the build's log
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way
 require_relative "ruby_compiler/making"           # Objects made in per-frame code
