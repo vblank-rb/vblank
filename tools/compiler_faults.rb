@@ -411,7 +411,7 @@ module CompilerFaults
     fault("a frozen Array the once made is still changeable", "once_allow_list", "when :frozen then receiver.with(held: :fixed)", "when :frozen then receiver", "once_allow_list"),
     fault("any verb runs in a once while building", "once_allow_list", "DECLARATIONS.include?(name) or", "true or", "once_allow_list"),
     fault("a private method is followed", "once_allow_list", 'disallow!("calls `#{name}`, which is private") if explicit && visibility', "", "once_allow_list"),
-    fault("a block handed to a game method is not read", "once_allow_list", 'disallow!("hands `#{found.name}` a block") if block', "", "once_allow_list"),
+    fault("a block handed to a game method is not read", "once_allow_list", "        own_block(block, frame, yielded.empty? ? [nil] : yielded)\n", "", "once_allow_list"),
     fault("a core method reads any object setup made", "once_allow_list", "refuse_contents_read!(receiver, name, rule) unless", "nil unless", "once_allow_list"),
     fault("a game class's own each is taken as Ruby's", "once_allow_list", "[Enumerable, Comparable].include?(found.owner) &&", "false &&", "once_allow_list"),
     fault("rescue in a once is read as its body", "once_allow_list", 'disallow!("uses `rescue` or `ensure`")', "nil", "once_allow_list"),
