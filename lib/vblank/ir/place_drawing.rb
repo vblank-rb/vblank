@@ -1082,20 +1082,39 @@ module VBlank
 
       # The statements of the routine a face of a run is handed to (#keep_routine): its depth, the
       # average of how far ahead its four points are, then the face kept in +run+ (IR::PlaceRun).
-      def keep_statements(run)
-        depth = Array.new(CORNERS) do |k|
-          number = face_point(face_field(1 + (k * CORNER_FIELDS)))
-          ahead = Build.list_get(seen_list, Build.binop(:+, Build.binop(:*, number, SEEN_STRIDE), SEEN_AHEAD))
-          Build.shift_right(ahead, CORNERS.bit_length - 1)
-        end
-        [Build.set(run.depth_name, depth.reduce { |sum, part| Build.binop(:+, sum, part) }),
-         *run.keep_statements(picture: var(:picture), count: var(:count), corners: corners_list)]
+      # +depth_points+ names a table of the four points each face takes its depth from, for a
+      # shape with a face lying on another, which takes the depth of the one under it.
+      def keep_statements(run, depth_points: nil)
+        depth = depth_points ? depth_from_table(run, depth_points) : depth_from_corners(run)
+        [*depth, *run.keep_statements(picture: var(:picture), count: var(:count), corners: corners_list)]
       end
 
       private
 
       # The list of the light the game adds to each point, or nil.
       def lights_list = @held&.point_lights || @point_lights
+
+      def depth_from_corners(run)
+        parts = Array.new(CORNERS) { |k| quarter_ahead(face_point(face_field(1 + (k * CORNER_FIELDS)))) }
+        [Build.set(run.depth_name, parts.reduce { |sum, part| Build.binop(:+, sum, part) })]
+      end
+
+      # The points of the face under may not be turned for this drawing yet, the face itself passed
+      # over or not listed, so each is turned where it has to be.
+      def depth_from_table(run, table)
+        turned = Array.new(CORNERS) do |k|
+          at = Build.binop(:+, Build.binop(:*, var(:face), CORNERS), Build.int(k))
+          [Build.set(name(:seen_point), Build.table_get(table, at, in_range: true)),
+           Build.if_(stale_point_condition(var(:seen_point)), Build.call(point_routine)),
+           Build.add(run.depth_name, quarter_ahead(var(:seen_point)))]
+        end
+        [Build.set(run.depth_name, 0), *turned.flatten(1)]
+      end
+
+      def quarter_ahead(number)
+        ahead = Build.list_get(seen_list, Build.binop(:+, Build.binop(:*, number, SEEN_STRIDE), SEEN_AHEAD))
+        Build.shift_right(ahead, CORNERS.bit_length - 1)
+      end
 
       def name(part) = self.class.name_of(@place, part)
 

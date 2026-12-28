@@ -270,9 +270,10 @@ module VBlank
       # Shapes drawn at a spot or turned, one after another, are drawn farthest first, so a near
       # one covers a far one in whatever order the game draws them. A run of them ends at the next
       # line that paints anything else, and at the end of the pass, and each is drawn as it stood on
-      # its own line. Shapes near enough to reach into each other are sorted face by face. A shape
-      # apart from every other, and a place drawn where it was declared, are drawn in the order of
-      # their faces.
+      # its own line. Shapes near enough to reach into each other are sorted face by face. A face
+      # lying flat on an earlier face of its shape, such as an eye on a head, goes where that face
+      # goes. A shape apart from every other, and a place drawn where it was declared, are drawn in
+      # the order of their faces.
       #
       # * `name` - the place's name.
       # * `seen_by:` - the viewer.

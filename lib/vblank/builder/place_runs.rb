@@ -271,7 +271,7 @@ module VBlank
         kept = place_drawing(shape, keep: drawing.keep_routine, held: held)
         declare_drawing_routines(kept)
         unless @functions.key?(kept.keep_routine)
-          declare_routine_at_finalize(kept.keep_routine, kept.keep_statements(run))
+          declare_routine_at_finalize(kept.keep_routine, kept.keep_statements(run, depth_points: depth_point_table(shape)))
         end
         kept
       end
@@ -281,6 +281,20 @@ module VBlank
 
         declare_routine_at_finalize(drawing.routine, drawing.statements)
         declare_routine_at_finalize(drawing.face_routine, drawing.face_statements)
+      end
+
+      # For a shape with faces lying on others, the table holding the four points each face takes
+      # its depth from, the numbers of its own or of the face under it; nil where no face lies on
+      # another. A shape read from a data pack has none, its points being unknown to the build.
+      def depth_point_table(shape)
+        return if shape.from_pack?
+
+        bases = shape.depth_faces
+        return if bases.each_with_index.all? { |base, face| base == face }
+
+        name = IR::PlaceDrawing.name_of(shape.name, :depth_points)
+        table(name, bases.flat_map { |base| shape.corner_numbers(base) }, width: :half)
+        name
       end
 
       # The run drawn before each statement of +before+, and last inside each area or loop body of

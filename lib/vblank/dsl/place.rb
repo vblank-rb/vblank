@@ -499,6 +499,23 @@ module VBlank
       # The points as a table holds them: three numbers a point.
       def points_table = @points.flatten # :nodoc:
 
+      # The numbers of face +face+'s four points, a face of three points giving its third twice.
+      def corner_numbers(face) = @faces[face].last.map(&:first) # :nodoc:
+
+      # For each face, the face it takes its depth from when faces are drawn farthest first
+      # (IR::PlaceRun): itself, or an earlier face it lies flat on, such as the eye on a robot's
+      # head. A face lies on another where it faces the same way, its points are on the other's
+      # plane or a little in front of it, and all of them fall inside the other.
+      def depth_faces # :nodoc:
+        planes = @faces.each_index.map { |face| face_plane(face) }
+        below = FacesBelow.new(cell_size(planes))
+        planes.each_with_index.each_with_object([]) do |(upper, face), bases|
+          under = below.first(upper.low) { |other| lies_on?(upper, planes[other]) }
+          bases << (under ? bases[under] : face)
+          below.add(face, upper.low, upper.high)
+        end
+      end
+
       # The faces as a table holds them (see IR::PlaceDrawing::FACE_STRIDE).
       def faces_table # :nodoc:
         slots = drawn_pictures.each_with_index.to_h
@@ -506,6 +523,103 @@ module VBlank
       end
 
       private
+
+      # How far a face lying on another may stand from its plane, in point numbers (16 bits of
+      # fraction): in front of it, as a mark a little proud of a wall, and behind it, which is
+      # only the rounding of points turned about.
+      FLAT_IN_FRONT = 1 << 11
+      FLAT_BEHIND = 1 << 6
+
+      # A face's corners, its normal pointing out of its front, and the box round its corners.
+      FacePlane = Data.define(:corners, :normal, :low, :high)
+
+      # The faces seen so far, found by where one lying on them can be: a face lies on another only
+      # where its box is inside the other's, so each face is noted in the cells of a grid its box
+      # covers, and a face is looked for under only among those noted where its own box starts.
+      # Comparing each face with every earlier one costs the square of the faces.
+      class FacesBelow
+        # A face covering more cells than this is compared with every face instead.
+        MOST_CELLS = 64
+
+        def initialize(cell)
+          @cell = cell
+          @cells = {}
+          @wide = []
+        end
+
+        # Must be given faces by rising number, so that #first finds the earliest.
+        def add(face, low, high)
+          spans = low.zip(high).map { |from, to| ((from - FLAT_IN_FRONT) / @cell)..((to + FLAT_IN_FRONT) / @cell) }
+          return @wide << face if spans.map(&:size).reduce(:*) > MOST_CELLS
+
+          spans.first.to_a.product(spans[1].to_a, spans[2].to_a).each { |key| (@cells[key] ||= []) << face }
+        end
+
+        # The earliest face added that the block accepts, of those that can hold a box starting at
+        # +low+, or nil.
+        def first(low)
+          near = @cells.fetch(low.map { |from| from / @cell }, []).find { |face| yield face }
+          wide = @wide.take_while { |face| near.nil? || face < near }.find { |face| yield face }
+          wide || near
+        end
+      end
+
+      # The side of a cell of FacesBelow: the middle one of the faces' longest sides, so that a face
+      # covers few cells and a cell holds few faces.
+      def cell_size(planes)
+        longest = planes.map { |plane| plane.low.zip(plane.high).map { |from, to| to - from }.max }.sort
+        [longest[longest.length / 2].to_i, FLAT_IN_FRONT * 4].max
+      end
+
+      def face_plane(face)
+        corners = corner_numbers(face).map { |number| @points[number] }
+        sides = corners.zip(corners.rotate)
+        # Newell's sum: the normal of a face of any number of corners, its first three in a line
+        # or not.
+        normal = Array.new(3) do |axis|
+          after, last = (axis + 1) % 3, (axis + 2) % 3
+          sides.sum { |one, two| (one[after] - two[after]) * (one[last] + two[last]) }
+        end
+        low, high = corners.transpose.map(&:minmax).transpose
+        FacePlane.new(corners: corners, normal: normal, low: low, high: high)
+      end
+
+      # Whether the face of +upper+ lies flat on the face of +under+.
+      def lies_on?(upper, under)
+        return false unless boxes_touch?(upper, under) && dot(upper.normal, under.normal).positive?
+
+        long = length(under.normal)
+        first = under.corners.first
+        upper.corners.all? do |point|
+          height = dot(under.normal, subtract(point, first))
+          height.between?(-FLAT_BEHIND * long, FLAT_IN_FRONT * long) && inside_face?(point, under, long)
+        end
+      end
+
+      # Written out axis by axis: it is asked of every pair of faces.
+      def boxes_touch?(upper, under)
+        low, high = upper.low, upper.high
+        floor, roof = under.low, under.high
+        low[0] >= floor[0] - FLAT_IN_FRONT && high[0] <= roof[0] + FLAT_IN_FRONT &&
+          low[1] >= floor[1] - FLAT_IN_FRONT && high[1] <= roof[1] + FLAT_IN_FRONT &&
+          low[2] >= floor[2] - FLAT_IN_FRONT && high[2] <= roof[2] + FLAT_IN_FRONT
+      end
+
+      # Whether +point+, moved onto the plane of +face+, falls inside its edges or just past them.
+      def inside_face?(point, face, long)
+        face.corners.zip(face.corners.rotate).all? do |one, two|
+          side = subtract(two, one)
+          dot(cross(side, subtract(point, one)), face.normal) >= -FLAT_BEHIND * length(side) * long
+        end
+      end
+
+      def dot(one, two) = (one[0] * two[0]) + (one[1] * two[1]) + (one[2] * two[2])
+      def subtract(one, two) = [one[0] - two[0], one[1] - two[1], one[2] - two[2]]
+      def length(vector) = Math.sqrt(dot(vector, vector))
+
+      def cross(one, two)
+        [(one[1] * two[2]) - (one[2] * two[1]), (one[2] * two[0]) - (one[0] * two[2]), (one[0] * two[1]) - (one[1] * two[0])]
+      end
 
       # The points and faces of +shape+ (a Shapes::Shape), named +what+ in a refusal: its sides in
       # +color+, or showing +picture+, or the two where both are given, the picture on its caps.

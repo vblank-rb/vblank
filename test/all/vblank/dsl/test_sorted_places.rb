@@ -277,6 +277,57 @@ class TestSortedPlaces < Minitest::Test
     assert_equal BLUE, middle_of(program)
   end
 
+  # A floor with a mark near its far edge, seen from above: the mark's own average depth is farther
+  # than the floor's, so only by taking the floor's does it show over it.
+  private def marked_floor(&drawn)
+    compiled_game("MARK") do
+      screen :bitmap, tear_free: true
+      place :marked do
+        face point(-1.0, 0.0, 1.0), point(1.0, 0.0, 1.0), point(1.0, 0.0, -1.0), point(-1.0, 0.0, -1.0), color: :red
+        face point(-0.5, 0.0, 0.9), point(0.5, 0.0, 0.9), point(0.5, 0.0, 0.4), point(-0.5, 0.0, 0.4), color: :white
+      end
+      place(:other) { disc radius: 0.5, height: 0.3, color: :blue }
+      eye = viewer :eye, at: [0.0, 3.0, -4.0]
+      eye.turn :down, by: 35
+      game_loop do
+        clear_screen :black
+        instance_exec(eye, &drawn)
+      end
+    end
+  end
+
+  def test_a_face_lying_on_another_takes_its_depth
+    alone = marked_floor { |eye| draw_place :marked, seen_by: eye, faces: [1], at: [0.0, 0.0, 0.0], sorted: false }
+    drawn = marked_floor do |eye|
+      draw_place :marked, seen_by: eye, at: [0.0, 0.0, 0.0]
+      draw_place :other, seen_by: eye, at: [1.6, 0.0, 0.0]
+    end
+
+    assert_in_front(alone, drawn, VBlank::Testing.shown(:white))
+  end
+
+  # The mark drawn without the face it lies on still takes that face's depth where it stands now,
+  # not where the shape was drawn before.
+  def test_a_face_drawn_without_the_one_it_lies_on_takes_its_depth_where_it_stands
+    program = compiled_game("MARK") do
+      screen :bitmap, tear_free: true
+      place :marked do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0), color: :red
+        face point(-0.5, 0.5, 0.0), point(0.5, 0.5, 0.0), point(0.5, -0.5, 0.0), point(-0.5, -0.5, 0.0), color: :white
+      end
+      place(:wall) { face point(-2.0, 2.0, 0.0), point(2.0, 2.0, 0.0), point(2.0, -2.0, 0.0), point(-2.0, -2.0, 0.0), color: :blue }
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :black
+        draw_place :marked, seen_by: eye, at: [0.0, 0.0, 6.0]
+        draw_place :wall, seen_by: eye, at: [0.0, 0.0, 1.0]
+        draw_place :marked, seen_by: eye, faces: [1], at: [0.0, 0.0, 0.0]
+      end
+    end
+
+    assert_equal VBlank::Testing.shown(:white), middle_of(program)
+  end
+
   # A thing of two overlapping squares, the near one written first. Alone, its faces are drawn as
   # written; with a neighbour in its run, each face takes its own place in the order.
   private def pairs_game(spots)
@@ -742,6 +793,36 @@ class TestSortedPlaces < Minitest::Test
     end
 
     assert_equal RED, middle_of(program)
+  end
+
+  # Marks among many faces, on tiles far apart and on one face much wider than the rest: each
+  # takes the depth of the face it lies on, the first written where it lies on more than one.
+  def test_marks_among_many_faces_take_the_face_each_lies_on
+    floor = nil
+    compiled_game("MARKS") do
+      screen :bitmap, tear_free: true
+      floor = place :floor do
+        square = lambda do |x, z, side, y|
+          face point(x, y, z + side), point(x + side, y, z + side), point(x + side, y, z), point(x, y, z), color: :red
+        end
+        square.call(-60.0, -60.0, 100.0, -1.0)
+        20.times { |k| square.call(k * 2.0, 0.0, 1.0, 0.0) }
+        square.call(38.25, 0.25, 0.5, 0.0)
+        square.call(0.25, 0.25, 0.5, 0.0)
+        square.call(-30.0, -30.0, 0.5, -1.0)
+        square.call(38.3, 0.3, 0.1, 0.0)
+        # One far wider than the rest, written after the tiles it covers: a mark on a tile still
+        # takes the tile.
+        square.call(-45.0, -45.0, 90.0, 0.0)
+        square.call(2.25, 0.25, 0.5, 0.0)
+        # A mark a little proud of its tile, on the other side of a line of the grid from it.
+        square.call(10.0, 4.0, 1.0, 0.99)
+        square.call(10.25, 4.25, 0.5, 1.01)
+      end
+      game_loop {}
+    end
+
+    assert_equal [*0..20, 20, 1, 0, 20, 25, 2, 27, 27], floor.depth_faces
   end
 
   # Five cards near enough to sort together fill the room a loop of five makes for them, each one

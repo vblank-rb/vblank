@@ -327,9 +327,11 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   there. **Shapes apart are ordered whole**, and each draws its faces in the order of its shape, as a shape on its own does. **Shapes near enough to
   reach into each other**, such as two robots whose arms cross, are sorted face by face, farthest
   first by each face's middle distance, so one large face, such as a floor in one piece, can cover
-  what stands on it: cut it into smaller faces, or give it `sorted: false`. Faces and shapes at the
-  same distance keep the order written. `sorted: false` draws a shape where it is written, over what
-  is there. The build
+  what stands on it: cut it into smaller faces, or give it `sorted: false`. **A face lying flat on an
+  earlier face of its shape**, such as an eye on a robot's head or a mark on a piece, goes where that
+  face goes, so it shows over it: it faces the same way, all of it lies inside that face, and it
+  stands no more than a 32nd of a whole in front. Faces and shapes at the same distance keep the
+  order written. `sorted: false` draws a shape where it is written, over what is there. The build
   makes room for every face a run can hold, so a loop whose turns it cannot count (`repeat n` where
   `n` changes) is a friendly error.
 
